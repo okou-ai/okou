@@ -59,11 +59,7 @@ internal fun AssistantRecoveryPanel(
     val savingModel by
         remember(listState, target.threadId) {
             derivedStateOf(structuralEqualityPolicy()) {
-                target.threadId?.let { id ->
-                    listState?.value?.conversationModelEdits?.get(id)?.pending?.any {
-                        it.isModelSwitch
-                    }
-                } == true
+                target.threadId?.let { id -> listState?.value?.hasPendingModelSwitch(id) } == true
             }
         }
     val outputError =

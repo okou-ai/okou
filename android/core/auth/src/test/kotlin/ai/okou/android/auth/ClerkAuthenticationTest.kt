@@ -13,8 +13,7 @@ import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonNamingStrategy
+import kotlinx.serialization.json.*
 import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
@@ -158,10 +157,7 @@ class ClerkAuthenticationTest {
             mapForbiddenToCreationDenied: Boolean = false,
         ): Throwable? =
             try {
-                result.requiredForWorkspaceAction(
-                    allowSlugConflict = allowSlugConflict,
-                    mapForbiddenToCreationDenied = mapForbiddenToCreationDenied,
-                )
+                result.requiredForWorkspaceAction(allowSlugConflict, mapForbiddenToCreationDenied)
                 null
             } catch (error: Throwable) {
                 error
@@ -185,16 +181,14 @@ class ClerkAuthenticationTest {
             )
         val conflictError = failureOf(slugConflict, allowSlugConflict = true)
         assertTrue(conflictError is WorkspaceSlugConflictException)
-        val plainConflict = failureOf(slugConflict, allowSlugConflict = false)
-        assertTrue(plainConflict is IllegalStateException)
+        assertTrue(failureOf(slugConflict, allowSlugConflict = false) is IllegalStateException)
 
         val otherValidation: ClerkResult<String, ClerkErrorResponse> =
             ClerkResult.httpFailure(
                 422,
                 ClerkErrorResponse(errors = listOf(Error(code = "form_param_nil"))),
             )
-        val validationError = failureOf(otherValidation, allowSlugConflict = true)
-        assertTrue(validationError is IllegalStateException)
+        assertTrue(failureOf(otherValidation, allowSlugConflict = true) is IllegalStateException)
 
         val throttled: ClerkResult<String, ClerkErrorResponse> =
             httpFailure(429, "5", "https://clerk.example.test/v1/organizations")
@@ -354,11 +348,7 @@ class ClerkAuthenticationTest {
         renewSessionToken: suspend () -> Unit = { throw AssertionError("Should not renew") },
         present: suspend () -> ReverificationOutcome,
     ): Throwable? = runCatching {
-        completeClerkReverification(
-            requireActiveSession = requireActiveSession,
-            present = present,
-            renewSessionToken = renewSessionToken,
-        )
+        completeClerkReverification(requireActiveSession, present, renewSessionToken)
     }
         .exceptionOrNull()
 

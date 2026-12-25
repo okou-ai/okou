@@ -1,40 +1,25 @@
 package ai.okou.android.updates
 
-import ai.okou.android.api.ApiClient
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.WorkspaceTokenProvider
-import ai.okou.android.api.expectFailure
-import ai.okou.android.enqueueBody
-import ai.okou.android.requireRequest
+import ai.okou.android.*
+import ai.okou.android.api.*
+import ai.okou.android.updates.UpdateProblem as Problem
 import android.content.Context
-import android.content.pm.PackageInfo
-import android.content.pm.PackageInstaller
-import android.content.pm.PackageManager
-import android.content.pm.Signature
-import android.content.pm.SigningInfo
+import android.content.pm.*
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.*
-import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.SocketPolicy
+import okhttp3.mockwebserver.*
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.Implementation
-import org.robolectric.annotation.Implements
+import org.robolectric.annotation.*
 import org.robolectric.shadow.api.Shadow
 
 @Implements(PackageInstaller.SessionInfo::class)
@@ -56,16 +41,11 @@ class AndroidUpdateClientTest {
             val release = updateRelease().copy(notes = notes)
             server.enqueueBody(Json.encodeToString(UpdateInfo(null, release)))
             server.enqueueBody(
-                Json.encodeToString(
-                    UpdateInfo(null, release.copy(notes = notes + "!")),
-                ),
+                Json.encodeToString(UpdateInfo(null, release.copy(notes = notes + "!"))),
             )
             updateClient(server, directory).use { updater ->
                 assertEquals(notes, updater.check().release.notes)
-                assertUpdateFailure(
-                    UpdateProblem.Check,
-                    "Expected the canonical release-note limit",
-                ) {
+                assertUpdateFailure(Problem.Check, "Expected the canonical release-note limit") {
                     updater.check()
                 }
             }
@@ -80,34 +60,29 @@ class AndroidUpdateClientTest {
             server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "1"))
             server.enqueueBody(Json.encodeToString(info))
             val client = updateClient(server, directory)
-            AppUpdates(
-                    client,
-                    FileUpdateStore(directory),
-                    "0.12.0",
-                    35,
-                    StandardTestDispatcher(testScheduler),
-                )
-                .use { owner ->
-                    owner.check()
-                    val rejected =
-                        owner.state.first {
-                            it.check == UpdateCheck.Waiting || it.check == UpdateCheck.Failed
-                        }
-                    assertEquals(UpdateCheck.Waiting, rejected.check)
-                    advanceTimeBy(999)
-                    runCurrent()
-                    assertEquals(1, server.requestCount)
+            val store = FileUpdateStore(directory)
+            AppUpdates(client, store, "0.12.0", 35, StandardTestDispatcher(testScheduler)).use {
+                owner ->
+                owner.check()
+                val rejected =
+                    owner.state.first {
+                        it.check == UpdateCheck.Waiting || it.check == UpdateCheck.Failed
+                    }
+                assertEquals(UpdateCheck.Waiting, rejected.check)
+                advanceTimeBy(999)
+                runCurrent()
+                assertEquals(1, server.requestCount)
 
-                    advanceTimeBy(1)
-                    val confirmed =
-                        owner.state.first {
-                            it.check == UpdateCheck.Checked || it.check == UpdateCheck.Failed
-                        }
-                    assertEquals(UpdateCheck.Checked, confirmed.check)
-                    assertEquals(info.release, confirmed.candidate)
-                    assertEquals(2, server.requestCount)
-                    assertEquals(1_000L, testScheduler.currentTime)
-                }
+                advanceTimeBy(1)
+                val confirmed =
+                    owner.state.first {
+                        it.check == UpdateCheck.Checked || it.check == UpdateCheck.Failed
+                    }
+                assertEquals(UpdateCheck.Checked, confirmed.check)
+                assertEquals(info.release, confirmed.candidate)
+                assertEquals(2, server.requestCount)
+                assertEquals(1_000L, testScheduler.currentTime)
+            }
         }
     }
 
@@ -125,7 +100,7 @@ class AndroidUpdateClientTest {
         )
     }
 
-    private suspend fun assertDownloadFailure(response: MockResponse) {
+    private suspend fun assertDownloadFailure(response: MockResponse): Unit =
         withUpdateServer { server, directory ->
             val release = releaseOn(server)
             server.enqueueBody(Json.encodeToString(UpdateInfo(null, release)))
@@ -140,7 +115,7 @@ class AndroidUpdateClientTest {
                     withTimeout(10_000) {
                         owner.state.first { it.transfer == UpdateTransfer.Failed }
                     }
-                assertEquals(UpdateProblem.Download, failed.problem)
+                assertEquals(Problem.Download, failed.problem)
                 assertEquals("0.13.0", failed.displayedRelease!!.version)
                 assertTrue(
                     directory.listFiles()!!.none {
@@ -149,7 +124,6 @@ class AndroidUpdateClientTest {
                 )
             }
         }
-    }
 
     @Test
     fun publicGeneratedTransportWorksAfterBusinessClientIsExcludedWithoutCredentials() =
@@ -180,10 +154,8 @@ class AndroidUpdateClientTest {
                             assertEquals(UpdateInfo("0.13.0", release), updater.check())
                         }
                         assertEquals(listOf("0.13.0"), requirements)
-                        assertEquals(
-                            "Bearer workspace-secret",
-                            server.requireRequest().getHeader("Authorization"),
-                        )
+                        val actual = server.requireRequest().getHeader("Authorization")
+                        assertEquals("Bearer workspace-secret", actual)
                         val request = server.requireRequest()
                         assertEquals("/api/android/updates", request.path)
                         assertNull(request.getHeader("Authorization"))
@@ -204,10 +176,7 @@ class AndroidUpdateClientTest {
             updateClient(server, directory, useServerArtifacts = true).use { updater ->
                 for (bytes in listOf("bad!", "bad", "oversized")) {
                     server.enqueue(MockResponse().setBody(bytes))
-                    assertUpdateFailure(
-                        UpdateProblem.Integrity,
-                        "Expected integrity rejection",
-                    ) {
+                    assertUpdateFailure(Problem.Integrity, "Expected integrity rejection") {
                         updater.download(release) {}
                     }
                     assertTrue(directory.listFiles()!!.isEmpty())
@@ -304,10 +273,8 @@ class AndroidUpdateClientTest {
             .use { updater ->
                 updater.initialize(release)
                 assertNull(updater.recover(release))
-                assertEquals(
-                    setOf(submitted, unrelated),
-                    installer.mySessions.map { it.sessionId }.toSet(),
-                )
+                val expected = setOf(submitted, unrelated)
+                assertEquals(expected, installer.mySessions.map { it.sessionId }.toSet())
             }
     }
 
@@ -323,7 +290,7 @@ class AndroidUpdateClientTest {
                 updater.initialize(null)
                 assertNotNull(installer.getSessionInfo(interrupted))
                 var transferred = 0L
-                assertUpdateFailure(UpdateProblem.Integrity, "Expected a truncated APK") {
+                assertUpdateFailure(Problem.Integrity, "Expected a truncated APK") {
                     updater.download(release) { bytes ->
                         assertNull(installer.getSessionInfo(interrupted))
                         transferred = bytes
@@ -378,10 +345,7 @@ class AndroidUpdateClientTest {
             assertEquals(file, updater.recover(release))
             archive.longVersionCode = installed.longVersionCode
             manager.setPackageArchiveInfo(file.path, archive)
-            assertUpdateFailure(
-                UpdateProblem.Identity,
-                "Expected non-increasing APK code rejection",
-            ) {
+            assertUpdateFailure(Problem.Identity, "Expected non-increasing APK code rejection") {
                 updater.recover(release)
             }
             assertFalse(file.exists())
@@ -389,7 +353,7 @@ class AndroidUpdateClientTest {
             archive.longVersionCode = 402L
             setSigners(archive, "5678")
             manager.setPackageArchiveInfo(file.path, archive)
-            assertUpdateFailure(UpdateProblem.Identity, "Expected signer rejection") {
+            assertUpdateFailure(Problem.Identity, "Expected signer rejection") {
                 updater.recover(release)
             }
             assertFalse(file.exists())
@@ -452,7 +416,7 @@ class AndroidUpdateClientTest {
             )
 
     private suspend fun assertUpdateFailure(
-        problem: UpdateProblem,
+        problem: Problem,
         message: String,
         action: suspend () -> Any?,
     ) {
@@ -462,84 +426,5 @@ class AndroidUpdateClientTest {
         } catch (error: UpdateException) {
             assertEquals(problem, error.problem)
         }
-    }
-
-    private val blockedRecord = UpdateRecord("0.12.0", blocked = true, minimum = "0.13.0")
-
-    private fun migrationDirs(): Pair<File, File> {
-        val root = files.newFolder()
-        return root.resolve("files/updates") to root.resolve("no_backup/updates")
-    }
-
-    private fun File.seedRecord(record: UpdateRecord = blockedRecord, name: String = "state.json") {
-        assertTrue(isDirectory || mkdirs())
-        resolve(name).writeText(Json.encodeToString(record))
-    }
-
-    @Test
-    fun migratesLegacyStateAndBackupsAndPreservesExistingTargets() = runBlocking {
-        // Migrates required decision and cleans disposable legacy APK/part files.
-        val (legacy1, target1) = migrationDirs()
-        legacy1.seedRecord()
-        legacy1.resolve("old.apk").writeText("disposable APK")
-        legacy1.resolve("unfinished.part").writeText("disposable transfer")
-        assertEquals(blockedRecord, FileUpdateStore(target1, legacyDirectory = legacy1).load())
-        assertFalse(legacy1.exists())
-        assertEquals(blockedRecord, FileUpdateStore(target1).load())
-
-        // Migrates a legacy atomic-file backup.
-        val (legacy2, target2) = migrationDirs()
-        legacy2.seedRecord(name = "state.json.bak")
-        assertEquals(blockedRecord, FileUpdateStore(target2, legacyDirectory = legacy2).load())
-        assertFalse(legacy2.exists())
-        assertEquals(blockedRecord, FileUpdateStore(target2).load())
-
-        // Existing target takes precedence and cleans legacy files.
-        val (legacy3, target3) = migrationDirs()
-        legacy3.seedRecord()
-        val current = UpdateRecord("0.12.0", checkedAt = 1234)
-        val store3 = FileUpdateStore(target3, legacyDirectory = legacy3)
-        store3.save(current)
-        assertEquals(current, store3.load())
-        assertFalse(legacy3.exists())
-
-        // Target backup takes precedence over legacy state.
-        val (legacy4, target4) = migrationDirs()
-        legacy4.seedRecord()
-        val backedUp = UpdateRecord("0.12.0", checkedAt = 5678)
-        target4.seedRecord(backedUp, name = "state.json.bak")
-        assertEquals(backedUp, FileUpdateStore(target4, legacyDirectory = legacy4).load())
-        assertFalse(legacy4.exists())
-        assertEquals(backedUp, FileUpdateStore(target4).load())
-    }
-
-    @Test
-    fun removesCorruptLegacyStateAndKeepsLegacyDecisionOnFailedCommit() = runBlocking {
-        val (legacyCorrupt, targetCorrupt) = migrationDirs()
-        assertTrue(legacyCorrupt.mkdirs())
-        legacyCorrupt.resolve("state.json").writeText("""{"installedVersion":""")
-        val store = FileUpdateStore(targetCorrupt, legacyDirectory = legacyCorrupt)
-        assertNull(store.load())
-        assertFalse(legacyCorrupt.exists())
-        store.save(blockedRecord)
-        assertEquals(blockedRecord, FileUpdateStore(targetCorrupt).load())
-
-        val (legacyObstructed, targetObstructed) = migrationDirs()
-        legacyObstructed.seedRecord()
-        val obstruction = targetObstructed.resolve("state.json")
-        assertTrue(obstruction.mkdirs())
-        assertEquals(
-            blockedRecord,
-            FileUpdateStore(targetObstructed, legacyDirectory = legacyObstructed).load(),
-        )
-        assertTrue(legacyObstructed.resolve("state.json").isFile)
-
-        assertTrue(obstruction.delete())
-        assertEquals(
-            blockedRecord,
-            FileUpdateStore(targetObstructed, legacyDirectory = legacyObstructed).load(),
-        )
-        assertFalse(legacyObstructed.exists())
-        assertEquals(blockedRecord, FileUpdateStore(targetObstructed).load())
     }
 }

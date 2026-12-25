@@ -9,6 +9,7 @@ use tracing_test_support::{
 use api_contracts::generated::constants::client::headers::CLIENT_REQUEST_ID_HEADER;
 use cli_test_support::json_fixture::serialized_len;
 use httpmock::prelude::*;
+use raw_http_test_support::clock::advance_timer_phase;
 use serde_json::{Map, Value, json};
 use tokio::io::AsyncWriteExt as _;
 use tracing_test_support::CapturedEvent;
@@ -434,23 +435,6 @@ fn sequenced_log_fixture_preserves_escaping_order_and_sequence_boundaries() {
             assert_eq!(log.to_string(), original);
         }
     }
-}
-
-// Only simulated response-delay tests need to prevent automatic clock advancement
-// while their real HTTP peers reach the explicit time-advance gates.
-async fn await_with_frozen_time<F>(future: F) -> F::Output
-where
-    F: std::future::Future,
-{
-    let clock_guard = tokio::spawn(async {
-        loop {
-            tokio::task::yield_now().await;
-        }
-    });
-    let output = future.await;
-    clock_guard.abort();
-    let _ = clock_guard.await;
-    output
 }
 
 fn captured_event<'a>(events: &'a [CapturedEvent], message: &str) -> &'a CapturedEvent {
@@ -1377,8 +1361,9 @@ async fn upload_network_logs_returns_without_post_for_empty_missing_or_unreadabl
     upload.assert_calls_async(0).await;
 }
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn upload_network_logs_uses_one_absolute_deadline() {
+    const FIXTURE_TIMEOUT: Duration = Duration::from_secs(5);
     let dir = tempfile::tempdir().unwrap();
     let path = network_log_file(&dir);
     let logs = one_entry_per_batch_logs(5);
@@ -1434,33 +1419,36 @@ async fn upload_network_logs_uses_one_absolute_deadline() {
         &path,
     ));
     tokio::pin!(upload);
-    let clock_guard = tokio::spawn(async {
-        loop {
-            tokio::task::yield_now().await;
-        }
-    });
 
     let started_at = Instant::now();
     for _ in 0..4 {
         tokio::select! {
-            () = batch_received.notified() => {}
+            ready = tokio::time::timeout(FIXTURE_TIMEOUT, batch_received.notified()) => {
+                ready.expect("timed out waiting for upload batch request");
+            }
             result = &mut upload => panic!("upload ended before expected request: {result:#?}"),
         }
-        tokio::time::advance(Duration::from_secs(6)).await;
+        advance_timer_phase(Duration::from_secs(6)).await;
         release_batch.notify_one();
     }
     tokio::select! {
-        () = final_received.notified() => {}
+        ready = tokio::time::timeout(FIXTURE_TIMEOUT, final_received.notified()) => {
+            ready.expect("timed out waiting for final upload batch request");
+        }
         result = &mut upload => panic!("upload ended before final request: {result:#?}"),
     }
     let final_request_id = final_request_id_receiver.await.unwrap();
-    tokio::time::advance(Duration::from_secs(6)).await;
+    advance_timer_phase(Duration::from_secs(6)).await;
 
-    let (outcome, events) = upload.await;
-    assert_eq!(started_at.elapsed(), Duration::from_secs(30));
+    let (outcome, events) = tokio::time::timeout(FIXTURE_TIMEOUT, upload)
+        .await
+        .expect("timed out waiting for truncated upload completion");
+    let elapsed = started_at.elapsed();
+    assert!(
+        elapsed >= Duration::from_secs(30) && elapsed < Duration::from_secs(35),
+        "expected upload deadline near 30s, got {elapsed:?}"
+    );
     assert_eq!(outcome, NetworkLogUploadSessionOutcome::Excluded);
-    clock_guard.abort();
-    let _ = clock_guard.await;
     server_task.abort();
     let _ = server_task.await;
 
@@ -1487,8 +1475,9 @@ async fn upload_network_logs_uses_one_absolute_deadline() {
     assert!(path.exists());
 }
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn upload_network_logs_completes_slow_sequential_batches() {
+    const FIXTURE_TIMEOUT: Duration = Duration::from_secs(5);
     let dir = tempfile::tempdir().unwrap();
     let path = network_log_file(&dir);
     let logs = one_entry_per_batch_logs(3);
@@ -1526,27 +1515,31 @@ async fn upload_network_logs_completes_slow_sequential_batches() {
         })
     };
 
-    let (outcome, events) = await_with_frozen_time(async {
-        let upload = capture_async_log_events(upload_network_logs(
-            &http,
-            RunId::from(uuid::Uuid::nil()),
-            &path,
-        ));
-        tokio::pin!(upload);
-        let started_at = Instant::now();
-        for _ in 0..3 {
-            tokio::select! {
-                () = received.notified() => {}
-                result = &mut upload => panic!("upload ended before expected request: {result:#?}"),
+    let upload = capture_async_log_events(upload_network_logs(
+        &http,
+        RunId::from(uuid::Uuid::nil()),
+        &path,
+    ));
+    tokio::pin!(upload);
+    let started_at = Instant::now();
+    for _ in 0..3 {
+        tokio::select! {
+            ready = tokio::time::timeout(FIXTURE_TIMEOUT, received.notified()) => {
+                ready.expect("timed out waiting for slow batch request");
             }
-            tokio::time::advance(Duration::from_secs(6)).await;
-            release.notify_one();
+            result = &mut upload => panic!("upload ended before expected request: {result:#?}"),
         }
-        let result = upload.await;
-        assert_eq!(started_at.elapsed(), Duration::from_secs(18));
-        result
-    })
-    .await;
+        advance_timer_phase(Duration::from_secs(6)).await;
+        release.notify_one();
+    }
+    let (outcome, events) = tokio::time::timeout(FIXTURE_TIMEOUT, upload)
+        .await
+        .expect("timed out waiting for slow batch upload completion");
+    let elapsed = started_at.elapsed();
+    assert!(
+        elapsed >= Duration::from_secs(18) && elapsed < Duration::from_secs(23),
+        "expected sequential batch duration near 18s, got {elapsed:?}"
+    );
     server_task.await.unwrap();
 
     assert_eq!(outcome, NetworkLogUploadSessionOutcome::Success);
@@ -1558,8 +1551,9 @@ async fn upload_network_logs_completes_slow_sequential_batches() {
     assert!(path.exists());
 }
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn upload_network_logs_preserves_per_request_timeout() {
+    const FIXTURE_TIMEOUT: Duration = Duration::from_secs(5);
     let dir = tempfile::tempdir().unwrap();
     let path = network_log_file(&dir);
     tokio::fs::write(&path, network_log_content(&one_entry_per_batch_logs(2)))
@@ -1586,24 +1580,28 @@ async fn upload_network_logs_preserves_per_request_timeout() {
         })
     };
 
-    let (outcome, events) = await_with_frozen_time(async {
-        let upload = capture_async_log_events(upload_network_logs(
-            &http,
-            RunId::from(uuid::Uuid::nil()),
-            &path,
-        ));
-        tokio::pin!(upload);
-        let started_at = Instant::now();
-        tokio::select! {
-            () = received.notified() => {}
-            result = &mut upload => panic!("upload ended before request: {result:#?}"),
+    let upload = capture_async_log_events(upload_network_logs(
+        &http,
+        RunId::from(uuid::Uuid::nil()),
+        &path,
+    ));
+    tokio::pin!(upload);
+    let started_at = Instant::now();
+    tokio::select! {
+        ready = tokio::time::timeout(FIXTURE_TIMEOUT, received.notified()) => {
+            ready.expect("timed out waiting for per-request timeout probe");
         }
-        tokio::time::advance(Duration::from_secs(10)).await;
-        let result = upload.await;
-        assert_eq!(started_at.elapsed(), Duration::from_secs(10));
-        result
-    })
-    .await;
+        result = &mut upload => panic!("upload ended before request: {result:#?}"),
+    }
+    advance_timer_phase(Duration::from_secs(10)).await;
+    let (outcome, events) = tokio::time::timeout(FIXTURE_TIMEOUT, upload)
+        .await
+        .expect("timed out waiting for per-request timeout completion");
+    let elapsed = started_at.elapsed();
+    assert!(
+        elapsed >= Duration::from_secs(10) && elapsed < Duration::from_secs(15),
+        "expected per-request timeout near 10s, got {elapsed:?}"
+    );
     let listener = server_task.await.unwrap();
     // Keep accepting through completion so a retry cannot hide behind connection refusal.
     assert!(

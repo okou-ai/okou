@@ -22,9 +22,12 @@ internal val LocalWorkspaceAccount = staticCompositionLocalOf<NativeAccount?> { 
 @Composable
 internal fun AccountAvatar(account: NativeAccount?, size: Dp, modifier: Modifier = Modifier) {
     val photo = account?.imageUrl
+    val name = account?.name
+    val email = account?.email
     var failed by remember(photo) { mutableStateOf(false) }
+    val initial = remember(name, email) { okouAccountInitial(name, email) }
     OkouProfileAvatar(
-        initial = okouAccountInitial(account?.name, account?.email),
+        initial = initial,
         size = size,
         modifier = modifier,
         image =

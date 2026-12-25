@@ -1,6 +1,7 @@
 import { command, computed } from "ccstate";
 import { and, asc, eq, exists, isNotNull, or, isNull, sql } from "drizzle-orm";
 import { v5 as uuidv5 } from "uuid";
+import { isGmailConnector } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
 import {
   getSuggestionExpiresAt,
   suggestionSchema,
@@ -27,10 +28,7 @@ import { db$, writeDb$ } from "../external/db";
 import { publishAgentSuggestionsChangedSafely$ } from "../external/realtime";
 import { canonicalChatEventUserMessage } from "./canonical-chat-event-read.service";
 import { userFeatureSwitchContext } from "./feature-switches.service";
-import {
-  isWorkspaceConnector,
-  workspaceMcpOnly,
-} from "./google-workspace-access";
+import { workspaceMcpOnly } from "./google-workspace-access";
 import { memberConnectorAccountAllowedSql } from "./member-connector-account-access";
 import { onboardingDraft } from "./onboarding-draft.service";
 import { completedOnboardingCard } from "./onboarding-recommendation.service";
@@ -122,13 +120,13 @@ function choosePreset(
 function stillAuthorized(
   sources: readonly OnboardingSuggestionSource[],
   available: readonly AvailableSource[],
-  restrictWorkspace: boolean,
+  restrictGmail: boolean,
 ) {
   return (
     sources.length > 0 &&
     sources.every((source) => {
       return (
-        !(isWorkspaceConnector(source.slug) && restrictWorkspace) &&
+        !(isGmailConnector(source.slug) && restrictGmail) &&
         available.some((current) => {
           return (
             current.id === source.id &&

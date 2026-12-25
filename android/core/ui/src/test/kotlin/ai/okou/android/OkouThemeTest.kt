@@ -5,20 +5,14 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Typeface
 import androidx.annotation.FontRes
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.font.createFontFamilyResolver
+import androidx.compose.ui.text.font.*
 import androidx.test.core.app.ApplicationProvider
-import java.util.concurrent.CyclicBarrier
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -100,13 +94,11 @@ class OkouThemeTest {
                 listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold)
             for (weight in weights) {
                 val geistFirst = loadTypeface(context, R.font.geist, weight)
-                val geistSecond = loadTypeface(context, R.font.geist, weight)
-                assertSame(geistFirst, geistSecond)
+                assertSame(geistFirst, loadTypeface(context, R.font.geist, weight))
                 assertEquals(weight.weight, geistFirst.weight)
 
                 val monoFirst = loadTypeface(context, R.font.geist_mono, weight)
-                val monoSecond = loadTypeface(context, R.font.geist_mono, weight)
-                assertSame(monoFirst, monoSecond)
+                assertSame(monoFirst, loadTypeface(context, R.font.geist_mono, weight))
                 assertEquals(weight.weight, monoFirst.weight)
                 assertNotSame(geistFirst, monoFirst)
             }

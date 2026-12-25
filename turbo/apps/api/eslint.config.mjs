@@ -108,6 +108,9 @@ const crossRequestStateOwners = {
   ],
   "src/signals/services/iroh-transport.ts": ["getRelayTokenSigningKey"],
   "src/signals/services/node-ticket.ts": ["getNodeTicketKey"],
+  "src/signals/services/subscription-usage-storage.ts": [
+    "getCodexMemberDigestKey",
+  ],
   "src/signals/utils.ts": ["tracker"],
 };
 

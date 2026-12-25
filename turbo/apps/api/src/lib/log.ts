@@ -12,7 +12,7 @@ import {
   serializeLogValue,
 } from "@okouai/core/log-utils";
 
-import { createAxiomFetch } from "./axiom-fetch";
+import { AXIOM_EDGE_DOMAIN, createAxiomFetch } from "./axiom-fetch";
 import { env } from "./env";
 import { currentRequestRuntime } from "./request-runtime";
 import { singleton } from "./singleton";
@@ -187,6 +187,7 @@ const getAxiomLogger = singleton((): AxiomLogger | null => {
   const dataset = `vm0-web-logs-${env("AXIOM_DATASET_SUFFIX")}`;
   const axiom = new Axiom({
     token,
+    edge: AXIOM_EDGE_DOMAIN,
     fetch: createAxiomFetch(),
     onError: (error) => {
       reportAxiomLogDeliveryError(dataset, error);

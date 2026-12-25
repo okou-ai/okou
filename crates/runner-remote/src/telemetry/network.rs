@@ -23,8 +23,8 @@ impl NetworkLogHttpClient for HostSink {
         let job = self
             .job
             .as_ref()
-            .filter(|job| job.run == payload.run_id)
-            .ok_or("network logs require a matching assignment")?;
+            .filter(|job| job.debug_run && job.run == payload.run_id)
+            .ok_or("network logs require a matching Debug Run assignment")?;
         Ok(Box::new(Upload {
             destination: self.sink.clone(),
             job: job.clone(),

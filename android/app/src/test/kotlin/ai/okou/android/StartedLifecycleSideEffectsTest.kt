@@ -2,133 +2,39 @@ package ai.okou.android
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
-import ai.okou.android.api.generated.AcceptedInput
-import ai.okou.android.api.generated.ChatArchive
-import ai.okou.android.api.generated.HistorySnapshot
-import ai.okou.android.api.generated.ReadState
-import ai.okou.android.api.generated.SendRequest
-import ai.okou.android.api.generated.ThreadDetail
-import ai.okou.android.artifacts.ArtifactCatalogModel
-import ai.okou.android.artifacts.ArtifactContent
-import ai.okou.android.artifacts.ArtifactItem
-import ai.okou.android.artifacts.ArtifactKind
-import ai.okou.android.artifacts.ArtifactPage
-import ai.okou.android.artifacts.ArtifactPreviewEntry
-import ai.okou.android.artifacts.ArtifactPreviewState
-import ai.okou.android.artifacts.ArtifactPreviewVisit
-import ai.okou.android.artifacts.ArtifactVisibilityLifecycle
-import ai.okou.android.artifacts.ChatArtifactSequence
-import ai.okou.android.artifacts.ImageViewerGroup
-import ai.okou.android.artifacts.InlineArtifactImages
-import ai.okou.android.artifacts.InlineImageRequest
-import ai.okou.android.artifacts.LoadNextArtifactPage
-import ai.okou.android.artifacts.PresentationViewerPage
-import ai.okou.android.artifacts.rememberArtifactPreviewActions
-import ai.okou.android.auth.WorkspaceChooser
-import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.auth.WorkspaceLogo
-import ai.okou.android.auth.WorkspaceMembership
-import ai.okou.android.chat.AppMailAttachmentHost
-import ai.okou.android.chat.ChatCacheStore
-import ai.okou.android.chat.ChatReadPhase
-import ai.okou.android.chat.ConversationActionCards
-import ai.okou.android.chat.ConversationCodeActions
-import ai.okou.android.chat.ConversationCodeBody
-import ai.okou.android.chat.ConversationCodeCard
-import ai.okou.android.chat.ConversationCodeSource
-import ai.okou.android.chat.ConversationHistoryModel
-import ai.okou.android.chat.ConversationMermaidRenderer
-import ai.okou.android.chat.ConversationRunControlVerification
-import ai.okou.android.chat.HistoryCursor
-import ai.okou.android.chat.HistoryEvent
-import ai.okou.android.chat.HistoryPage
-import ai.okou.android.chat.HistoryPhase
-import ai.okou.android.chat.LocalConversationActionCards
-import ai.okou.android.chat.MailDraft
-import ai.okou.android.chat.MailDraftAttachment
-import ai.okou.android.chat.MailDraftBody
-import ai.okou.android.chat.MailDraftImage
-import ai.okou.android.chat.MailDraftModel
-import ai.okou.android.chat.MailDraftProvider
-import ai.okou.android.chat.MailDraftService
-import ai.okou.android.chat.MailDraftStatus
-import ai.okou.android.chat.MailPartPreview
-import ai.okou.android.chat.MailReviewCard
-import ai.okou.android.chat.MailReviewLink
-import ai.okou.android.chat.RestoreRenameOriginFocus
-import ai.okou.android.chat.RunControlOwners
-import ai.okou.android.chat.RunControlPhase
-import ai.okou.android.chat.RunControlService
-import ai.okou.android.chat.RunControlsModel
-import ai.okou.android.chat.WorkspaceRenameTarget
-import ai.okou.android.chat.testMailDraftService
-import ai.okou.android.chat.visibleImageState
-import ai.okou.android.connectors.ConnectorBrandIcon
-import ai.okou.android.connectors.ConnectorMark
-import ai.okou.android.connectors.ConnectorModel
-import ai.okou.android.connectors.ConnectorProblem
-import ai.okou.android.connectors.ConnectorService
-import ai.okou.android.connectors.CustomConnectorAuthMode
-import ai.okou.android.connectors.CustomConnectorAuthorization
-import ai.okou.android.connectors.CustomConnectorAuthorizationSheet
-import ai.okou.android.connectors.CustomConnectorAuthorizationStep
-import ai.okou.android.connectors.CustomConnectorDefinition
-import ai.okou.android.connectors.DirectConnectorDetailScreen
+import ai.okou.android.api.generated.*
+import ai.okou.android.artifacts.*
+import ai.okou.android.auth.*
+import ai.okou.android.chat.*
+import ai.okou.android.connectors.*
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.instructions.InstructionsPhase
-import ai.okou.android.instructions.PersonalInstructionsDraftStore
-import ai.okou.android.instructions.PersonalInstructionsModel
-import ai.okou.android.instructions.PersonalInstructionsSettings
-import ai.okou.android.settings.BuiltInToolsPage
-import ai.okou.android.settings.BuiltInToolsService
-import ai.okou.android.settings.BuiltInToolsSettings
-import ai.okou.android.settings.DataToolFamily
-import ai.okou.android.settings.FeatureSwitchPage
-import ai.okou.android.settings.FeatureSwitchSettings
-import ai.okou.android.settings.ModelUsagePage
-import ai.okou.android.settings.ModelUsageSettings
-import ai.okou.android.settings.PushDiagnosticsSettings
+import ai.okou.android.instructions.*
+import ai.okou.android.settings.*
 import android.os.Looper
 import android.webkit.WebView
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.*
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import androidx.core.view.allViews
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.compose.currentStateAsState
-import androidx.navigationevent.DirectNavigationEventInput
-import androidx.navigationevent.NavigationEvent
+import androidx.lifecycle.*
+import androidx.lifecycle.compose.*
+import androidx.navigationevent.*
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.*
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.mockwebserver.Dispatcher
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.*
 import okio.Buffer
 import org.junit.Assert.*
 import org.junit.Test
@@ -390,10 +296,8 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
                 compose.runOnIdle { mounted = true }
                 lifecycle.onIdleThenResume {
                     assertEquals(rowsBeforeMount, historyRowReads.get())
-                    assertEquals(
-                        listOf(RunControlPhase.Accepted),
-                        controls.uiState.value.phases.values.toList(),
-                    )
+                    val expected = listOf(RunControlPhase.Accepted)
+                    assertEquals(expected, controls.uiState.value.phases.values.toList())
                 }
                 awaitCondition { historyRowReads.get() > rowsBeforeMount }
             } finally {
@@ -537,7 +441,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun workspaceLogoKeepsFailureFallbackAcrossPause() {
+    fun workspaceLogoKeepsFailureFallbackAcrossPause(): Unit =
         withHttpsServer({ MockResponse().setResponseCode(500) }) { transport, paths ->
             val logoUrl = transport.server.url("/broken-logo.png").toString()
             val lifecycle = mountScoped { WorkspaceLogo("ws-failed", "Alpha", logoUrl, 32.dp) }
@@ -554,7 +458,6 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
             fallback.assertIsDisplayed()
             compose.runOnIdle { assertEquals(1, paths.count { it == "/broken-logo.png" }) }
         }
-    }
 
     @Test
     fun workspaceChooserDefersRefreshWhileStartedAndRunsOnceOnResume() {
@@ -617,11 +520,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
                 { ConnectorModel(fixture.service, { true }) { throw it }.apply { pause() } },
             ) { model ->
                 val lifecycle = mountScoped {
-                    DirectConnectorDetailScreen(
-                        model,
-                        slug = "github",
-                        close = {},
-                    )
+                    DirectConnectorDetailScreen(model, slug = "github", close = {})
                 }
                 lifecycle.onIdleThenResume {
                     assertFalse(model.isForeground)
@@ -644,7 +543,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
         }
 
     @Test
-    fun personalInstructionsDefersOpenWhileStartedAndRetainsPanelAcrossPause() {
+    fun personalInstructionsDefersOpenWhileStartedAndRetainsPanelAcrossPause(): Unit =
         InstructionsApiFixture().use { fixture ->
             val store = PersonalInstructionsDraftStore(compose.activity, temporary.newFolder())
             try {
@@ -676,7 +575,6 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
                 runBlocking { store.close() }
             }
         }
-    }
 
     @Test
     fun confirmationDialogAndWorkspaceMenuDeferWhileStartedAndStopBackWhenPaused() {
@@ -853,11 +751,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
                             mountScoped(ScopedTheme.Okou) {
                                 val current by authorization.state.collectAsStateWithLifecycle()
                                 current?.let {
-                                    CustomConnectorAuthorizationSheet(
-                                        authorization,
-                                        it,
-                                        cancel = {},
-                                    )
+                                    CustomConnectorAuthorizationSheet(authorization, it, {})
                                 }
                             }
                         compose.runOnIdle {
@@ -996,13 +890,9 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
             compose.waitForIdle()
         }
 
-        fun pauseAndWait() {
-            updateAndSettle { maxState = Lifecycle.State.STARTED }
-        }
+        fun pauseAndWait() = updateAndSettle { maxState = Lifecycle.State.STARTED }
 
-        fun stopAndWait() {
-            updateAndSettle { maxState = Lifecycle.State.CREATED }
-        }
+        fun stopAndWait() = updateAndSettle { maxState = Lifecycle.State.CREATED }
 
         fun onIdle(block: () -> Unit) {
             compose.waitForIdle()

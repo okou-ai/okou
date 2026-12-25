@@ -7,27 +7,18 @@ import android.net.Uri
 import android.os.Build
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.height
-import androidx.compose.ui.unit.width
+import androidx.compose.ui.unit.*
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.Lifecycle
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.*
+import java.util.concurrent.atomic.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.RecordedRequest
-import okhttp3.mockwebserver.SocketPolicy
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import okhttp3.mockwebserver.*
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 import org.robolectric.shadow.api.Shadow
 
 internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
@@ -61,8 +52,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
             desc("Back to artifacts").performClick()
             clickAfter(fixture.image.title)
             waitDesc("Image actions")
-            text("Preview only").assertDoesNotExist()
-            desc("Share image").assertDoesNotExist()
+            assertMissing(text("Preview only"), desc("Share image"))
             desc("Image actions").performClick()
             awaitText("Copy link")
             assertMissing("Open with", "Save image", "Share link")
@@ -76,15 +66,12 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
                 val feedback = tag("artifact_action_feedback").bounds()
                 val count = tag("artifact_preview_count").bounds()
                 text("Preview only").assertDoesNotExist()
-                assertTrue(
-                    "Snackbar $feedback must stay above count $count",
-                    feedback.bottom < count.top,
-                )
+                val diagnostic = "Snackbar $feedback must stay above count $count"
+                assertTrue(diagnostic, feedback.bottom < count.top)
             } else text(confirmation).assertDoesNotExist()
         }
         assertEquals(listOf(fixture.checklist.id, fixture.image.id), reads)
-        desc("Image actions").performClick()
-        text("Image details").performClick()
+        clickThrough(desc("Image actions"), text("Image details"))
         awaitText("Access")
         awaitText("Preview only")
         assertNull(shadowOf(compose.activity).nextStartedActivity)
@@ -100,10 +87,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         val clipboard = testClipboard()
         val shadow = Shadow.extract<ConversationClipboardShadow>(clipboard)
         val confirmation = text("Link copied")
-        val error =
-            node(
-                hasText("Couldn’t copy link.") and inTag("artifact_action_feedback"),
-            )
+        val error = node(hasText("Couldn’t copy link.") and inTag("artifact_action_feedback"))
         fun assertLinkCopied() {
             openMenu("Copy link", awaitButton = true)
             assertEquals(sharedLink, clipboardText(clipboard))
@@ -121,8 +105,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals("previous", clipboardText(clipboard))
         compose.runOnIdle { shadow.rejection = SecurityException("Clipboard write rejected") }
         openMenu("Copy link", awaitButton = true)
-        error.assertIsDisplayed()
-        confirmation.assertDoesNotExist()
+        assertDisplayedWithout(error, confirmation)
         assertEquals("previous", clipboardText(clipboard))
         advance(5_500)
         assertMissing(error, confirmation)
@@ -150,8 +133,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         compose.withKeyboardInput {
             releaseLatches(respond) {
                 openAccess(fixture)
-                val save = text("Save").assertIsNotEnabled()
-                val idleBounds = save.bounds()
+                val idleBounds = text("Save").assertIsNotEnabled().bounds()
                 val invited = text(INVITED)
                 val workspace = text(MEMBERS)
                 listOf(
@@ -482,10 +464,8 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
             fixture.checklistBody.lines().forEach { awaitText(it.substringAfter(". ")) }
             compose.waitUntil(5_000) { reads.get() == 1 }
             compose.waitForIdle()
-            fun assertConfirmedMenu(action: String) {
-                text(action).assertIsDisplayed()
-                assertMissing("Checking access…")
-            }
+            fun assertConfirmedMenu(action: String): Unit =
+                assertDisplayedWithout(text(action), text("Checking access…"))
             // First menu open reuses the prefetched access without a duplicate read.
             desc("More actions").performClick()
             awaitText("Copy link")
@@ -569,15 +549,13 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
 
     private fun testClipboard() = compose.runOnIdle { compose.activity.clipboardManager() }
 
-    private fun clipboardText(clipboard: ClipboardManager) = compose.runOnIdle {
+    private fun clipboardText(clipboard: ClipboardManager) = onIdle {
         clipboard.primaryClip?.getItemAt(0)?.text?.toString()
     }
 
     private fun assertSharedLink(url: String) {
         awaitText(url)
-        node(
-                hasText("Share link") and inTag("artifact_share_link_panel") and hasClickAction(),
-            )
+        node(hasText("Share link") and inTag("artifact_share_link_panel") and hasClickAction())
             .performClick()
         val chooser = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
         assertEquals(Intent.ACTION_CHOOSER, chooser.action)

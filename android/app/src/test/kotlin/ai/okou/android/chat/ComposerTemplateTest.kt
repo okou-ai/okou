@@ -1,25 +1,13 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ComposerTemplateFixture
-import ai.okou.android.api.generated.AcceptedInput
-import ai.okou.android.api.generated.BuiltinTemplates
-import ai.okou.android.api.generated.UserTemplates
+import ai.okou.android.*
+import ai.okou.android.api.generated.*
 import ai.okou.android.api.httpError
 import androidx.compose.ui.text.TextRange
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.encodeToJsonElement
-import kotlinx.serialization.json.jsonObject
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import kotlinx.coroutines.*
+import kotlinx.coroutines.test.*
+import kotlinx.serialization.json.*
+import org.junit.Assert.*
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -68,14 +56,9 @@ internal class ComposerTemplateTest : ChatComposerModelTestFixture() {
         val poster = builtins.choices().single { it.title == "Poster" }
         for (enabled in listOf(true, false, null)) {
             val categories = CompletableDeferred<Boolean>()
+            val service = ComposerTemplateService({ builtins }, { custom })
             val catalog =
-                ComposerTemplateCatalog(
-                    ComposerTemplateService({ builtins }, { custom }),
-                    this,
-                    { true },
-                    {},
-                    { categories.await() },
-                )
+                ComposerTemplateCatalog(service, this, { true }, {}, { categories.await() })
             catalog.show()
             runCurrent()
             val partial = catalog.state
@@ -155,10 +138,10 @@ internal class ComposerTemplateTest : ChatComposerModelTestFixture() {
     fun replacingOneEqualTitleAndRemovingAnotherPreservesPlainTextAndRestoresTheNewBinding() =
         check { service, _, create ->
             fun part(id: String) =
-                Json.parseToJsonElement(
-                        """{"type":"template","titleSnapshot":"Weekly Review","template":{"type":"document","selection":{"documentTemplateId":"$id"}}}""",
-                    )
-                    .jsonObject
+                parseJsonObject(
+                    """{"type":"template","titleSnapshot":"Weekly Review","template":{"type":"document","selection":{"documentTemplateId":"$id"}}}""",
+                )
+
             val lookalike = textDraftPart("Weekly Review ")
             val initial = listOf(lookalike, part("a"), part("b"))
             service.drafts[remote] = plainDraftDocument("Weekly Review ", structuredParts = initial)
@@ -171,20 +154,16 @@ internal class ComposerTemplateTest : ChatComposerModelTestFixture() {
             assertEquals(web.text, result.content.text)
             model.edit(existing, result.content)
             advanceUntilIdle()
-            assertEquals(
-                listOf(lookalike, replacement.messagePart(), part("b")),
-                service.drafts[remote]?.messageParts(),
-            )
+            val expectedList = listOf(lookalike, replacement.messagePart(), part("b"))
+            assertEquals(expectedList, service.drafts[remote]?.messageParts())
             val reopened = openIdle(create, replace = true)
             val restored = reopened.uiState.value.inlineContent(existing)
             assertEquals(replacement, restored.mentions.first().target)
             val second = restored.mentions.last()
             reopened.edit(existing, restored.replaceRange(second.start, second.end, ""))
             advanceUntilIdle()
-            assertEquals(
-                listOf(lookalike, replacement.messagePart()),
-                service.drafts[remote]?.messageParts(),
-            )
+            val expected = listOf(lookalike, replacement.messagePart())
+            assertEquals(expected, service.drafts[remote]?.messageParts())
             assertTrue(service.requests.isEmpty())
         }
 

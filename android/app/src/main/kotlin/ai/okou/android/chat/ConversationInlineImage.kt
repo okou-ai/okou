@@ -182,13 +182,12 @@ internal fun ConversationInlineImage(
                 !reducedMotion &&
                 state?.visible == true &&
                 state.result?.newlyLoaded == true
-        val animatedOpacity by
+        val animatedOpacity =
             animateFloatAsState(
                 targetOpacity,
                 animationSpec = if (shouldAnimate) OkouMotion.press() else snap(),
                 label = "Inline image opacity",
             )
-        val imageOpacity = if (shouldAnimate) animatedOpacity else targetOpacity
         val description = inlineMediaDescription(alt, source, grant)
         val outerArtifact = outerLink?.let { parseMessageArtifact(it)?.previewLink }
         val outer = outerLink?.let(::conversationLink)?.takeIf { links?.canOpen(it) == true }
@@ -351,7 +350,10 @@ internal fun ConversationInlineImage(
                 Image(
                     remember(bitmap) { bitmap.asImageBitmap() },
                     contentDescription = null,
-                    modifier = image.graphicsLayer { alpha = imageOpacity },
+                    modifier =
+                        image.graphicsLayer {
+                            alpha = if (shouldAnimate) animatedOpacity.value else targetOpacity
+                        },
                     contentScale = if (topCrop || list) ContentScale.Crop else ContentScale.Fit,
                     alignment = if (topCrop) Alignment.TopCenter else Alignment.Center,
                 )
@@ -362,7 +364,10 @@ internal fun ConversationInlineImage(
                         modifier =
                             Modifier.align(Alignment.BottomStart)
                                 .padding(8.dp)
-                                .graphicsLayer { alpha = imageOpacity }
+                                .graphicsLayer {
+                                    alpha =
+                                        if (shouldAnimate) animatedOpacity.value else targetOpacity
+                                }
                                 .testTag("inline_image_animated_badge"),
                     )
                 }

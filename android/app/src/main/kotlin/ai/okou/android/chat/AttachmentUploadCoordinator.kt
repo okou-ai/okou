@@ -79,7 +79,7 @@ internal class AttachmentUploadCoordinator(
         setProgress(key, null)
         localScope.launch {
             work?.join()
-            withContext(Dispatchers.IO) { file(key).delete() }
+            withContext(store.dispatcher) { file(key).delete() }
         }
     }
 

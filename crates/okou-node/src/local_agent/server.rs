@@ -6,21 +6,27 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader as TokioBufReader};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::time::timeout;
+use tokio_util::task::AbortOnDropHandle;
 
 use crate::config::{config_path, home_dir};
-use crate::local_agent::state::spawn_stop_transcript_read;
+use crate::local_agent::state::{CodexTerminals, spawn_stop_transcript_read};
 
 use super::{
-    ApprovalDecision, HOLD_BUDGET_SECS, Harness, Hub, RELAY_WAIT_SECS, RelayEnvelope,
-    ResolutionOutcome, now_ms, socket_path, spool_path,
+    ApprovalDecision, Harness, Hub, RELAY_WAIT_SECS, RelayEnvelope, ResolutionOutcome,
+    accepts_external_decision, canonicalize_dir, now_ms, socket_path, spool_path,
 };
 
 const MAX_RELAY_BYTES: usize = 512 * 1024;
 const STDIN_CAP_SECS: u64 = 3;
 const SPOOL_MAX_BYTES: u64 = 1024 * 1024;
+const REFRESH_INTERVAL_SECS: u64 = 5;
+/// Shells that hook commands may be wrapped in, between the agent and the relay.
+const HOOK_SHELLS: &[&str] = &["sh", "bash", "dash", "zsh", "fish", "ksh"];
+const MAX_SHELL_DEPTH: usize = 4;
 
 fn current_uid() -> u32 {
     // SAFETY: getuid has no preconditions.
@@ -51,16 +57,37 @@ pub fn listen(base: &Path, hub: Arc<Hub>) -> io::Result<tokio::task::JoinHandle<
         drain_spool(&spool_path(&home), &hub);
     }
 
-    let gc_hub = hub.clone();
-    tokio::spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_secs(15));
-        loop {
-            interval.tick().await;
-            gc_hub.gc(now_ms());
-        }
-    });
-
     Ok(tokio::spawn(async move {
+        // Keep periodic session maintenance off the accept loop so slow process
+        // or rollout scans never delay incoming relay connections or approvals.
+        let gc_hub = hub.clone();
+        let _refresh = AbortOnDropHandle::new(tokio::spawn(async move {
+            let mut refresh_interval =
+                tokio::time::interval(Duration::from_secs(REFRESH_INTERVAL_SECS));
+            refresh_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            // Consume immediate first tick so periodic refresh runs after its interval.
+            refresh_interval.tick().await;
+            loop {
+                refresh_interval.tick().await;
+                if !gc_hub.has_sessions() {
+                    continue;
+                }
+                let hub = gc_hub.clone();
+                let refreshed = tokio::task::spawn_blocking(move || {
+                    hub.gc(now_ms());
+                    hub.sync_codex_turns();
+                    if hub.has_codex_sessions()
+                        && let Some(terminals) = codex_terminals()
+                    {
+                        hub.prune_closed_codex_sessions(&terminals);
+                    }
+                })
+                .await;
+                if let Err(err) = refreshed {
+                    tracing::warn!(%err, "local-agent session refresh failed");
+                }
+            }
+        }));
         loop {
             match listener.accept().await {
                 Ok((stream, _)) => {
@@ -93,7 +120,7 @@ async fn handle_client(stream: UnixStream, hub: Arc<Hub>) -> io::Result<()> {
         return Ok(());
     };
 
-    if envelope.expects_decision && envelope.harness.can_approve_externally() {
+    if envelope.expects_decision && hub.can_hold_approval(&envelope) {
         let (approval_id, rx) = hub.register_approval(&envelope);
         let mut eof_buf = [0_u8; 1];
         let decision = tokio::select! {
@@ -101,7 +128,7 @@ async fn handle_client(stream: UnixStream, hub: Arc<Hub>) -> io::Result<()> {
                 Ok(dec) => dec,
                 Err(_) => ApprovalDecision::pass(),
             },
-            _ = tokio::time::sleep(Duration::from_secs(HOLD_BUDGET_SECS)) => {
+            _ = tokio::time::sleep(Duration::from_secs(envelope.hold_budget_secs())) => {
                 hub.cancel_approval(&approval_id, ResolutionOutcome::Timeout);
                 ApprovalDecision::pass()
             }
@@ -125,7 +152,12 @@ async fn handle_client(stream: UnixStream, hub: Arc<Hub>) -> io::Result<()> {
     if let Some((session_key, transcript_path)) = hub.ingest_status(&envelope) {
         spawn_stop_transcript_read(hub, session_key, transcript_path);
     }
-    let _ = writer.write_all(b"{\"ok\":true}\n").await;
+    let reply: &[u8] = if envelope.expects_decision {
+        b"{\"decision\":\"pass\"}\n"
+    } else {
+        b"{\"ok\":true}\n"
+    };
+    let _ = writer.write_all(reply).await;
     let _ = writer.flush().await;
     Ok(())
 }
@@ -195,14 +227,16 @@ pub async fn run_hook_relay(harness: Harness, event_override: Option<String>) {
         })
         .unwrap_or_else(|| "Unknown".to_string());
 
-    let expects_decision = harness.can_approve_externally() && event == "PermissionRequest";
+    let expects_decision = harness.can_approve_externally()
+        && event == "PermissionRequest"
+        && accepts_external_decision(&payload);
     let envelope = RelayEnvelope {
         v: 1,
         harness,
         event: event.clone(),
         expects_decision,
         pid: std::process::id(),
-        ppid: parent_pid(),
+        ppid: agent_pid(),
         observed_at_ms: now_ms(),
         payload,
     };
@@ -325,8 +359,9 @@ pub(crate) fn read_complete_json_from_reader<R: Read>(mut reader: R) -> String {
         let Some(slice) = chunk.get(..n) else {
             break;
         };
+        let base = buf.len();
         buf.extend_from_slice(slice);
-        for &b in slice {
+        for (offset, &b) in slice.iter().enumerate() {
             if in_string {
                 if escaped {
                     escaped = false;
@@ -346,6 +381,7 @@ pub(crate) fn read_complete_json_from_reader<R: Read>(mut reader: R) -> String {
                 b'}' | b']' => {
                     depth = depth.saturating_sub(1);
                     if started && depth == 0 {
+                        buf.truncate(base + offset + 1);
                         return String::from_utf8_lossy(&buf).into_owned();
                     }
                 }
@@ -362,6 +398,83 @@ fn parent_pid() -> u32 {
     u32::try_from(raw).unwrap_or(0)
 }
 
+/// PID of the coding agent that ran this hook. Agents launch hook commands
+/// through a shell, and shells such as dash stay alive as our direct parent, so
+/// skip them; otherwise the session looks dead as soon as the hook returns.
+fn agent_pid() -> u32 {
+    let mut pid = parent_pid();
+    let Ok(mut system) = System::new() else {
+        return pid;
+    };
+    for _ in 0..MAX_SHELL_DEPTH {
+        let current = Pid::from_u32(pid);
+        system.refresh_processes_specifics(
+            ProcessesToUpdate::Some(&[current]),
+            true,
+            ProcessRefreshKind::nothing(),
+        );
+        let Some(process) = system.process(current) else {
+            break;
+        };
+        let name = process.name().to_string_lossy();
+        if !HOOK_SHELLS.contains(&name.trim_start_matches('-')) {
+            break;
+        }
+        match process.parent() {
+            Some(parent) if parent.as_u32() > 1 => pid = parent.as_u32(),
+            _ => break,
+        }
+    }
+    pid
+}
+
+/// Lists running Codex processes. Returns `None` when a terminal's directory is
+/// unknown, because its session could then be mistaken for a closed one.
+fn codex_terminals() -> Option<CodexTerminals> {
+    let mut system = System::new().ok()?;
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing()
+            .without_tasks()
+            .with_cmd(UpdateKind::Always)
+            .with_cwd(UpdateKind::Always),
+    );
+    let mut terminals = CodexTerminals::default();
+    for (pid, process) in system.processes() {
+        if process.name() != "codex" {
+            continue;
+        }
+        let args: Vec<_> = process
+            .cmd()
+            .iter()
+            .skip(1)
+            .map(|arg| arg.to_string_lossy())
+            .collect();
+        if args.iter().any(|arg| arg == "app-server") {
+            if args.iter().any(|arg| arg == "--managed-daemon") {
+                terminals.daemons.push(pid.as_u32());
+            }
+            continue;
+        }
+        let mut dir = process.cwd()?.to_path_buf();
+        let flag = args.iter().enumerate().find_map(|(index, arg)| {
+            arg.strip_prefix("--cd=").or_else(|| {
+                matches!(arg.as_ref(), "-C" | "--cd")
+                    .then(|| args.get(index + 1).map(AsRef::as_ref))
+                    .flatten()
+            })
+        });
+        if let Some(flag) = flag {
+            dir.push(flag);
+        }
+        terminals
+            .dirs
+            .push(canonicalize_dir(&dir.to_string_lossy()));
+    }
+    Some(terminals)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -371,9 +484,80 @@ mod tests {
     fn stops_reading_immediately_after_complete_json_object() {
         let input = br#"{"hookEventName":"PreToolUse","cwd":"/tmp/a"}trailing-unclosed-pipe"#;
         let out = read_complete_json_from_reader(Cursor::new(input));
-        assert!(out.starts_with(r#"{"hookEventName":"PreToolUse","cwd":"/tmp/a"}"#));
-        let parsed: Value = serde_json::from_str(&out[..out.find("trailing").unwrap_or(out.len())])
-            .expect("valid json");
+        assert_eq!(out, r#"{"hookEventName":"PreToolUse","cwd":"/tmp/a"}"#);
+        let parsed: Value = serde_json::from_str(&out).expect("valid json");
         assert_eq!(parsed["hookEventName"], "PreToolUse");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn idle_listener_does_not_poll_hooks_and_handles_permission_requests() {
+        use super::super::{HookInstallStatus, HooksHealth};
+
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path().join("node.json");
+        let hub = Arc::new(Hub::with_liveness_probe(|_| true));
+        let expected_hooks = HooksHealth {
+            claude: HookInstallStatus::Ready,
+            codex: HookInstallStatus::Ready,
+            antigravity: HookInstallStatus::Ready,
+        };
+        hub.set_hooks_health(expected_hooks.clone());
+        let mut rev_rx = hub.subscribe();
+        let initial_rev = *rev_rx.borrow();
+
+        let _server = AbortOnDropHandle::new(listen(&base, hub.clone()).unwrap());
+
+        // Advance virtual time well past the former 15s polling interval.
+        for _ in 0..4 {
+            tokio::time::advance(Duration::from_secs(15)).await;
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(hub.hooks_health(), expected_hooks);
+        assert_eq!(*rev_rx.borrow(), initial_rev);
+
+        // Verify the listener accepts a PermissionRequest relay immediately and returns the decision.
+        let repo = temp.path().join("repo");
+        fs::create_dir(&repo).unwrap();
+        let repo_str = canonicalize_dir(&repo.to_string_lossy());
+        let stream = UnixStream::connect(socket_path(&base)).await.unwrap();
+        let (reader, mut writer) = stream.into_split();
+        let envelope = RelayEnvelope {
+            v: 1,
+            harness: Harness::Claude,
+            event: "PermissionRequest".to_string(),
+            expects_decision: true,
+            pid: std::process::id(),
+            ppid: std::process::id(),
+            observed_at_ms: 1_700_000_000_000,
+            payload: json!({
+                "session_id": "s-1",
+                "cwd": repo_str,
+                "tool_name": "Bash",
+                "tool_input": { "command": "echo ok" }
+            }),
+        };
+        writer
+            .write_all(format!("{}\n", serde_json::to_string(&envelope).unwrap()).as_bytes())
+            .await
+            .unwrap();
+        writer.flush().await.unwrap();
+
+        timeout(Duration::from_secs(1), rev_rx.changed())
+            .await
+            .expect("approval should register promptly")
+            .unwrap();
+        let snap = hub.sessions_snapshot(&repo_str);
+        assert_eq!(snap.approvals.len(), 1);
+        hub.resolve_approval(&snap.approvals[0].id, ApprovalDecision::allow())
+            .unwrap();
+
+        let mut reader = TokioBufReader::new(reader);
+        let mut reply = String::new();
+        timeout(Duration::from_secs(1), reader.read_line(&mut reply))
+            .await
+            .expect("relay should receive decision promptly")
+            .unwrap();
+        let decision: ApprovalDecision = serde_json::from_str(reply.trim()).unwrap();
+        assert_eq!(decision.decision, "allow");
     }
 }

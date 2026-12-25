@@ -1,33 +1,11 @@
 package ai.okou.android.updates
 
-import ai.okou.android.EmptyComposeFixture
-import ai.okou.android.MainActivity
-import ai.okou.android.MainActivityFixture
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.TestAuthentication
-import ai.okou.android.TestOkouApplication
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.RequiredUpdate
-import ai.okou.android.assertDisplayed
-import ai.okou.android.assertExists
-import ai.okou.android.assertMissing
-import ai.okou.android.auth.Authentication
-import ai.okou.android.auth.AuthenticationState
-import ai.okou.android.bounds
-import ai.okou.android.completeOnExit
+import ai.okou.android.api.*
+import ai.okou.android.auth.*
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.displayedBounds
 import ai.okou.android.feature.updates.R as UpdatesR
-import ai.okou.android.focus
-import ai.okou.android.indeterminateProgress
-import ai.okou.android.press
-import ai.okou.android.recreate
-import ai.okou.android.str
-import ai.okou.android.testAuthenticationState
-import ai.okou.android.waitMainIdle
-import ai.okou.android.withKeyboardInput
-import ai.okou.android.withQualifiers
-import ai.okou.android.withTestFontScale
 import android.app.Activity
 import android.app.LocaleManager
 import android.content.Intent
@@ -39,33 +17,21 @@ import android.os.Looper
 import android.provider.Settings
 import android.text.format.Formatter
 import androidx.annotation.StringRes
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.ScrollAxisRange
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
-import java.io.ByteArrayOutputStream
-import java.io.File
-import java.io.IOException
-import java.io.OutputStream
+import java.io.*
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlinx.coroutines.CompletableDeferred
-import org.junit.After
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Test
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
-import org.robolectric.annotation.Implementation
-import org.robolectric.annotation.Implements
+import org.robolectric.annotation.*
 import org.robolectric.shadows.ShadowPackageInstaller
 
 class UpdateRootApplication : TestOkouApplication() {
@@ -177,14 +143,17 @@ internal class UpdateInstallLifetimeTest : EmptyComposeFixture() {
     }
 }
 
+@Config(
+    sdk = [35],
+    qualifiers = "en-rUS",
+    application = UpdateRootApplication::class,
+    shadows = [UpdateSessionShadow::class, UpdateSessionParamsShadow::class],
+)
 internal abstract class UpdateRootTestFixture : MainActivityFixture() {
     protected val app
         get() = compose.activity.application as UpdateRootApplication
 
-    @After
-    fun closeUpdateOwner() {
-        app.updates.close()
-    }
+    @After fun closeUpdateOwner(): Unit = app.updates.close()
 
     protected fun withFontScale(scale: Float, block: () -> Unit) =
         withTestFontScale(scale, recreate = { recreate() }, block = block)
@@ -205,21 +174,18 @@ internal abstract class UpdateRootTestFixture : MainActivityFixture() {
 
     protected fun detailStr(@StringRes id: Int, vararg args: Any) = updateDetailText(str(id, *args))
 
-    protected fun requireAndDownload(
-        canInstall: Boolean = false,
-        apkName: (UpdateRelease) -> String = { "install.apk" },
-    ): File {
-        setCanInstall(canInstall)
+    protected fun requireAndDownload(apkName: (UpdateRelease) -> String = { "install.apk" }): File {
+        setCanInstall(false)
         completeCheck()
         requireUpdate()
         waitForState { it.canDownload }
-        text("Download update").assertIsDisplayed().performClick()
+        text("Download update").assertDisplayedAndClick()
         return finishDownload(apkName(checkNotNull(app.updates.state.value.candidate)))
     }
 
     protected fun openUpdateDetails() {
         openUpdateSettings()
-        updateSettingsRow().performScrollTo().performClick()
+        updateSettingsRow().scrollAndClick()
     }
 
     protected fun captureShortDetailChrome(): (Boolean) -> Unit {
@@ -237,8 +203,6 @@ internal abstract class UpdateRootTestFixture : MainActivityFixture() {
             assertEquals(closeBounds, close.bounds())
         }
     }
-
-    protected fun SemanticsNodeInteraction.displayedBounds() = assertIsDisplayed().bounds()
 
     protected fun SemanticsNodeInteraction.clickAction() =
         performSemanticsAction(SemanticsActions.OnClick)
@@ -259,7 +223,7 @@ internal abstract class UpdateRootTestFixture : MainActivityFixture() {
     }
 
     protected fun openUpdateSettings() {
-        compose.runOnIdle {
+        onIdle {
             (app.authentication as TestAuthentication).state.value = testAuthenticationState()
         }
         val settings = str(R.string.settings)
@@ -364,12 +328,6 @@ internal abstract class UpdateRootTestFixture : MainActivityFixture() {
     }
 }
 
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS",
-    application = UpdateRootApplication::class,
-    shadows = [UpdateSessionShadow::class, UpdateSessionParamsShadow::class],
-)
 internal class UpdateRootTest : UpdateRootTestFixture() {
     @Test
     fun optionalDiscoveryLeavesTheRestoringRootInPlaceAcrossRecreation() {
@@ -483,7 +441,7 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
             waitForState { it.canDownload }
             openUpdateSettings()
             val openDetails = updateSettingsRow()
-            openDetails.performScrollTo().performClick()
+            openDetails.scrollAndClick()
             val title = updateDetailsHeading()
             val update = text("Download update")
             val titleBounds = title.displayedBounds()
@@ -491,12 +449,10 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
             update.clickAction()
             compose.waitUntil(10_000) { app.fixture.progress != null }
             app.fixture.progress!!(617)
+            val info = ProgressBarRangeInfo(0.5f, 0f..1f)
             val progress =
                 node(
-                    SemanticsMatcher.expectValue(
-                        SemanticsProperties.ProgressBarRangeInfo,
-                        ProgressBarRangeInfo(0.5f, 0f..1f),
-                    ),
+                    SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, info),
                 )
             assertEquals(actionBounds, progress.displayedBounds())
             assertEquals(titleBounds, title.bounds())
@@ -549,15 +505,11 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
                     assertEquals(readingOffset, scroll.value())
                     assertEquals(headerBounds, header.bounds())
                     reader.assertIsFocused()
-                    error.performScrollTo().assertIsDisplayed()
+                    error.scrollAndAssertDisplayed()
                     detailStr(UpdatesR.string.updates_download)
-                        .performScrollTo()
-                        .assertIsDisplayed()
+                        .scrollAndAssertDisplayed()
                         .assertIsEnabled()
-                    detailStr(UiR.string.updates_close)
-                        .performScrollTo()
-                        .assertIsDisplayed()
-                        .performClick()
+                    detailStr(UiR.string.updates_close).scrollAndAssertDisplayed().performClick()
                     assertMissing(title)
                 }
             }
@@ -566,17 +518,16 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w360dp-h200dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun updateDetailsTooShortToPinTheActionsScrollToThem() {
+    fun updateDetailsTooShortToPinTheActionsScrollToThem(): Unit =
         withFontScale(1.5f) {
             app.fixture.response = UpdateInfo(null, updateRelease("99.0.0"))
             completeCheck()
             waitForState { it.canDownload }
             openUpdateDetails()
-            installedDetailText().performScrollTo().assertIsDisplayed()
-            updateDetailText("Download update").performScrollTo().assertIsDisplayed()
-            updateDetailText("Close").performScrollTo().assertIsDisplayed()
+            installedDetailText().scrollAndAssertDisplayed()
+            updateDetailText("Download update").scrollAndAssertDisplayed()
+            updateDetailText("Close").scrollAndAssertDisplayed()
         }
-    }
 
     @Test
     @Config(qualifiers = "en-rUS-w360dp-h300dp")
@@ -593,14 +544,12 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
             compose.runOnIdle { app.fixture.failCheck = true }
             check.performClick()
             val error = detailStr(UiR.string.updates_error_check).assertExists()
-            assertEquals(
-                LiveRegionMode.Polite,
-                error.fetchSemanticsNode().config[SemanticsProperties.LiveRegion],
-            )
-            val retry = updateDetailText("Retry check").assertIsDisplayed().assertIsEnabled()
+            val actual = error.fetchSemanticsNode().config[SemanticsProperties.LiveRegion]
+            assertEquals(LiveRegionMode.Polite, actual)
+            val retry = updateDetailText("Retry check").assertDisplayedAndEnabled()
             assertEquals(checkBounds, retry.bounds())
             assertChromeStationary(true)
-            error.performScrollTo().assertIsDisplayed()
+            error.scrollAndAssertDisplayed()
         }
 
     @Test
@@ -623,8 +572,8 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
                 )
             assertChromeStationary(false)
             assertEquals(actionBounds, updateDetailText("Download update").bounds())
-            version.performScrollTo().assertIsDisplayed()
-            size.performScrollTo().assertIsDisplayed()
+            version.scrollAndAssertDisplayed()
+            size.scrollAndAssertDisplayed()
         }
 
     @Test
@@ -648,13 +597,11 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
         returnFrom(granted.requestCode)
         val install = nextInstall()
         assertEquals(apkName, install.payload)
-        assertEquals(
-            PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED,
-            app.requestedUserAction,
-        )
+        val expected = PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED
+        assertEquals(expected, app.requestedUserAction)
         install.finish(PackageInstaller.STATUS_FAILURE_STORAGE)
         assertDisplayed("Android couldn’t install the update.")
-        text("Continue installation").assertIsEnabled().performClick()
+        text("Continue installation").assertEnabledAndClick()
         val retry = nextInstall()
         assertEquals(install.payload, retry.payload)
         retry.finish(PackageInstaller.STATUS_FAILURE_ABORTED)
@@ -683,7 +630,7 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
             waiting.assertIsDisplayed().assertIsNotEnabled().assertHasNoClickAction()
             assertEquals(actionBounds, waiting.bounds())
             fun actionFill(label: String) =
-                text(label).captureToImage().toPixelMap().let { pixels ->
+                text(label).pixels().let { pixels ->
                     pixels[pixels.width / 8, pixels.height / 2]
                 }
             val waitingFill = actionFill("Waiting to install")
@@ -697,7 +644,7 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
             val launched = nextInstall()
             assertEquals(waitingFill, actionFill("Installing…"))
             launched.finish(PackageInstaller.STATUS_FAILURE_ABORTED)
-            install.assertIsDisplayed().assertIsEnabled()
+            install.assertDisplayedAndEnabled()
             assertNoPlatformLaunch()
         }
     }
@@ -714,7 +661,7 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
                 app.updates.requireUpdate(RequiredUpdate(first.version))
             }
             val download = text("Download update")
-            download.assertIsDisplayed().performClick()
+            download.assertDisplayedAndClick()
             finishDownload()
             waitIdle { first in app.fixture.recoveredReleases }
             text("Waiting to install").assertIsNotEnabled()
@@ -726,7 +673,7 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
                 app.updates.requireUpdate(RequiredUpdate(replacement.version))
             }
             waitForState { it.candidate == replacement && it.canDownload }
-            download.assertIsEnabled().performClick()
+            download.assertEnabledAndClick()
             finishDownload("replacement.apk")
             val installer = nextInstall()
             assertEquals("replacement.apk", installer.payload)
@@ -734,7 +681,7 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
             obsolete.complete(Unit)
             assertDisplayed("Installing…")
             installer.finish(PackageInstaller.STATUS_FAILURE_ABORTED)
-            text("Continue installation").assertIsDisplayed().assertIsEnabled()
+            text("Continue installation").assertDisplayedAndEnabled()
             assertNoPlatformLaunch()
         }
     }
@@ -760,7 +707,7 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
         recreate()
         assertNoPlatformLaunch()
         // Clearing the system page can return to Okou without any terminal status.
-        install.assertIsEnabled().performClick()
+        install.assertEnabledAndClick()
         val reopened = nextLaunch().intent
         assertEquals(confirm.action, reopened.action)
         assertEquals(42, reopened.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1))
@@ -768,7 +715,7 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
         assertEquals(1, app.fixture.recoveredReleases.size)
         pending.finish(PackageInstaller.STATUS_FAILURE_ABORTED)
         title.assertIsDisplayed()
-        install.assertIsDisplayed().assertIsEnabled()
+        install.assertDisplayedAndEnabled()
         // A real cancellation ends that session. A fresh attempt must revalidate the APK.
         install.performClick()
         nextInstall().finish(PackageInstaller.STATUS_SUCCESS)
@@ -816,7 +763,7 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
         assertNoPlatformLaunch()
         updateSettingsRow().performScrollTo().clickAction()
         updateDetailsHeading().assertIsDisplayed()
-        updateDetailText("Continue installation").assertIsDisplayed().performClick()
+        updateDetailText("Continue installation").assertDisplayedAndClick()
         val pending = nextInstall()
         assertFalse(file.exists())
         assertEquals(file.name, pending.payload)
@@ -828,12 +775,6 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
     }
 }
 
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS",
-    application = UpdateRootApplication::class,
-    shadows = [UpdateSessionShadow::class, UpdateSessionParamsShadow::class],
-)
 internal class RequiredUpdateRootTest : UpdateRootTestFixture() {
     @Test
     @Config(qualifiers = "w240dp-h200dp")
@@ -843,7 +784,7 @@ internal class RequiredUpdateRootTest : UpdateRootTestFixture() {
         waitForState { it.required && it.check == UpdateCheck.Checking }
         val progress = node(indeterminateProgress)
         fun progressFillsCorner(): Boolean {
-            val pixels = progress.assertIsDisplayed().captureToImage().toPixelMap()
+            val pixels = progress.assertIsDisplayed().pixels()
             // The top row, at a point outside the full-screen action's pill and at its middle,
             // where the progress frame draws its edge.
             val x = with(compose.density) { 8.dp.roundToPx() }
@@ -858,10 +799,8 @@ internal class RequiredUpdateRootTest : UpdateRootTestFixture() {
         update.performClick()
         waitForState { it.transfer is UpdateTransfer.Downloading }
         assertEquals(bounds, progress.displayedBounds())
-        assertFalse(
-            "Preparing the download keeps the full-screen action shape",
-            progressFillsCorner(),
-        )
+        val diagnostic = "Preparing the download keeps the full-screen action shape"
+        assertFalse(diagnostic, progressFillsCorner())
         text("Preparing…").assertHasNoClickAction()
     }
 
@@ -875,13 +814,13 @@ internal class RequiredUpdateRootTest : UpdateRootTestFixture() {
             waitForState { it.required && it.canDownload }
             val action = strText(UpdatesR.string.updates_download)
             val bounds = action.displayedBounds()
-            installedDetailText().performScrollTo().assertIsDisplayed()
+            installedDetailText().scrollAndAssertDisplayed()
             assertEquals(bounds, action.displayedBounds())
             strText(UiR.string.updates_required).performScrollTo()
             action.performClick()
             assertEquals(bounds, strText(UiR.string.updates_preparing).displayedBounds())
             app.fixture.transfer.completeExceptionally(UpdateException(UpdateProblem.Integrity))
-            strText(UpdatesR.string.updates_error_integrity).performScrollTo().assertIsDisplayed()
+            strText(UpdatesR.string.updates_error_integrity).scrollAndAssertDisplayed()
             val retry = strText(UiR.string.updates_retry_download)
             assertEquals(bounds, retry.assertIsEnabled().displayedBounds())
         }
@@ -907,7 +846,7 @@ internal class RequiredUpdateRootTest : UpdateRootTestFixture() {
                     strText(UpdatesR.string.updates_check_compatible).displayedBounds()
                 val reader = node(hasScrollAction())
                 fun outlinePixel() =
-                    reader.captureToImage().toPixelMap().let {
+                    reader.pixels().let {
                         val inset = with(compose.density) { 2.dp.roundToPx() }
                         it[inset, it.height / 2]
                     }
@@ -932,11 +871,9 @@ internal class RequiredUpdateRootTest : UpdateRootTestFixture() {
                 assertEquals(installedBounds, installed.displayedBounds())
                 reader.assertIsFocused()
                 assertEquals(headingBounds, heading.bounds())
-                assertEquals(
-                    actionBounds,
-                    strText(UiR.string.updates_retry_check).displayedBounds(),
-                )
-                error.performScrollTo().assertIsDisplayed()
+                val actual = strText(UiR.string.updates_retry_check).displayedBounds()
+                assertEquals(actionBounds, actual)
+                error.scrollAndAssertDisplayed()
             }
         }
 
@@ -963,17 +900,17 @@ internal class RequiredUpdateRootTest : UpdateRootTestFixture() {
                 app.fixture.checkRejection = null
                 app.fixture.heldCheck = retryDiscovery
             }
-            text("Retry check").assertIsEnabled().performClick()
+            text("Retry check").assertEnabledAndClick()
             waitForState { it.check == UpdateCheck.Checking }
             text("Checking…").assertIsDisplayed()
             retryDiscovery.complete(Unit)
             waitForState { it.canDownload }
             val release = checkNotNull(app.updates.state.value.candidate)
-            text("Download update").assertIsEnabled().performClick()
+            text("Download update").assertEnabledAndClick()
             compose.runOnIdle { app.fixture.transfer.completeExceptionally(limited) }
             waitForState { it.transfer == UpdateTransfer.Waiting(release) }
             compose.runOnIdle { app.fixture.transfer = CompletableDeferred() }
-            text("Retry download").assertIsEnabled().performClick()
+            text("Retry download").assertEnabledAndClick()
             waitForState { it.transfer == UpdateTransfer.Downloading(release) }
             text("Preparing…").assertIsDisplayed()
         }

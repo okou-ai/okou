@@ -18,7 +18,7 @@ import ai.okou.android.designsystem.components.listsandrows.okouRowSelectable
 import ai.okou.android.designsystem.components.selectionandinput.OkouSwitchDefaults
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouSpace
-import ai.okou.android.state.rememberSettingsFlag
+import ai.okou.android.state.rememberSavedBoolean
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -419,9 +419,9 @@ fun SettingsMenuTrigger(
     menu: @Composable (expanded: Boolean, dismiss: () -> Unit) -> Unit,
     trigger: @Composable (Modifier, open: () -> Unit) -> Unit,
 ) {
-    var open by rememberSettingsFlag()
+    var open by rememberSavedBoolean()
     var focused by remember { mutableStateOf(false) }
-    var restoreFocus by rememberSettingsFlag()
+    var restoreFocus by rememberSavedBoolean()
     val pendingFallback = remember { PendingFallbackFocus() }
     val restoreInputMode = remember { PendingFallbackFocus() }
     val focus = remember { FocusRequester() }

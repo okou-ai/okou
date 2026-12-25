@@ -364,9 +364,9 @@ private fun WorkspaceContentHost(
         }
     }
 
-    // Keep Scaffold's composite key independent of conditional effects above it so nested
-    // saveable state (including SaveableStateProvider("workflow")) restores across recreation
-    // and direct-connector detours.
+    // Keep the root workspace host's composite key independent of conditional effects above it so
+    // nested saveable state (including SaveableStateProvider("workflow")) restores across
+    // recreation and direct-connector detours.
     key("workspace_scaffold") {
         WorkspaceScaffoldHost(state, session, backNavigation, pageContent)
     }

@@ -1,19 +1,7 @@
 package ai.okou.android.api
 
-import ai.okou.android.api.generated.CanonicalApi
-import ai.okou.android.api.generated.CanonicalEmptyArray
-import ai.okou.android.api.generated.ChatArchive
-import ai.okou.android.api.generated.ChatEvents
-import ai.okou.android.api.generated.ChatEventsEventsItemVariant1
-import ai.okou.android.api.generated.ChatEventsEventsItemVariant2
-import ai.okou.android.api.generated.ChatSnapshot
-import ai.okou.android.api.generated.ChatSnapshotVariant1
-import ai.okou.android.api.generated.ChatSnapshotVariant2
-import ai.okou.android.api.generated.Indicators
-import ai.okou.android.api.generated.IndicatorsThreadsValue
-import ai.okou.android.api.generated.ProjectArchive
-import ai.okou.android.enqueueBody
-import ai.okou.android.requireRequest
+import ai.okou.android.*
+import ai.okou.android.api.generated.*
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.*
@@ -73,14 +61,12 @@ class ChatReadBindingsTest {
     @Test
     fun snapshotBranchesReadAndRoundTripWithoutAnInventedTypeField() {
         val remote = json.decodeFromJsonElement<ChatSnapshot>(fixture.wire("snapshotRemote"))
-        assertTrue(remote is ChatSnapshotVariant1)
         remote as ChatSnapshotVariant1
         assertEquals(17L, remote.latestSeqId)
         assertEquals("https://storage.example/chat-snapshot", remote.url)
         assertEquals(fixture.wire("snapshotRemote"), json.encodeToJsonElement<ChatSnapshot>(remote))
 
         val empty = json.decodeFromJsonElement<ChatSnapshot>(fixture.wire("snapshotEmpty"))
-        assertTrue(empty is ChatSnapshotVariant2)
         empty as ChatSnapshotVariant2
         assertSame(CanonicalEmptyArray, empty.chatThreads)
         assertSame(JsonNull, empty.latestSeqId)
@@ -137,10 +123,8 @@ class ChatReadBindingsTest {
     @Test
     fun mapsRootArraysAndArchiveInputDefaultsCompileAndDecodeThroughRealSerializers() {
         val indicators = json.decodeFromJsonElement<Indicators>(fixture.wire("indicators"))
-        assertEquals(
-            JsonPrimitive("unread"),
-            json.encodeToJsonElement(indicators.threads.values.single()),
-        )
+        val expected = JsonPrimitive("unread")
+        assertEquals(expected, json.encodeToJsonElement(indicators.threads.values.single()))
         val map =
             json.decodeFromJsonElement<Map<String, IndicatorsThreadsValue>>(
                 fixture.wire("indicators").jsonObject.getValue("threads"),

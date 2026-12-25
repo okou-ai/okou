@@ -99,9 +99,9 @@ function FormatOptions({
     { returnObjects: true },
   );
   const platform = useGet(create.imagePlatform$);
-  const selectPlatform = useSet(create.imagePlatform$);
+  const selectPlatform = useSet(create.selectImagePlatform$);
   const selected = useGet(create.imageSize$);
-  const select = useSet(create.imageSize$);
+  const select = useSet(create.selectImageSize$);
   const Close = mobile ? DrawerPrimitive.Close : PopoverClose;
   const item = (
     <PopoverItem className="min-h-11 text-sm aria-pressed:bg-state-selected" />
@@ -125,7 +125,6 @@ function FormatOptions({
             <button
               key={name}
               type="button"
-              title={name}
               aria-label={name}
               aria-pressed={name === platform}
               className="flex h-11 items-center justify-center rounded-lg hover:bg-state-hover aria-pressed:bg-state-selected sm:h-8"
@@ -175,7 +174,7 @@ export function ComposerImageSize({
 }) {
   const { t } = useTranslation();
   const selected = useGet(create.imageSize$);
-  const selectPlatform = useSet(create.imagePlatform$);
+  const selectPlatform = useSet(create.selectImagePlatform$);
   const label = t(($) => {
     return $.chat.composer.create.imageSize;
   });
@@ -189,7 +188,6 @@ export function ComposerImageSize({
     <button
       type="button"
       aria-label={`${label} · ${value}`}
-      title={value}
       className="@max-[600px]/composer:@container/size flex h-8 min-w-8 basis-16 items-center justify-center gap-0.5 rounded-lg text-xs text-muted-foreground hover:bg-state-hover data-popup-open:bg-state-hover composer-wide:basis-auto composer-wide:shrink-0 composer-wide:gap-1.5 composer-wide:px-2"
     >
       {selected ? (

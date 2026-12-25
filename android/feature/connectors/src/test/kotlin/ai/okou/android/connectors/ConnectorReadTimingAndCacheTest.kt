@@ -1,35 +1,19 @@
 package ai.okou.android.connectors
 
-import ai.okou.android.CONNECTOR_CALENDAR
-import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
-import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
-import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
-import ai.okou.android.CONNECTOR_SLACK_ACCOUNT
-import ai.okou.android.ConnectorApiFixture
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.releaseLatches
+import ai.okou.android.connectors.ConnectorAccountPolicyChoice as PolicyChoice
+import ai.okou.android.connectors.ConnectorTarget as Target
 import ai.okou.android.state.ConnectorDirectoryScope
 import androidx.lifecycle.viewModelScope
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 import kotlin.time.TimeSource
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.MainCoroutineDispatcher
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.asCoroutineDispatcher
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.job
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.*
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -63,7 +47,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
     @Test
     fun anOlderDirectoryOverviewCannotRestoreDeniedServiceAccounts() =
         withModel("slack") { fixture, model ->
-            val calendarTarget = ConnectorTarget.Builtin(CONNECTOR_CALENDAR)
+            val calendarTarget = Target.Builtin(CONNECTOR_CALENDAR)
             model.await { it.connected.data?.containsKey(calendarTarget) == true }
             val captured = CountDownLatch(1)
             fixture.overviewReplyStarted = captured
@@ -80,7 +64,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 release.countDown()
                 val overview = model.await { it.connected.startedAt == null }.connected.data
                 assertNull(overview?.get(calendarTarget))
-                assertNotNull(overview?.get(ConnectorTarget.Builtin("slack")))
+                assertNotNull(overview?.get(Target.Builtin("slack")))
             }
         }
 
@@ -88,8 +72,8 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
     fun overviewDenialEvictsCachedServiceAccountsInsteadOfResurfacingStaleCache() {
         val clock = TestTimeSource()
         withModel(CONNECTOR_CALENDAR, clock = clock) { fixture, model ->
-            val calendarTarget = ConnectorTarget.Builtin(CONNECTOR_CALENDAR)
-            val slackTarget = ConnectorTarget.Builtin("slack")
+            val calendarTarget = Target.Builtin(CONNECTOR_CALENDAR)
+            val slackTarget = Target.Builtin("slack")
             assertEquals(2, model.uiState.value.selectedAccountContent?.size)
             val policies = model.memberPolicies
 
@@ -103,11 +87,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
             val policyGate = CountDownLatch(1)
             try {
                 fixture.policyWriteReplyGate = policyGate
-                policies.savePolicy(
-                    calendarTarget,
-                    CONNECTOR_CALENDAR_PRIMARY,
-                    ConnectorAccountPolicyChoice.Deny,
-                )
+                policies.savePolicy(calendarTarget, CONNECTOR_CALENDAR_PRIMARY, PolicyChoice.Deny)
                 fixture.policyWriteReplyStarted.awaitReady()
                 assertFalse(policies.state.value.pendingPolicies.isEmpty())
 
@@ -156,7 +136,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                     firstSessionFailure.complete(it)
                 },
             ) { fixture, model ->
-                val calendarTarget = ConnectorTarget.Builtin(CONNECTOR_CALENDAR)
+                val calendarTarget = Target.Builtin(CONNECTOR_CALENDAR)
                 model.setOpen(true)
                 model.select(calendarTarget)
                 model.setFilter(ConnectorBrowseFilter(null, "email"))
@@ -167,7 +147,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                         it.accounts.data != null &&
                         it.matches?.entries?.data != null
                 }
-                model.select(ConnectorTarget.Builtin("slack"))
+                model.select(Target.Builtin("slack"))
                 model.await { it.detail.data?.entry?.slug == "slack" }
 
                 val policies = model.memberPolicies
@@ -203,7 +183,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                     policies.savePolicy(
                         calendarTarget,
                         CONNECTOR_CALENDAR_PRIMARY,
-                        ConnectorAccountPolicyChoice.Deny,
+                        PolicyChoice.Deny,
                     )
                     fixture.policyWriteReplyStarted.awaitReady()
                     assertFalse(policies.state.value.pendingPolicies.isEmpty())
@@ -233,9 +213,8 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 override fun isDispatchNeeded(context: CoroutineContext): Boolean =
                     Thread.currentThread() !== mainThread
 
-                override fun dispatch(context: CoroutineContext, block: Runnable) {
+                override fun dispatch(context: CoroutineContext, block: Runnable) =
                     executor.execute(block)
-                }
             }
         try {
             var isAuthorized = true
@@ -249,13 +228,11 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 onSessionFailure = { error ->
                     sessionFailures++
                     isAuthorized = false
-                    if (!firstFailure.complete(error)) {
-                        secondFailure.complete(error)
-                    }
+                    if (!firstFailure.complete(error)) secondFailure.complete(error)
                 },
             ) { fixture, model ->
                 model.setOpen(true)
-                model.select(ConnectorTarget.Builtin(CONNECTOR_CALENDAR))
+                model.select(Target.Builtin(CONNECTOR_CALENDAR))
                 // The overview arrives before account inspection. With Calendar selected,
                 // only inspection can set Slack's status. Let it finish so the rename
                 // triggers the first session failure.
@@ -326,10 +303,10 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
 
     private fun verifyReceiptAfterAuthorizationHostDisposes(accountsFirst: Boolean) =
         withModel(CONNECTOR_CALENDAR) { fixture, directory ->
-            val calendarTarget = ConnectorTarget.Builtin(CONNECTOR_CALENDAR)
-            val slackTarget = ConnectorTarget.Builtin("slack")
+            val calendarTarget = Target.Builtin(CONNECTOR_CALENDAR)
+            val slackTarget = Target.Builtin("slack")
             directory.await { it.connected.data?.get(slackTarget) != null }
-            val changes = mutableListOf<Pair<ConnectorTarget, String?>>()
+            val changes = mutableListOf<Pair<Target, String?>>()
             val authorization =
                 ConnectorModel(
                     fixture.service,
@@ -399,8 +376,8 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
     @Test
     fun visibleExternalChangeSupersedesAnInFlightOverview() =
         withModel(CONNECTOR_CALENDAR) { fixture, directory ->
-            val calendarTarget = ConnectorTarget.Builtin(CONNECTOR_CALENDAR)
-            val slackTarget = ConnectorTarget.Builtin("slack")
+            val calendarTarget = Target.Builtin(CONNECTOR_CALENDAR)
+            val slackTarget = Target.Builtin("slack")
             directory.await { it.connected.data?.get(calendarTarget) != null }
             val started = CountDownLatch(1)
             val release = CountDownLatch(1)
@@ -455,18 +432,14 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
 
             val settled = model.awaitProblem(ConnectorProblem.Failed)
             assertNull(settled.selectedAccountContent)
-            assertNull(settled.connected.data?.get(ConnectorTarget.Builtin(CONNECTOR_CALENDAR)))
-            assertNotNull(settled.connected.data?.get(ConnectorTarget.Builtin("slack")))
+            assertNull(settled.connected.data?.get(Target.Builtin(CONNECTOR_CALENDAR)))
+            assertNotNull(settled.connected.data?.get(Target.Builtin("slack")))
         }
 
     @Test
     fun olderReceiptKeepsThePolicyJustSaved() = withHeldAccountList { fixture, model, release ->
         val id = CONNECTOR_CALENDAR_PRIMARY
-        model.memberPolicies.savePolicy(
-            ConnectorTarget.Builtin(CONNECTOR_CALENDAR),
-            id,
-            ConnectorAccountPolicyChoice.Deny,
-        )
+        model.memberPolicies.savePolicy(Target.Builtin(CONNECTOR_CALENDAR), id, PolicyChoice.Deny)
         model.await { it.selectedPolicy(id)?.enabled == false }
         release()
 
@@ -480,17 +453,13 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
     fun uncertainPolicyWriteDuringVerificationRechecksCommittedPolicyAgainstOriginalReceipt() =
         withHeldAccountList { fixture, model, release ->
             val id = CONNECTOR_CALENDAR_PRIMARY
-            val calendarTarget = ConnectorTarget.Builtin(CONNECTOR_CALENDAR)
+            val calendarTarget = Target.Builtin(CONNECTOR_CALENDAR)
             val key = ConnectorAccountKey(calendarTarget, id)
             val releaseReplacement = CountDownLatch(1)
             fixture.accountsReplyGate = releaseReplacement
             try {
                 fixture.losePolicyReply = true
-                model.memberPolicies.savePolicy(
-                    calendarTarget,
-                    id,
-                    ConnectorAccountPolicyChoice.Deny,
-                )
+                model.memberPolicies.savePolicy(calendarTarget, id, PolicyChoice.Deny)
                 withTimeout(10.seconds) {
                     model.memberPolicies.state.first { key !in it.pendingPolicies }
                 }
@@ -522,7 +491,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
             assertNotNull(model.uiState.value.accounts.confirmedAt)
 
             fixture.rejectPolicyWrite = 403
-            model.setMemberPolicy(CONNECTOR_CALENDAR_PRIMARY, ConnectorAccountPolicyChoice.Deny)
+            model.setMemberPolicy(CONNECTOR_CALENDAR_PRIMARY, PolicyChoice.Deny)
             policies.awaitPolicyFailure()
             assertNull(
                 model.uiState.value.account(CONNECTOR_CALENDAR, CONNECTOR_CALENDAR_PRIMARY).policy,
@@ -546,17 +515,14 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 firstAccountsGate.await()
             }
             try {
-                model.select(ConnectorTarget.Builtin("slack"))
+                model.select(Target.Builtin("slack"))
                 withTimeout(10.seconds) { firstAccountsStarted.await() }
                 model.await { it.detail.startedAt != null && it.accounts.startedAt != null }
                 fixture.onAccountListReply = null
                 fixture.denyPolicyReads = true
                 fixture.policyReadReplyGate = restartedPolicyGate
-                policies.savePolicy(
-                    ConnectorTarget.Builtin("slack"),
-                    CONNECTOR_SLACK_ACCOUNT,
-                    ConnectorAccountPolicyChoice.AllowHour,
-                )
+                val builtin = Target.Builtin("slack")
+                policies.savePolicy(builtin, CONNECTOR_SLACK_ACCOUNT, PolicyChoice.AllowHour)
                 policies.awaitPolicyFailure()
             } finally {
                 fixture.detailReplyGate = null
@@ -581,7 +547,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 snapshotClock = testTimeSource,
             ) { fixture, model ->
                 model.setOpen(true)
-                model.select(ConnectorTarget.Builtin(CONNECTOR_CALENDAR))
+                model.select(Target.Builtin(CONNECTOR_CALENDAR))
                 model.uiState.first {
                     it.browse.data != null &&
                         it.connected.data != null &&
@@ -698,7 +664,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
         selectedAccountContent?.single { it.id == id }?.policy
 
     private suspend fun ConnectorModel.prepareCalendarRepair(fixture: ConnectorApiFixture) {
-        await { it.connected.data?.get(ConnectorTarget.Builtin("slack")) != null }
+        await { it.connected.data?.get(Target.Builtin("slack")) != null }
         startBrowserAuth(CONNECTOR_CALENDAR_SECONDARY, open = true)
         fixture.reauthorizeCalendar()
     }

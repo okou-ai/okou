@@ -5,21 +5,14 @@ import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.runtime.*
+import androidx.compose.ui.test.*
 import androidx.test.core.app.ApplicationProvider
 import java.text.SimpleDateFormat
 import java.time.Instant
 import java.util.Locale
 import java.util.TimeZone
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -69,17 +62,14 @@ class LocalActivityDatesTest : CoreUiContentFixture() {
         val yesterday = millis("2024-06-03T03:40:00Z")
         val yesterdayMorning = millis("2024-06-02T14:20:00Z")
         val old = millis("2023-12-28T15:00:00Z")
+        val items = listOf(futureYear, tomorrow, today, yesterday, yesterdayMorning, old, null)
         val groups =
-            dates.groupByDay(
-                listOf(futureYear, tomorrow, today, yesterday, yesterdayMorning, old, null),
-            ) {
+            dates.groupByDay(items) {
                 it
             }
 
-        assertEquals(
-            listOf("Jan 1, 2025", "Jun 4", "Today", "Yesterday", "Dec 28, 2023", null),
-            groups.keys.map { it?.let(dates::dayLabel) },
-        )
+        val expected = listOf("Jan 1, 2025", "Jun 4", "Today", "Yesterday", "Dec 28, 2023", null)
+        assertEquals(expected, groups.keys.map { it?.let(dates::dayLabel) })
         assertEquals(listOf(yesterday, yesterdayMorning), groups[dates.dayOf(yesterday)])
         assertEquals(listOf(null), groups[null])
         assertEquals("10:00", dates.clockTime(old))
@@ -105,20 +95,14 @@ class LocalActivityDatesTest : CoreUiContentFixture() {
 
             Settings.System.putString(context.contentResolver, Settings.System.TIME_12_24, "12")
             val utc12 = formatClockTime(context, Locale.US, instant, utc)
-            assertTrue(
-                "Expected 12h UTC time in $utc12",
-                utc12.contains("6:30") && utc12.contains("PM"),
-            )
+            val message = "Expected 12h UTC time in $utc12"
+            assertTrue(message, utc12.contains("6:30") && utc12.contains("PM"))
             val japan12 = formatClockTime(context, Locale.JAPAN, instant, utc)
-            assertTrue(
-                "Expected Japanese 12h UTC time in $japan12",
-                japan12.contains("6:30") && !japan12.contains("PM"),
-            )
+            val diagnostic = "Expected Japanese 12h UTC time in $japan12"
+            assertTrue(diagnostic, japan12.contains("6:30") && !japan12.contains("PM"))
             val pacific12 = formatShortDateTime(context, Locale.US, instant, pacific)
-            assertTrue(
-                "Expected 12h Pacific time in $pacific12",
-                pacific12.contains("10:30") && pacific12.contains("AM"),
-            )
+            val failureMessage = "Expected 12h Pacific time in $pacific12"
+            assertTrue(failureMessage, pacific12.contains("10:30") && pacific12.contains("AM"))
         }
 
     @Test
@@ -145,12 +129,10 @@ class LocalActivityDatesTest : CoreUiContentFixture() {
             val overrideRevision = mutableIntStateOf(0)
             val useOverride = mutableStateOf(false)
             @Composable
-            fun Timestamps() {
-                ProvideSystemTimeFormatRevision {
-                    Column {
-                        Text(rememberShortDateTime(firstInstant))
-                        Text(rememberShortDateTime(secondInstant))
-                    }
+            fun Timestamps() = ProvideSystemTimeFormatRevision {
+                Column {
+                    Text(rememberShortDateTime(firstInstant))
+                    Text(rememberShortDateTime(secondInstant))
                 }
             }
             compose.setContent {
@@ -210,20 +192,15 @@ class LocalActivityDatesTest : CoreUiContentFixture() {
             val dates = LocalActivityDates.forContext(context, nowMillis = now, zone = utc)
 
             assertEquals("Today", dates.dayLabel(dates.dayOf(now)))
-            assertEquals(
-                "Yesterday",
-                dates.dayLabel(dates.dayOf(millis("2025-12-16T12:00:00Z"))),
-            )
+            assertEquals("Yesterday", dates.dayLabel(dates.dayOf(millis("2025-12-16T12:00:00Z"))))
             assertEquals("Today 09:15", dates.timestamp(millis("2025-12-17T09:15:00Z")))
             assertEquals("09:15", dates.compactTimestamp(millis("2025-12-17T09:15:00Z")))
             val sameYear = dates.compactTimestamp(millis("2025-11-05T12:00:00Z"))
             assertTrue("Expected month/day without year in $sameYear", sameYear.contains("Nov"))
             assertTrue("Did not expect current year in $sameYear", !sameYear.contains("2025"))
             val priorYear = dates.compactTimestamp(millis("2024-12-20T12:00:00Z"))
-            assertTrue(
-                "Expected month/day and year in $priorYear",
-                priorYear.contains("Dec") && priorYear.contains("2024"),
-            )
+            val diagnostic = "Expected month/day and year in $priorYear"
+            assertTrue(diagnostic, priorYear.contains("Dec") && priorYear.contains("2024"))
         }
 
     private fun withTimeSettings(

@@ -148,10 +148,8 @@ class MessageArtifactLinkTest {
             )) {
             assertNull(inlineBad, inlineImageSource(inlineBad))
         }
-        assertEquals(
-            "external-image:https://files.example.org/photo.png?signature=example",
-            inlineImageSource("https://files.example.org/a/../photo.png?signature=example"),
-        )
+        val actual = inlineImageSource("https://files.example.org/a/../photo.png?signature=example")
+        assertEquals("external-image:https://files.example.org/photo.png?signature=example", actual)
     }
 
     @Test
@@ -250,15 +248,10 @@ class MessageArtifactLinkTest {
     @Test
     fun legacyFilePathsNormalizeToEnvironmentCdnOrigin() {
         val prod = pub("/f/reader/id/report.pdf#page=2")
-        assertEquals(
-            "https://cdn.vm0.io/artifacts/user_reader/id/report.pdf#page=2",
-            prod?.canonicalLink,
-        )
+        val expectedText = "https://cdn.vm0.io/artifacts/user_reader/id/report.pdf#page=2"
+        assertEquals(expectedText, prod?.canonicalLink)
         val stg = pub("/f/user_reader/id/slide.pptx", stagingWeb, stagingApi)
-        assertEquals(
-            "https://cdn.vm7.io/artifacts/user_reader/id/slide.pptx",
-            stg?.canonicalLink,
-        )
+        assertEquals("https://cdn.vm7.io/artifacts/user_reader/id/slide.pptx", stg?.canonicalLink)
         assertEquals(ArtifactKind.PresentationFile, stg?.kind)
     }
 
@@ -277,10 +270,8 @@ class MessageArtifactLinkTest {
 
         val plus = auth("${fileApi}file-789&filename=Quarterly+Chart+%2B+Notes.png")
         assertEquals("Quarterly Chart + Notes.png", plus?.filename)
-        assertEquals(
-            "${fileApi}file-789&filename=Quarterly%20Chart%20%2B%20Notes.png",
-            plus?.canonicalLink,
-        )
+        val expectedText = "${fileApi}file-789&filename=Quarterly%20Chart%20%2B%20Notes.png"
+        assertEquals(expectedText, plus?.canonicalLink)
 
         for (bad in
             listOf(
@@ -315,10 +306,8 @@ class MessageArtifactLinkTest {
             assertEquals(url, ArtifactKind.Image, pub(url)?.kind)
         }
         val vidUrl = "$tpl/video/df99de74-8eea-420c-86d1-c104ba5ba6b6/video-df99de74.mp4"
-        assertEquals(
-            ArtifactKind.Video,
-            (parseMessageArtifact(vidUrl) as? MessageArtifact.PublishedFile)?.kind,
-        )
+        val actualKind = (parseMessageArtifact(vidUrl) as? MessageArtifact.PublishedFile)?.kind
+        assertEquals(ArtifactKind.Video, actualKind)
         for (url in
             listOf(
                 "$tpl/presentation/920c6119-1833-4902-bda9-327af1bd8f7f/data-report-presentation.html",
@@ -405,11 +394,8 @@ class MessageArtifactLinkTest {
             "${fileApi}file-7&filename=Chart%20v1.png",
             "${fileApi}file-7",
         )
-        assertSameId(
-            "https://cdn.vm0.io/artifacts/user_reader/id/report.pdf",
-            "/f/reader/id/report.pdf#page=1",
-            "/f/reader/id/report.pdf#page=2",
-        )
+        val expected = "https://cdn.vm0.io/artifacts/user_reader/id/report.pdf"
+        assertSameId(expected, "/f/reader/id/report.pdf#page=1", "/f/reader/id/report.pdf#page=2")
 
         val pv = "https://pv-demo.okou.app/"
         val slide = parseMessageArtifact("${pv}#slide-2") as? MessageArtifact.PublishedSite
@@ -504,10 +490,8 @@ class MessageArtifactLinkTest {
                 fileId = "file-ref-1",
                 artifactId = "art-ref-1",
             )
-        assertEquals(
-            ArtifactQuoteMetadata("file-ref-1", "spec.pdf", "art-ref-1"),
-            preview.resolveQuoteMetadata(),
-        )
+        val expected = ArtifactQuoteMetadata("file-ref-1", "spec.pdf", "art-ref-1")
+        assertEquals(expected, preview.resolveQuoteMetadata())
 
         val withoutArtifactId = preview.copy(access = preview.access?.copy(artifactId = null))
         assertEquals(
@@ -531,12 +515,9 @@ class MessageArtifactLinkTest {
             ),
         )
         val externalId = externalMediaPreviewId("https://cdn.example.com/photo.png")
-        checkAbsent(
-            ArtifactPreviewState(
-                id = externalId,
-                item = ArtifactItem(externalId, "photo.png", ArtifactKind.Image, null),
-            ),
-        )
+        val item = ArtifactItem(externalId, "photo.png", ArtifactKind.Image, null)
+        val state = ArtifactPreviewState(id = externalId, item = item)
+        checkAbsent(state)
         checkAbsent(previewWithAccess("art-1", fileId = "  "))
         checkAbsent(previewWithAccess("art-2", title = " ", fileId = "file-2"))
         for (problem in

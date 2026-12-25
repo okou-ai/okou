@@ -47,8 +47,8 @@ or to Dashboard when the last shell ends.
 **Desktop** opens in view-only mode. Choose **Take control** to send input.
 The computer name opens details. The **Desktop** menu switches back to Dashboard
 or Terminal, ending the desktop session. Choose **Stop control** to keep
-watching without sending input, or **Disconnect** to end the stream. Reconnecting
-starts in view-only mode.
+watching without sending input, or **Disconnect** to end the stream and return to
+the same computer’s **Dashboard**. Reconnecting starts in view-only mode.
 
 **Shortcuts** sets the destination while controlling the focused desktop.
 The remote computer is selected by default and receives shortcuts including
@@ -71,14 +71,19 @@ The viewer uses the bundled node's private iroh mux. Desktop and Terminal
 each require a separate single-use grant. The session never stores screen images
 on disk. **Display** offers display switching on supported hosts, zoom, and
 capture ceilings of 1080p (default), 1440p or 2160p. Confirming a new ceiling
-reconnects in view-only mode. Pinch to zoom. With local shortcuts, use ⌘0 to
-fit or ⌘1 for actual pixels. Drag to pan in view-only mode, or use **Pan**
-while controlling. Click the connection indicator for resolution, capture limit,
-route, latency and frame rate.
+reconnects in view-only mode. Desktop remembers the confirmed limit for each
+computer until you switch workspaces, sign out or quit Okou.
 
-Open **Clipboard** even while viewing. On supported desktops, take control in
-the panel to preview and send a new text or image copy, or copy a new remote
-item to this Mac. The clipboard stream closes when control ends.
+Pinch to zoom. With local shortcuts, use ⌘0 to fit or ⌘1 for actual pixels.
+Drag to pan in view-only mode, or use **Pan** while controlling. Click the
+connection indicator for resolution, capture limit, route, latency and frame rate.
+
+Open **Clipboard** even while viewing. On supported desktops, take control to
+preview and send a new local copy. To receive text or an image, copy it while
+the remote desktop has input focus. Opening **Clipboard** pauses reception but
+keeps the last complete item for **Copy to this Mac**. Switching apps, resuming
+input or ending control clears the preview. Nothing replaces the local
+clipboard until you click **Copy to this Mac**.
 
 For protected PR previews, the development app accepts the test environment's
 `OKOU_PREVIEW_API_BYPASS` at launch. It is used only for API requests to the

@@ -1,5 +1,7 @@
 use std::time::Instant as StdInstant;
 
+#[cfg(test)]
+use tokio::sync::watch;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant as TokioInstant;
 
@@ -13,6 +15,8 @@ use super::{AcquireResult, CowPoolConfig, CowPoolError, PreparedCowSlot};
 pub(crate) struct CowPoolHandle {
     commands: mpsc::UnboundedSender<CowPoolCommand>,
     cleanup: mpsc::UnboundedSender<oneshot::Sender<()>>,
+    #[cfg(test)]
+    snapshots: watch::Receiver<CowPoolSnapshot>,
 }
 
 enum CowPoolCommand {
@@ -33,6 +37,8 @@ struct CowPoolActor {
     pool: CowPool,
     commands: mpsc::UnboundedReceiver<CowPoolCommand>,
     cleanup: mpsc::UnboundedReceiver<oneshot::Sender<()>>,
+    #[cfg(test)]
+    snapshots: watch::Sender<CowPoolSnapshot>,
 }
 
 impl CowPoolHandle {
@@ -47,15 +53,24 @@ impl CowPoolHandle {
     fn from_pool(pool: CowPool) -> Self {
         let (commands, command_rx) = mpsc::unbounded_channel();
         let (cleanup, cleanup_rx) = mpsc::unbounded_channel();
+        #[cfg(test)]
+        let (snapshot_tx, snapshots) = watch::channel(pool.snapshot());
         tokio::spawn(
             CowPoolActor {
                 pool,
                 commands: command_rx,
                 cleanup: cleanup_rx,
+                #[cfg(test)]
+                snapshots: snapshot_tx,
             }
             .run(),
         );
-        Self { commands, cleanup }
+        Self {
+            commands,
+            cleanup,
+            #[cfg(test)]
+            snapshots,
+        }
     }
 
     /// Pre-warm the initial ready-slot buffer.
@@ -103,6 +118,11 @@ impl CowPoolHandle {
             .expect("COW pool actor stopped before snapshot");
         response.await.expect("COW pool actor dropped snapshot")
     }
+
+    #[cfg(test)]
+    pub(super) fn subscribe_snapshots(&self) -> watch::Receiver<CowPoolSnapshot> {
+        self.snapshots.clone()
+    }
 }
 
 impl CowPoolActor {
@@ -110,6 +130,9 @@ impl CowPoolActor {
         let mut commands_open = true;
         let mut cleanup_open = true;
         loop {
+            #[cfg(test)]
+            self.publish_snapshot();
+
             if !commands_open && !cleanup_open {
                 break;
             }
@@ -127,6 +150,8 @@ impl CowPoolActor {
                     match cleanup {
                         Some(done) => {
                             self.pool.cleanup().await;
+                            #[cfg(test)]
+                            self.publish_snapshot();
                             let _ = done.send(());
                             return;
                         }
@@ -155,6 +180,20 @@ impl CowPoolActor {
         }
 
         self.pool.cleanup().await;
+        #[cfg(test)]
+        self.publish_snapshot();
+    }
+
+    #[cfg(test)]
+    fn publish_snapshot(&self) {
+        let next = self.pool.snapshot();
+        self.snapshots.send_if_modified(|current| {
+            if *current == next {
+                return false;
+            }
+            *current = next;
+            true
+        });
     }
 
     fn handle_command(&mut self, command: CowPoolCommand) {

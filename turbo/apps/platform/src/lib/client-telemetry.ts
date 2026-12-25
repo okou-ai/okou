@@ -8,6 +8,7 @@ import { nowDate } from "./time.ts";
 
 // The browser-visible token is a write-only credential whose dataset scope is
 // the security boundary for this direct-ingest client.
+const AXIOM_EDGE_DOMAIN = "us-east-1.aws.edge.axiom.co";
 const AXIOM_CLIENT_TELEMETRY_DATASET = "vm0-client-telemetry-prod";
 const CLIENT_TELEMETRY_SERVICE_NAME = "Okou-app";
 const NANOSECONDS_PER_MILLISECOND = 1_000_000;
@@ -222,6 +223,7 @@ function createTelemetryClientCache(): (token: string) => Axiom {
     }
     const client = new Axiom({
       token,
+      edge: AXIOM_EDGE_DOMAIN,
       onError(error) {
         L.warn("Axiom client telemetry failed", { error });
       },

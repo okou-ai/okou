@@ -2212,8 +2212,16 @@ pub(super) async fn register_proxy(
     source_ip: &str,
     telemetry: &mut JobTelemetry,
 ) -> RunnerResult<NetworkLogSession> {
-    let network_log_path = config.log_paths.network_log(context.run_id);
-    let proxy_log_path = config.log_paths.proxy_log(context.run_id);
+    // An empty path disables JSONL output in both the addon and the Rust
+    // writer. Keep the registration for live usage, auth and DNS readiness.
+    let (network_log_path, proxy_log_path) = if context.debug_run {
+        (
+            config.log_paths.network_log(context.run_id),
+            config.log_paths.proxy_log(context.run_id),
+        )
+    } else {
+        Default::default()
+    };
     let run_id_str = context.run_id.to_string();
     let cli_agent_type = normalized_cli_agent_type(&context.cli_agent_type);
     let registration = proxy::SandboxRegistration {

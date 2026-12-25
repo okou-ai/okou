@@ -1,6 +1,6 @@
 package ai.okou.android.chat
 
-import ai.okou.android.remotedevices.ChromeProfile
+import ai.okou.android.*
 import kotlinx.serialization.json.*
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -40,13 +40,10 @@ class HistoryProjectionContractTest {
                 HistoryInlineReference.Project(id),
                 HistoryInlineReference.Computer(
                     id,
-                    listOf(
-                        ChromeProfile(other, "Office"),
-                        ChromeProfile(id, "个人"),
-                    ),
+                    listOf(ComputerChromeProfile(other, "Office"), ComputerChromeProfile(id, "个人")),
                 ),
                 HistoryInlineReference.Artifact(id),
-                HistoryInlineReference.Template(Json.parseToJsonElement(template).jsonObject),
+                HistoryInlineReference.Template(parseJsonObject(template)),
                 HistoryInlineReference.WorkspaceFile(id, "src/Weekly", false),
                 HistoryInlineReference.WorkspaceFile(id, "src/Weekly", true),
                 HistoryInlineReference.Skill(id, "skills/Weekly", "personal"),
@@ -70,25 +67,41 @@ class HistoryProjectionContractTest {
               {"type":"chat_thread","threadId":"invalid","titleSnapshot":"Weekly"},
               {"type":"project","nameSnapshot":"Weekly"},
               {"type":"remote_device","deviceId":"$id","nameSnapshot":"Weekly","chromeProfiles":[{"profileId":"bad","name":"Private"}]},
+              {"type":"remote_device","deviceId":"$id","nameSnapshot":"Weekly","chromeProfiles":[]},
               {"type":"template","titleSnapshot":"Weekly","template":{"type":"document","selection":{}}}
             ]}
         """
                     .trimIndent(),
             )
         val blocks = projectUserMessageBlocks(document)
-        assertEquals(List(4) { HistoryBlockKind.Unsupported }, blocks.map { it.kind })
+        assertEquals(List(5) { HistoryBlockKind.Unsupported }, blocks.map { it.kind })
         assertEquals("", blocks.userSummaryText())
+    }
+
+    @Test
+    fun plainComputerReferenceDecodesWithoutChromeProfilesAndFormatsPlainLabel() {
+        val id = "12345678-1234-4234-8234-123456789abc"
+        val document =
+            Json.parseToJsonElement(
+                """{"version":1,"parts":[{"type":"remote_device","deviceId":"$id","nameSnapshot":"Mac"}]}""",
+            )
+        val blocks = projectUserMessageBlocks(document)
+        assertEquals(
+            listOf(HistoryInlineReference.Computer(id, emptyList())),
+            blocks.map { it.inlineReference },
+        )
+        assertEquals("Mac", blocks.userSummaryText())
     }
 
     @Test
     fun everyHistoryPrefixConformsToTheActualWebSemantics() {
         val fixture =
-            Json.parseToJsonElement(
-                    checkNotNull(javaClass.getResource("/api-bindings/chat-history-semantics.json"))
-                        .readText(),
-                )
-                .jsonObject
-        val threadId = fixture.getValue("threadId").jsonPrimitive.content
+            parseJsonObject(
+                checkNotNull(javaClass.getResource("/api-bindings/chat-history-semantics.json"))
+                    .readText(),
+            )
+
+        val threadId = fixture.str("threadId")
         for (history in fixture.getValue("histories").jsonArray.map { it.jsonObject }) {
             val rows = history.getValue("rows").jsonArray.map { HistoryEvent.decode(it.jsonObject) }
             for (checkpoint in history.getValue("checkpoints").jsonArray.map { it.jsonObject }) {
@@ -97,7 +110,7 @@ class HistoryProjectionContractTest {
                 val byId = prefix.associateBy { it.id }
                 val actual = projectEvents(prefix, threadId)
                 val expected = checkpoint.getValue("expected").jsonObject
-                val label = "${history.getValue("name").jsonPrimitive.content} at prefix $length"
+                val label = "${history.str("name")} at prefix $length"
                 assertEquals(
                     label,
                     expected.getValue("activeRunId").jsonPrimitive.contentOrNull,
@@ -115,11 +128,7 @@ class HistoryProjectionContractTest {
                         )
                     }
                 assertEquals(label, expected.getValue("events"), JsonArray(events))
-                assertEquals(
-                    label,
-                    expected.getValue("execution").jsonPrimitive.content,
-                    actual.execution.name.lowercase(),
-                )
+                assertEquals(label, expected.str("execution"), actual.execution.name.lowercase())
                 assertEquals(
                     label,
                     expected.getValue("workSteps").jsonPrimitive.int,

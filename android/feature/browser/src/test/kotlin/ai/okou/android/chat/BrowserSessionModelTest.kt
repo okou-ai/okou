@@ -1,35 +1,17 @@
 package ai.okou.android.chat
 
-import ai.okou.android.SuspendGate
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.httpError
-import ai.okou.android.cancelAndJoinFixtureJobs
+import ai.okou.android.*
+import ai.okou.android.api.*
 import ai.okou.android.chat.BrowserAuthorizationModel.ApprovalState.*
 import ai.okou.android.chat.BrowserAuthorizationModel.Entry as AuthEntry
 import ai.okou.android.chat.FollowupState.*
-import ai.okou.android.completeOnExit
-import ai.okou.android.requireRequest
-import ai.okou.android.withMockApiTransport
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicInteger
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.*
-import kotlinx.coroutines.withContext
-import okhttp3.mockwebserver.Dispatcher
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -81,10 +63,7 @@ class BrowserSessionModelTest {
         dispatcher: Dispatcher? = null,
         block: suspend (MockWebServer, BrowserSessionService) -> Unit,
     ) =
-        withMockApiTransport(
-            tokens = { "token" },
-            dispatcher = dispatcher,
-        ) { server, transport ->
+        withMockApiTransport(tokens = { "token" }, dispatcher = dispatcher) { server, transport ->
             block(server, CanonicalBrowserSessionService(transport))
         }
 
@@ -130,9 +109,8 @@ class BrowserSessionModelTest {
     fun summariesFollowMountedConversationsAndRetainForegroundHandoffContent() =
         withModelServer { server, model, _ ->
             server.enqueueSession()
-            server.enqueueSession(
-                browserSessionWire(threadId = otherThread, name = "Other browser"),
-            )
+            val body = browserSessionWire(threadId = otherThread, name = "Other browser")
+            server.enqueueSession(body)
             server.enqueueSession(
                 browserSessionWire(threadId = otherThread, name = "Refreshed browser"),
             )
@@ -194,20 +172,16 @@ class BrowserSessionModelTest {
                 service.read(BROWSER_TEST_THREAD),
             )
             server.enqueue(httpStatusResponse(404))
-            assertEquals(
-                BrowserSessionSummary(BrowserSessionStatus.Stopped),
-                service.read(BROWSER_TEST_THREAD),
-            )
+            val expected = BrowserSessionSummary(BrowserSessionStatus.Stopped)
+            assertEquals(expected, service.read(BROWSER_TEST_THREAD))
             server.enqueue(
                 httpStatusResponse(403)
                     .setBody(
                         """{"error":{"code":"BROWSER_AUTHORIZATION_REQUIRED","message":"Enable browser"}}""",
                     ),
             )
-            assertEquals(
-                BrowserSessionStatus.AuthorizationRequired,
-                service.read(BROWSER_TEST_THREAD).status,
-            )
+            val actualStatus = service.read(BROWSER_TEST_THREAD).status
+            assertEquals(BrowserSessionStatus.AuthorizationRequired, actualStatus)
             server.enqueue(
                 httpStatusResponse(403)
                     .setBody("""{"error":{"code":"FORBIDDEN","message":"No access"}}"""),
@@ -264,10 +238,8 @@ class BrowserSessionModelTest {
             model.awaitEntry { it.summary != null }
             changes.emit(ChatChanges(resync = true))
             model.awaitEntry { it.failed }
-            assertEquals(
-                BrowserSessionStatus.Live,
-                model.state.value[BROWSER_TEST_THREAD]?.summary?.status,
-            )
+            val actualStatus = model.state.value[BROWSER_TEST_THREAD]?.summary?.status
+            assertEquals(BrowserSessionStatus.Live, actualStatus)
             model.deactivate(BROWSER_TEST_THREAD)
             model.activate(BROWSER_TEST_THREAD)
             model.awaitEntry { it.summary?.status == BrowserSessionStatus.Stopped }
@@ -312,9 +284,7 @@ class BrowserSessionModelTest {
             status = 401,
             body = """{"error":{"code":"UNAUTHORIZED","message":"Expired"}}""",
         ) { failures ->
-            assertTrue(
-                (failures.single() as? ApiFailure.Http)?.status == 401,
-            )
+            assertTrue((failures.single() as? ApiFailure.Http)?.status == 401)
         }
 
     @Test
@@ -322,9 +292,8 @@ class BrowserSessionModelTest {
         val changes = MutableSharedFlow<ChatChanges>()
         withModelServer(changes = changes) { server, model, _ ->
             server.enqueueSession(browserSessionWire(name = "First browser"))
-            server.enqueueSession(
-                browserSessionWire(threadId = otherThread, name = "Other browser"),
-            )
+            val body = browserSessionWire(threadId = otherThread, name = "Other browser")
+            server.enqueueSession(body)
             server.enqueueSession(
                 browserSessionWire(threadId = otherThread, name = "Updated other"),
             )
@@ -454,10 +423,8 @@ class BrowserSessionModelTest {
             ownerScope.launch { invalidations.collect(model::onChatChanges) }
             AuthEnv(this, model, invalidations, continuation).block()
             if (onSend == null) {
-                assertTrue(
-                    "Unexpected sendInput: ${continuation.sends}",
-                    continuation.sends.isEmpty(),
-                )
+                val diagnostic = "Unexpected sendInput: ${continuation.sends}"
+                assertTrue(diagnostic, continuation.sends.isEmpty())
             }
         }
     }
@@ -605,10 +572,8 @@ class BrowserSessionModelTest {
             setReceipt(FollowupDelivery.Revoked)
             assertEquals(Revoked, observed(withPrompt).followup)
         }
-        browserTest(
-            read,
-            initialReceipts = mapOf((targetThreadId to browserId) to FollowupDelivery.Rejected),
-        ) {
+        val initialReceipts = mapOf((targetThreadId to browserId) to FollowupDelivery.Rejected)
+        browserTest(read, initialReceipts = initialReceipts) {
             activate(withPrompt)
             assertEquals(Rejected, observed(withPrompt).followup)
             setReceipt()

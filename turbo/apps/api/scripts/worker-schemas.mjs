@@ -275,7 +275,7 @@ function rewriteReferences(file, output, checker, lazy) {
 
 // Analyze one module at a time. Bind by declaration identity so an alias
 // works and shadowing cannot turn a parameter into a schema factory.
-export function lowerSchemas(path, text) {
+function lowerSchemas(path, text) {
   const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
   const options = { noLib: true, noResolve: true, types: [] };
   const program = ts.createProgram([path], options, {

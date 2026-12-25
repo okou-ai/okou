@@ -14,16 +14,10 @@ import com.google.android.play.core.install.InstallState
 import com.google.android.play.core.install.InstallStateUpdatedListener
 import com.google.android.play.core.install.model.InstallErrorCode
 import com.google.android.play.core.install.model.UpdateAvailability
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.*
 import kotlinx.coroutines.test.runTest
-import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
-import org.junit.Before
-import org.junit.Test
+import org.junit.*
+import org.junit.Assert.*
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -283,10 +277,8 @@ internal class PlayUpdateOrderingTest : PlayUpdateOrderingFixture() {
         play.setBytesDownloaded(150)
         play.userCancelsDownload()
         play.setUpdateAvailable(43)
-        assertEquals(
-            UpdateAvailability.UPDATE_AVAILABLE,
-            play.appUpdateInfo.result.updateAvailability(),
-        )
+        val actualUpdateAvailability = play.appUpdateInfo.result.updateAvailability()
+        assertEquals(UpdateAvailability.UPDATE_AVAILABLE, actualUpdateAvailability)
         refreshDuring { deliverProgress() }
         assertEquals(43, flow.status.versionCode)
         assertEquals(PlayCheck.Available, flow.status.step)

@@ -487,7 +487,11 @@ extension WorkspaceStore {
       composer: ComposerDraftStore(
         target: .unassigned, commands: commands, graph: resources.store, didFail: { _ in }),
       viewer: MessageAttachmentStore(
-        commands: commands, graph: resources.store, didFail: { [weak self] in self?.handle($0) }),
+        commands: commands,
+        artifacts: MessageArtifactStore(
+          service: commands.artifacts, webURL: webURL, markdown: messageMarkdown,
+          graph: resources.store, didFail: { [weak self] in self?.handle($0) }),
+        didFail: { [weak self] in self?.handle($0) }),
       transition: transition)
     newChatSubmission = submission
     defer {

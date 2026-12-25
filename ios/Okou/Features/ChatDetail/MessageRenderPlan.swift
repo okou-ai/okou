@@ -104,7 +104,9 @@ struct MessageRenderPlan: Sendable {
   let hasStableHeight: Bool
   let hasIndependentUnits: Bool
 
-  init(content: AttributedString, source: String, context: Context) {
+  init(content parsed: AttributedString, source: String, context: Context) {
+    let streaming = context.action?.isStreaming == true
+    let content = streaming ? Self.streamingPrefix(parsed) : parsed
     if let artifacts = context.artifacts {
       resources = MessageArtifactBody.resources(content, resolve: artifacts.resource)
     } else {
@@ -147,8 +149,32 @@ struct MessageRenderPlan: Sendable {
     } else {
       root = Self.artifactUnits(content, source: source, context: context)
     }
-    hasStableHeight = root.hasStableHeight
+    // A partial paragraph can be shorter than the durable message with the same source.
+    hasStableHeight = !streaming && root.hasStableHeight
     hasIndependentUnits = root.hasIndependentUnits
+  }
+
+  /// Foundation treats an unfinished bold span or table header as literal prose. Hold only
+  /// that suffix until the next parse, leaving completed blocks and code untouched.
+  private static func streamingPrefix(_ content: AttributedString) -> AttributedString {
+    guard let (intent, paragraph) = content.runs[\.presentationIntent].last,
+      case .paragraph? = intent?.components.first?.kind
+    else { return content }
+    for run in content[paragraph].runs {
+      guard run.link == nil, run.imageURL == nil,
+        run.inlinePresentationIntent?.contains(.code) != true
+      else { continue }
+      let text = String(content[run.range].characters)
+      if run.range.lowerBound == paragraph.lowerBound, text.first == "|" {
+        return AttributedString(content[..<paragraph.lowerBound])
+      }
+      guard let marker = text.firstMatch(of: #/\*\*(?=\S|$)/#) else { continue }
+      let start = content.characters.index(
+        run.range.lowerBound,
+        offsetBy: text.distance(from: text.startIndex, to: marker.range.lowerBound))
+      return AttributedString(content[..<start])
+    }
+    return content
   }
 
   private static func artifactUnits(

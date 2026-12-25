@@ -1,30 +1,17 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityFileFixture
-import ai.okou.android.CHAT_DATE
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PROJECT
-import ai.okou.android.TestImeController
-import ai.okou.android.selectionRange
-import ai.okou.android.setOkouContent
-import ai.okou.android.waitMainIdle
-import ai.okou.android.withKeyboardInput
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
+import ai.okou.android.*
+import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import java.io.IOException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.withContext
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -129,7 +116,7 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
             desc("Folder, ${folder.path}").assertIsDisplayed()
             assertMissing("Searching…", "No references available")
 
-            compose.runOnIdle {
+            onIdle {
                 assertTrue(checkNotNull(ime.connection).setComposingText("src", 1))
             }
             advance(300)
@@ -195,7 +182,7 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
     }
 
     @Test
-    fun disconnectAndNewHostReplaceOnlyTheSearchResults() {
+    fun disconnectAndNewHostReplaceOnlyTheSearchResults() =
         render(
             search = { connection, query ->
                 when {
@@ -227,7 +214,6 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
             waitExists(hasText("No references available"))
             input.assertIsFocused().assertTextContains("Keep @docs")
         }
-    }
 
     @Test
     fun reconnectDoesNotCarryKeyboardSelectionToAnIdenticalPath() =
@@ -242,7 +228,7 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
                 input.performClick().performTextInput("@notes")
                 advance(300)
                 waitDesc("Folder, ${folder.path}")
-                input.performKeyInput { pressKey(Key.DirectionDown) }
+                input.press(Key.DirectionDown)
                 desc("Folder, ${folder.path}").assertIsSelected()
                 compose.runOnIdle {
                     host = CHAT_PROJECT
@@ -273,7 +259,7 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
                 input.selectNextSuggestion()
                 input.assertIsFocused()
                 // Remove the normal @ completion space to leave exactly one part.
-                input.performKeyInput { pressKey(Key.Backspace) }
+                input.press(Key.Backspace)
                 val state = model.uiState.value
                 assertTrue(state.canSend(target))
                 assertTrue(state.attachments(target).isEmpty())
@@ -287,7 +273,7 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w600dp-h160dp")
-    fun compactSearchUsesItsOwnQueryAndBackKeepsTheOriginalRange() {
+    fun compactSearchUsesItsOwnQueryAndBackKeepsTheOriginalRange() =
         render(search = { _, query -> if (query == "src") listOf(file) else listOf(folder) }) {
             model ->
             val draft = "Read @docs later"
@@ -307,7 +293,6 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
             assertEquals(caret, input.selectionRange())
             assertTrue(model.uiState.value.mentions(target).isEmpty())
         }
-    }
 
     @Test
     fun movingFromAGapToANoteRetiresTheSameQueryInFlight() {
@@ -370,10 +355,8 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
             val draft = checkNotNull(model.uiState.value.draft(target))
             assertEquals("Read @${file.path} later", draft.textGaps.first().text)
             assertEquals("See @${folder.path} ", draft.feedbackBlocks.single().noteText)
-            assertEquals(
-                ComposerMentionTarget.WorkspaceFile(CHAT_PROJECT, file.path, "file"),
-                draft.textGaps.first().mentions.single().target,
-            )
+            val expected = ComposerMentionTarget.WorkspaceFile(CHAT_PROJECT, file.path, "file")
+            assertEquals(expected, draft.textGaps.first().mentions.single().target)
             assertEquals(
                 ComposerMentionTarget.WorkspaceFile(CHAT_PROJECT, folder.path, "directory"),
                 draft.feedbackBlocks.single().noteMentions.single().target,

@@ -1,16 +1,6 @@
 package ai.okou.android
 
-import ai.okou.android.artifacts.ArtifactContent
-import ai.okou.android.artifacts.ArtifactItem
-import ai.okou.android.artifacts.ArtifactKind
-import ai.okou.android.artifacts.ArtifactPreviewMediaState
-import ai.okou.android.artifacts.ArtifactPreviewState
-import ai.okou.android.artifacts.AudioArtifactPreview
-import ai.okou.android.artifacts.MediaAudioSource
-import ai.okou.android.artifacts.MediaStream
-import ai.okou.android.artifacts.MediaVideoSource
-import ai.okou.android.artifacts.VideoViewerPage
-import ai.okou.android.artifacts.ViewerMediaSource
+import ai.okou.android.artifacts.*
 import ai.okou.android.core.media.R as MediaR
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
@@ -20,13 +10,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import androidx.compose.ui.unit.width
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -36,12 +23,11 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import org.junit.After
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Test
 import org.robolectric.annotation.Config
 
-@Config(sdk = [35], qualifiers = "en-rUS-w800dp-h800dp")
+@Config(qualifiers = "en-rUS-w800dp-h800dp")
 internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
 
     private val app: TestOkouApplication
@@ -89,8 +75,8 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
 
         // Before Play, player is unmounted yet speed and mute controls are actionable.
         assertNull(players.current)
-        val speed = tag("artifact_media_speed").assertIsDisplayed().assertIsEnabled()
-        tag("artifact_media_mute").assertIsDisplayed().assertIsEnabled()
+        val speed = tag("artifact_media_speed").assertDisplayedAndEnabled()
+        tag("artifact_media_mute").assertDisplayedAndEnabled()
 
         speed.performClick()
         text("1x · Normal").assertIsDisplayed().assertIsSelected()
@@ -109,8 +95,7 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
 
         // Live toggle unmutes and updates playback speed on the mounted ExoPlayer.
         desc(string(MediaR.string.artifact_unmute)).performClick()
-        speed.performClick()
-        text("2x").performClick()
+        clickThrough(speed, text("2x"))
         compose.runOnIdle {
             assertEquals(1f, mounted.volume, 0f)
             assertEquals(2f, mounted.playbackParameters.speed, 0f)
@@ -149,10 +134,8 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
             assertEquals(1f, player.playbackParameters.pitch, 0f)
             assertEquals(0f, player.volume, 0f)
         }
-        assertDisplayed(
-            desc(string(MediaR.string.artifact_playback_speed, "0.75x")),
-            desc(string(MediaR.string.artifact_unmute)),
-        )
+        val actionLabel = desc(string(MediaR.string.artifact_playback_speed, "0.75x"))
+        assertDisplayed(actionLabel, desc(string(MediaR.string.artifact_unmute)))
     }
 
     @Test
@@ -435,18 +418,14 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
         val playLandscape = desc(pauseLabel).bounds()
         val sliderLandscape = desc(sliderLabel).bounds()
         val muteLandscape = tag("artifact_media_mute").bounds()
-        assertTrue(
-            "Expected single-row slider >= 160dp in short landscape, got $sliderLandscape",
-            sliderLandscape.width >= 160.dp,
-        )
+        val message = "Expected single-row slider >= 160dp in short landscape, got $sliderLandscape"
+        assertTrue(message, sliderLandscape.width >= 160.dp)
         assertTrue(
             "Expected play and slider on same horizontal row ($playLandscape vs $sliderLandscape)",
             abs((playLandscape.top - sliderLandscape.top).value) <= 12f,
         )
-        assertTrue(
-            "Expected mute on same horizontal row ($muteLandscape vs $sliderLandscape)",
-            abs((muteLandscape.top - sliderLandscape.top).value) <= 12f,
-        )
+        val diagnostic = "Expected mute on same horizontal row ($muteLandscape vs $sliderLandscape)"
+        assertTrue(diagnostic, abs((muteLandscape.top - sliderLandscape.top).value) <= 12f)
 
         // Narrow phone at 200% font scale (320x640dp): reflowed with >= 48dp touch targets and
         // unclipped time inside the control bar.
@@ -460,10 +439,8 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
         val controlsBounds = tag("artifact_video_controls").bounds()
         val sliderNarrow = desc(sliderLabel).bounds()
         val durationNarrow = partialText("1:02:03").bounds()
-        assertTrue(
-            "Expected full-width slider >= 96dp, got $sliderNarrow",
-            sliderNarrow.width >= 96.dp,
-        )
+        val failureMessage = "Expected full-width slider >= 96dp, got $sliderNarrow"
+        assertTrue(failureMessage, sliderNarrow.width >= 96.dp)
         assertTrue(
             "Expected duration inside controls ($durationNarrow vs $controlsBounds)",
             durationNarrow.bottom <= controlsBounds.bottom + 1.dp &&
@@ -480,10 +457,7 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
         val audioBounds = tag("artifact_audio_player").bounds()
         val audioSlider = desc(sliderLabel).bounds()
         val audioDuration = partialText("1:02:03").bounds()
-        assertTrue(
-            "Expected scrubbable audio slider, got $audioSlider",
-            audioSlider.width >= 96.dp,
-        )
+        assertTrue("Expected scrubbable audio slider, got $audioSlider", audioSlider.width >= 96.dp)
         assertTrue(
             "Expected audio time inside player ($audioDuration vs $audioBounds)",
             audioDuration.bottom <= audioBounds.bottom + 1.dp &&
@@ -507,13 +481,12 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
 
             // Escape closes the menu and restores focus to the speed trigger.
             speedButton.performClick()
-            text("1x · Normal").assertIsDisplayed().assertIsFocused().press(Key.Escape)
+            text("1x · Normal").assertDisplayedAndFocused().press(Key.Escape)
             waitGone(hasText("1x · Normal"), 5_000)
             speedButton.assertIsFocused()
 
             // Selecting a wider rate (1.25x) restores focus without shifting button width.
-            speedButton.performClick()
-            text("1.25x").performClick()
+            clickThrough(speedButton, text("1.25x"))
             waitGone(hasText("1x · Normal"), 5_000)
             speedButton.assertIsFocused()
             assertEquals(widthAt1x, speedButton.bounds().width)
@@ -526,9 +499,7 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
     }
 
     private fun audioSource(url: String, cacheKey: String) =
-        MediaAudioSource(
-            stream = MediaStream(url = url.toHttpUrl(), video = false, cacheKey = cacheKey),
-        )
+        MediaAudioSource(MediaStream(url = url.toHttpUrl(), video = false, cacheKey = cacheKey))
 
     private fun videoSource(
         url: String,
@@ -619,10 +590,8 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
         val touch = node.fetchSemanticsNode().touchBoundsInRoot
         val minWidth = with(compose.density) { touch.width.toDp() }
         val minHeight = with(compose.density) { touch.height.toDp() }
-        assertTrue(
-            "Expected touch target >= 48dp, got ${minWidth}x$minHeight",
-            minWidth >= 48.dp && minHeight >= 48.dp,
-        )
+        val diagnostic = "Expected touch target >= 48dp, got ${minWidth}x$minHeight"
+        assertTrue(diagnostic, minWidth >= 48.dp && minHeight >= 48.dp)
     }
 
     private fun string(resId: Int, vararg args: Any): String = app.getString(resId, *args)

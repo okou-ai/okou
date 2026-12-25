@@ -32,10 +32,8 @@ class ConversationDaysTest {
                 reply("late", "2026-12-22T00:10:00Z"),
                 prompt("today", "2026-12-22T08:00:00Z"),
             )
-        assertEquals(
-            mapOf("old" to "Dec 18", "yesterday" to "Yesterday", "late" to "Today"),
-            labels,
-        )
+        val expected = mapOf("old" to "Dec 18", "yesterday" to "Yesterday", "late" to "Today")
+        assertEquals(expected, labels)
     }
 
     @Test

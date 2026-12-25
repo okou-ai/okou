@@ -99,7 +99,7 @@ function SubscriptionProviderMarks() {
   return (
     <span
       aria-hidden="true"
-      className="flex items-center gap-1 opacity-70 brightness-0 transition-[filter,opacity] group-hover:opacity-100 group-hover:brightness-100 group-data-popup-open:opacity-100 group-data-popup-open:brightness-100 dark:invert dark:group-hover:invert-0 dark:group-data-popup-open:invert-0"
+      className="flex items-center gap-1 opacity-70 brightness-0 transition-[filter] group-hover:opacity-100 group-hover:brightness-100 group-data-popup-open:opacity-100 group-data-popup-open:brightness-100 dark:invert dark:group-hover:invert-0 dark:group-data-popup-open:invert-0"
     >
       {SUBSCRIPTION_PROVIDERS.map((type) => {
         return <ProviderIcon key={type} type={type} size={16} />;

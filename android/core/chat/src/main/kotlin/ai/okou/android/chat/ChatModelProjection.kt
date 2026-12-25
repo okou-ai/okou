@@ -36,3 +36,6 @@ fun SetThreadModelRequestCodexServiceTier?.toChatServiceTier() =
             ChatArchiveChatThreadsItemServiceTier.ULTRAFAST
         null -> null
     }
+
+fun sameConversationModel(a: String?, b: String?): Boolean =
+    a == b || isAutoDefaultModel(a) && isAutoDefaultModel(b)

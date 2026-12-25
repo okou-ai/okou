@@ -1,38 +1,11 @@
 package ai.okou.android.connectors
 
-import ai.okou.android.ActivityComposeFixture
-import ai.okou.android.CONNECTOR_AUTHORIZATION_URL
-import ai.okou.android.CONNECTOR_CALENDAR
-import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
-import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
-import ai.okou.android.CONNECTOR_EXAMPLE_DEVICE_CODE
-import ai.okou.android.CONNECTOR_EXAMPLE_EXTERNAL_CODE
-import ai.okou.android.ConnectorApiFixture
-import ai.okou.android.SettingsSheet
-import ai.okou.android.assertDisplayed
-import ai.okou.android.assertMissing
-import ai.okou.android.bounds
+import ai.okou.android.*
 import ai.okou.android.designsystem.foundations.OkouControl
-import ai.okou.android.displayedBounds
-import ai.okou.android.focus
-import ai.okou.android.inTag
-import ai.okou.android.politeLiveRegion
-import ai.okou.android.press
-import ai.okou.android.releaseLatches
-import ai.okou.android.runWithManualClock
-import ai.okou.android.setOkouContent
-import ai.okou.android.stateDesc
-import ai.okou.android.textLayoutResult
-import ai.okou.android.waitMainIdle
-import ai.okou.android.withCheckedActivities
-import ai.okou.android.withTestFontScale
-import ai.okou.android.withTouchMode
 import android.content.Intent
 import android.os.Looper
 import androidx.browser.customtabs.CustomTabsIntent
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
@@ -41,22 +14,15 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpRect
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.width
+import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 internal fun withAccountsGate(fixture: ConnectorApiFixture, block: () -> Unit) {
     val gate = CountDownLatch(1)
@@ -69,7 +35,7 @@ internal fun withAccountsGate(fixture: ConnectorApiFixture, block: () -> Unit) {
     }
 }
 
-@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp")
+@Config(qualifiers = "en-rUS-w412dp-h892dp")
 internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
     private val sheetTag = "connector-sheet"
     private val inputTag = "connector-input"
@@ -121,7 +87,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
         }
 
     @Test
-    fun searchSkeletonWaitsForDispatchAndDisappearsWhenTheReadIsRetired() {
+    fun searchSkeletonWaitsForDispatchAndDisappearsWhenTheReadIsRetired() =
         compose.withConnectorHub(snapshotClock = TestTimeSource()) { fixture, model ->
             val row = hasTestTag("connector-$CONNECTOR_CALENDAR")
             waitAny(row)
@@ -182,7 +148,6 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
                 }
             }
         }
-    }
 
     @Test
     fun coldConnectedCategoryWaitsForBothReadsAndKeepsItsSkeleton() {
@@ -240,11 +205,8 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
                 val skeletonBounds = skeleton.bounds()
                 assertEquals(16.dp, skeletonBounds.left)
                 assertEquals(searchBar.right, skeletonBounds.right)
-                val bars =
-                    compose.onAllNodes(
-                        hasTestTag("workspace_tool_skeleton_text") and inTag(skeletonTag),
-                        useUnmergedTree = true,
-                    )
+                val matcher = hasTestTag("workspace_tool_skeleton_text") and inTag(skeletonTag)
+                val bars = compose.onAllNodes(matcher, useUnmergedTree = true)
                 bars.assertCountEquals(6)
                 bars[0].assertHeightIsEqualTo(OkouControl.skeletonLine)
                 bars[1].assertHeightIsEqualTo(OkouControl.skeletonLine)
@@ -264,7 +226,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
                         .toDp()
                 }
             val searchBar = tag("chat_search_bar").bounds()
-            tag("connector-new-custom").assertIsDisplayed().assertIsEnabled()
+            tag("connector-new-custom").assertDisplayedAndEnabled()
             val newLabelBounds = unmergedText("New").bounds()
             val initialRowBounds = connectedRowInitial.bounds()
             assertEquals(16.dp, connectedBounds.left)
@@ -278,9 +240,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             tag("connector-gmail").assertHeightIsAtLeast(72.dp)
             val filter = selectConnectedOnlyFilter()
             text("Meetings").performClick()
-            filter.assert(
-                stateDesc("Connected only · Meetings"),
-            )
+            filter.assert(stateDesc("Connected only · Meetings"))
             tag("chat_search_query").performTextReplacement("calendar@example.com")
             waitAny(confirmedRow)
             assertMissing(unmergedText("查看日程、查找空闲时间和创建会议。"))
@@ -288,13 +248,10 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             val addAccount = compose.awaitNode(hasText("Add account"))
             val touchBounds = addAccount.fetchSemanticsNode().touchBoundsInRoot
             assertTrue(touchBounds.height >= with(compose.density) { 48.dp.toPx() })
-            val action = addAccount.getUnclippedBoundsInRoot()
-            val accountRow =
-                compose
-                    .onNodeWithTag("connector-account-$CONNECTOR_CALENDAR_PRIMARY")
-                    .getUnclippedBoundsInRoot()
+            val action = addAccount.bounds()
+            val accountRow = tag("connector-account-$CONNECTOR_CALENDAR_PRIMARY").bounds()
             val permissions = text("Permissions")
-            val permissionsBounds = permissions.getUnclippedBoundsInRoot()
+            val permissionsBounds = permissions.bounds()
             // The hero card's actions share one row inside its 20dp padding, at equal widths 8dp
             // apart, above the accounts card, which spans the same width as the hero card.
             assertEquals(accountRow.left + 20.dp, action.left)
@@ -311,7 +268,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun deviceSetupUsesACurrentChoiceAndWaitsAfterOpeningTheProvider() {
+    fun deviceSetupUsesACurrentChoiceAndWaitsAfterOpeningTheProvider() =
         compose.withConnectorHub(
             includeGrantExamples = true,
             requireDeviceEnvironment = true,
@@ -327,7 +284,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             waitGone(hasText("Live workspace"))
             submit.assertIsNotEnabled()
             text("Test workspace").performClick().assertIsSelected()
-            submit.assertIsEnabled().performClick()
+            submit.assertEnabledAndClick()
             compose.waitText(CONNECTOR_EXAMPLE_DEVICE_CODE)
             assertEquals(1, fixture.deviceStartRequests.get())
 
@@ -335,7 +292,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             val browserError = "Couldn’t open a browser."
             compose.waitForIdle()
             withCheckedActivities(compose.activity.application) {
-                submit.assertIsEnabled().performClick()
+                submit.assertEnabledAndClick()
                 assertDisplayed(
                     node(hasText(browserError) and footer),
                     text(CONNECTOR_EXAMPLE_DEVICE_CODE),
@@ -343,7 +300,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
                 assertEquals(0, fixture.devicePollRequests.get())
             }
             fixture.devicePollStatus = "denied"
-            submit.assertIsEnabled().performClick()
+            submit.assertEnabledAndClick()
             val denial = "The provider denied authorization."
             compose.waitText(denial)
             assertMissing(browserError, CONNECTOR_EXAMPLE_DEVICE_CODE)
@@ -351,8 +308,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             node(hasText(denial) and footer).assertIsDisplayed().assert(politeLiveRegion)
             node(hasText("Continue to provider") and footer)
                 .assertIsDisplayed()
-                .assertIsEnabled()
-                .performClick()
+                .assertEnabledAndClick()
             compose.waitText(CONNECTOR_EXAMPLE_DEVICE_CODE)
             assertMissing(denial)
             assertEquals(2, fixture.deviceStartRequests.get())
@@ -368,7 +324,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             fixture.devicePollReplyGate = poll
             fixture.deviceAccountReplyGate = account
             releaseLatches(poll, account) {
-                submit.assertIsEnabled().performClick()
+                submit.assertEnabledAndClick()
                 val waiting = "Waiting for authorization…"
                 compose.waitText(waiting)
                 assertEquals(actionBounds, text(waiting).assertIsNotEnabled().bounds())
@@ -387,7 +343,6 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             compose.waitText("Device account")
             assertEquals(2, fixture.devicePollRequests.get())
         }
-    }
 
     @Test
     fun directAuthorizationKeepsTheFormThroughAccountConfirmation() =
@@ -405,7 +360,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             fixture.manualReplyGate = grant
             fixture.manualAccountReplyGate = account
             releaseLatches(grant, account) {
-                submit.assertIsEnabled().performClick()
+                submit.assertEnabledAndClick()
                 compose.waitText("Checking…")
                 assertStableChecking(field to fieldBounds, checkingBounds = bounds)
                 grant.countDown()
@@ -436,7 +391,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             assertEquals(limitBounds, field.bounds())
             field.performTextReplacement("invalid-fixture-code")
             val rejectionBounds = field.bounds()
-            confirm.assertIsEnabled().performClick()
+            confirm.assertEnabledAndClick()
             val failure = "Code verification failed."
             compose.waitText(failure)
             field.assertError(failure)
@@ -450,14 +405,14 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             releaseLatches(codeReplyGate, accountReplyGate) {
                 field.performTextReplacement("  $CONNECTOR_EXAMPLE_EXTERNAL_CODE  ")
                 val fieldBounds = field.bounds()
-                confirm.assertIsEnabled().performClick()
+                confirm.assertEnabledAndClick()
                 compose.waitUntil(10_000) { fixture.externalCodeRequests.get() == 2 }
                 assertStableChecking(field to fieldBounds, cancel to cancelBounds)
                 codeReplyGate.countDown()
                 val check = "Check authorization"
                 compose.waitText(check)
                 assertDisplayed("The outcome is still unconfirmed.")
-                text(check).assertIsEnabled().performClick()
+                text(check).assertEnabledAndClick()
                 waitIdle { fixture.externalAccountReadStarted.count == 0L }
                 assertStableChecking(field to fieldBounds, cancel to cancelBounds)
             }
@@ -485,11 +440,11 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
                 restoration.emulateSavedInstanceStateRestore()
                 compose.waitText(pending)
                 val check = text("Check authorization")
-                check.assertIsEnabled().performClick()
+                check.assertEnabledAndClick()
                 waitIdle { fixture.externalCodeRequests.get() == 2 }
                 compose.waitText(pending)
                 fixture.externalCodeStillCompleting = false
-                check.assertIsEnabled().performClick()
+                check.assertEnabledAndClick()
                 waitIdle { fixture.externalAccountReadStarted.count == 0L }
                 restoration.emulateSavedInstanceStateRestore()
                 compose.waitText("Checking…")
@@ -517,13 +472,12 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             tag(inputTag).performTextReplacement(CONNECTOR_EXAMPLE_EXTERNAL_CODE)
             text("Confirm code").performClick()
             compose.waitText("Check authorization")
-            text("Cancel").assertIsEnabled().performClick()
+            text("Cancel").assertEnabledAndClick()
             compose.waitGoneTag(sheetTag)
             withAccountsGate(fixture) {
                 clock += 30.seconds
                 restoration.emulateSavedInstanceStateRestore()
-                tag("connector-detail").assertIsDisplayed()
-                assertMissing(tag(sheetTag))
+                assertDisplayedWithout(tag("connector-detail"), tag(sheetTag))
                 fixture.failAccountReads = false
             }
             compose.waitText("Verified account")
@@ -572,7 +526,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
                 unmergedTag("content-read-failure-illustration")
                     .assertWidthIsEqualTo(OkouControl.emptyStateMark)
             assertEquals(16.dp, label.bounds().top - illustration.bounds().bottom)
-            desc("Back").assertIsEnabled().performClick()
+            desc("Back").assertEnabledAndClick()
             assertDisplayed("Permissions")
         }
 
@@ -614,9 +568,8 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             node(hasText("工作日历") and panel).assertIsDisplayed()
             awaitAnyMatch(rename).performClick()
             input.assertTextContains("工作日历").performTextReplacement("  Team calendar  ")
-            text("Save").assertIsEnabled().performClick()
-            val confirmedName = hasText("Team calendar") and panel
-            awaitAnyMatch(confirmedName).assertIsDisplayed()
+            text("Save").assertEnabledAndClick()
+            awaitAnyMatch(hasText("Team calendar") and panel).assertIsDisplayed()
             assertEquals(1, fixture.renameRequests.get())
         }
     }
@@ -698,8 +651,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             input.performTextReplacement(updatedDraft)
             input.assertTextContains(updatedDraft)
             text("Cancel").performClick()
-            node(rename).assertIsDisplayed()
-            assertMissing(node(refreshFeedback))
+            assertDisplayedWithout(node(rename), node(refreshFeedback))
         }
 
     @Test
@@ -713,11 +665,9 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             compose.runOnIdle { model.resume() }
             awaitAnyMatch(refreshFeedback).assertIsDisplayed()
             node(disconnect).performClick()
-            assertDisplayed("Disconnect account?")
-            assertMissing(node(refreshFeedback))
+            assertDisplayedWithout(text("Disconnect account?"), node(refreshFeedback))
             text("Cancel").performClick()
-            node(disconnect).assertIsDisplayed()
-            assertMissing(node(refreshFeedback))
+            assertDisplayedWithout(node(disconnect), node(refreshFeedback))
         }
 
     @Test
@@ -759,8 +709,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
 
     private fun openCalendarRename() {
         openCalendarAccount()
-        val rename = hasText("Rename") and isEnabled()
-        awaitAnyMatch(rename).performClick()
+        awaitAnyMatch(hasText("Rename") and isEnabled()).performClick()
     }
 
     private fun openCalendarAccount() {
@@ -788,8 +737,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
 
     private fun selectConnectedOnlyFilter(): SemanticsNodeInteraction {
         val filter = node(hasContentDescription("Filter connectors"))
-        filter.performClick()
-        text("Connected only").performClick()
+        clickThrough(filter, text("Connected only"))
         filter.performClick()
         return filter
     }
@@ -812,7 +760,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
         val actions = tag("sheet-actions")
         val footer = actions.displayedBounds()
         assertEquals(bottomGap, panel.bounds().bottom - footer.bottom)
-        text("Permission 22").performScrollTo().assertIsDisplayed()
+        text("Permission 22").scrollAndAssertDisplayed()
         assertEquals(footer, actions.bounds())
     }
 

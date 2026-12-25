@@ -475,6 +475,7 @@ await test("built PDF worker renders and reports decode failures with missing or
 });
 
 const TERMINAL_MODULE = "/repo/node_modules/ghostty-web/dist/ghostty-web.js";
+const MERMAID_MODULE = "/repo/packages/mermaid-lite/dist/mermaid.esm.min.mjs";
 
 await test("production build isolates the configured lazy dependencies", async () => {
   const loaded = await productionConfigPromise;
@@ -500,6 +501,7 @@ await test("production build isolates the configured lazy dependencies", async (
     false,
   );
   assert.equal(isVendorModule(TERMINAL_MODULE), false);
+  assert.equal(isVendorModule(MERMAID_MODULE), false);
   assert.equal(vendorGroup?.name, "vendor-2");
   assert.equal(mermaidGroup?.name, "vendor-5");
   assert.equal(typeof vendorGroup?.test, "function");
@@ -509,8 +511,8 @@ await test("production build isolates the configured lazy dependencies", async (
   assert.equal(vendorGroup.test("/repo/node_modules/react/index.js"), true);
   assert.equal(
     typeof mermaidGroup.test === "function" &&
-      mermaidGroup.test("/repo/packages/mermaid-lite/dist/mermaid.esm.min.mjs"),
-    true,
+      mermaidGroup.test(MERMAID_MODULE),
+    false,
   );
   assert.equal(
     vendorGroup.test("/repo/packages/mermaid-lite/src/index.ts"),
@@ -624,6 +626,15 @@ function diffChunk() {
     type: "chunk" as const,
   };
 }
+const MERMAID_FILE = "assets/mermaid.esm.min-Mermaid1.js";
+function mermaidChunk() {
+  return {
+    code: "mermaid",
+    fileName: MERMAID_FILE,
+    moduleIds: [MERMAID_MODULE],
+    type: "chunk" as const,
+  };
+}
 const LAZY_FILE = "assets/katex-KatexHash1.js";
 const VENDOR_FILE = "assets/vendor-Vendor01.js";
 const RUNTIME_FILE = "assets/rolldown-runtime-Runtime1.js";
@@ -649,7 +660,7 @@ function applicationBundleViolations(
 function applicationChunk() {
   return {
     code: "entry",
-    dynamicImports: [TERMINAL_FILE, DIFF_FILE, LAZY_FILE],
+    dynamicImports: [TERMINAL_FILE, DIFF_FILE, MERMAID_FILE, LAZY_FILE],
     fileName: APP_FILE,
     imports: [RUNTIME_FILE, VENDOR_FILE],
     isEntry: true,
@@ -677,7 +688,6 @@ function vendorChunk() {
       "/repo/node_modules/react/index.js",
       "/repo/node_modules/rehype-prism-plus/dist/common.es.js",
       "/repo/node_modules/refractor/lib/common.js",
-      "/repo/packages/mermaid-lite/dist/mermaid.esm.min.mjs",
     ],
     type: "chunk" as const,
   };
@@ -705,6 +715,7 @@ function validApplicationOutputs() {
     applicationChunk(),
     terminalChunk(),
     diffChunk(),
+    mermaidChunk(),
     lazyChunk(),
     vendorChunk(),
     runtimeChunk(),
@@ -719,12 +730,13 @@ await test("requires the fixed app, lazy, vendor, and runtime layout", () => {
       applicationChunk(),
       terminalChunk(),
       diffChunk(),
+      mermaidChunk(),
       lazyChunk(),
       vendorChunk(),
       pdfWorkerAsset(),
     ]),
     [
-      `Expected exactly one app entry, 3 lazy chunks, 1 vendor chunk(s), and one Rolldown runtime chunk, but generated: ${APP_FILE} (chunk), ${TERMINAL_FILE} (chunk), ${DIFF_FILE} (chunk), ${LAZY_FILE} (chunk), ${VENDOR_FILE} (chunk)`,
+      `Expected exactly one app entry, 4 lazy chunks, 1 vendor chunk(s), and one Rolldown runtime chunk, but generated: ${APP_FILE} (chunk), ${TERMINAL_FILE} (chunk), ${DIFF_FILE} (chunk), ${MERMAID_FILE} (chunk), ${LAZY_FILE} (chunk), ${VENDOR_FILE} (chunk)`,
     ],
   );
   assert.deepEqual(
@@ -733,7 +745,7 @@ await test("requires the fixed app, lazy, vendor, and runtime layout", () => {
       { code: "lazy", fileName: "assets/lazy-Extra001.js", type: "chunk" },
     ]),
     [
-      `Expected exactly one app entry, 3 lazy chunks, 1 vendor chunk(s), and one Rolldown runtime chunk, but generated: ${APP_FILE} (chunk), ${TERMINAL_FILE} (chunk), ${DIFF_FILE} (chunk), ${LAZY_FILE} (chunk), ${VENDOR_FILE} (chunk), ${RUNTIME_FILE} (chunk), assets/lazy-Extra001.js (chunk)`,
+      `Expected exactly one app entry, 4 lazy chunks, 1 vendor chunk(s), and one Rolldown runtime chunk, but generated: ${APP_FILE} (chunk), ${TERMINAL_FILE} (chunk), ${DIFF_FILE} (chunk), ${MERMAID_FILE} (chunk), ${LAZY_FILE} (chunk), ${VENDOR_FILE} (chunk), ${RUNTIME_FILE} (chunk), assets/lazy-Extra001.js (chunk)`,
     ],
   );
 });
@@ -743,6 +755,7 @@ await test("keeps the configured dependency behind its own dynamic import", () =
     { ...applicationChunk(), dynamicImports: [] },
     terminalChunk(),
     diffChunk(),
+    mermaidChunk(),
     {
       ...lazyChunk(),
       moduleIds: [
@@ -755,13 +768,13 @@ await test("keeps the configured dependency behind its own dynamic import", () =
     pdfWorkerAsset(),
   ]);
   assert.deepEqual(violations, [
-    `${APP_FILE}: expected dynamic imports for ${LAZY_FILE}, ${TERMINAL_FILE}, ${DIFF_FILE}`,
+    `${APP_FILE}: expected dynamic imports for ${LAZY_FILE}, ${TERMINAL_FILE}, ${DIFF_FILE}, ${MERMAID_FILE}`,
     `${LAZY_FILE}: unexpected modules in the configured lazy chunk: /repo/node_modules/react/index.js`,
   ]);
 });
 
-await test("rejects a copy of the terminal runtime in the initial vendor bundle", () => {
-  const outputs = validApplicationOutputs().map((output) => {
+await test("rejects a copy of the terminal or mermaid runtime in the initial vendor bundle", () => {
+  const terminalLeak = validApplicationOutputs().map((output) => {
     return output.fileName === VENDOR_FILE
       ? {
           ...vendorChunk(),
@@ -769,8 +782,21 @@ await test("rejects a copy of the terminal runtime in the initial vendor bundle"
         }
       : output;
   });
-  assert.deepEqual(applicationBundleViolations(outputs), [
+  assert.deepEqual(applicationBundleViolations(terminalLeak), [
     `${VENDOR_FILE}: forbidden packages reached the bundle: ghostty-web`,
+  ]);
+
+  const mermaidLeak = validApplicationOutputs().map((output) => {
+    return output.fileName === VENDOR_FILE
+      ? {
+          ...vendorChunk(),
+          moduleIds: [...vendorChunk().moduleIds, MERMAID_MODULE],
+        }
+      : output;
+  });
+  assert.deepEqual(applicationBundleViolations(mermaidLeak), [
+    `${VENDOR_FILE}: forbidden packages reached the bundle: @okouai/mermaid-lite`,
+    `${VENDOR_FILE}: only node_modules may be emitted in the vendor chunk: ${MERMAID_MODULE}`,
   ]);
 });
 
@@ -846,6 +872,7 @@ await test("keeps third-party modules only in vendor and rejects extra edges", (
       dynamicImports: [
         TERMINAL_FILE,
         DIFF_FILE,
+        MERMAID_FILE,
         LAZY_FILE,
         "assets/lazy-Extra001.js",
       ],
@@ -863,6 +890,7 @@ await test("keeps third-party modules only in vendor and rejects extra edges", (
     },
     terminalChunk(),
     diffChunk(),
+    mermaidChunk(),
     lazyChunk(),
     runtimeChunk(),
     pdfWorkerAsset(),
@@ -886,27 +914,7 @@ await test("keeps third-party modules only in vendor and rejects extra edges", (
   );
 });
 
-await test("keeps only the generated Mermaid workspace module in vendor", () => {
-  const missingMermaid = applicationBundleViolations([
-    applicationChunk(),
-    {
-      ...vendorChunk(),
-      moduleIds: vendorChunk().moduleIds.filter((moduleId) => {
-        return !moduleId.includes("/packages/mermaid-lite/");
-      }),
-    },
-    terminalChunk(),
-    diffChunk(),
-    lazyChunk(),
-    runtimeChunk(),
-    pdfWorkerAsset(),
-  ]);
-  assert.ok(
-    missingMermaid.some((violation) => {
-      return violation.includes("expected exactly one /packages/mermaid-lite/");
-    }),
-  );
-
+await test("rejects workspace modules from the vendor chunk", () => {
   const unrelatedWorkspaceModule =
     "/repo/packages/core/src/r2-image-transform.ts";
   assert.deepEqual(
@@ -918,12 +926,13 @@ await test("keeps only the generated Mermaid workspace module in vendor", () => 
       },
       terminalChunk(),
       diffChunk(),
+      mermaidChunk(),
       lazyChunk(),
       runtimeChunk(),
       pdfWorkerAsset(),
     ]),
     [
-      `${VENDOR_FILE}: only node_modules and /packages/mermaid-lite/dist/mermaid.esm.min.mjs may be emitted in the vendor chunk: ${unrelatedWorkspaceModule}`,
+      `${VENDOR_FILE}: only node_modules may be emitted in the vendor chunk: ${unrelatedWorkspaceModule}`,
     ],
   );
 });
@@ -946,6 +955,7 @@ await test("allows Prism common and rejects non-common entries", () => {
       },
       terminalChunk(),
       diffChunk(),
+      mermaidChunk(),
       lazyChunk(),
       runtimeChunk(),
       pdfWorkerAsset(),
@@ -970,6 +980,7 @@ await test("rejects server-served template catalog modules from the eager platfo
       vendorChunk(),
       terminalChunk(),
       diffChunk(),
+      mermaidChunk(),
       lazyChunk(),
       runtimeChunk(),
       pdfWorkerAsset(),
@@ -994,6 +1005,7 @@ await test("rejects server-only contracts from the eager platform graph", () => 
       vendorChunk(),
       terminalChunk(),
       diffChunk(),
+      mermaidChunk(),
       lazyChunk(),
       runtimeChunk(),
       pdfWorkerAsset(),
@@ -1183,7 +1195,7 @@ async function writeExternalWorkerFixture(root: string): Promise<void> {
   await writeFile(path.join(root, "index.html"), clerkDiscoveryFixture());
   await writeFile(
     path.join(sourceDirectory, "main.js"),
-    'import "./main.css"; import localeUrl from "./locale.json?url"; import mermaid from "../packages/mermaid-lite/dist/mermaid.esm.min.mjs"; import vendor from "fixture-vendor"; import pdfFontUrl from "fixture-vendor/NotoSansCJKsc-Regular.otf?url"; globalThis.loadKatex = () => import("katex"); globalThis.openDesktop = () => new Worker(new URL("./desktop-video-worker.js", import.meta.url), { type: "module" }); globalThis.openTerminal = () => import("ghostty-web"); globalThis.showDiff = () => import("@pierre/diffs"); globalThis.exportPdf = () => new Worker(new URL("./message-pdf-worker.js", import.meta.url), { type: "module" }); console.log(localeUrl, mermaid.value, vendor.value, pdfFontUrl);',
+    'import "./main.css"; import localeUrl from "./locale.json?url"; import vendor from "fixture-vendor"; import pdfFontUrl from "fixture-vendor/NotoSansCJKsc-Regular.otf?url"; globalThis.loadKatex = () => import("katex"); globalThis.loadMermaid = () => import("../packages/mermaid-lite/dist/mermaid.esm.min.mjs"); globalThis.openDesktop = () => new Worker(new URL("./desktop-video-worker.js", import.meta.url), { type: "module" }); globalThis.openTerminal = () => import("ghostty-web"); globalThis.showDiff = () => import("@pierre/diffs"); globalThis.exportPdf = () => new Worker(new URL("./message-pdf-worker.js", import.meta.url), { type: "module" }); console.log(localeUrl, vendor.value, pdfFontUrl);',
   );
   await writeFile(
     path.join(sourceDirectory, "main.css"),
@@ -1223,6 +1235,12 @@ async function writeExternalWorkerFixture(root: string): Promise<void> {
     path.join(mermaidDirectory, "mermaid.esm.min.mjs"),
     'export default { value: "mermaid-static" };',
   );
+}
+
+function hasMermaidModule(moduleIds: readonly string[]): boolean {
+  return moduleIds.some((moduleId) => {
+    return moduleId.endsWith("/packages/mermaid-lite/dist/mermaid.esm.min.mjs");
+  });
 }
 
 await test("emits the fixed page topology and both on-demand workers", async () => {
@@ -1266,9 +1284,9 @@ await test("emits the fixed page topology and both on-demand workers", async () 
     const javaScriptOutputs = result.output.filter((item) => {
       return item.fileName.endsWith(".js");
     });
-    // App entry, vendor, Rolldown runtime, the three lazy chunks,
+    // App entry, vendor, Rolldown runtime, the four lazy chunks,
     // the separately built optional Clerk UI asset, and both on-demand workers.
-    assert.equal(javaScriptOutputs.length, 9);
+    assert.equal(javaScriptOutputs.length, 10);
     assert.equal(
       javaScriptOutputs.filter((item) => {
         return item.type === "chunk" && item.isEntry;
@@ -1286,10 +1304,14 @@ await test("emits the fixed page topology and both on-demand workers", async () 
       emittedVendorChunk.code,
       /=\s*"https:\/\/static\.okou\.io\/okou-app\/assets\/NotoSansCJKsc-Regular-[^"/]+\.otf"/u,
     );
+    assert.equal(hasMermaidModule(emittedVendorChunk.moduleIds), false);
     assert.ok(
-      emittedVendorChunk.moduleIds.some((moduleId) => {
-        return moduleId.endsWith(
-          "/packages/mermaid-lite/dist/mermaid.esm.min.mjs",
+      javaScriptOutputs.some((item) => {
+        return (
+          item.type === "chunk" &&
+          !item.isEntry &&
+          !/^assets\/vendor-[^/]+\.js$/u.test(item.fileName) &&
+          hasMermaidModule(item.moduleIds)
         );
       }),
     );

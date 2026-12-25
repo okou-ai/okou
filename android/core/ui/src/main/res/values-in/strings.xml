@@ -141,4 +141,6 @@
     <string name="conversation_approval_loading">Memuat permintaan…</string>
     <string name="conversation_approval_continues">Chat akan dilanjutkan setelah konfirmasi.</string>
     <string name="conversation_action_cancel_request">Batalkan permintaan</string>
+    <string name="for_you">Untuk Anda</string>
+    <string name="recovery_retry">Coba lagi</string>
 </resources>

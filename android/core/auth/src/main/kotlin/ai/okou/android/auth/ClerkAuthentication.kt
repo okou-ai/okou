@@ -27,7 +27,6 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -57,11 +56,11 @@ sealed interface ReverificationOutcome {
 class ClerkAuthentication(
     private val context: Context,
     private val publishableKey: String,
+    scope: CoroutineScope,
     private val presentReverification: suspend () -> ReverificationOutcome = {
         ReverificationOutcome.Unavailable
     },
 ) : Authentication {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val setupFailed = MutableStateFlow(false)
     private val cachedInvitations =
         ConcurrentHashMap<Pair<String, String>, Map<String, UserOrganizationInvitation>>()

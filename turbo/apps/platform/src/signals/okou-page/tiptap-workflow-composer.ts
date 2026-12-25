@@ -75,7 +75,6 @@ import {
   createRecentWorkflowIds,
   setupRecentWorkflowSync$,
 } from "./recent-workflows.ts";
-import { rootSignal$ } from "../root-signal.ts";
 import { detach, onRef, Reason, resetSignal } from "../utils.ts";
 import type { DraftInputSyncTarget, DraftSignals } from "./chat-draft.ts";
 import {
@@ -2538,12 +2537,7 @@ function createSuggestionQueryMountCommand({
       }
       const active = get(activeSlashRange$) !== null;
       if (active && !slashOpen) {
-        // History is shared across composers and must outlive this menu.
-        detach(
-          set(setupRecentWorkflowSync$, get(rootSignal$)),
-          Reason.Daemon,
-          "composer workflow recency",
-        );
+        detach(set(setupRecentWorkflowSync$, signal), Reason.DomCallback);
       }
       slashOpen = active;
     };

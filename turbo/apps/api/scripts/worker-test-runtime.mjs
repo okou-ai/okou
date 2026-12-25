@@ -25,7 +25,7 @@ export async function createTestWorker(contents, options) {
   );
 }
 
-export function workerModules(files) {
+function workerModules(files) {
   const scripts = [];
   const wasm = [];
   for (const { path, contents } of files) {

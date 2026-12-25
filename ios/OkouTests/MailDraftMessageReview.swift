@@ -14,19 +14,9 @@ final class MailDraftMessageReview {
   private let markdown: MessageMarkdownCache
   private let approvals: ApprovalCardRegistry
 
-  init() throws {
-    let client = fixture.http.client
-    let sync = ChatSync(client: client)
-    let commands = ChatCommands(client: client, sync: sync)
-    let graph = makeTestWorkspaceGraph()
-    approvals = ApprovalCardRegistry(
-      thread: ChatThread(
-        id: MailDraftBatchHTTPFixture.threadID, title: "Review drafts",
-        createdAt: .now, updatedAt: .now, sortAt: .now, pinnedAt: nil, pinOrder: nil),
-      commands: commands, sync: sync, graph: graph,
-      didFail: { XCTFail("\($0)") }, didContinue: {})
+  init() {
+    approvals = fixture.makeRegistry { XCTFail("\($0)") }
     markdown = MessageMarkdownCache(baseURL: fixture.http.baseURL)
-    approvals.activate()
   }
 
   func close() {
@@ -57,5 +47,62 @@ final class MailDraftMessageReview {
       }
     }
     return opened
+  }
+}
+
+extension MailDraftBatchHTTPFixture {
+  @MainActor
+  fileprivate func makeRegistry(
+    reviewedGmail: Bool = false, didFail: @escaping @MainActor (Error) -> Void
+  ) -> ApprovalCardRegistry {
+    let client = http.client
+    let sync = ChatSync(client: client)
+    let switches = SidebarFeatureSwitches(enabled: reviewedGmail ? ["_googleOAuthRemediation"] : [])
+    let registry = ApprovalCardRegistry(
+      thread: ChatThread(
+        id: Self.threadID, title: "Mail review", createdAt: .now, updatedAt: .now, sortAt: .now),
+      commands: ChatCommands(client: client, sync: sync), sync: sync,
+      graph: makeTestWorkspaceGraph(),
+      featureSwitches: Computed { _ in .init(switches: switches, revision: 1) },
+      didFail: didFail, didContinue: {})
+    registry.activate()
+    return registry
+  }
+}
+
+@MainActor
+struct MailReviewScope {
+  let registry: ApprovalCardRegistry
+  let batch: MailDraftBatchStore
+  var graph: CCState.Store { registry.stateStore }
+}
+
+extension XCTestCase {
+  @MainActor
+  func mailRegistry(
+    _ fixture: MailDraftBatchHTTPFixture, reviewedGmail: Bool = false,
+    didFail: @escaping @MainActor (Error) -> Void = { _ in }
+  ) -> ApprovalCardRegistry {
+    let registry = fixture.makeRegistry(reviewedGmail: reviewedGmail, didFail: didFail)
+    addTeardownBlock { @MainActor in
+      registry.close()
+      fixture.http.session.invalidateAndCancel()
+    }
+    return registry
+  }
+
+  @MainActor
+  func mailReview(
+    _ fixture: MailDraftBatchHTTPFixture, reviewedGmail: Bool = false,
+    ids: [String] = MailDraftBatchHTTPFixture.ids,
+    didFail: @escaping @MainActor (Error) -> Void = { _ in }
+  ) throws -> MailReviewScope {
+    let registry = mailRegistry(fixture, reviewedGmail: reviewedGmail, didFail: didFail)
+    let action = try XCTUnwrap(
+      ChatMailDraftBatchAction(
+        value: MailDraftBatchHTTPFixture.link(), webURL: fixture.http.baseURL))
+    let batch = try registry.mailDraftBatch(
+      action, batch: MailDraftBatchHTTPFixture.batch(ids: ids))
+    return MailReviewScope(registry: registry, batch: batch)
   }
 }

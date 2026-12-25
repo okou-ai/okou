@@ -10,6 +10,7 @@ import {
   clerk$,
   clerkResourceVersion$,
 } from "../auth.ts";
+import { createAccountRead } from "../external/account-reads.ts";
 import { localStorageSignals } from "../external/local-storage.ts";
 import { rootVersion$ } from "../root-signal.ts";
 import { jsonParseOr } from "../utils.ts";
@@ -179,6 +180,9 @@ function createRecentWorkflowOwner(
       return readiness;
     },
   );
+  // A slash query can disappear before the shared initialization completes.
+  // Keep its request with the account, including when an accepted send joins it.
+  const suggestions = createAccountRead(initialize$);
   const recordUse$ = command(
     (
       { get, set },
@@ -217,16 +221,14 @@ function createRecentWorkflowOwner(
     }),
     storageKey,
     storage,
-    readiness$: computed((get) => {
-      return get(readiness$);
-    }),
+    prepareSuggestions$: suggestions.prepare$,
+    readiness$: suggestions.data$,
     revision$: computed((get) => {
       return get(revision$);
     }),
     markExpired$: command(({ get, set }) => {
       set(expiredAt$, get(clerkResourceVersion$));
     }),
-    initialize$,
     recordUse$,
   };
   return owner;
@@ -237,7 +239,8 @@ export const setupRecentWorkflowSync$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
     const owner = await get(recentWorkflowOwner$);
     signal.throwIfAborted();
-    await set(owner.initialize$, signal);
+    set(owner.prepareSuggestions$);
+    await get(owner.readiness$);
   },
 );
 

@@ -1,13 +1,15 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.artifacts.SqliteDatabaseReader as DatabaseReader
+import ai.okou.android.artifacts.SqliteInspectResult as InspectResult
+import ai.okou.android.artifacts.SqliteTableReadResult as TableResult
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.test.runTest
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class SqliteDatabaseReaderTest {
@@ -16,17 +18,15 @@ class SqliteDatabaseReaderTest {
     private fun createDatabase(name: String, vararg statements: String): File {
         val file = File(temporary.newFolder(), name)
         BundledSQLiteDriver().open(file.path).use { connection ->
-            for (sql in statements) {
-                connection.execSQL(sql)
-            }
+            for (sql in statements) connection.execSQL(sql)
         }
         return file
     }
 
     private suspend fun inspectReady(db: File): SqliteDatabaseIndex {
-        val result = SqliteDatabaseReader.inspectSchema(db)
-        assertTrue("Expected Ready, got $result", result is SqliteInspectResult.Ready)
-        return (result as SqliteInspectResult.Ready).index
+        val result = DatabaseReader.inspectSchema(db)
+        assertTrue("Expected Ready, got $result", result is InspectResult.Ready)
+        return (result as InspectResult.Ready).index
     }
 
     @Test
@@ -90,10 +90,7 @@ class SqliteDatabaseReaderTest {
         assertEquals(SqliteObjectKind.VirtualTable, virtual.kind)
         assertTrue(virtual.columns.isEmpty())
         assertNull(virtual.rowCount)
-        assertEquals(
-            SqliteTableReadResult.UnsupportedVirtual,
-            SqliteDatabaseReader.readTablePage(db, virtual),
-        )
+        assertEquals(TableResult.UnsupportedVirtual, DatabaseReader.readTablePage(db, virtual))
     }
 
     @Test
@@ -136,8 +133,8 @@ class SqliteDatabaseReaderTest {
         File(dir, "wal.sqlite-journal").delete()
 
         val table = inspectReady(db).tables.single()
-        val page = SqliteDatabaseReader.readTablePage(db, table)
-        assertEquals(1, (page as SqliteTableReadResult.Ready).page.rows.size)
+        val page = DatabaseReader.readTablePage(db, table)
+        assertEquals(1, (page as TableResult.Ready).page.rows.size)
 
         assertFalse(File(dir, "wal.sqlite-wal").exists())
         assertFalse(File(dir, "wal.sqlite-shm").exists())
@@ -152,13 +149,10 @@ class SqliteDatabaseReaderTest {
         val file = Files.createSymbolicLink(links.resolve("linked.sqlite"), db.toPath())
 
         val throughFolder = File(folder.toFile(), db.name)
-        val inspect = SqliteDatabaseReader.inspectSchema(throughFolder)
-        assertTrue(inspect is SqliteInspectResult.Ready)
-        val table = (inspect as SqliteInspectResult.Ready).index.tables.single()
-        assertTrue(
-            SqliteDatabaseReader.readTablePage(throughFolder, table) is SqliteTableReadResult.Ready,
-        )
-        assertEquals(SqliteInspectResult.Corrupt, SqliteDatabaseReader.inspectSchema(file.toFile()))
+        val inspect = DatabaseReader.inspectSchema(throughFolder)
+        val table = (inspect as InspectResult.Ready).index.tables.single()
+        assertTrue(DatabaseReader.readTablePage(throughFolder, table) is TableResult.Ready)
+        assertEquals(InspectResult.Corrupt, DatabaseReader.inspectSchema(file.toFile()))
     }
 
     @Test
@@ -178,7 +172,7 @@ class SqliteDatabaseReaderTest {
             )
 
         val table = inspectReady(db).tables.single()
-        val ready = SqliteDatabaseReader.readTablePage(db, table) as SqliteTableReadResult.Ready
+        val ready = DatabaseReader.readTablePage(db, table) as TableResult.Ready
         val row = ready.page.rows.single()
 
         assertEquals(SqliteCellValue.Number("42"), row[0])
@@ -209,11 +203,9 @@ class SqliteDatabaseReaderTest {
         assertEquals("order \"items\" 2026", table.name)
         assertEquals(listOf("select", "用户 名称"), table.columns.map { it.name })
 
-        val ready = SqliteDatabaseReader.readTablePage(db, table) as SqliteTableReadResult.Ready
-        assertEquals(
-            listOf(SqliteCellValue.Number("7"), SqliteCellValue.Text("小欧")),
-            ready.page.rows.single(),
-        )
+        val ready = DatabaseReader.readTablePage(db, table) as TableResult.Ready
+        val expected = listOf(SqliteCellValue.Number("7"), SqliteCellValue.Text("小欧"))
+        assertEquals(expected, ready.page.rows.single())
     }
 
     @Test
@@ -228,15 +220,15 @@ class SqliteDatabaseReaderTest {
         val table = inspectReady(db).tables.single()
 
         val rowLimited =
-            SqliteDatabaseReader.readTablePage(db, table, maxRows = 5, maxCells = 100)
-                as SqliteTableReadResult.Ready
+            DatabaseReader.readTablePage(db, table, maxRows = 5, maxCells = 100)
+                as TableResult.Ready
         assertEquals(5, rowLimited.page.rows.size)
         assertTrue(rowLimited.page.truncatedRows)
         assertFalse(rowLimited.page.truncatedColumns)
 
         val cellLimited =
-            SqliteDatabaseReader.readTablePage(db, table, maxRows = 500, maxCells = 12)
-                as SqliteTableReadResult.Ready
+            DatabaseReader.readTablePage(db, table, maxRows = 500, maxCells = 12)
+                as TableResult.Ready
         assertEquals(3, cellLimited.page.rows.size)
         assertTrue(cellLimited.page.truncatedRows)
     }
@@ -252,15 +244,12 @@ class SqliteDatabaseReaderTest {
                     "VALUES (${(1..70).joinToString(", ") { "$it" }})",
             )
 
-        val index = inspectReady(db)
-        val table = index.tables.single()
+        val table = inspectReady(db).tables.single()
         assertEquals(MAX_SQLITE_COLUMNS, table.columns.size)
         assertTrue(table.hasMoreColumns)
 
         val page =
-            (SqliteDatabaseReader.readTablePage(db, table, maxColumns = 4)
-                    as SqliteTableReadResult.Ready)
-                .page
+            (DatabaseReader.readTablePage(db, table, maxColumns = 4) as TableResult.Ready).page
         assertEquals(listOf("c1", "c2", "c3", "c4"), page.columns.map { it.name })
         assertTrue(page.truncatedColumns)
         assertFalse(page.truncatedRows)
@@ -285,7 +274,7 @@ class SqliteDatabaseReaderTest {
                 "CREATE TABLE scratch (id INTEGER)",
                 "DROP TABLE scratch",
             )
-        assertEquals(SqliteInspectResult.Empty, SqliteDatabaseReader.inspectSchema(db))
+        assertEquals(InspectResult.Empty, DatabaseReader.inspectSchema(db))
     }
 
     @Test
@@ -295,12 +284,9 @@ class SqliteDatabaseReaderTest {
         val randomBinary =
             temporary.newFile("binary.db").apply { writeBytes(ByteArray(256) { it.toByte() }) }
 
-        assertEquals(SqliteInspectResult.NotSqlite, SqliteDatabaseReader.inspectSchema(textDb))
-        assertEquals(SqliteInspectResult.NotSqlite, SqliteDatabaseReader.inspectSchema(emptyFile))
-        assertEquals(
-            SqliteInspectResult.NotSqlite,
-            SqliteDatabaseReader.inspectSchema(randomBinary),
-        )
+        assertEquals(InspectResult.NotSqlite, DatabaseReader.inspectSchema(textDb))
+        assertEquals(InspectResult.NotSqlite, DatabaseReader.inspectSchema(emptyFile))
+        assertEquals(InspectResult.NotSqlite, DatabaseReader.inspectSchema(randomBinary))
     }
 
     @Test
@@ -313,29 +299,21 @@ class SqliteDatabaseReaderTest {
                 writeBytes(magic + ByteArray(4080) { 0xFF.toByte() })
             }
 
-        assertEquals(SqliteInspectResult.Corrupt, SqliteDatabaseReader.inspectSchema(truncated))
-        assertEquals(SqliteInspectResult.Corrupt, SqliteDatabaseReader.inspectSchema(corrupted))
+        assertEquals(InspectResult.Corrupt, DatabaseReader.inspectSchema(truncated))
+        assertEquals(InspectResult.Corrupt, DatabaseReader.inspectSchema(corrupted))
     }
 
     @Test
     fun returnsOversizedWhenFileExceedsMaxBytes() = runTest {
         val db = createDatabase("small.sqlite", "CREATE TABLE items (id INTEGER)")
-        assertEquals(
-            SqliteInspectResult.Oversized,
-            SqliteDatabaseReader.inspectSchema(db, maxBytes = 100L),
-        )
+        assertEquals(InspectResult.Oversized, DatabaseReader.inspectSchema(db, maxBytes = 100L))
         val table = inspectReady(db).tables.single()
-        assertEquals(
-            SqliteTableReadResult.Failed,
-            SqliteDatabaseReader.readTablePage(db, table, maxBytes = 100L),
-        )
+        assertEquals(TableResult.Failed, DatabaseReader.readTablePage(db, table, maxBytes = 100L))
 
         val largeNonSqlite =
             temporary.newFile("large_legacy.db").apply { writeBytes(ByteArray(256) { 0x41 }) }
-        assertEquals(
-            SqliteInspectResult.NotSqlite,
-            SqliteDatabaseReader.inspectSchema(largeNonSqlite, maxBytes = 100L),
-        )
+        val actual = DatabaseReader.inspectSchema(largeNonSqlite, maxBytes = 100L)
+        assertEquals(InspectResult.NotSqlite, actual)
     }
 
     @Test
@@ -358,8 +336,7 @@ class SqliteDatabaseReaderTest {
         assertNotNull(orders.columns.firstOrNull { it.name == "total" })
         assertTrue(orders.columns.first { it.name == "id" }.isPrimaryKey)
 
-        val page =
-            (SqliteDatabaseReader.readTablePage(db, orders) as SqliteTableReadResult.Ready).page
+        val page = (DatabaseReader.readTablePage(db, orders) as TableResult.Ready).page
         assertEquals(SqliteCellValue.Number("45"), page.rows.single().last())
     }
 
@@ -368,10 +345,8 @@ class SqliteDatabaseReaderTest {
         assertEquals(ZipEntryKind.Database, ZipArchiveReader.classifyEntry("data/app.sqlite"))
         assertEquals(ZipEntryKind.Database, ZipArchiveReader.classifyEntry("backup.SQLITE3"))
         assertEquals(ZipEntryKind.Database, ZipArchiveReader.classifyEntry("cache.db"))
-        assertEquals(
-            "application/vnd.sqlite3",
-            ZipArchiveReader.mimeTypeForEntry("data/app.sqlite"),
-        )
+        val actual = ZipArchiveReader.mimeTypeForEntry("data/app.sqlite")
+        assertEquals("application/vnd.sqlite3", actual)
         assertEquals(MAX_SQLITE_BYTES, ZipArchiveReader.previewByteLimit(ZipEntryKind.Database))
     }
 }

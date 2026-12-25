@@ -1821,10 +1821,12 @@ async fn local_agent_service_streams_sessions_and_resolves_approvals() {
         ppid: std::process::id(),
         observed_at_ms: 1_700_000_000_500,
         payload: json!({
-            "session_id": "agy-1",
+            "conversationId": "agy-1",
             "cwd": repo_str,
-            "tool_name": "Edit",
-            "tool_input": { "file_path": "README.md" }
+            "toolCall": {
+                "name": "edit_file",
+                "args": { "Path": "README.md" }
+            }
         }),
     });
 
@@ -1869,6 +1871,7 @@ async fn local_agent_service_streams_sessions_and_resolves_approvals() {
     assert_eq!(snapshot["sessions"][0]["status"], "waiting_approval");
     assert_eq!(snapshot["sessions"][1]["harness"], "antigravity");
     assert_eq!(snapshot["sessions"][1]["canApprove"], false);
+    assert_eq!(snapshot["sessions"][1]["activity"], "edit_file README.md");
 
     let body = r#"{"decision":"allow"}"#;
     let approve_req = format!(

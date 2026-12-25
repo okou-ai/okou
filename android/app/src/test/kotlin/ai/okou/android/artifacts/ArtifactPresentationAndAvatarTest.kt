@@ -1,32 +1,12 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.ActivityFileFixture
-import ai.okou.android.ArtifactApiFixture
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.ContentReadFeedbackDelayMillis
-import ai.okou.android.LatchGate
-import ai.okou.android.LiveDestinationBackHandler
-import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.OkouTheme
-import ai.okou.android.TestOkouApplication
-import ai.okou.android.WorkspaceTwoPaneLayout
-import ai.okou.android.bounds
+import ai.okou.android.*
+import ai.okou.android.artifacts.ArtifactItem as Item
+import ai.okou.android.artifacts.ArtifactKind as Kind
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
-import ai.okou.android.focus
-import ai.okou.android.httpStatusResponse
-import ai.okou.android.inTag
-import ai.okou.android.jsonResponse
-import ai.okou.android.own
-import ai.okou.android.politeLiveRegion
-import ai.okou.android.pressSystemBack
-import ai.okou.android.releaseLatches
-import ai.okou.android.runWithManualClock
-import ai.okou.android.setOkouContent
 import ai.okou.android.state.ArtifactPageState
-import ai.okou.android.withKeyboardInput
-import ai.okou.android.withViewModelStore
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -37,8 +17,7 @@ import android.webkit.WebView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.browser.customtabs.CustomTabsIntent
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Text
@@ -51,16 +30,13 @@ import androidx.compose.runtime.tooling.setObserver
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.width
+import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.allViews
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.*
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.testing.TestLifecycleOwner
 import androidx.pdf.PdfPasswordException
@@ -82,7 +58,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
 
     private class SlidesEnv(
         val api: ChatListApiFixture,
-        val slides: ArtifactItem,
+        val slides: Item,
         val visit: ArtifactPreviewVisit,
         val model: ArtifactCatalogModel,
         val lifecycle: TestLifecycleOwner,
@@ -91,7 +67,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
 
     @Test
     fun avatarVideoPreviewRendersInVideoViewerInsteadOfBlank() {
-        val avatar = ArtifactItem("avatar-1", "Host avatar intro", ArtifactKind.Avatar, null)
+        val avatar = Item("avatar-1", "Host avatar intro", Kind.Avatar, null)
         val media = ArtifactContent.Media("https://cdn.example.test/avatar.mp4".toHttpUrl(), true)
         val preview = ArtifactPreviewState(avatar.id, avatar, content = media)
         assertTrue(preview.isVideo)
@@ -111,13 +87,13 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
             }
             tag("artifact_preview_surface").assertIsDisplayed()
             unmergedTag("artifact_video_play_overlay").assertIsDisplayed()
-            desc("Play").assertIsDisplayed().performClick()
+            desc("Play").assertDisplayedAndClick()
             waitAny(hasContentDescription("Pause"), 5_000)
         }
     }
 
     @Test
-    fun revokedCatalogPptxKeepsFileBackedNonHostedStateAfterInfoClears() {
+    fun revokedCatalogPptxKeepsFileBackedNonHostedStateAfterInfoClears(): Unit =
         ChatListApiFixture().use { api ->
             val pptxId = "10000000-1000-4000-8000-000000000066"
             val pptxType =
@@ -132,7 +108,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                     )
             }
             val info = runBlocking { api.service.artifacts.info(pptxId) }
-            assertEquals(ArtifactKind.PresentationFile, info.item.kind)
+            assertEquals(Kind.PresentationFile, info.item.kind)
             assertEquals(MediaR.string.artifact_presentation, info.item.kind.label())
             assertEquals(UiR.drawable.okou_ic_slideshow, info.item.kind.icon())
             assertEquals(ArtifactPreviewMode.Standard, info.item.kind.previewMode())
@@ -147,10 +123,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
             compose.withViewModelStore { viewModels ->
                 val model =
                     createCatalogModel(viewModels, api) {
-                        select(
-                            pptxId,
-                            ArtifactItem(pptxId, "Board slides.pptx", ArtifactKind.File, null),
-                        )
+                        select(pptxId, Item(pptxId, "Board slides.pptx", Kind.File, null))
                     }
                 val page = ArtifactPageState(selectedId = pptxId)
                 compose.setOkouContent {
@@ -171,21 +144,20 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                 }
                 val loaded =
                     waitForPreview(model, pptxId) { it.content == ArtifactContent.Unsupported }
-                assertEquals(ArtifactKind.PresentationFile, loaded.item?.kind)
+                assertEquals(Kind.PresentationFile, loaded.item?.kind)
                 assertFalse(loaded.isHosted)
-                assertEquals(ArtifactKind.PresentationFile, model.knownArtifactKind(pptxId))
+                assertEquals(Kind.PresentationFile, model.knownArtifactKind(pptxId))
                 tag("artifact_preview_title").assertIsDisplayed()
                 revokeDetail = true
                 compose.runOnIdle(model::pauseAndResume)
                 val revoked = waitForPreview(model, pptxId) { it.problem == ArtifactProblem.Denied }
-                assertEquals(ArtifactKind.PresentationFile, revoked.item?.kind)
+                assertEquals(Kind.PresentationFile, revoked.item?.kind)
                 assertNull(revoked.info)
                 assertFalse(revoked.isHosted)
-                assertEquals(ArtifactKind.PresentationFile, model.knownArtifactKind(pptxId))
+                assertEquals(Kind.PresentationFile, model.knownArtifactKind(pptxId))
                 tag("artifact_preview_title").assertIsDisplayed()
             }
         }
-    }
 
     @Test
     fun sequencePresentationBrowserReturnSuppressesPagingEntryFocusAfterRestore() =
@@ -242,7 +214,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
     fun failClosedPresentationInSequenceKeepsFullViewportPresentationViewer(): Unit =
         ChatListApiFixture().use { api ->
             val slidesId = "10000000-1000-4000-8000-000000000077"
-            val slides = ArtifactItem(slidesId, "Quarterly deck", ArtifactKind.Presentation, null)
+            val slides = Item(slidesId, "Quarterly deck", Kind.Presentation, null)
             val visit = ArtifactPreviewVisit("thread-1", listOf(slides.previewEntry()), start = 0)
             compose.withViewModelStore { viewModels ->
                 val model =
@@ -262,7 +234,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
 
     @Test
     fun standaloneAvatarVideoUsesAvatarFallbackAccessibilityLabelWhenTitleBlank() {
-        val avatar = ArtifactItem("avatar-2", "", ArtifactKind.Avatar, null)
+        val avatar = Item("avatar-2", "", Kind.Avatar, null)
         val preview = ArtifactPreviewState(avatar.id, avatar)
         compose.setOkouContent {
             VideoViewerPage(
@@ -372,12 +344,8 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
     @Test
     fun hostedPresentationRestoresScrollWithoutRecomposingOnScroll() {
         val url = "https://slides.okou.app/deck".toHttpUrl()
-        val preview =
-            ArtifactPreviewState(
-                "slides",
-                item = null,
-                content = ArtifactContent.HostedPresentation(url, remainingRetries = 2),
-            )
+        val content = ArtifactContent.HostedPresentation(url, remainingRetries = 2)
+        val preview = ArtifactPreviewState("slides", item = null, content = content)
         val counter = PreviewCompositionCounter()
         val restoration = StateRestorationTester(compose)
         restoration.setContent {
@@ -504,12 +472,11 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
             // Robolectric's ShadowWebView backs WebView with a no-op WebViewProvider deep proxy,
             // so onMeasure/setFrame/onTouchEvent do not update bounds or accept touches like real
             // Chromium WebView does. Model normal full-viewport WebView bounds and touch handling.
-            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) =
                 setMeasuredDimension(
                     MeasureSpec.getSize(widthMeasureSpec),
                     MeasureSpec.getSize(heightMeasureSpec),
                 )
-            }
 
             @Suppress("OVERRIDE_DEPRECATION")
             override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
@@ -537,10 +504,8 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
             val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
             settledPage = pagerState.settledPage
             scrollInProgress = pagerState.isScrollInProgress
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxSize().testTag("presentation_touch_pager"),
-            ) { page ->
+            val modifier = Modifier.fillMaxSize().testTag("presentation_touch_pager")
+            HorizontalPager(state = pagerState, modifier = modifier) { page ->
                 when (page) {
                     0 -> Box(Modifier.fillMaxSize()) { Text("Previous item") }
                     1 ->
@@ -642,10 +607,8 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                 assertTrue(it(0f, 300f))
             }
             val expandedOffset = scrollOffset()
-            assertTrue(
-                "Expected document to scroll further while expanded",
-                expandedOffset > beforeExpand,
-            )
+            val diagnostic = "Expected document to scroll further while expanded"
+            assertTrue(diagnostic, expandedOffset > beforeExpand)
             collapsePreview(preview, paneWidth)
             assertDisplayed("Workspace list item")
             assertEquals(expandedOffset, scrollOffset(), 1f)
@@ -685,10 +648,8 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                         .setHeader("Content-Type", "application/pdf")
                         .setBody("%PDF-1.7 locked")
                 }
-                listOf(
-                    ArtifactItem(pdfId, "Locked report.pdf", ArtifactKind.Pdf, null),
-                    fixture.image.asItem(ArtifactKind.Image),
-                )
+                val item = Item(pdfId, "Locked report.pdf", Kind.Pdf, null)
+                listOf(item, fixture.image.asItem(Kind.Image))
             },
         ) { _ ->
             waitExists(hasText("Password required"), 5_000)
@@ -726,8 +687,8 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                 detailOverlay = { LiveDestinationBackHandler(onBack = { onBackCount++ }) },
                 configure = { _, fixture ->
                     listOf(
-                        fixture.video.asItem(ArtifactKind.Video),
-                        fixture.slides.asItem(ArtifactKind.Presentation),
+                        fixture.video.asItem(Kind.Video),
+                        fixture.slides.asItem(Kind.Presentation),
                     )
                 },
             ) { fixture ->
@@ -818,12 +779,12 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
             ChatListApiFixture().use { api ->
                 compose.withViewModelStore { viewModels ->
                     val fixture = ArtifactApiFixture(api).apply { install() }
-                    val slides = fixture.slides.asItem(ArtifactKind.Presentation)
+                    val slides = fixture.slides.asItem(Kind.Presentation)
                     val entries =
                         if (includeImage) {
                             listOf(
                                 slides.previewEntry(),
-                                fixture.image.asItem(ArtifactKind.Image).previewEntry(),
+                                fixture.image.asItem(Kind.Image).previewEntry(),
                             )
                         } else listOf(slides.previewEntry())
                     val visit = ArtifactPreviewVisit(threadId = null, entries = entries, start = 0)
@@ -951,7 +912,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
         webViewClient.onPageFinished(this, url)
     }
 
-    private fun TestLifecycleOwner.setLifecycle(state: Lifecycle.State) = compose.runOnIdle {
+    private fun TestLifecycleOwner.setLifecycle(state: Lifecycle.State) = onIdle {
         currentState = state
     }
 
@@ -981,8 +942,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
         val action =
             hasContentDescription("Open in browser") and
                 hasAnyAncestor(hasTestTag("artifact_image_toolbar"))
-        waitAny(action, 5_000)
-        node(action).assertIsEnabled().performClick()
+        awaitAnyMatch(action, 5_000).assertEnabledAndClick()
         return checkNotNull(shadowOf(compose.activity).nextStartedActivity).also {
             assertEquals(Intent.ACTION_VIEW, it.action)
         }
@@ -1006,9 +966,9 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
         onBack: () -> Unit = {},
         detailOverlay: @Composable () -> Unit = {},
         beforeContent: () -> Unit = {},
-        configure: (ChatListApiFixture, ArtifactApiFixture) -> List<ArtifactItem>,
+        configure: (ChatListApiFixture, ArtifactApiFixture) -> List<Item>,
         block: (ArtifactApiFixture) -> Unit,
-    ) {
+    ) =
         ChatListApiFixture().use { api ->
             compose.withViewModelStore { viewModels ->
                 val fixture =
@@ -1017,7 +977,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                 val visit =
                     ArtifactPreviewVisit(
                         threadId = null,
-                        entries = items.map(ArtifactItem::previewEntry),
+                        entries = items.map(Item::previewEntry),
                         start = 0,
                     )
                 val model = createCatalogModel(viewModels, api) { showArtifactVisit(visit) }
@@ -1053,7 +1013,6 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                 block(fixture)
             }
         }
-    }
 
     private fun expandPreview(preview: SemanticsNodeInteraction, paneWidth: Dp) {
         desc("Expand preview").performClick()

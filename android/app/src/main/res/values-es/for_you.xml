@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="for_you">Para ti</string>
     <string name="for_you_write">Escribe tu propia indicación</string>
     <string name="for_you_feedback_title">Dile a Okou por qué. Así mejora lo que viene después.</string>
     <string name="for_you_feedback_done">Listo</string>
@@ -24,11 +23,6 @@
     <string name="for_you_loading">Cargando sugerencias</string>
     <string name="for_you_draft_option">Preparar un borrador en el chat existente</string>
     <string name="for_you_new_option">Enviar a un chat nuevo</string>
-    <plurals name="for_you_unread">
-        <item quantity="one">%s tarjeta sin leer</item>
-        <item quantity="many">%s tarjetas sin leer</item>
-        <item quantity="other">%s tarjetas sin leer</item>
-    </plurals>
     <plurals name="for_you_automation_failures"><item quantity="one">Pausamos esta automatización porque %d ejecución seguida no se completó correctamente. Así tienes tiempo de revisar qué pasó antes de que vuelva a ejecutarse.</item><item quantity="many">Pausamos esta automatización porque %d ejecuciones seguidas no se completaron correctamente. Así tienes tiempo de revisar qué pasó antes de que vuelva a ejecutarse.</item><item quantity="other">Pausamos esta automatización porque %d ejecuciones seguidas no se completaron correctamente. Así tienes tiempo de revisar qué pasó antes de que vuelva a ejecutarse.</item></plurals>
     <string name="for_you_credit_expiry_week">Tus créditos comprados caducan en los próximos 7 días</string>
     <string name="for_you_credit_expiry_last_day">Tus créditos comprados caducan en las próximas 24 horas</string>

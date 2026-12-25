@@ -1,37 +1,12 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityFileFixture
-import ai.okou.android.ComposerApiFixture
-import ai.okou.android.FakeMediaPlayer
-import ai.okou.android.FakeMediaPlayerRegistry
-import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.LocalWideDetailExpandHost
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.TestOkouApplication
-import ai.okou.android.WideDetailExpandHost
-import ai.okou.android.artifacts.FakePdfDocumentHandle
-import ai.okou.android.artifacts.LocalFilePreviewItem
-import ai.okou.android.artifacts.LocalFilePreviewKind
-import ai.okou.android.artifacts.LocalFileState
-import ai.okou.android.artifacts.LocalPdfDocumentOpener
-import ai.okou.android.artifacts.LocalPdfPasswordUnlockSupported
-import ai.okou.android.artifacts.MAX_TEXT_BYTES
-import ai.okou.android.artifacts.PdfDocumentOpener
-import ai.okou.android.artifacts.attachRobolectricDisplay
-import ai.okou.android.artifacts.normalizeExportMediaType
-import ai.okou.android.assertDisplayed
-import ai.okou.android.assertExists
-import ai.okou.android.assertMissing
-import ai.okou.android.clipboardManager
+import ai.okou.android.artifacts.*
+import ai.okou.android.artifacts.LocalFilePreviewKind as PreviewKind
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
-import ai.okou.android.own
-import ai.okou.android.recordingWebOpener
-import ai.okou.android.releaseLatches
-import ai.okou.android.runWithCleanups
-import ai.okou.android.testPngBytes
 import ai.okou.android.web.LocalAuthenticatedWebOpener
 import android.app.Activity
 import android.content.Context
@@ -46,13 +21,10 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.lifecycle.ViewModelStore
 import androidx.pdf.PdfPasswordException
 import androidx.test.core.app.ApplicationProvider
-import java.io.ByteArrayOutputStream
-import java.io.File
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.io.*
+import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -208,10 +180,8 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
             ) {
                 tapAttachment("demo.mp4")
                 waitDesc("Play")
-                assertDisplayed(
-                    tag("artifact_video_controls"),
-                    unmergedTag("artifact_video_play_overlay"),
-                )
+                val videoControls = tag("artifact_video_controls")
+                assertDisplayed(videoControls, unmergedTag("artifact_video_play_overlay"))
                 assertMissing("Open with")
                 assertEquals(0, players.created.size)
                 val activePlayer = assertActiveMediaPlayer(players, true, videoFile)
@@ -241,8 +211,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
             ) {
                 tapAttachment("voice-memo.m4a")
                 waitTag("artifact_audio_player")
-                tag("artifact_preview_title").assertIsDisplayed()
-                text("Open with").assertDoesNotExist()
+                assertDisplayedWithout(tag("artifact_preview_title"), text("Open with"))
                 val activePlayer = assertActiveMediaPlayer(players, false, audioFile)
                 // Playback failure renders unavailable state in place.
                 compose.runOnIdle { activePlayer.emitGenericError() }
@@ -281,19 +250,13 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
                 waitText("Release Notes")
                 text("Body paragraph text.").assertIsDisplayed()
                 tag("artifact_preview_title").assertTextEquals("brief.md")
-                assertMissing(
-                    text("# Release Notes"),
-                    text("Open with"),
-                    partialText("\uFFFC"),
-                )
+                assertMissing(text("# Release Notes"), text("Open with"), partialText("\uFFFC"))
                 assertExists(partialText("val line16 = 16"), partialText("diagram.png"))
                 // Share stands in the bar; the menu holds Open with and Save file.
                 desc(str(MediaR.string.artifact_share_file)).assertIsDisplayed()
                 desc(str(UiR.string.chat_more_actions)).performClick()
-                assertDisplayed(
-                    text(str(MediaR.string.artifact_open_with)),
-                    text(str(MediaR.string.artifact_save)),
-                )
+                val openWith = text(str(MediaR.string.artifact_open_with))
+                assertDisplayed(openWith, text(str(MediaR.string.artifact_save)))
             }
             // JSON opens formatted reader card with Copy code and dismisses via toolbar Back.
             tapAttachment("config.json")
@@ -375,10 +338,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         ) {
             openAndClose("huge.log") {
                 waitTag("artifact_text_truncation_notice")
-                assertDisplayed(
-                    tag("artifact_preview_title"),
-                    partialText("INFO startup line"),
-                )
+                assertDisplayed(tag("artifact_preview_title"), partialText("INFO startup line"))
             }
             tapAttachment("bundle.bin")
             waitText("Open with")
@@ -392,11 +352,8 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         val videoRef = ChatAttachmentReference("file-vid", "remote.mp4", "video/mp4", 1024L)
         val audioRef = ChatAttachmentReference("file-aud", "remote.mp3", "audio/mpeg", 512L)
         val textRef = ChatAttachmentReference("file-txt", "remote.txt", "text/plain", 128L)
-        withDraftHost(
-            videoRef.restoredAttachment(),
-            audioRef.restoredAttachment(),
-            textRef.restoredAttachment(),
-        ) {
+        val initial = videoRef.restoredAttachment()
+        withDraftHost(initial, audioRef.restoredAttachment(), textRef.restoredAttachment()) {
             tapAttachment("remote.mp4")
             waitIdle(5_000) { openedUploaded.size == 1 }
             tapAttachment("remote.mp3")
@@ -424,7 +381,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
             assertFalse(expandHost.expanded)
             val expandLabel = str(MediaR.string.artifact_preview_expand)
             val collapseLabel = str(MediaR.string.artifact_preview_collapse)
-            desc(expandLabel).assertIsDisplayed().performClick()
+            desc(expandLabel).assertDisplayedAndClick()
             waitDesc(collapseLabel)
             assertTrue(expandHost.expanded)
             desc(collapseLabel).performClick()
@@ -445,33 +402,26 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         val docFile = tempTextFile("notes.txt", "Loaded local text")
         val pdfHandle = FakePdfDocumentHandle()
         val opener = PdfDocumentOpener { _, _, _ -> pdfHandle.document }
-        val kindState = mutableStateOf(LocalFilePreviewKind.Pdf)
+        val kindState = mutableStateOf(PreviewKind.Pdf)
         val fileState = mutableStateOf<LocalFileState>(LocalFileState.Loading)
         attachRobolectricDisplay(compose.activity)
         setLocalViewer(LocalPdfDocumentOpener provides opener) {
             val kind = kindState.value
             val (filename, contentType) =
                 when (kind) {
-                    LocalFilePreviewKind.Pdf -> "deck.pdf" to "application/pdf"
-                    LocalFilePreviewKind.Video -> "clip.mp4" to "video/mp4"
-                    LocalFilePreviewKind.Audio -> "clip.m4a" to "audio/mp4"
+                    PreviewKind.Pdf -> "deck.pdf" to "application/pdf"
+                    PreviewKind.Video -> "clip.mp4" to "video/mp4"
+                    PreviewKind.Audio -> "clip.m4a" to "audio/mp4"
                     else -> "notes.txt" to "text/plain"
                 }
-            previewItem(
-                "load-${kind.name}",
-                kind,
-                filename,
-                contentType,
-                fileState.value,
-                size = 64L,
-            )
+            previewItem("load-${kind.name}", kind, filename, contentType, fileState.value, 64L)
         }
         val moreActions = str(UiR.string.chat_more_actions)
         val pdfUnavailable = str(ArtifactsR.string.artifact_pdf_unavailable)
         val videoUnavailable = str(MediaR.string.inline_video_unavailable)
         val previewUnavailable = str(MediaR.string.artifact_preview_unavailable)
         fun verifyLoadingToReady(
-            kind: LocalFilePreviewKind?,
+            kind: PreviewKind?,
             readyFile: File,
             unavailableText: String,
             waitLoading: () -> Unit,
@@ -503,7 +453,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         )
         // Video: loading suppresses unavailable error, ready enables Play, missing flips off-main.
         verifyLoadingToReady(
-            kind = LocalFilePreviewKind.Video,
+            kind = PreviewKind.Video,
             readyFile = videoFile,
             unavailableText = videoUnavailable,
             waitLoading = { waitTag("artifact_video_controls") },
@@ -515,7 +465,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         assertMissing(desc("Play"), desc(moreActions))
         // Audio: loading keeps header without unavailable error, then renders ready.
         verifyLoadingToReady(
-            kind = LocalFilePreviewKind.Audio,
+            kind = PreviewKind.Audio,
             readyFile = audioFile,
             unavailableText = previewUnavailable,
             waitLoading = { waitTag("artifact_preview_title") },
@@ -523,7 +473,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         )
         // Document: loading -> ready -> failed transitions cleanly.
         verifyLoadingToReady(
-            kind = LocalFilePreviewKind.Document,
+            kind = PreviewKind.Document,
             readyFile = docFile,
             unavailableText = previewUnavailable,
             waitLoading = { waitTag("artifact_preview_title") },
@@ -579,10 +529,8 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
             setAttachments(second)
             waitText(unavailableLabel)
             desc(imageActions).assertDoesNotExist()
-            performCustomAction(
-                hasContentDescription(unavailableLabel),
-                str(MediaR.string.artifact_image_next_page),
-            )
+            val matcher = hasContentDescription(unavailableLabel)
+            performCustomAction(matcher, str(MediaR.string.artifact_image_next_page))
             waitImage("second.png")
             desc(imageActions).assertIsDisplayed()
         }
@@ -676,10 +624,8 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
             .forEach { (expected, mime, name) ->
                 assertEquals(expected, resolveAttachmentContentType(mime, name))
             }
-        assertEquals(
-            "text/markdown",
-            normalizeExportMediaType("application/octet-stream", "brief.md"),
-        )
+        val actual = normalizeExportMediaType("application/octet-stream", "brief.md")
+        assertEquals("text/markdown", actual)
         assertEquals(
             "application/json",
             normalizeExportMediaType("application/octet-stream", "payload.json"),
@@ -742,10 +688,8 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         }
         waitText("Docs")
         text("Billing").performFirstLinkClick()
-        assertEquals(
-            listOf("https://app.okou.ai/settings/workspace".toHttpUrl() to ""),
-            openedInApp,
-        )
+        val expectedList = listOf("https://app.okou.ai/settings/workspace".toHttpUrl() to "")
+        assertEquals(expectedList, openedInApp)
         assertNull(shadowOf(compose.activity).nextStartedActivity)
         text("Docs").performFirstLinkClick()
         val webIntent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
@@ -759,7 +703,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
 
         partialText("Thread").performFirstLinkClick()
         waitText(str(R.string.conversation_link_unavailable))
-        desc(str(UiR.string.conversation_code_copy)).assertIsDisplayed().performClick()
+        desc(str(UiR.string.conversation_code_copy)).assertDisplayedAndClick()
         assertClipboardText("val greeting = \"hello\"\n")
     }
 
@@ -773,7 +717,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
             listOf(
                 previewItem(
                     "locked-pdf",
-                    LocalFilePreviewKind.Pdf,
+                    PreviewKind.Pdf,
                     "locked.pdf",
                     "application/pdf",
                     LocalFileState.Ready(pdfFile),
@@ -898,10 +842,8 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         waitIdle(5_000) { players.activeCount == 1 }
         return checkNotNull(compose.runOnIdle { players.current }).also { player ->
             assertEquals(expectedVideo, player.video)
-            assertEquals(
-                Uri.fromFile(checkNotNull(expectedFile)).toString(),
-                player.currentUriString,
-            )
+            val expected = Uri.fromFile(checkNotNull(expectedFile)).toString()
+            assertEquals(expected, player.currentUriString)
             assertNull(player.currentCacheKey)
         }
     }
@@ -925,20 +867,12 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
 
     private fun previewItem(
         accessKey: String,
-        kind: LocalFilePreviewKind,
+        kind: PreviewKind,
         filename: String,
         contentType: String,
         file: LocalFileState,
         size: Long = (file as? LocalFileState.Ready)?.file?.length() ?: 64L,
-    ) =
-        LocalFilePreviewItem(
-            accessKey = accessKey,
-            kind = kind,
-            filename = filename,
-            contentType = contentType,
-            size = size,
-            file = file,
-        )
+    ) = LocalFilePreviewItem(accessKey, kind, filename, contentType, size = size, file = file)
 
     private fun docItem(
         accessKey: String,
@@ -946,7 +880,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         file: LocalFileState,
         contentType: String = "text/plain",
         size: Long = (file as? LocalFileState.Ready)?.file?.length() ?: 64L,
-    ) = previewItem(accessKey, LocalFilePreviewKind.Document, filename, contentType, file, size)
+    ) = previewItem(accessKey, PreviewKind.Document, filename, contentType, file, size)
 
     private fun docItem(
         accessKey: String,
@@ -957,13 +891,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
     ) = docItem(accessKey, filename, LocalFileState.Ready(file), contentType, size)
 
     private fun imageItem(accessKey: String, filename: String, file: File) =
-        previewItem(
-            accessKey,
-            LocalFilePreviewKind.Image,
-            filename,
-            "image/png",
-            LocalFileState.Ready(file),
-        )
+        previewItem(accessKey, PreviewKind.Image, filename, "image/png", LocalFileState.Ready(file))
 
     private fun setViewerContent(
         vararg extraProviders: ProvidedValue<*>,
@@ -1053,7 +981,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         val attachments: MutableState<List<DraftChatAttachment>>,
         val openedUploaded: MutableList<ChatAttachmentReference>,
     ) {
-        fun setAttachments(vararg items: DraftChatAttachment) = compose.runOnIdle {
+        fun setAttachments(vararg items: DraftChatAttachment) = onIdle {
             attachments.value = items.toList()
         }
 

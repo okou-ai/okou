@@ -1,4 +1,6 @@
 The first-parent main commit adding this marker enforces a Web minimum
 that understands standalone and Android audit events. The earlier API
 reader accepts these stored values but still serves incompatible tabs.
-Keep the minimum after rollback or recover forward.
+This commit also includes the canonical remote directory kinds (#59009)
+that clients use to distinguish phones from computers. Preserve both
+requirements on rollback or recover forward.

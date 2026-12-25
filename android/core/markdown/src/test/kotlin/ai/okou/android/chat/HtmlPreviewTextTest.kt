@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 private fun copy(markdown: String, streaming: Boolean = false) =
@@ -81,10 +80,8 @@ class HtmlPreviewTextTest {
     @Test
     fun deferredQuoteMarkersPreserveTableCellsAndExplicitBreaks() {
         val hidden = "> ~~~html-preview\n> <p style='display:none'>Draft</p>\n> ~~~\n>\n"
-        assertEquals(
-            "│ Name\tValue\nSales\t",
-            copy(hidden + "> | Name | Value |\n> |--|--|\n> | Sales | |"),
-        )
+        val actual = copy(hidden + "> | Name | Value |\n> |--|--|\n> | Sales | |")
+        assertEquals("│ Name\tValue\nSales\t", actual)
         assertEquals("│ Sales\n", copy(hidden + "> Sales<br>"))
     }
 }

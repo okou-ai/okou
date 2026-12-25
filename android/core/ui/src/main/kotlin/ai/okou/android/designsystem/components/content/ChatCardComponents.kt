@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
@@ -291,6 +292,21 @@ fun ChatActionCard(
         }
     }
 }
+
+/** iOS `ChatCardButtonStyle` metrics on Material's buttons. */
+object ChatCardButtonDefaults {
+    val shape: Shape = RoundedCornerShape(OkouRadius.small)
+    val contentPadding = PaddingValues(horizontal = OkouSpace.md, vertical = OkouSpace.sm)
+
+    /** iOS's 44 pt control; Material still pads the touch target to 48 dp. */
+    val minHeight = 44.dp
+}
+
+/**
+ * True inside a card's action row ([ChatCardActions], `ConversationActionButtons`), so shared
+ * action buttons draw [ChatCardButtonDefaults]'s metrics there.
+ */
+val LocalChatCardActions = staticCompositionLocalOf { false }
 
 /**
  * A card's actions as iOS lays out `ChatCardButtonStyle` buttons: side by side, 12 dp apart, each

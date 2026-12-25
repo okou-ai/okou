@@ -1,7 +1,6 @@
 package ai.okou.android.remotedevices
 
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.httpError
+import ai.okou.android.api.*
 import ai.okou.android.remotedevices.RemoteDeviceFeedbackKind.DeleteFailed
 import ai.okou.android.remotedevices.RemoteDeviceFeedbackKind.RenameFailed
 import ai.okou.android.remotedevices.RemoteDeviceFeedbackKind.RevocationPending
@@ -9,11 +8,9 @@ import ai.okou.android.remotedevices.RemoteDeviceMutationResult.Cancelled
 import ai.okou.android.remotedevices.RemoteDeviceMutationResult.Failed
 import ai.okou.android.remotedevices.RemoteDeviceMutationResult.Succeeded
 import java.io.IOException
+import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -49,10 +46,8 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
         openWith(h, device)
 
         assertEquals(Cancelled, renameAndRun(h, device.id, "   "))
-        assertEquals(
-            Cancelled,
-            renameAndRun(h, device.id, "a".repeat(RemoteDeviceNameMaxLength + 1)),
-        )
+        val actual = renameAndRun(h, device.id, "a".repeat(RemoteDeviceNameMaxLength + 1))
+        assertEquals(Cancelled, actual)
         assertTrue(h.service.renameCalls.isEmpty())
 
         assertEquals(Succeeded, renameAndRun(h, device.id, "  Studio Pro  "))
@@ -150,10 +145,8 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
         runStep { h.model.requestRemoteUpdate(device.id) }
         assertEquals(2, h.service.listCalls)
         val first = h.ui.detailFeedback.single()
-        assertEquals(
-            RemoteDeviceDetailFeedback(device.id, RemoteDeviceFeedbackKind.UpdateOffline),
-            first.value,
-        )
+        val expected = RemoteDeviceDetailFeedback(device.id, RemoteDeviceFeedbackKind.UpdateOffline)
+        assertEquals(expected, first.value)
         h.model.dismissFeedback(first)
 
         h.service.updateHandler = { _, _ -> throw httpError(503, message = "Unconfirmed") }
@@ -273,11 +266,7 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
                 h.model.select(null)
             }
             // In-flight failure completing after closing Computers emits no zombie feedback.
-            assertDetailFeedbackDropsOn(
-                h,
-                devA.id,
-                httpError(503, message = "Unconfirmed"),
-            ) {
+            assertDetailFeedbackDropsOn(h, devA.id, httpError(503, message = "Unconfirmed")) {
                 h.model.setOpen(open = false)
             }
         }

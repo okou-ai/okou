@@ -18,6 +18,37 @@ use tokio_util::task::AbortOnDropHandle;
 use super::super::{R2DownloadError, R2ImageCache, download::file_staging_dir};
 use super::fixtures::{regular_template_archive, small_src_file};
 
+async fn wait_for_path_exists(path: &std::path::Path, timeout: Duration) {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        let parent = path.parent().expect("staging path must have a parent");
+        let found = runner_host::test_fixtures::file_events::wait_for_entry_change(
+            parent,
+            timeout,
+            || async {
+                if tokio::fs::try_exists(path).await? {
+                    Ok(Some(()))
+                } else {
+                    Ok(None)
+                }
+            },
+        )
+        .await
+        .expect("watch staging directory for extraction");
+        assert!(found.is_some(), "timed out waiting for extraction staging");
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    {
+        tokio::time::timeout(timeout, async {
+            while !tokio::fs::try_exists(path).await.unwrap() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("timed out waiting for extraction staging");
+    }
+}
+
 async fn read_request(socket: &mut TcpStream) -> (String, Vec<u8>) {
     let mut reader = BufReader::new(socket);
     let mut bytes = Vec::new();
@@ -109,7 +140,7 @@ async fn download_headers_and_body_share_transfer_deadline() {
             archive.len()
         );
         socket.write_all(headers.as_bytes()).await.unwrap();
-        while !tokio::fs::try_exists(&staging).await.unwrap() {}
+        wait_for_path_exists(&staging, FIXTURE_TIMEOUT).await;
     };
     tokio::select! {
         result = &mut download => panic!("download finished before staging appeared: {result:?}"),

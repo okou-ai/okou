@@ -9,7 +9,7 @@ use tokio_util::sync::CancellationToken;
 use crate::network_log_drain::{
     DrainableLineReaderExit, NetworkLogDrainRequest, run_drainable_line_reader,
 };
-use crate::network_log_manager::{DnsReadinessEvent, NetworkLogManager};
+use crate::network_log_manager::{NetworkLogManager, SourceEvent};
 
 /// Tail dnsmasq stderr and write DNS log entries to per-sandbox network JSONL.
 ///
@@ -58,13 +58,6 @@ async fn handle_dns_line(network_log_manager: &NetworkLogManager, line: &str) {
         // Capture the timestamp before handing the row to the manager so
         // it reflects DNS observation time, not delayed write time.
         let timestamp = Utc::now();
-        if entry.domain == DNS_READINESS_HOSTNAME {
-            let event = match entry.event {
-                DnsEvent::Query { .. } => DnsReadinessEvent::Query,
-                DnsEvent::Result { .. } => DnsReadinessEvent::Result,
-            };
-            network_log_manager.observe_dns_readiness(entry.source_ip, event);
-        }
         append_dns_entry(network_log_manager, &entry, timestamp).await;
     }
 }
@@ -73,7 +66,7 @@ async fn handle_dns_line(network_log_manager: &NetworkLogManager, line: &str) {
 struct DnsLogEntry<'a> {
     source_ip: &'a str,
     domain: &'a str,
-    serial: &'a str,
+    serial: u32,
     event: DnsEvent<'a>,
 }
 
@@ -206,11 +199,8 @@ fn parse_extra_result<'a>(
 fn parse_extra_prefix<'a>(
     serial: Option<&'a str>,
     requestor: Option<&'a str>,
-) -> Option<(&'a str, &'a str)> {
-    let serial = serial?;
-    if serial.is_empty() || !serial.chars().all(|c| c.is_ascii_digit()) {
-        return None;
-    }
+) -> Option<(u32, &'a str)> {
+    let serial = serial?.parse().ok()?;
     let source_ip = extract_ipv4_requestor(requestor?)?;
     Some((serial, source_ip))
 }
@@ -239,8 +229,14 @@ async fn append_dns_entry(
     entry: &DnsLogEntry<'_>,
     timestamp: DateTime<Utc>,
 ) -> bool {
+    let serial = entry.serial;
+    let readiness = entry.domain == DNS_READINESS_HOSTNAME;
+    let event = match entry.event {
+        DnsEvent::Query { .. } => SourceEvent::DnsQuery { serial, readiness },
+        DnsEvent::Result { .. } => SourceEvent::DnsResult { serial, readiness },
+    };
     network_log_manager
-        .append_for_ip(entry.source_ip, network_log_row(entry, timestamp))
+        .record_for_ip(entry.source_ip, event, || network_log_row(entry, timestamp))
         .await
 }
 

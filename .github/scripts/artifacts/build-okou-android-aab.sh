@@ -15,3 +15,4 @@ unzip -tq "$bundle" "${files[@]}"
 # Dependencies can add native libraries for other ABIs.
 unzip -Z1 "$bundle" 'base/lib/*/*.so' | cut -d/ -f3 | sort -u |
   diff -u <(printf '%s\n' "${abis[@]}") -
+python3 scripts/check-release-dex.py "$bundle" app/build/outputs/mapping/play/mapping.txt

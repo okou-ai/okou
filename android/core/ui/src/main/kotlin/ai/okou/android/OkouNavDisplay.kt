@@ -45,14 +45,16 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.draw.CacheDrawScope
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
@@ -103,32 +105,16 @@ private const val SlideOverEdgeShadowMaxAlpha = 0.14f
 internal const val PageSettleFrames = 2
 
 /**
- * The most of a slide one frame may play, so a slow frame delays the page instead of skipping it.
+ * Plays the transition to [target]. Composing a page can stall the main thread during its first
+ * frames, so this places the page at its start, lets it compose and draw off screen for
+ * [PageSettleFrames], and then hands off to Compose's standard wall-clock [animateTo].
  */
-private const val MaxSlideStepNanos = 24_000_000L
-
-/**
- * Plays the whole transition to [target]. Composing a page can block the main thread for longer
- * than its slide lasts, and Compose's animation clock keeps running meanwhile, so `animateTo` would
- * show a cut. This one puts the page at its start, lets it be composed and drawn there, and then
- * moves it at most [MaxSlideStepNanos] a frame.
- */
-private suspend fun <S> SeekableTransitionState<S>.slideTo(target: S, durationNanos: () -> Long) {
+private suspend fun <S> SeekableTransitionState<S>.slideTo(target: S) {
     val scale = currentCoroutineContext()[MotionDurationScale]?.scaleFactor ?: 1f
     if (scale == 0f) return snapTo(target)
     seekTo(0f, target)
     repeat(PageSettleFrames) { withFrameNanos {} }
-    val total = durationNanos() * scale
-    var played = 0L
-    var last = withFrameNanos { it }
-    while (played < total) {
-        withFrameNanos { now ->
-            played += (now - last).coerceIn(0L, MaxSlideStepNanos)
-            last = now
-        }
-        seekTo((played / total).coerceAtMost(1f))
-    }
-    snapTo(target)
+    animateTo(target)
 }
 
 /** One page over another, whole: every settled push and pop moves on this. */
@@ -166,7 +152,7 @@ fun <T : Any> NavEntry<T>.okouNavRoute(): T? = metadata[OkouNavRouteMetadataKey]
 
 @Immutable private data class OkouSceneKey(val sceneClass: KClass<*>, val key: Any)
 
-private val LocalOkouSceneLifecycleOwner = compositionLocalOf<LifecycleOwner?> { null }
+internal val LocalOkouSceneLifecycleOwner = compositionLocalOf<LifecycleOwner?> { null }
 private val LocalOkouParentInteractive = compositionLocalOf<() -> Boolean> { { true } }
 private val LocalOkouSceneContentSuppressed = compositionLocalOf { false }
 private val LocalOkouNavTransition = compositionLocalOf<Transition<EnterExitState>?> { null }
@@ -343,35 +329,38 @@ private class PredictiveSlideOffsetNode(
     }
 }
 
+private class SlideOverEdgeShadowBrushes(val widthPx: Float, val right: Brush, val left: Brush)
+
+private fun CacheDrawScope.slideOverEdgeShadowBrushes(): SlideOverEdgeShadowBrushes? {
+    val widthPx = SlideOverEdgeShadowWidth.toPx()
+    if (widthPx <= 0f) return null
+    return SlideOverEdgeShadowBrushes(
+        widthPx = widthPx,
+        right =
+            Brush.horizontalGradient(
+                colors = listOf(Color.Black, Color.Transparent),
+                startX = 0f,
+                endX = widthPx,
+            ),
+        left =
+            Brush.horizontalGradient(
+                colors = listOf(Color.Transparent, Color.Black),
+                startX = 0f,
+                endX = widthPx,
+            ),
+    )
+}
+
 private fun DrawScope.drawSlideOverEdgeShadow(
+    brushes: SlideOverEdgeShadowBrushes?,
     leadingRightEdge: Boolean,
-    shadowWidthPx: Float,
     alpha: Float,
 ) {
-    if (alpha <= 0f || shadowWidthPx <= 0f) return
-    val edgeColor = Color.Black.copy(alpha = alpha)
-    if (leadingRightEdge) {
-        drawRect(
-            brush =
-                Brush.horizontalGradient(
-                    colors = listOf(edgeColor, Color.Transparent),
-                    startX = size.width,
-                    endX = size.width + shadowWidthPx,
-                ),
-            topLeft = Offset(size.width, 0f),
-            size = Size(shadowWidthPx, size.height),
-        )
-    } else {
-        drawRect(
-            brush =
-                Brush.horizontalGradient(
-                    colors = listOf(Color.Transparent, edgeColor),
-                    startX = -shadowWidthPx,
-                    endX = 0f,
-                ),
-            topLeft = Offset(-shadowWidthPx, 0f),
-            size = Size(shadowWidthPx, size.height),
-        )
+    if (brushes == null || alpha <= 0f) return
+    val brush = if (leadingRightEdge) brushes.right else brushes.left
+    val left = if (leadingRightEdge) size.width else -brushes.widthPx
+    translate(left = left) {
+        drawRect(brush = brush, size = Size(brushes.widthPx, size.height), alpha = alpha)
     }
 }
 
@@ -527,16 +516,19 @@ private class OkouDecoratedScene<T : Any>(
                 // never paints over the newly entering destination.
                 isSupersededExiting -> Modifier.drawWithContent {}
                 predictiveTopProgress != null ->
-                    Modifier.drawBehind {
-                        if (!layerState.dragging || layerState.dragProgress > 0f) {
-                            drawRect(layerState.background)
-                            val progress = predictiveTopProgress.value
-                            if (progress > 0f && progress < 1f && !layerState.pulledDown) {
-                                drawSlideOverEdgeShadow(
-                                    leadingRightEdge = layerState.predictiveSlideSign() < 0,
-                                    shadowWidthPx = SlideOverEdgeShadowWidth.toPx(),
-                                    alpha = SlideOverEdgeShadowMaxAlpha * (1f - progress),
-                                )
+                    Modifier.drawWithCache {
+                        val edgeShadow = slideOverEdgeShadowBrushes()
+                        onDrawBehind {
+                            if (!layerState.dragging || layerState.dragProgress > 0f) {
+                                drawRect(layerState.background)
+                                val progress = predictiveTopProgress.value
+                                if (progress > 0f && progress < 1f && !layerState.pulledDown) {
+                                    drawSlideOverEdgeShadow(
+                                        brushes = edgeShadow,
+                                        leadingRightEdge = layerState.predictiveSlideSign() < 0,
+                                        alpha = SlideOverEdgeShadowMaxAlpha * (1f - progress),
+                                    )
+                                }
                             }
                         }
                     }
@@ -551,15 +543,18 @@ private class OkouDecoratedScene<T : Any>(
                         }
                     }
                 standardSlideTop && standardSlideAway != null ->
-                    Modifier.drawBehind {
-                        drawRect(layerState.background)
-                        val away = standardSlideAway.value
-                        if (away > 0.001f && away < 0.999f && !layerState.slideOverRises) {
-                            drawSlideOverEdgeShadow(
-                                leadingRightEdge = layerState.slideOverLeadingRightEdge,
-                                shadowWidthPx = SlideOverEdgeShadowWidth.toPx(),
-                                alpha = SlideOverEdgeShadowMaxAlpha * (1f - away),
-                            )
+                    Modifier.drawWithCache {
+                        val edgeShadow = slideOverEdgeShadowBrushes()
+                        onDrawBehind {
+                            drawRect(layerState.background)
+                            val away = standardSlideAway.value
+                            if (away > 0.001f && away < 0.999f && !layerState.slideOverRises) {
+                                drawSlideOverEdgeShadow(
+                                    brushes = edgeShadow,
+                                    leadingRightEdge = layerState.slideOverLeadingRightEdge,
+                                    alpha = SlideOverEdgeShadowMaxAlpha * (1f - away),
+                                )
+                            }
                         }
                     }
                 standardSlideUnderlay && standardSlideAway != null ->
@@ -1078,7 +1073,7 @@ fun <T : Any> OkouNavDisplay(
             } else if (transitionState.currentState != currentScene) {
                 if (layerState.animateCurrentTransition) {
                     if (transitionState.currentState == transitionState.targetState) {
-                        transitionState.slideTo(currentScene) { sceneTransition.totalDurationNanos }
+                        transitionState.slideTo(currentScene)
                     } else {
                         transitionState.animateTo(currentScene)
                     }

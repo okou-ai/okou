@@ -3,17 +3,7 @@ package ai.okou.android
 import android.content.Context
 import android.os.Looper
 import androidx.annotation.OptIn
-import androidx.media3.common.C
-import androidx.media3.common.Format
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MimeTypes
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.PlaybackParameters
-import androidx.media3.common.Player
-import androidx.media3.common.SimpleBasePlayer
-import androidx.media3.common.TrackGroup
-import androidx.media3.common.Tracks
-import androidx.media3.common.VideoSize
+import androidx.media3.common.*
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
@@ -199,9 +189,7 @@ internal class FakeMediaPlayer(
         val constrained = volume.coerceIn(0f, 1f)
         if (constrained != 0f) {
             this.unmuteVolumeValue = constrained
-        } else if (this.volumeValue != 0f) {
-            this.unmuteVolumeValue = this.volumeValue
-        }
+        } else if (this.volumeValue != 0f) this.unmuteVolumeValue = this.volumeValue
         this.volumeValue = constrained
         return Futures.immediateVoidFuture()
     }
@@ -212,9 +200,7 @@ internal class FakeMediaPlayer(
         seekCommand: Int,
     ): ListenableFuture<*> {
         this.positionMsValue = if (positionMs == C.TIME_UNSET) 0L else positionMs.coerceAtLeast(0L)
-        if (playbackStateValue == Player.STATE_ENDED) {
-            playbackStateValue = Player.STATE_READY
-        }
+        if (playbackStateValue == Player.STATE_ENDED) playbackStateValue = Player.STATE_READY
         return Futures.immediateVoidFuture()
     }
 

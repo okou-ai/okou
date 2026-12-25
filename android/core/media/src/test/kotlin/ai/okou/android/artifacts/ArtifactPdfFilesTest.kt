@@ -1,13 +1,7 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.FixtureHttpsServer
-import ai.okou.android.api.ResponseLimitExceeded
-import ai.okou.android.api.SignedTransferClient
-import ai.okou.android.api.expectFailure
-import ai.okou.android.api.imageVersion
-import ai.okou.android.enqueueBody
-import ai.okou.android.releaseLatches
-import ai.okou.android.requireRequest
+import ai.okou.android.*
+import ai.okou.android.api.*
 import android.net.Uri
 import android.os.Looper
 import androidx.annotation.OptIn
@@ -16,32 +10,20 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
 import coil3.disk.DiskCache
-import java.io.ByteArrayOutputStream
-import java.io.File
-import java.io.IOException
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.io.*
+import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.async
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl
 import okhttp3.Request
-import okhttp3.mockwebserver.Dispatcher
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.RecordedRequest
-import okhttp3.mockwebserver.SocketPolicy
+import okhttp3.mockwebserver.*
 import okio.Buffer
 import okio.FileSystem
 import okio.Path
 import okio.Path.Companion.toOkioPath
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -75,10 +57,8 @@ class ArtifactPdfFilesTest {
                 val rotated =
                     first.newBuilder().setQueryParameter("X-Amz-Signature", "sig2").build()
                 ArtifactPdfFiles({ cache }, ::newReadFile, transfers).use { files ->
-                    assertEquals(
-                        "%PDF-1.7 first",
-                        files.readText(first, imageVersion("pdf-1", first)),
-                    )
+                    val actual = files.readText(first, imageVersion("pdf-1", first))
+                    assertEquals("%PDF-1.7 first", actual)
                     val firstRequest = server.requireRequest()
                     assertNull(firstRequest.getHeader("Authorization"))
                     assertNull(firstRequest.getHeader("Cookie"))
@@ -93,10 +73,7 @@ class ArtifactPdfFilesTest {
                     assertEquals(1, server.requestCount)
                     val revision = imageVersion("pdf-2", rotated)
                     assertNull(files.withFile(rotated, revision, cachedOnly = true) { it.file })
-                    assertEquals(
-                        "%PDF-1.7 second",
-                        files.readText(rotated, revision),
-                    )
+                    assertEquals("%PDF-1.7 second", files.readText(rotated, revision))
                     assertEquals(2, server.requestCount)
                 }
             }
@@ -169,16 +146,11 @@ class ArtifactPdfFilesTest {
                     }
                 val _ = server.requireRequest()
                 abandoned.cancelAndJoin()
-                assertEquals(
-                    "%PDF-workspace-1",
-                    files.readText(url, imageVersion("v1", url)),
-                )
+                assertEquals("%PDF-workspace-1", files.readText(url, imageVersion("v1", url)))
             }
             ArtifactPdfFiles(::mediaTestContext, transfers).use { other ->
-                assertEquals(
-                    "%PDF-workspace-1",
-                    other.readText(url, imageVersion("v1", url), cachedOnly = true),
-                )
+                val actual = other.readText(url, imageVersion("v1", url), cachedOnly = true)
+                assertEquals("%PDF-workspace-1", actual)
             }
             assertEquals(2, server.requestCount)
         }
@@ -223,10 +195,7 @@ class ArtifactPdfFilesTest {
             val urlSlow = server.url("/slow.pdf")
             val cachedVersion = imageVersion("c1", urlCached)
             val files = ArtifactPdfFiles(::mediaTestContext, transfers)
-            assertEquals(
-                "%PDF-cached",
-                files.readText(urlCached, cachedVersion),
-            )
+            assertEquals("%PDF-cached", files.readText(urlCached, cachedVersion))
 
             val slow =
                 async(start = CoroutineStart.UNDISPATCHED) {
@@ -246,10 +215,8 @@ class ArtifactPdfFilesTest {
             }
 
             ArtifactPdfFiles(::mediaTestContext, transfers).use { nextSession ->
-                assertEquals(
-                    "%PDF-cached",
-                    nextSession.readText(urlCached, cachedVersion, cachedOnly = true),
-                )
+                val actual = nextSession.readText(urlCached, cachedVersion, cachedOnly = true)
+                assertEquals("%PDF-cached", actual)
             }
         }
     }
@@ -340,10 +307,7 @@ class ArtifactPdfFilesTest {
                 checkNotNull(old.pin()).use { _ ->
                     old.discardUnreadable()
                     assertNull(old.pin())
-                    assertEquals(
-                        "%PDF-recovered",
-                        files.readText(url, version),
-                    )
+                    assertEquals("%PDF-recovered", files.readText(url, version))
                     assertEquals("%PDF-corrupt", old.file.readText())
                 }
             }
@@ -405,10 +369,8 @@ class ArtifactPdfFilesTest {
             val version = imageVersion("zip-1", url)
             ArtifactZipFiles(::mediaTestContext, transfers).use { files ->
                 assertEquals("PK-v1", files.withFile(url, version) { it.file.readText() })
-                assertEquals(
-                    "PK-v1",
-                    files.withFile(url, version, cachedOnly = true) { it.file.readText() },
-                )
+                val actual = files.withFile(url, version, cachedOnly = true) { it.file.readText() }
+                assertEquals("PK-v1", actual)
             }
             ArtifactPdfFiles(::mediaTestContext, transfers).use { pdfFiles ->
                 assertNull(
@@ -492,14 +454,8 @@ class ArtifactPdfFilesTest {
 
                 val seekOffset = 3L * 1024 * 1024
                 val seekLength = 64 * 1024
-                val tail =
-                    readRange(
-                        reopened,
-                        Uri.parse(rotatedUrl.toString()),
-                        rotatedKey,
-                        seekOffset,
-                        seekLength,
-                    )
+                val uri = Uri.parse(rotatedUrl.toString())
+                val tail = readRange(reopened, uri, rotatedKey, seekOffset, seekLength)
                 assertArrayEquals(
                     payload.copyOfRange(seekOffset.toInt(), seekOffset.toInt() + seekLength),
                     tail,
@@ -537,12 +493,8 @@ class ArtifactPdfFilesTest {
                 .newBuilder()
                 .addInterceptor { error("Unexpected HTTP request") }
                 .build()
-        val cache =
-            ArtifactMediaCache(
-                mediaTestContext(),
-                temporary.root.resolve("media-local"),
-                http = http,
-            )
+        val context = mediaTestContext()
+        val cache = ArtifactMediaCache(context, temporary.root.resolve("media-local"), http = http)
         try {
             val read = readRange(cache, Uri.fromFile(localFile), cacheKey = null, 0, bytes.size)
             assertArrayEquals(bytes, read)
@@ -613,9 +565,8 @@ class ArtifactPdfFilesTest {
                 assertNull(sent.getHeader("X-Client-Platform"))
 
                 val cleartext = Request.Builder().url("http://example.com/clip.mp4").build()
-                expectFailure<IllegalArgumentException>(
-                    "Expected cleartext HTTP media URL to be rejected",
-                ) {
+                val message = "Expected cleartext HTTP media URL to be rejected"
+                expectFailure<IllegalArgumentException>(message) {
                     client.newCall(cleartext).execute().close()
                 }
             } finally {
@@ -666,8 +617,7 @@ class ArtifactPdfFilesTest {
                 assertNull(request.getHeader("Cookie"))
                 val range = request.getHeader("Range")
                 if (range != null && range.startsWith("bytes=")) {
-                    val spec = range.removePrefix("bytes=")
-                    val parts = spec.split('-', limit = 2)
+                    val parts = range.removePrefix("bytes=").split('-', limit = 2)
                     val start = parts[0].toInt()
                     val end =
                         parts.getOrNull(1)?.takeIf { it.isNotEmpty() }?.toInt()

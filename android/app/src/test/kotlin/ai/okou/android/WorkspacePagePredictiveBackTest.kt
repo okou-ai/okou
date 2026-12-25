@@ -1,33 +1,21 @@
 package ai.okou.android
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.lightColorScheme
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
-import androidx.navigationevent.DirectNavigationEventInput
-import androidx.navigationevent.NavigationEvent
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import androidx.navigationevent.*
+import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
+@Config(qualifiers = "en-rUS-w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class WorkspacePagePredictiveBackTest : ActivityComposeFixture() {
     private val back = DirectNavigationEventInput()
@@ -44,10 +32,8 @@ internal class WorkspacePagePredictiveBackTest : ActivityComposeFixture() {
             compose.runOnIdle { back.backCompleted() }
             awaitLivePage(0)
             val releaseCenter = pixel(0.5f)
-            assertTrue(
-                "Expected exiting blue page on release frame, saw $releaseCenter",
-                releaseCenter.blue > 0.75f,
-            )
+            val diagnostic = "Expected exiting blue page on release frame, saw $releaseCenter"
+            assertTrue(diagnostic, releaseCenter.blue > 0.75f)
 
             advance(272)
             assertRed(pixel(0.5f))
@@ -87,19 +73,15 @@ internal class WorkspacePagePredictiveBackTest : ActivityComposeFixture() {
         compose.runOnIdle { hostWidth = 399.dp }
         drag()
         val green = pixel(0.02f)
-        assertTrue(
-            "Expected green live underlay, saw $green",
-            green.green > 0.75f && green.red < 0.1f,
-        )
+        val diagnostic = "Expected green live underlay, saw $green"
+        assertTrue(diagnostic, green.green > 0.75f && green.red < 0.1f)
         compose.runOnIdle { back.backCancelled() }
 
         compose.runOnIdle { primary = Color.Yellow }
         drag()
         val yellow = pixel(0.02f)
-        assertTrue(
-            "Expected yellow live underlay, saw $yellow",
-            yellow.red > 0.75f && yellow.green > 0.75f && yellow.blue < 0.1f,
-        )
+        val message = "Expected yellow live underlay, saw $yellow"
+        assertTrue(message, yellow.red > 0.75f && yellow.green > 0.75f && yellow.blue < 0.1f)
         compose.runOnIdle { back.backCancelled() }
     }
 
@@ -124,9 +106,7 @@ internal class WorkspacePagePredictiveBackTest : ActivityComposeFixture() {
             var sawSlideMidFlight = false
             repeat(25) {
                 nextFrameAndSettle()
-                if (isRed(pixel(0.02f)) && pixel(0.85f) == Color.Blue) {
-                    sawSlideMidFlight = true
-                }
+                if (isRed(pixel(0.02f)) && pixel(0.85f) == Color.Blue) sawSlideMidFlight = true
             }
             assertTrue("Expected zero-progress edge commit to slide smoothly", sawSlideMidFlight)
             advanceAndSettle(200)
@@ -197,7 +177,7 @@ internal class WorkspacePagePredictiveBackTest : ActivityComposeFixture() {
     }
 
     private fun pixel(x: Float): Color {
-        val frame = tag("host").captureToImage().toPixelMap()
+        val frame = tag("host").pixels()
         return frame[(frame.width * x).toInt(), frame.height / 2]
     }
 

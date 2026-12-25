@@ -144,6 +144,8 @@ class MarkdownHighlightSlots(
         },
 )
 
+val NoOpMarkdownHighlightSlots = MarkdownHighlightSlots()
+
 typealias MarkdownActionSlot =
     @Composable
     (
@@ -200,6 +202,8 @@ class MarkdownEmbedSlots(
     val copyTable: (suspend (MarkdownSource, path: String) -> String?)? = null,
 )
 
+val EmptyMarkdownEmbedSlots = MarkdownEmbedSlots()
+
 fun optionsPreviewBlocks(
     source: String,
     interactiveLinks: Boolean,
@@ -242,8 +246,8 @@ fun MarkdownBlocks(
     style: TextStyle,
     focusPrefix: String,
     modifier: Modifier = Modifier,
-    embeds: MarkdownEmbedSlots = MarkdownEmbedSlots(),
-    highlights: MarkdownHighlightSlots = MarkdownHighlightSlots(),
+    embeds: MarkdownEmbedSlots = EmptyMarkdownEmbedSlots,
+    highlights: MarkdownHighlightSlots = NoOpMarkdownHighlightSlots,
     links: ConversationLinkActions? = null,
     compactReply: Boolean = false,
     code: ConversationCodeBody? = null,

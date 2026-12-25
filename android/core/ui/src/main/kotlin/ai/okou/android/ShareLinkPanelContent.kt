@@ -5,7 +5,7 @@ import ai.okou.android.designsystem.components.listsandrows.OkouCheckRow
 import ai.okou.android.designsystem.components.listsandrows.OkouInsetGroup
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
 import ai.okou.android.designsystem.components.listsandrows.OkouSectionNote
-import ai.okou.android.state.rememberSettingsChoiceFocus
+import ai.okou.android.state.rememberSavedKey
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,7 +51,7 @@ fun <T : Enum<T>> ShareLinkScopeChoices(
     content: @Composable (scopeChoices: @Composable () -> Unit) -> Unit = { it() },
 ) {
     SettingsChoiceFocus(
-        rememberSettingsChoiceFocus(),
+        rememberSavedKey(),
         initialKey = selected?.name,
         isAvailable = { key -> choices.any { it.value.name == key } },
         // An opening sheet can consume bringIntoView's scroll before the body sees it.

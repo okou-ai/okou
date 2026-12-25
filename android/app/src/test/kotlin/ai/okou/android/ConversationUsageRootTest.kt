@@ -2,8 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.artifacts.ConfirmedWorkflowResources
 import ai.okou.android.artifacts.WorkflowResource
-import ai.okou.android.chat.ChatReadPhase
-import ai.okou.android.chat.ConversationHistorySync
+import ai.okou.android.chat.*
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -13,18 +12,14 @@ import java.time.Duration
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowSystemClock
 
@@ -50,10 +45,8 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         terminalType: String = "run.completed",
         promptId: String = "51385000-0000-4000-8000-000000000011",
     ) {
-        app.fixture.setChatHistory(
-            promptEventWire(promptId, 1, prompt),
-            terminalEvent(2, terminalType),
-        )
+        val promptEvent = promptEventWire(promptId, 1, prompt)
+        app.fixture.setChatHistory(promptEvent, terminalEvent(2, terminalType))
     }
 
     private fun actionButton(description: String) =
@@ -155,11 +148,8 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals(16.dp, copyGlyphBounds.right - copyGlyphBounds.left)
         assertEquals(16.dp, copyGlyphBounds.bottom - copyGlyphBounds.top)
         assertEquals(reply.left.value, copyGlyphBounds.left.value, 1f)
-        assertEquals(
-            (copyButtonBounds.top + copyButtonBounds.bottom).value / 2f,
-            (copyGlyphBounds.top + copyGlyphBounds.bottom).value / 2f,
-            1f,
-        )
+        val expected = (copyButtonBounds.top + copyButtonBounds.bottom).value / 2f
+        assertEquals(expected, (copyGlyphBounds.top + copyGlyphBounds.bottom).value / 2f, 1f)
         assertEquals(
             (actions.top + actions.bottom).value / 2f,
             (copyButtonBounds.top + copyButtonBounds.bottom).value / 2f,
@@ -266,10 +256,8 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         val usageBounds = desc("Credit usage").bounds()
         val copyBounds = actionButton("Copy reply").bounds()
         assertEquals(24f, (finalHeader.top - finalPrompt.bottom).value, 1f)
-        assertTrue(
-            "Expected Credit usage ($usageBounds) below final steer header ($finalHeader)",
-            usageBounds.top >= finalHeader.bottom,
-        )
+        val message = "Expected Credit usage ($usageBounds) below final steer header ($finalHeader)"
+        assertTrue(message, usageBounds.top >= finalHeader.bottom)
         assertTrue(
             "Expected earlier reply Copy ($copyBounds) above final steer prompt ($finalPrompt)",
             copyBounds.bottom <= finalPrompt.top,
@@ -330,7 +318,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         assertDisplayed("Today")
         node(hasScrollToIndexAction() and inTag("conversation_find")).performScrollToKey(targetId)
         val targetRow = partialText("Launch marker 01")
-        targetRow.assertIsDisplayed().performClick()
+        targetRow.assertDisplayedAndClick()
         waitTag("conversation_find_hit")
         recreateAt("en-rUS-w412dp-h300dp", "conversation")
 
@@ -338,7 +326,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         tag("conversation_find").assertIsDisplayed()
         query.assertTextContains("Launch marker")
         awaitText("Launch marker 01", partial = true)
-        targetRow.assertIsDisplayed().assertIsFocused()
+        targetRow.assertDisplayedAndFocused()
     }
 
     @Test
@@ -355,14 +343,14 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
             waitTag("workflow_detail")
             recreateAt("en-rUS-w412dp-h300dp", "workflow_detail")
             compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-            workflowRow.assertIsDisplayed().assertIsFocused()
+            workflowRow.assertDisplayedAndFocused()
             list.performScrollToKey("related:$CHAT_IN_PROJECT")
             val relatedRow = text(RELATED_TITLE).assertIsDisplayed()
             relatedRow.performClick()
             waitTag("conversation")
             recreateAt("en-rUS-w412dp-h280dp", "conversation")
             clickBack()
-            relatedRow.assertIsDisplayed().assertIsFocused()
+            relatedRow.assertDisplayedAndFocused()
         }
 
     @Test
@@ -374,12 +362,12 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         val hideRelated = AtomicBoolean(false)
         val list = openAutomationAndRelatedResources(hideRelated = hideRelated)
         list.performScrollToKey("related:$CHAT_IN_PROJECT")
-        text(RELATED_TITLE).assertIsDisplayed().performClick()
+        text(RELATED_TITLE).assertDisplayedAndClick()
         waitTag("conversation")
         hideRelated.set(true)
         clickBack()
         waitGone(hasText(RELATED_TITLE))
-        text(WORKFLOW_TITLE).assertIsDisplayed().assertIsFocused()
+        text(WORKFLOW_TITLE).assertDisplayedAndFocused()
     }
 
     @Test
@@ -391,7 +379,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
             val archivedRow = openArchivedFilter()
             val dismiss = desc("Dismiss")
             dismissByKeyboard(dismiss)
-            archivedRow.assertIsDisplayed().assertIsFocused()
+            archivedRow.assertDisplayedAndFocused()
             // Now unarchive CHAT_PERSONAL while on Archived so the row leaves the list.
             archivedRow.performTouchInput { longClick() }
             text("Unarchive chat").performClick()
@@ -416,8 +404,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
             // Conversation Undo Snackbar Dismiss restores focus to Chat actions.
             openArchivedFilter().performClick()
             awaitText("Native history reply")
-            desc("Chat actions").performClick()
-            clickThrough("Manage chat", "Unarchive chat")
+            clickThrough(desc("Chat actions"), text("Manage chat"), text("Unarchive chat"))
             val conversationFeedback = inTag("conversation_feedback")
             waitExists(hasText("Undo") and conversationFeedback and isEnabled())
             dismissByKeyboard(node(hasContentDescription("Dismiss") and conversationFeedback))
@@ -442,10 +429,8 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
                 | https://pv-demo.okou.app/ |
                 """
                     .trimIndent()
-            app.fixture.setChatHistory(
-                replyEventWire(UUID(0, 1L).toString(), 1L, body),
-                terminalEvent(2L, "run.completed"),
-            )
+            val replyEvent = replyEventWire(UUID(0, 1L).toString(), 1L, body)
+            app.fixture.setChatHistory(replyEvent, terminalEvent(2L, "run.completed"))
             app.responseGate.countDown()
             awaitAnyMatch(hasText(fixture.sourceTitle)).performClick()
             awaitText("Open summary again")
@@ -453,10 +438,8 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
             listOf("Open summary again", "/artifacts/artifacts2.md").forEach { label ->
                 text(label).performFirstLinkClick()
                 awaitText(summaryFirstLine, partial = true)
-                assertNull(
-                    "Expected in-app preview for $label",
-                    shadowOf(compose.activity).nextStartedActivity,
-                )
+                val diagnostic = "Expected in-app preview for $label"
+                assertNull(diagnostic, shadowOf(compose.activity).nextStartedActivity)
                 clickBack()
                 awaitText(label)
                 unmergedNode(linkMatcher(label)).assertIsFocused()
@@ -569,9 +552,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
                 if ((request.requestUrl?.queryParameter("sinceSeqId")?.toLong() ?: 0L) == 0L)
                     "$launch,${completedEventWire()}"
                 else ""
-            jsonResponse(
-                """{"rows":[$rows],"cursor":{"lastEventId":"$HISTORY_LAST_EVENT","lastSeqId":37},"hasMore":false}""",
-            )
+            historyRowsResponse(rows)
         }
         interceptCommands { request, respond ->
             when (request.requestUrl?.encodedPath) {

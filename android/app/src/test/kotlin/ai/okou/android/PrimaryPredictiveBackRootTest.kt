@@ -1,24 +1,18 @@
 package ai.okou.android
 
-import ai.okou.android.chat.ChatReadPhase
-import ai.okou.android.chat.ChatRowAction
+import ai.okou.android.chat.*
 import ai.okou.android.feature.settings.R as SettingsR
 import android.view.KeyEvent
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.width
+import androidx.compose.ui.unit.*
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.abs
 import okhttp3.mockwebserver.MockResponse
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() {
@@ -57,8 +51,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         assertEquals(original, conversation.bounds())
 
         back.dragCommit()
-        tag("chat_list").assertIsDisplayed()
-        conversation.assertDoesNotExist()
+        assertDisplayedWithout(tag("chat_list"), conversation)
     }
 
     @Test
@@ -74,8 +67,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         back.dragCommit()
         tag("chat_list").assertIsDisplayed()
         returning.performClick()
-        tag("conversation").assertIsDisplayed()
-        assertDisplayed("Personal chat")
+        assertDisplayed(tag("conversation"), text("Personal chat"))
         back.dragCommit()
         tag("chat_list").assertIsDisplayed()
     }
@@ -84,7 +76,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
     fun phoneSearchRevealsHomeAfterReturningFromAChatResult() {
         val back = startBack()
         val titleBounds = tag("chat_$CHAT_PERSONAL").fetchSemanticsNode().boundsInRoot
-        val home = compose.onRoot().captureToImage().toPixelMap()
+        val home = compose.onRoot().pixels()
         val titleXs = titleBounds.left.toInt() until titleBounds.right.toInt()
         val titleYs = titleBounds.top.toInt() until titleBounds.bottom.toInt()
         val background = home[titleXs.last, titleYs.last].luminance()
@@ -98,30 +90,21 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         val query = tag("chat_search_query")
         query.performTextReplacement("personal")
         awaitAnyMatch(hasText("Personal chat")).performClick()
-        tag("conversation").assertIsDisplayed()
-        query.assertDoesNotExist()
+        assertDisplayedWithout(tag("conversation"), query)
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         query.assertIsDisplayed().assertTextContains("personal")
 
         val expanded = query.bounds()
         back.drag()
         val dragging = query.bounds()
-        assertTrue(
-            "Expected Search to contract from $expanded, saw $dragging",
-            dragging.width < expanded.width,
-        )
+        val diagnostic = "Expected Search to contract from $expanded, saw $dragging"
+        assertTrue(diagnostic, dragging.width < expanded.width)
         tag("chat_list").assertDoesNotExist()
-        assertEquals(
-            titleBounds,
-            unmergedTag("chat_$CHAT_PERSONAL").fetchSemanticsNode().boundsInRoot,
-        )
-        val preview = compose.onRoot().captureToImage().toPixelMap()
-        assertEquals(
-            "Home chat title during the drag",
-            titleInk,
-            preview[inkX, inkY].luminance(),
-            0.12f,
-        )
+        val actual = unmergedTag("chat_$CHAT_PERSONAL").fetchSemanticsNode().boundsInRoot
+        assertEquals(titleBounds, actual)
+        val preview = compose.onRoot().pixels()
+        val message = "Home chat title during the drag"
+        assertEquals(message, titleInk, preview[inkX, inkY].luminance(), 0.12f)
         // Rows pass behind the header on the page's own ground, whichever that is by now.
         val betweenControls = 230
         val page = preview[betweenControls, titleYs.last]
@@ -134,8 +117,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         query.assertTextContains("personal")
         assertEquals(expanded, query.bounds())
         back.dragCommit()
-        tag("chat_list").assertIsDisplayed()
-        query.assertDoesNotExist()
+        assertDisplayedWithout(tag("chat_list"), query)
     }
 
     @Test
@@ -161,7 +143,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
     fun recreatedSettingsDetailPopsToLicensesThenSettingsAndWorkspace() {
         startOnList()
         compose.openChatListSettings()
-        text("Open source licenses").performScrollTo().performClick()
+        text("Open source licenses").scrollAndClick()
         val searchLabel = str(SettingsR.string.settings_licenses_search)
         val search = desc(searchLabel)
         waitMainIdle(10_000) { hasAny(hasContentDescription(searchLabel)) }
@@ -175,7 +157,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         back.dragCommit()
         search.assertTextContains("com.google.accompanist:accompanist-drawablepainter")
         back.dragCommit()
-        text("Open source licenses").performScrollTo().assertIsDisplayed()
+        text("Open source licenses").scrollAndAssertDisplayed()
         back.dragCommit()
         tag("chat_list").assertIsDisplayed()
     }
@@ -208,10 +190,8 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         val before = find.bounds()
         back.drag()
         val dragged = find.bounds()
-        assertTrue(
-            "Expected Find results to slide right from $before, saw $dragged",
-            dragged.left > before.left + 5.dp,
-        )
+        val diagnostic = "Expected Find results to slide right from $before, saw $dragged"
+        assertTrue(diagnostic, dragged.left > before.left + 5.dp)
         assertEquals(before.width.value, dragged.width.value, 0.5f)
         val revealedUnderlay = unmergedTag("conversation").bounds()
         assertTrue(
@@ -224,8 +204,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         assertEquals(before, find.bounds())
         unmergedTag("conversation").assertDoesNotExist()
         back.dragCommit()
-        conversation.assertIsDisplayed()
-        find.assertDoesNotExist()
+        assertDisplayedWithout(conversation, find)
     }
 
     @Test
@@ -405,7 +384,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         openLinkedPeerChat()
         val conversation = tag("conversation")
         releaseLatches(readbackGate.release) {
-            compose.runOnIdle {
+            onIdle {
                 assertTrue(ready.chats.performRowAction(CHAT_PERSONAL, ChatRowAction.Delete))
             }
             // The row is hidden optimistically. Commit Back during the confirmation read.
@@ -521,12 +500,11 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         commit()
     }
 
-    private fun setPeerHistory(content: String) {
+    private fun setPeerHistory(content: String) =
         app.fixture.setChatHistory(
             replyEventWire(text = content, thread = CHAT_IN_PROJECT),
             thread = CHAT_IN_PROJECT,
         )
-    }
 
     private fun openLinkedPeerChat(
         linkLabel: String = "Project update",

@@ -1,24 +1,10 @@
 package ai.okou.android.connectors
 
-import ai.okou.android.CONNECTOR_CALENDAR
-import ai.okou.android.CONNECTOR_DEVICE_ACCOUNT
-import ai.okou.android.CONNECTOR_DEVICE_EXAMPLE
-import ai.okou.android.CONNECTOR_EXAMPLE_EXTERNAL_CODE
-import ai.okou.android.CONNECTOR_EXTERNAL_EXAMPLE
-import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
-import ai.okou.android.CONNECTOR_MANUAL_EXAMPLE
-import ai.okou.android.ConnectorApiFixture
-import ai.okou.android.FixtureCustomConnector
-import ai.okou.android.FixtureCustomField
-import ai.okou.android.LatchGate
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.jsonResponse
-import ai.okou.android.releaseLatches
-import ai.okou.android.testApiTransport
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
+import ai.okou.android.connectors.CustomConnectorAuthMode as AuthMode
+import java.util.concurrent.*
+import java.util.concurrent.atomic.*
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
@@ -27,17 +13,12 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
-import okhttp3.mockwebserver.Dispatcher
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -100,7 +81,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
         onSessionFailure: (ApiFailure) -> Unit = { throw AssertionError(it) },
         authorized: () -> Boolean = { true },
         block: suspend (ConnectorService, CustomConnectorAuthorization) -> Unit,
-    ) {
+    ): Unit =
         server
             .testApiTransport("1.0.0") { "fixture-token" }
             .use { transport ->
@@ -115,7 +96,6 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
                     )
                 block(service, auth)
             }
-    }
 
     private suspend fun TestScope.withTransportAuthorization(
         dispatch: (String) -> MockResponse,
@@ -136,7 +116,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
     }
 
     private suspend fun CustomConnectorAuthorization.startOAuthAndOpenBrowser() {
-        open(customConnector(CustomConnectorAuthMode.OAuth), null, null)
+        open(customConnector(AuthMode.OAuth), null, null)
         startOAuth()
         state.first {
             it?.busy == false && it.step is CustomConnectorAuthorizationStep.Browser
@@ -345,7 +325,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
                     }
                 },
             ) { server ->
-                val manual = customConnector(CustomConnectorAuthMode.Manual)
+                val manual = customConnector(AuthMode.Manual)
                 val values = mapOf("api_token" to "secret-value")
 
                 // 1. Unauthorized session prevents opening and clears on 401 session failure.
@@ -455,11 +435,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
                 assertNull(model.uiState.value.action)
                 assertEquals(0, fixture.oauthCompletionRequests.get())
 
-                model.customAuthorization.open(
-                    customConnector(CustomConnectorAuthMode.Manual),
-                    null,
-                    null,
-                )
+                model.customAuthorization.open(customConnector(AuthMode.Manual), null, null)
                 assertNull(model.customAuthorization.state.value)
             }
         }
@@ -509,7 +485,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
                     },
                     authorized = { customAuthorized },
                 ) { service, auth ->
-                    auth.open(customConnector(CustomConnectorAuthMode.Manual), null, null)
+                    auth.open(customConnector(AuthMode.Manual), null, null)
                     releaseLatches(valuesBarrier.release) {
                         auth.submitValues(mapOf("api_token" to "secret-value"))
                         runCurrent()
@@ -617,7 +593,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
             }
         }
 
-    private fun customConnector(mode: CustomConnectorAuthMode) =
+    private fun customConnector(mode: AuthMode) =
         CustomConnectorDefinition(
             id = customId,
             slug = "_crm",
@@ -625,7 +601,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
             iconDataUrl = null,
             authMode = mode,
             fields =
-                if (mode == CustomConnectorAuthMode.Manual) {
+                if (mode == AuthMode.Manual) {
                     listOf(
                         CustomConnectorField(
                             key = "api_token",

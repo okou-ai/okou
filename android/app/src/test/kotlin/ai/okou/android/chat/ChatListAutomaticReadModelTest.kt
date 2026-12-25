@@ -1,28 +1,15 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_DATE
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.HISTORY_LAST_EVENT
-import ai.okou.android.TestRealtimeService
-import ai.okou.android.advanceAndRun
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.Indicators
-import ai.okou.android.api.generated.ReadState
+import ai.okou.android.api.generated.*
 import ai.okou.android.api.httpError
-import ai.okou.android.runStep
-import ai.okou.android.settleAfter
 import java.io.IOException
 import java.net.ConnectException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import kotlinx.coroutines.test.*
+import org.junit.Assert.*
 import org.junit.Test
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -56,7 +43,7 @@ internal class ChatListAutomaticReadModelTest : ChatListWorkspaceTestFixture() {
     }
 
     private fun ChatListModel.assertNoRowActionFailures() =
-        assertTrue(uiState.value.rowActionFailures.isEmpty())
+        assertFalse(uiState.value.hasRowActionFailures)
 
     private fun TestScope.advanceRetry() = advanceAndRun(3_000)
 
@@ -172,10 +159,8 @@ internal class ChatListAutomaticReadModelTest : ChatListWorkspaceTestFixture() {
                 settleAfter { realtime.invalidate(ChatChanges(readCursor = true)) }
                 assertEquals(CHAT_DATE, serverReadAt)
                 assertEquals(listOf(HISTORY_LAST_EVENT), service.readBoundaries)
-                assertEquals(
-                    newerReadAt,
-                    model.uiState.value.indicators?.unreadAt?.get(CHAT_IN_PROJECT),
-                )
+                val actual = model.uiState.value.indicators?.unreadAt?.get(CHAT_IN_PROJECT)
+                assertEquals(newerReadAt, actual)
                 model.assertProjectUnreadViews(true)
                 settleAfter { visit.confirmDisplayed(next) }
                 settleAfter { realtime.invalidate(ChatChanges(readCursor = true)) }
@@ -190,11 +175,8 @@ internal class ChatListAutomaticReadModelTest : ChatListWorkspaceTestFixture() {
     fun rejectedBoundaryRestoresUnreadSilentlyWithoutAnUnboundedRequest() =
         gatedDisplayedTest { receipt, service, model, visit ->
             assertFalse(model.isProjectChatUnread())
-            failRead(
-                receipt,
-                httpError(404, "NOT_FOUND", message = "Read boundary not found"),
-                settle = true,
-            )
+            val failure = httpError(404, "NOT_FOUND", message = "Read boundary not found")
+            failRead(receipt, failure, settle = true)
             assertEquals(listOf(HISTORY_LAST_EVENT), service.readBoundaries)
             assertEquals(HistoryReadState.Failed, visit.readState.value)
             assertTrue(model.isProjectChatUnread())
@@ -210,14 +192,9 @@ internal class ChatListAutomaticReadModelTest : ChatListWorkspaceTestFixture() {
             val latest = workspaceHistory.synchronizeNextTerminal()
             assertEquals(HistoryReadState.Pending, visit.readState.value)
             model.assertProjectUnreadViews(true)
-            failRead(
-                receipt,
-                httpError(
-                    400,
-                    "BAD_REQUEST",
-                    message = "Read boundary overlaps a later terminal event",
-                ),
-            )
+            val failure =
+                httpError(400, "BAD_REQUEST", "Read boundary overlaps a later terminal event")
+            failRead(receipt, failure)
             assertEquals(listOf(HISTORY_LAST_EVENT), service.readBoundaries)
             assertTrue(model.isProjectChatUnread())
             model.assertNoRowActionFailures()
@@ -243,10 +220,8 @@ internal class ChatListAutomaticReadModelTest : ChatListWorkspaceTestFixture() {
             assertTrue(model.isProjectChatUnread())
             service.statusRead = { nextIndicators.await() }
             completeRead(receipt)
-            assertEquals(
-                mapOf(CHAT_IN_PROJECT to newerReadAt),
-                model.uiState.value.indicators?.unreadAt,
-            )
+            val expected = mapOf(CHAT_IN_PROJECT to newerReadAt)
+            assertEquals(expected, model.uiState.value.indicators?.unreadAt)
             assertTrue(model.isProjectChatUnread())
             val _ = nextIndicators.complete(unreadIndicators(CHAT_IN_PROJECT, newerReadAt))
         }
@@ -530,10 +505,8 @@ internal class ChatListAutomaticReadModelTest : ChatListWorkspaceTestFixture() {
             assertEquals(1, service.submissions)
             active = false
             completeRead(receipt)
-            assertEquals(
-                mapOf(CHAT_IN_PROJECT to CHAT_DATE),
-                model.uiState.value.indicators?.unreadAt,
-            )
+            val expected = mapOf(CHAT_IN_PROJECT to CHAT_DATE)
+            assertEquals(expected, model.uiState.value.indicators?.unreadAt)
             assertRead(service, model, 1, unread = true)
         }
     }

@@ -52,7 +52,7 @@ final class MessageArtifactStore {
   let readsValue: Computed<MessageArtifactResources>
   private let presentationState: CCState.State<Presentation>
   private let service: ChatArtifacts
-  private let markdown: MessageMarkdownCache
+  let markdown: MessageMarkdownCache
   /// The workspace session's Store, which keeps the reads' graph values and the presentation.
   let graph: CCState.Store
   let webURL: URL

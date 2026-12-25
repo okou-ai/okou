@@ -113,7 +113,6 @@ const resolveDirectionThreadMeta$ = createThreadMetaLookup();
 const internalDirectionComposer$ = state<Promise<ComposerSignals> | null>(null);
 const resetDirection$ = resetSignal();
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>.create.imageSize$
 export const suggestionDirectionComposer$ = computed((get) => {
   return get(internalDirectionComposer$);
 });
@@ -239,7 +238,6 @@ const finishSuggestionDirection$ = command(
 
 /** Installs the card's background before the target's composer mounts. */
 const prepareDirectionComposer$ = command(
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>.create.imageSize$
   async (
     { set },
     session: SuggestionDirectionSession,

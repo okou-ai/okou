@@ -1,11 +1,10 @@
 package ai.okou.android
 
-import ai.okou.android.chat.plainDraftDocument
-import ai.okou.android.chat.plainText
+import ai.okou.android.chat.*
+import ai.okou.android.feature.chatlist.R as ChatListR
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -29,14 +28,11 @@ class NativeComposerDraftTest {
             replace(app::journalStore, journal)
             auth.state.value = testAuthenticationState()
             val scenario =
-                launchMainAndTrackReadyJobs(
-                    readyJobs = ::composerJobs,
-                    releaseBeforeClose = requestGate.release::countDown,
-                )
+                launchMainAndTrackReadyJobs(::composerJobs, requestGate.release::countDown)
             fun await(condition: () -> Boolean) = device.assertEventually { condition() }
             val enabledEditText = editText(enabled = true)
             fun activeEditor() = editor(enabled = true)
-            text(R.string.chat_new_message).click()
+            text(ChatListR.string.chat_new_message).click()
             await { requestGate.started.count == 0L }
             val draft = "Native edit\nWhile loading"
             val emptyEditor = activeEditor()

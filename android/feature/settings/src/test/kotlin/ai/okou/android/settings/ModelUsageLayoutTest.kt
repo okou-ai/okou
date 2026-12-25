@@ -1,22 +1,17 @@
 package ai.okou.android.settings
 
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import ai.okou.android.feature.settings.R
-import ai.okou.android.formatShortDateTime
-import ai.okou.android.push.NotificationPostResult
-import ai.okou.android.push.PushDiagnosticEvent
-import ai.okou.android.push.PushDiagnosticSnapshot
-import ai.okou.android.push.PushRegistrationOutcome
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import ai.okou.android.push.*
+import ai.okou.android.push.NotificationPostResult as PostResult
+import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import java.util.Locale
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.GraphicsMode
 
@@ -82,19 +77,11 @@ internal class ModelUsageLayoutTest : SettingsLayoutFixture() {
         usage: ModelUsageSnapshot,
         fontScale: Float? = null,
         widthDp: Int? = null,
-    ) {
+    ) =
         compose.setScaledContent(widthDp = widthDp, fontScale = fontScale) {
-            ModelUsageContent(
-                workspaceName = "Acme",
-                state =
-                    ModelUsageState(
-                        timezone = "UTC",
-                        data = SettingsRead(usage),
-                    ),
-                onSelectRange = {},
-            )
+            val modelUsageState = ModelUsageState(timezone = "UTC", data = SettingsRead(usage))
+            ModelUsageContent(workspaceName = "Acme", state = modelUsageState, onSelectRange = {})
         }
-    }
 
     private fun sampleUsage(modelLabel: String = "Claude Sonnet 4"): ModelUsageSnapshot {
         fun bucket(
@@ -129,11 +116,7 @@ internal class ModelUsageLayoutTest : SettingsLayoutFixture() {
                     } else emptyList(),
             )
         return ModelUsageSnapshot(
-            period =
-                ModelUsagePeriod(
-                    "2026-12-13T00:00:00Z",
-                    "2026-12-13T23:59:59Z",
-                ),
+            period = ModelUsagePeriod("2026-12-13T00:00:00Z", "2026-12-13T23:59:59Z"),
             granularity = ModelUsageGranularity.HOUR,
             timezone = "UTC",
             totals =
@@ -205,10 +188,7 @@ internal class ModelUsageLayoutTest : SettingsLayoutFixture() {
                     registration =
                         PushDiagnosticEvent(1_765_000_000_000L, PushRegistrationOutcome.Registered),
                     receipt =
-                        PushDiagnosticEvent(
-                            1_764_999_000_000L,
-                            NotificationPostResult.ForegroundSuppressed,
-                        ),
+                        PushDiagnosticEvent(1_764_999_000_000L, PostResult.ForegroundSuppressed),
                 )
         }
         text("Unavailable").assertExists()
@@ -229,17 +209,15 @@ internal class ModelUsageLayoutTest : SettingsLayoutFixture() {
         for ((outcome, label) in registrationLabels) {
             compose.runOnIdle {
                 events.value =
-                    PushDiagnosticSnapshot(
-                        registration = PushDiagnosticEvent(1_765_000_000_000L, outcome),
-                    )
+                    PushDiagnosticSnapshot(PushDiagnosticEvent(1_765_000_000_000L, outcome))
             }
             text(label).assertExists()
         }
         val receiptLabels =
             listOf(
-                NotificationPostResult.Posted to "Posted to notification tray",
-                NotificationPostResult.Blocked to "Blocked by system settings",
-                NotificationPostResult.SessionRejected to "Skipped for current session",
+                PostResult.Posted to "Posted to notification tray",
+                PostResult.Blocked to "Blocked by system settings",
+                PostResult.SessionRejected to "Skipped for current session",
             )
         for ((outcome, label) in receiptLabels) {
             compose.runOnIdle {
@@ -266,10 +244,7 @@ internal class ModelUsageLayoutTest : SettingsLayoutFixture() {
                 DevicePushStatus(true, false, R.string.settings_push_diagnostics_channel_missing),
                 PushDiagnosticSnapshot(
                     receipt =
-                        PushDiagnosticEvent(
-                            1_765_000_000_000L,
-                            NotificationPostResult.ForegroundSuppressed,
-                        ),
+                        PushDiagnosticEvent(1_765_000_000_000L, PostResult.ForegroundSuppressed),
                 ),
             )
         }

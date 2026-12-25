@@ -9,10 +9,11 @@ import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.designsystem.components.actions.OkouFloatingIconButton
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.artifacts.R as ArtifactsR
+import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.feature.workflows.R as WorkflowsR
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.restoreFocusIfKeyboard
-import ai.okou.android.state.rememberTaglineDraw
+import ai.okou.android.state.rememberSavedInt
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -54,7 +55,7 @@ internal val ChatPressRipple = ripple(enableHoverIndication = false, enableFocus
 internal fun ConversationToolbarActionsButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     OkouFloatingIconButton(
         icon = UiR.drawable.okou_ic_more_vert,
-        contentDescription = stringResource(R.string.chat_actions),
+        contentDescription = stringResource(ChatListR.string.chat_actions),
         onClick = onClick,
         modifier = modifier,
     )
@@ -220,7 +221,7 @@ internal fun ConversationProjectSubtitle(project: String) {
  */
 @Composable
 private fun newChatTagline(): String {
-    val index = rememberTaglineDraw { Random.nextInt(TaglineDraws) }
+    val index by rememberSavedInt { Random.nextInt(TaglineDraws) }
     val name = LocalWorkspaceAccount.current?.firstName?.trim().orEmpty()
     if (name.isEmpty()) {
         val taglines = stringArrayResource(R.array.conversation_taglines)

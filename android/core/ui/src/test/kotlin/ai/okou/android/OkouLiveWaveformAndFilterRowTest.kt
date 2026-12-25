@@ -1,34 +1,25 @@
 package ai.okou.android
 
 import ai.okou.android.designsystem.components.statusandfeedback.OkouLiveWaveform
+import ai.okou.android.designsystem.components.statusandfeedback.OkouLoadingMark
 import ai.okou.android.designsystem.foundations.OkouLightColors
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.requiredSize
-import androidx.compose.foundation.layout.requiredWidth
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PixelMap
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.*
+import androidx.lifecycle.Lifecycle
 import kotlin.math.abs
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 private val WAVEFORM_HOST_COLOR = Color(0xFF1E88E5)
 private val FILTER_ROW_BACKDROP = Color(0xFF00FF00)
@@ -41,17 +32,15 @@ class OkouLiveWaveformAndFilterRowTest : CoreUiActivityFixture() {
 
     @Test
     fun liveWaveformFadesLeadingEdgeOverColoredBackgroundWithoutSurfaceOverlay() {
-        compose.setContent {
-            OkouTheme(dark = false) {
-                Box(Modifier.background(WAVEFORM_HOST_COLOR).testTag("waveform-host")) {
-                    OkouLiveWaveform(
-                        levels = List(40) { 1f },
-                        lastSampleNanos = 0L,
-                        intervalMillis = 60L,
-                        modifier = Modifier.size(120.dp, 24.dp),
-                        isLive = false,
-                    )
-                }
+        compose.setOkouContent {
+            Box(Modifier.background(WAVEFORM_HOST_COLOR).testTag("waveform-host")) {
+                OkouLiveWaveform(
+                    levels = List(40) { 1f },
+                    lastSampleNanos = 0L,
+                    intervalMillis = 60L,
+                    modifier = Modifier.size(120.dp, 24.dp),
+                    isLive = false,
+                )
             }
         }
 
@@ -81,19 +70,16 @@ class OkouLiveWaveformAndFilterRowTest : CoreUiActivityFixture() {
     fun liveWaveformUpdatesLevelsAndHandlesZeroSize() {
         var levels by mutableStateOf(emptyList<Float>())
         var zeroSize by mutableStateOf(true)
-        compose.setContent {
-            OkouTheme(dark = false) {
-                Box(Modifier.background(WAVEFORM_HOST_COLOR).testTag("waveform-host")) {
-                    OkouLiveWaveform(
-                        levels = levels,
-                        lastSampleNanos = 0L,
-                        intervalMillis = 60L,
-                        modifier =
-                            if (zeroSize) Modifier.requiredSize(0.dp)
-                            else Modifier.size(120.dp, 24.dp),
-                        isLive = false,
-                    )
-                }
+        compose.setOkouContent {
+            Box(Modifier.background(WAVEFORM_HOST_COLOR).testTag("waveform-host")) {
+                OkouLiveWaveform(
+                    levels = levels,
+                    lastSampleNanos = 0L,
+                    intervalMillis = 60L,
+                    modifier =
+                        if (zeroSize) Modifier.requiredSize(0.dp) else Modifier.size(120.dp, 24.dp),
+                    isLive = false,
+                )
             }
         }
         compose.waitForIdle()
@@ -120,34 +106,29 @@ class OkouLiveWaveformAndFilterRowTest : CoreUiActivityFixture() {
         val options = List(10) { index -> "Option ${index + 1}" }
         var direction by mutableStateOf(LayoutDirection.Ltr)
         var selected by mutableStateOf(options.first())
-        compose.setContent {
-            OkouTheme(dark = false) {
-                CompositionLocalProvider(LocalLayoutDirection provides direction) {
-                    WorkspaceFilterRow(
-                        options = options,
-                        selected = selected,
-                        role = Role.Tab,
-                        label = { it },
-                        modifier =
-                            Modifier.width(160.dp)
-                                .background(FILTER_ROW_BACKDROP)
-                                .testTag("filter-row"),
-                        contentPadding = PaddingValues(vertical = 4.dp),
-                        ground = FILTER_ROW_GROUND,
-                        onSelect = { selected = it },
-                    )
-                }
+        compose.setOkouContent {
+            CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                WorkspaceFilterRow(
+                    options = options,
+                    selected = selected,
+                    role = Role.Tab,
+                    label = { it },
+                    modifier =
+                        Modifier.width(160.dp)
+                            .background(FILTER_ROW_BACKDROP)
+                            .testTag("filter-row"),
+                    contentPadding = PaddingValues(vertical = 4.dp),
+                    ground = FILTER_ROW_GROUND,
+                    onSelect = { selected = it },
+                )
             }
         }
 
         // LTR start: no leading fade, trailing fade active.
         val ltrStart = capturePixels("filter-row")
         assertColorNear(ltrStart[0, 2], FILTER_ROW_BACKDROP, "LTR start left edge unmasked")
-        assertColorNear(
-            ltrStart[ltrStart.width - 1, 2],
-            FILTER_ROW_GROUND,
-            "LTR start right edge faded",
-        )
+        val actual = ltrStart[ltrStart.width - 1, 2]
+        assertColorNear(actual, FILTER_ROW_GROUND, "LTR start right edge faded")
 
         // LTR middle: both edges faded.
         compose.runOnIdle { selected = options[4] }
@@ -191,17 +172,93 @@ class OkouLiveWaveformAndFilterRowTest : CoreUiActivityFixture() {
 
     @Test
     fun filterRowHandlesZeroWidthLayoutWithoutThrowing() {
+        compose.setOkouContent {
+            WorkspaceFilterRow(
+                options = listOf("One", "Two"),
+                selected = "One",
+                role = Role.Tab,
+                label = { it },
+                modifier = Modifier.requiredWidth(0.dp),
+                onSelect = {},
+            )
+        }
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun liveWaveformStopsFrameLoopBelowStartedAndResumesAtStarted() {
+        var lifecycle by mutableStateOf(Lifecycle.State.CREATED)
+        var lastSampleNanos by mutableLongStateOf(0L)
         compose.setContent {
             OkouTheme(dark = false) {
-                WorkspaceFilterRow(
-                    options = listOf("One", "Two"),
-                    selected = "One",
-                    role = Role.Tab,
-                    label = { it },
-                    modifier = Modifier.requiredWidth(0.dp),
-                    onSelect = {},
-                )
+                ScopedEntryLifecycleOwner(maxState = lifecycle) {
+                    Box(Modifier.background(WAVEFORM_HOST_COLOR).testTag("waveform-host")) {
+                        OkouLiveWaveform(
+                            levels = List(24) { if (it % 2 == 0) 1f else 0.15f },
+                            lastSampleNanos = lastSampleNanos,
+                            intervalMillis = 60L,
+                            modifier = Modifier.size(120.dp, 24.dp),
+                            isLive = true,
+                        )
+                    }
+                }
             }
+        }
+
+        // Settling idle under autoAdvance proves CREATED does not run the frame loop.
+        compose.waitForIdle()
+
+        compose.withManualClock {
+            compose.runOnIdle {
+                Snapshot.withMutableSnapshot {
+                    lastSampleNanos = compose.mainClock.currentTime * 1_000_000L
+                    lifecycle = Lifecycle.State.STARTED
+                }
+            }
+            compose.drawFrames(2)
+            val early = compose.onNodeWithTag("waveform-host").captureToImage().asAndroidBitmap()
+            compose.mainClock.advanceTimeBy(32L)
+            compose.waitForIdle()
+            val later = compose.onNodeWithTag("waveform-host").captureToImage().asAndroidBitmap()
+            assertFalse("Expected live waveform to animate while STARTED", early.sameAs(later))
+
+            compose.runOnIdle {
+                Snapshot.withMutableSnapshot { lifecycle = Lifecycle.State.CREATED }
+            }
+            compose.drawFrame()
+        }
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun loadingMarkStopsInfiniteTransitionBelowStartedAndAnimatesAtStarted() {
+        var lifecycle by mutableStateOf(Lifecycle.State.CREATED)
+        compose.setContent {
+            OkouTheme(dark = false) {
+                ScopedEntryLifecycleOwner(maxState = lifecycle) {
+                    OkouLoadingMark(Modifier.testTag("loading-mark"))
+                }
+            }
+        }
+
+        // Settling idle under autoAdvance proves CREATED does not run rememberInfiniteTransition.
+        compose.waitForIdle()
+
+        compose.withManualClock {
+            compose.runOnIdle {
+                Snapshot.withMutableSnapshot { lifecycle = Lifecycle.State.STARTED }
+            }
+            compose.drawFrames(2)
+            val early = compose.onNodeWithTag("loading-mark").captureToImage().asAndroidBitmap()
+            compose.mainClock.advanceTimeBy(600L)
+            compose.waitForIdle()
+            val later = compose.onNodeWithTag("loading-mark").captureToImage().asAndroidBitmap()
+            assertFalse("Expected loading mark to animate while STARTED", early.sameAs(later))
+
+            compose.runOnIdle {
+                Snapshot.withMutableSnapshot { lifecycle = Lifecycle.State.CREATED }
+            }
+            compose.drawFrame()
         }
         compose.waitForIdle()
     }
@@ -214,9 +271,7 @@ class OkouLiveWaveformAndFilterRowTest : CoreUiActivityFixture() {
 
     private fun assertColorNear(actual: Color, expected: Color, message: String) {
         val distance = colorDistance(actual, expected)
-        assertTrue(
-            "$message: expected $expected, got $actual (distance=$distance)",
-            distance <= PIXEL_TOLERANCE * 3f,
-        )
+        val diagnostic = "$message: expected $expected, got $actual (distance=$distance)"
+        assertTrue(diagnostic, distance <= PIXEL_TOLERANCE * 3f)
     }
 }

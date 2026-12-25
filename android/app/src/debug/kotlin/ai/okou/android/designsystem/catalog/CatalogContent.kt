@@ -10,8 +10,6 @@ import ai.okou.android.chat.MarkdownBlocks
 import ai.okou.android.chat.markdownBlocks
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.ChatCardActions
-import ai.okou.android.designsystem.components.content.ChatCardButton
-import ai.okou.android.designsystem.components.content.ChatCardButtonEmphasis
 import ai.okou.android.designsystem.components.content.ChatCardHeader
 import ai.okou.android.designsystem.components.content.ChatCardSummary
 import ai.okou.android.designsystem.components.content.ChatCardSurface
@@ -24,17 +22,15 @@ import ai.okou.android.designsystem.components.content.OkouApprovalStatusRow
 import ai.okou.android.designsystem.components.content.OkouApprovalTone
 import ai.okou.android.designsystem.components.content.OkouCoverShape
 import ai.okou.android.designsystem.components.content.OkouImageStack
-import ai.okou.android.designsystem.components.content.OkouMediaThumbnail
 import ai.okou.android.designsystem.components.content.OkouPreviewState
 import ai.okou.android.designsystem.components.content.OkouResultCard
 import ai.okou.android.designsystem.components.content.OkouResultTile
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.artifacts.R as ArtifactsR
-import ai.okou.android.state.rememberCatalogFlag
+import ai.okou.android.state.rememberSavedBoolean
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -61,7 +57,7 @@ import androidx.compose.ui.unit.dp
  */
 @Composable
 internal fun CatalogContent() {
-    var showsApprovalSheet by rememberCatalogFlag()
+    var showsApprovalSheet by rememberSavedBoolean()
     val open = LocalCatalogOpen.current
     OkouCatalogPage(CatalogPage.Content) {
         OkouCatalogSection("Markdown", source = "Okou") {
@@ -113,28 +109,19 @@ internal fun CatalogContent() {
                         Text("Draft · waiting for you")
                     }
                     ChatCardActions {
-                        ChatCardButton(
-                            "Send",
+                        OkouActionButton("Send", onClick = {})
+                        OkouActionButton(
+                            "Discard",
                             onClick = {},
-                            emphasis = ChatCardButtonEmphasis.Primary,
+                            treatment = OkouActionTreatment.Outline,
+                            destructive = true,
                         )
-                        ChatCardButton("Discard", onClick = {}, destructive = true)
                     }
                 }
             }
         }
         OkouCatalogSection("Media tiles", source = "Okou") {
-            Row(horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm)) {
-                OkouActionTile("Camera", AppR.drawable.ic_photo_camera, onClick = {})
-                OkouMediaThumbnail(
-                    painterResource(AppR.drawable.avatar_texture_drop_lightblue_blue),
-                    isSelected = true,
-                )
-                OkouMediaThumbnail(
-                    painterResource(AppR.drawable.avatar_texture_loop_yellow_orange),
-                    isSelected = false,
-                )
-            }
+            OkouActionTile("Camera", AppR.drawable.ic_photo_camera, onClick = {})
         }
         OkouCatalogSection("Results in the transcript", source = "Okou") { ResultStyles() }
     }

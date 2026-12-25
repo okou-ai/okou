@@ -29,7 +29,7 @@ final class VoiceCaptureFixture: VoiceAudioCapture {
   }
   func speak(seconds: Int, attenuation: Int16 = 1, sampleLimit: Int? = nil) {
     guard
-      let url = Bundle(for: ComposerVoiceInputTests.self)
+      let url = Bundle(for: VoiceCaptureFixture.self)
         .url(forResource: "voice-speech", withExtension: "wav"),
       let wav = try? Data(contentsOf: url)
     else {

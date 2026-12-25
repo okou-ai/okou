@@ -2,77 +2,52 @@
 
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityFileFixture
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.CHAT_PROJECT
-import ai.okou.android.MentionArtifactId
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.AcceptedInput
-import ai.okou.android.api.generated.CanonicalOptional
-import ai.okou.android.api.generated.CreateThreadRequest
+import ai.okou.android.api.generated.*
 import ai.okou.android.api.generated.CreateThreadRequestReasoningEffort as ReasoningEffort
-import ai.okou.android.api.generated.CreateThreadRequestServiceTier
-import ai.okou.android.api.generated.SendRequestVariant1RunOptionsCodexServiceTier
-import ai.okou.android.api.generated.SendRequestVariant1RunOptionsReasoningEffort
 import ai.okou.android.api.httpError
-import ai.okou.android.drainScopeJobs
-import ai.okou.android.runStep
-import ai.okou.android.setOkouContent
-import ai.okou.android.settleAfter
-import ai.okou.android.testModel
-import ai.okou.android.waitMainIdle
-import ai.okou.android.withTestMain
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewModelScope
+import ai.okou.android.chat.RecoveryResetOutcome as ResetOutcome
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.*
+import androidx.compose.ui.test.*
+import androidx.lifecycle.*
 import androidx.test.core.app.ApplicationProvider
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.Json
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
+
+internal fun ActivityFileFixture.openComposerField(
+    model: ChatComposerModel,
+    target: ComposerTarget,
+) {
+    compose.runOnUiThread { model.open(target) }
+    compose.setOkouContent {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+            ChatComposerField(model, target)
+        }
+    }
+}
 
 internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
     private val homeTarget = ComposerTarget()
 
     private class FakeRecoveryAccess(
         var selection: RecoverySelection?,
-        var generation: Long = 1L,
         var displayed: DisplayedRecoveryAccount? = DisplayedRecoveryAccount("acct-1", "acct-1"),
         var snapshot: ComposerRecoverySnapshot,
-        var onReset: suspend (String, String) -> RecoveryResetOutcome = { _, _ ->
-            RecoveryResetOutcome.RESET
+        var onReset: suspend (String, String) -> ResetOutcome = { _, _ ->
+            ResetOutcome.RESET
         },
-        var newerMessage: Boolean = false,
     ) : ComposerRecoveryAccess {
+        private val generation = 1L
         val resetCalls = mutableListOf<Pair<String, String>>()
 
         override fun current(threadId: String, failureId: String): ComposerRecoveryContext? =
@@ -96,16 +71,26 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
             }
         }
 
-        override suspend fun resetAccount(
-            accountId: String,
-            idempotencyKey: String,
-        ): RecoveryResetOutcome {
+        override suspend fun resetAccount(accountId: String, idempotencyKey: String): ResetOutcome {
             resetCalls += accountId to idempotencyKey
             return onReset(accountId, idempotencyKey)
         }
 
-        override suspend fun hasNewerMessage(selection: RecoverySelection): Boolean = newerMessage
+        override suspend fun hasNewerMessage(selection: RecoverySelection) = false
     }
+
+    private fun confirmedTranscript(
+        eventId: String,
+        pending: Boolean = false,
+        checkpoint: Boolean = false,
+    ) =
+        ComposerHistoryEvidence(
+            threadId = CHAT_PERSONAL,
+            persistedIds = setOf(eventId),
+            pendingInputIds = if (pending) setOf(eventId) else emptySet(),
+            hasConfirmedTranscript = true,
+            hasConfirmedCheckpoint = checkpoint,
+        )
 
     private fun withIsolatedComposer(
         authorized: () -> Boolean = { true },
@@ -114,7 +99,6 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
         sendActions: ComposerSendActions? = null,
         onWorkflowsAccepted: (Set<String>) -> Unit = {},
         skillWorkspaces: ComposerSkillWorkspaces? = null,
-        skillInvalidations: Flow<ChatChanges> = emptyFlow(),
         accepted: (String) -> Unit = {},
         block:
             suspend TestScope.(
@@ -151,7 +135,6 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
                     sendActions = sendActions,
                     onWorkflowsAccepted = onWorkflowsAccepted,
                     skillWorkspaces = skillWorkspaces,
-                    skillInvalidations = skillInvalidations,
                 )
             }
             model.viewModelScope.coroutineContext[Job]?.let(scopeJobs::add)
@@ -208,14 +191,10 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
 
             val request = service.firstInputs.single()
             assertEquals(CanonicalOptional.Present("gpt-5"), request.model)
-            assertEquals(
-                SendRequestVariant1RunOptionsReasoningEffort.HIGH,
-                request.runOptions?.reasoningEffort,
-            )
-            assertEquals(
-                SendRequestVariant1RunOptionsCodexServiceTier.FAST,
-                request.runOptions?.codexServiceTier,
-            )
+            val actual = request.runOptions?.reasoningEffort
+            assertEquals(SendRequestVariant1RunOptionsReasoningEffort.HIGH, actual)
+            val actualCodexServiceTier = request.runOptions?.codexServiceTier
+            assertEquals(SendRequestVariant1RunOptionsCodexServiceTier.FAST, actualCodexServiceTier)
             assertEquals(listOf(ProvisionalChat(request.clientThreadId, null)), retained)
             assertEquals(listOf(request.clientThreadId), acceptedThreads)
             assertEquals(listOf(setOf("release-check")), recordedUses)
@@ -223,10 +202,8 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
             val createdRequest =
                 ResolvedDraftModel("gpt-5", ReasoningEffort.HIGH, fast = true)
                     .applyTo(CreateThreadRequest())
-            assertEquals(
-                CanonicalOptional.Present(CreateThreadRequestServiceTier.PRIORITY),
-                createdRequest.serviceTier,
-            )
+            val expected = CanonicalOptional.Present(CreateThreadRequestServiceTier.PRIORITY)
+            assertEquals(expected, createdRequest.serviceTier)
         }
     }
 
@@ -249,29 +226,13 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
 
             // Confirmed in history, but still pending claim by a run -> settles send while keeping
             // preview receipt until claimed.
-            runStep {
-                history.value =
-                    ComposerHistoryEvidence(
-                        threadId = CHAT_PERSONAL,
-                        persistedIds = setOf(eventId),
-                        pendingInputIds = setOf(eventId),
-                        hasConfirmedTranscript = true,
-                    )
-            }
+            runStep { history.value = confirmedTranscript(eventId, pending = true) }
             assertNull(model.uiState.value.entry(existing).pending)
             assertEquals(eventId, model.uiState.value.entry(existing).receipt?.eventId)
             assertTrue(eventId in model.uiState.value.receiptMessages)
 
             // Once the run claims the confirmed input, the local receipt preview clears.
-            runStep {
-                history.value =
-                    ComposerHistoryEvidence(
-                        threadId = CHAT_PERSONAL,
-                        persistedIds = setOf(eventId),
-                        pendingInputIds = emptySet(),
-                        hasConfirmedTranscript = true,
-                    )
-            }
+            runStep { history.value = confirmedTranscript(eventId) }
             assertFalse(eventId in model.uiState.value.receiptMessages)
 
             // Active thread ID from ComposerHistory triggers remote draft refresh on draftChanged.
@@ -308,29 +269,11 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
             val eventId = checkNotNull(submitted.send?.clientEventId)
 
             // Transcript evidence without checkpoint confirmation must keep recovery intact.
-            runStep {
-                history.value =
-                    ComposerHistoryEvidence(
-                        threadId = CHAT_PERSONAL,
-                        persistedIds = setOf(eventId),
-                        pendingInputIds = emptySet(),
-                        hasConfirmedTranscript = true,
-                        hasConfirmedCheckpoint = false,
-                    )
-            }
+            runStep { history.value = confirmedTranscript(eventId, checkpoint = false) }
             assertNotNull(model.uiState.value.entry(existing).recovery)
 
             // Confirmed checkpoint containing the recovery event clears recovery.
-            runStep {
-                history.value =
-                    ComposerHistoryEvidence(
-                        threadId = CHAT_PERSONAL,
-                        persistedIds = setOf(eventId),
-                        pendingInputIds = emptySet(),
-                        hasConfirmedTranscript = true,
-                        hasConfirmedCheckpoint = true,
-                    )
-            }
+            runStep { history.value = confirmedTranscript(eventId, checkpoint = true) }
             assertNull(model.uiState.value.entry(existing).recovery)
         }
     }
@@ -355,7 +298,7 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
                 snapshot = snapshot,
                 onReset = { _, _ ->
                     if (failReset) throw ApiFailure.Network(IOException("reset timeout"))
-                    RecoveryResetOutcome.RESET
+                    ResetOutcome.RESET
                 },
             )
         withIsolatedComposer(recovery = recovery) { service, store, model, _ ->
@@ -372,10 +315,8 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
             assertNull(uncertain.outcome)
             assertEquals("acct-1", resetIntent.accountId)
             assertEquals(1, recovery.resetCalls.size)
-            assertEquals(
-                resetIntent,
-                store.load(identity).journal.entries[existing.key]?.recovery?.reset,
-            )
+            val actualReset = store.load(identity).journal.entries[existing.key]?.recovery?.reset
+            assertEquals(resetIntent, actualReset)
             assertTrue(service.requests.isEmpty())
 
             // Re-checking the uncertain reset reuses the exact same idempotency key and still keeps
@@ -387,10 +328,7 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
 
             assertEquals(2, recovery.resetCalls.size)
             assertEquals(resetIntent.idempotencyKey, recovery.resetCalls[1].second)
-            assertEquals(
-                RecoveryResetOutcome.RESET,
-                model.uiState.value.entry(existing).recovery?.outcome,
-            )
+            assertEquals(ResetOutcome.RESET, model.uiState.value.entry(existing).recovery?.outcome)
             assertEquals("continue", service.requests.single().prompt)
             assertEquals("Keep my ordinary unsent draft", model.uiState.value.entry(existing).text)
         }
@@ -400,26 +338,24 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
     fun recoveryResetOutcomeSerializesIdenticallyToSettingsWireValues() {
         val pairs =
             listOf(
-                RecoveryResetOutcome.RESET to "\"reset\"",
-                RecoveryResetOutcome.NOTHINGTORESET to "\"nothingToReset\"",
-                RecoveryResetOutcome.NOCREDIT to "\"noCredit\"",
-                RecoveryResetOutcome.ALREADYREDEEMED to "\"alreadyRedeemed\"",
+                ResetOutcome.RESET to "\"reset\"",
+                ResetOutcome.NOTHINGTORESET to "\"nothingToReset\"",
+                ResetOutcome.NOCREDIT to "\"noCredit\"",
+                ResetOutcome.ALREADYREDEEMED to "\"alreadyRedeemed\"",
             )
         for ((outcome, wire) in pairs) {
-            assertEquals(wire, Json.encodeToString(RecoveryResetOutcome.serializer(), outcome))
-            assertEquals(outcome, Json.decodeFromString<RecoveryResetOutcome>(wire))
+            assertEquals(wire, Json.encodeToString(ResetOutcome.serializer(), outcome))
+            assertEquals(outcome, Json.decodeFromString<ResetOutcome>(wire))
         }
         val persistedJson =
             """{"format":5,"entries":{"thread:$CHAT_PERSONAL":{"recovery":{"selection":{"threadId":"$CHAT_PERSONAL","failureId":"f1","model":"gpt-5","priority":false},"reset":{"accountId":"acct-1","idempotencyKey":"key-1","windows":[]},"outcome":"alreadyRedeemed","submitted":false}}}}"""
         val journal = Json.decodeFromString<ComposerJournal>(persistedJson)
-        assertEquals(
-            RecoveryResetOutcome.ALREADYREDEEMED,
-            journal.entries.getValue("thread:$CHAT_PERSONAL").recovery?.outcome,
-        )
+        val actualOutcome = journal.entries.getValue("thread:$CHAT_PERSONAL").recovery?.outcome
+        assertEquals(ResetOutcome.ALREADYREDEEMED, actualOutcome)
     }
 
     @Test
-    fun unavailableIntegrationsLeaveDraftsForkAndSendingWorking() {
+    fun unavailableIntegrationsLeaveDraftsForkAndSendingWorking(): Unit =
         withIsolatedComposer { service, _, model, _ ->
             model.open(existing)
             advanceUntilIdle()
@@ -427,14 +363,11 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
             settleAfter { model.send(existing) }
 
             assertEquals("Send without optional integrations", service.requests.single().prompt)
-            assertEquals(
-                TextDisposition.Accepted,
-                model.uiState.value.entry(existing).receipt?.disposition,
-            )
+            val actualDisposition = model.uiState.value.entry(existing).receipt?.disposition
+            assertEquals(TextDisposition.Accepted, actualDisposition)
             assertNull(model.skillCatalog)
             assertNull(model.currentSkillWorkspace(existing))
         }
-    }
 
     @Test
     fun workspaceRetirementHaltsHistoryReconciliationRecoveryAndWorkflowRecording() {
@@ -487,9 +420,9 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
                 override suspend fun resetAccount(
                     accountId: String,
                     idempotencyKey: String,
-                ): RecoveryResetOutcome {
+                ): ResetOutcome {
                     resetStarted.set(true)
-                    return RecoveryResetOutcome.RESET
+                    return ResetOutcome.RESET
                 }
 
                 override suspend fun hasNewerMessage(selection: RecoverySelection) = false
@@ -522,16 +455,7 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
             // Retire workspace before history confirmation, recovery validation, or send finishes.
             authorized.set(false)
             assertNull(model.currentSkillWorkspace(existing))
-            runStep {
-                history.value =
-                    ComposerHistoryEvidence(
-                        threadId = CHAT_PERSONAL,
-                        persistedIds = setOf(pendingId),
-                        pendingInputIds = emptySet(),
-                        hasConfirmedTranscript = true,
-                        hasConfirmedCheckpoint = true,
-                    )
-            }
+            runStep { history.value = confirmedTranscript(pendingId, checkpoint = true) }
             assertNotNull(model.uiState.value.entry(existing).pending)
 
             sendGate.complete(Unit)
@@ -548,7 +472,7 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
     }
 
     @Test
-    fun replyForkOriginStartsForkWithoutHistoryMessageAndRejectsBlankRunId() {
+    fun replyForkOriginStartsForkWithoutHistoryMessageAndRejectsBlankRunId(): Unit =
         withIsolatedComposer { service, _, model, _ ->
             model.open(existing)
             advanceUntilIdle()
@@ -572,6 +496,94 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
             assertEquals("run-1", request.sourceRunId)
             assertEquals("evt-1", request.sourceEventId)
             assertEquals("Forked follow-up", request.prompt)
+        }
+
+    @Test
+    fun acceptedSendCountsOnlyTypedWorkflowsAndAvoidsDuplicateUsageOnRetryOrAcknowledge() {
+        val recordedUses = mutableListOf<Set<String>>()
+        val skill =
+            ComposerMentionTarget.WorkspaceSkill(
+                CHAT_PROJECT,
+                "release-check",
+                "release-check/SKILL.md",
+                "workspace",
+            )
+        val artifact = ComposerMentionTarget.Artifact(CHAT_PERSONAL, "/release-check")
+        withIsolatedComposer(onWorkflowsAccepted = { recordedUses += it }) {
+            service,
+            store,
+            model,
+            owner ->
+            model.open(existing)
+            advanceUntilIdle()
+
+            val mixedText = "/release-check /release-check /review-changes"
+            model.edit(
+                existing,
+                ComposerInlineContent(
+                    mixedText,
+                    listOf(
+                        ComposerInlineMention(0, 14, skill),
+                        ComposerInlineMention(15, 29, artifact),
+                    ),
+                ),
+            )
+            settleAfter { model.send(existing) }
+            assertEquals(listOf(setOf("review-changes")), recordedUses)
+
+            // Acknowledging the accepted thread must not emit a duplicate workflow usage record.
+            settleAfter { model.acknowledge(CHAT_PERSONAL) }
+            assertEquals(listOf(setOf("review-changes")), recordedUses)
+
+            // Sending only a bound skill reference must not count as a workflow command.
+            model.edit(
+                existing,
+                ComposerInlineContent(
+                    "/release-check",
+                    listOf(ComposerInlineMention(0, 14, skill)),
+                ),
+            )
+            settleAfter { model.send(existing) }
+            assertEquals(listOf(setOf("review-changes")), recordedUses)
+
+            // A rejected send must not report workflow usage; retrying reports it once on success.
+            service.failFirstWrite({ httpError(422) })
+            model.edit(existing, "Run /release-check")
+            settleAfter { model.send(existing) }
+            val rejected = checkNotNull(model.uiState.value.entry(existing).receipt)
+            assertEquals(TextDisposition.Rejected, rejected.disposition)
+            assertEquals(listOf(setOf("review-changes")), recordedUses)
+
+            settleAfter { model.retryRejectedSend(CHAT_PERSONAL, rejected.eventId) }
+            val actual = model.uiState.value.entry(existing).receipt?.disposition
+            assertEquals(TextDisposition.Accepted, actual)
+            assertEquals(listOf(setOf("review-changes"), setOf("release-check")), recordedUses)
+
+            // Restoring the persisted journal in a replacement model must not replay usage writes.
+            owner.clear()
+            advanceUntilIdle()
+            val replacementOwner = ViewModelStore()
+            val replacement = replacementOwner.testModel {
+                ChatComposerModel(
+                    service = service,
+                    store = store,
+                    identity = identity,
+                    authorized = { true },
+                    onFailure = {},
+                    accepted = {},
+                    onWorkflowsAccepted = { recordedUses += it },
+                )
+            }
+            val replacementJob = replacement.viewModelScope.coroutineContext[Job]
+            try {
+                replacement.open(existing)
+                advanceUntilIdle()
+                val expectedList = listOf(setOf("review-changes"), setOf("release-check"))
+                assertEquals(expectedList, recordedUses)
+            } finally {
+                replacementOwner.clear()
+                replacementJob?.let { drainScopeJobs(listOf(it)) }
+            }
         }
     }
 }
@@ -647,12 +659,7 @@ internal class ComposerMentionBoundaryUiTest : ActivityFileFixture() {
             )
         val target = ComposerTarget(projectId = CHAT_PROJECT)
         withDraftComposer(compose.activity, temporary.root, mentionSource = mentions) { model ->
-            compose.runOnUiThread { model.open(target) }
-            compose.setOkouContent {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                    ChatComposerField(model, target)
-                }
-            }
+            openComposerField(model, target)
             waitMainIdle { model.uiState.value.journal != null }
             val input = tag("message_input")
             input.performClick().performTextInput("Check @s")
@@ -663,7 +670,7 @@ internal class ComposerMentionBoundaryUiTest : ActivityFileFixture() {
             desc("Beta spec, Artifact").assertDoesNotExist()
 
             // Switch the send destination to a different project; artifact candidates follow.
-            compose.runOnIdle {
+            onIdle {
                 model.selectDestination(target, DraftSendDestination(projectId = secondProjectId))
             }
             waitDesc("Beta spec, Artifact")
@@ -712,12 +719,7 @@ internal class ComposerMentionBoundaryUiTest : ActivityFileFixture() {
             )
         val target = ComposerTarget(projectId = CHAT_PROJECT)
         withDraftComposer(compose.activity, temporary.root, mentionSource = mentions) { model ->
-            compose.runOnUiThread { model.open(target) }
-            compose.setOkouContent {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                    ChatComposerField(model, target)
-                }
-            }
+            openComposerField(model, target)
             waitMainIdle { model.uiState.value.journal != null }
             val input = tag("message_input")
             input.performClick().performTextInput("@Res")
@@ -726,10 +728,8 @@ internal class ComposerMentionBoundaryUiTest : ActivityFileFixture() {
 
             // Local project mention still inserts even while remote integrations fail.
             desc("Research, Project").performClick()
-            assertEquals(
-                ComposerMentionTarget.Project(CHAT_PROJECT, "Research"),
-                model.uiState.value.mentions(target).single().target,
-            )
+            val expected = ComposerMentionTarget.Project(CHAT_PROJECT, "Research")
+            assertEquals(expected, model.uiState.value.mentions(target).single().target)
 
             // Reopen the mention popup, then retire workspace and verify invalidations stop reads.
             input.performTextInput("@Res")
@@ -737,13 +737,303 @@ internal class ComposerMentionBoundaryUiTest : ActivityFileFixture() {
             waitExists(hasText("Some references are unavailable"))
             val readsBeforeRetirement = artifactReads
             authorized.set(false)
-            compose.runOnIdle {
+            updateAndSettle {
                 val sent =
                     invalidations.tryEmit(ComposerMentionInvalidation(refreshAllArtifacts = true))
                 assertTrue(sent)
             }
-            compose.waitForIdle()
             assertEquals(readsBeforeRetirement, artifactReads)
+        }
+    }
+}
+
+@Config(qualifiers = "en-rUS-w400dp-h800dp")
+internal class ComposerWorkflowBoundaryUiTest : ActivityFileFixture() {
+    private val alpha = ComposerWorkflowChoice("alpha", "deploy-alpha", "Deploy alpha", null)
+    private val beta = ComposerWorkflowChoice("beta", "deploy-beta", "Deploy beta", null)
+    private val review = ComposerWorkflowChoice("wf-review", "review", "Review workflow", null)
+
+    private class FakeWorkflowCatalog(initial: ComposerWorkflowState) : ComposerWorkflowCatalog {
+        private val mutable = MutableStateFlow(initial)
+        var currentOverride: ComposerWorkflowState? = null
+        var showSuggestionsCalls = 0
+            private set
+
+        var activeSubscribers = 0
+            private set
+
+        override val updates: Flow<ComposerWorkflowState> =
+            mutable.onSubscription { activeSubscribers++ }.onCompletion { activeSubscribers-- }
+
+        override fun current(): ComposerWorkflowState = currentOverride ?: mutable.value
+
+        override suspend fun showSuggestions(threadId: String?) {
+            showSuggestionsCalls++
+            awaitCancellation()
+        }
+
+        fun publish(state: ComposerWorkflowState) {
+            mutable.value = state
+        }
+    }
+
+    private fun withWorkflowComposer(
+        workflowCatalog: ComposerWorkflowCatalog,
+        target: ComposerTarget = ComposerTarget(),
+        authorized: () -> Boolean = { true },
+        skillWorkspaces: ComposerSkillWorkspaces? = null,
+        projectSkills: (suspend (String) -> ProjectSkills)? = null,
+        block: (ChatComposerModel) -> Unit,
+    ): Unit =
+        ComposerApiFixture().use { fixture ->
+            val journal = ComposerJournalStore(compose.activity, temporary.root)
+            val owners = ViewModelStore()
+            var modelJob: Job? = null
+            try {
+                val baseService = fixture.service
+                val service =
+                    if (projectSkills == null) baseService
+                    else
+                        object : ChatComposerService by baseService {
+                            override suspend fun projectSkills(projectId: String): ProjectSkills =
+                                projectSkills(projectId)
+                        }
+                val model = compose.runOnUiThread {
+                    owners
+                        .testModel {
+                            ChatComposerModel(
+                                service = service,
+                                store = journal,
+                                identity = fixture.identity,
+                                authorized = authorized,
+                                onFailure = {},
+                                accepted = {},
+                                workflowCatalog = workflowCatalog,
+                                skillWorkspaces = skillWorkspaces,
+                            )
+                        }
+                        .also { modelJob = it.viewModelScope.coroutineContext[Job] }
+                }
+                openComposerField(model, target)
+                waitMainIdle(5_000) { model.uiState.value.journal != null }
+                block(model)
+            } finally {
+                try {
+                    compose.activityRule.scenario.close()
+                } finally {
+                    try {
+                        compose.runOnUiThread { owners.clear() }
+                        modelJob?.let { job -> waitMainIdle(5_000) { job.isCompleted } }
+                    } finally {
+                        runBlocking { journal.close() }
+                    }
+                }
+            }
+        }
+
+    @Test
+    fun cachedSlashSuggestionsRenderImmediatelyWithoutDuplicateReadsAndHandleUnavailableRecovery() {
+        val snapshot = ComposerWorkflowCatalogSnapshot(listOf(alpha, beta), listOf(beta.id))
+        val initial = ComposerWorkflowState(snapshot)
+        val catalog = FakeWorkflowCatalog(initial)
+        withWorkflowComposer(workflowCatalog = catalog) { _ ->
+            assertEquals(0, catalog.activeSubscribers)
+            assertEquals(0, catalog.showSuggestionsCalls)
+
+            val input = tag("message_input")
+            input.performClick().performTextInput("/")
+            assertDisplayed("Recently used", "/deploy-beta", "/deploy-alpha")
+            assertEquals(1, catalog.showSuggestionsCalls)
+            assertEquals(1, catalog.activeSubscribers)
+
+            input.performTextInput("deploy")
+            compose.waitForIdle()
+            assertEquals(1, catalog.showSuggestionsCalls)
+
+            compose.runOnIdle {
+                catalog.publish(ComposerWorkflowState(failed = true, accessGeneration = 1))
+            }
+            waitExists(hasText("Workflows are temporarily unavailable"), 5_000)
+
+            compose.runOnIdle {
+                catalog.publish(
+                    ComposerWorkflowState(
+                        ComposerWorkflowCatalogSnapshot(listOf(alpha), emptyList()),
+                        failed = false,
+                        accessGeneration = 1,
+                    ),
+                )
+            }
+            waitExists(hasText("/deploy-alpha"), 5_000)
+
+            input.performTextReplacement("")
+            waitGone(hasTestTag("composer-workflow-popup"), 5_000)
+            compose.waitForIdle()
+            assertEquals(0, catalog.activeSubscribers)
+        }
+    }
+
+    @Test
+    fun mixedSlashResultsPreserveOrderInEitherArrivalOrderAndRejectStaleOrUnauthorizedSelection() {
+        val authorized = AtomicBoolean(true)
+        val project = SkillProject(CHAT_PROJECT, "host", "/project")
+        val skillProject = MutableStateFlow<SkillProject?>(project)
+        var allowCurrentProject = true
+        val skillWorkspaces =
+            object : ComposerSkillWorkspaces {
+                override fun observe(destination: MentionDestination): Flow<SkillProject?> =
+                    skillProject
+
+                override fun current(destination: MentionDestination): SkillProject? =
+                    if (allowCurrentProject) skillProject.value else null
+            }
+        val skillGate = CompletableDeferred<ProjectSkills>()
+        val skillsPayload =
+            ProjectSkills(
+                CHAT_PROJECT,
+                "1:0",
+                listOf(
+                    ProjectSkillsSkillsItem(
+                        "rev",
+                        "Workspace rev",
+                        null,
+                        "rev/SKILL.md",
+                        ProjectSkillsSkillsItemScope.WORKSPACE,
+                    ),
+                    ProjectSkillsSkillsItem(
+                        "review",
+                        "Workspace review",
+                        null,
+                        "review/SKILL.md",
+                        ProjectSkillsSkillsItemScope.WORKSPACE,
+                    ),
+                ),
+            )
+        val catalog =
+            FakeWorkflowCatalog(
+                ComposerWorkflowState(ComposerWorkflowCatalogSnapshot(listOf(review), emptyList())),
+            )
+        val target = ComposerTarget(threadId = CHAT_IN_PROJECT)
+        val workflowRow = hasText("/review") and hasText("Workflow")
+        val revSkillRow = hasText("/rev") and hasText("Workspace skill")
+        val reviewSkillRow = hasText("/review") and hasText("Workspace skill")
+        try {
+            withWorkflowComposer(
+                workflowCatalog = catalog,
+                target = target,
+                authorized = authorized::get,
+                skillWorkspaces = skillWorkspaces,
+                projectSkills = { skillGate.await() },
+            ) { model ->
+                val input = tag("message_input")
+                input.performClick().performTextInput("/rev")
+                waitExists(workflowRow, 5_000)
+                val workflowBounds = node(workflowRow).bounds()
+
+                // Workflows arrived first; a late exact skill must stay below the active workflow.
+                skillGate.complete(skillsPayload)
+                waitExists(revSkillRow, 5_000)
+                assertEquals(workflowBounds, node(workflowRow).bounds())
+                assertTrue(workflowBounds.top < node(revSkillRow).bounds().top)
+
+                // A stale workflow snapshot at tap time must dismiss without inserting text.
+                compose.runOnIdle {
+                    catalog.currentOverride =
+                        ComposerWorkflowState(
+                            ComposerWorkflowCatalogSnapshot(emptyList(), emptyList()),
+                        )
+                }
+                node(workflowRow).performClick()
+                waitGone(hasTestTag("composer-workflow-popup"), 5_000)
+                assertEquals("/rev", model.uiState.value.entry(target).text)
+
+                // Skills already cached; a late workflow must stay below the active skill.
+                compose.runOnIdle {
+                    catalog.currentOverride = null
+                    catalog.publish(ComposerWorkflowState())
+                }
+                input.performTextReplacement("/review")
+                waitExists(reviewSkillRow, 5_000)
+                val skillBounds = node(reviewSkillRow).bounds()
+
+                compose.runOnIdle {
+                    catalog.publish(
+                        ComposerWorkflowState(
+                            ComposerWorkflowCatalogSnapshot(listOf(review), emptyList()),
+                        ),
+                    )
+                }
+                waitExists(workflowRow, 5_000)
+                assertEquals(skillBounds, node(reviewSkillRow).bounds())
+                assertTrue(skillBounds.top < node(workflowRow).bounds().top)
+
+                // A stale destination at skill tap time must reject insertion until valid again.
+                compose.runOnIdle { allowCurrentProject = false }
+                node(reviewSkillRow).performClick()
+                compose.waitForIdle()
+                assertTrue(model.uiState.value.mentions(target).isEmpty())
+                assertEquals("/review", model.uiState.value.entry(target).text)
+
+                compose.runOnIdle { allowCurrentProject = true }
+                node(reviewSkillRow).performClick()
+                waitGone(hasTestTag("composer-workflow-popup"), 5_000)
+                val actual = model.uiState.value.mentions(target).single().target.title
+                assertEquals("review", actual)
+
+                // A retired/unauthorized workspace must reject workflow insertion.
+                input.performTextReplacement("")
+                input.performTextInput("/review")
+                waitExists(workflowRow, 5_000)
+                compose.runOnIdle { authorized.set(false) }
+                node(workflowRow).performClick()
+                waitGone(hasTestTag("composer-workflow-popup"), 5_000)
+                assertEquals("/review", model.uiState.value.entry(target).text)
+            }
+        } finally {
+            skillGate.complete(skillsPayload)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w600dp-h180dp")
+    fun compactFullScreenSlashPickerRejectsStaleSelectionAndAvoidsDuplicateReads() {
+        val catalog =
+            FakeWorkflowCatalog(
+                ComposerWorkflowState(ComposerWorkflowCatalogSnapshot(listOf(alpha), emptyList())),
+            )
+        val target = ComposerTarget()
+        withWorkflowComposer(workflowCatalog = catalog, target = target) { model ->
+            val input = tag("message_input")
+            input.performClick().performTextInput("/dep")
+            val search = hasTestTag("composer-workflow-search") and hasAnyAncestor(isDialog())
+            waitExists(search, 5_000)
+            compose.waitForIdle()
+            assertEquals(1, catalog.showSuggestionsCalls)
+            assertEquals(1, catalog.activeSubscribers)
+
+            val row = hasText("/deploy-alpha") and hasAnyAncestor(isDialog())
+            waitExists(row, 5_000)
+            compose.runOnIdle {
+                catalog.currentOverride =
+                    ComposerWorkflowState(ComposerWorkflowCatalogSnapshot(emptyList(), emptyList()))
+            }
+            node(row).performClick()
+            waitGone(search, 5_000)
+            compose.waitForIdle()
+            input.assertIsFocused()
+            assertEquals("/dep", model.uiState.value.entry(target).text)
+            assertEquals(0, catalog.activeSubscribers)
+
+            compose.runOnIdle { catalog.currentOverride = null }
+            input.performTextReplacement("/depl")
+            waitExists(row, 5_000)
+            compose.waitForIdle()
+            assertEquals(1, catalog.activeSubscribers)
+            node(row).performClick()
+            waitGone(search, 5_000)
+            compose.waitForIdle()
+            input.assertIsFocused().assertTextContains("/deploy-alpha ")
+            assertEquals(0, catalog.activeSubscribers)
         }
     }
 }

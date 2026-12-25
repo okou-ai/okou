@@ -154,7 +154,7 @@ describe("Android generated consumption CLI", () => {
   it.each([
     "android/core/api/src/main/kotlin/Extra.kt",
     "android/core/database/src/release/kotlin/Extra.kt",
-    "android/core/design/src/main/kotlin/Extra.kt",
+    "android/core/scripts/src/main/kotlin/Extra.kt",
   ])(
     "rejects uninventoried methods/paths in nested Android module %s",
     async (file) => {
@@ -211,10 +211,6 @@ describe("Android generated consumption CLI", () => {
     await put(
       "android/feature/connectors/src/testFixtures/kotlin/ConnectorApiFixture.kt",
       'val path = "/api/fixture"',
-    );
-    await put(
-      "android/design/src/main/kotlin/SpecExample.kt",
-      'val path = "/api/spec-example"',
     );
     await put(
       "android/scripts/src/main/kotlin/ToolExample.kt",

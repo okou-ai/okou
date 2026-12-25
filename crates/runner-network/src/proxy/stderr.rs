@@ -76,13 +76,14 @@ pub(super) fn log_mitmdump_stderr_line(line: &str) {
         info!(
             target: "mitmdump",
             reason = "non_positive_peer_certificate_serial_deprecation",
-            mitmdump_stderr = %line,
+            observed_bytes = line.len(),
             "mitmdump peer certificate serial deprecation"
         );
         return;
     }
 
-    warn!(target: "mitmdump", "stderr: {line}");
+    // Unstructured diagnostics and malformed envelopes have no run identity.
+    warn!(target: "mitmdump", observed_bytes = line.len(), "mitmdump stderr");
 }
 
 #[cfg(test)]

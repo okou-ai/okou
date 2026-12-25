@@ -63,7 +63,6 @@ internal fun ViewModelStore.workspaceChats(
             onDeleted = { history.forgetDeletedHistory(it) },
         )
     }
-    val reads = chats.readMutations
     history = workspaceModel {
         ConversationHistoryModel(
             service = historyService,
@@ -72,13 +71,13 @@ internal fun ViewModelStore.workspaceChats(
             onFailure = onFailure,
             onRead = { chats.requestIndicators(immediate = true) },
             dispatcher = dispatcher,
-            precedingReadWrite = reads::precedingWrite,
+            precedingReadWrite = chats::precedingReadWrite,
             wallMillis = wallMillis,
             markRead = { id, displayed ->
-                reads.acknowledgeDisplayedRead(id, displayed.readBoundary)
+                chats.acknowledgeDisplayedRead(id, displayed.readBoundary)
             },
             projectRead = { id, displayed ->
-                reads.projectAutomaticRead(id, displayed.readBoundary)
+                chats.projectAutomaticRead(id, displayed.readBoundary)
             },
             canConfirmCachedRead = { id, confirmation ->
                 chats.uiState.value.canConfirmCachedRead(id, confirmation.readBoundary)

@@ -864,7 +864,7 @@ async fn fresh_archive_planning_failure_emits_failed_storage_mounts_unless_cance
     let ingest = axiom
         .mock_async(|when, then| {
             when.method(httpmock::Method::POST)
-                .path("/v1/datasets/vm0-run-context-test/ingest")
+                .path("/v1/ingest/vm0-run-context-test")
                 .header("authorization", "Bearer test-token");
             then.respond_with(move |req: &httpmock::HttpMockRequest| {
                 let batch: serde_json::Value = serde_json::from_slice(req.body().as_ref()).unwrap();
@@ -878,10 +878,7 @@ async fn fresh_archive_planning_failure_emits_failed_storage_mounts_unless_cance
         })
         .await;
     let (sink, guard) = crate::run_context_mounts::Sink::start(
-        format!(
-            "{}/v1/datasets/vm0-run-context-test/ingest",
-            axiom.base_url()
-        ),
+        format!("{}/v1/ingest/vm0-run-context-test", axiom.base_url()),
         "test-token".into(),
     )
     .unwrap();

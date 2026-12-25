@@ -1,21 +1,12 @@
 package ai.okou.android
 
-import ai.okou.android.chat.ChatChanges
-import ai.okou.android.chat.ComposerMentionTarget
-import ai.okou.android.chat.ComposerTarget
-import ai.okou.android.chat.editableContent
-import ai.okou.android.remotedevices.ChromeProfile
+import ai.okou.android.chat.*
 import androidx.compose.ui.test.*
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.encodeToJsonElement
-import kotlinx.serialization.json.jsonObject
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import kotlinx.coroutines.*
+import kotlinx.serialization.json.*
+import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 class ChromeComposerApplication : ComposerRootApplication() {
     internal lateinit var chrome: ChromeMentionFixture
@@ -28,11 +19,7 @@ class ChromeComposerApplication : ComposerRootApplication() {
     }
 }
 
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS-w400dp-h800dp",
-    application = ChromeComposerApplication::class,
-)
+@Config(application = ChromeComposerApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ComposerChromeProfileRootTest : ChatComposerRootTestFixture() {
     private val app
@@ -45,17 +32,17 @@ internal class ComposerChromeProfileRootTest : ChatComposerRootTestFixture() {
     private val target = ComposerTarget(CHAT_PERSONAL)
     private val computer = ComposerMentionTarget.Computer(MentionDeviceId, "Mac")
 
-    private fun start(saved: List<ChromeProfile>) {
+    private fun start(saved: List<ComputerChromeProfile>) {
         app.sendGate.countDown()
         val profiles =
             if (saved.isEmpty()) "" else ""","chromeProfiles":${Json.encodeToJsonElement(saved)}"""
         app.fixture.drafts[path] =
-            Json.parseToJsonElement(
-                    """{"draftUserMessage":{"version":1,"parts":[
+            parseJsonObject(
+                """{"draftUserMessage":{"version":1,"parts":[
                {"type":"text","text":"@Mac","remoteDeviceId":"$MentionDeviceId"$profiles}
             ]},"draftAttachments":null}""",
-                )
-                .jsonObject
+            )
+
         openPersonalChat()
         awaitConversation {
             editor?.uiState?.value?.mentions(target)?.singleOrNull()?.target ==
@@ -70,12 +57,12 @@ internal class ComposerChromeProfileRootTest : ChatComposerRootTestFixture() {
         val action = hasText("Chrome profiles") and hasClickAction()
         waitExists(action)
         assertTrue(chrome.hosts.isEmpty())
-        node(action).performScrollTo().performClick()
+        node(action).scrollAndClick()
     }
 
     @Test
     fun applyingByIdKeepsAnUnavailableSavedProfileAndChangesOnlyTheBinding() {
-        val saved = ChromeProfile(CHAT_EVENT, "Travel")
+        val saved = ComputerChromeProfile(CHAT_EVENT, "Travel")
         start(listOf(saved))
         input().assertTextContains("Travel", substring = true)
         openProfiles()
@@ -108,10 +95,9 @@ internal class ComposerChromeProfileRootTest : ChatComposerRootTestFixture() {
     fun disabledSwitchKeepsTheComputerUsableWithoutListingProfiles() {
         chrome.enabled = false
         start(emptyList())
-        val source = checkNotNull(checkNotNull(editor).mentionSource?.chrome)
-        compose.runOnIdle { source.switches.markDisabled("okouChromeExtension") }
         tag("chat-options-button").performClick()
         waitExists(hasTestTag("connector-sheet"))
+        awaitConversation { chrome.switchReads > 0 }
         text("Chrome profiles").assertDoesNotExist()
         assertTrue(chrome.hosts.isEmpty())
         assertEquals(computer, checkNotNull(editor).uiState.value.mentions(target).single().target)
@@ -123,10 +109,8 @@ internal class ComposerChromeProfileRootTest : ChatComposerRootTestFixture() {
         start(listOf(chrome.work))
         openProfiles()
         waitExists(hasText(str(R.string.composer_chrome_unavailable)))
-        assertEquals(
-            computer.copy(chromeProfiles = listOf(chrome.work)),
-            checkNotNull(editor).uiState.value.mentions(target).single().target,
-        )
+        val expected = computer.copy(chromeProfiles = listOf(chrome.work))
+        assertEquals(expected, checkNotNull(editor).uiState.value.mentions(target).single().target)
         chrome.discover = { listOf(chrome.work, chrome.second) }
         text("Try again").performClick()
         waitExists(hasText("112233"))
@@ -150,14 +134,11 @@ internal class ComposerChromeProfileRootTest : ChatComposerRootTestFixture() {
         chrome.allowed = false
         (app.realtimeService as TestRealtimeService).invalidate(ChatChanges(remoteDevices = true))
         awaitConversation { cancelled.isCompleted }
-        waitExists(hasText("Try again"))
-        text("Try again").performClick()
+        awaitLabel("Try again").performClick()
         waitExists(hasText(str(R.string.composer_chrome_unavailable)))
         assertEquals(listOf(MentionDeviceId), chrome.hosts)
-        assertEquals(
-            computer.copy(chromeProfiles = listOf(chrome.work)),
-            checkNotNull(editor).uiState.value.mentions(target).single().target,
-        )
+        val expected = computer.copy(chromeProfiles = listOf(chrome.work))
+        assertEquals(expected, checkNotNull(editor).uiState.value.mentions(target).single().target)
         assertTrue(app.fixture.inputs.isEmpty())
     }
 

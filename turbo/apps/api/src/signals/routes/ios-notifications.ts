@@ -2,11 +2,13 @@ import { command, computed } from "ccstate";
 import { and, count, eq, isNull, ne, or, sql } from "drizzle-orm";
 import { iosNotificationsContract } from "@okouai/api-contracts/contracts/ios-notifications";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
+import { projects } from "@okouai/db/schema/project";
 import { iosPushRegistrations } from "@okouai/db/schema/ios-push-registration";
 import { authContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
+import { threadProjectJoin } from "../services/chat-thread-unread";
 import {
   iosBadgeCount,
   unreadIosNotificationThreadCondition,
@@ -86,6 +88,7 @@ const reconcile$ = command(async ({ get, set }, signal: AbortSignal) => {
           : { badgeCount: iosBadgeCount(badgeClearedAt) }),
       })
       .from(chatThreads)
+      .leftJoin(projects, threadProjectJoin())
       .where(unreadIosNotificationThreadCondition(session.userId)),
     set(
       reconcileDeliveredNotifications$,

@@ -1,35 +1,23 @@
 package ai.okou.android.chat
 
-import ai.okou.android.api.ApiClient
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.SignedTransferClient
-import ai.okou.android.api.SignedTransferHttpException
-import ai.okou.android.api.WorkspaceTokenProvider
-import ai.okou.android.api.expectFailure
+import ai.okou.android.*
+import ai.okou.android.api.*
 import ai.okou.android.api.generated.ComposerDraft
-import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.httpStatusResponse
-import ai.okou.android.jsonResponse
-import ai.okou.android.requireRequest
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
 import okhttp3.HttpUrl
 import okhttp3.MultipartReader
-import okhttp3.mockwebserver.Dispatcher
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.*
 import okio.Buffer
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class VoiceMessageTest {
@@ -61,8 +49,7 @@ class VoiceMessageTest {
         val clip = voiceReference(first)
         val parts =
             listOf(
-                Json.parseToJsonElement("""{"type":"additional_info","text":"Context"}""")
-                    .jsonObject,
+                parseJsonObject("""{"type":"additional_info","text":"Context"}"""),
                 voicePart(listOf(clip)),
                 textDraftPart("Hello"),
             )
@@ -73,10 +60,8 @@ class VoiceMessageTest {
         assertEquals(listOf(clip), draft.attachments)
         val updated: ComposerDraft =
             plainDraftDocument("Edited", draft.attachments, draft.structuredParts, draft.mentions)
-        assertEquals(
-            listOf("voice", "additional_info", "text"),
-            checkNotNull(updated.messageParts()).map { it.stringField("type") },
-        )
+        val expected = listOf("voice", "additional_info", "text")
+        assertEquals(expected, checkNotNull(updated.messageParts()).map { it.stringField("type") })
         assertEquals(listOf(clip), updated.structuredContent()?.attachments)
     }
 
@@ -112,10 +97,8 @@ class VoiceMessageTest {
         assertEquals(VoiceAction.Text, targets.hit(targets.text))
         assertEquals(VoiceAction.Send, targets.hit(targets.send))
         assertEquals(VoiceAction.Draft, targets.hit(targets.send + Offset(0f, targets.radius + 1)))
-        assertEquals(
-            VoiceAction.Send,
-            voiceActionAtStop(VoiceAction.Send, 59_999, MaxVoiceCaptureBytes - 2),
-        )
+        val actual = voiceActionAtStop(VoiceAction.Send, 59_999, MaxVoiceCaptureBytes - 2)
+        assertEquals(VoiceAction.Send, actual)
         for (action in VoiceAction.entries) {
             assertEquals(VoiceAction.Draft, voiceActionAtStop(action, 60_000, 8192))
             assertEquals(VoiceAction.Draft, voiceActionAtStop(action, 59_999, MaxVoiceCaptureBytes))

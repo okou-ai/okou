@@ -542,6 +542,19 @@ extension ComputerViewerTests {
     XCTAssertEqual(display.height, 2160)
   }
 
+  func testManualClipboardSendRejectsRemoteItemsBeforeReadingTheirBodies() async throws {
+    for kind: UInt8 in [1, 2, 3] {
+      let body = Data(repeating: 42, count: 9)
+      let wire = Wire(Data([kind, 0, 0, 0, 9]) + body)
+      do {
+        _ = try await wire.channel.clipboardMessage(allowItems: false)
+        XCTFail("A send-only stream must not receive a remote copy")
+      } catch ComputerFailure.unsupported {}
+      let unread = try await wire.read(body.count)
+      XCTAssertEqual(unread, body)
+    }
+  }
+
   func testClipboardBindsToDesktopAndInvalidatesStaleCopies() async throws {
     let body = Data("hello".utf8)
     let events =

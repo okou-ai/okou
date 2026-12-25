@@ -27,7 +27,7 @@ import { runWorkflowAutomationNow$ } from "./workflow-automation-run.service";
 
 import { workflowAutomationCanFire$ } from "./workflow-automation-access.service";
 import { buildWorkflowScheduleAutomationBrief } from "./workflow-automation-brief.service";
-import { reconcileRecurringSchedules$ } from "./workflow-schedule-recovery.service";
+import { reconcilePendingSchedules$ } from "./workflow-schedule-recovery.service";
 import { skipInactiveOwnerSchedule$ } from "./workflow-schedule-expiry.service";
 import { platformScheduleOwnerIsActive$ } from "./platform-schedule-activity.service";
 import {
@@ -433,7 +433,7 @@ export const executeDueWorkflowAutomations$ = command(
 
     // Repair proven completions after processing due work. Recovery publishes
     // only a future occurrence and cannot launch a Run in this batch.
-    await set(reconcileRecurringSchedules$, null, signal);
+    await set(reconcilePendingSchedules$, null, signal);
     log.debug("execute-workflow-automations tick complete", {
       dueCount: rows.length,
       ...counters,

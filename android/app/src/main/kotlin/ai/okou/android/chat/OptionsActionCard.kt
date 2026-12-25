@@ -1,11 +1,11 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouOutlinedSelectionField
 import ai.okou.android.R
 import ai.okou.android.SettingsChoiceSheet
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.designsystem.components.content.ChatCardButton
-import ai.okou.android.designsystem.components.content.ChatCardButtonEmphasis
 import ai.okou.android.designsystem.components.listsandrows.OkouCheckRow
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouIconSize
@@ -178,17 +178,16 @@ internal fun OptionsActionCard(
             val confirmingLabel = stringResource(UiR.string.okou_action_submitting)
             val onFollowup = LocalConversationFollowup.current
             ConversationActionButtons {
-                ChatCardButton(
+                OkouActionButton(
                     label = if (state.isSubmitting) confirmingLabel else confirmAction.label,
                     onClick = { model.confirm(request) },
                     modifier = Modifier.testTag("options-action-confirm"),
-                    emphasis = ChatCardButtonEmphasis.Primary,
                     enabled = !state.controlsDisabled,
                     layoutLabels = listOf(confirmAction.label, confirmingLabel),
                     pending = state.isSubmitting,
                 )
                 if (prefillAction != null) {
-                    ChatCardButton(
+                    OkouActionButton(
                         label = prefillAction.label,
                         onClick = {
                             val current = model.currentCard(request)
@@ -203,6 +202,7 @@ internal fun OptionsActionCard(
                         },
                         modifier = Modifier.testTag("options-action-prefill"),
                         enabled = !state.controlsDisabled && onFollowup != null,
+                        treatment = OkouActionTreatment.Outline,
                     )
                 }
             }

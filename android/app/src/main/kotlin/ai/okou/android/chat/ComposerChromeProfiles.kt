@@ -5,71 +5,59 @@ import ai.okou.android.R
 import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsSection
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
 import ai.okou.android.designsystem.components.selectionandinput.OkouChoiceIndicator
 import ai.okou.android.designsystem.components.selectionandinput.OkouChoiceRow
 import ai.okou.android.designsystem.components.statusandfeedback.OkouLoadErrorRow
 import ai.okou.android.designsystem.components.statusandfeedback.OkouLoadingRow
 import ai.okou.android.rememberDestinationResumed
-import ai.okou.android.rememberExpiryClock
-import ai.okou.android.remotedevices.ChromeProfile
-import ai.okou.android.remotedevices.RemoteDeviceControlPolicy
-import ai.okou.android.remotedevices.RemoteDeviceItem
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlin.time.Clock
-import kotlin.time.Instant
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.Flow
 
-private const val ChromeSwitch = "okouChromeExtension"
+internal sealed interface ComposerChromeProfileRead {
+    data object Loading : ComposerChromeProfileRead
+
+    data class Available(
+        val profiles: List<ComputerChromeProfile>,
+        val isCurrent: () -> Boolean,
+    ) : ComposerChromeProfileRead
+
+    data object Unavailable : ComposerChromeProfileRead
+}
+
+internal interface ComposerChromeProfiles {
+    val enabled: Flow<Boolean>
+
+    fun isEnabledNow(): Boolean
+
+    suspend fun ensureEnabled()
+
+    fun observeProfiles(
+        deviceId: String,
+        isRequestCurrent: () -> Boolean = { true },
+    ): Flow<ComposerChromeProfileRead>
+}
 
 // Only the open Add sheet needs the switch. Rendering or editing a draft needs no connection.
 @Composable
 internal fun chromeProfileMentions(
-    inputs: ComposerMentions?,
+    chrome: ComposerChromeProfiles?,
     input: ComposerTextEdit?,
 ): List<ComposerInlineMention> {
-    val chrome = inputs?.chrome ?: return emptyList()
-    val switches = chrome.switches
-    if (inputs.loadComputers == null || chrome.computers == null) return emptyList()
+    if (chrome == null) return emptyList()
     val mentions =
         input?.content?.mentions?.filter { it.target is ComposerMentionTarget.Computer }.orEmpty()
     if (mentions.isEmpty()) return emptyList()
-    val flags by switches.snapshot.collectAsStateWithLifecycle()
-    LaunchedWhileInteractive(switches) {
-        if (switches.snapshot.value[ChromeSwitch] == null) {
-            try {
-                switches.read()
-            } catch (error: ApiFailure) {
-                if (inputs.authorized() && error.isWorkspaceSessionFailure())
-                    inputs.sessionFailure(error)
-            }
-        }
-    }
-    return if (flags[ChromeSwitch] == true) mentions else emptyList()
-}
-
-// The directory is a preflight only. The scoped ticket checks node.chrome.v2 and the live grant.
-private fun RemoteDeviceItem.chromeHost(now: Instant): String? {
-    if (
-        !isLinkedComputer ||
-            sharedWithMe ||
-            !supportsTunnelV3 ||
-            controlPolicy(now) !is RemoteDeviceControlPolicy.Allow
-    )
-        return null
-    return connections.firstOrNull { it.supportsRemoteDesktop }?.id
+    val enabled by chrome.enabled.collectAsStateWithLifecycle(initialValue = chrome.isEnabledNow())
+    LaunchedWhileInteractive(chrome) { chrome.ensureEnabled() }
+    return if (enabled && chrome.isEnabledNow()) mentions else emptyList()
 }
 
 internal class ChromeProfileRequest(
@@ -80,8 +68,8 @@ internal class ChromeProfileRequest(
 }
 
 internal class ChromeProfileChoices(
-    val available: List<ChromeProfile>,
-    val saved: List<ChromeProfile>,
+    val available: List<ComputerChromeProfile>,
+    val saved: List<ComputerChromeProfile>,
     val current: () -> Boolean,
 ) {
     // Preserve the saved order and snapshots, including a profile absent from the latest list.
@@ -89,12 +77,12 @@ internal class ChromeProfileChoices(
     var selected by mutableStateOf(saved)
         private set
 
-    fun toggle(profile: ChromeProfile) {
+    fun toggle(profile: ComputerChromeProfile) {
         if (!current()) return
         selected =
             if (selected.any { it.profileId == profile.profileId })
                 selected.filterNot { it.profileId == profile.profileId }
-            else if (selected.size < 32) selected + profile else selected
+            else if (selected.size < MaxComputerChromeProfiles) selected + profile else selected
     }
 }
 
@@ -112,15 +100,11 @@ internal fun chromeProfileResult(
     input: ComposerTextEdit?,
     request: ChromeProfileRequest,
 ): ChromeProfileResult {
-    val inputs = checkNotNull(composer.mentionSource)
-    val chrome = checkNotNull(inputs.chrome)
-    val flags by chrome.switches.snapshot.collectAsStateWithLifecycle()
+    val chrome =
+        composer.mentionSource?.chromeProfiles ?: return ChromeProfileResult(unavailable = true)
     val state by composer.uiState.collectAsStateWithLifecycle()
-    val computer = request.computer
+    val enabled by chrome.enabled.collectAsStateWithLifecycle(initialValue = chrome.isEnabledNow())
     val resumed = rememberDestinationResumed()
-    var invalidated by remember(request, resumed) { mutableStateOf(false) }
-    var device by remember(request, resumed) { mutableStateOf<RemoteDeviceItem?>(null) }
-    val now = rememberExpiryClock(device?.timedExpiries().orEmpty())
 
     fun matches(value: ComposerState): Boolean {
         if (
@@ -132,59 +116,35 @@ internal fun chromeProfileResult(
         return if (blockId != null) value.draft(target)?.blockContent(blockId) == input.content
         else !value.hasFeedback(target) && value.inlineContent(target) == input.content
     }
-    fun current() =
-        !invalidated &&
-            inputs.authorized() &&
-            chrome.switches.snapshot.value[ChromeSwitch] == true &&
-            matches(composer.uiState.value) &&
-            device?.chromeHost(Clock.System.now()) != null
 
-    LaunchedWhileInteractive(request) {
-        inputs.invalidations.collect {
-            if (it.refreshDevices) invalidated = true
-        }
-    }
+    val matchesCurrent by rememberUpdatedState<(ComposerState) -> Boolean>(::matches)
     if (!matches(state)) return ChromeProfileResult(changed = true)
-    if (
-        !resumed ||
-            invalidated ||
-            !inputs.authorized() ||
-            flags[ChromeSwitch] != true ||
-            (device != null && device?.chromeHost(now) == null)
-    ) {
+    if (!resumed || !enabled || !chrome.isEnabledNow()) {
         return ChromeProfileResult(unavailable = true)
     }
-    var result by remember(request) { mutableStateOf(ChromeProfileResult()) }
-    LaunchedWhileInteractive(request) {
-        try {
-            val directory = checkNotNull(chrome.computers).listDevices()
-            currentCoroutineContext().ensureActive()
-            device = directory.firstOrNull { it.id == computer.deviceId }
-            val host = device?.chromeHost(Clock.System.now())
-            if (host == null || !current()) {
-                invalidated = true
-                return@LaunchedWhileInteractive
-            }
-            val profiles =
-                chrome.discovery.list(host) {
-                    withContext(Dispatchers.Main.immediate) {
-                        if (!current()) throw CancellationException("Chrome picker retired")
+    var result by remember(chrome, request) { mutableStateOf(ChromeProfileResult()) }
+    LaunchedWhileInteractive(chrome, request) {
+        result = ChromeProfileResult()
+        chrome
+            .observeProfiles(request.computer.deviceId) { matchesCurrent(composer.uiState.value) }
+            .collect { read ->
+                result =
+                    when (read) {
+                        ComposerChromeProfileRead.Loading -> ChromeProfileResult()
+                        ComposerChromeProfileRead.Unavailable ->
+                            ChromeProfileResult(unavailable = true)
+                        is ComposerChromeProfileRead.Available ->
+                            ChromeProfileResult(
+                                ChromeProfileChoices(
+                                    available = read.profiles,
+                                    saved = request.computer.chromeProfiles,
+                                    current = {
+                                        matchesCurrent(composer.uiState.value) && read.isCurrent()
+                                    },
+                                ),
+                            )
                     }
-                }
-            currentCoroutineContext().ensureActive()
-            if (!current()) return@LaunchedWhileInteractive
-            result =
-                ChromeProfileResult(
-                    ChromeProfileChoices(profiles, computer.chromeProfiles, ::current),
-                )
-        } catch (error: Exception) {
-            // The Control handshake can also reject missing fields in a remote frame.
-            if (error is CancellationException) throw error
-            currentCoroutineContext().ensureActive()
-            if (inputs.authorized() && error.isWorkspaceSessionFailure())
-                inputs.sessionFailure(error)
-            invalidated = true
-        }
+            }
     }
     return result
 }
@@ -227,7 +187,7 @@ internal fun ChromeProfilePage(
                                 if (available) detail
                                 else stringResource(R.string.composer_chrome_missing, detail),
                             selected = selected,
-                            enabled = selected || choices.selected.size < 32,
+                            enabled = selected || choices.selected.size < MaxComputerChromeProfiles,
                             onClick = { choices.toggle(profile) },
                             multiple = true,
                             indicator = OkouChoiceIndicator.Control,

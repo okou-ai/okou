@@ -7,15 +7,13 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.runChatApiTest
 import ai.okou.android.settings.ProactiveSetting as Setting
 import ai.okou.android.settings.SettingsNotice as Notice
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import kotlin.time.TimeSource
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 private class BlockingGate(startedCount: Int = 1) {
@@ -321,12 +319,8 @@ class ProactiveSettingsModelTest {
         withProactive { api, fixture ->
             val job = Job(backgroundScope.coroutineContext[Job])
             var authorized = true
-            val m =
-                proactiveModel(
-                    api,
-                    scope = CoroutineScope(backgroundScope.coroutineContext + job),
-                    authorized = { authorized },
-                )
+            val scope = CoroutineScope(backgroundScope.coroutineContext + job)
+            val m = proactiveModel(api, scope = scope, authorized = { authorized })
             try {
                 withGate(attach = { g -> fixture.beforeMorningRead = g::block }) { gate ->
                     m.show()
@@ -348,10 +342,8 @@ class ProactiveSettingsModelTest {
             withBlockedMorningToggle(fixture, m) { gate ->
                 m.hidePage()
                 gate.release.countDown()
-                assertEquals(
-                    Notice.MorningBriefSaveFailed,
-                    notices.first { it.isNotEmpty() }.single(),
-                )
+                val actual = notices.first { it.isNotEmpty() }.single()
+                assertEquals(Notice.MorningBriefSaveFailed, actual)
                 assertEquals(false, m.morning.ui.enabled)
             }
         }
@@ -400,11 +392,7 @@ class ProactiveSettingsModelTest {
                     assertTrue(state.readFailed)
                 }
                 assertNull(
-                    cache.load(
-                        api.identity,
-                        setting.cacheKey,
-                        ProactivePreference.serializer(),
-                    ),
+                    cache.load(api.identity, setting.cacheKey, ProactivePreference.serializer()),
                 )
             }
             assertEquals(5, notices.value.size)

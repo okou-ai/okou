@@ -1,43 +1,23 @@
 package ai.okou.android.settings
 
-import ai.okou.android.FeedbackReceipt
-import ai.okou.android.MemorySnapshotClock
-import ai.okou.android.OkouTheme
-import ai.okou.android.PaneFeedback
-import ai.okou.android.PaneFeedbackError
-import ai.okou.android.PaneFeedbackFailure
-import ai.okou.android.SuspendGate
-import ai.okou.android.WorkspaceFeedbackHost
-import ai.okou.android.WorkspaceFeedbackTimeout
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.completeOnExit
 import ai.okou.android.feature.settings.R
-import ai.okou.android.keyboardInputModeManager
-import ai.okou.android.monotonicTimeSource
-import ai.okou.android.withTouchMode
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import org.junit.After
+import kotlinx.coroutines.*
+import org.junit.*
 import org.junit.Assert.assertEquals
-import org.junit.Test
 import org.robolectric.annotation.Config
 
 @Config(qualifiers = "en-rUS-w400dp-h800dp")
@@ -48,21 +28,15 @@ internal class BuiltInToolsPageTest : SettingsLayoutFixture() {
     private val sunburstLabel = "GPT Image 2.6 Sunburst"
     private val nanoBananaLabel = "Nano Banana 3"
 
-    @After
-    fun closeOwner() {
-        scope.cancel()
-    }
+    @After fun closeOwner() = scope.cancel()
 
     @Test
     fun cachedCatalogFailureKeepsItsRowAndClearsFeedbackOnExit() {
         val family = DataToolFamily("finance", mapOf("en-US" to "Financial data"))
         var now = 0L
         var fail = false
-        val model =
-            render(
-                ToolFixture(onCatalog = { if (fail) http400() else listOf(family) }),
-                nowMillis = { now },
-            )
+        val fixture = ToolFixture(onCatalog = { if (fail) http400() else listOf(family) })
+        val model = render(fixture, nowMillis = { now })
         val row = text("Financial data").assertIsEnabled()
         compose.runOnIdle {
             now += 600_001L

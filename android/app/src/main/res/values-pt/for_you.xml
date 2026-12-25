@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="for_you">Para você</string>
     <string name="for_you_write">Escreva sua própria orientação</string>
     <string name="for_you_feedback_title">Diga o motivo ao Okou. Isso orienta as próximas sugestões.</string>
     <string name="for_you_feedback_done">Concluído</string>
@@ -24,11 +23,6 @@
     <string name="for_you_loading">Carregando sugestões</string>
     <string name="for_you_draft_option">Preparar um rascunho na conversa existente</string>
     <string name="for_you_new_option">Enviar para uma nova conversa</string>
-    <plurals name="for_you_unread">
-        <item quantity="one">%s cartão não lido</item>
-        <item quantity="many">%s de cartões não lidos</item>
-        <item quantity="other">%s cartões não lidos</item>
-    </plurals>
     <plurals name="for_you_automation_failures"><item quantity="one">Pausamos esta automação depois que %d execução seguida não foi concluída com êxito. Assim, você tem tempo para ver o que aconteceu antes que ela rode de novo.</item><item quantity="many">Pausamos esta automação depois que %d execuções seguidas não foram concluídas com êxito. Assim, você tem tempo para ver o que aconteceu antes que ela rode de novo.</item><item quantity="other">Pausamos esta automação depois que %d execuções seguidas não foram concluídas com êxito. Assim, você tem tempo para ver o que aconteceu antes que ela rode de novo.</item></plurals>
     <string name="for_you_credit_expiry_week">Os créditos comprados expiram em até 7 dias</string>
     <string name="for_you_credit_expiry_last_day">Os créditos comprados expiram em até 24 horas</string>

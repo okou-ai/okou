@@ -11,8 +11,8 @@ import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberSystemAnimationScale
-import ai.okou.android.state.rememberArtifactBrowserFocusReturn
-import ai.okou.android.state.rememberArtifactWebScroll
+import ai.okou.android.state.rememberSavedBoolean
+import ai.okou.android.state.rememberSavedInt
 import ai.okou.android.web.AuthenticatedWebOpener
 import android.annotation.SuppressLint
 import android.content.Context
@@ -117,7 +117,7 @@ fun rememberBrowserReturnFocus(
     observeLifecycle: Boolean = LocalDestinationInteractive.current,
     resetKey: Any? = Unit,
 ): BrowserReturnFocus {
-    val restoreReturn = rememberArtifactBrowserFocusReturn()
+    val restoreReturn = rememberSavedBoolean()
     val controller = remember(restoreReturn) { BrowserReturnFocus(restoreReturn) }
     val lastResetKey = remember { BrowserFocusResetKey(resetKey) }
     if (resetKey != null && lastResetKey.value != resetKey) {
@@ -146,7 +146,7 @@ fun PresentationViewerPage(
     animationScale: Float = rememberSystemAnimationScale(),
     pagingFocus: ViewerPagingFocus = ViewerPagingFocus(),
     chrome: ViewerPageChrome = ViewerPageChrome(),
-    scrollPosition: MutableIntState = rememberArtifactWebScroll(),
+    scrollPosition: MutableIntState = rememberSavedInt(),
 ) {
     val presentation = source.presentation
     val problem = source.problem

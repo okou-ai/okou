@@ -14,6 +14,14 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(15);
 const RECEIPT_BYTES: usize = 64 * 1024;
 
+/// Axiom US East 1 regional edge origin used for direct dataset ingestion.
+pub const AXIOM_EDGE_ORIGIN: &str = "https://us-east-1.aws.edge.axiom.co";
+
+/// Build an Axiom regional edge ingest endpoint URL for a dataset.
+pub fn edge_ingest_url(origin: &str, dataset: &str) -> String {
+    format!("{}/v1/ingest/{dataset}", origin.trim_end_matches('/'))
+}
+
 /// Safe metadata for reporting an unsuccessful diagnostic batch.
 #[derive(Debug)]
 pub enum IngestFailure {
@@ -457,5 +465,17 @@ mod tests {
 
         guard.shutdown().await;
         assert_eq!(FAILURES.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn edge_ingest_url_formats_edge_path() {
+        assert_eq!(
+            edge_ingest_url(AXIOM_EDGE_ORIGIN, "vm0-sandbox-op-log-prod"),
+            "https://us-east-1.aws.edge.axiom.co/v1/ingest/vm0-sandbox-op-log-prod"
+        );
+        assert_eq!(
+            edge_ingest_url("http://127.0.0.1:8080/", "vm0-web-logs-dev"),
+            "http://127.0.0.1:8080/v1/ingest/vm0-web-logs-dev"
+        );
     }
 }

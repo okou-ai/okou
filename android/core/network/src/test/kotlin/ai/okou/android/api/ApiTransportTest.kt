@@ -1,13 +1,10 @@
 package ai.okou.android.api
 
-import ai.okou.android.enqueueBody
-import ai.okou.android.requireRequest
+import ai.okou.android.*
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 import retrofit2.Response
@@ -47,7 +44,6 @@ class ApiTransportTest {
 
     private fun withTransport(
         tokens: WorkspaceTokenProvider = WorkspaceTokenProvider { "token" },
-        onUpdateRequired: (RequiredUpdate) -> Unit = {},
         block:
             suspend (
                 MockWebServer,
@@ -56,7 +52,7 @@ class ApiTransportTest {
             ) -> Unit,
     ) = runTest {
         MockWebServer().use { server ->
-            transportFor(server, tokens, onUpdateRequired).use { transport ->
+            transportFor(server, tokens).use { transport ->
                 block(server, transport, transport.createService<PrimaryTransportTestService>())
             }
         }
@@ -73,11 +69,7 @@ class ApiTransportTest {
                 "https://user:pass@api.example/",
             )) {
             assertThrows(IllegalArgumentException::class.java) {
-                ApiTransport(
-                        url.toHttpUrl(),
-                        WorkspaceTokenProvider { "token" },
-                        version = "1.2.3",
-                    )
+                ApiTransport(url.toHttpUrl(), WorkspaceTokenProvider { "token" }, version = "1.2.3")
                     .close()
             }
         }
@@ -101,10 +93,8 @@ class ApiTransportTest {
             primary ->
             server.enqueueBody("""{"ok":true}""", """{"ok":true}""")
             val secondary = transport.createService<SecondaryTransportTestService>()
-            assertEquals(
-                "true",
-                transport.read(primary) { getItems(it) }["ok"]?.jsonPrimitive?.content,
-            )
+            val actual = transport.read(primary) { getItems(it) }["ok"]?.jsonPrimitive?.content
+            assertEquals("true", actual)
             assertEquals(
                 "true",
                 transport.read(secondary) { getOther(it) }["ok"]?.jsonPrimitive?.content,
@@ -115,10 +105,8 @@ class ApiTransportTest {
             assertEquals("1.2.3", first.getHeader("X-Client-Version"))
             assertEquals("application/json", first.getHeader("Accept"))
             assertNotNull(first.getHeader("X-Client-Session-Id"))
-            assertEquals(
-                first.getHeader("X-Client-Session-Id"),
-                second.getHeader("X-Client-Session-Id"),
-            )
+            val expected = first.getHeader("X-Client-Session-Id")
+            assertEquals(expected, second.getHeader("X-Client-Session-Id"))
             assertNotEquals(
                 first.getHeader("X-Client-Request-Id"),
                 second.getHeader("X-Client-Request-Id"),
@@ -146,10 +134,8 @@ class ApiTransportTest {
             server.enqueueBody("""{"ok":true}""")
             server.enqueue(MockResponse().setResponseCode(401))
             server.enqueue(MockResponse().setResponseCode(204))
-            assertEquals(
-                "true",
-                transport.read(service) { getItems(it) }["ok"]?.jsonPrimitive?.content,
-            )
+            val actual = transport.read(service) { getItems(it) }["ok"]?.jsonPrimitive?.content
+            assertEquals("true", actual)
             val writeFailure =
                 expectFailure<ApiFailure.Http> {
                     transport.write(service, success = 201) { createItem(it) }
@@ -220,15 +206,8 @@ class ApiTransportTest {
                         expectFailure<ApiFailure.UpdateRequired> {
                             transport.read(service) { getItems(it) }
                         }
-                    assertEquals(
-                        body,
-                        expectedMinimum,
-                        failure.requirement.minimumSupportedVersion,
-                    )
-                    assertEquals(
-                        RequiredUpdate(expectedMinimum),
-                        transport.updateRequired.value,
-                    )
+                    assertEquals(body, expectedMinimum, failure.requirement.minimumSupportedVersion)
+                    assertEquals(RequiredUpdate(expectedMinimum), transport.updateRequired.value)
                     assertEquals(listOf(RequiredUpdate(expectedMinimum)), notified)
                     // Subsequent requests fail locally without touching the server.
                     val second =
@@ -284,10 +263,8 @@ class ApiTransportTest {
                     .setResponseCode(503)
                     .setBody("""{"error":{"code":"UNAVAILABLE","message":"down"}}"""),
             )
-            assertEquals(
-                "true",
-                transport.readPublic(primary) { getPublic() }["ok"]?.jsonPrimitive?.content,
-            )
+            val actual = transport.readPublic(primary) { getPublic() }["ok"]?.jsonPrimitive?.content
+            assertEquals("true", actual)
             val first = server.requireRequest()
             assertNull(first.getHeader("Authorization"))
             assertEquals("Android", first.getHeader("X-Client-Type"))

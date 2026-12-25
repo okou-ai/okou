@@ -1,10 +1,11 @@
 import { panelSearchParams$, replacePanelParams$ } from "../route.ts";
 
+import { fetchNodeJson } from "../node-tunnel-transport.ts";
+import type { PanelTunnel } from "./project-local-agent.ts";
 import {
   explicitLocalTab$,
   gitPanelReader$,
   type GitStatus,
-  type Reader,
 } from "./project-git.ts";
 
 import { command, computed, state } from "ccstate";
@@ -38,11 +39,18 @@ export const gitSelection$ = computed((get): FileChoice | null => {
   return { file, kind, raw: params.get("pnl_gitView") === "file" };
 });
 
+export const hasGitSelection$ = computed((get) => {
+  return get(gitSelection$) !== null;
+});
+
 // The command owns cancellation. Only a rendered detail reads the file.
 const resetFile$ = resetSignal();
 const openFileReader$ = createDemandReader(
-  async ({ reader, path }: { reader: Reader; path: string }, signal) => {
-    return await reader.fileRequest(path, signal);
+  async ({ tunnel, path }: { tunnel: PanelTunnel; path: string }, signal) => {
+    await tunnel.ensureFresh();
+    signal.throwIfAborted();
+    const response = await fetchNodeJson(tunnel.session, path, signal);
+    return response.status === 200 ? response.body : null;
   },
 );
 const readFile$ = state<ReturnType<typeof openFileReader$.write> | null>(null);
@@ -84,7 +92,8 @@ export const gitDetail$ = computed(async (get) => {
     return null;
   }
   const status = await get(reader.status$);
-  if (typeof status === "string" || !hasChange(status, choice)) {
+  const tunnel = get(reader.tunnel$);
+  if (typeof status === "string" || !hasChange(status, choice) || !tunnel) {
     return null;
   }
   const query = new URLSearchParams({
@@ -94,7 +103,7 @@ export const gitDetail$ = computed(async (get) => {
   });
   const path =
     "/v1/fs/git/" + (choice.raw ? "file" : "diff") + "?" + query.toString();
-  const result = await read.request({ reader, path });
+  const result = await read.request({ tunnel, path });
   if (result === null) {
     return null;
   }

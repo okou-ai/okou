@@ -8,6 +8,7 @@ command. [Artifact tools](../artifacts/) own build, fetch, verification and smok
 | ---------------------------------------------- | -------------------------------------------- |
 | Immutable App asset publication                | `publish-okou-app-assets.sh`                 |
 | Shared development R2 cache credentials        | `r2-cache-credentials.sh`                    |
+| Release PR refresh readiness check             | `check-release-refresh-ready.sh`             |
 | Release PR gates                               | `pass-release-pr-ci-gates.sh`                |
 | Google Play internal testing release           | `upload-android-play.py`                     |
 | Browser extension publication                  | `publish-browser-extension.mjs`              |

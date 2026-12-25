@@ -4834,7 +4834,6 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
   const {
     CLAUDE_MODEL,
     webhooksAgentCompleteApi,
-    captureRunContextIngest,
     enableDebugRun,
     sandboxHeaders,
     setupNativeRunMember,
@@ -4854,10 +4853,14 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       )(cronCleanupSandboxesContract);
       const setup = await setupNativeRunMember();
       await enableDebugRun(setup.actor);
-      const ingest = captureRunContextIngest();
       const launched = await setup.launchChatRun({
         prompt: "A Run whose Runner stops sending heartbeats",
         model: CLAUDE_MODEL,
+      });
+      expect(launched.execution).toMatchObject({
+        cliAgentType: "claude-code",
+        modelUsageProvider: CLAUDE_MODEL,
+        debugRun: true,
       });
       const cleanup = await withMockNowForTest(now() + 6 * 60_000, () => {
         return accept(
@@ -4872,7 +4875,11 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       );
       launched.trackedEntry.done = true;
 
-      await accept(
+      const terminal = await setup.terminalEvents(launched);
+      expect(terminal).toMatchObject([
+        { eventType: "run.failed", failureReason: "unknown" },
+      ]);
+      const late = await accept(
         webhooksAgentCompleteApi.complete({
           headers: sandboxHeaders(launched.execution.sandboxToken),
           body: { runId: launched.runId, exitCode: 1 },
@@ -4885,22 +4892,10 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         status: "failed",
         failureReason: "unknown",
       });
-      expect(ingest.completions(launched.runId)).toMatchObject([
-        {
-          status: "timeout",
-          orgId: setup.actor.orgId,
-          chatThreadId: launched.threadId,
-          failureReason: "unknown",
-          framework: "claude-code",
-          triggerSource: "web",
-          selectedModel: CLAUDE_MODEL,
-          runnerHostname: setup.registeredRunner.hostname,
-          runnerId: setup.registeredRunner.runnerId,
-          runnerHeartbeatGeneration: setup.registeredRunner.heartbeatGeneration,
-          sandboxStartupPath: null,
-          startedAt: expect.any(String),
-        },
-      ]);
+      expect(late.body).toStrictEqual({ success: true, status: "failed" });
+      await expect(setup.terminalEvents(launched)).resolves.toStrictEqual(
+        terminal,
+      );
     },
   );
 });

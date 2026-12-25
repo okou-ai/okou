@@ -21,7 +21,7 @@ teardown() {
     runner_e2e_teardown_test
 }
 
-@test "auto reports billable model usage after a successful answer" {
+@test "auto reports billable model usage without network details" {
     # This account has no personal subscription: Auto is the only platform model.
     run runner_api_curl "/api/run-models"
     echo "$output"
@@ -57,6 +57,11 @@ teardown() {
 
     run _wait_for_runner_chat_completion "$THREAD_ID" "$RUN_ID" 60
     echo "$output"
+    assert_success
+
+    # The billing account has no Debug Run window. Delivery is deferred,
+    # so check at completion and again after public usage reconciliation.
+    run runner_e2e_assert_no_network_logs "$RUN_ID"
     assert_success
 
     # Preview deployments do not schedule the production usage cron. Keep a
@@ -125,5 +130,9 @@ EOF
         )
     ' <<<"$usage_record"
     echo "$output"
+    assert_success
+
+    # Settled usage proves the first Run made a billable model request.
+    run runner_e2e_assert_no_network_logs "$billable_run_id"
     assert_success
 }

@@ -295,8 +295,17 @@ public struct ChatArtifacts: Sendable {
     files.file(for: artifact.id, uploadedOnly: true)
   }
 
-  func retainUpload(_ file: ChatAttachmentFile, id: String) {
-    files.insert(file, for: .file(id), uploaded: true)
+  /// A previously downloaded original can only be reused after fresh authorization.
+  public func cachedVideo(_ resolution: ChatArtifactResolution) -> ChatAttachmentFile? {
+    guard resolution.downloadAllowed, let id = resolution.fileID else { return nil }
+    return files.file(for: .file(id))
+  }
+
+  func retainUpload(_ file: ChatAttachmentFile, attachment: ChatAttachment) {
+    let artifact = ChatArtifact(
+      source: .file(attachment.id), filename: attachment.filename,
+      contentType: attachment.contentType)
+    files.insert(file, for: artifact.id, uploadedKind: artifact.kind)
   }
 
   public func closeFileCache() { files.close() }

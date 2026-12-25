@@ -177,8 +177,8 @@ function ProfileLogoRow({
             loadingLabel={labels.loading}
           />
           {isAdmin && (
-            <span className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100">
-              <Upload size={14} className="text-white" />
+            <span className="absolute inset-0 flex items-center justify-center bg-overlay/40 opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100">
+              <Upload size={14} className="text-on-filled" />
             </span>
           )}
         </label>

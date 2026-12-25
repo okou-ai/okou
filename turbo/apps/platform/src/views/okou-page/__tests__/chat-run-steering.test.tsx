@@ -332,7 +332,7 @@ test.each([
       path: RUN_PATH,
     });
     const label = await screen.findByText(status);
-    await click(await findFastControl("button", "View usage"));
+    click(await findFastControl("button", "View usage"));
     expect(new URLSearchParams(location.search).get("pnl_type")).toBe("queue");
     await expect(
       findFastControl("link", "View computers and devices"),
@@ -348,7 +348,7 @@ test.each([
       "View computers and devices",
     );
     expect(label).toBeInTheDocument();
-    await click(computers);
+    click(computers);
     await screen.findByRole("heading", { name: "Computer" });
     expect(location.pathname + location.search).toBe("/computers");
     expect(computers).not.toBeInTheDocument();

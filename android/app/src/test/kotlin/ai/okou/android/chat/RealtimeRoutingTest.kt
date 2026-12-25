@@ -1,23 +1,11 @@
 package ai.okou.android.chat
 
-import ai.okou.android.AppFilesFixture
-import ai.okou.android.CHAT_DATE
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.CHAT_PROJECT
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.advanceAndRun
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.SessionOutputDelta
-import ai.okou.android.chatEventWire
 import ai.okou.android.httpStatusResponse
-import ai.okou.android.jsonResponse
-import ai.okou.android.promptEventWire
-import ai.okou.android.replyEventWire
-import ai.okou.android.rowEventTail
 import java.util.concurrent.ConcurrentLinkedQueue
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.advanceTimeBy
 import org.junit.Assert.*
@@ -102,9 +90,7 @@ class RealtimeRoutingTest : AppFilesFixture() {
                     .joinToString(",")
                 val lastId = if (saved) eventId else inputId
                 val lastSeq = if (saved) 42 else 41
-                jsonResponse(
-                    """{"rows":[$rows],"cursor":{"lastEventId":"$lastId","lastSeqId":$lastSeq},"hasMore":false}""",
-                )
+                historyRowsResponse(rows, lastId, lastSeq.toLong())
             }
             checkNotNull(history.beginVisit(CHAT_PERSONAL, history.uiState.value.generation))
             awaitHistoryReady()
@@ -138,10 +124,8 @@ class RealtimeRoutingTest : AppFilesFixture() {
             realtime.invalidate(detailChanges())
             history.uiState.first { it.detailPhase == ChatReadPhase.Failed }
             assertEquals(confirmation, history.uiState.value.confirmation)
-            assertEquals(
-                "Live routed answer",
-                history.output.state.value.messages.single().blocks.single().text,
-            )
+            val actual = history.output.state.value.messages.single().blocks.single().text
+            assertEquals("Live routed answer", actual)
             assertEquals(List(3) { threadPath }, paths.toList())
             paths.clear()
 
@@ -353,7 +337,7 @@ class RealtimeRoutingTest : AppFilesFixture() {
     @Test
     fun laterStatusDemandCannotDowngradeAReadCursorQueuedBehindAnActiveRead() = withReadyWorkspace {
         withGate { gate ->
-            api.indicators = { gate.hold { jsonResponse("""{"threads":{},"unreadAt":{}}""") } }
+            api.indicators = { gate.hold { emptyIndicatorsResponse() } }
             scope.advanceTimeBy(1_000)
             deliver(indicatorsChange)
             gate.awaitEntered()
@@ -374,7 +358,7 @@ class RealtimeRoutingTest : AppFilesFixture() {
         deliverIndicators("2026-11-13T00:00:01Z", indicatorsChange)
         deliver(indicatorsChange)
         withGate { gate ->
-            api.indicators = { gate.hold { jsonResponse("""{"threads":{},"unreadAt":{}}""") } }
+            api.indicators = { gate.hold { emptyIndicatorsResponse() } }
             runStep { model.refreshIndicators() }
             // The HTTP server runs off the test dispatcher. Rendezvous without advancing the
             // virtual throttle deadline while waiting for that real request to arrive.
@@ -408,9 +392,7 @@ class RealtimeRoutingTest : AppFilesFixture() {
                         (request.requestUrl?.queryParameter("sinceSeqId")?.toLongOrNull() ?: 0) <
                             seq
                     val row = replyEventWire(id, seq, "Message $seq")
-                    jsonResponse(
-                        """{"rows":[${if (fresh) row else ""}],"cursor":{"lastEventId":"$id","lastSeqId":$seq},"hasMore":false}""",
-                    )
+                    historyRowsResponse(if (fresh) row else "", id, seq)
                 }
                 deliver(messageChanges())
                 gate.awaitEntered()
@@ -475,11 +457,7 @@ class RealtimeRoutingTest : AppFilesFixture() {
                         title = "After reconnect",
                     )
             realtime.snapshot.value =
-                RealtimeSnapshot(
-                    RealtimePhase.Connected,
-                    revision = 1,
-                    changes = ChatChanges(resync = true),
-                )
+                RealtimeSnapshot(RealtimePhase.Connected, 1, changes = ChatChanges(resync = true))
             model.uiState.first { it.threads.any { row -> row.title == "After reconnect" } }
             model.observedIndicators(stamp)
             history.uiState.first { it.phase == HistoryPhase.Ready && it.confirmation != before }
@@ -531,9 +509,7 @@ class RealtimeRoutingTest : AppFilesFixture() {
                             it < 41
                         } != false
                     val input = promptEventWire(added, 41, "External input", run = null)
-                    jsonResponse(
-                        """{"rows":[${if (fresh) input else ""}],"cursor":{"lastEventId":"$added","lastSeqId":41},"hasMore":false}""",
-                    )
+                    historyRowsResponse(if (fresh) input else "", added, 41)
                 }
                 repeat(50) { realtime.invalidate() }
                 model.uiState.first { it.threads.any { row -> row.title == "Trailing title" } }
@@ -548,7 +524,7 @@ class RealtimeRoutingTest : AppFilesFixture() {
                     }
                 assertEquals(1, confirmed.transcript!!.messages.count { it.id == added })
                 assertNotEquals(ChatReadPhase.Ready, model.uiState.value.indicatorsPhase)
-                api.indicators = { jsonResponse("""{"threads":{},"unreadAt":{}}""") }
+                api.indicators = { emptyIndicatorsResponse() }
                 model.uiState.first { it.indicatorsPhase == ChatReadPhase.Ready }
             }
         }

@@ -418,21 +418,24 @@ impl FinalizationPhase {
     }
 }
 
+struct DeferredNetworkLogs {
+    destination: Option<runner_executor::telemetry::HostSink>,
+    mitm_log_flush: Option<crate::proxy::MitmRunLogFlush>,
+}
+
 struct DeferredUploadPhase {
-    network_destination: Option<runner_executor::telemetry::HostSink>,
+    network: Option<DeferredNetworkLogs>,
     run_id: RunId,
     exec_config: Arc<ExecutorConfig>,
-    mitm_log_flush: Option<crate::proxy::MitmRunLogFlush>,
     memory_archive_token: Option<String>,
 }
 
 impl DeferredUploadPhase {
     async fn flush(self, telemetry: JobTelemetry, warm_memory: bool) {
         let Self {
-            network_destination,
+            network,
             run_id,
             exec_config,
-            mitm_log_flush,
             memory_archive_token,
         } = self;
 
@@ -444,13 +447,18 @@ impl DeferredUploadPhase {
         // The job finalizer already closed the local Rust-side DNS/kmsg
         // session before sandbox reuse/release. Keep this flush as a
         // defensive no-op for any accepted writes still finishing.
-        let network_log_path = exec_config.log_paths.network_log(run_id);
         let network_log_upload = async {
+            // A file may already exist from a previous attempt. Only the launch
+            // decision authorizes flushing and reading it.
+            let Some(network) = network else {
+                return;
+            };
+            let network_log_path = exec_config.log_paths.network_log(run_id);
             exec_config
                 .network_log_manager
                 .flush_path(&network_log_path)
                 .await;
-            if let Some(mitm_log_flush) = mitm_log_flush {
+            if let Some(mitm_log_flush) = network.mitm_log_flush {
                 let flushed = mitm_log_flush.flush().await;
                 if !flushed {
                     warn!(
@@ -460,7 +468,7 @@ impl DeferredUploadPhase {
                     );
                 }
             }
-            let Some(destination) = network_destination.as_ref() else {
+            let Some(destination) = network.destination.as_ref() else {
                 return;
             };
             let outcome =
@@ -655,7 +663,13 @@ pub(super) async fn run_job(
             },
         ))
     };
-    let network_destination = JobTelemetry::direct_sink(&exec_config, &context);
+    let network = context.debug_run.then(|| DeferredNetworkLogs {
+        destination: JobTelemetry::direct_sink(&exec_config, &context),
+        mitm_log_flush: exec_config
+            .mitm_jsonl_flush
+            .as_ref()
+            .map(|handle| handle.for_run(run_id, exec_config.log_paths.network_log(run_id))),
+    });
     let mut executor = ExecutorInvocation {
         sandbox_recovery: Some(sandbox_recovery::source(
             &ctx,
@@ -706,14 +720,10 @@ pub(super) async fn run_job(
         test_observer,
     };
     let deferred_upload = DeferredUploadPhase {
-        network_destination,
+        network,
         run_id,
         exec_config: Arc::clone(&exec_config),
         memory_archive_token,
-        mitm_log_flush: exec_config
-            .mitm_jsonl_flush
-            .as_ref()
-            .map(|handle| handle.for_run(run_id, exec_config.log_paths.network_log(run_id))),
     };
 
     executor

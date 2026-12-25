@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import runpy
 import shlex
 import shutil
 import subprocess
@@ -144,9 +145,10 @@ assert {'source': bridge, 'dependent': 'android', 'minimumBump': 'patch'} in dep
 android_workflow = json.loads(subprocess.check_output(
     ['yq', '-o=json', 'explode(.)', str(root / '.github/workflows/android.yml')], text=True))
 android = android_workflow['jobs']
-smoke, = (step for step in android['release-smoke']['steps'] if step.get('id') == 'release-smoke')
-assert smoke['env']['SENTRY_DSN_ANDROID'] == publisher['env']['SENTRY_DSN_ANDROID']
-play_step, = (step for step in android['play-bundle']['steps'] if step.get('name') == 'Verify the unsigned Play bundle')
+smoke_apk, = (step for step in android['release-smoke-apk']['steps'] if step.get('id') == 'release-smoke')
+smoke_aab, = (step for step in android['release-smoke-aab']['steps'] if step.get('id') == 'release-smoke')
+for smoke_step in (smoke_apk, smoke_aab):
+    assert smoke_step['env']['SENTRY_DSN_ANDROID'] == publisher['env']['SENTRY_DSN_ANDROID']
 ci_gradle_opts = shlex.split(android_workflow['env']['GRADLE_OPTS'])
 assert '-Dorg.gradle.jvmargs=-Xmx6g -Dfile.encoding=UTF-8' in ci_gradle_opts
 assert '-Dorg.gradle.parallel=true' in ci_gradle_opts
@@ -158,7 +160,7 @@ r8_opts = [
     for opt in ci_gradle_opts
 ]
 r8_opts.append('-Dorg.gradle.project.android.experimental.r8.enableR8ConfigurationAnalyzer=false')
-for r8_step in (smoke, play_step):
+for r8_step in (smoke_apk, smoke_aab):
     assert shlex.split(r8_step['env']['GRADLE_OPTS']) == r8_opts
 app_build_gradle = (root / 'android/app/build.gradle.kts').read_text().splitlines()
 assert 'checkReleaseBuilds = false' in (line.strip() for line in app_build_gradle)
@@ -239,15 +241,19 @@ def assert_trusted_r2_if(expr, label):
 cache_drivers = set()
 ci_restores = set()
 gradle_inputs = []
-avd_steps = android['release-smoke']['steps']
-authorize, = (s for s in avd_steps if s.get('id') == 'authorize-avd')
-assert authorize['env'] == credentials | {
-    'AVD_KEY': "${{ hashFiles('android/scripts/release_avd.py', 'android/scripts/release-smoke.py') }}",
-}
-assert_trusted_r2_if(authorize['if'], 'release-smoke:authorize-avd')
-assert avd_steps.index(authorize) < avd_steps.index(smoke)
+authorize_steps = []
+for smoke_job_name, smoke_step in (('release-smoke-apk', smoke_apk), ('release-smoke-aab', smoke_aab)):
+    avd_steps = android[smoke_job_name]['steps']
+    auth_step, = (s for s in avd_steps if s.get('id') == 'authorize-avd')
+    assert auth_step['env'] == credentials | {
+        'AVD_KEY': "${{ hashFiles('android/scripts/release_avd.py', 'android/scripts/release-smoke.py') }}",
+    }
+    assert_trusted_r2_if(auth_step['if'], f'{smoke_job_name}:authorize-avd')
+    assert avd_steps.index(auth_step) < avd_steps.index(smoke_step)
+    authorize_steps.append(auth_step)
+authorize = authorize_steps[0]
 avd_job = android['release-avd']
-assert avd_job['needs'] == 'release-smoke'
+assert avd_job['needs'] == ['release-smoke-apk', 'release-smoke-aab']
 assert 'release-avd' not in android['ci-gate-android']['needs']
 assert avd_job['if'].startswith("github.event_name == 'push' && github.ref == 'refs/heads/main' && ")
 publish_avd, = (s for s in avd_job['steps'] if 'secrets.R2_' in str(s))
@@ -409,7 +415,7 @@ with tempfile.TemporaryDirectory() as temp:
         assert result.returncode == expected_rc, (workflow_name, access, secret, result.returncode, result.stderr)
         assert (runner / 'gmd-avd-url').exists() == expects_url, (workflow_name, access, secret)
         assert (runner / 'request').exists() == expects_url, (workflow_name, access, secret)
-validation_jobs = ('module-tests', 'lint', 'app-jvm-tests', 'instrumentation', 'release-smoke', 'play-bundle')
+validation_jobs = ('module-tests', 'lint', 'app-jvm-tests', 'instrumentation', 'release-smoke-apk', 'release-smoke-aab')
 for consumer in [android[name] for name in validation_jobs] + [android['instrumentation-avd'], capture_job, job, manual_job]:
     steps = consumer['steps']
     setup, = (s for s in steps if s.get('uses', '').startswith('gradle/actions/setup-gradle@'))
@@ -476,7 +482,7 @@ for consumer in [android[name] for name in validation_jobs] + [android['instrume
     for step in steps:
         if (
             step is not reader
-            and step is not authorize
+            and step not in authorize_steps
             and step is not authorize_gmd
             and step is not capture_authorize_gmd
             and step is not publish_gmd_avd
@@ -511,11 +517,34 @@ assert '!name.startsWith("lintAnalyze")' in root_build_gradle
 assert '!(name.startsWith("minify") && name.endsWith("WithR8"))' in root_build_gradle
 assert 'outputs.doNotCacheIf(' in root_build_gradle
 
+# All Android validation jobs share cone-mode sparse-checkout covering Gradle, scripts, and lint inputs.
+expected_android_sparse_paths = [
+    '.github/scripts',
+    'android',
+    'crates/okou-node-android',
+    'docs/android',
+    'docs/ios',
+    'ios/Okou/Resources/Fonts',
+    'mobile/design',
+    'scripts',
+    'turbo/packages/api-contracts/src/validators/fixtures',
+    'turbo/packages/core/src',
+]
+for sparse_job_name in (*validation_jobs, 'instrumentation-avd'):
+    checkout_step, = (
+        s for s in android[sparse_job_name]['steps'] if s.get('uses', '').startswith('actions/checkout@')
+    )
+    assert checkout_step['with'].get('sparse-checkout-cone-mode', True) is True, sparse_job_name
+    assert checkout_step['with'].get('sparse-checkout', '').splitlines() == expected_android_sparse_paths, (
+        sparse_job_name,
+        checkout_step['with'].get('sparse-checkout'),
+    )
+
 # Only Debug lint and the two R8 validation checkouts use a fixed version name and code.
 ci_version, = (s for s in android['lint']['steps'] if s.get('name') == 'Set stable Android CI version')
 assert 'if' not in ci_version and not ci_version.get('continue-on-error', False)
 lint_step, = (step for step in android['lint']['steps'] if step.get('name') == 'Run source checks and Debug lint')
-ci_version_jobs = {'lint': lint_step, 'release-smoke': smoke, 'play-bundle': play_step}
+ci_version_jobs = {'lint': lint_step, 'release-smoke-apk': smoke_apk, 'release-smoke-aab': smoke_aab}
 for ci_job_name, build_step in ci_version_jobs.items():
     ci_job = android[ci_job_name]
     steps = ci_job['steps']
@@ -560,8 +589,8 @@ expected_gradle_steps = {
     'lint': ('Run source checks and Debug lint',),
     'app-jvm-tests': ('Run Debug JVM test shard',),
     'instrumentation': ('Run Debug device test shard',),
-    'release-smoke': ('Smoke-test the optimized Release APK',),
-    'play-bundle': ('Verify the unsigned Play bundle',),
+    'release-smoke-apk': ('Smoke-test the optimized Release APK',),
+    'release-smoke-aab': ('Smoke-test the optimized Play AAB',),
 }
 
 
@@ -582,12 +611,23 @@ for name in validation_jobs:
     assert proxy['run'] == 'python3 -I android/scripts/r2-ci-cache.py start-gradle-proxy'
     assert report['if'] == "always() && steps.r2-gradle-cache.outputs.started == 'true'"
     assert report['run'] == 'python3 -I android/scripts/r2-ci-cache.py stop-gradle-proxy'
-    assert 'env' not in report and 'secrets.' not in str(report)
+    assert report.get('env') == {'JOB_STATUS': '${{ job.status }}'}, (name, report.get('env'))
+    assert 'secrets.' not in str(report)
 
 # Only shard 0 of parallel test jobs and single-instance validation jobs push to the remote
-# Gradle build cache; r2-ci-cache.py derives OKOU_GRADLE_REMOTE_CACHE_PUSH from SHARD_INDEX.
+# Gradle build cache; r2-ci-cache.py derives OKOU_GRADLE_REMOTE_CACHE_PUSH from SHARD_INDEX
+# and matches the exact validation/sharded job families for L1 seed reading and main-only refresh.
 assert 'SHARD_INDEX' not in android_workflow.get('env', {})
 sharded_validation_jobs = {'app-jvm-tests', 'instrumentation'}
+import importlib.util as _r2_importlib_util
+_r2_spec = _r2_importlib_util.spec_from_file_location('r2_ci_cache_contract', root / 'android/scripts/r2-ci-cache.py')
+assert _r2_spec and _r2_spec.loader
+_r2_mod = _r2_importlib_util.module_from_spec(_r2_spec)
+_r2_spec.loader.exec_module(_r2_mod)
+assert _r2_mod.GRADLE_SEED_WRITER_JOBS == frozenset(validation_jobs), _r2_mod.GRADLE_SEED_WRITER_JOBS
+assert _r2_mod.GRADLE_SEED_SHARDED_JOBS == frozenset(sharded_validation_jobs), _r2_mod.GRADLE_SEED_SHARDED_JOBS
+assert 'capture' not in _r2_mod.GRADLE_SEED_WRITER_JOBS
+assert _r2_mod.GRADLE_SEED_READER_ALIASES == {'capture': 'instrumentation'}
 for name in validation_jobs:
     job_spec = android[name]
     job_env = job_spec.get('env', {})
@@ -771,15 +811,27 @@ if endpoint.startswith('repos/owner/repo/contents/android/scripts/r2-ci-cache.py
     if config.get('empty_content'):
         sys.exit(0)
     print(
-        'import os, sys\\n'
+        'import os, pathlib, sys\\n'
         'assert sys.argv[1:] == ["start-gradle-proxy"]\\n'
         'assert "GH_TOKEN" not in os.environ, "GH_TOKEN leaked to proxy"\\n'
+        'core_file = pathlib.Path(__file__).with_name("r2_cache_core.py")\\n'
+        f'assert core_file.is_file() and core_file.read_text().strip() == "CORE_REF = {ref}", core_file\\n'
         'gh_env = os.environ.get("GITHUB_ENV")\\n'
         'if gh_env:\\n'
         '    with open(gh_env, "a", encoding="utf-8") as env_out:\\n'
         '        env_out.write("OKOU_GRADLE_REMOTE_CACHE_PUSH=true\\\\n")\\n'
         f'print("trusted r2-proxy:{ref}")'
     )
+    sys.exit(0)
+if endpoint.startswith('repos/owner/repo/contents/.github/scripts/r2_cache_core.py?ref='):
+    assert 'Accept: application/vnd.github.raw+json' in sys.argv, sys.argv
+    ref = endpoint.split('?ref=', 1)[1]
+    if ref != config.get('expected_ref') or config.get('core_content_exit', 0):
+        sys.stderr.write('gh: Not Found (HTTP 404)\\n')
+        sys.exit(config.get('core_content_exit', 1) or 1)
+    if config.get('empty_core_content'):
+        sys.exit(0)
+    print(f'CORE_REF = {ref}')
     sys.exit(0)
 if endpoint.startswith('repos/owner/repo/contents/.github/actions/setup-r2-sccache/action.yml?ref='):
     assert 'Accept: application/vnd.github.raw+json' in sys.argv, sys.argv
@@ -798,7 +850,7 @@ raise AssertionError(f'unexpected gh api endpoint: {endpoint}')
     def run_restore(script, cwd, extra_env, config):
         log_file = work / 'gh-calls.log'
         log_file.write_text('')
-        for name in ('gradle-cache.py', 'r2-ci-cache.py'):
+        for name in ('gradle-cache.py', 'r2-ci-cache.py', 'r2_cache_core.py'):
             helper_copy = runner_temp / name
             if helper_copy.exists():
                 helper_copy.unlink()
@@ -941,6 +993,7 @@ raise AssertionError(f'unexpected gh api endpoint: {endpoint}')
     assert calls == [
         f'repos/owner/repo/git/commits/{merge_sha}',
         f'repos/owner/repo/contents/android/scripts/r2-ci-cache.py?ref={tested_base}',
+        f'repos/owner/repo/contents/.github/scripts/r2_cache_core.py?ref={tested_base}',
     ], calls
     gh_env_lines = gh_env_log.read_text().splitlines()
     assert gh_env_lines == [
@@ -1003,10 +1056,13 @@ raise AssertionError(f'unexpected gh api endpoint: {endpoint}')
     for fail_cfg in (
         {'commit_stdout': valid_merge_json, 'expected_ref': tested_base, 'content_exit': 1},
         {'commit_stdout': valid_merge_json, 'expected_ref': tested_base, 'empty_content': True},
+        {'commit_stdout': valid_merge_json, 'expected_ref': tested_base, 'core_content_exit': 1},
+        {'commit_stdout': valid_merge_json, 'expected_ref': tested_base, 'empty_core_content': True},
     ):
         out, calls = run_restore(capture_proxy['run'], capture_checkout, capture_proxy_env, fail_cfg)
         assert '::warning::Unable to fetch the Android build cache helper' in out, out
         assert not (runner_temp / 'r2-ci-cache.py').exists()
+        assert not (runner_temp / 'r2_cache_core.py').exists()
 
     out, calls = run_restore(
         capture_proxy['run'], capture_checkout,
@@ -1038,7 +1094,6 @@ target, = (step for step in selection['steps'] if step.get('id') == 'target')
 selection_steps = [step for step in selection['steps'] if 'run' in step and step is not target]
 assert selection['permissions']['pull-requests'] == 'read'
 assert selection['outputs']['skip'] == '${{ steps.' + release_step['id'] + '.outputs.skip }}'
-assert selection['outputs']['play-needed'] == '${{ steps.changes.outputs.play-needed }}'
 assert selection['outputs']['shallow-discovery'] == '${{ steps.changes.outputs.shallow-discovery }}'
 module_test_steps = android['module-tests']['steps']
 shallow = next(step for step in module_test_steps if step.get('name') == 'Verify dependency discovery with shallow history')
@@ -1076,7 +1131,8 @@ assert 'channel: ${{ vars.SLACK_RELEASE_CHANNEL_ID }}' in post['with']['payload'
 
 capture_node = capture_workflow['jobs']['android-node']
 for call, consumer, sha in [
-    (android['node'], android['release-smoke'], '${{ github.sha }}'),
+    (android['node'], android['release-smoke-apk'], '${{ github.sha }}'),
+    (android['node'], android['release-smoke-aab'], '${{ github.sha }}'),
     (release_node, job, release_checkout['with']['ref']),
     (manual_node, manual_job, '${{ github.sha }}'),
 ]:
@@ -1777,13 +1833,13 @@ for label, body in (
     assert gmd_image in body, (label, gmd_image)
 
 for native in validation_jobs:
-    if native in ('instrumentation', 'release-smoke', 'play-bundle'):
+    if native in ('instrumentation', 'release-smoke-apk', 'release-smoke-aab'):
         assert android[native]['needs'] == ['detect', 'node']
     else:
         assert android[native]['needs'] == 'detect'
 
 # Only the current run's per-ABI artifacts may be handed to Gradle, including in signing and capture jobs.
-for consumer in (android['instrumentation'], android['release-smoke'], android['play-bundle'], capture_job, job, manual_job):
+for consumer in (android['instrumentation'], android['release-smoke-apk'], android['release-smoke-aab'], capture_job, job, manual_job):
     steps = consumer['steps']
     fetch, = (s for s in steps if s.get('uses', '').startswith('actions/download-artifact@'))
     build, = (s for s in steps if 'ORG_GRADLE_PROJECT_okouNodeJniDir' in s.get('env', {}))
@@ -1933,12 +1989,45 @@ native_results, = (
 assert native_results['retention-days'] == 1
 assert native_results['overwrite'] is True
 retrace = android['retrace-failure']
-assert retrace['needs'] == 'release-smoke'
+assert retrace['needs'] == ['release-smoke-apk', 'release-smoke-aab']
 assert '!cancelled()' in retrace['if']
-assert "needs.release-smoke.result == 'failure'" in retrace['if']
+assert "needs.release-smoke-apk.result == 'failure'" in retrace['if']
+assert "needs.release-smoke-aab.result == 'failure'" in retrace['if']
 assert 'retrace-failure' not in android['ci-gate-android']['needs']
-download, = (step for step in retrace['steps'] if step.get('uses', '').startswith('actions/download-artifact@'))
-assert download['with']['artifact-ids'] == '${{ needs.release-smoke.outputs.retrace-artifact-id }}'
+retrace_downloads = [step for step in retrace['steps'] if step.get('uses', '').startswith('actions/download-artifact@')]
+assert [(step['with']['artifact-ids'], step['with']['path']) for step in retrace_downloads] == [
+    ('${{ needs.release-smoke-apk.outputs.retrace-artifact-id }}', 'release-evidence/apk'),
+    ('${{ needs.release-smoke-aab.outputs.retrace-artifact-id }}', 'release-evidence/aab'),
+]
+for smoke_job_name, fmt in (('release-smoke-apk', 'apk'), ('release-smoke-aab', 'aab')):
+    steps = android[smoke_job_name]['steps']
+    verify_step, = (s for s in steps if s.get('id') == 'release-artifacts')
+    evidence_step, = (s for s in steps if s.get('id') == 'smoke-evidence')
+    assert verify_step['env']['SMOKE_OUTCOME'] == '${{ steps.release-smoke.outcome }}'
+    evidence_paths = evidence_step['with']['path'].splitlines()
+    assert evidence_paths == [
+        'android/build/reports/release/',
+        f'!android/build/reports/release/**/okou-android-*-unsigned.{fmt}',
+    ], (smoke_job_name, evidence_paths)
+    # Verify tested-app.<fmt> is removed on success and preserved on failure for retrace-failure.
+    for outcome, expect_tested in (('success', False), ('failure', True)):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo_dir = Path(tmp_dir)
+            (repo_dir / 'android').mkdir()
+            (repo_dir / 'android/version.txt').write_text('0.0.1\n')
+            rel_dir = repo_dir / 'android/build/reports/release/run.fixture'
+            rel_dir.mkdir(parents=True)
+            (rel_dir / f'okou-android-0.0.1-unsigned.{fmt}').write_bytes(b'unsigned')
+            (rel_dir / 'okou-android-0.0.1-mapping.txt.gz').write_bytes(b'mapping')
+            tested_pkg = rel_dir / f'tested-app.{fmt}'
+            tested_pkg.write_bytes(b'signed')
+            subprocess.run(
+                ['bash', '-ec', verify_step['run']],
+                cwd=repo_dir,
+                env=dict(os.environ, RELEASE_ARTIFACTS=str(rel_dir), SMOKE_OUTCOME=outcome),
+                check=True,
+            )
+            assert tested_pkg.exists() is expect_tested, (smoke_job_name, outcome)
 
 # Both release and instrumentation run Gradle concurrently with SDK staging.
 # Neither tool can finish until both have started. A surviving child would keep the pipe open.
@@ -1954,7 +2043,8 @@ def check_parallel_build(step, failure, expected):
             (sdk / 'platform-tools/adb').symlink_to('/bin/true')
         else:
             files = ('android/scripts/test-release.sh', 'android/scripts/version-code.sh',
-                     '.github/scripts/artifacts/build-okou-android-apk.sh')
+                     '.github/scripts/artifacts/build-okou-android-apk.sh',
+                     '.github/scripts/artifacts/build-okou-android-aab.sh')
             git(work, 'init', '-q')
             git(work, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.com',
                 '-c', 'commit.gpgsign=false', 'commit', '--allow-empty', '-qm', 'fixture')
@@ -2052,10 +2142,147 @@ failures = [
     ('gradlew', 41), ('sdkmanager', 42), ('cancel', 143), ('cancel-restore', 143),
     ('image-once', 143), ('image-always', 1), ('license', 1),
 ]
-for step in (smoke, device_step):
+for step in (smoke_apk, device_step):
     for failure, expected in failures:
         check_parallel_build(step, failure, expected)
+for failure, expected in (('gradlew', 41), ('sdkmanager', 42), ('cancel', 143), ('cancel-restore', 143)):
+    check_parallel_build(smoke_aab, failure, expected)
 check_parallel_build(device_step, 'emulator-always', 1)
+
+# Exercise test-release.sh post-Gradle parallel signing/verification + emulator smoke overlap.
+def check_post_build_overlap(fmt, scenario, expected_rc):
+    with tempfile.TemporaryDirectory() as temp:
+        work = Path(temp)
+        android_dir = work / 'android'
+        scripts_dir = android_dir / 'scripts'
+        artifacts_scripts = work / '.github/scripts/artifacts'
+        scripts_dir.mkdir(parents=True)
+        artifacts_scripts.mkdir(parents=True)
+        shutil.copyfile(root / 'android/scripts/test-release.sh', scripts_dir / 'test-release.sh')
+        (android_dir / 'version.txt').write_text('0.0.1\n')
+        keytool = work / 'keytool'
+        keytool.write_text('''#!/usr/bin/env bash
+set -eu
+while [[ $# -gt 0 ]]; do
+  if [[ $1 == -keystore ]]; then
+    printf 'fake-keystore' > "$2"
+    exit 0
+  fi
+  shift
+done
+exit 1
+''')
+        keytool.chmod(0o755)
+        bundletool = work / 'bundletool.jar'
+        bundletool.write_bytes(b'bundletool')
+        if fmt == 'apk':
+            (android_dir / 'app/build/outputs/mapping/release').mkdir(parents=True)
+            (android_dir / 'app/build/outputs/mapping/release/mapping.txt').write_text('map\n')
+            build_script = artifacts_scripts / 'build-okou-android-apk.sh'
+            build_script.write_text('''#!/usr/bin/env bash
+set -eu
+mkdir -p "$2"
+echo unsigned > "$2/okou-android-$1-unsigned.apk"
+echo mapping > "$2/okou-android-$1-mapping.txt.gz"
+''')
+            sign_script = artifacts_scripts / 'sign-okou-android-apk.sh'
+            sign_script.write_text('''#!/usr/bin/env bash
+set -eu
+cp "$2" "$3"
+''')
+        else:
+            (android_dir / 'app/build/outputs/bundle/play').mkdir(parents=True)
+            (android_dir / 'app/build/outputs/bundle/play/app-play.aab').write_bytes(b'unsigned-aab')
+            (android_dir / 'app/build/outputs/mapping/play').mkdir(parents=True)
+            (android_dir / 'app/build/outputs/mapping/play/mapping.txt').write_text('map\n')
+            build_script = artifacts_scripts / 'build-okou-android-aab.sh'
+            build_script.write_text('#!/usr/bin/env bash\nexit 0\n')
+            sign_script = artifacts_scripts / 'sign-okou-android-aab.sh'
+            sign_script.write_text('''#!/usr/bin/env bash
+set -eu
+trap 'echo sign-term > "$FIXTURE/sign.term"; exit 143' TERM
+touch "$FIXTURE/sign.started"
+if [[ $SCENARIO == smoke-fails-early ]]; then
+  until [[ -e $FIXTURE/smoke.exiting ]]; do sleep 0.01; done
+  sleep 0.1
+fi
+if [[ $SCENARIO == verifier-fails ]]; then
+  until [[ -e $FIXTURE/smoke.started ]]; do sleep 0.01; done
+  exit 37
+fi
+cp "$1" "$2"
+touch "$FIXTURE/sign.done"
+''')
+        for script in (build_script, sign_script):
+            script.chmod(0o755)
+        (scripts_dir / 'verify-release-pair.py').write_text('''import os, pathlib, sys, time
+fixture = pathlib.Path(os.environ["FIXTURE"])
+(fixture / "verify.started").touch()
+if os.environ["SCENARIO"] == "verifier-fails":
+    deadline = time.monotonic() + 5
+    while not (fixture / "smoke.started").exists() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert (fixture / "smoke.started").exists()
+    sys.exit(37)
+pathlib.Path(sys.argv[5]).write_text("ok\\n")
+''')
+        (scripts_dir / 'check-release-api.py').write_text('''import os, pathlib
+(pathlib.Path(os.environ["FIXTURE"]) / "api.done").touch()
+''')
+        (scripts_dir / 'release-smoke.py').write_text('''import os, pathlib, signal, sys, time
+fixture = pathlib.Path(os.environ["FIXTURE"])
+scenario = os.environ["SCENARIO"]
+def on_term(_sig, _frame):
+    (fixture / "smoke.term").touch()
+    sys.exit(143)
+signal.signal(signal.SIGTERM, on_term)
+(fixture / "smoke.args").write_text("\\n".join(sys.argv[1:]) + "\\n")
+(fixture / "smoke.started").touch()
+if scenario == "smoke-fails-early":
+    (fixture / "smoke.exiting").touch()
+    sys.exit(29)
+if scenario == "verifier-fails":
+    time.sleep(30)
+if scenario == "both-pass":
+    deadline = time.monotonic() + 5
+    while not (fixture / "api.done").exists() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert (fixture / "api.done").exists(), "verifier did not run concurrently with smoke"
+''')
+        env = dict(
+            os.environ,
+            PATH=f"{work}:{os.environ['PATH']}",
+            FIXTURE=str(work),
+            SCENARIO=scenario,
+            OKOU_BUNDLETOOL_JAR=str(bundletool),
+            GITHUB_OUTPUT=str(work / 'github-output'),
+        )
+        result = subprocess.run(
+            ['bash', str(scripts_dir / 'test-release.sh'), '--format', fmt],
+            cwd=work, env=env, text=True, capture_output=True, timeout=10,
+        )
+        assert result.returncode == expected_rc, (fmt, scenario, result.returncode, result.stdout, result.stderr)
+        rel_dir = Path((work / 'github-output').read_text().strip().split('=', 1)[1])
+        smoke_args = (work / 'smoke.args').read_text().splitlines()
+        if fmt == 'apk':
+            assert str(rel_dir / 'tested-app.apk') in smoke_args, smoke_args
+        else:
+            assert str(rel_dir / 'okou-android-0.0.1-unsigned.aab') in smoke_args, smoke_args
+            assert str(rel_dir / 'tested-app.aab') not in smoke_args, smoke_args
+        if scenario == 'both-pass':
+            assert (rel_dir / f'tested-app.{fmt}').is_file()
+            assert (rel_dir / 'pair-identity.json').is_file()
+            assert (work / 'api.done').is_file()
+        elif scenario == 'verifier-fails':
+            assert (work / 'smoke.term').is_file(), (fmt, 'smoke was not terminated gracefully')
+        elif scenario == 'smoke-fails-early':
+            assert (rel_dir / f'tested-app.{fmt}').is_file(), (fmt, 'tested-app missing for retrace-failure')
+            assert not (work / 'sign.term').exists(), (fmt, 'signing should finish cleanly when smoke fails')
+
+for fmt in ('apk', 'aab'):
+    check_post_build_overlap(fmt, 'both-pass', 0)
+    check_post_build_overlap(fmt, 'verifier-fails', 37)
+    check_post_build_overlap(fmt, 'smoke-fails-early', 29)
 
 def device_args(shard):
     return [
@@ -2324,6 +2551,7 @@ fi
         'scripts/r2-ci-cache.test.py',
         'scripts/release-signing.test.py',
         'scripts/release-diagnostics.test.py',
+        'scripts/check-release-dex.test.py',
         'scripts/retrace-release.test.py',
         'scripts/version-code.test.py',
         'scripts/check-auth-manifest.test.py',
@@ -2331,7 +2559,7 @@ fi
         'scripts/check-saved-state.test.py',
         'scripts/check-compose-effects.test.py',
         'scripts/check-resources.test.py',
-        'scripts/check-design-docs.test.py',
+        '../scripts/check-mobile-design-docs.test.py',
         'scripts/check-module-layers.test.py',
         'scripts/check-jvm-test-counts.test.py',
         'scripts/generate-open-source-licenses.test.py',
@@ -2339,7 +2567,7 @@ fi
         'scripts/check-saved-state.py',
         'scripts/check-compose-effects.py',
         'scripts/check-resources.py',
-        'scripts/check-design-docs.py',
+        '../scripts/check-mobile-design-docs.py',
         'scripts/check-module-layers.py',
         '../.github/scripts/checks/android_launcher.py ..',
     }, invoked
@@ -2438,17 +2666,18 @@ print(os.environ['QUEUED_BRANCH'])
 
     gate_env = dict(EVENT_NAME='pull_request', IS_RELEASE='false', DETECT='success',
                     NEEDED='true', BYPASS_ANDROID_TEST='false', MODULE_TESTS='success', LINT='success', APP_JVM_TESTS='success', NODE='success',
-                    INSTRUMENTATION='success', RELEASE_SMOKE='success', PLAY_NEEDED='false', PLAY_BUNDLE='skipped')
+                    INSTRUMENTATION='success', RELEASE_SMOKE_APK='success', RELEASE_SMOKE_AAB='success')
     skipped = dict(MODULE_TESTS='skipped', LINT='skipped', APP_JVM_TESTS='skipped', NODE='skipped',
-                   INSTRUMENTATION='skipped', RELEASE_SMOKE='skipped')
+                   INSTRUMENTATION='skipped', RELEASE_SMOKE_APK='skipped', RELEASE_SMOKE_AAB='skipped')
     for values, passed in [
         ({}, True),
-        (skipped | {'IS_RELEASE': 'true', 'NEEDED': '', 'PLAY_NEEDED': ''}, True),
+        (skipped | {'IS_RELEASE': 'true', 'NEEDED': ''}, True),
         (skipped | {'NEEDED': 'false'}, True),
-        (skipped | {'EVENT_NAME': 'merge_group', 'BYPASS_ANDROID_TEST': 'true', 'PLAY_NEEDED': 'true', 'PLAY_BUNDLE': 'skipped'}, True),
-        (skipped | {'EVENT_NAME': 'merge_group', 'BYPASS_ANDROID_TEST': 'true', 'PLAY_NEEDED': 'false', 'PLAY_BUNDLE': 'skipped'}, True),
+        (skipped | {'EVENT_NAME': 'merge_group', 'BYPASS_ANDROID_TEST': 'true'}, True),
+        (skipped | {'EVENT_NAME': 'merge_group', 'BYPASS_ANDROID_TEST': 'true', 'NEEDED': 'false'}, False),
         (skipped | {'EVENT_NAME': 'pull_request', 'BYPASS_ANDROID_TEST': 'true'}, False),
-        (skipped | {'EVENT_NAME': 'merge_group', 'BYPASS_ANDROID_TEST': 'true', 'RELEASE_SMOKE': 'failure'}, False),
+        (skipped | {'EVENT_NAME': 'merge_group', 'BYPASS_ANDROID_TEST': 'true', 'RELEASE_SMOKE_APK': 'failure'}, False),
+        (skipped | {'EVENT_NAME': 'merge_group', 'BYPASS_ANDROID_TEST': 'true', 'RELEASE_SMOKE_AAB': 'failure'}, False),
         (skipped | {'EVENT_NAME': 'merge_group', 'BYPASS_ANDROID_TEST': 'true', 'MODULE_TESTS': 'success'}, False),
         ({'BYPASS_ANDROID_TEST': ''}, False),
         ({'BYPASS_ANDROID_TEST': 'unknown'}, False),
@@ -2463,8 +2692,10 @@ print(os.environ['QUEUED_BRANCH'])
         ({'NODE': 'skipped'}, False),
         ({'INSTRUMENTATION': 'cancelled'}, False),
         ({'INSTRUMENTATION': 'skipped'}, False),
-        ({'RELEASE_SMOKE': 'failure'}, False),
-        ({'RELEASE_SMOKE': 'skipped'}, False),
+        ({'RELEASE_SMOKE_APK': 'failure'}, False),
+        ({'RELEASE_SMOKE_APK': 'skipped'}, False),
+        ({'RELEASE_SMOKE_AAB': 'failure'}, False),
+        ({'RELEASE_SMOKE_AAB': 'skipped'}, False),
     ]:
         context = gate_env | values
         context['ANDROID_RELEASE'] = 'false' if context['EVENT_NAME'] == 'merge_group' else ''
@@ -2649,6 +2880,7 @@ else:
     source = work / 'source'
     for relative in ['.github/scripts/release/publish-android-update.py',
                      '.github/scripts/release/archive-android-mapping.py',
+                     'android/scripts/check-release-dex.py',
                      'android/scripts/release_mapping.py',
                      'android/scripts/upload-sentry-mapping.py',
                      'android/scripts/version-code.sh']:
@@ -2968,9 +3200,11 @@ esac
     play_map.write_bytes(mapping.replace(b'fixture-map', b'play-map'))
     bundle = outputs / 'bundle/play/app-play.aab'
     bundle.parent.mkdir(parents=True)
+    build_dex = runpy.run_path(str(root / 'android/scripts/check-release-dex.test.py'))['build_dex']
+    play_dex = build_dex([('Lai/okou/android/App;', 'run', (), 4, 10)]) + marker('dex', map_id='play-map').encode()
     with zipfile.ZipFile(bundle, 'w') as archive:
         archive.writestr('base/manifest/AndroidManifest.xml', b'manifest')
-        archive.writestr('base/dex/classes.dex', marker('dex', map_id='play-map'))
+        archive.writestr('base/dex/classes.dex', play_dex)
         archive.writestr('base/assets/sentry-debug-meta.properties', f'io.sentry.ProguardUuids={map_uuid}\n')
         for abi in ['arm64-v8a', 'armeabi-v7a', 'x86_64']:
             archive.writestr(f'base/lib/{abi}/libokou_node_android.so', abi)
@@ -3049,5 +3283,7 @@ PY
 python3 "$root/.github/scripts/tests/android-update-publication.test.py"
 python3 "$root/.github/scripts/tests/android-play-upload.test.py"
 python3 "$root/android/scripts/gradle-cache.test.py"
+python3 -I -W error "$root/.github/scripts/tests/r2-cache-core.test.py"
 python3 -I "$root/android/scripts/r2-ci-cache.test.py"
 python3 "$root/android/scripts/release-avd.test.py"
+python3 "$root/android/scripts/check-release-dex.test.py"

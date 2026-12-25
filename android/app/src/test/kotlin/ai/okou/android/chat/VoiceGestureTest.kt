@@ -1,47 +1,28 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ComposeRuleFixture
-import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.LocalPlatformAnimationScale
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.TestMotionDurationScale
-import ai.okou.android.bounds
+import ai.okou.android.chat.ComposerPrimaryRole as PrimaryRole
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.runWithManualClock
-import ai.okou.android.setOkouContent
-import ai.okou.android.textLayoutResult
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.*
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PixelMap
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.SoftwareKeyboardController
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
-import org.junit.Rule
-import org.junit.Test
+import androidx.compose.ui.unit.*
+import org.junit.*
+import org.junit.Assert.*
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w320dp-h568dp")
@@ -174,7 +155,7 @@ internal class VoiceGestureTest : ComposeRuleFixture {
         }
         fun frame(value: Float): PixelMap {
             onIdle { progress = value }
-            return tag("surface").captureToImage().toPixelMap()
+            return tag("surface").pixels()
         }
         fun PixelMap.at(x: Int, y: Int) = this[x * width / 200, y * height / 200]
         val start = frame(0f)
@@ -340,10 +321,8 @@ internal class VoiceGestureTest : ComposeRuleFixture {
         val targets = onIdle { checkNotNull(capture.targets) }
         for (target in listOf(targets.send, targets.text)) {
             assertTrue("Expected target=$target right of $left", target.x > left.x)
-            assertTrue(
-                "Expected target=$target within ${140f * density}px of $left",
-                (target - left).getDistance() < 140f * density,
-            )
+            val diagnostic = "Expected target=$target within ${140f * density}px of $left"
+            assertTrue(diagnostic, (target - left).getDistance() < 140f * density)
         }
         onIdle { center = left + Offset(0f, 132f * density) }
         assertCenterNear(mic, left)
@@ -411,8 +390,8 @@ internal class VoiceGestureTest : ComposeRuleFixture {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun rolesChangeInPlaceWithOnlyTheCurrentActionLiveAndSnapAtZeroScale() {
-        var role by mutableStateOf(ComposerPrimaryRole.Send)
-        val clicks = mutableListOf<ComposerPrimaryRole>()
+        var role by mutableStateOf(PrimaryRole.Send)
+        val clicks = mutableListOf<PrimaryRole>()
         compose.setOkouContent {
             CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
                 ComposerPrimaryButton(role, enabled = true, onClick = { clicks += role })
@@ -426,8 +405,7 @@ internal class VoiceGestureTest : ComposeRuleFixture {
         fun frame() = button.captureToImage().asAndroidBitmap()
         val arrow = frame()
         compose.runWithManualClock {
-            onIdle { role = ComposerPrimaryRole.Stop }
-            compose.waitForIdle()
+            updateAndSettle { role = PrimaryRole.Stop }
             advance(48)
             send.assertDoesNotExist()
             stop.assertIsDisplayed()
@@ -439,19 +417,14 @@ internal class VoiceGestureTest : ComposeRuleFixture {
             assertFalse(midway.sameAs(square))
             stop.performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
             onIdle { scale.floatValue = 0f }
-            onIdle { role = ComposerPrimaryRole.AcceptFollowup }
-            compose.waitForIdle()
+            updateAndSettle { role = PrimaryRole.AcceptFollowup }
             advance(32)
             accept.performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
             assertFalse(square.sameAs(frame()))
-            onIdle { role = ComposerPrimaryRole.Send }
-            compose.waitForIdle()
+            updateAndSettle { role = PrimaryRole.Send }
             advance(32)
             assertTrue(arrow.sameAs(frame()))
-            assertEquals(
-                listOf(ComposerPrimaryRole.Stop, ComposerPrimaryRole.AcceptFollowup),
-                clicks,
-            )
+            assertEquals(listOf(PrimaryRole.Stop, PrimaryRole.AcceptFollowup), clicks)
         }
     }
 
@@ -459,7 +432,7 @@ internal class VoiceGestureTest : ComposeRuleFixture {
     fun stoppingKeepsTheStopLabelAndSaysWhatItIsDoing() {
         compose.setOkouContent {
             ComposerPrimaryButton(
-                ComposerPrimaryRole.Stop,
+                PrimaryRole.Stop,
                 enabled = false,
                 onClick = { error("A pending stop has nothing to press") },
                 busy = true,

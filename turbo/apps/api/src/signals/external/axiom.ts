@@ -2,7 +2,11 @@ import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import { Axiom } from "@axiomhq/js";
 import { serializeError } from "@okouai/core/log-utils";
 
-import { createAxiomFetch } from "../../lib/axiom-fetch";
+import {
+  AXIOM_EDGE_DOMAIN,
+  AXIOM_EDGE_ORIGIN,
+  createAxiomFetch,
+} from "../../lib/axiom-fetch";
 import { env, optionalEnv } from "../../lib/env";
 import { logger, writeNativeTelemetry } from "../../lib/log";
 import { currentRequestRuntime } from "../../lib/request-runtime";
@@ -13,8 +17,6 @@ import {
   settleIncludingAbort,
   startUntrackedBestEffortCleanup,
 } from "../utils";
-
-const AXIOM_API_ORIGIN = "https://api.axiom.co";
 
 const L = logger("api:axiom");
 
@@ -50,6 +52,7 @@ function axiomIngestClientForDataset(dataset: string): Axiom | null {
 
   const client = new Axiom({
     token,
+    edge: AXIOM_EDGE_DOMAIN,
     fetch: createAxiomFetch(),
     onError: (error) => {
       logClientError(error, dataset);
@@ -109,8 +112,8 @@ export async function ingestAxiomDirect(
     return false;
   }
   const url = new URL(
-    `/v1/datasets/${encodeURIComponent(dataset)}/ingest`,
-    AXIOM_API_ORIGIN,
+    `/v1/ingest/${encodeURIComponent(dataset)}`,
+    AXIOM_EDGE_ORIGIN,
   );
   const eventCount = events.length;
   const fetchResult = await settleIncludingAbort(

@@ -43,6 +43,7 @@ impl Job {
         };
         Some(Self {
             run: context.run_id,
+            debug_run: context.debug_run,
             user: identity.user_id.clone(),
             framework: context.cli_agent_type.clone(),
             subscription: identity.provider_type.clone(),

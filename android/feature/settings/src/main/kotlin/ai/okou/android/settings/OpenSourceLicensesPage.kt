@@ -26,8 +26,8 @@ import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.searchClearAction
 import ai.okou.android.state.rememberDirectoryReturnFocus
-import ai.okou.android.state.rememberLicenseDetailId
 import ai.okou.android.state.rememberLicenseSearchInput
+import ai.okou.android.state.rememberSavedKey
 import ai.okou.android.topScrollEdge
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -93,7 +93,7 @@ fun rememberOpenSourceLicensesVisit(): OpenSourceLicensesVisit {
     LaunchedWhenInteractive(assets) {
         if (resultState.value == null) resultState.value = PackagedOpenSourceLicenses.read(assets)
     }
-    val selected = rememberLicenseDetailId()
+    val selected = rememberSavedKey()
     val search = rememberLicenseSearchInput()
     val position = rememberLazyListState()
     val returnFocus = rememberDirectoryReturnFocus()

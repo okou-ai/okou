@@ -1,18 +1,9 @@
 package ai.okou.android.widget
 
-import ai.okou.android.MainActivity
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.TestOkouApplication
-import ai.okou.android.entry.ACTION_ENTRY_NEW_CHAT
-import ai.okou.android.entry.ACTION_ENTRY_OPEN_CHAT
-import ai.okou.android.entry.ACTION_ENTRY_PICK_FILES
-import ai.okou.android.entry.ACTION_ENTRY_PICK_PHOTOS
-import ai.okou.android.entry.ACTION_ENTRY_SEARCH
-import ai.okou.android.entry.ACTION_ENTRY_TAKE_PHOTO
-import ai.okou.android.entry.ACTION_ENTRY_VOICE_INPUT
-import ai.okou.android.entry.EXTRA_ENTRY_THREAD_ID
-import ai.okou.android.entry.EXTRA_ENTRY_USER_ID
-import ai.okou.android.entry.EXTRA_ENTRY_WORKSPACE_ID
+import ai.okou.android.entry.*
+import ai.okou.android.widget.WidgetChatState as ChatState
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
@@ -35,9 +26,8 @@ import java.time.Instant
 import java.util.TimeZone
 import kotlin.math.roundToInt
 import kotlinx.coroutines.runBlocking
-import org.junit.After
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -59,7 +49,7 @@ class StatusChatsWidgetProviderTest {
         threadId: String,
         title: String,
         minutesAgo: Int,
-        state: WidgetChatState = WidgetChatState.Idle,
+        state: ChatState = ChatState.Idle,
         hasDraft: Boolean = false,
     ) = WidgetChatRow(threadId, title, state, hasDraft, NOW_MILLIS - minutesAgo * 60_000L)
 
@@ -68,14 +58,8 @@ class StatusChatsWidgetProviderTest {
         workingCount: Int = 1,
         chats: List<WidgetChatRow> =
             listOf(
-                row(
-                    THREAD_1,
-                    "Launch readiness review",
-                    1,
-                    WidgetChatState.Unread,
-                    hasDraft = true,
-                ),
-                row(THREAD_2, "CI latency audit", 2, WidgetChatState.Working),
+                row(THREAD_1, "Launch readiness review", 1, ChatState.Unread, hasDraft = true),
+                row(THREAD_2, "CI latency audit", 2, ChatState.Working),
                 row(THREAD_3, "Weekly roadmap", 5),
             ),
     ): StatusChatsWidgetSnapshot =
@@ -92,10 +76,7 @@ class StatusChatsWidgetProviderTest {
         sampleSnapshot(
             unreadCount = 0,
             workingCount = 0,
-            chats =
-                listOf(
-                    row(THREAD_3, "Idle chat", 1),
-                ),
+            chats = listOf(row(THREAD_3, "Idle chat", 1)),
         )
 
     private fun inflateStatus(
@@ -195,10 +176,8 @@ class StatusChatsWidgetProviderTest {
         val headerTime = busyView.findViewById<TextView>(R.id.widget_sc_header_time)
         busyView.assertVisible(R.id.widget_sc_header_time, R.id.widget_sc_list)
         assertEquals(clockTime, headerTime.text.toString())
-        assertEquals(
-            str(R.string.widget_updated_at, clockTime),
-            headerTime.contentDescription.toString(),
-        )
+        val expected = str(R.string.widget_updated_at, clockTime)
+        assertEquals(expected, headerTime.contentDescription.toString())
         assertEquals("2 unread", formatWidgetBusySummary(app, unreadCount = 2, workingCount = 0))
         assertEquals("3 working", formatWidgetBusySummary(app, unreadCount = 0, workingCount = 3))
 
@@ -318,10 +297,8 @@ class StatusChatsWidgetProviderTest {
             }
 
             val list = view.findViewById<ListView>(R.id.widget_sc_list)
-            assertTrue(
-                "Expected list height >= ${minListHeightDp}dp at ${widthDp}x${heightDp}dp",
-                list.height >= dp(minListHeightDp),
-            )
+            val message = "Expected list height >= ${minListHeightDp}dp at ${widthDp}x${heightDp}dp"
+            assertTrue(message, list.height >= dp(minListHeightDp))
         }
 
         fun measureRow(ctx: Context): View =
@@ -364,10 +341,8 @@ class StatusChatsWidgetProviderTest {
         }
         val scaledRow = measureRow(scaledContext)
         val scaledTitle = scaledRow.findViewById<TextView>(R.id.widget_sc_item_title)
-        assertTrue(
-            "Expected 200% font scale row to expand without clipping title",
-            scaledTitle.height > 0 && scaledTitle.bottom <= scaledRow.height,
-        )
+        val diagnostic = "Expected 200% font scale row to expand without clipping title"
+        assertTrue(diagnostic, scaledTitle.height > 0 && scaledTitle.bottom <= scaledRow.height)
     }
 
     @Test
@@ -383,10 +358,8 @@ class StatusChatsWidgetProviderTest {
                 PackageManager.GET_META_DATA,
             )
         assertTrue(receiverInfo.exported)
-        assertEquals(
-            R.xml.widget_quick_capture_info,
-            receiverInfo.metaData?.getInt("android.appwidget.provider", 0),
-        )
+        val expected = R.xml.widget_quick_capture_info
+        assertEquals(expected, receiverInfo.metaData?.getInt("android.appwidget.provider", 0))
 
         val quickCaptureCategory = readWidgetCategory(R.xml.widget_quick_capture_info)
         assertTrue(
@@ -472,10 +445,8 @@ class StatusChatsWidgetProviderTest {
             for ((viewId, expectedAction) in controls) {
                 val button = inflated.findViewById<View>(viewId)
                 assertNotNull("Expected button in $size", button)
-                assertTrue(
-                    "Expected contentDescription in $size",
-                    !button.contentDescription.isNullOrBlank(),
-                )
+                val diagnostic = "Expected contentDescription in $size"
+                assertTrue(diagnostic, !button.contentDescription.isNullOrBlank())
                 val launched =
                     clickAndTakeIntent(button, "Expected launch intent for $size/$expectedAction")
                 assertEquals(expectedAction, launched.action)
@@ -584,10 +555,8 @@ class StatusChatsWidgetProviderTest {
             assertEquals("09:15", formatWidgetRowTime(app, today, now))
             val sameYearLabel = formatWidgetRowTime(app, sameYear, now)
             assertTrue("Expected month/day in $sameYearLabel", sameYearLabel.contains("Nov"))
-            assertFalse(
-                "Did not expect current year in $sameYearLabel",
-                sameYearLabel.contains("2025"),
-            )
+            val diagnostic = "Did not expect current year in $sameYearLabel"
+            assertFalse(diagnostic, sameYearLabel.contains("2025"))
             val priorYearLabel = formatWidgetRowTime(app, priorYear, now)
             assertTrue(
                 "Expected month/day and year in $priorYearLabel",

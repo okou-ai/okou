@@ -12,12 +12,10 @@ import ai.okou.android.chat.BrowserUserActionFileOperation as FileOperation
 import ai.okou.android.chat.BrowserUserActionInputType as InputType
 import ai.okou.android.chat.BrowserUserActionOption as SelectOption
 import ai.okou.android.chat.BrowserUserActionRadioOption as RadioOption
-import java.io.ByteArrayInputStream
-import java.io.InterruptedIOException
+import java.io.*
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -32,18 +30,8 @@ class BrowserUserActionFormStateTest {
                 browserInputField("name", FieldKind.USERNAME),
                 browserInputField("password", FieldKind.PASSWORD, InputType.PASSWORD),
                 browserInputField("code", FieldKind.ONE_TIME_CODE),
-                browserInputField(
-                    "number",
-                    FieldKind.NUMBER,
-                    InputType.NUMBER,
-                    required = false,
-                ),
-                browserInputField(
-                    "date",
-                    FieldKind.DATE_TIME,
-                    InputType.DATE,
-                    required = false,
-                ),
+                browserInputField("number", FieldKind.NUMBER, InputType.NUMBER, required = false),
+                browserInputField("date", FieldKind.DATE_TIME, InputType.DATE, required = false),
                 browserInputField("optional", required = false),
             )
         val edits =
@@ -125,10 +113,8 @@ class BrowserUserActionFormStateTest {
                 .browserDateTimeWireValue("2028-02-29T09:03:00.000"),
         )
         assertEquals("09:03", constraints(InputType.TIME).browserDateTimeWireValue("09:03:00.000"))
-        assertEquals(
-            "09:03:04.5",
-            constraints(InputType.TIME).browserDateTimeWireValue("09:03:04.500"),
-        )
+        val actual = constraints(InputType.TIME).browserDateTimeWireValue("09:03:04.500")
+        assertEquals("09:03:04.5", actual)
         assertTrue(
             constraints(InputType.TIME)
                 .copy(min = "09:00", step = "ANY")
@@ -140,15 +126,156 @@ class BrowserUserActionFormStateTest {
         val number =
             browserInputField("number", FieldKind.NUMBER, InputType.NUMBER)
                 .control
-                .copy(
-                    min = "-3.5",
-                    max = "3.5",
-                    step = "0.5",
-                )
+                .copy(min = "-3.5", max = "3.5", step = "0.5")
         assertTrue(number.validBrowserNumber("2e0"))
         assertTrue(number.copy(step = "ANY").validBrowserNumber("1.1"))
         assertFalse(number.validBrowserNumber("1.1"))
         assertFalse(number.validBrowserNumber("1e9999"))
+    }
+
+    @Test
+    fun browserTemporalSubmissionMatchesChromiumUpperBoundsForCandidatesAndBounds() {
+        fun submit(
+            type: InputType,
+            value: String,
+            min: String? = null,
+            max: String? = null,
+            step: String? = null,
+        ): BrowserFormSubmission {
+            val field =
+                browserInputField("when", FieldKind.DATE_TIME, type) {
+                    it.copy(min = min, max = max, step = step)
+                }
+            val action = browserInputResponse(field)
+            val form = BrowserInputForm(action, mapOf("when" to BrowserFieldEdit.Text(value)))
+            return form.submission()
+        }
+
+        fun assertAccepted(
+            type: InputType,
+            value: String,
+            wire: String = value,
+            min: String? = null,
+            max: String? = null,
+            step: String? = null,
+        ) {
+            val result = submit(type, value, min = min, max = max, step = step)
+            assertTrue(result.invalid.isEmpty())
+            assertEquals(listOf(ApplyValue.Scalar("when", wire)), result.body.values)
+        }
+
+        fun assertRejected(
+            type: InputType,
+            value: String,
+            min: String? = null,
+            max: String? = null,
+            step: String? = null,
+        ) {
+            val result = submit(type, value, min = min, max = max, step = step)
+            assertEquals(setOf("when"), result.invalid)
+            assertTrue(result.body.values.isEmpty())
+        }
+
+        assertAccepted(InputType.DATE, "275760-09-13")
+        assertAccepted(InputType.DATETIME_LOCAL, "275760-09-13T00:00")
+        assertAccepted(
+            InputType.DATETIME_LOCAL,
+            "275760-09-13T00:00:00.000",
+            wire = "275760-09-13T00:00",
+        )
+        assertAccepted(InputType.MONTH, "275760-09")
+        assertAccepted(InputType.WEEK, "275760-W37")
+
+        val rejectedCandidates =
+            listOf(
+                InputType.DATE to "275760-09-14",
+                InputType.DATE to "275761-01-01",
+                InputType.DATETIME_LOCAL to "275760-09-13T00:00:00.001",
+                InputType.DATETIME_LOCAL to "275760-09-13T00:01",
+                InputType.DATETIME_LOCAL to "275761-01-01T00:00",
+                InputType.MONTH to "275760-10",
+                InputType.MONTH to "275761-01",
+                InputType.WEEK to "275760-W38",
+                InputType.WEEK to "275761-W01",
+            )
+        for ((type, value) in rejectedCandidates) {
+            assertRejected(type, value)
+        }
+
+        fun checkCeilingBounds(
+            type: InputType,
+            ordinary: String,
+            belowCeiling: String,
+            atCeiling: String,
+            aboveCeiling: String,
+            nextYear: String,
+        ) {
+            assertRejected(type, ordinary, min = atCeiling, step = "any")
+            assertAccepted(type, ordinary, min = aboveCeiling, step = "any")
+            assertAccepted(type, ordinary, min = nextYear, step = "any")
+            assertRejected(type, atCeiling, max = belowCeiling, step = "any")
+            assertAccepted(type, atCeiling, max = atCeiling, step = "any")
+            assertAccepted(type, atCeiling, max = aboveCeiling, step = "any")
+        }
+
+        checkCeilingBounds(
+            type = InputType.DATE,
+            ordinary = "2026-01-01",
+            belowCeiling = "275760-09-12",
+            atCeiling = "275760-09-13",
+            aboveCeiling = "275760-09-14",
+            nextYear = "275761-01-01",
+        )
+        checkCeilingBounds(
+            type = InputType.DATETIME_LOCAL,
+            ordinary = "2026-01-01T00:00",
+            belowCeiling = "275760-09-12T23:59:59.999",
+            atCeiling = "275760-09-13T00:00",
+            aboveCeiling = "275760-09-13T00:01",
+            nextYear = "275761-01-01T00:00",
+        )
+        assertRejected(
+            InputType.DATETIME_LOCAL,
+            "2026-01-01T00:00",
+            min = "275760-09-13T00:00:00.000",
+            step = "any",
+        )
+        assertAccepted(
+            InputType.DATETIME_LOCAL,
+            "2026-01-01T00:00",
+            min = "275760-09-13T00:00:00.001",
+            step = "any",
+        )
+        checkCeilingBounds(
+            type = InputType.MONTH,
+            ordinary = "2026-01",
+            belowCeiling = "275760-08",
+            atCeiling = "275760-09",
+            aboveCeiling = "275760-10",
+            nextYear = "275761-01",
+        )
+        checkCeilingBounds(
+            type = InputType.WEEK,
+            ordinary = "2026-W01",
+            belowCeiling = "275760-W36",
+            atCeiling = "275760-W37",
+            aboveCeiling = "275760-W38",
+            nextYear = "275761-W01",
+        )
+        assertAccepted(
+            InputType.DATE,
+            "2026-01-01",
+            min = "275760-09-14",
+            max = "2026-12-31",
+            step = "any",
+        )
+        assertRejected(
+            InputType.DATE,
+            "2027-01-01",
+            min = "275760-09-14",
+            max = "2026-12-31",
+            step = "any",
+        )
     }
 
     @Test
@@ -159,10 +286,7 @@ class BrowserUserActionFormStateTest {
                     it.copy(rangeValue = "6", min = "0", max = "10", step = "2")
                 },
                 browserInputField("paint", FieldKind.COLOR, InputType.COLOR) {
-                    it.copy(
-                        colorValue = "#220000",
-                        colorMode = ColorMode.OPAQUE_SRGB,
-                    )
+                    it.copy(colorValue = "#220000", colorMode = ColorMode.OPAQUE_SRGB)
                 },
                 browserInputField("category", FieldKind.SELECT, InputType.SELECT_ONE) {
                     it.copy(
@@ -199,10 +323,8 @@ class BrowserUserActionFormStateTest {
                 "confirm" to BrowserFieldEdit.Check(true),
                 "destination" to BrowserFieldEdit.Radio(1L),
             )
-        assertEquals(
-            setOf("level", "paint", "category", "confirm"),
-            BrowserInputForm(action).submission().invalid,
-        )
+        val expected = setOf("level", "paint", "category", "confirm")
+        assertEquals(expected, BrowserInputForm(action).submission().invalid)
         val form = BrowserInputForm(action, edits)
         val result = form.submission()
         assertTrue(result.invalid.isEmpty())
@@ -253,10 +375,7 @@ class BrowserUserActionFormStateTest {
         assertEquals("8", BrowserRange(fields[0].control).at(0.73f))
         assertEquals("8", BrowserRange(fields[0].control).canonical("08.0"))
         assertEquals("0", BrowserRange(fields[0].control).canonical("-0.0"))
-        assertEquals(
-            "7.25",
-            BrowserRange(fields[0].control.copy(step = "ANY")).canonical("7.250"),
-        )
+        assertEquals("7.25", BrowserRange(fields[0].control.copy(step = "ANY")).canonical("7.250"))
         val normalized =
             BrowserInputForm(
                     action,
@@ -266,14 +385,8 @@ class BrowserUserActionFormStateTest {
                 )
                 .submission()
         assertTrue(normalized.invalid.isEmpty())
-        assertEquals(
-            ApplyValue.Range("level", "6", "0", "10", "2", "8"),
-            normalized.body.values[0],
-        )
-        assertEquals(
-            ApplyValue.Color("paint", "#220000", "#ffffff"),
-            normalized.body.values[1],
-        )
+        assertEquals(ApplyValue.Range("level", "6", "0", "10", "2", "8"), normalized.body.values[0])
+        assertEquals(ApplyValue.Color("paint", "#220000", "#ffffff"), normalized.body.values[1])
     }
 
     @Test
@@ -309,9 +422,7 @@ class BrowserUserActionFormStateTest {
         fun replace(vararg files: PickedBrowserFile) =
             BrowserInputForm(
                     action,
-                    mapOf(
-                        "file" to BrowserFieldEdit.File(FileOperation.REPLACE, files.toList()),
-                    ),
+                    mapOf("file" to BrowserFieldEdit.File(FileOperation.REPLACE, files.toList())),
                 )
                 .submission()
         val replacement = replace(picked)
@@ -352,9 +463,8 @@ class BrowserUserActionFormStateTest {
         BrowserUserActionTestFixture(resolver = { error("unused") }).use { api ->
             api.prepareUrl = "http://storage.example.test/upload"
             val picked = PickedBrowserFile("content://browser-fixture/doc", "doc.txt", "", 1L)
-            expectFailure<ApiFailure.IncompatibleResponse>(
-                "Expected IncompatibleResponse for non-HTTPS upload URL",
-            ) {
+            val message = "Expected IncompatibleResponse for non-HTTPS upload URL"
+            expectFailure<ApiFailure.IncompatibleResponse>(message) {
                 api.service.uploadFiles(browserInputRequest, "file", listOf(picked))
             }
             api.response = browserInputResponse(browserInputField("dup"), browserInputField("dup"))

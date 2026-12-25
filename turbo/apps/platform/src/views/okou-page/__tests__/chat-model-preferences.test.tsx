@@ -1,5 +1,8 @@
 import { codexDeviceAuthContract } from "@okouai/api-contracts/contracts/codex-device-auth";
-import { screen, within } from "@testing-library/react";
+import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -10,10 +13,185 @@ import {
 } from "./chat-composer-test-helpers.ts";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import { buildProvider } from "./chat-model-builders.ts";
-import { openModelPanel } from "./chat-model-panel-test-helpers.ts";
-import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
+import {
+  closeModelPanel,
+  findModelOption,
+  openModelPanel,
+} from "./chat-model-panel-test-helpers.ts";
+import {
+  completedEvent,
+  promptEvent,
+  sendText,
+} from "./chat-run-test-fixtures.ts";
+import { mockChatLifecycle } from "./chat-test-helpers.ts";
+import { luna, sol as historySol } from "./model-recovery-account-fixtures.ts";
 
 const context = testContext();
+
+const panelSol = "gpt-5.6-sol",
+  sonnet = "claude-sonnet-5";
+
+test("chat-composer-model-panel-005 the scrolling model list leaves the effort and usage controls outside it", async () => {
+  accountModels(context, [panelSol, sonnet], panelSol);
+  await setupPage({ context, path: "/" });
+  const panel = await openModelPanel("GPT 5.6 Sol");
+  const list = within(panel).getByRole("radiogroup", { name: "Chat models" });
+  for (const label of ["GPT 5.6 Sol", "Claude Sonnet 5"]) {
+    await expect(findModelOption(label, list)).resolves.toBeEnabled();
+  }
+  const viewport = list.closest<HTMLElement>(
+    '[data-slot="scroll-area-viewport"]',
+  );
+  if (!viewport) {
+    throw new Error("Missing model list viewport");
+  }
+  expect(viewport).toContainElement(list);
+  expect(viewport).not.toHaveAttribute("tabindex");
+  expect(viewport).not.toContainElement(
+    within(panel).getByRole("slider", { name: "Effort" }),
+  );
+  const user = userEvent.setup({ delay: null });
+  await user.click(viewport);
+  expect(viewport).not.toHaveFocus();
+  for (const label of [
+    "Lower usage",
+    "Higher usage",
+    "2.5× subscription usage",
+  ]) {
+    expect(within(panel).getByText(label)).toBeInTheDocument();
+  }
+});
+
+test("chat-composer-model-panel-006 lowering effort, enabling Fast and choosing Claude keeps the model panel open", async () => {
+  accountModels(context, [panelSol, sonnet], panelSol, {
+    [panelSol]: { effort: "max" },
+  });
+  await setupPage({ context, path: "/" });
+  const panel = await openModelPanel("GPT 5.6 Sol, Max");
+  const controls = within(panel);
+  const effort = controls.getByRole("slider");
+  effort.focus();
+  await userEvent.keyboard("{Home}");
+  await composerModelTrigger("GPT 5.6 Sol, Low");
+  click(controls.getByRole("switch", { name: "Fast mode" }));
+  await composerModelTrigger("GPT 5.6 Sol, Low, Fast");
+  click(await findModelOption("Claude Sonnet 5", panel));
+  await composerModelTrigger("Claude Sonnet 5, High");
+  expect(controls.getByRole("slider")).toHaveAttribute(
+    "aria-valuetext",
+    "High",
+  );
+  expect(controls.queryByRole("switch", { name: "Fast mode" })).toBeNull();
+  expect(panel).toBeInTheDocument();
+});
+
+test("chat-composer-model-panel-007 returning to the default model removes its temporary notice", async () => {
+  accountModels(context, ["gpt-6-astra", "gpt-6.1-sol"], "gpt-6-astra");
+  await setupPage({ context, path: "/" });
+  const panel = await openModelPanel("GPT 6 Astra");
+  const future = () => {
+    return screen.queryByText("Use this for future chats");
+  };
+  expect(future()).toBeNull();
+  click(await findModelOption("GPT 6.1 Sol", panel));
+  await screen.findByText("Use this for future chats");
+  expect(within(panel).getByRole("slider")).toBeEnabled();
+  expect(
+    within(panel).getByRole("switch", { name: "Fast mode" }),
+  ).toBeEnabled();
+  const original = await findModelOption("GPT 6 Astra", panel);
+  click(original);
+  await waitFor(() => {
+    expect(original).toBeChecked();
+    expect(future()).toBeNull();
+  });
+  await closeModelPanel();
+  await expect(composerModelTrigger("GPT 6 Astra")).resolves.toHaveFocus();
+});
+
+test("chat-composer-model-panel-010 selecting Ultrafast shows its Codex allowance impact", async () => {
+  const { rows } = accountModels(context, ["gpt-6.1-sol"], "gpt-6.1-sol");
+  context.mocks.data.availableRunModels(
+    rows.map((row) => {
+      return {
+        ...row,
+        subscriptionOptions: {
+          ...row.subscriptionOptions!,
+          ultrafastAvailable: true,
+        },
+      };
+    }),
+  );
+  await setupPage({
+    context,
+    path: "/",
+  });
+  const panel = await openModelPanel("GPT 6.1 Sol");
+  const ui = within(panel);
+  for (const name of ["Standard", "Fast", "Ultrafast"]) {
+    expect(ui.getByText(name)).toBeInTheDocument();
+  }
+  click(ui.getByText("Ultrafast"));
+  await ui.findByText("Uses more of your Codex allowance.");
+  await expect(
+    findFastControl("radio", "Ultrafast", panel),
+  ).resolves.toBeChecked();
+  await closeModelPanel();
+  const notice = await screen.findByRole("group", {
+    name: "Model for this chat",
+  });
+  expect(
+    within(notice).getByText("GPT 6.1 Sol · Ultrafast"),
+  ).toBeInTheDocument();
+  expect(screen.queryByText("Use this for future chats")).toBeNull();
+});
+
+test("chat-composer-model-panel-003 the model panel groups linked models and lists unlinked plan actions", async () => {
+  accountModels(context, ["gpt-6-astra"], null);
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.SubscriptionLinkingEntry]: true },
+  });
+  const panel = await openModelPanel("Okou");
+  const ui = within(panel);
+  expect(ui.getByText(/ChatGPT plan/i)).toBeInTheDocument();
+  await findModelOption("GPT 6 Astra", panel);
+  expect(ui.getByText(/Claude plan/i)).toBeInTheDocument();
+  expect(ui.getByText("Connect")).toBeInTheDocument();
+  expect(ui.getByText("Manage plans")).toBeInTheDocument();
+});
+
+test("the composer trigger displays shortName while the panel list keeps the full model name", async () => {
+  context.mocks.api(modelsV2Contract.list, ({ respond }) => {
+    return respond(200, {
+      preference: {
+        selectedModel: "gemini-4-neon",
+        serviceTier: null,
+        modelSettings: { "gemini-4-neon": { effort: "high" } },
+        selectedImageModel: null,
+      },
+      models: [
+        { id: "auto", name: "Okou", shortName: "Okou", provider: "built-in" },
+        {
+          id: "gemini-4-neon",
+          name: "Gemini 4 Neon",
+          shortName: "Neon",
+          provider: "antigravity",
+          efforts: ["low", "medium", "high", "xhigh"],
+          defaultEffort: "medium",
+        },
+      ],
+    });
+  });
+  await setupPage({ context, path: "/" });
+  const trigger = await composerModelTrigger("Gemini 4 Neon, High");
+  expect(trigger).toHaveTextContent("Neon");
+  expect(trigger).toHaveTextContent("· High");
+  expect(trigger).not.toHaveTextContent("Gemini 4 Neon");
+  const panel = await openModelPanel("Gemini 4 Neon, High");
+  await expect(findModelOption("Gemini 4 Neon", panel)).resolves.toBeChecked();
+});
 
 test("chat-member-model-route-003 the current Max and Fast settings show both effort and usage guidance", async () => {
   accountModels(
@@ -177,4 +355,147 @@ test("chat-model-projection-refresh-004 the failed refresh preserves Fast mode i
   await expect(
     within(panel).findByRole("switch", { name: "Fast mode" }),
   ).resolves.toBeChecked();
+});
+
+test("chat-run-models-036 A new conversation sends its visible message with Claude Sonnet 5 attribution", async () => {
+  const selected = "claude-sonnet-5",
+    text = "Preserve this model attribution.";
+  accountModels(context, [selected], selected);
+  const sent = context.mocks.deferred<unknown>();
+  mockChatLifecycle(context, {
+    onSendRequest: (b) => {
+      return sent.resolve(b.userMessage?.parts);
+    },
+  });
+  await setupPage({ context, path: "/" });
+  await composerModelTrigger("Claude Sonnet 5");
+  await sendText(text);
+  await expect(sent.promise).resolves.toStrictEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ type: "text", text }),
+      expect.objectContaining({ type: "model", selectedModel: selected }),
+    ]),
+  );
+  await waitFor(() => {
+    return expect(location.pathname).toMatch(/^\/chats\//);
+  });
+  await expect(screen.findByText(text)).resolves.toBeVisible();
+});
+
+test("chat-run-models-039 Four completed runs show one model transition followed by Fast on and Fast off", async () => {
+  const thread = crypto.randomUUID();
+  accountModels(context, [historySol, luna], luna);
+  const selections = [
+    { model: historySol, fast: false },
+    { model: luna, fast: false },
+    { model: luna, fast: true },
+    { model: luna, fast: false },
+  ];
+  const rows = selections.flatMap(({ model, fast }, index) => {
+    const runId = crypto.randomUUID(),
+      seqId = 2 * index + 1;
+    return [
+      promptEvent({
+        id: crypto.randomUUID(),
+        runId,
+        seqId,
+        text: "Research step " + (index + 1),
+        model,
+        serviceTier: fast ? "priority" : null,
+      }),
+      completedEvent({ id: crypto.randomUUID(), runId, seqId: seqId + 1 }),
+    ];
+  });
+  mockChatLifecycle(context, {
+    threadId: thread,
+    selectedModel: luna,
+    chatEvents: rows,
+  });
+  await setupPage({ context, path: "/chats/" + thread });
+  await screen.findByText("Research step 4");
+  const viewport = screen
+    .getByText("Research step 4")
+    .closest<HTMLElement>("[data-scroll-container]")!;
+  Object.defineProperty(viewport, "clientHeight", {
+    configurable: true,
+    value: 600,
+  });
+  Object.defineProperty(viewport, "scrollHeight", {
+    configurable: true,
+    value: 1600,
+  });
+  viewport.scrollTop = 180;
+  fireEvent.scroll(viewport);
+  fireEvent.wheel(viewport, { deltaY: -200 });
+  viewport.scrollTop = 0;
+  fireEvent.scroll(viewport);
+  await screen.findByText("Research step 1");
+  await screen.findByText("Model changed to GPT 5.6 Luna");
+  const transitions = screen.getAllByText(
+    /^(Model changed to |Fast mode (on|off)$)/,
+  );
+  expect(
+    transitions.map((line) => {
+      return line.textContent;
+    }),
+  ).toStrictEqual([
+    "Model changed to GPT 5.6 Luna",
+    "Fast mode on",
+    "Fast mode off",
+  ]);
+});
+
+test("chat-run-models-035 A follow-up to an active Fast run retains its speed without setting a separate model", async () => {
+  const thread = crypto.randomUUID(),
+    runId = crypto.randomUUID(),
+    queued = context.mocks.deferred<{
+      selection: unknown;
+      parts: unknown;
+      options: unknown;
+    }>();
+  accountModels(context, [historySol], historySol, {}, "priority");
+  mockChatLifecycle(context, {
+    threadId: thread,
+    activeRunIds: [runId],
+    selectedModel: historySol,
+    codexServiceTier: "fast",
+    chatEvents: [
+      promptEvent({
+        id: crypto.randomUUID(),
+        runId,
+        seqId: 1,
+        text: "Start the investigation",
+        model: historySol,
+        serviceTier: "priority",
+      }),
+    ],
+    onQueuedEventAppend: (b) => {
+      return queued.resolve({
+        selection: b.modelSelection,
+        parts: b.userMessage?.parts,
+        options: b.runOptions,
+      });
+    },
+  });
+  await setupPage({ context, path: "/chats/" + thread });
+  await screen.findByText("Start the investigation");
+  await sendText("Also inspect the July report");
+  const delivery = await queued.promise;
+  expect(delivery.selection).toBeUndefined();
+  expect(delivery.parts).toStrictEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        type: "text",
+        text: "Also inspect the July report",
+      }),
+    ]),
+  );
+  expect(delivery.parts).not.toStrictEqual(
+    expect.arrayContaining([expect.objectContaining({ type: "model" })]),
+  );
+  await expect(
+    screen.findByText("Also inspect the July report"),
+  ).resolves.toBeVisible();
+  expect(delivery.options).toMatchObject({ codexServiceTier: "fast" });
+  expect(screen.queryByText(/^Model changed to/)).toBeNull();
 });

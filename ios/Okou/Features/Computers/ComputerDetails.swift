@@ -153,28 +153,22 @@ struct ComputerDetails: View {
       } label: {
         HStack {
           OkouIcon("shield-check", size: OkouIconSize.standard)
-          Text(computerText("Computer access"))
+          let hasControl = !computer.device.control.isEmpty
+          Text(hasControl ? computerText("Computer access") : computerText("Network access"))
           Spacer(minLength: 0)
-          TimelineView(.periodic(from: .now, by: 1)) { time in
-            Text(computer.access(at: time.date).title)
-              .font(.okou(.subheadline))
-              .foregroundStyle(OkouColor.mutedForeground)
+          if hasControl {
+            TimelineView(.periodic(from: .now, by: 1)) { time in
+              Text(computer.access(at: time.date).title)
+                .font(.okou(.subheadline))
+                .foregroundStyle(OkouColor.mutedForeground)
+            }
           }
           OkouIcon("chevron-right", size: OkouIconSize.inline)
             .foregroundStyle(OkouColor.mutedForeground)
         }
       }
-      .disabled(write?.saving == true || computer.device.control.isEmpty)
+      .disabled(write?.saving == true)
       .accessibilityIdentifier("computer-agent-access")
-      TimelineView(.periodic(from: .now, by: 1)) { time in
-        if computer.device.hasNetworkAccess(at: time.date) {
-          Button(computerText("Stop network access")) {
-            request = nil
-            Task { await resources.apply(.stopNetwork(computer.id)) }
-          }
-          .disabled(write?.saving == true)
-        }
-      }
     } header: {
       Text(computerText("Agent access")).okouSectionHeader()
     } footer: {
@@ -288,33 +282,13 @@ private struct ComputerAccessSheet: View {
           if let review {
             Text(title(review)).font(.okou(.title3).weight(.semibold))
             Text(scope).foregroundStyle(OkouColor.mutedForeground)
-            Button(computerText("Confirm access")) { save(review) }
+            Button(computerText("Confirm access")) { save(.control(review, computer.id)) }
               .buttonStyle(OkouButtonStyle(isPrimary: true))
               .disabled(!computer.device.availablePolicies.contains(review))
             Button(computerText("Choose a different duration")) { self.review = nil }
               .buttonStyle(OkouButtonStyle(isPrimary: false))
           } else {
-            let active = computer.access(at: .now).active
-            Button(
-              active
-                ? computerText("Stop access and ask every time") : computerText("Ask every time")
-            ) {
-              save(nil)
-            }
-            .frame(minHeight: OkouControl.minimumTarget)
-            ForEach(computer.device.availablePolicies, id: \.self) { policy in
-              Divider()
-              Button {
-                if policy == .denied { save(.denied) } else { review = policy }
-              } label: {
-                HStack {
-                  Text(title(policy))
-                  Spacer()
-                  if policy != .denied { OkouIcon("chevron-right", size: OkouIconSize.inline) }
-                }
-                .frame(minHeight: OkouControl.minimumTarget)
-              }
-            }
+            choices
           }
           if let error = write?.error { Text(error).foregroundStyle(OkouColor.destructive) }
         }
@@ -329,6 +303,50 @@ private struct ComputerAccessSheet: View {
         ToolbarItem(placement: .cancellationAction) {
           Button("Cancel") { dismiss() }
         }
+      }
+    }
+  }
+
+  private var choices: some View {
+    let hasControl = !computer.device.control.isEmpty
+    var deadlines = computer.device.services?.compactMap(\.expiresAt) ?? []
+    if let expiry = computer.device.resourcePolicy?.expiresAt { deadlines.append(expiry) }
+    return TimelineView(.explicit(deadlines.sorted())) { _ in
+      let now = Date.now
+      VStack(alignment: .leading, spacing: OkouSpace.md) {
+        if hasControl { controlChoices(at: now) }
+        if computer.device.hasNetworkAccess(at: now) {
+          if hasControl { Divider() }
+          Button(computerText("Stop network access")) {
+            save(.stopNetwork(computer.id))
+          }
+          .frame(minHeight: OkouControl.minimumTarget)
+        }
+      }
+    }
+  }
+
+  @ViewBuilder
+  private func controlChoices(at date: Date) -> some View {
+    let active = computer.access(at: date).active
+    Button(
+      active
+        ? computerText("Stop access and ask every time") : computerText("Ask every time")
+    ) {
+      save(.control(nil, computer.id))
+    }
+    .frame(minHeight: OkouControl.minimumTarget)
+    ForEach(computer.device.availablePolicies, id: \.self) { policy in
+      Divider()
+      Button {
+        if policy == .denied { save(.control(.denied, computer.id)) } else { review = policy }
+      } label: {
+        HStack {
+          Text(title(policy))
+          Spacer()
+          if policy != .denied { OkouIcon("chevron-right", size: OkouIconSize.inline) }
+        }
+        .frame(minHeight: OkouControl.minimumTarget)
       }
     }
   }
@@ -351,11 +369,9 @@ private struct ComputerAccessSheet: View {
     }
   }
 
-  private func save(_ policy: ChatRemoteDevices.Policy?) {
+  private func save(_ change: RemoteDeviceResources.Mutation) {
     Task {
-      if await resources.apply(.control(policy, computer.id)),
-        !Task.isCancelled
-      {
+      if await resources.apply(change), !Task.isCancelled {
         dismiss()
       }
     }

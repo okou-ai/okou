@@ -17,7 +17,6 @@ import ai.okou.android.chat.ChatHistoryWarming
 import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatUpdatesModel
-import ai.okou.android.chat.ChromeProfileSource
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ConversationActionCards
 import ai.okou.android.chat.ConversationHistoryModel
@@ -29,11 +28,13 @@ import ai.okou.android.chat.RunControlsModel
 import ai.okou.android.chat.SearchRecentChatsStore
 import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.chat.WorkspaceSearchModel
+import ai.okou.android.chat.composerChromeProfiles
 import ai.okou.android.chat.composerHistory
 import ai.okou.android.chat.composerMentions
 import ai.okou.android.chat.composerRecovery
 import ai.okou.android.chat.composerSendActions
 import ai.okou.android.chat.composerSkillWorkspaces
+import ai.okou.android.chat.composerWorkflowCatalog
 import ai.okou.android.chat.composerWorkspaceFiles
 import ai.okou.android.chat.reconcileWorkspaceProjectChildren
 import ai.okou.android.connectors.ConnectorModel
@@ -81,6 +82,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -1131,9 +1133,7 @@ class SessionModel(
                         dispatcher,
                         retryWhenActive = foreground,
                         modelSaving = { threadId ->
-                            chats.uiState.value.conversationModelEdits[threadId]?.pending?.any {
-                                it.isModelSwitch
-                            } == true
+                            chats.uiState.value.hasPendingModelSwitch(threadId)
                         },
                     )
                 }
@@ -1173,12 +1173,26 @@ class SessionModel(
                                     entries.realtime.changes,
                                     authorized = { current(ticket, snapshot) },
                                     sessionFailure = { workspaceFailure(ticket, snapshot, it) },
-                                    chrome =
-                                        owner.chromeProfileDiscovery?.let {
-                                            ChromeProfileSource(featureSwitches, it)
+                                    chromeProfiles =
+                                        owner.remoteDeviceDirectory?.let { computers ->
+                                            owner.chromeProfileDiscovery?.let { discovery ->
+                                                composerChromeProfiles(
+                                                    switches = featureSwitches,
+                                                    computers = computers,
+                                                    discovery = discovery,
+                                                    invalidations = entries.realtime.changes,
+                                                    authorized = { current(ticket, snapshot) },
+                                                    sessionFailure = {
+                                                        workspaceFailure(ticket, snapshot, it)
+                                                    },
+                                                )
+                                            }
                                         },
                                 ),
-                            workflowCatalog = entries.workflows?.repository,
+                            workflowCatalog =
+                                entries.workflows?.repository?.composerWorkflowCatalog(),
+                            onWorkflowsAccepted =
+                                entries.workflows?.repository?.let { it::recordUse } ?: {},
                             workspaceFiles =
                                 owner.workspaceFileSearch?.let { search ->
                                     composerWorkspaceFiles(
@@ -1454,15 +1468,18 @@ class SessionModel(
                 requireCurrent(ticket, snapshot)
                 authentication.refresh(session)
                 requireCurrent(ticket, snapshot)
-                val memberships = authentication.memberships(session)
-                requireCurrent(ticket, snapshot)
-                val invitations = authentication.pendingInvitations(session)
-                requireCurrent(ticket, snapshot)
-                EntryWorkspaces(
-                    memberships = memberships,
-                    invitations = invitations,
-                    canCreateWorkspace = canCreateWorkspace(session),
-                )
+                coroutineScope {
+                    val memberships = async { authentication.memberships(session) }
+                    val invitations = async { authentication.pendingInvitations(session) }
+                    val resolvedMemberships = memberships.await()
+                    val resolvedInvitations = invitations.await()
+                    requireCurrent(ticket, snapshot)
+                    EntryWorkspaces(
+                        memberships = resolvedMemberships,
+                        invitations = resolvedInvitations,
+                        canCreateWorkspace = canCreateWorkspace(session),
+                    )
+                }
             },
         ) ?: throw CancellationException("Workspace entry retired")
     }

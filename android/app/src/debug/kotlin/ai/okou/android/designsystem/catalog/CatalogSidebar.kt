@@ -28,6 +28,7 @@ import ai.okou.android.designsystem.foundations.OkouAvatarSize
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
+import ai.okou.android.feature.chatlist.R as ChatListR
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -202,8 +203,8 @@ private fun SidebarHeaderSample() {
                                     filterOpen = false
                                 },
                                 WorkspaceMenuItem(
-                                    stringResource(R.string.chat_project_create),
-                                    R.drawable.ic_create_new_folder,
+                                    stringResource(ChatListR.string.chat_project_create),
+                                    UiR.drawable.okou_ic_create_new_folder,
                                 ) {
                                     filterOpen = false
                                 },

@@ -1,14 +1,11 @@
 package ai.okou.android.updates.play
 
 import ai.okou.android.UpdateProgress
-import android.content.ActivityNotFoundException
-import android.content.ContextWrapper
-import android.content.Intent
+import android.content.*
 import android.os.Bundle
 import android.provider.Settings
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
 import androidx.compose.runtime.retain.LocalRetainedValuesStoreProvider
 import androidx.compose.runtime.retain.retainManagedRetainedValuesStore
 import androidx.compose.ui.platform.LocalContext
@@ -22,11 +19,8 @@ import com.google.android.play.core.appupdate.AppUpdateManager
 import com.google.android.play.core.appupdate.testing.FakeAppUpdateManager
 import com.google.android.play.core.install.InstallException
 import com.google.android.play.core.install.model.InstallErrorCode
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
-import org.junit.Rule
-import org.junit.Test
+import org.junit.*
+import org.junit.Assert.*
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -56,10 +50,7 @@ class PlayUpdateViewsTest {
     private val snackbar = SnackbarHostState()
 
     private val downloading =
-        PlayUpdateStatus(
-            delivery = PlayDelivery.Downloading,
-            progress = UpdateProgress(53, 100),
-        )
+        PlayUpdateStatus(delivery = PlayDelivery.Downloading, progress = UpdateProgress(53, 100))
 
     private fun acceptRestart() {
         compose.runOnIdle { status.value = PlayUpdateStatus(delivery = PlayDelivery.Downloaded) }
@@ -78,18 +69,16 @@ class PlayUpdateViewsTest {
         }
     }
 
-    private fun render(required: Boolean = false) {
-        compose.setContent {
-            CompositionLocalProvider(LocalContext provides context) {
-                PlayUpdateContent(
-                    "ai.okou.android",
-                    "1.0.0",
-                    required,
-                    status.value,
-                    { requests += it },
-                ) { settings, _, _ ->
-                    settings(snackbar)
-                }
+    private fun render(required: Boolean = false) = compose.setContent {
+        CompositionLocalProvider(LocalContext provides context) {
+            PlayUpdateContent(
+                "ai.okou.android",
+                "1.0.0",
+                required,
+                status.value,
+                { requests += it },
+            ) { settings, _, _ ->
+                settings(snackbar)
             }
         }
     }

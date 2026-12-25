@@ -1,53 +1,18 @@
 package ai.okou.android
 
 import ai.okou.android.api.WorkspaceTokenProvider
-import ai.okou.android.api.generated.Organization
-import ai.okou.android.api.generated.OrganizationRole
-import ai.okou.android.api.generated.SendRequest
-import ai.okou.android.auth.Authentication
-import ai.okou.android.auth.AuthenticationState
-import ai.okou.android.auth.CanonicalWorkspaceSession
-import ai.okou.android.auth.MembershipAccess
-import ai.okou.android.auth.NativeAccount
-import ai.okou.android.auth.NativeSession
-import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.auth.WorkspaceInvitation
-import ai.okou.android.auth.WorkspaceMembership
-import ai.okou.android.auth.WorkspaceSession
-import ai.okou.android.chat.ChatComposerService
-import ai.okou.android.chat.ComposerJournalStore
-import ai.okou.android.chat.RealtimeService
-import ai.okou.android.chat.RunControlService
+import ai.okou.android.api.generated.*
+import ai.okou.android.auth.*
+import ai.okou.android.chat.*
 import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.entry.OkouDynamicShortcutPublisher
 import ai.okou.android.foryou.ForYouService
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.instructions.PersonalInstructionsService
-import ai.okou.android.preferences.MemberColorTheme
-import ai.okou.android.preferences.MemberLocale
-import ai.okou.android.preferences.MemberPreferences
-import ai.okou.android.preferences.MemberPreferencesUpdate
-import ai.okou.android.preferences.MemberTheme
-import ai.okou.android.push.AndroidNotificationReconciler
-import ai.okou.android.push.AndroidPushRegistrar
-import ai.okou.android.push.AndroidPushService
-import ai.okou.android.push.AndroidPushStore
-import ai.okou.android.push.PushNotificationReconcileRequest
-import ai.okou.android.push.PushNotificationReconcileResponse
-import ai.okou.android.push.PushRegistrationRequest
-import ai.okou.android.push.PushTokenResult
-import ai.okou.android.push.PushUnregistrationRequest
-import ai.okou.android.settings.DefaultModelPreference
-import ai.okou.android.settings.DefaultModelPreferenceUpdate
-import ai.okou.android.settings.EnabledFeatureSwitches
-import ai.okou.android.settings.ModelUsageRange
-import ai.okou.android.settings.UserModelCatalog
-import ai.okou.android.updates.AppUpdates
-import ai.okou.android.updates.UpdateInfo
-import ai.okou.android.updates.UpdateRecord
-import ai.okou.android.updates.UpdateRelease
-import ai.okou.android.updates.UpdateService
-import ai.okou.android.updates.UpdateStore
+import ai.okou.android.preferences.*
+import ai.okou.android.push.*
+import ai.okou.android.settings.*
+import ai.okou.android.updates.*
 import ai.okou.android.widget.StatusChatsWidgetPublisher
 import ai.okou.android.widget.WidgetSnapshotStore
 import ai.okou.android.workflows.WorkflowService
@@ -367,11 +332,7 @@ open class TestOkouApplication : OkouApplication() {
                 else
                     fixture?.userModels()
                         ?: UserModelCatalog(
-                            DefaultModelPreference(
-                                null,
-                                null,
-                                emptyMap(),
-                            ),
+                            DefaultModelPreference(null, null, emptyMap()),
                             emptyList(),
                         )
 

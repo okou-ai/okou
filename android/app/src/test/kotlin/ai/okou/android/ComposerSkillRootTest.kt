@@ -1,45 +1,15 @@
 package ai.okou.android
 
-import ai.okou.android.chat.ChatChanges
-import ai.okou.android.chat.ComposerFeedbackSelection
-import ai.okou.android.chat.ComposerMentionTarget
-import ai.okou.android.chat.ComposerTarget
-import ai.okou.android.chat.DraftSendDestination
-import ai.okou.android.chat.HistoryInlineReference
-import ai.okou.android.chat.MentionDestination
-import ai.okou.android.chat.TextDisposition
-import ai.okou.android.chat.messagePart
-import ai.okou.android.chat.projectUserMessageBlocks
+import ai.okou.android.chat.*
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasScrollToIndexAction
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
+import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.*
 import java.util.concurrent.CountDownLatch
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.MockResponse
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 private const val SKILLS = "/api/projects/$CHAT_PROJECT/skills"
 private const val CATALOG =
@@ -68,11 +38,7 @@ class SkillComposerApplication : ComposerRootApplication() {
     }
 }
 
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS-w400dp-h800dp",
-    application = SkillComposerApplication::class,
-)
+@Config(application = SkillComposerApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
     private val app
@@ -117,9 +83,9 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         tag("composer-workflow-popup").assertDoesNotExist()
         assertTrue(fixture.inputs.isEmpty())
         // Delete the insert separator so the actual request contains only the reference.
-        input().performKeyInput { pressKey(Key.Backspace) }
+        input().press(Key.Backspace)
         assertEquals(workspace, model.uiState.value.mentions(target).single().target)
-        sendButton().assertIsEnabled().performClick()
+        sendButton().assertEnabledAndClick()
         app.sendGate.countDown()
         awaitConversation {
             model.uiState.value.entry(target).receipt?.disposition == TextDisposition.Rejected
@@ -130,10 +96,8 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         awaitConversation { fixture.inputs.isNotEmpty() }
         val document = fixture.inputs.values.single().getValue("userMessage").jsonObject
         assertEquals(workspace.messagePart(), document.getValue("parts").jsonArray.single())
-        assertEquals(
-            HistoryInlineReference.Skill(CHAT_PROJECT, workspace.path, "workspace"),
-            projectUserMessageBlocks(document).first().inlineReference,
-        )
+        val expected = HistoryInlineReference.Skill(CHAT_PROJECT, workspace.path, "workspace")
+        assertEquals(expected, projectUserMessageBlocks(document).first().inlineReference)
         assertTrue(app.commands.recentWrites.isEmpty())
     }
 
@@ -174,17 +138,14 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
             openProjectChat()
             input().performClick().performTextInput("/rev")
             val row = awaitLabel("Workflow")
-            val bounds = row.getUnclippedBoundsInRoot()
+            val bounds = row.bounds()
             gate.release.countDown()
             waitExists(hasText("Workspace skill"))
-            assertEquals(bounds, row.getUnclippedBoundsInRoot())
-            assertTrue(bounds.top < text("Workspace skill").getUnclippedBoundsInRoot().top)
+            assertEquals(bounds, row.bounds())
+            assertTrue(bounds.top < text("Workspace skill").bounds().top)
             input().performTextReplacement("/re")
             input().performTextReplacement("/rev")
-            assertTrue(
-                text("Workspace skill").getUnclippedBoundsInRoot().top <
-                    text("Workflow").getUnclippedBoundsInRoot().top,
-            )
+            assertTrue(text("Workspace skill").bounds().top < text("Workflow").bounds().top)
             text("Workflow").performClick()
             input().assertTextContains("/review ")
             assertTrue(checkNotNull(editor).uiState.value.mentions(target).isEmpty())
@@ -215,14 +176,13 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
             // The popup is anchored at its bottom. A shorter popup moves even the first row.
             val popup = tag("composer-workflow-popup")
             val workflow = awaitLabel("Workflow")
-            val height = popup.getUnclippedBoundsInRoot().height
-            val bounds = workflow.getUnclippedBoundsInRoot()
+            val height = popup.bounds().height
+            val bounds = workflow.bounds()
             gate.release.countDown()
             waitGone(hasText("Personal skill"))
-            text("Workspace skill").assertDoesNotExist()
-            text("/review-new").assertDoesNotExist()
-            assertEquals(height, popup.getUnclippedBoundsInRoot().height)
-            assertEquals(bounds, workflow.getUnclippedBoundsInRoot())
+            assertMissing("Workspace skill", "/review-new")
+            assertEquals(height, popup.bounds().height)
+            assertEquals(bounds, workflow.bounds())
             input().performTextReplacement("/revi")
             awaitLabel("Workspace skill").performClick()
             assertEquals(
@@ -240,13 +200,13 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         waitExists(hasText("Personal skill"))
         input().performTextReplacement("/review-m")
         val row = awaitLabel("Personal skill")
-        val bounds = row.getUnclippedBoundsInRoot()
+        val bounds = row.bounds()
         app.fixture.chats.interceptCommandPath(SKILLS) {
             errorResponse("BAD_REQUEST", "Unavailable", 400)
         }
         (app.realtimeService as TestRealtimeService).invalidate(ChatChanges(workspaceSkills = true))
         waitExists(hasText("Couldn’t load skills"))
-        assertEquals(bounds, row.getUnclippedBoundsInRoot())
+        assertEquals(bounds, row.bounds())
         row.performClick()
         assertEquals(personal, checkNotNull(editor).uiState.value.mentions(target).single().target)
     }
@@ -259,14 +219,14 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         waitExists(hasText("Workspace skill"))
         input().performTextReplacement("/review")
         val popup = tag("composer-workflow-popup")
-        val height = popup.getUnclippedBoundsInRoot().height
+        val height = popup.bounds().height
         app.fixture.chats.interceptCommandPath(SKILLS) {
             errorResponse("FORBIDDEN", "Unavailable", 403)
         }
         (app.realtimeService as TestRealtimeService).invalidate(ChatChanges(workspaceSkills = true))
         waitExists(hasText("Couldn’t load skills"))
         text("Workspace skill").assertDoesNotExist()
-        assertEquals(height, popup.getUnclippedBoundsInRoot().height)
+        assertEquals(height, popup.bounds().height)
         awaitLabel("Workflow").performClick()
         input().assertTextContains("/review ")
         assertTrue(checkNotNull(editor).uiState.value.mentions(target).isEmpty())
@@ -299,10 +259,10 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
                 input().performClick().performTextInput("/review")
                 awaitConversation { catalog.started.count == 0L }
                 waitExists(hasText("Workspace skill"))
-                input().performKeyInput { pressKey(Key.DirectionDown) }
+                input().press(Key.DirectionDown)
                 catalog.release.countDown()
                 waitExists(hasText(expectedLabel))
-                input().performKeyInput { pressKey(Key.Enter) }
+                input().press(Key.Enter)
                 awaitConversation {
                     model.uiState.value.mentions(target).singleOrNull()?.target == workspace
                 }
@@ -315,7 +275,7 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         openProjectChat()
         val model = checkNotNull(editor)
         input().performClick().performTextInput("Before ")
-        compose.runOnIdle {
+        onIdle {
             assertTrue(model.addFeedback(target, ComposerFeedbackSelection("Quoted")))
         }
         val draft = checkNotNull(model.uiState.value.draft(target))
@@ -365,10 +325,8 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         text("Personal skill").performClick()
         tag(search).assertDoesNotExist()
         input().assertIsFocused()
-        assertEquals(
-            personal.copy(name = "review"),
-            checkNotNull(editor).uiState.value.mentions(target).single().target,
-        )
+        val expected = personal.copy(name = "review")
+        assertEquals(expected, checkNotNull(editor).uiState.value.mentions(target).single().target)
         assertTrue(app.fixture.inputs.isEmpty())
     }
 
@@ -394,10 +352,10 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
             waitExists(hasText("Workflows and skills") and popup)
             val rows =
                 listOf("/review", "/review-pr").map { awaitMatch(hasText(it) and hasClickAction()) }
-            val before = rows.map { it.getUnclippedBoundsInRoot() }
+            val before = rows.map { it.bounds() }
             gate.release.countDown()
             waitExists(hasText("Workflows") and popup)
-            assertEquals(before, rows.map { it.getUnclippedBoundsInRoot() })
+            assertEquals(before, rows.map { it.bounds() })
             input().performTextReplacement("Use /other")
             waitExists(hasText("No matching workflows"))
             input().performTextReplacement("Use /rev")
@@ -443,7 +401,7 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
                 model.skillWorkspaces?.current(projectDest) != null &&
                     model.uiState.value.journal != null
             }
-            compose.runOnIdle {
+            onIdle {
                 model.selectDestination(newChat, DraftSendDestination(CHAT_PROJECT))
             }
             input().performClick().performTextInput("/rev")

@@ -2,7 +2,6 @@ package ai.okou.android.state
 
 import ai.okou.android.connectors.ConnectorTarget
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.listSaver
@@ -60,12 +59,3 @@ fun rememberConnectorDirectory(
     ) {
         ConnectorDirectoryState(target = initialTarget)
     }
-
-@Composable
-internal fun rememberConnectorPermissionsOpen(targetKey: String): MutableState<Boolean> =
-    rememberSaveable(targetKey) { mutableStateOf(false) }
-
-@Composable
-internal fun rememberConnectorEditorDiscardConfirmation(
-    editorKey: String,
-): MutableState<Boolean> = rememberSaveable(editorKey) { mutableStateOf(false) }

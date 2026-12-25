@@ -17,8 +17,7 @@ import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.rememberPendingInteraction
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.restoreFocusIfKeyboard
-import ai.okou.android.state.rememberEarlierRepliesExpanded
-import ai.okou.android.state.rememberSlowSendShown
+import ai.okou.android.state.rememberSavedBoolean
 import ai.okou.android.updateFocusOutline
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -61,6 +60,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.LongState
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -68,6 +68,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -161,7 +162,10 @@ internal fun ConversationMessageRow(
     failureContent: @Composable (HistoryMessage) -> Unit = { ConversationFailureCard(it) },
 ) {
     val message = entry.message
-    val codeActions = code?.copy(beforeDiagramResize = beforeDiagramResize)
+    val codeActions =
+        remember(code, beforeDiagramResize) {
+            code?.copy(beforeDiagramResize = beforeDiagramResize)
+        }
     when {
         message.role == HistoryRole.User ->
             Box(
@@ -186,7 +190,7 @@ internal fun ConversationMessageRow(
                 val summary = entry.summary
                 val work = entry.work
                 val shownSummary = summary?.takeIf { it.hasContent(work.size) }
-                var expanded by rememberEarlierRepliesExpanded()
+                var expanded by rememberSavedBoolean()
                 // Search and returning from a page show the work at once; only the reader's own
                 // tap unfolds it, on the chevron's motion.
                 var unfolds by remember { mutableStateOf(false) }
@@ -228,11 +232,12 @@ internal fun ConversationMessageRow(
                             if (work.any { it.id == returningReply }) expanded = true
                         }
                     }
-                    if (work.isNotEmpty())
+                    if (work.isNotEmpty() && (expanded || unfolds))
                         WorkDisclosure(
                             expanded,
                             animate = unfolds,
                             beforeResize = beforeEarlierRepliesResize,
+                            onCollapsed = { unfolds = false },
                         ) {
                             ConversationReplyTimeline {
                                 for (earlier in work) {
@@ -450,14 +455,19 @@ private fun WorkDisclosure(
     expanded: Boolean,
     animate: Boolean,
     beforeResize: () -> Unit,
+    onCollapsed: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    val state = remember { MutableTransitionState(expanded) }
-    state.targetState = expanded
     val motion = animate && !rememberReducedMotion()
+    val state = remember { MutableTransitionState(expanded && !motion) }
+    state.targetState = expanded
     if (motion && !state.isIdle) {
         val resize by rememberUpdatedState(beforeResize)
         LaunchedEffect(Unit) { while (true) withFrameNanos { resize() } }
+    }
+    if (!expanded && state.isIdle && !state.currentState) {
+        val collapsed by rememberUpdatedState(onCollapsed)
+        LaunchedEffect(Unit) { collapsed() }
     }
     AnimatedVisibility(
         state,
@@ -630,7 +640,16 @@ private fun MessageBody(
                     remember(message.id, message.blocks, host.context) {
                         message.userMessageLinks(host.context)
                     }
-                candidates.mapValues { (_, targets) -> targets.filter(host::canOpen) }
+                if (candidates.isEmpty()) emptyMap()
+                else
+                    remember(candidates, host) {
+                            derivedStateOf(structuralEqualityPolicy()) {
+                                candidates.mapValues { (_, targets) ->
+                                    targets.filter(host::canOpen)
+                                }
+                            }
+                        }
+                        .value
             }
             .orEmpty()
     val codeRestore = code?.returning?.takeIf { it.target.messageId == message.id }
@@ -742,7 +761,10 @@ private fun MessageBody(
             artifactTurnKey,
             links,
         )
-    val replyLinks = links?.withReplyPreviews(replyArtifacts)
+    val replyLinks =
+        remember(links, replyArtifacts?.openInlineImage) {
+            links?.withReplyPreviews(replyArtifacts)
+        }
     val highlighted = bodyHighlight?.target?.highlighted == true
     val foreground =
         when {
@@ -790,6 +812,17 @@ private fun MessageBody(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (message.role == HistoryRole.User) {
+                val userMessageLinks =
+                    if (userActions != null && userLinks.isNotEmpty()) {
+                        remember(userActions, userLinks, selectionState, message.id) {
+                            UserMessageLinks(
+                                userActions,
+                                userLinks,
+                                selectionState,
+                                "${message.id}/user",
+                            )
+                        }
+                    } else null
                 UserMessageBlocks(
                     blocks = message.blocks,
                     style = style,
@@ -797,10 +830,7 @@ private fun MessageBody(
                     mutedForeground = mutedForeground,
                     quoteBorderColor = quoteBorderColor,
                     trigger = message.trigger,
-                    links =
-                        userActions?.let {
-                            UserMessageLinks(it, userLinks, selectionState, "${message.id}/user")
-                        },
+                    links = userMessageLinks,
                 )
             } else {
                 val proseModifier =
@@ -836,7 +866,18 @@ private fun MessageBody(
                         HistoryBlockKind.Error ->
                             Text(block.text, proseModifier, style = style, color = foreground)
                         HistoryBlockKind.Text ->
-                            if (markdown != null)
+                            if (markdown != null) {
+                                val codeBody =
+                                    remember(code, message.id, index, restoreCodeReply) {
+                                        code?.let {
+                                            ConversationCodeBody(
+                                                it,
+                                                message.id,
+                                                index,
+                                                restoreCodeReply,
+                                            )
+                                        }
+                                    }
                                 markdown.Content(
                                     index,
                                     layoutCurrent,
@@ -849,19 +890,12 @@ private fun MessageBody(
                                     },
                                     replyLinks,
                                     compactReply = earlierReply,
-                                    code =
-                                        code?.let {
-                                            ConversationCodeBody(
-                                                it,
-                                                message.id,
-                                                index,
-                                                restoreCodeReply,
-                                            )
-                                        },
+                                    code = codeBody,
                                     restoreLinkReply = restoreLinkReply,
                                     proseStartInset = proseStartInset,
                                 )
-                            else Text(block.text, proseModifier, style = style, color = foreground)
+                            } else
+                                Text(block.text, proseModifier, style = style, color = foreground)
                     }
                 }
             }
@@ -1291,7 +1325,7 @@ private fun LegacyFailureCard(message: HistoryMessage, content: @Composable () -
 /** Most sends are confirmed at once, so only a slow one says that it is still on its way. */
 @Composable
 private fun rememberSlowSend(messageId: String): Boolean {
-    var slow by rememberSlowSendShown(messageId)
+    var slow by key(messageId) { rememberSavedBoolean() }
     LaunchedEffect(messageId) {
         delay(OkouMotion.sendingIndicatorDelayMillis.toLong())
         slow = true

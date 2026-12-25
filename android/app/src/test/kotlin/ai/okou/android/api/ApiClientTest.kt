@@ -1,40 +1,25 @@
 package ai.okou.android.api
 
+import ai.okou.android.*
 import ai.okou.android.api.generated.OrganizationRole
-import ai.okou.android.releaseLatches
-import ai.okou.android.requireRequest
 import java.util.concurrent.CountDownLatch
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.async
-import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.*
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
-import okhttp3.mockwebserver.Dispatcher
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.RecordedRequest
-import okhttp3.mockwebserver.SocketPolicy
+import okhttp3.mockwebserver.*
 import okio.Buffer
 import okio.GzipSink
 import okio.buffer
-import org.junit.After
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Before
-import org.junit.Test
 
 class ApiClientTest {
     private val server = MockWebServer()
 
-    @Before
-    fun start() {
-        server.start()
-    }
+    @Before fun start() = server.start()
 
-    @After
-    fun stop() {
-        server.shutdown()
-    }
+    @After fun stop() = server.shutdown()
 
     private fun client(
         tokens: WorkspaceTokenProvider = WorkspaceTokenProvider { "workspace-token" },
@@ -129,10 +114,8 @@ class ApiClientTest {
                     api.conversationShareVisibility("share-1")
                 }
                     .exceptionOrNull()
-                assertTrue(
-                    "Expected incompatible response for $body; actual=$result",
-                    result is ApiFailure.IncompatibleResponse,
-                )
+                val diagnostic = "Expected incompatible response for $body; actual=$result"
+                assertTrue(diagnostic, result is ApiFailure.IncompatibleResponse)
             }
         }
     }
@@ -291,10 +274,8 @@ class ApiClientTest {
                     .setResponseCode(426),
             )
             assertEquals(OrganizationRole.ADMIN, api.organization().role)
-            assertEquals(
-                "FIXTURE_ERROR",
-                expectFailure<ApiFailure.Http> { api.organization() }.code,
-            )
+            val actual = expectFailure<ApiFailure.Http> { api.organization() }.code
+            assertEquals("FIXTURE_ERROR", actual)
             val rejected = expectFailure<ApiFailure.Http> { api.organization() }
             assertEquals(500, rejected.status)
             assertNull(rejected.code)

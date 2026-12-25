@@ -114,7 +114,6 @@ function createSubmitMessage(
   );
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.create.imageSize$
 function createComposerSignalsWithDraft(
   workspaceDraft: WorkspaceDraftEntry,
   options: WorkspaceComposerOptions = {},
@@ -148,14 +147,12 @@ function createComposerSignalsWithDraft(
   return project ? { ...composer, project } : composer;
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.create.imageSize$
 export function createComputerChatComposer() {
   return createComposerSignalsWithDraft(createWorkspaceDraftSignals(), {
     dialog: "navigate",
   });
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.create.imageSize$
 export function createForwardChatComposerSignals(
   forward: ChatForwardContext,
   onOptimisticSend: () => void,
@@ -173,7 +170,6 @@ export function createForwardChatComposerSignals(
  * A dialog composer that starts a new thread from its own unsaved
  * draft and keeps the current page.
  */
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.create.imageSize$
 export function createInPlaceChatComposerSignals(
   onOptimisticSend: (threadId: string, submission: ComposerSubmission) => void,
   title: string,
@@ -199,7 +195,6 @@ export const setWorkspaceComposerContext$ = command(
   },
 );
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.create.imageSize$
 export const workspaceChatComposerSignals$ = computed((get) => {
   const context = get(internalWorkspaceComposerContext$);
   if (!context) {

@@ -9,43 +9,27 @@ import android.view.MotionEvent
 import android.view.Window
 import android.view.WindowManager.LayoutParams.MATCH_PARENT
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.*
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.*
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpRect
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import androidx.compose.ui.unit.height
 import androidx.core.view.WindowCompat
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import kotlinx.coroutines.*
+import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 import org.robolectric.shadows.ShadowDialog
 
 @Config(sdk = [35], qualifiers = "en-rUS-w1180dp-h820dp")
@@ -56,8 +40,6 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
     private fun text(label: String) = compose.onNodeWithText(label)
 
     private fun backButton() = compose.onNodeWithContentDescription("Back")
-
-    private fun SemanticsNodeInteraction.bounds(): DpRect = getUnclippedBoundsInRoot()
 
     private fun textBounds(label: String): DpRect = text(label).assertIsDisplayed().bounds()
 
@@ -368,12 +350,8 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
         val lifecycle = PageLifecycleTracker()
         compose.setOkouContent {
             CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
-                TwoPageSheet(
-                    detail,
-                    "Options",
-                    "Details",
-                    modifier = Modifier.testTag("options"),
-                ) { entryDetail ->
+                val modifier = Modifier.testTag("options")
+                TwoPageSheet(detail, "Options", "Details", modifier = modifier) { entryDetail ->
                     lifecycle.Track(entryDetail)
                     if (entryDetail) {
                         Text("Detail body", Modifier.height(72.dp))
@@ -762,11 +740,8 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
                 pinActions = true,
                 feedback = SettingsSheetFeedback(snackbar),
                 progress = {
-                    ContentReadProgress(
-                        R.string.okou_back,
-                        visible = true,
-                        modifier = Modifier.testTag("sheet-progress"),
-                    )
+                    val modifier = Modifier.testTag("sheet-progress")
+                    ContentReadProgress(R.string.okou_back, visible = true, modifier = modifier)
                 },
                 actions = { TextButton({}) { Text("Cancel") } },
             ) {
@@ -915,10 +890,8 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
         showFailureAndWait(scope, emptySnackbar, "Could not load options.")
         val emptyNotice = textBounds("Could not load options.")
         val titleBounds = title.assertIsDisplayed().bounds()
-        assertTrue(
-            "Feedback $emptyNotice overlaps header $titleBounds or has zero height",
-            emptyNotice.top >= titleBounds.bottom && emptyNotice.height > 0.dp,
-        )
+        val diagnostic = "Feedback $emptyNotice overlaps header $titleBounds or has zero height"
+        assertTrue(diagnostic, emptyNotice.top >= titleBounds.bottom && emptyNotice.height > 0.dp)
 
         // Opening a sheet with an active failure keeps short options clear of the notice.
         showFailureAndWait(scope, activeSnackbar, "Could not send message.")
@@ -940,10 +913,8 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
         compose.runOnIdle { showingConnectors.value = false }
         val lastOptionBounds = textBounds("Connectors")
         val restoredNotice = textBounds("Could not send message.")
-        assertTrue(
-            "Feedback $restoredNotice covers restored options ($lastOptionBounds)",
-            lastOptionBounds.bottom <= restoredNotice.top,
-        )
+        val failureMessage = "Feedback $restoredNotice covers restored options ($lastOptionBounds)"
+        assertTrue(failureMessage, lastOptionBounds.bottom <= restoredNotice.top)
     }
 
     @Test

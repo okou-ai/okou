@@ -1,26 +1,13 @@
 package ai.okou.android.chat
 
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.resolvePalette
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.toArgb
+import ai.okou.android.*
+import androidx.compose.material3.*
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import build.raft.mermaid.core.MermaidParseResult
 import build.raft.mermaid.core.MermaidParser
-import build.raft.mermaid.layout.DiagramPalette
-import build.raft.mermaid.layout.DrawLine
-import build.raft.mermaid.layout.DrawPolygon
-import build.raft.mermaid.layout.DrawPolyline
-import build.raft.mermaid.layout.DrawRect
-import build.raft.mermaid.layout.DrawText
-import build.raft.mermaid.layout.LayoutScene
-import build.raft.mermaid.layout.SceneColor
-import build.raft.mermaid.layout.ScenePoint
-import build.raft.mermaid.layout.TextStyle
+import build.raft.mermaid.layout.*
 import build.raft.mermaid.layout.simple.FixedWidthTextMeasurer
 import java.util.Locale
 import kotlinx.coroutines.test.runTest
@@ -157,15 +144,9 @@ class ConversationCodeSourceTest {
     fun sqlStringsAndCommentsAndChangedDiffLinesHaveDistinctRoles() {
         val colors = lightColorScheme()
         val sql = codeHighlight("select '--from' -- limit", "sql", colors, colors.surface)
-        assertEquals(
-            listOf("select", "'--from'", "-- limit"),
-            sql.tokens(),
-        )
+        assertEquals(listOf("select", "'--from'", "-- limit"), sql.tokens())
         val diff = codeHighlight("@@ range\n unchanged\n-old\n+new", "diff", colors, colors.surface)
-        assertEquals(
-            listOf("@@ range", "-old", "+new"),
-            diff.tokens(),
-        )
+        assertEquals(listOf("@@ range", "-old", "+new"), diff.tokens())
         assertEquals(3, diff.spanStyles.map { it.item.color }.distinct().size)
     }
 
@@ -292,10 +273,8 @@ class ConversationCodeSourceTest {
         assertEquals(text, readable.text)
         assertEquals(3, readable.spanStyles.size)
         assertEquals(FontWeight.SemiBold, readable.spanStyles.first().item.fontWeight)
-        assertEquals(
-            readable.spanStyles.map { it.start to it.end },
-            moved.spanStyles.map { it.start to it.end },
-        )
+        val expectedPair = readable.spanStyles.map { it.start to it.end }
+        assertEquals(expectedPair, moved.spanStyles.map { it.start to it.end })
         for (span in moved.spanStyles) {
             val ink = span.item.color.luminance()
             assertTrue((gray.luminance() + 0.05f) / (ink + 0.05f) >= 4.5f)
@@ -333,17 +312,11 @@ class ConversationCodeSourceTest {
 
         val dockerSample = "from alpine:3.20\nWORKDIR /app\n# note"
         val docker = codeHighlight(dockerSample, "dockerfile", colors, colors.surfaceContainerLow)
-        assertEquals(
-            listOf("from", "3.20", "WORKDIR", "# note"),
-            docker.tokens(),
-        )
+        assertEquals(listOf("from", "3.20", "WORKDIR", "# note"), docker.tokens())
 
         val makeSample = ".PHONY: build\napp.o: app.c\nCC := clang\n\t\$CC main.c # build"
         val make = codeHighlight(makeSample, "makefile", colors, colors.surfaceContainerLow)
-        assertEquals(
-            listOf(".PHONY", "app.o", "CC", "\$CC", "# build"),
-            make.tokens(),
-        )
+        assertEquals(listOf(".PHONY", "app.o", "CC", "\$CC", "# build"), make.tokens())
 
         assertEquals("INI", codeLanguageName("ini"))
         assertEquals("Config", codeLanguageName("conf"))
@@ -368,16 +341,10 @@ class ConversationCodeSourceTest {
                     colors,
                     colors.surface,
                 )
-            assertEquals(
-                listOf("WORKDIR", "ENTRYPOINT", "\"/bin/app\""),
-                trDocker.tokens(),
-            )
+            assertEquals(listOf("WORKDIR", "ENTRYPOINT", "\"/bin/app\""), trDocker.tokens())
             val trSql =
                 codeHighlight("SELECT DISTINCT id FROM t LIMIT 5", "SQL", colors, colors.surface)
-            assertEquals(
-                listOf("SELECT", "DISTINCT", "FROM", "LIMIT", "5"),
-                trSql.tokens(),
-            )
+            assertEquals(listOf("SELECT", "DISTINCT", "FROM", "LIMIT", "5"), trSql.tokens())
         } finally {
             Locale.setDefault(previousLocale)
         }
@@ -562,19 +529,15 @@ class ConversationCodeSourceTest {
                 0xffededf9.toInt(),
             )
         val scene = LayoutScene(100.0, 100.0, labels).withColors(request)
-        assertEquals(
-            listOf(SceneColor("#d3d4d5"), custom),
-            scene.commands.filterIsInstance<DrawText>().map { it.style.color },
-        )
+        val expected = listOf(SceneColor("#d3d4d5"), custom)
+        assertEquals(expected, scene.commands.filterIsInstance<DrawText>().map { it.style.color })
     }
 
     private fun statements(line: (Int) -> String) = (1..201).joinToString("\n", transform = line)
 
     private fun assertRejectedAfterUpstreamAdmission(source: String, name: String = source) {
-        assertTrue(
-            "Expected a valid upstream $name",
-            MermaidParser.parse(source) is MermaidParseResult.Success,
-        )
+        val diagnostic = "Expected a valid upstream $name"
+        assertTrue(diagnostic, MermaidParser.parse(source) is MermaidParseResult.Success)
         assertNull("Expected $name to stay as source", parseConversationMermaid(source))
     }
 

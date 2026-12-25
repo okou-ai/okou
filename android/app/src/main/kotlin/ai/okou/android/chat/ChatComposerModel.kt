@@ -6,7 +6,6 @@ import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.scopeHash
 import ai.okou.android.auth.workspaceStorageKey
-import ai.okou.android.workflows.WorkflowRepository
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,8 +67,8 @@ internal constructor(
     sendActions: ComposerSendActions? = null,
     onMessageAccepted: () -> Unit = {},
     internal val mentionSource: ComposerMentions? = null,
-    internal val workflowCatalog: WorkflowRepository? = null,
-    onWorkflowsAccepted: (Set<String>) -> Unit = workflowCatalog?.let { it::recordUse } ?: {},
+    internal val workflowCatalog: ComposerWorkflowCatalog? = null,
+    onWorkflowsAccepted: (Set<String>) -> Unit = {},
     internal val workspaceFiles: ComposerWorkspaceFiles? = null,
     internal val skillWorkspaces: ComposerSkillWorkspaces? = null,
     skillInvalidations: Flow<ChatChanges> = emptyFlow(),
@@ -124,6 +123,8 @@ internal constructor(
             if (id != resyncId) draftChanged(id)
         }
     }
+
+    internal fun isWorkspaceAuthorized(): Boolean = connection.current()
 
     internal fun isVoiceAuthorized(): Boolean = connection.current()
 

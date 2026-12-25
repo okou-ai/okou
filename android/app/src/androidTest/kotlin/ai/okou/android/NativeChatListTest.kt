@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.feature.settings.R as SettingsR
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -10,19 +11,12 @@ import android.view.KeyEvent
 import androidx.test.core.app.takeScreenshot
 import androidx.test.core.graphics.writeToTestStorage
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.uiautomator.By
-import androidx.test.uiautomator.BySelector
-import androidx.test.uiautomator.Direction
-import androidx.test.uiautomator.StaleObjectException
+import androidx.test.uiautomator.*
 import java.util.UUID
-import java.util.concurrent.ConcurrentLinkedQueue
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicBoolean
 import okhttp3.mockwebserver.MockResponse
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -42,7 +36,7 @@ class NativeChatListTest {
             val projectName = "Research"
             text(projectName).click()
             // As on iOS, the inbox below the projects waits for its own first chat.
-            text(R.string.chat_empty)
+            text(ChatListR.string.chat_empty)
             takeScreenshot().writeToTestStorage("android-list-empty-project")
             text(projectName).longClick()
             text(UiR.string.composer_new).click()
@@ -52,18 +46,18 @@ class NativeChatListTest {
             device.awaitChatList(app)
             for ((filter, title) in
                 listOf(
-                    R.string.chat_unread to R.string.chat_empty_unread,
-                    R.string.chat_archived to R.string.chat_empty_archived,
-                    R.string.chat_muted to R.string.chat_empty_muted,
+                    ChatListR.string.chat_unread to ChatListR.string.chat_empty_unread,
+                    ChatListR.string.chat_archived to ChatListR.string.chat_empty_archived,
+                    ChatListR.string.chat_muted to ChatListR.string.chat_empty_muted,
                 )) {
                 desc(R.string.chat_filter).click()
                 text(filter).click()
                 text(title)
                 assertFalse(device.hasObject(app.pkgText(projectName)))
-                if (filter == R.string.chat_archived) {
+                if (filter == ChatListR.string.chat_archived) {
                     takeScreenshot().writeToTestStorage("android-list-empty-archived")
                 }
-                text(R.string.chat_show_all).click()
+                text(ChatListR.string.chat_show_all).click()
                 text(projectName)
             }
         }
@@ -105,8 +99,8 @@ class NativeChatListTest {
             val launchedAt = SystemClock.elapsedRealtime()
             launch()
             desc(R.string.chat_filter).click()
-            text(R.string.chat_unread).click()
-            device.awaitChatFilter(app, R.string.chat_unread)
+            text(ChatListR.string.chat_unread).click()
+            device.awaitChatFilter(app, ChatListR.string.chat_unread)
             // An unread Project remains visible with its chat rows folded.
             text("Research")
             Log.i(
@@ -117,12 +111,12 @@ class NativeChatListTest {
             assertTrue(!device.hasObject(app.pkgText("Personal chat")))
             release.countDown()
             // The third failed read says so over the rows it keeps, and offers another.
-            text(R.string.chat_refresh_failed)
+            text(ChatListR.string.chat_refresh_failed)
             text("Research")
             fail.set(false)
-            text(R.string.recovery_retry).click()
-            text(R.string.chat_empty_unread)
-            device.assertGone(app.pkgText(R.string.chat_refresh_failed))
+            text(UiR.string.recovery_retry).click()
+            text(ChatListR.string.chat_empty_unread)
+            device.assertGone(app.pkgText(ChatListR.string.chat_refresh_failed))
         }
 
     private class CachedHome(
@@ -251,7 +245,7 @@ class NativeChatListTest {
                     hasObject(target)
                 }
             }
-            assertNotNull(device.waitObject(By.text(app.getString(R.string.chat_loading))))
+            assertNotNull(device.waitObject(By.text(app.getString(ChatListR.string.chat_loading))))
             takeScreenshot().writeToTestStorage("android-list-loading")
             device.openChatListSettings(app)
             text(R.string.settings)
@@ -266,10 +260,8 @@ class NativeChatListTest {
                 "Expected workspace search IME visibility to be true"
             }
             text(R.string.chat_search_recent)
-            assertTrue(
-                "Blank workspace search made catalog requests: $searchRequests",
-                searchRequests.isEmpty(),
-            )
+            val diagnostic = "Blank workspace search made catalog requests: $searchRequests"
+            assertTrue(diagnostic, searchRequests.isEmpty())
             takeScreenshot().writeToTestStorage("android-list-search")
             chooseSearchType(R.string.chat_search_artifacts)
             awaitIme(scenario, visible = false) {
@@ -284,7 +276,7 @@ class NativeChatListTest {
             revealText("Research")
             device.assertGone(By.text("Project chat"))
             text("Research").longClick()
-            val renameAction = text(R.string.chat_rename_confirm)
+            val renameAction = text(ChatListR.string.chat_rename_confirm)
             takeScreenshot().writeToTestStorage("android-project-row-menu")
             renameAction.click()
             text(UiR.string.instructions_save)
@@ -302,23 +294,23 @@ class NativeChatListTest {
             firstHistory.countDown()
             text("Native history reply")
             text("Research")
-            desc(R.string.chat_actions).click()
+            desc(ChatListR.string.chat_actions).click()
             val find = app.getString(R.string.conversation_find)
             text(find)
-            val manageChat = app.getString(R.string.chat_manage)
-            val renameChat = app.getString(R.string.chat_rename_confirm)
+            val manageChat = app.getString(ChatListR.string.chat_manage)
+            val renameChat = app.getString(ChatListR.string.chat_rename_confirm)
             text(manageChat)
             assertFalse(device.hasObject(By.text(renameChat)))
             takeScreenshot().writeToTestStorage("android-conversation-menu")
             text(manageChat).click()
             text(renameChat)
-            text(R.string.chat_delete)
+            text(ChatListR.string.chat_delete)
             text(manageChat)
-            text(R.string.chat_mute)
+            text(ChatListR.string.chat_mute)
             device.assertGone(app.pkgText(find))
             takeScreenshot().writeToTestStorage("android-conversation-manage-chat")
-            text(R.string.chat_status).click()
-            text(R.string.chat_status_done)
+            text(ChatListR.string.chat_status).click()
+            text(ChatListR.string.chat_status_done)
             takeScreenshot().writeToTestStorage("android-conversation-manage-status")
             device.pressBackKey()
             text(renameChat)
@@ -354,14 +346,14 @@ class NativeChatListTest {
             revealText("Personal chat")
             text("Personal chat").longClick()
             text(manageChat)
-            text(R.string.chat_archive)
+            text(ChatListR.string.chat_archive)
             assertFalse(device.hasObject(By.text(renameChat)))
             takeScreenshot().writeToTestStorage("android-chat-row-menu")
             text(manageChat).click()
             text(renameChat)
-            text(R.string.chat_status)
+            text(ChatListR.string.chat_status)
             text(manageChat)
-            device.assertGone(app.pkgText(app.getString(R.string.chat_archive)))
+            device.assertGone(app.pkgText(app.getString(ChatListR.string.chat_archive)))
             takeScreenshot().writeToTestStorage("android-chat-row-manage-chat")
             device.pressBackKey()
             device.assertGone(By.text(manageChat))
@@ -393,17 +385,17 @@ class NativeChatListTest {
                 device.assertGone(app.pkgDesc(UiR.string.okou_back))
                 takeScreenshot().writeToTestStorage("android-list-home-two-pane")
                 val filter = app.getString(R.string.chat_filter)
-                val inbox = app.pkgText(R.string.chat_inbox)
-                val newProject = app.pkgText(R.string.chat_project_create)
+                val inbox = app.pkgText(ChatListR.string.chat_inbox)
+                val newProject = app.pkgText(ChatListR.string.chat_project_create)
                 desc(filter).click()
-                text(R.string.chat_inbox)
+                text(ChatListR.string.chat_inbox)
                 instrumentation.setInTouchMode(false)
                 // The popup can close without the accessibility event that pressBack() awaits.
                 device.pressBackKey()
                 device.assertGone(inbox, "Chat filter popup stayed open after Back")
                 device.awaitKeyboardFocus(app.pkgDesc(filter))
                 assertTrue(device.pressDPadCenter())
-                text(R.string.chat_inbox)
+                text(ChatListR.string.chat_inbox)
                 assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_MOVE_END))
                 device.awaitKeyboardFocus(newProject)
                 // Mark all as read stands between the filters and New project and takes focus only
@@ -411,14 +403,14 @@ class NativeChatListTest {
                 assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_MOVE_HOME))
                 device.awaitKeyboardFocus(inbox)
                 repeat(2) { assertTrue(device.pressDPadDown()) }
-                device.awaitKeyboardFocus(app.pkgText(R.string.chat_archived))
+                device.awaitKeyboardFocus(app.pkgText(ChatListR.string.chat_archived))
                 assertTrue(device.pressDPadCenter())
-                text(R.string.chat_empty_archived)
+                text(ChatListR.string.chat_empty_archived)
                 device.awaitKeyboardFocus(app.pkgDesc(filter))
-                device.awaitChatFilter(app, R.string.chat_archived)
+                device.awaitChatFilter(app, ChatListR.string.chat_archived)
                 text("Native history reply")
                 assertTrue(device.pressDPadCenter())
-                text(R.string.chat_inbox)
+                text(ChatListR.string.chat_inbox)
                 assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_MOVE_END))
                 device.awaitKeyboardFocus(newProject)
                 // Down from the last action wraps around to the first filter.
@@ -449,10 +441,10 @@ class NativeChatListTest {
             val list = device.awaitChatList(app).visibleBounds
             val edge = (48 * app.resources.displayMetrics.density).toInt()
             assertTrue(device.swipe(list.right - edge, rowY, list.left + edge, rowY, 16))
-            val message = app.pkgText(R.string.chat_undo_archived)
-            val undo = app.pkgText(R.string.chat_undo)
+            val message = app.pkgText(ChatListR.string.chat_undo_archived)
+            val undo = app.pkgText(ChatListR.string.chat_undo)
             val dismiss = app.pkgDesc(UiR.string.chat_feedback_dismiss)
-            fun awaitUndoLayout(stacked: Boolean) {
+            fun awaitUndoLayout(stacked: Boolean) =
                 device.assertEventually(
                     "Expected the Undo action group to be ${if (stacked) "stacked" else "inline"}",
                 ) {
@@ -466,7 +458,6 @@ class NativeChatListTest {
                         if (stacked) body.bottom <= button.top
                         else body.centerY() in button.top until button.bottom
                 }
-            }
             awaitUndoLayout(stacked = false)
             device.assertGone(personalChat, "Archived chat stayed in Inbox")
             takeScreenshot().writeToTestStorage("android-chat-list-undo")

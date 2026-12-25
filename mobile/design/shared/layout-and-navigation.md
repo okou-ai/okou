@@ -30,7 +30,7 @@ with input controls and navigation transitions.
   - Keep pane count stable while the keyboard opens or closes, align both panes
     to the same bottom baseline after IME avoidance, and move input controls
     smoothly with system IME inset animation. See
-    [short conversation windows](../../../android/design/features/composer.md#short-windows-and-keyboard).
+    [short conversation windows](../features/composer.md#short-windows-and-keyboard).
   - Phones, tablets, split-screen, and continuous foldable windows follow these
     same size rules.
 - **iOS:**
@@ -47,10 +47,10 @@ with input controls and navigation transitions.
 ## App bars
 
 Inbox/Sidebar has no traditional top bar background or divider: its header
-holds the workspace switcher at the start and one floating capsule at the end
-combining the list menu and the return-to-chat control, while account/Settings,
+holds the workspace switcher at the start and a floating trailing capsule for
+the list menu (joined by `Back to chat` on Android phones), while account/Settings,
 `New Message`, and search sit in a thumb-reach bottom bar
-([Inbox](../../../android/design/features/inbox.md#home-toolbar)). Conversation
+([Inbox](../features/inbox.md#home-toolbar)). Conversation
 headers float over the transcript with no bar background or divider, and
 grouped Settings/sheet bars sit directly on `GroupedBackground` with no
 divider. Content scrolls behind floating top and bottom bars while standing
@@ -62,21 +62,21 @@ clear of them at rest.
     `360dp` phone width on Home, `10dp` in the `320dp` two-pane list, and
     `16dp` in wider single panes). The Inbox header keeps this same baseline
     height and horizontal padding without a `TopAppBar` container.
-  - **Titles:** Default `titleLarge` for Settings, For You, tool details, and
-    Full Code; centered `labelLarge` browsing scope on media/preview toolbars
-    ([continuous browsing](../../../android/design/features/artifacts.md#continuous-browsing));
-    `titleMedium` (`17sp` SemiBold) on
-    [conversation titles](../../../android/design/features/conversation.md#transcript-and-app-bar).
+  - **Titles:** Default `titleMedium` (`17sp` SemiBold) for Settings, tool
+    details, Full Code, media/preview toolbars (showing the open file's name,
+    middle-truncated, or the originating list scope while unknown per
+    [Artifacts](../features/artifacts.md#preview-framing-and-containers)), and
+    [conversation titles](../features/conversation.md#transcript-and-app-bar);
+    `titleLarge` (`22sp` SemiBold, `Title 2`) for the For You header.
   - **Actions:** Standalone `IconButton` controls use a `48 × 48dp` minimum
     touch target with a centered `40dp` visual state layer and `4dp` gaps
     between adjacent toolbar actions. Floating controls in the Inbox header and
     bottom bar stand `8–12dp` apart.
   - **Conversation bar:** Back and the `⋮` overflow are
     [floating controls](components.md#floating-controls) over the transcript,
-    with no divider under the bar; the title stays between them because the
-    model picker opens from it. Share mode keeps a plain bar with Close and a
-    divider
-    ([Conversation](../../../android/design/features/conversation.md#transcript-and-app-bar)).
+    with no divider under the bar; the title and optional Project subtitle sit
+    between them. Share mode keeps a plain bar with Close and a divider
+    ([Conversation](../features/conversation.md#transcript-and-app-bar)).
   - **Behind floating bars:** The Inbox header, chat header, and composer have
     no ground of their own. The list runs on for `32dp` behind them and
     dissolves into the page's ground on a smooth curve: full where the bar's
@@ -97,15 +97,16 @@ clear of them at rest.
     scroll-edge blur (limited to the status bar band via content insets in the
     chat transcript so text under the header's glass controls stays sharp; the
     sidebar workspace name fades out when rows scroll under the header) with
-    the bottom scroll edge hidden everywhere. Search uses a solid `.hard` top
+    the bottom scroll edge hidden everywhere. Search uses a solid hard top
     scroll edge so results end cleanly under its header.
 
 ## Full-screen entry screens
 
-Restoring a session, sign-in, verification, workspace preparation and
-selection, empty workspace access, access recovery, signing out, and required
-updates share one leading-aligned full-screen entry layout so the brand stays
-anchored from one step to the next:
+Workspace preparation and selection, empty workspace access, access recovery,
+signing out, and Android required updates share one leading-aligned full-screen
+entry layout so the brand stays anchored from one step to the next (for the
+first-party sign-in and verification screens' `76`/`60` wordmark and `Title`
+`28` heading hierarchy, see [Workspace — Sign-in](../features/workspace.md#sign-in)):
 
 | Element         | Shared specification                                                                                                                                      |
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -130,21 +131,27 @@ changes and material status updates to assistive technologies.
     chevron for a workspace. Only `Create workspace` (without a workspace) and
     the required update's commit are amber; the rest are tonal.
   - Shows a `20dp` indeterminate indicator after `250ms` (static arc at reduced
-    motion) following the title; restoring shows the brand alone, then
-    `Restoring your session…` after the same delay.
+    motion) following the title on checking/loading entry steps; initial session
+    restoration instead renders the centered `56dp` textured loading mark on
+    `Background` with no wordmark and no delay (TalkBack announces `Restoring
+    your session…`).
   - Load failure shows `Couldn’t load your session or workspace`, plus `Trying
     again automatically. Check your connection.` while the read retries.
 - **iOS:**
-  - Places the `96pt` wordmark in a `>= 44pt` leading link (`Okou home`) above
-    vertically centered content inside `440pt` readable width.
-  - The first sign-in screen combines providers—Apple first (when offered, via
-    native Sign in with Apple), then Google, Microsoft, and Slack with bundled
-    `20pt` marks—`"or"`, the email field, and one unified `Continue` transfer
-    flow (sign-in or sign-up); extra verification or recovery hands off to the
-    sign-in SDK flow.
-  - Restoring shows `Restoring your session…`; load failure shows `Unable to
-    sign in` with `Try again` (primary amber) and `Open Okou on the web`
-    (secondary outline).
+  - Non-sign-in entry/recovery pages place the `96pt` wordmark in a `>= 44pt`
+    leading link (`Okou home`) above vertically centered content inside `440pt`
+    readable width. First-party sign-in uses a `76pt` leading wordmark above a
+    centered `64pt` brand symbol and `Title` (`28pt` SemiBold) heading (`60pt`
+    centered wordmark on follow-up steps), combining providers—Apple first (when
+    offered, via native Sign in with Apple), then Google, Microsoft, and Slack
+    with bundled `20pt` marks—`"or"`, the email field, and one unified
+    `Continue` transfer flow (sign-in or sign-up); extra verification or
+    recovery hands off to the sign-in SDK flow.
+  - Restoring shows `Restoring your session…` immediately; load failure shows
+    `Unable to sign in` with `Try again` (primary amber) and `Open Okou on the
+    web` (secondary outline). Required updates present a centered
+    non-dismissible empty-state view (`download` glyph on the `52pt` circle,
+    compact primary CTA, no wordmark).
 
 ## External links
 
@@ -217,10 +224,11 @@ platforms.
   - For WebView profile isolation and implementation constraints, see
     [Authenticated In-App WebView](../../../docs/android/android-development.md#authenticated-in-app-webview).
 - **iOS:**
-  - Does not host an authenticated first-party `WKWebView` session: first-party
-    web pages (such as `Open Okou on web`, `Open on Web`, and account security)
-    open in the system browser, while Cloud Browser live viewers open in an
-    in-app Safari view controller that refreshes session state on dismissal.
+  - Does not host an authenticated first-party in-app web view session:
+    first-party web pages (such as `Open Okou on web`, `Open on Web`, and
+    account security) open in the system browser, while Cloud Browser live
+    viewers open in an in-app Safari view controller that refreshes session
+    state on dismissal.
 
 ## Back and restoration
 
@@ -243,14 +251,14 @@ and restores focus while active write locks hold the panel open.
   | Origin                         | What Back restores                                                                                                                                                                |
   | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
   | Chat list                      | Workspace, filter, expanded Projects, scroll position, and originating row focus                                                                                                  |
-  | Workspace search hub           | Query, category, secondary filter, scroll position, and row focus (following [workspace search return rules](../../../android/design/features/workspace-search.md#navigation-and-return)) |
+  | Workspace search hub           | Query, category, secondary filter, scroll position, and row focus (following [workspace search return rules](../features/workspace-search.md#navigation-and-return)) |
   | Find in conversation           | Query, match list position, and focus after visiting a hit; exiting Find restores conversation, draft, and reading anchor                                                         |
   | Tool details and editors       | Returns to the omnibox hub (preserving query, category, filter, and scroll) or to the contextual origin (chat, resources, or automation rule)                                     |
   | Settings                       | Child page returns to its parent Settings page; exiting Settings restores the prior chat, draft, or list                                                                          |
   | Preview or system confirmation | Restores the originating control or a surviving control in the same scope                                                                                                         |
 
-  - **Nested adaptive panels:** In multi-level adaptive panels (such as Chat
-    options and batch mail review), Back returns one level within the panel and
+  - **Nested adaptive panels:** In multi-level adaptive panels (such as
+    `Add to chat` and batch mail review), Back returns one level within the panel and
     restores originating focus (after dismissing IME and honoring any discard
     guard). At the panel root, Back dismisses the modal natively (including
     Android 14+ predictive sheet dismiss); active write locks hold the panel

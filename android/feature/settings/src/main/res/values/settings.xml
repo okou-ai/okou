@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources xmlns:tools="http://schemas.android.com/tools">
-    <string name="settings_built_in_tools" tools:ignore="UnusedResources">Built-in tools</string>
+<resources>
+    <string name="settings_built_in_tools">Built-in tools</string>
     <string name="settings_tool_scope">Applies in “%1$s”. These tools use credits.</string>
     <string name="settings_tool_web_search_detail">Search the web with Okou’s built-in search.</string>
     <string name="settings_tool_image_generation_detail">Create images with built-in models.</string>
@@ -26,8 +26,8 @@
     <string name="settings_email_refresh_failed">Couldn’t refresh. Showing the last loaded subscription.</string>
     <string name="settings_email_refreshing">Updating email subscription</string>
     <string name="settings_email_save_failed">Couldn’t confirm the email subscription change.</string>
-    <string name="settings_account_security" tools:ignore="UnusedResources">Account and security</string>
-    <string name="settings_model_accounts" tools:ignore="UnusedResources">Subscriptions</string>
+    <string name="settings_account_security">Account and security</string>
+    <string name="settings_model_accounts">Subscriptions</string>
     <string name="settings_accounts_scope">Choose the subscription accounts you use in “%1$s”.</string>
     <string name="settings_accounts_scope_empty">Subscriptions in “%1$s”</string>
     <string name="settings_account_provider_chatgpt" translatable="false">ChatGPT</string>
@@ -87,7 +87,7 @@
     <string name="settings_credits_unlimited">Unlimited</string>
     <string name="settings_credits_unavailable_value">Unavailable</string>
     <string name="settings_credits_less_than">&lt; %1$s</string>
-    <string name="settings_credit_balance" tools:ignore="UnusedResources">Credit balance</string>
+    <string name="settings_credit_balance">Credit balance</string>
     <string name="settings_credit_scope">Okou credits in “%1$s”</string>
     <string name="settings_credit_unavailable">Couldn’t refresh the balance. Showing the last loaded balance.</string>
     <string name="settings_credit_member">Personal usage pack</string>
@@ -168,7 +168,7 @@
     <string name="settings_model_effort_max">Max</string>
     <string name="settings_model_effort_ultra">Ultra</string>
     <string name="settings_refreshing_model_accounts">Refreshing subscriptions</string>
-    <string name="settings_model_usage" tools:ignore="UnusedResources">Model usage</string>
+    <string name="settings_model_usage">Model usage</string>
     <string name="settings_model_usage_scope">Subscription token usage in “%1$s”.</string>
     <string name="settings_refreshing_model_usage">Refreshing model usage</string>
     <string name="settings_model_usage_refresh_failed">Couldn’t refresh model usage. Showing the last loaded usage.</string>
@@ -189,7 +189,7 @@
     <string name="settings_model_usage_chart_summary">%1$s: %2$s</string>
     <string name="settings_model_usage_chart_selected">%1$s: %2$s. %3$s: %4$s</string>
     <string name="settings_refreshing_credit_balance">Refreshing credit balance</string>
-    <string name="settings_proactive_services" tools:ignore="UnusedResources">Proactive services</string>
+    <string name="settings_proactive_services">Proactive services</string>
     <string name="settings_proactive_scope">These settings apply in “%1$s”.</string>
     <string name="settings_proactive_loading">Loading proactive services</string>
     <string name="settings_proactive_needs_timezone">Choose a time zone to schedule delivery.</string>
@@ -225,7 +225,7 @@
     <string name="settings_notifications_off">Off</string>
     <string name="settings_notifications_unavailable">Unavailable</string>
     <string name="settings_notifications_unavailable_detail">Push notifications require Google Play services.</string>
-    <string name="settings_developer_options" tools:ignore="UnusedResources">Developer options</string>
+    <string name="settings_developer_options">Developer options</string>
     <string name="settings_developer_build_commit">Build commit</string>
     <string name="settings_debug_run_title">Run debug logs</string>
     <string name="settings_debug_run_warning">For Okou engineers only. Enabling logs waives Zero Data Retention (ZDR). Every run you start in this workspace before the cutoff is logged in full across devices. Turning off Developer options won’t stop logging.</string>
@@ -250,7 +250,7 @@
     <string name="settings_push_diagnostics_foreground">Skipped while workspace was in the foreground</string>
     <string name="settings_push_diagnostics_available">Available</string>
     <string name="settings_push_diagnostics_recent">Recent push records</string>
-    <string name="settings_feature_switches" tools:ignore="UnusedResources">Feature switches</string>
+    <string name="settings_feature_switches">Feature switches</string>
     <string name="settings_feature_switches_search">Search feature switches</string>
     <string name="settings_feature_switches_all_maintainers">All maintainers</string>
     <string name="settings_feature_switches_maintainer_value">Maintainer: %1$s</string>
@@ -268,7 +268,7 @@
     <string name="settings_feature_switches_beta">Beta</string>
     <string name="settings_feature_switches_alpha">Alpha</string>
     <string name="settings_feature_switches_internal">Internal</string>
-    <string name="settings_open_source_licenses" tools:ignore="UnusedResources">Open source licenses</string>
+    <string name="settings_open_source_licenses">Open source licenses</string>
     <string name="settings_licenses_search">Search licenses</string>
     <string name="settings_licenses_empty">No matching licenses</string>
     <string name="settings_licenses_unavailable">Couldn’t read the bundled licenses</string>

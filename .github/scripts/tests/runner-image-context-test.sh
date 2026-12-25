@@ -443,7 +443,7 @@ def collect_workflow_closure(workflow_jobs_map, skip_scripts=()):
 
 
 def select_turbo_ci_jobs(jobs):
-    """Select prepare plus all turbo.yml jobs gated on ci-changed/consumers and their downstream jobs."""
+    """Select preflight plus all turbo.yml jobs gated on ci-changed/consumers and their downstream jobs."""
     tokens = (
         "ci-changed",
         "turbo-runner-consumer-needed",
@@ -468,7 +468,7 @@ def select_turbo_ci_jobs(jobs):
             if any(dep in closure for dep in needs):
                 closure.add(name)
                 changed = True
-    closure.add("prepare")
+    closure.add("preflight")
     return closure
 
 
@@ -517,6 +517,10 @@ assert ".github/scripts/tests/runner-firewall-contract-workflow-test.sh" in crat
 # 4. Collect transitive action & script closures for crates, turbo, and runner-image.
 universal_actions = {".github/actions/detect-release", ".github/actions/toolchain-init"}
 crates_only_independent_tests = {".github/scripts/tests/runner-firewall-contract-workflow-test.sh"}
+preflight_admission_scripts = {
+    ".github/scripts/checks/check-pr-ci-capacity.sh",
+    ".github/scripts/checks/detect-native-only.sh",
+}
 
 crates_actions, crates_scripts = collect_workflow_closure(
     {
@@ -531,7 +535,8 @@ turbo_actions, turbo_scripts = collect_workflow_closure(
         ".github/workflows/turbo.yml": select_turbo_ci_jobs,
         ".github/workflows/runner-image.yml": None,
         ".github/workflows/runner-image-architecture.yml": None,
-    }
+    },
+    skip_scripts=preflight_admission_scripts,
 )
 runner_image_actions, runner_image_scripts = collect_workflow_closure(
     {

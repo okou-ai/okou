@@ -5309,10 +5309,13 @@
     }
   },
   "projectGit": {
+    "agentsNoCli": "Aucun agent de code pris en charge détecté",
+    "agentsNoCliHint": "Installez Claude Code, Codex ou Antigravity sur cet ordinateur pour suivre leur état et approuver les demandes ici.",
     "agentsRunning": "{{n}} en cours",
     "agentsUnsupported": "Mettez à jour Okou Node pour voir les agents locaux",
     "agentsWaiting": "{{n}} en attente d’approbation",
     "allow": "Autoriser",
+    "approvalActionFailed": "Impossible d’envoyer la décision. Réessayez ou répondez dans le terminal.",
     "cancel": "Annuler",
     "clean": "Aucun changement",
     "cleanHint": "Les modifications de ce dossier apparaîtront ici.",
@@ -5323,6 +5326,11 @@
     "deny": "Refuser",
     "denyReasonPlaceholder": "Motif (facultatif)",
     "denyWithReason": "Motif",
+    "desktopAgentsEnableHint": "Ouvrez Okou sur votre Mac, allez dans Réglages → Autorisations et activez Coding Agents.",
+    "desktopAgentsNotEnabled": "Coding Agents non activés",
+    "desktopAgentsOutdated": "Mise à jour de Coding Agents requise",
+    "desktopAgentsUpdateHint": "Ouvrez Okou sur votre Mac, allez dans Réglages → Autorisations et mettez à jour Coding Agents.",
+    "desktopTerminalFallback": "Ancienne version d’Okou Desktop ? Exécuter dans le Terminal",
     "diff": "Diff",
     "empty": "Aucune modification du texte",
     "emptyFile": "Fichier vide",
@@ -5335,6 +5343,8 @@
     "harnessClaude": "Claude Code",
     "harnessCodex": "Codex",
     "hooksMissing": "Hooks non installés",
+    "hooksOutdated": "Les hooks doivent être mis à jour",
+    "hooksUntrusted": "Hooks pas encore approuvés",
     "largeHint": "Consultez les modifications sur votre ordinateur.",
     "noAgents": "Aucun agent actif",
     "noCommits": "Aucun commit",
@@ -6968,18 +6978,21 @@
         "onceOn": "Une fois le {{date}} à {{time}}",
         "outcome": {
           "cancelled": "Annulé",
+          "cancelledAfterStart": "Annulée après le démarrage",
           "completed": "Terminé",
           "failed": "Échec de l’exécution",
           "insufficientCredits": "Ignoré par manque de crédits",
           "queued": "En attente",
           "rejected": "Non démarré",
-          "running": "En cours"
+          "running": "En cours",
+          "withdrawn": "Retirée avant le démarrage"
         },
         "repeatEvery": "Chaque {{interval}}",
         "repeats": "Se répète",
         "runAt": "Exécuter à",
         "saveSchedule": "Enregistrer la planification",
         "time": "Heure ({{timezone}})",
+        "timeUnknown": "Heure inconnue",
         "updateScheduleAria": "Mettre à jour l’automatisation planifiée"
       },
       "types": {

@@ -7,7 +7,7 @@ Model selection, model accounts, and subscription token usage live in
 `Member balances`, and `Credit usage` Settings pages specified below. iOS does
 not currently ship these Settings pages—iOS surfaces per-run credit usage inside
 conversations (see
-[conversation credit usage](../../../android/design/features/conversation.md#credit-usage))
+[conversation credit usage](conversation.md#credit-usage))
 and routes workspace billing/balance inspection to Web via `Open Okou on web`
 under Settings `Workspace`.
 
@@ -127,7 +127,7 @@ Back previews and returns to Settings Overview.
   [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
   displaying a `Total credits` card, then one card of provider rows per category
   under the category's name and total, using the same formatting rules as
-  [conversation credit usage](../../../android/design/features/conversation.md#credit-usage).
+  [conversation credit usage](conversation.md#credit-usage).
   Navigable threads include an `Open chat` action that closes Settings into that
   chat (failing closed with feedback if the chat is no longer accessible).
 - **Empty states:** Show `No usage in this billing period.` or `No usage in this

@@ -136,6 +136,20 @@ echo hook > ops/ios-simulator-runner/job-started.sh
 commit simulator-hook
 selection=scripts-needed expect true EVENT_NAME=merge_group MERGE_GROUP_BASE_SHA="$before_hook"
 expect false EVENT_NAME=merge_group MERGE_GROUP_BASE_SHA="$before_hook"
+for path in mobile/design/principles.md docs/ios/mobile-design-system.md docs/docs.md REVIEW.md \
+  scripts/check-mobile-design-docs.py scripts/check-mobile-design-docs.test.py; do
+  before_design_doc=$(git rev-parse HEAD)
+  mkdir -p "$(dirname "$path")"
+  echo doc > "$path"
+  commit "change-$path"
+  selection=scripts-needed expect true EVENT_NAME=merge_group MERGE_GROUP_BASE_SHA="$before_design_doc"
+  expect false EVENT_NAME=merge_group MERGE_GROUP_BASE_SHA="$before_design_doc"
+done
+before_ios_readme=$(git rev-parse HEAD)
+echo readme > ios/README.md
+commit change-ios-readme
+selection=scripts-needed expect true EVENT_NAME=merge_group MERGE_GROUP_BASE_SHA="$before_ios_readme"
+expect true EVENT_NAME=merge_group MERGE_GROUP_BASE_SHA="$before_ios_readme"
 expect false EVENT_NAME=push PUSH_BEFORE_SHA="$(git rev-parse HEAD)"
 reject EVENT_NAME=merge_group MERGE_GROUP_BASE_SHA=missing-ref
 reject EVENT_NAME=merge_group MERGE_GROUP_BASE_SHA="$pr_head"

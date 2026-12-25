@@ -1,15 +1,8 @@
 package ai.okou.android.push
 
-import ai.okou.android.ComposeRuleFixture
-import ai.okou.android.ComposerRootApplication
-import ai.okou.android.MainActivity
-import ai.okou.android.TestAndroidPushService
+import ai.okou.android.*
 import ai.okou.android.auth.NativeSession
-import ai.okou.android.cancelAndJoinFixtureJobs
 import ai.okou.android.feature.settings.R as SettingsR
-import ai.okou.android.openChatListSettings
-import ai.okou.android.runAllCleanups
-import ai.okou.android.waitMainIdle
 import android.Manifest
 import android.app.NotificationManager
 import android.os.Looper
@@ -17,19 +10,11 @@ import android.provider.Settings
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.lifecycle.Lifecycle
-import androidx.test.core.app.ActivityScenario
-import androidx.test.core.app.ApplicationProvider
+import androidx.test.core.app.*
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
-import org.junit.After
+import kotlinx.coroutines.*
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -277,8 +262,8 @@ internal class NotificationOnboardingAndSettingsTest : ComposeRuleFixture {
             waitMainIdle(5_000) { registrations >= 1 }
             // Recreating while Settings is open keeps On on the first frame without blinking Off.
             scenario.recreate()
-            text("Notifications").performScrollTo().assertIsDisplayed()
-            text("On").assertIsDisplayed().assertIsEnabled()
+            text("Notifications").scrollAndAssertDisplayed()
+            text("On").assertDisplayedAndEnabled()
         }
     }
 
@@ -352,7 +337,7 @@ internal class NotificationOnboardingAndSettingsTest : ComposeRuleFixture {
         withMainActivity { scenario ->
             openSettingsNotifications()
             text("Notifications").assertIsDisplayed()
-            text("Off").assertIsDisplayed().assertIsEnabled()
+            text("Off").assertDisplayedAndEnabled()
             text(explanation).assertDoesNotExist()
             // Play Services becomes unavailable before the next click: tapping updates row to
             // disabled Unavailable without launching permission or system settings.

@@ -1,12 +1,10 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.*
 import ai.okou.android.ChatReplayFixture.uuid
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.HistorySnapshotVariant2
-import ai.okou.android.testHistoryEvent
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -44,10 +42,8 @@ internal class ConversationHistoryPaginationTest {
 
         assertEquals(listOf(cached.cursor, firstPage.cursor), service.requested)
         assertEquals(checkpoint(), cached)
-        assertEquals(
-            HistoryCheckpoint(CHAT_PERSONAL, cached.rows + firstRows + last, last.cursor),
-            result.checkpoint,
-        )
+        val expected = HistoryCheckpoint(CHAT_PERSONAL, cached.rows + firstRows + last, last.cursor)
+        assertEquals(expected, result.checkpoint)
         assertFalse(result.appendedInSinglePage)
     }
 
@@ -76,10 +72,8 @@ internal class ConversationHistoryPaginationTest {
             }
 
         assertEquals(listOf("page", "page", "snapshot", "page", "page"), starts)
-        assertEquals(
-            listOf(cached.cursor, firstPage.cursor, archive.cursor, tail.cursor),
-            service.requested,
-        )
+        val expected = listOf(cached.cursor, firstPage.cursor, archive.cursor, tail.cursor)
+        assertEquals(expected, service.requested)
         assertEquals(
             HistoryCheckpoint(CHAT_PERSONAL, listOf(archive, tail), tail.cursor, replaced = true),
             result.checkpoint,

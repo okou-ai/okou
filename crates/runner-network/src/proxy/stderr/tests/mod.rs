@@ -126,13 +126,19 @@ fn reemits_addon_warning_with_opaque_log_record() {
     assert_eq!(event.fields.len(), 1, "unexpected fields: {event:#?}");
 }
 
+fn assert_unattributed_warning(event: &CapturedEvent, line: &str) {
+    assert_eq!(event.level, Level::WARN);
+    assert_event_field(event, "message", "mitmdump stderr");
+    assert_event_field(event, "observed_bytes", &line.len().to_string());
+    assert_eq!(event.fields.len(), 2);
+}
+
 #[test]
 fn malformed_envelope_uses_ordinary_stderr_path() {
-    let line = "VM0_ADDON_EVENT not-json";
+    let line = "VM0_ADDON_EVENT not-json https://private.example/path";
     let event = capture_mitmdump_stderr_log(line);
 
-    assert_eq!(event.level, Level::WARN);
-    assert_event_field(&event, "message", &format!("stderr: {line}"));
+    assert_unattributed_warning(&event, line);
     assert!(!event.fields.contains_key("type"));
 }
 
@@ -145,8 +151,7 @@ fn malformed_envelope_with_certificate_deprecation_remains_warning() {
 
     let event = capture_mitmdump_stderr_log(&line);
 
-    assert_eq!(event.level, Level::WARN);
-    assert_event_field(&event, "message", &format!("stderr: {line}"));
+    assert_unattributed_warning(&event, &line);
 }
 
 #[test]
@@ -167,7 +172,8 @@ fn non_positive_peer_certificate_serial_deprecation_reemits_structured_info() {
             "reason",
             "non_positive_peer_certificate_serial_deprecation",
         );
-        assert_event_field(&event, "mitmdump_stderr", &line);
+        assert_event_field(&event, "observed_bytes", &line.len().to_string());
+        assert_eq!(event.fields.len(), 3);
     }
 }
 
@@ -191,8 +197,7 @@ fn related_certificate_stderr_remains_warning() {
 
         let event = capture_mitmdump_stderr_log(&line);
 
-        assert_eq!(event.level, Level::WARN);
-        assert_event_field(&event, "message", &format!("stderr: {line}"));
+        assert_unattributed_warning(&event, &line);
     }
 }
 
@@ -202,16 +207,14 @@ fn certificate_deprecation_without_source_remains_warning() {
 
     let event = capture_mitmdump_stderr_log(&line);
 
-    assert_eq!(event.level, Level::WARN);
-    assert_event_field(&event, "message", &format!("stderr: {line}"));
+    assert_unattributed_warning(&event, &line);
 }
 
 #[test]
 fn ordinary_mitmdump_stderr_remains_warning() {
-    let line = "ordinary mitmdump warning";
+    let line = "Client TLS handshake failed for private.example";
 
     let event = capture_mitmdump_stderr_log(line);
 
-    assert_eq!(event.level, Level::WARN);
-    assert_event_field(&event, "message", "stderr: ordinary mitmdump warning");
+    assert_unattributed_warning(&event, line);
 }

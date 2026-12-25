@@ -104,6 +104,16 @@ signal as the final positional argument to asynchronous commands. Use the client
 `fetchOptions.signal` at the HTTP boundary. After an uncancellable await,
 call `signal.throwIfAborted()` before starting more work or committing effects.
 
+Code under `signals/` receives the owner's signal as an argument. Do not read
+`pageSignal$` or `rootSignal$` with `get` there, because callers can no longer
+see or choose the lifetime. An `onRef` follow-up that must outlive its element is
+the exception; see
+[Use the owner that outlives the change](resize-observer.md#use-the-owner-that-outlives-the-change).
+`ccstate/no-get-signal` checks local signal declarations and direct imports of
+`pageSignal$` and `rootSignal$` in `signals/`, including renamed imports and
+namespace members. It does not exempt a callback based on its name. Review
+the lifetime of any follow-up that needs to run after unmount.
+
 Do not add arbitrary application deadlines or wrap requests in `Promise.race`
 to simulate cancellation. A race can stop the caller waiting while the
 underlying work continues. Propagate the owner's `AbortSignal` to each
@@ -120,9 +130,10 @@ For an initial read that a command already knows it needs, await the load
 command with the owner's signal. When the read must stay lazy, declare
 `createDemandReader(load)` in the owning factory and open it from setup,
 selection or mount with `set(openReader$, signal)`. The computed reads its
-reactive inputs and calls `reader.request(input)`. Only the command passes
-the signal to the loader. Independent requests can overlap, so keep any
-concurrency limits and stale-result checks at the relevant resource boundary.
+reactive inputs and calls `reader.request(input)`; it never reads a signal. Only
+the command passes the signal to the loader. Independent requests can overlap, so
+keep any concurrency limits and stale-result checks at the relevant resource
+boundary.
 
 Await or return finite work. At a DOM callback that cannot await, use
 `detach(save(signal), Reason.DomCallback)`. An empty catch or `void` leaves

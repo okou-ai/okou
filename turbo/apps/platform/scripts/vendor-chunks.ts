@@ -15,9 +15,6 @@ function vendorPackageName(moduleId: string): string | undefined {
   if (!isVendorModule(normalized)) {
     return undefined;
   }
-  if (normalized.endsWith("/packages/mermaid-lite/dist/mermaid.esm.min.mjs")) {
-    return "@okouai/mermaid-lite";
-  }
   // Use the last node_modules segment to handle pnpm paths and scoped names.
   const packagePath = normalized.slice(
     normalized.lastIndexOf("/node_modules/") + "/node_modules/".length,

@@ -26,13 +26,36 @@ CHECK_COVERAGE="${REPO_ROOT}/.github/scripts/checks/check-release-please-workspa
 CHECK_ACTION_PINS="${REPO_ROOT}/.github/scripts/checks/check-action-pins.py"
 PROMOTION="${REPO_ROOT}/ios/scripts/archive-promotion.py"
 
-PR_JSON=$(gh pr view release-please--branches--main --repo "$GITHUB_REPOSITORY" --json number,headRefOid,headRefName,baseRefOid,baseRefName 2>/dev/null || echo "")
-if [ -z "$PR_JSON" ]; then
-  echo "No release PR found, skipping"
+PRS_JSON=$(
+  gh pr list \
+    --repo "$GITHUB_REPOSITORY" \
+    --state open \
+    --head release-please--branches--main \
+    --base main \
+    --limit 100 \
+    --json number,state,isCrossRepository,headRefOid,headRefName,baseRefOid,baseRefName
+)
+OPEN_PRS_JSON=$(
+  jq -c '
+    if type != "array" then
+      error("expected pull request list")
+    else
+      [.[] | select(.state == "OPEN" and .isCrossRepository == false)]
+    end
+  ' <<<"$PRS_JSON"
+)
+pr_count=$(jq -r 'length' <<<"$OPEN_PRS_JSON")
+if [ "$pr_count" -eq 0 ]; then
+  echo "No open release PR found, skipping"
   exit 0
 fi
+if [ "$pr_count" -gt 1 ]; then
+  echo "::error::Expected at most one open release PR on release-please--branches--main targeting main, found ${pr_count}" >&2
+  exit 1
+fi
+PR_JSON=$(jq -c '.[0]' <<<"$OPEN_PRS_JSON")
 
-PR_NUMBER=$(jq -r .number <<<"$PR_JSON")
+PR_NUMBER=$(jq -er '.number | select(type == "number" and floor == . and . > 0)' <<<"$PR_JSON")
 PR_HEAD=$(jq -er '.headRefOid | select(type == "string" and test("^[0-9a-f]{40}$"))' <<<"$PR_JSON")
 PR_BASE=$(jq -er '.baseRefOid | select(type == "string" and test("^[0-9a-f]{40}$"))' <<<"$PR_JSON")
 if [ "$(jq -r .baseRefName <<<"$PR_JSON")" != main ]; then
@@ -110,12 +133,25 @@ fi
 printf '%s\n' "$RELEASE_VALIDATION_OUTPUT"
 echo "Release Please workspace coverage passed for exact head $PR_HEAD"
 
-# Publish decisions only for the revision whose complete diff and inputs we read.
-current_pr=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json headRefOid)
-if [ "$(jq -er .headRefOid <<<"$current_pr")" != "$PR_HEAD" ]; then
-  echo "Release PR head changed; leave its new revision to the next refresh."
-  exit 0
-fi
+# Publish decisions only for the open revision whose complete diff and inputs we read.
+ensure_release_pr_still_open() {
+  local phase_note=${1:-}
+  local current_pr current_state current_head
+
+  current_pr=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json state,headRefOid)
+  current_state=$(jq -er '.state | select(type == "string" and length > 0)' <<<"$current_pr")
+  current_head=$(jq -er '.headRefOid | select(type == "string" and test("^[0-9a-f]{40}$"))' <<<"$current_pr")
+  if [ "$current_state" != OPEN ] || [ "$current_head" != "$PR_HEAD" ]; then
+    if [ -n "$phase_note" ]; then
+      echo "Release PR changed or is no longer open ${phase_note}; leave its new revision to the next refresh."
+    else
+      echo "Release PR changed or is no longer open; leave its new revision to the next refresh."
+    fi
+    exit 0
+  fi
+}
+
+ensure_release_pr_still_open
 
 # Bot updates do not trigger pull_request CI. Metadata can reuse actual tests
 # from a main ancestor; other changes retain native validation on this head.
@@ -140,11 +176,7 @@ if [ "$native_needed" = true ]; then
       evidence_url=$(jq -er .runUrl <<<"$decision")
       create_gate_check ci-gate-ios success "Release metadata verified against main tests" "Native test inputs match the successful main run at ${evidence_url}. The merge queue checks the pinned toolchain and lint. The archive publisher verifies the actual toolchain after merge."
     else
-      current_pr=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json headRefOid)
-      if [ "$(jq -er .headRefOid <<<"$current_pr")" != "$PR_HEAD" ]; then
-        echo "Release PR head changed before dispatch; leave its new revision to the next refresh."
-        exit 0
-      fi
+      ensure_release_pr_still_open "before dispatch"
       gh workflow run ios.yml --repo "$GITHUB_REPOSITORY" --ref "$release_branch"
       echo "Dispatched iOS validation for release PR head $PR_HEAD"
     fi

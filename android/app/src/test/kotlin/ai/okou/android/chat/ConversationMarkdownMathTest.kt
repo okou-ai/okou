@@ -2,19 +2,12 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouMonoFontFamily
 import ai.okou.android.instructions.styleInstructionsMarkdown
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
-import org.commonmark.node.Block
-import org.commonmark.node.Code
-import org.commonmark.node.Link
-import org.commonmark.node.Node
+import org.commonmark.node.*
 import org.commonmark.node.Paragraph
-import org.commonmark.node.StrongEmphasis
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 class ConversationMarkdownMathTest {
@@ -25,10 +18,8 @@ class ConversationMarkdownMathTest {
         val source = "甲**$formula**乙\n\n- $formula\n\n> $formula\n\n$row"
         val document = parseConversationMarkdownWithLinks(source)
         val formulas = document.descendants().filterIsInstance<MarkdownMathInline>().toList()
-        assertEquals(
-            List(4) { formula.substring(2, formula.length - 2) },
-            formulas.map { it.formula.source },
-        )
+        val expectedList = List(4) { formula.substring(2, formula.length - 2) }
+        assertEquals(expectedList, formulas.map { it.formula.source })
         assertTrue(formulas.all { it.firstChild == null })
         assertEquals(
             4,
@@ -211,10 +202,8 @@ class ConversationMarkdownMathTest {
                 runId = "run-1",
             )
         val candidates = earlierReplyArtifacts(listOf(earlier))
-        assertEquals(
-            listOf(ReplyArtifact(chart, "Chart"), ReplyArtifact(diagram, "Diagram")),
-            candidates,
-        )
+        val expectedList = listOf(ReplyArtifact(chart, "Chart"), ReplyArtifact(diagram, "Diagram"))
+        assertEquals(expectedList, candidates)
 
         val latest =
             HistoryBlock(

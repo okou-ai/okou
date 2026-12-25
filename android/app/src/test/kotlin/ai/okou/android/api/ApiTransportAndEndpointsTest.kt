@@ -1,45 +1,20 @@
 package ai.okou.android.api
 
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.FixtureHttpsServer
-import ai.okou.android.InstructionsApiFixture
-import ai.okou.android.TEST_APP_VERSION
+import ai.okou.android.*
 import ai.okou.android.api.generated.ApiHeaders
 import ai.okou.android.auth.CanonicalWorkspaceSession
-import ai.okou.android.chat.HistoryCursor
-import ai.okou.android.chat.HistoryEvent
-import ai.okou.android.chat.readHistoryNdjson
-import ai.okou.android.chat.toHistoryBatch
-import ai.okou.android.enqueueBody
-import ai.okou.android.historyEventWire
-import ai.okou.android.requireRequest
+import ai.okou.android.chat.*
 import ai.okou.android.testImageContext
 import java.io.InterruptedIOException
 import java.net.SocketTimeoutException
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.async
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.*
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Request
-import okhttp3.mockwebserver.Dispatcher
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.RecordedRequest
-import okhttp3.mockwebserver.SocketPolicy
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import okhttp3.mockwebserver.*
+import org.junit.Assert.*
 import org.junit.Test
 
 class ApiTransportAndEndpointsTest {
@@ -76,7 +51,7 @@ class ApiTransportAndEndpointsTest {
     }
 
     @Test
-    fun canonicalConditionalRequestsKeepOwnerVersionHeadersAndIntentionalEmptyContent() {
+    fun canonicalConditionalRequestsKeepOwnerVersionHeadersAndIntentionalEmptyContent(): Unit =
         runBlocking {
             InstructionsApiFixture().use { fixture ->
                 val initial = fixture.service.personalInstructions()
@@ -88,14 +63,12 @@ class ApiTransportAndEndpointsTest {
                 assertEquals("Bearer fixture-token", sent.getHeader("Authorization"))
                 assertEquals("Android", sent.getHeader(ApiHeaders.TYPE_HEADER))
                 assertEquals(TEST_APP_VERSION, sent.getHeader(ApiHeaders.VERSION_HEADER))
-                val body = Json.parseToJsonElement(sent.body.clone().readUtf8()).jsonObject
+                val body = parseJsonObject(sent.body.clone().readUtf8())
                 assertEquals(setOf("content", "ifVersion"), body.keys)
-                assertEquals(content, body.getValue("content").jsonPrimitive.content)
-                assertEquals(initial.version, body.getValue("ifVersion").jsonPrimitive.content)
-                assertEquals(
-                    "",
-                    fixture.service.updatePersonalInstructions("", saved.version).content,
-                )
+                assertEquals(content, body.str("content"))
+                assertEquals(initial.version, body.str("ifVersion"))
+                val actual = fixture.service.updatePersonalInstructions("", saved.version).content
+                assertEquals("", actual)
                 val conflict =
                     expectFailure<ApiFailure.Http> {
                         fixture.service.updatePersonalInstructions(
@@ -124,7 +97,6 @@ class ApiTransportAndEndpointsTest {
                 }
             }
         }
-    }
 
     @Test
     fun retryAfterDoesNotRoundDownAValidServerDate() {
@@ -148,7 +120,7 @@ class ApiTransportAndEndpointsTest {
     }
 
     @Test
-    fun closeShutsDownTheDispatcherBeforeIdleTlsEvictionCompletes() {
+    fun closeShutsDownTheDispatcherBeforeIdleTlsEvictionCompletes(): Unit =
         FixtureHttpsServer().use { fixture ->
             fixture.server.enqueueBody("ok")
             fixture.server.start()
@@ -176,7 +148,6 @@ class ApiTransportAndEndpointsTest {
                 client.connectionPool.evictAll()
             }
         }
-    }
 
     @Test
     fun progressingHistoryAndArchiveReadsOutliveTheOrdinaryControlBudget() = runTest {

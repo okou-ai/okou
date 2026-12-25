@@ -9,6 +9,7 @@ struct ConversationCollectionRow: Equatable, Identifiable {
   /// Only the footer carries the terminal represented by this window. It has no layout cost.
   var readEventID: String?
   var animatesAvatar = false
+  var isStreaming = false
   var htmlPreviewEnabled = false
   var mediaGalleryEnabled = false
   var separatesQuestions = false
@@ -20,6 +21,7 @@ struct ConversationCollectionRow: Equatable, Identifiable {
   /// Avatar motion switches between `.animated` and `.still` inside the same fixed avatar frame.
   func hasSameMeasuredLayout(as other: Self) -> Bool {
     content == other.content && interiorDates == other.interiorDates
+      && isStreaming == other.isStreaming
       && htmlPreviewEnabled == other.htmlPreviewEnabled
       && mediaGalleryEnabled == other.mediaGalleryEnabled
       && separatesQuestions == other.separatesQuestions

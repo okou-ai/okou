@@ -1,399 +1,46 @@
 import Ably.Private
 import ChatData
 import ChatDataTestSupport
-import Foundation
+import ChatDomain
+import SwiftUI
 import Synchronization
 import XCTest
 
 @testable import Okou
 
 @MainActor
-final class RealtimeResourceRecoveryTests: XCTestCase {
-  func testDraftEchoDuringSaveReusesTheReceiptButStillReadsTheNextWebEdit() async throws {
-    let realtime = makeFixture()
-    try await attach(realtime)
-    let initial = try liveDraft("Start", revision: 1)
-    let first = try liveDraft("First edit", revision: 2)
-    let second = try liveDraft("Final edit", revision: 3)
-    let saving = DraftRequest(expectation(description: "First autosave"))
-    let continuing = DraftRequest(expectation(description: "Autosave of the latest input"))
-    let server = DraftServer(
-      remote: initial,
-      onCommit: { draft, sent in
-        XCTAssertFalse(sent)
-        if draft.draftUserMessage == first.draftUserMessage {
-          XCTAssertEqual(draft.sync, initial.sync)
-          await saving.intercept()
-          return try draftReceipt(first)
-        }
-        XCTAssertEqual(draft.draftUserMessage, second.draftUserMessage)
-        XCTAssertEqual(draft.sync, first.sync)
-        await continuing.intercept()
-        return try draftReceipt(second)
-      })
-    let workspace = server.http.workspace(draftsIn: CacheTestDirectory(owner: self))
-    defer {
-      realtime.onChange = nil
-      saving.release()
-      continuing.release()
-      await workspace.close().value
-    }
-    workspace.setPhase(.active)
-    workspace.prepareWorkspaceComposer(restoring: .success(nil))
-    let composer = workspace.newComposer
-    try await waitForBusinessResult(watching: composer) { composer.text == "Start" }
-    composer.text = "First edit"
-    await fulfillment(of: [saving.sent], timeout: 3)
-    let echo = expectation(description: "Ably delivers the commit before its HTTP response")
-    realtime.onChange = { change in
-      workspace.requestRefresh(change)
-      echo.fulfill()
-    }
-    try realtime.server.notify(
-      "draftChanged:new", channel: realtime.memberChannel,
-      data: ["epoch": 0, "revision": 2, "signature": try XCTUnwrap(first.sync).signature])
-    await fulfillment(of: [echo], timeout: 3)
-    composer.text = "Intermediate edit"
-    composer.text = "Final edit"
-    saving.release()
-    await fulfillment(of: [continuing.sent], timeout: 3)
-    let path = "/api/chat-drafts/composer"
-    XCTAssertEqual(
-      server.state.value.withLock { $0.paths }, ["GET " + path, "PUT " + path, "PUT " + path])
-
-    let web = try liveDraft("From Web", revision: 4)
-    server.remote = web
-    realtime.onChange = { workspace.requestRefresh($0) }
-    try realtime.server.notify(
-      "draftChanged:new", channel: realtime.memberChannel,
-      data: ["epoch": 0, "revision": 4, "signature": try XCTUnwrap(web.sync).signature])
-    continuing.release()
-    try await waitForBusinessResult(watching: composer) { composer.text == "From Web" }
-    XCTAssertEqual(
-      server.state.value.withLock { $0.paths },
-      ["GET " + path, "PUT " + path, "PUT " + path, "GET " + path])
-  }
-
-  func testBrowserActionNotificationRefreshesComputerAccessForTheThread() async throws {
-    let realtime = makeFixture()
-    try await attach(realtime)
-    let threadID = ConversationHistoryFixture.threadID
-    let token = "vm0_browser_user_action_" + String(repeating: "A", count: 43)
-    let cancelled = Mutex(false)
-    let refreshed = expectation(description: "The open card reads the cancellation from the API")
-    let browserAction: ChatHTTPFixture.Handler = { request in
-      guard matchesChatRequest(request, method: "GET", path: "/api/browser/user-actions/\(token)")
-      else { throw URLError(.unsupportedURL) }
-      let done = cancelled.withLock { $0 }
-      if done { refreshed.fulfill() }
-      let completedAt = done ? "\"\(storeDate)\"" : "null"
-      return ChatHTTPResponse(
-        body: """
-          {"requestToken":"\(token)","threadId":"\(threadID)","kind":"input",
-          "state":"\(done ? "cancelled" : "pending")","completedAt":\(completedAt),
-          "siteOrigin":"https://shop.example.invalid","callbackIds":{
-          "success":{"clientEventId":"\(storeEventID(1))","chatThreadSortEventId":"\(storeEventID(2))"},
-          "cancellation":{"clientEventId":"\(storeEventID(3))","chatThreadSortEventId":"\(storeEventID(4))"}},
-          "fields":[{"key":"city","label":"City","fieldKind":"text","required":true,
-          "control":{"tagName":"INPUT","inputType":"text"}}]}
-          """)
-    }
-    let history = ConversationHistoryFixture(count: 0, additional: browserAction)
-    let workspace = history.http.workspace()
-    defer {
-      realtime.onChange = nil
-      await workspace.close().value
-    }
-    await workspace.list.refresh(includingIndicators: false)
-    workspace.selectChat(threadID)
-    let conversation = try XCTUnwrap(workspace.selectedConversation)
-    conversation.approvals.activate()
-    let link = try XCTUnwrap(
-      ChatBrowserUserActionLink.parse(
-        "/browser/actions/\(token)?threadId=\(threadID)&callbackPrompt=Continue",
-        webURL: history.http.baseURL, threadID: threadID))
-    let card = conversation.approvals.browserUserAction(link)
-    guard case .action(let initial) = try await card.stateStore.get(card.lookup).value else {
-      return XCTFail("The input request should be available")
-    }
-    XCTAssertEqual(initial.state, .pending)
-
-    realtime.onChange = { change in
-      XCTAssertEqual(change, .computerAccess)
-      workspace.requestRefresh(change)
-    }
-    cancelled.withLock { $0 = true }
-    try realtime.server.notify(
-      "browserUserActionChanged:\(threadID)", channel: realtime.memberChannel)
-    await fulfillment(of: [refreshed], timeout: 3)
-    await workspace.resumePendingRefresh()?.value
-    guard case .action(let updated) = try await card.stateStore.get(card.lookup).value else {
-      return XCTFail("The cancelled request should remain readable")
-    }
-    XCTAssertEqual(updated.state, .cancelled)
-  }
-
-  func testSubscriptionDeadlineAllowsHTTPAndLaterAttachmentReadsTheMissedChange() async throws {
-    let deadline = HTTPResponseGate()
-    addTeardownBlock { deadline.open() }
-    let waiting = expectation(description: "The bounded subscription wait has started")
-    let bootstrap = WorkspaceReadBootstrap {
-      waiting.fulfill()
-      await deadline.wait()
-    }
-    let fixture = makeFixture(modelBootstrap: bootstrap)
-    let startupSwitchRequested = expectFeatureSwitchRequest(fixture)
-    let startup = fixture.beginRefresh([.startup])
-    await fulfillment(of: [waiting], timeout: 3)
-    deadline.open()
-    await startup.value
-    await fulfillment(of: [startupSwitchRequested], timeout: 3)
-    XCTAssertEqual(fixture.models.configuration?.defaultSelection.model, "codex-model")
-    XCTAssertEqual(fixture.metadata.requests.withLock { $0 }, fixture.expectedRequests(rounds: 1))
-
-    fixture.metadata.remoteModel.withLock { $0 = "claude-model" }
-    try await attach(fixture)
-    XCTAssertEqual(fixture.models.configuration?.defaultSelection.model, "claude-model")
-    XCTAssertEqual(fixture.metadata.requests.withLock { $0 }, fixture.expectedRequests(rounds: 2))
-  }
-
-  func testAttachedContinuityGapReadsFreshModelSettings() async throws {
-    let fixture = makeFixture()
-    await fixture.models.load()
-    try await attach(fixture)
-    let published = expectation(description: "Settings changed during a channel continuity gap")
-    fixture.publication = ("claude-model", published)
-    fixture.metadata.remoteModel.withLock { $0 = "claude-model" }
-    let switchRequested = expectFeatureSwitchRequest(fixture)
-    try fixture.server.attached(fixture.workspaceChannel)
-    await fulfillment(of: [published, switchRequested], timeout: 3)
-    await assertRecovered(fixture)
-  }
-
-  func testTransportReconnectionRecoversChangesWithoutAnotherNotification() async throws {
-    let fixture = makeFixture()
-    await fixture.models.load()
-    try await attach(fixture)
-    let disconnected = expectation(description: "SDK reports the fixture transport is unavailable")
-    fixture.unavailable = disconnected
-    try fixture.server.disconnect()
-    await fulfillment(of: [disconnected], timeout: 3)
-    XCTAssertEqual(fixture.sdk?.connection.state, .disconnected)
-    fixture.metadata.remoteModel.withLock { $0 = "claude-model" }
-    let published = expectation(description: "Resumed transport reads the missed server change")
-    fixture.publication = ("claude-model", published)
-    let switchRequested = expectFeatureSwitchRequest(fixture)
-    fixture.server.attachAutomatically()
-    fixture.service.retry()
-    await fulfillment(of: [published, switchRequested], timeout: 3)
-    await assertRecovered(fixture)
-  }
-
-  func testForegroundAuthorizationFailureWaitsForManualRetryAndReadsMissedChanges() async throws {
-    // The fixture's default retry sleep fails the test if a timer is scheduled.
-    let fixture = makeFixture()
-    await fixture.models.load()
-    fixture.service.setForeground(true)
-    try await attach(fixture)
-    let unavailable = expectation(description: "The failed subscription is reported")
-    fixture.unavailable = unavailable
-    try fixture.server.fail(fixture.workspaceChannel)
-    await fulfillment(of: [unavailable], timeout: 3)
-
-    fixture.metadata.remoteModel.withLock { $0 = "claude-model" }
-    let published = expectation(description: "Retry restores canonical settings")
-    fixture.publication = ("claude-model", published)
-    let connected = expectation(description: "Both subscriptions recover")
-    fixture.connected = connected
-    let switchRequested = expectFeatureSwitchRequest(fixture)
-    fixture.server.attachAutomatically()
-    fixture.service.retry()
-
-    await fulfillment(of: [connected, published, switchRequested], timeout: 3)
-    await assertRecovered(fixture)
-  }
-
-  func testForegroundConnectionFailureRetriesOnBackoffAndRestoresSubscriptionsAndPresence()
-    async throws
-  {
-    let gates = [HTTPResponseGate(), HTTPResponseGate(), HTTPResponseGate()]
-    addTeardownBlock { for gate in gates { gate.open() } }
-    let scheduled = (1...3).map { expectation(description: "Automatic retry \($0) is scheduled") }
-    let delays = Mutex<[Duration]>([])
-    let fixture = makeFixture(retrySleep: { delay in
-      let attempt = delays.withLock {
-        $0.append(delay)
-        return $0.count - 1
-      }
-      guard attempt < gates.count else { throw CancellationError() }
-      scheduled[attempt].fulfill()
-      await gates[attempt].wait()
-    })
-    await fixture.models.load()
-    fixture.service.setForeground(true)
-    try await attach(fixture)
-
-    // Reconnection keeps failing until the service accepts connections again.
-    try fixture.server.failConnections(statusCode: 500)
-    await fulfillment(of: [scheduled[0]], timeout: 3)
-    gates[0].open()
-    await fulfillment(of: [scheduled[1]], timeout: 3)
-    gates[1].open()
-    await fulfillment(of: [scheduled[2]], timeout: 3)
-
-    fixture.metadata.remoteModel.withLock { $0 = "claude-model" }
-    let published = expectation(description: "Recovered subscriptions read the missed change")
-    fixture.publication = ("claude-model", published)
-    let connected = expectation(description: "Both subscriptions recover")
-    fixture.connected = connected
-    let presence = expectation(description: "Foreground presence is entered again")
-    fixture.presence.expect(presence)
-    let switchRequested = expectFeatureSwitchRequest(fixture)
-    fixture.server.acceptConnections()
-    fixture.server.attachAutomatically()
-    gates[2].open()
-
-    await fulfillment(of: [connected, published, presence, switchRequested], timeout: 3)
-    await assertRecovered(fixture)
-    XCTAssertEqual(delays.withLock { $0 }, [.seconds(3), .seconds(3), .seconds(6)])
-  }
-
-  func testConnectionFailureWhileBackgroundedWaitsForForegroundAndReadsMissedChanges()
-    async throws
-  {
-    // The fixture's default retry sleep fails the test if a timer is scheduled.
-    let fixture = makeFixture()
-    await fixture.models.load()
-    try await attach(fixture)
-    let unavailable = expectation(description: "The failed connection is reported")
-    fixture.unavailable = unavailable
-    try fixture.server.failConnections(statusCode: 500)
-    await fulfillment(of: [unavailable], timeout: 3)
-
-    fixture.metadata.remoteModel.withLock { $0 = "claude-model" }
-    let published = expectation(description: "Foreground activation reads the missed change")
-    fixture.publication = ("claude-model", published)
-    let connected = expectation(description: "Foreground activation restores both subscriptions")
-    fixture.connected = connected
-    let switchRequested = expectFeatureSwitchRequest(fixture)
-    fixture.server.acceptConnections()
-    fixture.server.attachAutomatically()
-    fixture.service.setForeground(true)
-
-    await fulfillment(of: [connected, published, switchRequested], timeout: 3)
-    await assertRecovered(fixture)
-  }
-
-  private func assertRecovered(
-    _ fixture: RealtimeResourceHarness, file: StaticString = #filePath, line: UInt = #line
-  ) async {
-    await fixture.drain()
-    XCTAssertEqual(
-      fixture.models.configuration?.defaultSelection.model, "claude-model", file: file, line: line)
-    XCTAssertEqual(
-      fixture.metadata.requests.withLock { $0 }, fixture.expectedRequests(rounds: 3), file: file,
-      line: line)
-  }
-
-  private func makeFixture(
-    modelBootstrap: WorkspaceReadBootstrap? = nil,
-    retrySleep: @escaping @Sendable (Duration) async throws -> Void = { _ in
-      XCTFail("Only a foreground failure without an authorization error retries on a timer")
-      throw CancellationError()
-    }
-  ) -> RealtimeResourceHarness {
-    let fixture = RealtimeResourceHarness(modelBootstrap: modelBootstrap, retrySleep: retrySleep)
-    addTeardownBlock { @MainActor in await fixture.close() }
-    return fixture
-  }
-
-  // A model can be published from cached switches before the new switch request reaches HTTP.
-  private func expectFeatureSwitchRequest(
-    _ fixture: RealtimeResourceHarness, holding response: HTTPResponseGate? = nil
-  ) -> XCTestExpectation {
-    let requested = expectation(description: "The feature-switch request reaches the HTTP fixture")
-    fixture.metadata.nextFeatureSwitchRequest.withLock { handler in
-      handler = {
-        requested.fulfill()
-        await response?.wait()
-      }
-    }
-    return requested
-  }
-
-  private func attach(_ fixture: RealtimeResourceHarness) async throws {
-    fixture.service.start()
-    let result = await XCTWaiter.fulfillment(of: [fixture.attachRequests], timeout: 3)
-    _ = try XCTUnwrap(
-      result == .completed ? true : nil, "Missing workspace or member ATTACH: \(result)")
-    let connected = expectation(description: "Both durable subscriptions are connected")
-    let switchRequested = expectFeatureSwitchRequest(fixture)
-    fixture.connected = connected
-    try fixture.server.attached(fixture.workspaceChannel)
-    try fixture.server.attached(fixture.memberChannel)
-    await fulfillment(of: [connected, switchRequested], timeout: 3)
-    await fixture.drain()
-  }
-}
-
-@MainActor
-private final class RealtimeResourceHarness {
-  let server: RealtimeSocketFixture
-  let attachRequests = XCTestExpectation(description: "Workspace and member ATTACH on one socket")
-  let models: ChatModelStore
-  let http: ChatHTTPFixture
-  let metadata: RealtimeMetadataFixture
-  /// Foreground presence messages published by the SDK.
-  let presence = ProtocolProbe()
-  private let resources: WorkspaceResources
-  private let modelBootstrap: WorkspaceReadBootstrap?
-  private let retrySleep: @Sendable (Duration) async throws -> Void
-  let userID: String
-  let workspaceID: String
-  var workspaceChannel: String { server.workspaceChannel }
-  var memberChannel: String { server.memberChannel }
-  private var tasks: [Task<Void, Never>] = []
-  var sdk: ARTRealtime?
-  var connected: XCTestExpectation?
-  var unavailable: XCTestExpectation?
-  var publication: (String, XCTestExpectation)?
-  var onChange: ((ChatInvalidation) -> Void)?
-
-  lazy var service = RealtimeService(
-    userID: userID, workspaceID: workspaceID,
-    tokenProvider: { "fixture.jwt.token" },
-    onChange: { [weak self] change in
-      guard let self else { return }
-      onChange?(change)
-      if change == .realtimeResume || change == .realtimeGap {
-        modelBootstrap?.beginRecovery()
-      }
-      tasks.append(
-        Task { @MainActor [self] in
-          await models.refresh([change])
-          if let (model, expectation) = publication,
-            models.configuration?.defaultSelection.model == model
-          {
-            publication = nil
-            expectation.fulfill()
-          }
-        })
+final class LiveWorkspaceTests: XCTestCase {
+  private let subscriptions = XCTestExpectation(description: "Member and workspace subscriptions")
+  private let presence = ProtocolProbe()
+  private let user = UUID().uuidString
+  private let workspace = UUID().uuidString
+  private var ready: XCTestExpectation?
+  private var offline: XCTestExpectation?
+  private var changes = [ChatInvalidation]()
+  private var received: ((ChatInvalidation) -> Void)?
+  private lazy var wire = RealtimeSocketFixture(
+    clientID: user, workspaceID: workspace,
+    onSubscriptions: { [subscriptions] in subscriptions.fulfill() },
+    onPresenceEnter: { [presence] in presence.observe() })
+  private lazy var live = RealtimeService(
+    userID: user, workspaceID: workspace, tokenProvider: { "fixture.jwt.token" },
+    onChange: { [weak self] event in
+      self?.changes.append(event)
+      self?.received?(event)
     },
     onConnection: { [weak self] status in
-      guard let self else { return }
-      modelBootstrap?.connectionChanged(status)
-      if status == .connected {
-        let expectation = connected
-        connected = nil
-        expectation?.fulfill()
-      } else if status == .unavailable {
-        let expectation = unavailable
-        unavailable = nil
-        expectation?.fulfill()
+      switch status {
+      case .connected:
+        self?.ready?.fulfill()
+        self?.ready = nil
+      case .unavailable:
+        self?.offline?.fulfill()
+        self?.offline = nil
+      default: break
       }
     },
-    createRealtime: { [unowned self] options in
-      let transport = FixtureTransport(server: server)
+    createRealtime: { [wire] options in
+      let transport = FixtureTransport(server: wire)
       options.testOptions.transportFactory = transport
       options.testOptions.httpExecutor = transport
       options.testOptions.reachabilityClass = FixtureReachability.self
@@ -402,92 +49,106 @@ private final class RealtimeResourceHarness {
       options.restHost = "rest.invalid"
       options.useBinaryProtocol = false
       options.fallbackHosts = []
-      // The test explicitly reconnects through the public SDK API.
       options.disconnectedRetryTimeout = 60
-      let realtime = ARTRealtime(options: options)
-      sdk = realtime
-      return realtime
-    }, retrySleep: retrySleep)
+      return ARTRealtime(options: options)
+    })
 
-  init(
-    modelBootstrap: WorkspaceReadBootstrap?,
-    retrySleep: @escaping @Sendable (Duration) async throws -> Void
-  ) {
-    self.modelBootstrap = modelBootstrap
-    self.retrySleep = retrySleep
-    let userID = "realtime-user-\(UUID().uuidString)"
-    self.userID = userID
-    workspaceID = "realtime-workspace-\(UUID().uuidString)"
-    let metadata = RealtimeMetadataFixture()
-    self.metadata = metadata
-    http = ChatHTTPFixture(
-      onUnhandledRequest: { XCTFail($0) },
-      handler: { request in
-        guard var result = ModelHTTPFixtures.authenticatedWorkspaceRead(request) else {
-          throw URLError(.unsupportedURL)
-        }
-        let path = request.url!.path
-        metadata.requests.withLock { $0[path, default: 0] += 1 }
-        if path == "/api/feature-switches/enabled" {
-          let onRequest = metadata.nextFeatureSwitchRequest.withLock { handler in
-            defer { handler = nil }
-            return handler
-          }
-          await onRequest?()
-        } else if path == "/api/v2/models" {
-          result.body = result.body.replacingOccurrences(
-            of: "\"selectedModel\":\"codex-model\"",
-            with: "\"selectedModel\":\"\(metadata.remoteModel.withLock { $0 })\"")
-        }
-        return result
-      })
-    let resources = WorkspaceResources(
-      client: http.client, sync: ChatSync(client: http.client),
-      sleep: { try await Task.sleep(for: $0) }, modelBootstrap: modelBootstrap)
-    self.resources = resources
-    models = ChatModelStore(
-      client: http.client, webURL: http.baseURL, resources: resources,
-      didFail: { XCTFail("\($0)") })
-    server = RealtimeSocketFixture(
-      clientID: userID, workspaceID: workspaceID,
-      onSubscriptions: { [attachRequests] in attachRequests.fulfill() },
-      onPresenceEnter: { [presence] in presence.observe() })
-  }
-
-  func beginRefresh(_ changes: Set<ChatInvalidation>) -> Task<Void, Never> {
-    let task = Task.immediate { await models.refresh(changes) }
-    tasks.append(task)
-    return task
-  }
-
-  func drain() async {
-    while !tasks.isEmpty {
-      let pending = tasks
-      tasks.removeAll()
-      for task in pending { await task.value }
+  private func connect() async throws {
+    addTeardownBlock { @MainActor [live, wire] in
+      live.stop()
+      wire.stop()
     }
+    let attached = expectation(description: "Live updates available")
+    ready = attached
+    live.start()
+    await fulfillment(of: [subscriptions], timeout: 3)
+    try wire.attached(wire.memberChannel)
+    XCTAssertFalse(live.hasContinuousSubscription)
+    try wire.attached(wire.workspaceChannel)
+    await fulfillment(of: [attached], timeout: 3)
   }
 
-  func close() async {
-    service.stop()
-    models.close()
-    resources.close()
-    await drain()
-    server.stop()
-    sdk = nil
+  func testHistoryCatchUpStartsOnceEvenWhenMemberDataIsAvailableFirst() async throws {
+    try await connect()
+    live.start()
+    XCTAssertEqual(changes, [.initialSubscriptions])
+    XCTAssertTrue(live.hasContinuousSubscription)
+    live.stop()
+    XCTAssertFalse(live.hasContinuousSubscription)
   }
 
-  func expectedRequests(rounds: Int) -> [String: Int] {
-    ["/api/v2/models": rounds, "/api/feature-switches/enabled": rounds]
+  func testForegroundPresenceCanSuppressPushWithoutReopeningTheConversation() async throws {
+    try await connect()
+    let visible = expectation(description: "Foreground presence reached the server")
+    presence.expect(visible)
+    live.setForeground(true)
+    await fulfillment(of: [visible], timeout: 3)
+    XCTAssertTrue(live.hasContinuousSubscription)
+    XCTAssertEqual(changes, [.initialSubscriptions])
+  }
+
+  func testMemberPreferenceUpdateReachesTheNextChat() async throws {
+    let choice = Mutex("codex-model")
+    let server = ChatHTTPFixture.api { request in
+      var response = try ModelHTTPFixtures.response(request)
+      if request.url?.path == "/api/v2/models" {
+        response.body = response.body.replacingOccurrences(
+          of: #""selectedModel":"codex-model""#,
+          with: #""selectedModel":"\#(choice.withLock { $0 })""#
+        )
+      }
+      return response
+    }
+    let models = ChatModelStore(
+      client: server.client, webURL: server.baseURL, didFail: { XCTFail("\($0)") })
+    defer { models.close() }
+    await models.load()
+    XCTAssertEqual(models.configuration?.defaultSelection.model, "codex-model")
+    try await connect()
+    let arrived = expectation(description: "Updated account preference")
+    received = { change in if change == .modelPreference { arrived.fulfill() } }
+    choice.withLock { $0 = "claude-model" }
+    try wire.notify("userPreferenceChanged", channel: wire.memberChannel)
+    await fulfillment(of: [arrived], timeout: 3)
+    await models.refresh([try XCTUnwrap(changes.last)])
+    XCTAssertEqual(models.configuration?.defaultSelection.model, "claude-model")
+  }
+
+  func testReturningToTheAppRepairsAFailedWorkspaceSubscription() async throws {
+    try await connect()
+    let lost = expectation(description: "Unavailable after channel failure")
+    offline = lost
+    try wire.fail(wire.workspaceChannel)
+    await fulfillment(of: [lost], timeout: 3)
+    XCTAssertFalse(live.hasContinuousSubscription)
+    let repaired = expectation(description: "Member and workspace active again")
+    ready = repaired
+    wire.attachAutomatically()
+    live.setForeground(true)
+    await fulfillment(of: [repaired], timeout: 3)
+    XCTAssertTrue(live.hasContinuousSubscription)
+    XCTAssertTrue(changes.contains(.realtimeGap))
+  }
+
+  func testManualReconnectRecoversTheThreadListAfterTransportLoss() async throws {
+    try await connect()
+    let lost = expectation(description: "Transport interrupted")
+    offline = lost
+    try wire.disconnect()
+    await fulfillment(of: [lost], timeout: 3)
+    let rejoined = expectation(description: "Chat channels available")
+    ready = rejoined
+    wire.attachAutomatically()
+    live.retry()
+    await fulfillment(of: [rejoined], timeout: 3)
+    let update = expectation(description: "A new thread arrived after reconnecting")
+    received = { if $0 == .threadList { update.fulfill() } }
+    try wire.notify("threadListChanged", channel: wire.workspaceChannel)
+    await fulfillment(of: [update], timeout: 3)
+    XCTAssertEqual(changes.last, .threadList)
+    XCTAssertTrue(live.hasContinuousSubscription)
   }
 }
-
-private final class RealtimeMetadataFixture: Sendable {
-  let requests = Mutex<[String: Int]>([:])
-  let remoteModel = Mutex("codex-model")
-  let nextFeatureSwitchRequest = Mutex<(@Sendable () async -> Void)?>(nil)
-}
-
 /// Observes the next matching presence event on the SDK queue.
 private final class ProtocolProbe: Sendable {
   private let next = Mutex<XCTestExpectation?>(nil)

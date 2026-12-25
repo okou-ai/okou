@@ -3,14 +3,12 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.SuspendGate
 import ai.okou.android.chat.ConnectorCardPhase as Phase
-import ai.okou.android.connectors.ConnectorAccountPolicyChoice
-import ai.okou.android.connectors.PermissionDuration
+import ai.okou.android.connectors.*
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test

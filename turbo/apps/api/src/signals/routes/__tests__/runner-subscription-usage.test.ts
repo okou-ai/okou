@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
 import { antigravityDeviceAuthContract } from "@okouai/api-contracts/contracts/antigravity-device-auth";
 import { cronRefreshCodexTokensContract } from "@okouai/api-contracts/contracts/cron";
@@ -2435,6 +2436,231 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
           httpStatus: 401,
         }),
       ).resolves.toStrictEqual({ status: "auth_rejected" });
+    },
+  );
+
+  it(
+    "ignores delayed 429, post-reconnect reports, and heartbeat claims after a reused Codex binding changes members",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const start = Date.UTC(2030, 6, 8);
+      mockNow(start);
+      const { actor, tokens } = await setupSubscriptionRunEnvironment();
+      const workspaceId = randomUUID();
+      const firstEmail = "first@example.com";
+      const nextEmail = "next@example.com";
+
+      const initial = await createCodexAccount(actor, workspaceId, firstEmail);
+      const firstRun = await launchCodexRun(
+        actor,
+        tokens,
+        "Run under member A",
+      );
+      const observedAtMs = now();
+
+      // Originating identity must not leak the account email to Runner callers
+      // or inside signed Run tokens.
+      const decodeJwtPayload = (token: string) => {
+        const [, payload = ""] = token.split(".");
+        return Buffer.from(payload, "base64url").toString("utf8");
+      };
+      expect(JSON.stringify(firstRun.execution)).not.toContain(firstEmail);
+      expect(decodeJwtPayload(firstRun.execution.sandboxToken)).not.toContain(
+        firstEmail,
+      );
+      expect(decodeJwtPayload(firstRun.execution.firewallToken)).not.toContain(
+        firstEmail,
+      );
+
+      mockNow(start + 1000);
+      const rebound = await createCodexAccount(actor, workspaceId, nextEmail);
+      expect(rebound.providerId).toBe(initial.providerId);
+
+      // Delayed 429 observed before reconnect cannot suppress member B's refresh.
+      await expect(
+        publishUsage(
+          firstRun.execution.firewallToken,
+          {
+            accountId: initial.providerId,
+            endpoint: "codex_usage",
+            observedAtMs,
+            httpStatus: 429,
+          },
+          "1800",
+        ),
+      ).resolves.toStrictEqual({ status: "ignored" });
+
+      // Even after reconnect (observedAtMs > updatedAt), a still-running Run
+      // from member A cannot claim B's refresh grant or publish A's usage/401.
+      mockNow(start + 2000);
+      await expect(heartbeat(firstRun)).resolves.toStrictEqual({ ok: true });
+      await expect(
+        publishUsage(firstRun.execution.firewallToken, {
+          accountId: initial.providerId,
+          endpoint: "codex_usage",
+          observedAtMs: now(),
+          httpStatus: 200,
+          responseBody: makeChatgptUsageJson({
+            baseMs: now(),
+            fiveHourUsed: 80,
+            balance: 42,
+            planType: "pro",
+          }),
+        }),
+      ).resolves.toStrictEqual({ status: "ignored" });
+      await expect(
+        publishDetails(
+          firstRun.execution.firewallToken,
+          initial.providerId,
+          now(),
+          new Date(start + 3_600_000).toISOString(),
+        ),
+      ).resolves.toStrictEqual({ status: "ignored" });
+      await expect(
+        publishUsage(firstRun.execution.firewallToken, {
+          accountId: initial.providerId,
+          endpoint: "codex_usage",
+          observedAtMs: now(),
+          httpStatus: 401,
+        }),
+      ).resolves.toStrictEqual({ status: "ignored" });
+
+      await expect(
+        listSubscription(actor, initial.providerId),
+      ).resolves.toMatchObject({
+        accountEmail: nextEmail,
+        subscriptionUsage: null,
+        subscriptionUsageCachedAt: null,
+        subscriptionNextResetAt: null,
+        subscriptionCredits: null,
+      });
+
+      const nextRun = await launchCodexRun(actor, tokens, "Run under member B");
+      await expect(heartbeat(nextRun)).resolves.toStrictEqual({
+        ok: true,
+        fetchSubscriptionUsage: true,
+      });
+      await expect(
+        publishUsage(nextRun.execution.firewallToken, {
+          accountId: initial.providerId,
+          endpoint: "codex_usage",
+          observedAtMs: now(),
+          httpStatus: 200,
+          responseBody: makeChatgptUsageJson({
+            baseMs: now(),
+            fiveHourUsed: 30,
+            balance: 12,
+          }),
+        }),
+      ).resolves.toStrictEqual({ status: "published" });
+      await expect(
+        listSubscription(actor, initial.providerId),
+      ).resolves.toMatchObject({
+        accountEmail: nextEmail,
+        subscriptionUsage: { fiveHour: { usedPercent: 30 } },
+        subscriptionCredits: { balance: 12 },
+      });
+    },
+  );
+
+  it(
+    "isolates delayed 429 across blank-email transitions while preserving same-member reconnect backoff",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const start = Date.UTC(2030, 6, 9);
+      mockNow(start);
+      const { actor, tokens } = await setupSubscriptionRunEnvironment();
+      const workspaceId = randomUUID();
+      const grant = { ok: true, fetchSubscriptionUsage: true };
+
+      const initial = await createCodexAccount(
+        actor,
+        workspaceId,
+        "first@example.com",
+      );
+      const runWithEmail = await launchCodexRun(
+        actor,
+        tokens,
+        "Member with email",
+      );
+
+      // Reconnect to a blank-email import on the same workspace (same binding ID).
+      mockNow(start + 1000);
+      const blank = await createCodexAccount(actor, workspaceId, " ");
+      expect(blank.providerId).toBe(initial.providerId);
+      await expect(
+        publishUsage(
+          runWithEmail.execution.firewallToken,
+          {
+            accountId: initial.providerId,
+            endpoint: "codex_usage",
+            observedAtMs: start,
+            httpStatus: 429,
+          },
+          "1800",
+        ),
+      ).resolves.toStrictEqual({ status: "ignored" });
+
+      const runWithoutEmail = await launchCodexRun(
+        actor,
+        tokens,
+        "Member without email",
+      );
+      await expect(heartbeat(runWithoutEmail)).resolves.toStrictEqual(grant);
+
+      // Reconnect from blank email back to a named member on the same binding ID.
+      mockNow(start + 2000);
+      const named = await createCodexAccount(
+        actor,
+        workspaceId,
+        "next@example.com",
+      );
+      expect(named.providerId).toBe(initial.providerId);
+      await expect(
+        publishUsage(
+          runWithoutEmail.execution.firewallToken,
+          {
+            accountId: initial.providerId,
+            endpoint: "codex_usage",
+            observedAtMs: start + 1000,
+            httpStatus: 429,
+          },
+          "1800",
+        ),
+      ).resolves.toStrictEqual({ status: "ignored" });
+
+      const runNamed = await launchCodexRun(
+        actor,
+        tokens,
+        "Named member after blank",
+      );
+      await expect(heartbeat(runNamed)).resolves.toStrictEqual(grant);
+
+      // Same-member reconnect (case/whitespace variation) still honors delayed 429.
+      mockNow(start + 3000);
+      const sameMember = await createCodexAccount(
+        actor,
+        workspaceId,
+        "  NEXT@example.com  ",
+      );
+      expect(sameMember.providerId).toBe(initial.providerId);
+      await expect(
+        publishUsage(
+          runNamed.execution.firewallToken,
+          {
+            accountId: initial.providerId,
+            endpoint: "codex_usage",
+            observedAtMs: start + 2000,
+            httpStatus: 429,
+          },
+          "1800",
+        ),
+      ).resolves.toStrictEqual({ status: "published" });
+
+      mockNow(start + 2000 + FIVE_MINUTES_MS);
+      await expect(heartbeat(runNamed)).resolves.toStrictEqual({ ok: true });
+      mockNow(start + 2000 + 30 * 60_000);
+      await expect(heartbeat(runNamed)).resolves.toStrictEqual(grant);
     },
   );
 });

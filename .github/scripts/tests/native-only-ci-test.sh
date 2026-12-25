@@ -175,6 +175,8 @@ with tempfile.TemporaryDirectory() as temp:
         ('node-transport', 'crates/ably-subscriber/src/lib.rs', False, False, True),
         ('rust-deps', 'crates/Cargo.lock', False, False, True),
         ('desktop-cache', '.github/actions/restore-desktop-cache/action.yml', True, True, True),
+        ('r2-cache-core', '.github/scripts/r2_cache_core.py', True, True, True),
+        ('android-r2-cache', 'android/scripts/r2-ci-cache.py', True, False, False),
         ('classifier', '.github/scripts/checks/classify-native-changes.sh', True, True, True),
     ]:
         branch('change-' + name)

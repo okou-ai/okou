@@ -1,57 +1,28 @@
 package ai.okou.android.instructions
 
-import ai.okou.android.InstructionsApiFixture
-import ai.okou.android.MainActivity
-import ai.okou.android.MainActivityFixture
-import ai.okou.android.OkouTypography
-import ai.okou.android.TestOkouApplication
-import ai.okou.android.TestRealtimeService
-import ai.okou.android.assertMissing
+import ai.okou.android.*
 import ai.okou.android.auth.SessionModel
-import ai.okou.android.bounds
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.statusandfeedback.OkouEmptyStateDefaults
 import ai.okou.android.feature.settings.R as SettingsR
-import ai.okou.android.openChatListSettings
-import ai.okou.android.pressSystemBack
-import ai.okou.android.recreate
-import ai.okou.android.releaseLatches
-import ai.okou.android.runAllCleanups
-import ai.okou.android.runWithCleanups
-import ai.okou.android.selectionRange
-import ai.okou.android.sessionModel
-import ai.okou.android.str
-import ai.okou.android.textLayoutResult
-import ai.okou.android.withLargeText
-import ai.okou.android.withQualifiers
 import android.content.Intent
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.AbstractApplier
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Composition
-import androidx.compose.runtime.Recomposer
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.runtime.*
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ActivityScenario
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import kotlin.coroutines.EmptyCoroutineContext
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
-import org.junit.After
+import kotlinx.coroutines.*
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 class InstructionsApplication : TestOkouApplication() {
     lateinit var fixture: InstructionsApiFixture
@@ -134,10 +105,8 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
                     checkNotNull(firstSession.uiState.value.ready).identity,
                 )
             }
-            assertEquals(
-                "Keep editing after the other Activity closes",
-                first.uiState.value.content,
-            )
+            val expectedText = "Keep editing after the other Activity closes"
+            assertEquals(expectedText, first.uiState.value.content)
             assertEquals(null, restored.draft)
         }
     }
@@ -160,15 +129,13 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
             app.readGate.countDown()
             awaitState(editor) { !it.busy }
             assertEquals(InstructionsPhase.Ready, editor.uiState.value.phase)
-            val input = tag("instructions_editor")
-            input
-                .performScrollTo()
-                .assertIsDisplayed()
+            tag("instructions_editor")
+                .scrollAndAssertDisplayed()
                 .assertWidthIsEqualTo(editorWidth)
                 .performTextReplacement("Short window draft")
             val save = text("Save")
             if (!save.isDisplayed()) save.performScrollTo()
-            save.assertIsDisplayed().performClick()
+            save.assertDisplayedAndClick()
             awaitState(editor) { it.draft == null }
             assertEquals("Short window draft", app.fixture.saved.content)
         }
@@ -184,7 +151,7 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
         val save = text("Save")
         val saved = checkNotNull(model.uiState.value.saved).content
         save.assertIsNotEnabled()
-        input.performScrollTo().performClick()
+        input.scrollAndClick()
         input.performTextReplacement(saved + " ")
         save.assertIsEnabled()
         input.performTextReplacement(saved)
@@ -220,7 +187,7 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
         assertEquals(0, requestCount("PUT"))
         val discard = node(hasText("Discard changes") and hasClickAction())
         text("Cancel").performClick()
-        discard.assertIsDisplayed().performClick()
+        discard.assertDisplayedAndClick()
         assertMissing(input)
         compose.runOnIdle { assertEquals("Changed on Web", model.uiState.value.content) }
         openInstructionsRow()
@@ -281,7 +248,7 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
         input.assertTextEquals(savedElsewhere)
         save.assertIsNotEnabled()
         val large = "Personal instructions 👋 ".repeat(5_000)
-        input.performScrollTo().performClick().performTextReplacement(large)
+        input.scrollAndClick().performTextReplacement(large)
         input.performTextInputSelection(TextRange(13))
         save.performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         val rejected = stringNode(UiR.string.chat_rename_save_failed, unmerged = true)
@@ -361,10 +328,8 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
         val feedback = stringNode(SettingsR.string.instructions_refresh_failed)
         feedback.assertIsDisplayed()
         val snackbarBounds = feedback.bounds()
-        assertTrue(
-            "Refresh feedback $snackbarBounds stays above Save $initialSave",
-            snackbarBounds.bottom <= initialSave.top,
-        )
+        val diagnostic = "Refresh feedback $snackbarBounds stays above Save $initialSave"
+        assertTrue(diagnostic, snackbarBounds.bottom <= initialSave.top)
         input.assertTextEquals("Keep editing when the read fails")
         save.assertIsEnabled()
         assertEquals(initialEditor, input.bounds())

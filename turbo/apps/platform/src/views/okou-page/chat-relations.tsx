@@ -194,7 +194,7 @@ function MessageCard({
             <ArrowUpRight
               aria-hidden="true"
               size={13}
-              className="text-foreground opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-visible/message:opacity-100"
+              className="text-foreground opacity-0 group-hover/message:opacity-100 group-focus-visible/message:opacity-100"
             />
           )}
         </span>

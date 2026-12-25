@@ -6,6 +6,7 @@ import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
+import { requestIO } from "../context/request-io";
 import { db$ } from "../external/db";
 import {
   publishChatIndicatorsChangedSafely$,
@@ -27,6 +28,7 @@ import {
   notifyComputerUseHostWorkspacesChanged$,
 } from "../services/workspace.service";
 import { chatThreadOrganizationPredicate } from "../services/chat-thread-organization.service";
+import { synchronizeUserPushBadge$ } from "../services/push-notifications.service";
 import { notFound } from "../../lib/error";
 import type { RouteEntry } from "../route-entry";
 
@@ -168,6 +170,10 @@ const update$ = command(async ({ get, set }, signal: AbortSignal) => {
     },
     signal,
   );
+  // Start the badge lookup after any connected host lookup has finished.
+  if (body.data.archived) {
+    requestIO().hint(set(synchronizeUserPushBadge$, owner.userId, signal));
+  }
   return { status: 200 as const, body: project };
 });
 const reorder$ = command(async ({ get, set }, signal: AbortSignal) => {

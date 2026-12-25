@@ -32,7 +32,6 @@
     <string name="composer_message">संदेश</string>
     <string name="composer_empty_prompt">मैं कैसे मदद कर सकता हूँ?</string>
     <string name="composer_send_to">यहाँ भेजें</string>
-    <string name="composer_use_project_name">इस नाम का उपयोग करें</string>
     <string name="composer_project_target_unavailable">यह प्रोजेक्ट उपलब्ध नहीं है। कोई दूसरा गंतव्य चुनें।</string>
     <string name="composer_first_send_rejected">संदेश नहीं भेजा जा सका। आपका ड्राफ़्ट सुरक्षित है।</string>
     <string name="composer_project_destination">%1$s। %2$s को भेजें</string>

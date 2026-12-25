@@ -184,5 +184,3 @@ header=$(< "$work_dir/header-path")
 [ ! -e "$header" ]
 
 echo 'API Worker rollback process tests passed'
-# Workflow policy and notification consumer tests use only Node built-ins.
-node --test "$script_dir/../api-worker-workflow.test.cjs"

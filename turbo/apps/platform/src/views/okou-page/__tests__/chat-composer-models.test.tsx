@@ -1,27 +1,230 @@
+import { claudeCodeDeviceAuthContract } from "@okouai/api-contracts/contracts/claude-code-device-auth";
+import { codexDeviceAuthContract } from "@okouai/api-contracts/contracts/codex-device-auth";
 import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
+import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import { AUTO_SELECTED_MODEL } from "@okouai/core/auto-run-model";
-import { within, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import {
-  setupPage,
-  queryAllByRoleFast,
   click,
   fill,
+  queryAllByRoleFast,
+  setupPage,
 } from "../../../__tests__/page-helper.ts";
 import { mockSubscriptionRunModel } from "../../../mocks/handlers/api-run-models.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import { openModelPanel } from "./chat-model-panel-test-helpers.ts";
+import { accountModels } from "./chat-account-model-fixture.ts";
+import {
+  composerModelTrigger,
+  findComposerEditor,
+} from "./chat-composer-test-helpers.ts";
+import { findFastControl } from "./chat-message-experience-test-helpers.ts";
+import { buildProvider } from "./chat-model-builders.ts";
+import {
+  closeModelPanel,
+  findModelOption,
+  openModelPanel,
+  queryModelOption,
+} from "./chat-model-panel-test-helpers.ts";
 import {
   createChatRunFixtures,
   findEnabledButton,
   queryButton,
+  RUN_PATH,
+  RUN_THREAD_ID,
 } from "./chat-run-test-fixtures.ts";
+import { mockChatLifecycle } from "./chat-test-helpers.ts";
+import {
+  findAction,
+  getAction,
+} from "./connector-integrations-test-helpers.ts";
+import {
+  personalAccount,
+  providerGroup,
+  serveClaudeLogin,
+  serveCodexLogin,
+} from "./personal-account-settings-fixtures.ts";
 import { installConnectedPersonalSubscriptions } from "./personal-subscription-fixtures.ts";
-import { codexDeviceAuthContract } from "@okouai/api-contracts/contracts/codex-device-auth";
-import { buildProvider } from "./chat-model-builders.ts";
-import { composerModelTrigger } from "./chat-composer-test-helpers.ts";
 
 const context = testContext();
+
+async function models() {
+  await setupPage({ context, path: "/?settings=model" });
+}
+
+test("auto-model-accounts-001 each empty provider opens its own authorization and accepts cancellation", async () => {
+  serveClaudeLogin(context);
+  serveCodexLogin(context);
+  await models();
+  for (const [provider, title] of [
+    ["Claude", "Connect Claude"],
+    ["ChatGPT (Codex)", "Connect Codex"],
+  ] as const) {
+    const section = await providerGroup(provider);
+    await section.findByText("No accounts connected.");
+    const connect = section.button("Connect account");
+    expect(connect).toBeEnabled();
+    click(connect);
+    const login = await screen.findByRole("dialog", { name: title });
+    if (provider === "Claude") {
+      await findAction("link", "Open Claude approval page", login);
+    } else {
+      await within(login).findByText("PLAN-8261");
+    }
+    click(getAction("button", "Close", login));
+    await waitFor(() => {
+      return expect(login).not.toBeInTheDocument();
+    });
+    expect(connect).toBeEnabled();
+  }
+});
+
+test("a late Claude rejection leaves the reopened approval form clean and ready to retry", async () => {
+  serveClaudeLogin(context);
+  const submitting = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(
+    claudeCodeDeviceAuthContract.complete,
+    async ({ body, respond }) => {
+      if (body.authorizationCode === "old-code") {
+        submitting.resolve();
+        await release.promise;
+      }
+      return respond(400, {
+        error: { code: "BAD_REQUEST", message: "Approval code rejected" },
+      });
+    },
+  );
+  await models();
+  const section = await providerGroup("Claude");
+  await section.findByText("No accounts connected.");
+  click(section.button("Connect account"));
+  const first = await screen.findByRole("dialog", { name: "Connect Claude" });
+  await fill(await within(first).findByRole("textbox"), "old-code");
+  click(getAction("button", "Connect", first));
+  await submitting.promise;
+  click(getAction("button", "Close", first));
+  await waitFor(() => {
+    expect(first).not.toBeInTheDocument();
+  });
+  click(section.button("Connect account"));
+  const next = await screen.findByRole("dialog", { name: "Connect Claude" });
+  const code = await within(next).findByRole("textbox");
+  expect(code).toHaveValue("");
+  release.resolve();
+  const connect = await findAction("button", "Connect", next);
+  expect(within(next).queryByRole("alert")).toBeNull();
+  await fill(code, "replacement-code");
+  click(connect);
+  await within(next).findByText("Approval code rejected");
+  await fill(code, "corrected-code");
+  expect(within(next).queryByRole("alert")).toBeNull();
+  expect(getAction("button", "Connect", next)).toBeEnabled();
+});
+
+test("auto-model-accounts-002 the confirmed list publishes the Claude identity after authorization", async () => {
+  const member = personalAccount("Claude");
+  const release = context.mocks.deferred<void>();
+  const reading = context.mocks.deferred<void>();
+  let authorized = false;
+  serveClaudeLogin(context);
+  context.mocks.api(
+    claudeCodeDeviceAuthContract.complete,
+    ({ respond, body }) => {
+      authorized = body.authorizationCode === "user-proof";
+      return respond(200, {
+        created: true,
+        status: "complete",
+        provider: member,
+      });
+    },
+  );
+  context.mocks.api(
+    thirdPartySubscriptionsMainContract.list,
+    async ({ respond }) => {
+      if (authorized) {
+        if (!reading.settled()) {
+          reading.resolve();
+        }
+        await release.promise;
+      }
+      return respond(200, { subscriptions: authorized ? [member] : [] });
+    },
+  );
+  await models();
+  const section = await providerGroup("Claude");
+  await section.findByText("No accounts connected.");
+  click(section.button("Connect account"));
+  const dialog = await screen.findByRole("dialog", { name: "Connect Claude" });
+  await fill(await within(dialog).findByRole("textbox"), "user-proof");
+  click(getAction("button", "Connect", dialog));
+  await reading.promise;
+  expect(screen.queryByText("member1@example.test")).toBeNull();
+  release.resolve();
+  await screen.findByText("member1@example.test");
+  const confirmed = await providerGroup("Claude");
+  expect(confirmed.getByText("member1@example.test")).toBeVisible();
+  expect(confirmed.getByText("Connected")).toBeVisible();
+  expect(confirmed.button("Connect account")).toBeEnabled();
+  const other = await providerGroup("ChatGPT (Codex)");
+  expect(other.getByText("No accounts connected.")).toBeVisible();
+  expect(other.button("Connect account")).toBeEnabled();
+});
+
+test("auto-model-accounts-005 the Codex section directly displays the device code", async () => {
+  serveCodexLogin(context);
+  await models();
+  const section = await providerGroup("ChatGPT (Codex)");
+  await section.findByText("No accounts connected.");
+  click(section.button("Connect account"));
+  const dialog = await screen.findByRole("dialog", { name: "Connect Codex" });
+  await expect(within(dialog).findByText("PLAN-8261")).resolves.toBeVisible();
+});
+
+test("auto-model-accounts-006 a full Claude group leaves room to connect a ChatGPT account", async () => {
+  context.mocks.data.personalModelProviders(
+    Array.from({ length: 10 }, (_, i) => {
+      return personalAccount("Claude", i + 1);
+    }),
+  );
+  await models();
+  const full = await providerGroup("Claude");
+  await full.findByText("member10@example.test");
+  expect(full.button("Connect account")).toBeDisabled();
+  const empty = await providerGroup("ChatGPT (Codex)");
+  expect(empty.getByText("No accounts connected.")).toBeVisible();
+  expect(empty.button("Connect account")).toBeEnabled();
+});
+
+const sol = "gpt-6.1-sol";
+test("chat-codex-execution-004 the saved Ultra effort falls back to the maximum the route offers", async () => {
+  const { rows } = accountModels(context, [sol], null);
+  context.mocks.data.availableRunModels(
+    rows.map((row) => {
+      return {
+        ...row,
+        subscriptionOptions: {
+          ...row.subscriptionOptions!,
+          efforts: ["low", "medium", "high", "xhigh", "max"],
+        },
+      };
+    }),
+  );
+  mockChatLifecycle(context, {
+    threadId: RUN_THREAD_ID,
+    selectedModel: sol,
+    reasoningEffort: "ultra",
+  });
+  await setupPage({ context, path: RUN_PATH });
+  const panel = await openModelPanel("GPT 6.1 Sol, Max");
+  const slider = within(panel).getByRole("slider");
+  expect(slider).toHaveAttribute("aria-valuetext", "Max");
+  expect(within(panel).queryByText("Ultra")).toBeNull();
+  slider.focus();
+  await userEvent.keyboard("{End}");
+  expect(slider).toHaveAttribute("aria-valuetext", "Max");
+});
 
 async function newChatChoices() {
   await setupPage({ context, path: "/" });
@@ -201,4 +404,91 @@ test("chat-composer-model-recovery-003 starts device authorization for the activ
   });
   await within(dialog).findByText("ACTIVE-PAIR");
   expect(dialog).not.toHaveTextContent("previous@example.test");
+});
+
+const opus = "claude-opus-5",
+  sonnet = "claude-sonnet-5";
+test("chat-composer-model-resolution-001 choosing Sonnet updates the existing chat picker", async () => {
+  accountModels(context, [opus, sonnet], null);
+  mockChatLifecycle(context, { threadId: RUN_THREAD_ID, selectedModel: opus });
+  await setupPage({ context, path: RUN_PATH });
+  const panel = await openModelPanel("Claude Opus 5");
+  click(await findModelOption("Claude Sonnet 5", panel));
+  await composerModelTrigger("Claude Sonnet 5");
+  await expect(
+    findModelOption("Claude Sonnet 5", panel),
+  ).resolves.toBeChecked();
+});
+
+test("chat-composer-model-resolution-003 an unavailable saved model is repaired to Auto before sending", async () => {
+  const repair = context.mocks.deferred<unknown>(),
+    sent = context.mocks.deferred<unknown>();
+  accountModels(context, ["gpt-6-sol"], null);
+  mockChatLifecycle(context, {
+    threadId: RUN_THREAD_ID,
+    selectedModel: "deepseek-v4.1-flash",
+    onModelSelectionUpdate: (b) => {
+      return repair.resolve(b);
+    },
+    onSendRequest: (b) => {
+      return sent.resolve(b);
+    },
+  });
+  await setupPage({ context, path: RUN_PATH });
+  const panel = await openModelPanel("Okou");
+  await findModelOption("GPT 6 Sol", panel);
+  expect(queryModelOption(/DeepSeek/i, panel)).toBeNull();
+  await closeModelPanel();
+  await fill(await findComposerEditor(), "Review the route");
+  click(await findFastControl("button", "Send"));
+  await expect(repair.promise).resolves.toMatchObject({ modelSelection: null });
+  const send = await sent.promise;
+  expect(send).not.toHaveProperty("model", expect.any(String));
+});
+
+test.each([
+  ["004", null],
+  ["005", "auto"],
+] as const)(
+  "chat-composer-model-resolution-%s sending with Auto selected leaves the saved choice alone",
+  async (_id, value) => {
+    const repair = context.mocks.deferred<unknown>();
+    accountModels(context, ["gpt-6-sol"], null);
+    mockChatLifecycle(context, {
+      threadId: RUN_THREAD_ID,
+      selectedModel: value,
+      onModelSelectionUpdate: (b) => {
+        return repair.resolve(b);
+      },
+    });
+    await setupPage({ context, path: RUN_PATH });
+    await composerModelTrigger("Okou");
+    await fill(await findComposerEditor(), "Sort these notes");
+    click(await findFastControl("button", "Send"));
+    await expect(
+      screen.findByText("Sort these notes", {
+        selector: '[data-role="user"] *',
+      }),
+    ).resolves.toBeInTheDocument();
+    expect(repair.settled()).toBeFalsy();
+  },
+);
+
+test("chat-composer-model-resolution-007 sending in the existing Opus conversation uses its stored model", async () => {
+  const sent = context.mocks.deferred<unknown>();
+  accountModels(context, [opus], null);
+  mockChatLifecycle(context, {
+    threadId: RUN_THREAD_ID,
+    selectedModel: opus,
+    onSendRequest: (b) => {
+      return sent.resolve(b);
+    },
+  });
+  await setupPage({ context, path: RUN_PATH });
+  await composerModelTrigger("Claude Opus 5");
+  await fill(await findComposerEditor(), "Summarize the notes");
+  click(await findFastControl("button", "Send"));
+  const body = await sent.promise;
+  expect(body).toHaveProperty("threadId", RUN_THREAD_ID);
+  expect(body).not.toHaveProperty("model", expect.any(String));
 });

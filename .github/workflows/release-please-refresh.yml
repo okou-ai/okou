@@ -4,8 +4,7 @@ env:
   npm_config_audit: "false"
 
 on:
-  push:
-    branches: ["main"]
+  workflow_dispatch:
 
 permissions:
   actions: write
@@ -14,22 +13,14 @@ permissions:
   issues: write
   checks: write
 
-# Only the newest main state is worth publishing to the release pull request, so
-# an in-flight refresh is cancelled by a newer push.
-concurrency:
-  group: release-please-pull-request
-  cancel-in-progress: true
-
 jobs:
   refresh-release-pull-request:
     concurrency:
       group: release-please-pr-validation
       cancel-in-progress: false
-    # Release commits are refreshed by release-please.yml instead, because that
-    # workflow creates the tags before it regenerates the pull request. Doing it
-    # here first would rebuild the pull request from a baseline whose releases do
-    # not exist yet and bump every just-released component a second time.
-    if: "${{ !startsWith(github.event.head_commit.message, 'chore: release') }}"
+    # Refreshes run on demand from main and verify that no merged release PR is
+    # still untagged before invoking release-please.
+    if: "${{ github.ref == 'refs/heads/main' }}"
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -38,26 +29,17 @@ jobs:
           ref: main
           filter: blob:none
 
-      # Refreshing the release pull request is best effort. release-please force
-      # updates the release branch, and GitHub rejects that update while the
-      # release pull request is held by the merge queue. release-please also
-      # recomputes the pull request from scratch on every run, so a rejected
-      # refresh self-heals on the next push to main or on the release-please.yml
-      # refresh that follows the merge. Failing the job would only produce red
-      # runs that nobody acts on.
-      - id: release-please
-        continue-on-error: true
-        uses: okou-ai/release-please-action@9d88edc37d41b22dcc46ab3fb56f19aec0e8b3d2 # v5.0.0-okou
+      - name: Verify no untagged merged release PR is pending
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash .github/scripts/release/check-release-refresh-ready.sh
+
+      - uses: okou-ai/release-please-action@9d88edc37d41b22dcc46ab3fb56f19aec0e8b3d2 # v5.0.0-okou
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
           skip-github-release: true
-
-      - name: Report a refresh that did not land
-        if: ${{ steps.release-please.outcome == 'failure' }}
-        run: |
-          echo "::warning::release-please could not refresh the release pull request; the next push to main rebuilds it from scratch."
 
       - name: Pass ci-gate checks for release PR
         env:

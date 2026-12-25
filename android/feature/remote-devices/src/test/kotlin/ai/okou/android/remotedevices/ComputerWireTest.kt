@@ -1,21 +1,14 @@
 package ai.okou.android.remotedevices
 
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.remotedevices.ComputerConnectionTarget
 import ai.okou.android.api.generated.remotedevices.RemoteDevicesApi
-import ai.okou.android.enqueueJson
-import ai.okou.android.errorResponse
-import ai.okou.android.requireRequest
-import ai.okou.android.testApiTransport
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
+import java.io.*
 import java.nio.ByteBuffer
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonObject
+import kotlinx.coroutines.test.*
+import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.*
 import org.junit.Test
@@ -90,11 +83,7 @@ internal class ComputerWireTest : RemoteDeviceDirectoryFixture() {
         val host = RemoteDeviceConnectionInfo("host", "Mac", null, supportsTerminal = true)
         val device =
             sharedDevice()
-                .copy(
-                    supportsTunnelV3 = true,
-                    serviceSessions = true,
-                    connections = listOf(host),
-                )
+                .copy(supportsTunnelV3 = true, serviceSessions = true, connections = listOf(host))
         h.service.listDevicesHandler = { listOf(device) }
         h.model.setOpen(true)
         h.model.select(device.id)
@@ -107,9 +96,7 @@ internal class ComputerWireTest : RemoteDeviceDirectoryFixture() {
                     h.service.sessions =
                         ComputerSessionAccess(api, api.createService<RemoteDevicesApi>())
                     suspend fun open(status: Int, code: String): ViewerFailure {
-                        server.enqueue(
-                            errorResponse(code, "Unavailable", status),
-                        )
+                        server.enqueue(errorResponse(code, "Unavailable", status))
                         val viewer = ComputerViewerState()
                         viewer.open(ComputerMode.Terminal)
                         val attempt = checkNotNull(viewer.page.value).attempt
@@ -121,10 +108,8 @@ internal class ComputerWireTest : RemoteDeviceDirectoryFixture() {
                                 acquired,
                             )
                         }
-                        assertEquals(
-                            "/api/node-tunnel/v3/connect?service=control",
-                            server.requireRequest().path,
-                        )
+                        val actualPath = server.requireRequest().path
+                        assertEquals("/api/node-tunnel/v3/connect?service=control", actualPath)
                         return (viewer.page.value as ComputerViewerState.Recovery).reason
                     }
 
@@ -179,9 +164,7 @@ internal class ComputerWireTest : RemoteDeviceDirectoryFixture() {
                         )
                     }
 
-                    server.enqueue(
-                        errorResponse("FORBIDDEN", "Denied", 403),
-                    )
+                    server.enqueue(errorResponse("FORBIDDEN", "Denied", 403))
                     val rejection = runCatching {
                         access.authorize(host, ComputerMode.Terminal, sessionId)
                     }

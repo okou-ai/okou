@@ -9,17 +9,12 @@ import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicInteger
-import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import org.junit.*
+import org.junit.Assert.*
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 import org.robolectric.shadows.ShadowDialog
 
 class ConversationRunDebugApplication : TestOkouApplication() {
@@ -101,7 +96,7 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
 
     private fun awaitAndClickText(label: String, scroll: Boolean = false) {
         val target = awaitLabel(label)
-        if (scroll) target.performScrollTo().performClick() else target.performClick()
+        if (scroll) target.scrollAndClick() else target.performClick()
     }
 
     private fun openRunLogs(more: SemanticsNodeInteraction) {
@@ -218,8 +213,7 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         assertMissing(node(panel), tag("response_feedback_sheet"))
         node(unrated).assertIsDisplayed()
         assertEquals(original, toolbarBounds())
-        more.performClick()
-        text("Fork from here").performClick()
+        clickThrough(more, text("Fork from here"))
         assertDisplayed("Fork chat")
     }
 
@@ -228,8 +222,7 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         ConversationUsageApiFixture(app.transport)
         openPersonalChat(hasContentDescription("Credit usage"))
         waitExists(moreButtonMatcher)
-        val downvote = hasContentDescription("Bad response") and isEnabled() and isOff()
-        val bad = awaitMatch(downvote)
+        val bad = awaitMatch(hasContentDescription("Bad response") and isEnabled() and isOff())
         val form = tag("response_feedback_sheet")
         val sharePanel = tag("conversation_share_panel")
         val usagePanel = tag("conversation_credit_usage_panel")
@@ -280,18 +273,14 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         openPersonalChat(hasText("Native history reply"))
         waitExists(moreButtonMatcher)
         more.performClick()
-        text("Fork from here").assertIsDisplayed()
-        assertMissing(text("View run logs"))
+        assertDisplayedWithout("Fork from here", "View run logs")
     }
 
     @Test
     fun debugSwitchEnabledShowsRunDebugLinkDuringProcessingAndTransitionsWithoutDuplicates() {
         val liveRunId = "44444444-4444-4444-8444-444444444444"
         val prompt = promptEvent(1, multilinePrompt("Processing prompt"), liveRunId)
-        openDebugChat(
-            expected = hasText(str(R.string.conversation_processing)),
-            events = listOf(prompt),
-        )
+        openDebugChat(hasText(str(R.string.conversation_processing)), listOf(prompt))
         val debugButtons = compose.onAllNodes(moreButtonMatcher)
         debugButtons.assertCountEquals(1)
         compose.onAllNodes(hasTestTag("conversation_reply_actions")).assertCountEquals(1)
@@ -311,8 +300,7 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         compose.onAllNodes(hasTestTag("conversation_reply_actions")).assertCountEquals(1)
         debugButtons.assertCountEquals(1)
         debugButtons[0].assertIsDisplayed()
-        node(copyButtonMatcher).assertIsDisplayed()
-        assertMissing(desc("Share reply"))
+        assertDisplayedWithout(node(copyButtonMatcher), desc("Share reply"))
         val replyActions = tag("conversation_reply_actions").bounds()
         val replying = text(str(R.string.conversation_processing)).bounds()
         assertEquals(16f, (replying.top - replyActions.bottom).value, 1f)
@@ -335,11 +323,8 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         val processing = text(str(R.string.conversation_processing)).bounds()
         // iOS `ChatDetail`: the working avatar leads the activity line instead of sitting above it;
         // the 16dp thinking mark sits between them with 8dp gaps.
-        assertEquals(
-            (header.top + header.bottom).value / 2f,
-            (processing.top + processing.bottom).value / 2f,
-            1f,
-        )
+        val expected = (header.top + header.bottom).value / 2f
+        assertEquals(expected, (processing.top + processing.bottom).value / 2f, 1f)
         assertEquals(32f, (processing.left - header.right).value, 1f)
         assertEquals(19f, (viewport.bottom - processing.bottom).value, 1f)
     }
@@ -421,10 +406,8 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         text("Open browser").performClick()
         assertEquals(1, app.capabilityChecks.get())
         assertMissing("Open browser")
-        assertAuthenticatedWebLaunched(
-            conversationBrowserSessionUrl(CHAT_PERSONAL),
-            "Cloud Browser",
-        )
+        val expectedUrl = conversationBrowserSessionUrl(CHAT_PERSONAL)
+        assertAuthenticatedWebLaunched(expectedUrl, "Cloud Browser")
     }
 
     @Test
@@ -461,7 +444,7 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         waitExists(expected)
     }
 
-    private fun ready() = compose.runOnIdle {
+    private fun ready() = onIdle {
         checkNotNull(compose.activity.sessionModel().uiState.value.ready)
     }
 

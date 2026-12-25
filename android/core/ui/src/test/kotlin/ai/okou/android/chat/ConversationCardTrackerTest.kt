@@ -1,17 +1,9 @@
 package ai.okou.android.chat
 
 import ai.okou.android.core.ui.R as UiR
+import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -219,18 +211,14 @@ class ConversationCardTrackerTest {
         assertNull(followupStatusCopy(FollowupState.Idle, failedRes = failedRes))
         assertNull(followupStatusCopy(FollowupState.Sending, failedRes = failedRes))
         assertNull(followupStatusCopy(FollowupState.Failed))
-        assertEquals(
-            ActionStatusNote(failedRes, error = true),
-            followupStatusCopy(FollowupState.Failed, failedRes = failedRes),
-        )
+        val expected = ActionStatusNote(failedRes, error = true)
+        assertEquals(expected, followupStatusCopy(FollowupState.Failed, failedRes = failedRes))
         assertEquals(
             ActionStatusNote(UiR.string.conversation_action_followup_sent, error = false),
             followupStatusCopy(FollowupState.Sent),
         )
-        assertEquals(
-            ActionStatusNote(UiR.string.chat_followup_rejected, error = true),
-            followupStatusCopy(FollowupState.Rejected),
-        )
+        val actionStatusNote = ActionStatusNote(UiR.string.chat_followup_rejected, error = true)
+        assertEquals(actionStatusNote, followupStatusCopy(FollowupState.Rejected))
         assertEquals(
             ActionStatusNote(UiR.string.chat_followup_revoked, error = true),
             followupStatusCopy(FollowupState.Revoked),

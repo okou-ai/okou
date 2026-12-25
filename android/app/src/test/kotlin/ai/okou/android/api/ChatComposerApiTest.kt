@@ -1,33 +1,15 @@
 package ai.okou.android.api
 
-import ai.okou.android.CHAT_DATE
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.CHAT_PROJECT
-import ai.okou.android.ComposerApiFixture
-import ai.okou.android.HISTORY_LAST_EVENT
-import ai.okou.android.HISTORY_RUN
-import ai.okou.android.api.generated.CreateThreadRequest
-import ai.okou.android.api.generated.SendRequestVariant1
-import ai.okou.android.chat.BrowserSessionStatus
-import ai.okou.android.chat.DraftChatAttachment
-import ai.okou.android.chat.HistoryCursor
-import ai.okou.android.chat.HistoryEvent
-import ai.okou.android.chat.ServerDraftTarget
-import ai.okou.android.chat.TextDisposition
-import ai.okou.android.chat.plainText
-import ai.okou.android.completedEventWire
-import ai.okou.android.historyEventWire
-import ai.okou.android.jsonResponse
-import ai.okou.android.runComposerApiTest
+import ai.okou.android.*
+import ai.okou.android.api.generated.*
+import ai.okou.android.chat.*
 import java.io.RandomAccessFile
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.RecordedRequest
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class ChatComposerApiTest {
@@ -50,9 +32,8 @@ class ChatComposerApiTest {
                 val response =
                     when (path) {
                         "/api/uploads/prepare" -> {
-                            val body =
-                                Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
-                            val name = body.getValue("filename").jsonPrimitive.content
+                            val body = parseJsonObject(request.body.clone().readUtf8())
+                            val name = body.str("filename")
                             val up =
                                 if (name == "direct.bin")
                                     """"uploadUrl":"$base/put/direct","uploadHeaders":{"x-amz-meta-chat":"android"}"""
@@ -94,10 +75,7 @@ class ChatComposerApiTest {
             }
             val transfers = requests.filter { it.method == "PUT" }
             assertEquals(listOf(3L, chunk, 3L), transfers.map { it.bodySize })
-            assertEquals(
-                listOf(42, 0, 42),
-                transfers.map { it.body[it.bodySize - 1].toInt() },
-            )
+            assertEquals(listOf(42, 0, 42), transfers.map { it.body[it.bodySize - 1].toInt() })
             assertEquals("android", transfers.first().getHeader("x-amz-meta-chat"))
             assertTrue(transfers.all { it.getHeader("Authorization") == null })
             assertTrue(
@@ -125,21 +103,21 @@ class ChatComposerApiTest {
     fun realtimeDraftPutPreservesTheSignedSnapshotAndReturnsTheReceipt() =
         runComposerApiTest { fixture ->
             val sync =
-                Json.parseToJsonElement(
-                        """{"epoch":3,"revision":4,"ydoc":"AAA=","signature":"${"a".repeat(64)}"}""",
-                    )
-                    .jsonObject
+                parseJsonObject(
+                    """{"epoch":3,"revision":4,"ydoc":"AAA=","signature":"${"a".repeat(64)}"}""",
+                )
+
             val body =
-                Json.parseToJsonElement(
-                        """{"draftUserMessage":{"version":1,"parts":[
+                parseJsonObject(
+                    """{"draftUserMessage":{"version":1,"parts":[
                     {"type":"text","text":"hello"},
                     {"type":"workspace_file","workspaceId":"$CHAT_PROJECT","path":"docs","entryKind":"directory"}
                 ]},"draftAttachments":null,"sync":$sync,"sent":false}""",
-                    )
-                    .jsonObject
+                )
+
             val writes = CopyOnWriteArrayList<JsonObject>()
             fixture.chats.commandResponse = { request ->
-                writes += Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
+                writes += parseJsonObject(request.body.clone().readUtf8())
                 jsonResponse("""{"sync":$sync,"refresh":true}""")
             }
             for (target in listOf(ServerDraftTarget(), ServerDraftTarget(CHAT_PERSONAL))) {
@@ -290,19 +268,14 @@ class ChatComposerApiTest {
                 )
             fixture.chats.setHistoryEvents(seeded, automationRows)
 
-            val threads = listOf(CHAT_PERSONAL, simulated, seeded)
-            val cold = threads.associateWith { HistoryCursor() }
+            val cold = listOf(CHAT_PERSONAL, simulated, seeded).associateWith { HistoryCursor() }
             val batch = fixture.service.historyCatchUp(cold)
             assertTrue(batch.notFoundThreads.isEmpty())
-            assertEquals(
-                listOf("input", "output", HISTORY_LAST_EVENT),
-                batch.events.getValue(CHAT_PERSONAL).map { it.id },
-            )
+            val expected = listOf("input", "output", HISTORY_LAST_EVENT)
+            assertEquals(expected, batch.events.getValue(CHAT_PERSONAL).map { it.id })
             assertEquals(listOf(sent.clientEventId), batch.events.getValue(simulated).map { it.id })
-            assertEquals(
-                listOf(HISTORY_RUN, HISTORY_LAST_EVENT),
-                batch.events.getValue(seeded).map { it.id },
-            )
+            val expectedList = listOf(HISTORY_RUN, HISTORY_LAST_EVENT)
+            assertEquals(expectedList, batch.events.getValue(seeded).map { it.id })
             val tails = cold.mapValues { (id, cursor) ->
                 val page = fixture.service.historyRows(id, cursor)
                 assertEquals(batch.events.getValue(id), page.rows)
@@ -325,10 +298,8 @@ class ChatComposerApiTest {
             assertNull(fixture.service.threadDetail(seeded).lastReadAt)
             assertEquals(CHAT_DATE, fixture.service.markRead(seeded, null).lastReadAt)
             assertEquals(1, fixture.chats.readRequests.get())
-            assertEquals(
-                BrowserSessionStatus.Stopped,
-                fixture.service.browserSessions.read(seeded).status,
-            )
+            val actualStatus = fixture.service.browserSessions.read(seeded).status
+            assertEquals(BrowserSessionStatus.Stopped, actualStatus)
         }
 
     @Test
@@ -336,14 +307,8 @@ class ChatComposerApiTest {
         runComposerApiTest { fixture ->
             assertTrue(fixture.service.newChatReady())
             val thread = UUID.randomUUID().toString()
-            val created =
-                fixture.service.createThread(
-                    CreateThreadRequest(
-                        projectId = CHAT_PROJECT,
-                        clientThreadId = thread,
-                        eventId = UUID.randomUUID().toString(),
-                    ),
-                )
+            val request = CreateThreadRequest(CHAT_PROJECT, thread, UUID.randomUUID().toString())
+            val created = fixture.service.createThread(request)
             assertEquals(thread, created.id)
             assertEquals(CHAT_PROJECT, created.projectId)
             val create = fixture.created.single()
@@ -356,7 +321,7 @@ class ChatComposerApiTest {
             for (key in listOf("model", "runOptions", "computerUseHostId", "cloudBrowserEnabled")) {
                 assertFalse(wire.containsKey(key))
             }
-            assertEquals(send.prompt, wire.getValue("prompt").jsonPrimitive.content)
+            assertEquals(send.prompt, wire.str("prompt"))
             val observed = fixture.service.observeInput(thread, checkNotNull(send.clientEventId))
             assertEquals(TextDisposition.Queued, observed.disposition)
             assertEquals(send.clientEventId, observed.eventId)

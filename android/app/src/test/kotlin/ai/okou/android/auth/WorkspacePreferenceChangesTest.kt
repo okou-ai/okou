@@ -1,16 +1,11 @@
 package ai.okou.android.auth
 
-import ai.okou.android.TestChatComposerService
-import ai.okou.android.TestRealtimeService
+import ai.okou.android.*
 import ai.okou.android.chat.ChatChanges
-import ai.okou.android.completeOnExit
 import ai.okou.android.instructions.PersonalInstructions
-import ai.okou.android.runStep
-import ai.okou.android.settings.DefaultModelPreference
-import ai.okou.android.settings.UserModelCatalog
+import ai.okou.android.settings.*
 import ai.okou.android.state.SettingsDestination
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals

@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.chat.MarkdownMathBlock as MathBlock
 import ai.okou.android.instructions.styleInstructionsMarkdown
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.font.FontWeight
@@ -7,9 +8,7 @@ import io.ratex.DisplayItem
 import io.ratex.DisplayList
 import io.ratex.RaTeXColor
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import org.commonmark.node.FencedCodeBlock
-import org.commonmark.node.Node
-import org.commonmark.node.Paragraph
+import org.commonmark.node.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -18,31 +17,20 @@ class CoreMarkdownEngineTest {
 
     @Test
     fun conversationLinkClassifiesPlatformChatWebMailAndExclusions() {
-        assertEquals(
-            ConversationLink.Chat(chatId, MessageLinkAnchor("evt-1", isRun = false)),
-            conversationLink("/chats/$chatId#event-evt-1"),
-        )
-        assertEquals(
-            ConversationLink.Chat(chatId, MessageLinkAnchor("run-9", isRun = true)),
-            conversationLink("https://app.okou.ai/chats/$chatId/#run-run-9"),
-        )
-        assertEquals(
-            ConversationLink.Mail("mailto:team@okou.ai"),
-            conversationLink("mailto:team@okou.ai"),
-        )
+        val expectedChat = ConversationLink.Chat(chatId, MessageLinkAnchor("evt-1", isRun = false))
+        assertEquals(expectedChat, conversationLink("/chats/$chatId#event-evt-1"))
+        val expected = ConversationLink.Chat(chatId, MessageLinkAnchor("run-9", isRun = true))
+        assertEquals(expected, conversationLink("https://app.okou.ai/chats/$chatId/#run-run-9"))
+        val expectedMail = ConversationLink.Mail("mailto:team@okou.ai")
+        assertEquals(expectedMail, conversationLink("mailto:team@okou.ai"))
         assertNull(conversationLink("/computer-use/authorize/req-1"))
         assertNull(conversationLink("https://app.okou.ai/computer-use/shell/authorize/req-2"))
 
         val approvalUrl = "https://app.okou.ai/chats/$chatId?remoteDeviceApproval=req-1"
-        assertEquals(
-            ConversationLink.Web(approvalUrl.toHttpUrl()),
-            conversationLink(approvalUrl),
-        )
+        assertEquals(ConversationLink.Web(approvalUrl.toHttpUrl()), conversationLink(approvalUrl))
         val gmailAttachmentUrl = "https://app.okou.ai/chats/$chatId#gmail-attachment"
-        assertEquals(
-            ConversationLink.Web(gmailAttachmentUrl.toHttpUrl()),
-            conversationLink(gmailAttachmentUrl),
-        )
+        val expectedWeb = ConversationLink.Web(gmailAttachmentUrl.toHttpUrl())
+        assertEquals(expectedWeb, conversationLink(gmailAttachmentUrl))
         assertEquals(
             ConversationLink.Chat(chatId, anchor = null),
             conversationLink(
@@ -50,10 +38,8 @@ class CoreMarkdownEngineTest {
                 webOrigin = "https://staging.example.com",
             ),
         )
-        assertEquals(
-            ConversationLink.Web("https://staging.example.com/chats/$chatId".toHttpUrl()),
-            conversationLink("https://staging.example.com/chats/$chatId"),
-        )
+        val web = ConversationLink.Web("https://staging.example.com/chats/$chatId".toHttpUrl())
+        assertEquals(web, conversationLink("https://staging.example.com/chats/$chatId"))
     }
 
     @Test
@@ -296,10 +282,7 @@ class CoreMarkdownEngineTest {
                 "Escaped math example:\n\n```text\n\\]\n```\n\n" +
                 "\\[ x \\]\n\nEnd"
         val nodes = parseHistoryMarkdownDocument(source).descendants().toList()
-        assertEquals(
-            listOf("x"),
-            nodes.filterIsInstance<MarkdownMathBlock>().map { it.formula.source },
-        )
+        assertEquals(listOf("x"), nodes.filterIsInstance<MathBlock>().map { it.formula.source })
         assertEquals(3, nodes.filterIsInstance<Paragraph>().size)
         assertEquals("\\]\n", nodes.filterIsInstance<FencedCodeBlock>().single().literal)
     }
@@ -308,10 +291,8 @@ class CoreMarkdownEngineTest {
     fun aSiblingListItemCannotCloseAnUnfinishedFormula() {
         val source = "- $$\n  Keep this paragraph.\n- $$\n  numerator\n  $$"
         val nodes = parseHistoryMarkdownDocument(source).descendants().toList()
-        assertEquals(
-            listOf("numerator"),
-            nodes.filterIsInstance<MarkdownMathBlock>().map { it.formula.source },
-        )
+        val expectedList = listOf("numerator")
+        assertEquals(expectedList, nodes.filterIsInstance<MathBlock>().map { it.formula.source })
         assertEquals(1, nodes.filterIsInstance<Paragraph>().size)
     }
 
@@ -331,11 +312,9 @@ class CoreMarkdownEngineTest {
 
     @Test
     fun quotedMathSkipsEmptyDisplayBlocksHandlesEscapedClosersAndStaysLinear() {
+        val text = QuotedMathPart.Text("$$\n$$\nHello")
         assertEquals(
-            listOf(
-                QuotedMathPart.Text("$$\n$$\nHello"),
-                QuotedMathPart.Formula(MathFormula("$$\nx^2\n$$", "x^2"), true),
-            ),
+            listOf(text, QuotedMathPart.Formula(MathFormula("$$\nx^2\n$$", "x^2"), true)),
             splitQuotedMath("$$\n$$\nHello\n$$\nx^2\n$$"),
         )
         assertEquals(
@@ -368,17 +347,11 @@ class CoreMarkdownEngineTest {
                 .filterIsInstance<MarkdownMathInline>()
                 .map { it.formula }
                 .toList()
-        assertEquals(
-            listOf(MathFormula("\\(  \\)", null), MathFormula("\\($oversized\\)", null)),
-            inline,
-        )
-        assertNull(
-            document.descendants().filterIsInstance<MarkdownMathBlock>().single().formula.source,
-        )
-        assertEquals(
-            "x".repeat(MaxMathSourceLength),
-            renderableMathSource(" " + "x".repeat(MaxMathSourceLength)),
-        )
+        val expected = listOf(MathFormula("\\(  \\)", null), MathFormula("\\($oversized\\)", null))
+        assertEquals(expected, inline)
+        assertNull(document.descendants().filterIsInstance<MathBlock>().single().formula.source)
+        val expectedText = "x".repeat(MaxMathSourceLength)
+        assertEquals(expectedText, renderableMathSource(" " + "x".repeat(MaxMathSourceLength)))
         assertNull(renderableMathSource("x\u0000"))
     }
 

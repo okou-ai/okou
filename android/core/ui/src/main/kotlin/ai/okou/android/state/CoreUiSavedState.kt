@@ -2,15 +2,24 @@ package ai.okou.android.state
 
 import ai.okou.android.DirectoryReturnFocus
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.MutableLongState
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.SaveableStateHolder
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
+import kotlin.enums.EnumEntries
+import kotlin.enums.enumEntries
 
 // Keep absent metadata out of the Activity Bundle, especially in nested return histories.
 fun savedRecord(vararg fields: Pair<String, Any?>): HashMap<String, Any> =
@@ -22,25 +31,114 @@ fun savedRecord(vararg fields: Pair<String, Any?>): HashMap<String, Any> =
 
 const val MAX_SAVED_SEARCH_QUERY_CHARS = 256
 
-@Composable
-fun rememberSettingsFlag(): MutableState<Boolean> = rememberSaveable { mutableStateOf(false) }
+private val DefaultSavedKeySaver =
+    savedKeySaver(hasInitial = false, maxChars = MAX_SAVED_SEARCH_QUERY_CHARS)
 
-/** Whether a request's details sheet is open. */
-@Composable
-fun rememberApprovalDetails(): MutableState<Boolean> = rememberSaveable { mutableStateOf(false) }
+private fun savedKeySaver(hasInitial: Boolean, maxChars: Int): Saver<MutableState<String?>, Any> =
+    Saver(
+        save = { state ->
+            state.value?.takeIf { it.length <= maxChars } ?: if (hasInitial) false else null
+        },
+        restore = { saved -> mutableStateOf((saved as? String)?.takeIf { it.length <= maxChars }) },
+    )
 
-/** Whether a preview's window has already risen, so a recreated one does not rise again. */
 @Composable
-fun rememberPreviewWindowOpened(): MutableState<Boolean> = rememberSaveable {
-    mutableStateOf(false)
+fun rememberSavedBoolean(initial: Boolean = false): MutableState<Boolean> = rememberSaveable {
+    mutableStateOf(initial)
 }
 
 @Composable
-fun rememberSettingsChoiceFocus(): MutableState<String?> = rememberSaveable { mutableStateOf(null) }
+fun rememberSavedNullableBoolean(initial: Boolean? = null): MutableState<Boolean?> =
+    rememberSaveable {
+        mutableStateOf(initial)
+    }
 
 @Composable
-fun rememberMermaidSourceExpansion(): MutableState<Boolean?> = rememberSaveable {
-    mutableStateOf(null)
+fun rememberSavedInt(initial: Int = 0): MutableIntState = rememberSaveable {
+    mutableIntStateOf(initial)
+}
+
+@Composable
+fun rememberSavedInt(init: () -> Int): MutableIntState = rememberSaveable {
+    mutableIntStateOf(init())
+}
+
+@Composable
+fun rememberSavedLong(initial: Long = 0L): MutableLongState = rememberSaveable {
+    mutableLongStateOf(initial)
+}
+
+@Composable
+fun rememberSavedFloat(initial: Float = 0f): MutableFloatState = rememberSaveable {
+    mutableFloatStateOf(initial)
+}
+
+@Composable
+inline fun <reified T : Enum<T>> rememberSavedEnum(initial: T): MutableState<T> =
+    rememberSavedEnum(initial, enumEntries<T>())
+
+@PublishedApi
+@Composable
+internal fun <T : Enum<T>> rememberSavedEnum(
+    initial: T,
+    entries: EnumEntries<T>,
+): MutableState<T> =
+    rememberSaveable(
+        saver =
+            remember(entries, initial) {
+                Saver<MutableState<T>, String>(
+                    save = { it.value.name },
+                    restore = { name ->
+                        mutableStateOf(entries.firstOrNull { it.name == name } ?: initial)
+                    },
+                )
+            },
+    ) {
+        mutableStateOf(initial)
+    }
+
+@Composable
+inline fun <reified T : Enum<T>> rememberSavedNullableEnum(initial: T? = null): MutableState<T?> =
+    rememberSavedNullableEnum(initial, enumEntries<T>())
+
+@PublishedApi
+@Composable
+internal fun <T : Enum<T>> rememberSavedNullableEnum(
+    initial: T?,
+    entries: EnumEntries<T>,
+): MutableState<T?> {
+    val hasInitial = initial != null
+    return rememberSaveable(
+        saver =
+            remember(entries, hasInitial) {
+                Saver<MutableState<T?>, Any>(
+                    save = { state -> state.value?.name ?: if (hasInitial) false else null },
+                    restore = { saved ->
+                        mutableStateOf(
+                            (saved as? String)?.let { name ->
+                                entries.firstOrNull { it.name == name }
+                            },
+                        )
+                    },
+                )
+            },
+    ) {
+        mutableStateOf(initial)
+    }
+}
+
+@Composable
+fun rememberSavedKey(
+    initial: String? = null,
+    maxChars: Int = MAX_SAVED_SEARCH_QUERY_CHARS,
+): MutableState<String?> {
+    require(maxChars >= 0) { "maxChars must be non-negative: $maxChars" }
+    val effectiveInitial = initial?.takeIf { it.length <= maxChars }
+    val hasInitial = effectiveInitial != null
+    val saver =
+        if (!hasInitial && maxChars == MAX_SAVED_SEARCH_QUERY_CHARS) DefaultSavedKeySaver
+        else remember(hasInitial, maxChars) { savedKeySaver(hasInitial, maxChars) }
+    return rememberSaveable(saver = saver) { mutableStateOf(effectiveInitial) }
 }
 
 data class DirectoryOpeningRow(val index: Int, val offset: Int?)
@@ -125,7 +223,7 @@ private class PageStateHolder(private val holder: SaveableStateHolder) : Saveabl
 
 /** The saved state of the pages in a stack, one entry per page. */
 @Composable
-internal fun rememberPageStateHolder(): SaveableStateHolder {
+fun rememberPageStateHolder(): SaveableStateHolder {
     val holder = rememberSaveableStateHolder()
     return remember(holder) { PageStateHolder(holder) }
 }

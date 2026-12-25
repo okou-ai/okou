@@ -2,25 +2,17 @@ package ai.okou.android
 
 import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.chat.ChatChanges
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.DpRect
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
-import androidx.compose.ui.unit.width
+import androidx.compose.ui.unit.*
 import androidx.lifecycle.lifecycleScope
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 private val noImageState = SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription)
 
@@ -61,7 +53,7 @@ internal abstract class InlineImageRootTestFixture : ArtifactCatalogRootTestFixt
         clickAfter("Personal chat")
     }
 
-    protected fun currentThumbnail(source: String) = compose.runOnIdle {
+    protected fun currentThumbnail(source: String) = onIdle {
         ready.chatArtifacts.inlineImages.thumbnail(CHAT_PERSONAL, source)
     }
 
@@ -177,7 +169,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         val denied = unavailableImage(fixture.deniedAlt)
         compose.waitUntil(8_000) { listOf(mainImage, linked, denied).all { hasAny(it) } }
         val references = fixture.references.toList()
-        desc("Copy reply").assertIsDisplayed().performClick()
+        desc("Copy reply").assertDisplayedAndClick()
         val clipboard = compose.activity.clipboardManager()
         compose.waitUntil(5_000) { clipboard.primaryClip != null }
         assertEquals(
@@ -207,7 +199,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         fixture.beforeReadyReference = { check(releaseViewerGrant.await(10, TimeUnit.SECONDS)) }
         val viewer = viewerImage(fixture.readyAlt)
         releaseLatches(releaseViewerGrant) {
-            node(image).assertIsDisplayed().performClick()
+            node(image).assertDisplayedAndClick()
             awaitMatch(viewer).assertIsDisplayed()
             tag("artifact_preview_title").assertIsDisplayed()
             assertTrue(fixture.originals.isEmpty())
@@ -254,7 +246,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         back()
         waitExists(first and isFocused())
         val card = hasContentDescription("Preview List chart") and hasClickAction()
-        node(card).performScrollTo().performClick()
+        node(card).scrollAndClick()
         awaitImage("List chart")
         val actions =
             node(viewerImage("List chart"))
@@ -269,7 +261,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         back()
         waitExists(card and isFocused())
         val last = hasContentDescription("Table chart") and hasClickAction()
-        node(last).performScrollTo().performClick()
+        node(last).scrollAndClick()
         awaitImage("Table chart")
         back()
         waitExists(last and isFocused())
@@ -307,8 +299,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
     @Test
     fun refreshesTheAuthorizedFilenameWithoutDownloadingTheSameThumbnailAgain() {
         val fixture = installInlineImage { "![](/artifacts/$readyReference)" }
-        val initial = loadedImage(fixture.filename)
-        val frame = awaitMatch(initial).displayedBounds()
+        val frame = awaitMatch(loadedImage(fixture.filename)).displayedBounds()
         val updatedName = "verified-rollout.png"
         fixture.filename = updatedName
         resumeArtifactRoute()
@@ -343,8 +334,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
             installInlineImage(configure = { missingThumbnail = true }) {
                 "![](/artifacts/$readyReference)"
             }
-        val missingThumbnail = noThumbnailImage(fixture.filename)
-        val frame = awaitMatch(missingThumbnail).displayedBounds()
+        val frame = awaitMatch(noThumbnailImage(fixture.filename)).displayedBounds()
         fixture.readyReferenceDenied = true
         resumeArtifactRoute()
         assertUnavailableStatic("Image", frame, timeoutMillis = 5_000)
@@ -450,8 +440,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
     fun hiddenImageLoadsAndGetsFocusOnlyWhenTheFindResultOpens() = compose.withKeyboardInput {
         val fixture = installInlineImage(earlier = true)
         awaitText("The release is ready for review.")
-        val latestImage = hasContentDescription(fixture.readyAlt) and noImageState
-        awaitAnyMatch(latestImage).assertIsDisplayed()
+        awaitAnyMatch(hasContentDescription(fixture.readyAlt) and noImageState).assertIsDisplayed()
         assertTrue(fixture.earlierReference !in fixture.references)
         openFind("Staging baseline")
         waitExists(hasFindMatchCount(1))
@@ -482,10 +471,8 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         node(ready).performScrollTo()
         waitAny(ready and noImageState)
         assertEquals(listOf(fixture.readyReference), fixture.thumbnails.toList())
-        assertEquals(
-            setOf(fixture.readyReference, fixture.deniedReference),
-            fixture.references.toSet(),
-        )
+        val expected = setOf(fixture.readyReference, fixture.deniedReference)
+        assertEquals(expected, fixture.references.toSet())
         assertEquals(2, fixture.references.size)
         assertTrue(fixture.originals.isEmpty())
     }

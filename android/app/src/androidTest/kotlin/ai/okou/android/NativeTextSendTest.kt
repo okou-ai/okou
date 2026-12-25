@@ -3,13 +3,12 @@ package ai.okou.android
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.chatlist.R as ChatListR
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.util.concurrent.CountDownLatch
 import kotlinx.serialization.json.jsonPrimitive
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -67,7 +66,7 @@ class NativeTextSendTest {
                 }
             }
 
-            text(R.string.chat_new_message).click()
+            text(ChatListR.string.chat_new_message).click()
             activeEditor().click()
             activeEditor().text = "Native first message\n你好"
             awaitIme(scenario, true)
@@ -84,9 +83,9 @@ class NativeTextSendTest {
             desc(UiR.string.okou_back).click()
             device.awaitChatList(app)
             // No row may stand in for the chat, untitled, before its creation completes.
-            assertEquals(1, device.findObjects(app.pkgText(R.string.chat_new_message)).size)
+            assertEquals(1, device.findObjects(app.pkgText(ChatListR.string.chat_new_message)).size)
             assertFalse(device.hasObject(app.pkgText(UiR.string.composer_new)))
-            text(R.string.chat_new_message).click()
+            text(ChatListR.string.chat_new_message).click()
             text("Native first message\n你好")
             assertEquals(0, fixture.inputs.size)
             create.countDown()
@@ -111,7 +110,7 @@ class NativeTextSendTest {
             val eventId =
                 fixture.inputs.entries
                     .single {
-                        it.value.getValue("prompt").jsonPrimitive.content == "Native follow-up"
+                        it.value.str("prompt") == "Native follow-up"
                     }
                     .key
             device.assertEventually {

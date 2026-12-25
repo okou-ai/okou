@@ -1,10 +1,7 @@
 package ai.okou.android.chat
 
-import ai.okou.android.api.ApiTransport
-import ai.okou.android.api.SignedTransferClient
-import ai.okou.android.jsonResponse
-import ai.okou.android.testApiTransport
-import ai.okou.android.withTouchMode
+import ai.okou.android.*
+import ai.okou.android.api.*
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.Color
@@ -19,18 +16,11 @@ import androidx.test.ext.junit.rules.ActivityScenarioRule
 import java.io.Closeable
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.*
-import okhttp3.mockwebserver.Dispatcher
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.RecordedRequest
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import okhttp3.mockwebserver.*
+import org.junit.Assert.*
 
 internal const val BROWSER_TEST_THREAD = "44444444-4444-4444-8444-444444444444"
 
@@ -41,10 +31,7 @@ internal val browserInputRequest =
         "Continue browser task",
     )
 
-internal fun httpStatusResponse(code: Int, retryAfter: String? = null): MockResponse =
-    MockResponse().setResponseCode(code).apply {
-        if (retryAfter != null) setHeader("Retry-After", retryAfter)
-    }
+internal fun httpStatusResponse(code: Int): MockResponse = MockResponse().setResponseCode(code)
 
 internal fun browserSessionWire(
     threadId: String = BROWSER_TEST_THREAD,
@@ -135,11 +122,10 @@ internal class FakeBrowserContinuation(
             },
         )
 
-    fun setReceipt(threadId: String, actionId: String, delivery: FollowupDelivery) {
+    fun setReceipt(threadId: String, actionId: String, delivery: FollowupDelivery) =
         receipts.update {
             it + ((threadId.lowercase(Locale.ROOT) to actionId.lowercase(Locale.ROOT)) to delivery)
         }
-    }
 
     fun clearReceipts() {
         receipts.value = emptyMap()
@@ -189,9 +175,7 @@ internal class BrowserHttpFixture(
         sessions = CanonicalBrowserSessionService(transport)
     }
 
-    override fun close() {
-        server.use { transport.close() }
-    }
+    override fun close(): Unit = server.use { transport.close() }
 }
 
 internal class BrowserUserActionTestFixture(
@@ -256,9 +240,7 @@ internal class BrowserUserActionTestFixture(
             )
     }
 
-    override fun close() {
-        server.use { transfers.use { transport.close() } }
-    }
+    override fun close(): Unit = server.use { transfers.use { transport.close() } }
 }
 
 internal fun BrowserUserAction.toWireJson(): String = buildJsonObject {
@@ -371,9 +353,8 @@ internal fun ComposeTestRule.assertStatusColor(text: String, expected: Color) {
     onNodeWithText(text, useUnmergedTree = true).assertTextColor(expected)
 }
 
-internal fun ComposeTestRule.waitForCardText(value: String) {
+internal fun ComposeTestRule.waitForCardText(value: String): Unit =
     waitUntilAtLeastOneExists(hasText(value), 10_000)
-}
 
 internal fun ComposeTestRule.tapCardAction(value: String, fromDialog: Boolean = false) {
     val button =
@@ -392,10 +373,7 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, Com
 }
 
 internal inline fun <A : ComponentActivity> AndroidComposeTestRule<ActivityScenarioRule<A>, A>
-    .withKeyboardInput(
-    recreate: Boolean = true,
-    block: () -> Unit,
-) =
+    .withKeyboardInput(recreate: Boolean = true, block: () -> Unit) =
     withTouchMode(false) {
         if (recreate) activityRule.scenario.recreate()
         block()

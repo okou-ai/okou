@@ -1,21 +1,18 @@
 package ai.okou.android.settings
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.width
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateOf
+import ai.okou.android.settings.WorkspaceBillingCategory as Category
+import ai.okou.android.settings.WorkspaceCreditBreakdownItem as BreakdownItem
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import kotlin.time.Instant
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 internal class CreditBalanceLayoutTest : SettingsLayoutFixture() {
 
@@ -213,10 +210,8 @@ internal class CreditBalanceLayoutTest : SettingsLayoutFixture() {
             val pixels = row.captureToImage().toPixelMap()
             val x = with(compose.density) { 5.dp.roundToPx() }
             val y = with(compose.density) { ((label.bottom - label.top) / 2).roundToPx() }
-            assertEquals(
-                creditBalanceCategoryColor(WorkspaceBillingCategory.PLAN, "team", dark),
-                pixels[x, y],
-            )
+            val expected = creditBalanceCategoryColor(Category.PLAN, "team", dark)
+            assertEquals(expected, pixels[x, y])
         } else {
             assertTrue(value.left >= label.right)
             assertEquals(label.top, value.top)
@@ -271,11 +266,7 @@ internal class CreditBalanceLayoutTest : SettingsLayoutFixture() {
                     disabledReason = WorkspaceAutoRechargeDisabledReason.CONSECUTIVE_FAILURES,
                 )
             } else {
-                WorkspaceAutoRechargeSummary(
-                    enabled = true,
-                    threshold = 500.0,
-                    amount = 2000.0,
-                )
+                WorkspaceAutoRechargeSummary(enabled = true, threshold = 500.0, amount = 2000.0)
             }
         val workspaceSummary =
             WorkspaceCreditSummary(
@@ -283,24 +274,9 @@ internal class CreditBalanceLayoutTest : SettingsLayoutFixture() {
                 tier = "team",
                 creditBreakdown =
                     listOf(
-                        WorkspaceCreditBreakdownItem(
-                            WorkspaceBillingCategory.PLAN,
-                            "Team",
-                            2000.0,
-                            "team",
-                        ),
-                        WorkspaceCreditBreakdownItem(
-                            WorkspaceBillingCategory.PLAN,
-                            "Pro",
-                            350.0,
-                            "pro",
-                        ),
-                        WorkspaceCreditBreakdownItem(
-                            WorkspaceBillingCategory.PAYASYOUGO,
-                            "Pay as you go",
-                            400.0,
-                            null,
-                        ),
+                        BreakdownItem(Category.PLAN, "Team", 2000.0, "team"),
+                        BreakdownItem(Category.PLAN, "Pro", 350.0, "pro"),
+                        BreakdownItem(Category.PAYASYOUGO, "Pay as you go", 400.0, null),
                     ),
                 autoRecharge = autoRecharge,
                 creditGrants =

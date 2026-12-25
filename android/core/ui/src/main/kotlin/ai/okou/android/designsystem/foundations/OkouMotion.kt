@@ -122,8 +122,6 @@ object OkouMotion {
     /** One breath of a running mark, and one turn of the running spinner. */
     const val runningCycleMillis = 2400
     const val runningSpinMillis = 1000
-    /** Frames per second of an animated Okou avatar (Web's shared avatar clock). */
-    const val avatarFramesPerSecond = 30
     /** Streamed text is published at most this often. */
     const val streamFlushMillis = 120
     /** Routine sync finishes sooner; only a slow sync shows its banner. */

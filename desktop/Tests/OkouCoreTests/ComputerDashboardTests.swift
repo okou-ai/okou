@@ -326,9 +326,15 @@ final class ComputerDashboardTests: XCTestCase {
               let clipboard = try XCTUnwrap(input.clipboard)
               while !input.hasVideo { try await Task.sleep(for: .milliseconds(10)) }
               XCTAssertFalse(input.controlling, "Opening Desktop must wait for Take control")
+              input.setClipboardFocus(true)
               XCTAssertFalse(clipboard.ready)
+              XCTAssertEqual(clipboard.status, .unavailable)
               input.control(true)
+              XCTAssertEqual(clipboard.status, .paused)
+              input.setClipboardFocus(true)
               while clipboard.remote == nil { try await Task.sleep(for: .milliseconds(10)) }
+              XCTAssertEqual(clipboard.remote, .text("remote"))
+              input.setClipboardFocus(true)
               XCTAssertEqual(clipboard.remote, .text("remote"))
               clipboard.send(.text(String(repeating: "x", count: 70_000)))
               while clipboard.status == .sending { try await Task.sleep(for: .milliseconds(10)) }
@@ -342,8 +348,46 @@ final class ComputerDashboardTests: XCTestCase {
               while clipboard.remote == nil { try await Task.sleep(for: .milliseconds(10)) }
               XCTAssertEqual(clipboard.remote, .image(png))
               XCTAssertTrue(clipboard.ready)
+
+              // Opening the panel pauses input partway through the next message.
+              input.setClipboardFocus(false)
+              XCTAssertTrue(input.controlling)
+              XCTAssertEqual(clipboard.status, .paused)
+              XCTAssertEqual(clipboard.remote, .image(png))
+              XCTAssertTrue(clipboard.canTransfer)
+              clipboard.send(.text("manual"))
+              while clipboard.status == .sending { try await Task.sleep(for: .milliseconds(10)) }
+              XCTAssertEqual(clipboard.status, .sent)
+              XCTAssertNil(clipboard.remote)
+
+              let board = NSPasteboard(name: .init("ai.okou.test.\(UUID().uuidString)"))
+              defer { board.releaseGlobally() }
+              board.setString("local", forType: .string)
+              let local = ViewerPasteboard(board: board, canAccess: { true })
+              input.setClipboardFocus(true)
+              while clipboard.remote == nil { try await Task.sleep(for: .milliseconds(10)) }
+              XCTAssertEqual(clipboard.remote, .text("fresh"))
+              input.setClipboardFocus(false)
+              XCTAssertEqual(board.string(forType: .string), "local")
+              XCTAssertTrue(local.copy(try XCTUnwrap(clipboard.remote)))
+              XCTAssertEqual(board.string(forType: .string), "fresh")
+              clipboard.deactivate()
+              XCTAssertNil(clipboard.remote)
+              XCTAssertEqual(clipboard.status, .paused)
+
+              // X11 keeps the selection alive until the remote owner changes.
+              clipboard.send(.text("selection"))
+              while clipboard.status == .sending { try await Task.sleep(for: .milliseconds(10)) }
+              XCTAssertEqual(clipboard.status, .sent)
+              clipboard.send(.text("replacement"))
+              while clipboard.status != .paused { try await Task.sleep(for: .milliseconds(10)) }
+              XCTAssertNil(clipboard.remote)
+              input.setClipboardFocus(true)
+              while clipboard.remote == nil { try await Task.sleep(for: .milliseconds(10)) }
+              XCTAssertEqual(clipboard.remote, .text("resumed"))
               input.control(false)
               XCTAssertFalse(clipboard.ready)
+              XCTAssertFalse(clipboard.canTransfer)
               XCTAssertNil(clipboard.remote)
               received.fulfill()
             } catch is CancellationError {
@@ -464,18 +508,40 @@ final class ComputerDashboardTests: XCTestCase {
             assert read(request) == bytes(4)
             channel.sendall(frame(b"\x01" + frame(bytes([42]))))
             assert read(request) == bytes(1)
-            clip, _ = listener.accept()
-            clip.sendall(struct.pack(">I", 3))
-            data = clip.makefile("rb")
-            grant = {"desktop":"30000000-0000-0000-0000-000000000003"}
-            assert json.loads(read(data)[4:]) == dict(target="svc:control", operation="desktop", authorization=grant)
-            clip.sendall(frame(message(dict(type="opened"))) + frame(b"\x09"+bytes(4)+b"\x01"+frame(b"remote")))
+            def clipboard(stream_id, ready=9):
+                clip, _ = listener.accept()
+                clip.sendall(struct.pack(">I", stream_id))
+                data = clip.makefile("rb")
+                grant = {"desktop":"30000000-0000-0000-0000-000000000003"}
+                assert json.loads(read(data)[4:]) == dict(target="svc:control", operation="desktop", authorization=grant)
+                clip.sendall(frame(message(dict(type="opened"))) + frame(bytes([ready])+bytes(4)))
+                return clip, data
+            ack = b"\x06"+frame(bytes(4))
+            changed = b"\x08"+frame(b"")
+            clip, data = clipboard(3)
+            clip.sendall(frame(b"\x01"+frame(b"remote")))
             assert read(data) + read(data) == b"\x01"+frame(b"x"*70000)
-            clip.sendall(frame(b"\x06"+frame(bytes(4))))
+            clip.sendall(frame(ack))
             image = read(data)
             assert image[0] == 2 and image[5:13] == b"\x89PNG\r\n\x1a\n"
             assert struct.unpack(">I", image[1:5])[0] == len(image) - 5
-            clip.sendall(frame(b"\x06"+frame(bytes(4))+b"\x08"+frame(b"")+image))
+            clip.sendall(frame(ack+changed+image+b"\x01"+struct.pack(">I", 100)+b"partial"))
+            assert data.read(1) == b""
+            clip, data = clipboard(4)
+            assert read(data) == b"\x01"+frame(b"manual")
+            clip.sendall(frame(ack))
+            assert data.read(1) == b""
+            clip, data = clipboard(5)
+            clip.sendall(frame(b"\x01"+frame(b"fresh")))
+            assert data.read(1) == b""
+            clip, data = clipboard(6, 11)
+            assert read(data) == b"\x01"+frame(b"selection")
+            clip.sendall(frame(ack))
+            assert read(data) == b"\x01"+frame(b"replacement")
+            clip.sendall(frame(ack+changed))
+            assert data.read(1) == b""
+            clip, data = clipboard(7)
+            clip.sendall(frame(b"\x01"+frame(b"resumed")))
             sys.stdin.buffer.read()
             sys.exit(0)
         if opening["operation"] == "terminal":

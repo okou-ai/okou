@@ -1,8 +1,7 @@
 import userEvent from "@testing-library/user-event";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { expect, test } from "vitest";
-import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
+import { click, fill } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   findAction,
@@ -13,25 +12,17 @@ import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import { mockSmallTemplateCatalog } from "./template-catalog-fixtures.ts";
 import {
   THREAD_ID,
-  createTemplateGalleryHelpers,
   expectInlineTemplate,
   openCreateTab,
 } from "./chat-composer-template-gallery-test-helpers.ts";
+import {
+  createImageCategoryHelpers,
+  technicalStyles,
+  useImage,
+} from "./composer-image-categories-test-helpers.ts";
 
 const context = testContext();
-const { mockTemplateChat } = createTemplateGalleryHelpers(context);
-
-async function setupImagePage(image = true, path = "/") {
-  const chat = mockTemplateChat();
-  await setupPage({
-    context,
-    path,
-    featureSwitches: {
-      [FeatureSwitchKey.ComposerImageCategories]: image,
-    },
-  });
-  return chat;
-}
+const { setupImagePage } = createImageCategoryHelpers(context);
 
 test("Image offers plain styles when image categories are off", async () => {
   await setupImagePage(false);
@@ -55,15 +46,6 @@ test("Image offers plain styles when image categories are off", async () => {
   click(style);
   await expectInlineTemplate("Emboss & Deboss");
 });
-
-async function useImage(card: HTMLElement) {
-  click(card);
-  const dialog = await screen.findByRole("dialog");
-  click(await findAction("button", "Use this template", dialog));
-  await waitFor(() => {
-    expect(dialog).not.toBeInTheDocument();
-  });
-}
 
 test("Use on an image card applies the style without opening its preview", async () => {
   await setupImagePage();
@@ -257,155 +239,6 @@ test("Image filters the posters and sends the selected style with the original b
     ]);
   });
 });
-
-const technicalStyles = [
-  { title: "Exploded View", slug: "exploded-view" },
-  { title: "Technical Blueprint", slug: "technical-blueprint" },
-  { title: "Wireframe 3D", slug: "wireframe-3d" },
-  { title: "Cutaway View", slug: "cutaway-view" },
-  { title: "Flow Visualization", slug: "flow-visualization" },
-  { title: "Point Cloud", slug: "point-cloud" },
-  { title: "Clay Render", slug: "clay-render" },
-  { title: "X-Ray View", slug: "x-ray-view" },
-  { title: "Parametric Design", slug: "parametric-design" },
-  { title: "Low Poly", slug: "low-poly" },
-  { title: "Voxel Art", slug: "voxel-art" },
-  { title: "Topographic Map", slug: "topographic-map" },
-] as const;
-
-test.each([
-  { category: "Poster", title: "Ukiyo-e", slug: "ukiyo-e-poster" },
-  { category: "Poster", title: "Surrealism", slug: "surrealism-poster" },
-  { category: "Poster", title: "Dark Gothic", slug: "dark-gothic-poster" },
-  { category: "Poster", title: "Kinetic Type", slug: "kinetic-type-poster" },
-  { category: "Poster", title: "Cyanotype", slug: "cyanotype-poster" },
-  { category: "Poster", title: "Screen Print", slug: "screen-print" },
-  ...technicalStyles.map((style) => {
-    return { category: "3D & Technical", ...style };
-  }),
-  {
-    category: "Product & Material",
-    title: "Precision Minimalism",
-    slug: "precision-minimalism",
-  },
-  {
-    category: "Product & Material",
-    title: "Functional Design",
-    slug: "functional-design",
-  },
-  {
-    category: "Product & Material",
-    title: "Glassmorphism",
-    slug: "glassmorphism",
-  },
-  {
-    category: "Product & Material",
-    title: "Cyber Minimalism",
-    slug: "cyber-minimalism",
-  },
-  {
-    category: "Product & Material",
-    title: "Liquid Metal",
-    slug: "liquid-metal",
-  },
-  {
-    category: "Product & Material",
-    title: "Anodized Aluminium",
-    slug: "anodized-aluminium",
-  },
-  {
-    category: "Product & Material",
-    title: "Brushed Metal",
-    slug: "brushed-metal",
-  },
-  {
-    category: "Product & Material",
-    title: "Glazed Ceramic",
-    slug: "glazed-ceramic",
-  },
-  {
-    category: "Product & Material",
-    title: "Translucent Resin",
-    slug: "translucent-resin",
-  },
-  {
-    category: "Product & Material",
-    title: "Fluted Glass",
-    slug: "fluted-glass",
-  },
-  {
-    category: "Product & Material",
-    title: "Soft Textile",
-    slug: "soft-textile",
-  },
-  {
-    category: "Product & Material",
-    title: "Carbon Fiber",
-    slug: "carbon-fiber",
-  },
-  {
-    category: "Product & Material",
-    title: "Natural Wood",
-    slug: "natural-wood",
-  },
-  {
-    category: "Product & Material",
-    title: "Grained Leather",
-    slug: "grained-leather",
-  },
-  {
-    category: "Product & Material",
-    title: "Frosted Glass",
-    slug: "frosted-glass",
-  },
-  {
-    category: "Product & Material",
-    title: "Silk Satin",
-    slug: "silk-satin",
-  },
-  {
-    category: "Product & Material",
-    title: "Pearlescent Finish",
-    slug: "pearlescent-finish",
-  },
-  {
-    category: "Product & Material",
-    title: "Embossed Paper",
-    slug: "embossed-paper",
-  },
-])(
-  "$category sends $title with the original brief",
-  async ({ category, title, slug }) => {
-    mockSmallTemplateCatalog(context, category);
-    const chat = await setupImagePage();
-    const editor = await findComposerEditor();
-    const brief = "Illustrate a passenger ferry.";
-    await fill(editor, brief);
-    click(await findAction("button", "Image"));
-    const picker = await screen.findByRole("group", { name: "Image styles" });
-    click(await findAction("tab", category, picker));
-    const styles = within(
-      await within(picker).findByRole("tabpanel", { name: category }),
-    );
-    const card = styles.getByLabelText(`Preview template ${title}`);
-    expect(card.querySelector("img")?.src).toContain(
-      `template-card-illustration-${slug}-512.jpg`,
-    );
-    await useImage(card);
-    await expectInlineTemplate(title);
-    expect(editor).toHaveTextContent(brief);
-    click(await findAction("button", "Send"));
-    await waitFor(() => {
-      expect(chat.runPrompts[0]).toContain(brief);
-      expect(chat.selectedTemplates).toStrictEqual([
-        {
-          type: "illustration",
-          selection: { illustrationStyleId: `image-style:${slug}` },
-        },
-      ]);
-    });
-  },
-);
 
 test("3D & Technical shows all twelve styles in order with matching All covers", async () => {
   await setupImagePage();

@@ -37,29 +37,12 @@ data class ComposerWorkflowSnapshot(
 
     internal val byId by lazy { workflows.associateBy { it.id } }
 
-    fun matches(command: ComposerWorkflow) = byName[command.name]?.id == command.id
-
     internal fun commandFor(id: String) = byId[id]
 
     internal fun covers(names: Set<String>) = byName.keys.containsAll(names)
 
     internal fun idsFor(names: Set<String>) =
         byName.values.mapNotNull { if (it.name in names) it.id else null }
-
-    // A visible query keeps its labels and recent order. Refresh only names or IDs it showed.
-    fun refreshTargets(current: ComposerWorkflowSnapshot): ComposerWorkflowSnapshot {
-        if (workflows === current.workflows || workflows.all(current::matches)) return this
-        val updated =
-            current.workflows.mapNotNull { command ->
-                val shown = byId[command.id]
-                when {
-                    shown?.name == command.name -> shown
-                    shown != null || command.name in byName -> command
-                    else -> null
-                }
-            }
-        return copy(workflows = updated)
-    }
 }
 
 data class WorkflowDirectoryState(

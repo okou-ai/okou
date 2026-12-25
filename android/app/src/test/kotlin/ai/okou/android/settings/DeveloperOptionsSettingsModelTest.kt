@@ -1,15 +1,8 @@
 package ai.okou.android.settings
 
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.SettingsApiFixture
-import ai.okou.android.SuspendGate
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.httpError
-import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.auth.WorkspaceSession
-import ai.okou.android.completeOnExit
-import ai.okou.android.parseBuildCommitSha
-import ai.okou.android.runStep
+import ai.okou.android.*
+import ai.okou.android.api.*
+import ai.okou.android.auth.*
 import ai.okou.android.state.SettingsDestination
 import java.net.SocketTimeoutException
 import kotlin.time.Duration.Companion.minutes
@@ -17,9 +10,7 @@ import kotlin.time.TestTimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -30,10 +21,8 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
         val sha = "0123456789abcdef0123456789abcdef01234567"
         val packaged = parseBuildCommitSha("$sha\n")
         assertEquals(sha, packaged)
-        assertEquals(
-            "https://github.com/okou-ai/okou/commit/$sha",
-            githubCommitUrl(packaged).toString(),
-        )
+        val expectedText = "https://github.com/okou-ai/okou/commit/$sha"
+        assertEquals(expectedText, githubCommitUrl(packaged).toString())
         for (invalid in listOf("", "A".repeat(40), "x".repeat(40), "a".repeat(39))) {
             assertThrows(IllegalArgumentException::class.java) { parseBuildCommitSha(invalid) }
         }
@@ -143,13 +132,7 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
             otherService,
             read ->
             val otherWorkspace = api.identity.copy(workspaceId = "org-other")
-            val second =
-                developerSettings(
-                    api,
-                    identity = otherWorkspace,
-                    cache = cache,
-                    service = otherService,
-                )
+            val second = developerSettings(api, otherWorkspace, cache, service = otherService)
             second.visible(SettingsDestination.Overview)
             read.started.await()
             assertNull(second.uiState.value.conversationOptions.value?.debug)
@@ -288,9 +271,7 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
         withFeatureSwitches(
             clock = clock,
             onLab = { requestGate ->
-                if (++reads == 3) {
-                    requestGate.hold()
-                }
+                if (++reads == 3) requestGate.hold()
                 service.labFeatureSwitches()
             },
         ) {
@@ -617,9 +598,7 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
                         override suspend fun labFeatureSwitches() =
                             onLab?.invoke(api, requestGate) ?: api.service.labFeatureSwitches()
 
-                        override suspend fun updateFeatureSwitches(
-                            switches: Map<String, Boolean>,
-                        ) =
+                        override suspend fun updateFeatureSwitches(switches: Map<String, Boolean>) =
                             onUpdate?.invoke(api, switches, requestGate)
                                 ?: api.service.updateFeatureSwitches(switches)
 

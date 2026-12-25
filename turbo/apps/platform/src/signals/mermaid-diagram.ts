@@ -1,9 +1,33 @@
-import { command, type Command } from "ccstate";
+import type { MermaidLiteApi } from "@okouai/mermaid-lite";
+import { command, computed, type Command } from "ccstate";
 import type { Element, Root } from "hast";
-import { renderMermaidDiagramFile } from "../lib/mermaid-renderer.ts";
+import {
+  loadMermaidRuntime,
+  renderMermaidDiagramFile,
+} from "../lib/mermaid-renderer.ts";
 
 import { createObjectUrlResource } from "./object-url-resource.ts";
 import { onRef } from "./utils.ts";
+
+// Share dynamic import and one-time initialization across diagram surfaces
+// until the page is reloaded.
+export const mermaidRuntime$ = computed(loadMermaidRuntime);
+
+/** Returns true when a parsed tree contains at least one Mermaid diagram node. */
+export function hasMermaidNodes(tree: Root): boolean {
+  const visitNode = (node: Root | Element): boolean => {
+    for (const child of node.children) {
+      if (child.type !== "element") {
+        continue;
+      }
+      if (child.data?.mermaid !== undefined || visitNode(child)) {
+        return true;
+      }
+    }
+    return false;
+  };
+  return visitNode(tree);
+}
 
 /**
  * A black-on-white SVG layout, independent of the app theme. Each mounted
@@ -58,7 +82,10 @@ function createDiagramImage(file: File): MermaidDiagramImage {
 
 export interface MermaidDiagramRegistry {
   /** Prepare once per source and cache the rendered image for this surface. */
-  readonly prepare: (code: string) => Promise<MermaidDiagramSignals>;
+  readonly prepare: (
+    code: string,
+    mermaidRuntime: Promise<MermaidLiteApi>,
+  ) => Promise<MermaidDiagramSignals>;
 }
 
 /**
@@ -74,14 +101,20 @@ export function createMermaidDiagramRegistry(
 ): MermaidDiagramRegistry {
   const imageByCode = new Map<string, Promise<MermaidDiagramImage | null>>();
 
-  const loadImage = (code: string): Promise<MermaidDiagramImage | null> => {
+  const loadImage = (
+    code: string,
+    mermaidRuntime: Promise<MermaidLiteApi>,
+  ): Promise<MermaidDiagramImage | null> => {
     const existing = imageByCode.get(code);
     if (existing !== undefined) {
       return existing;
     }
     const pending = (async (): Promise<MermaidDiagramImage | null> => {
       const [result] = await Promise.allSettled([
-        renderMermaidDiagramFile(code),
+        (async (): Promise<File | null> => {
+          const mermaid = await mermaidRuntime;
+          return await renderMermaidDiagramFile(code, mermaid);
+        })(),
       ]);
       if (result.status === "rejected" || result.value === null) {
         // A broken diagram falls back to a code block without breaking chat sync.
@@ -93,8 +126,11 @@ export function createMermaidDiagramRegistry(
     return pending;
   };
 
-  const prepare = async (code: string): Promise<MermaidDiagramSignals> => {
-    const image = await loadImage(code);
+  const prepare = async (
+    code: string,
+    mermaidRuntime: Promise<MermaidLiteApi>,
+  ): Promise<MermaidDiagramSignals> => {
+    const image = await loadImage(code, mermaidRuntime);
     return {
       code,
       image,

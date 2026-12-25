@@ -2,19 +2,9 @@
 
 package ai.okou.android.settings
 
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.DefaultModelApiFixture
-import ai.okou.android.SuspendGate
-import ai.okou.android.advanceAndRun
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.httpError
-import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.auth.WorkspaceSession
-import ai.okou.android.auth.workspaceStorageKey
-import ai.okou.android.completeOnExit
-import ai.okou.android.jsonResponse
-import ai.okou.android.runChatApiTest
-import ai.okou.android.runStep
+import ai.okou.android.*
+import ai.okou.android.api.*
+import ai.okou.android.auth.*
 import ai.okou.android.settings.DefaultModelNotice as Notice
 import ai.okou.android.settings.ModelEffort as Effort
 import ai.okou.android.settings.ModelProvider as Provider
@@ -22,17 +12,15 @@ import ai.okou.android.state.SettingsDestination as Dest
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.*
 import java.net.NoRouteToHostException
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.*
 import kotlin.time.TimeSource
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.*
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 private const val MODELS_PATH = "/api/v2/models"
@@ -341,7 +329,7 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
                         "${api.identity.workspaceStorageKey()}-${api.identity.authorizationScope}",
                     )
                 prefs.edit { values ->
-                    val record = Json.parseToJsonElement(checkNotNull(values[key])).jsonObject
+                    val record = parseJsonObject(checkNotNull(values[key]))
                     assertFalse("edit" in record)
                     val oldEdit =
                         jsonObj(
@@ -361,11 +349,8 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
                 process.cancelAndJoin()
             }
             rejectWrites.set(false)
-            val reopened =
-                DefaultModelStore(
-                    PreferenceDataStoreFactory.create(scope = backgroundScope) { file },
-                    backgroundScope,
-                )
+            val preferences = PreferenceDataStoreFactory.create(scope = backgroundScope) { file }
+            val reopened = DefaultModelStore(preferences, backgroundScope)
             assertNull(
                 reopened.load(api.identity.copy(workspaceId = "other")).confirmed.selectedModel,
             )
@@ -844,10 +829,7 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
             val store = temporary.modelStore(backgroundScope)
             store.save(
                 api.identity,
-                DefaultModelRecord(
-                    api.service.userModels().preference,
-                    lastRefreshMillis = currentTime,
-                ),
+                DefaultModelRecord(api.service.userModels().preference, currentTime),
             )
             fixture.onlyAuto = true
             fixture.selectAutoElsewhere()
@@ -951,9 +933,7 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
         val remote =
             api.service.onModels {
                 val response = api.service.userModels()
-                if (hold) {
-                    requestGate.hold()
-                }
+                if (hold) requestGate.hold()
                 response
             }
         val store = temporary.modelStore(backgroundScope)
@@ -998,9 +978,7 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
                     }
                     .onModels {
                         val response = api.service.userModels()
-                        if (fixture.onlyAuto) {
-                            refreshGate.hold()
-                        }
+                        if (fixture.onlyAuto) refreshGate.hold()
                         response
                     }
             val store = temporary.modelStore(backgroundScope)
@@ -1079,9 +1057,7 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
         val requestGate = SuspendGate()
         val service =
             api.service.onUpdate { update ->
-                if (update.modelSettingsPatch?.effort == Effort.HIGH) {
-                    requestGate.hold()
-                }
+                if (update.modelSettingsPatch?.effort == Effort.HIGH) requestGate.hold()
                 api.service.updateDefaultModelPreference(update)
             }
         val m = model(api, service = service)
@@ -1100,10 +1076,8 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
         val confirmed = m.awaitSettled()
         assertEquals(Effort.MEDIUM, confirmed.effort)
         assertNull(confirmed.record?.confirmed?.serviceTier)
-        assertEquals(
-            listOf(jp("priority"), jp("priority"), JsonNull),
-            fixture.writes.map { it["serviceTier"] },
-        )
+        val expected = listOf(jp("priority"), jp("priority"), JsonNull)
+        assertEquals(expected, fixture.writes.map { it["serviceTier"] })
     }
 
     @Test

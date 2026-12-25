@@ -1,99 +1,33 @@
 package ai.okou.android.designsystem.components.statusandfeedback
 
+import ai.okou.android.LocalOkouAnimationClock
+import ai.okou.android.animationCycleFraction
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouSpace
-import ai.okou.android.rememberEffectiveLifecycleState
+import ai.okou.android.rememberAnimationActive
 import ai.okou.android.rememberReducedMotion
-import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
+import ai.okou.android.runAnimationFrameMillisLoop
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.FloatState
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableFloatState
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.LongState
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.collectLatest
 
 /** iOS's arc: 28 % of the circle while it turns, 70 % held still under reduced motion. */
 private const val TurningArc = 0.28f
 private const val StillArc = 0.7f
 private const val TrackAlpha = 0.2f
-
-/**
- * Shared demand-driven spinner clock provided by `OkouTheme`. A single frame loop runs only while
- * at least one active spinner is attached in a [Lifecycle.State.STARTED] destination and the host
- * lifecycle is at least [Lifecycle.State.STARTED].
- */
-internal class OkouRunningSpinnerClock {
-    private var activeCount = 0
-    private val activeFlow = MutableStateFlow(false)
-
-    internal val turnState: MutableFloatState = mutableFloatStateOf(0f)
-
-    internal val active: StateFlow<Boolean>
-        get() = activeFlow
-
-    internal val subscriberCount: Int
-        get() = activeCount
-
-    fun acquire() {
-        activeCount++
-        if (activeCount == 1) {
-            activeFlow.value = true
-        }
-    }
-
-    fun release() {
-        check(activeCount > 0) {
-            "OkouRunningSpinnerClock.release() called with no active subscribers"
-        }
-        activeCount--
-        if (activeCount == 0) {
-            activeFlow.value = false
-            turnState.floatValue = 0f
-        }
-    }
-}
-
-internal val LocalOkouRunningSpinnerClock =
-    staticCompositionLocalOf<OkouRunningSpinnerClock?> { null }
-
-@Composable
-internal fun OkouRunningSpinnerClockDriver(clock: OkouRunningSpinnerClock) {
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(clock, lifecycle) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            clock.active.collectLatest { isActive ->
-                if (isActive) {
-                    runSpinnerFrameLoop { turn -> clock.turnState.floatValue = turn }
-                }
-            }
-        }
-    }
-}
-
-private suspend fun runSpinnerFrameLoop(onTurn: (Float) -> Unit) {
-    val period = OkouMotion.runningSpinMillis
-    while (true) {
-        withInfiniteAnimationFrameMillis { now -> onTurn((now % period) / period.toFloat()) }
-    }
-}
 
 /**
  * iOS `OkouRunningSpinner`: a chat at work, a `running` (sky-600) arc over 28 % of a circle on a 20
@@ -108,9 +42,9 @@ fun OkouRunningSpinner(modifier: Modifier = Modifier, size: Dp = OkouIconSize.ru
     val color = LocalOkouColors.current.running
     val reduced = rememberReducedMotion()
     val side = scaledWithBody(size)
-    val active = !reduced && rememberEffectiveLifecycleState().isAtLeast(Lifecycle.State.STARTED)
-    val sharedClock = LocalOkouRunningSpinnerClock.current
-    val turn: FloatState =
+    val active = rememberAnimationActive(reduced)
+    val sharedClock = LocalOkouAnimationClock.current
+    val frameMillis: LongState =
         if (sharedClock != null) {
             if (active) {
                 DisposableEffect(sharedClock) {
@@ -118,23 +52,31 @@ fun OkouRunningSpinner(modifier: Modifier = Modifier, size: Dp = OkouIconSize.ru
                     onDispose { sharedClock.release() }
                 }
             }
-            sharedClock.turnState
+            sharedClock.frameMillisState
         } else {
-            val localTurn = remember { mutableFloatStateOf(0f) }
+            val localFrameMillis = remember { mutableLongStateOf(0L) }
             if (active) {
                 LaunchedEffect(Unit) {
-                    runSpinnerFrameLoop { value -> localTurn.floatValue = value }
+                    runAnimationFrameMillisLoop { value -> localFrameMillis.longValue = value }
                 }
             }
-            localTurn
+            localFrameMillis
         }
+    val periodMillis = OkouMotion.runningSpinMillis.toLong()
     CircularProgressIndicator(
         progress = { if (reduced) StillArc else TurningArc },
         modifier =
             modifier
                 .size(side)
                 .clearAndSetSemantics {}
-                .graphicsLayer { rotationZ = if (!active) 0f else turn.floatValue * 360f },
+                .graphicsLayer {
+                    rotationZ =
+                        if (active) {
+                            animationCycleFraction(frameMillis.longValue, periodMillis) * 360f
+                        } else {
+                            0f
+                        }
+                },
         color = color,
         strokeWidth = maxOf(OkouSpace.one + OkouSpace.hairline, side / 7),
         trackColor = color.copy(alpha = TrackAlpha),

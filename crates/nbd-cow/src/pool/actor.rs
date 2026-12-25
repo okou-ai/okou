@@ -4,6 +4,8 @@ use std::time::Instant;
 
 use crate::device_lock::NbdDeviceClaim;
 use crate::error::{NbdCowError, Result};
+#[cfg(test)]
+use tokio::sync::watch;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinSet;
 
@@ -40,6 +42,8 @@ use super::state::{DevicePool, DevicePoolConfig};
 #[derive(Clone)]
 pub struct DevicePoolHandle {
     commands: mpsc::UnboundedSender<DevicePoolCommand>,
+    #[cfg(test)]
+    snapshots: watch::Receiver<DevicePoolSnapshot>,
 }
 
 #[derive(Clone, Copy)]
@@ -107,6 +111,8 @@ struct DevicePoolActor {
     active_scan: Option<ScanRequest>,
     scan_exhausted: bool,
     scan_faulted: bool,
+    #[cfg(test)]
+    snapshots: watch::Sender<DevicePoolSnapshot>,
 }
 
 impl DevicePoolHandle {
@@ -166,6 +172,8 @@ impl DevicePoolHandle {
     fn spawn_actor(mut pool: DevicePool, pending: JoinSet<Result<ScannedDeviceClaim>>) -> Self {
         let (commands, command_rx) = mpsc::unbounded_channel();
         pool.set_lease_return(commands.downgrade());
+        #[cfg(test)]
+        let (snapshot_tx, snapshots) = watch::channel(pool.snapshot());
         tokio::spawn(
             DevicePoolActor {
                 pool,
@@ -174,10 +182,16 @@ impl DevicePoolHandle {
                 active_scan: None,
                 scan_exhausted: false,
                 scan_faulted: false,
+                #[cfg(test)]
+                snapshots: snapshot_tx,
             }
             .run(),
         );
-        Self { commands }
+        Self {
+            commands,
+            #[cfg(test)]
+            snapshots,
+        }
     }
 
     /// Clean up the underlying pool state.
@@ -285,6 +299,11 @@ impl DevicePoolHandle {
     }
 
     #[cfg(test)]
+    pub(crate) fn subscribe_snapshots(&self) -> watch::Receiver<DevicePoolSnapshot> {
+        self.snapshots.clone()
+    }
+
+    #[cfg(test)]
     pub(super) fn weak_commands(&self) -> mpsc::WeakUnboundedSender<DevicePoolCommand> {
         self.commands.downgrade()
     }
@@ -302,6 +321,8 @@ impl DevicePoolActor {
     async fn run(mut self) {
         loop {
             self.ensure_waiting_progress();
+            #[cfg(test)]
+            self.publish_snapshot();
             let deadline = self.pool.next_cooldown_deadline();
             let has_pending = !self.pending.is_empty();
 
@@ -343,12 +364,16 @@ impl DevicePoolActor {
                     LeaseReturnAction::RetireUncertain => self.pool.retire_uncertain_claim(claim),
                 }
                 self.ensure_waiting_progress();
+                #[cfg(test)]
+                self.publish_snapshot();
                 let _ = done.send(());
             }
             DevicePoolCommand::Cleanup { done } => {
                 self.pool.begin_cleanup();
                 self.abort_pending().await;
                 self.pool.finish_cleanup();
+                #[cfg(test)]
+                self.publish_snapshot();
                 let _ = done.send(());
             }
             #[cfg(test)]
@@ -436,6 +461,11 @@ impl DevicePoolActor {
         self.pending.abort_all();
         while self.pending.join_next().await.is_some() {}
         self.reset_scan_cohort();
+    }
+
+    #[cfg(test)]
+    fn publish_snapshot(&self) {
+        self.snapshots.send_replace(self.pool.snapshot());
     }
 }
 

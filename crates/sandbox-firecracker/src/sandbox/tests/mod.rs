@@ -224,18 +224,14 @@ fn test_sandbox_with_state(state: SandboxState) -> FirecrackerSandbox {
     }
 }
 
-async fn connect_mock_guest(vsock_path: &str) -> UnixStream {
+async fn connect_mock_guest(vsock_path: &str, scope: &ConnectionScope) -> UnixStream {
+    tokio::time::timeout(Duration::from_secs(5), scope.wait_for_listener())
+        .await
+        .expect("timed out waiting for mock guest listener bind");
     let listener_path = format!("{vsock_path}_{}", guest_control_proto::VSOCK_PORT);
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        match UnixStream::connect(&listener_path).await {
-            Ok(stream) => return stream,
-            Err(error) if error.kind() == io::ErrorKind::NotFound && Instant::now() < deadline => {
-                tokio::task::yield_now().await;
-            }
-            Err(error) => panic!("connect mock guest: {error}"),
-        }
-    }
+    UnixStream::connect(&listener_path)
+        .await
+        .expect("connect mock guest")
 }
 
 async fn attach_mock_shutdown_guest(sandbox: &FirecrackerSandbox) -> UnixStream {
@@ -267,21 +263,21 @@ async fn attach_mock_guest(
         .join("shutdown")
         .to_string_lossy()
         .into_owned();
+    let scope = scope.unwrap_or_else(|| ConnectionScope::new(sandbox.id.clone(), Ok).unwrap());
+    let host_scope = scope.clone();
     let wait_vsock_path = vsock_path.clone();
     let sandbox_id = sandbox.id.clone();
     let host_task = tokio::spawn(async move {
-        let connection = GuestControlClient::wait_for_connection_for_sandbox(
-            &wait_vsock_path,
-            Duration::from_secs(5),
-            &sandbox_id,
-        );
-        match scope {
-            Some(scope) => scope.scope(connection).await,
-            None => connection.await,
-        }
-        .unwrap()
+        host_scope
+            .scope(GuestControlClient::wait_for_connection_for_sandbox(
+                &wait_vsock_path,
+                Duration::from_secs(5),
+                &sandbox_id,
+            ))
+            .await
+            .unwrap()
     });
-    let mut guest = connect_mock_guest(&vsock_path).await;
+    let mut guest = connect_mock_guest(&vsock_path, &scope).await;
     mock_vsock_handshake(&mut guest, Default::default()).await;
     *sandbox.guest.lock().await = Some(Arc::new(host_task.await.unwrap()));
     guest
@@ -291,19 +287,27 @@ async fn connected_mock_guest() -> (
     Arc<tokio::sync::Mutex<Option<Arc<GuestControlClient>>>>,
     UnixStream,
 ) {
+    const SANDBOX_ID: &str = "memory-snapshot";
     let temp_dir = tempfile::tempdir().unwrap();
     let vsock_path = temp_dir
         .path()
-        .join("memory-snapshot")
+        .join(SANDBOX_ID)
         .to_string_lossy()
         .into_owned();
+    let scope = ConnectionScope::new(SANDBOX_ID.to_string(), Ok).unwrap();
+    let host_scope = scope.clone();
     let wait_vsock_path = vsock_path.clone();
     let host_task = tokio::spawn(async move {
-        GuestControlClient::wait_for_connection(&wait_vsock_path, Duration::from_secs(5))
+        host_scope
+            .scope(GuestControlClient::wait_for_connection_for_sandbox(
+                &wait_vsock_path,
+                Duration::from_secs(5),
+                SANDBOX_ID,
+            ))
             .await
             .unwrap()
     });
-    let mut guest = connect_mock_guest(&vsock_path).await;
+    let mut guest = connect_mock_guest(&vsock_path, &scope).await;
     mock_vsock_handshake(&mut guest, Default::default()).await;
     let host = Arc::new(host_task.await.unwrap());
 
@@ -347,19 +351,27 @@ fn test_guest_memory_snapshot_with_memory_mib(
 }
 
 async fn setup_exec_process_control_fixture() -> ExecProcessControlFixture {
+    const SANDBOX_ID: &str = "exec-process-control";
     let temp_dir = tempfile::tempdir().unwrap();
     let vsock_path = temp_dir
         .path()
-        .join("exec-process-control")
+        .join(SANDBOX_ID)
         .to_string_lossy()
         .into_owned();
+    let scope = ConnectionScope::new(SANDBOX_ID.to_string(), Ok).unwrap();
+    let host_scope = scope.clone();
     let wait_vsock_path = vsock_path.clone();
     let host_task = tokio::spawn(async move {
-        GuestControlClient::wait_for_connection(&wait_vsock_path, Duration::from_secs(5))
+        host_scope
+            .scope(GuestControlClient::wait_for_connection_for_sandbox(
+                &wait_vsock_path,
+                Duration::from_secs(5),
+                SANDBOX_ID,
+            ))
             .await
             .unwrap()
     });
-    let mut guest = connect_mock_guest(&vsock_path).await;
+    let mut guest = connect_mock_guest(&vsock_path, &scope).await;
     mock_vsock_handshake(&mut guest, Default::default()).await;
     let host = Arc::new(host_task.await.unwrap());
 

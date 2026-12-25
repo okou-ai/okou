@@ -11,19 +11,17 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -70,17 +68,9 @@ object OkouFloatingControlDefaults {
 fun Modifier.okouFloatingContainer(shape: Shape = OkouFloatingControlDefaults.shape): Modifier =
     background(OkouFloatingControlDefaults.containerColor, shape)
 
-/** The surface, taking the neutral `state-pressed` layer while pressed. */
-@Composable
-private fun floatingContainerColor(interactions: InteractionSource): Color {
-    val okou = LocalOkouColors.current
-    return okouPressedFill(okou.floatingControl, okou.floatingControlPressed, interactions)
-}
-
 /** The give of a floating control under a finger: iOS's interactive glass, without the glass. */
 @Composable
-private fun Modifier.floatingPress(interactions: InteractionSource, enabled: Boolean): Modifier {
-    val pressed by interactions.collectIsPressedAsState()
+private fun Modifier.floatingPress(pressed: Boolean, enabled: Boolean): Modifier {
     val scale =
         animateFloatAsState(
             if (pressed && enabled) OkouMotion.pressedScale else 1f,
@@ -88,7 +78,7 @@ private fun Modifier.floatingPress(interactions: InteractionSource, enabled: Boo
             else if (pressed) OkouMotion.press() else OkouMotion.dock(),
             label = "Floating press",
         )
-    return graphicsLayer {
+    return this.graphicsLayer {
         scaleX = scale.value
         scaleY = scale.value
     }
@@ -117,15 +107,23 @@ fun OkouFloatingSurface(
     onLongClickLabel: String? = null,
     content: @Composable () -> Unit,
 ) {
+    val okou = LocalOkouColors.current
     val interactions = remember { MutableInteractionSource() }
+    val pressed by interactions.collectIsPressedAsState()
     val shape = OkouFloatingControlDefaults.shape
     // Surface has no long press, so one gesture handler owns both presses. It sits on the surface
     // itself: the control is a single node for TalkBack, with the caller's label, role and tag.
     Surface(
         modifier =
             modifier
-                .floatingPress(interactions, enabled)
+                .floatingPress(pressed, enabled)
                 .clip(shape)
+                .okouPressedBackground(
+                    container = okou.floatingControl,
+                    pressedContainer = okou.floatingControlPressed,
+                    pressed = pressed,
+                    enabled = enabled,
+                )
                 .combinedClickable(
                     interactionSource = interactions,
                     indication = ripple(focusRingShape = shape),
@@ -135,7 +133,7 @@ fun OkouFloatingSurface(
                     onClick = onClick,
                 ),
         shape = shape,
-        color = floatingContainerColor(interactions),
+        color = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onSurface,
         content = content,
     )
@@ -143,7 +141,7 @@ fun OkouFloatingSurface(
 
 /**
  * A standalone round control with one icon (search beside New Message, a chat page's menu):
- * Material's FilledIconButton on the floating surface, 20 dp glyph, [size] across.
+ * [OkouFloatingSurface] with a centered 20 dp glyph, [size] across.
  */
 @Composable
 fun OkouFloatingIconButton(
@@ -154,30 +152,24 @@ fun OkouFloatingIconButton(
     enabled: Boolean = true,
     size: Dp = OkouControl.minimumTarget,
 ) {
-    val interactions = remember { MutableInteractionSource() }
     val content = MaterialTheme.colorScheme.onSurface
-    FilledIconButton(
+    OkouFloatingSurface(
         onClick = onClick,
         modifier =
-            modifier.size(size).floatingPress(interactions, enabled).semantics {
+            modifier.size(size).semantics {
+                role = Role.Button
                 this.contentDescription = contentDescription
             },
         enabled = enabled,
-        shape = OkouFloatingControlDefaults.shape,
-        colors =
-            IconButtonDefaults.filledIconButtonColors(
-                containerColor = floatingContainerColor(interactions),
-                contentColor = content,
-                disabledContainerColor = OkouFloatingControlDefaults.containerColor,
-                disabledContentColor = content.copy(alpha = DisabledContentAlpha),
-            ),
-        interactionSource = interactions,
     ) {
-        Icon(
-            painterResource(icon),
-            contentDescription = null,
-            modifier = Modifier.size(OkouIconSize.toolbar),
-        )
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                painterResource(icon),
+                contentDescription = null,
+                modifier = Modifier.size(OkouIconSize.toolbar),
+                tint = content.copy(alpha = if (enabled) 1f else DisabledContentAlpha),
+            )
+        }
     }
 }
 

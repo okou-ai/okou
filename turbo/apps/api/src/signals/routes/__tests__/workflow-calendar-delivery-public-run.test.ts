@@ -173,6 +173,7 @@ type CalendarEvent =
 async function calendarWorkflow(baseline?: string, precedingRevision = 1) {
   const requestedAt = now();
   const owner = await publicChatActor(context, {
+    stripeTransport: "http",
     clockTime: requestedAt,
     optionalEnvironmentNames: [
       "GOOGLE_OAUTH_CLIENT_SECRET",

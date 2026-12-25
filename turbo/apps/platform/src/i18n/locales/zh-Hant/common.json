@@ -5234,10 +5234,13 @@
     }
   },
   "projectGit": {
+    "agentsNoCli": "未偵測到支援的程式 Agent",
+    "agentsNoCliHint": "在這台電腦安裝 Claude Code、Codex 或 Antigravity 後，即可在此查看狀態並核准權限。",
     "agentsRunning": "{{n}} 個執行中",
     "agentsUnsupported": "更新 Okou Node 以檢視本機 Agent",
     "agentsWaiting": "{{n}} 個待核准",
     "allow": "允許",
+    "approvalActionFailed": "無法傳送核准結果，請重試或直接在終端機中回應。",
     "cancel": "取消",
     "clean": "無變更",
     "cleanHint": "這個資料夾裡的變更會顯示在這裡。",
@@ -5248,6 +5251,11 @@
     "deny": "拒絕",
     "denyReasonPlaceholder": "原因（選填）",
     "denyWithReason": "原因",
+    "desktopAgentsEnableHint": "在 Mac 上打開 Okou，前往「設定 → 權限」，開啟「本機程式 Agent」。",
+    "desktopAgentsNotEnabled": "尚未開啟本機程式 Agent",
+    "desktopAgentsOutdated": "本機程式 Agent 需要更新",
+    "desktopAgentsUpdateHint": "在 Mac 上打開 Okou，前往「設定 → 權限」，更新「本機程式 Agent」。",
+    "desktopTerminalFallback": "使用舊版 Okou Desktop？在終端機執行",
     "diff": "Diff",
     "empty": "沒有文字變更",
     "emptyFile": "空白檔案",
@@ -5260,6 +5268,8 @@
     "harnessClaude": "Claude Code",
     "harnessCodex": "Codex",
     "hooksMissing": "尚未安裝 Hooks",
+    "hooksOutdated": "Hooks 需要更新",
+    "hooksUntrusted": "Hooks 尚未受信任",
     "largeHint": "請在電腦上查看變更。",
     "noAgents": "目前沒有使用中的 Agent",
     "noCommits": "尚無提交",
@@ -6876,18 +6886,21 @@
         "onceOn": "僅在{{date}} {{time}}執行一次",
         "outcome": {
           "cancelled": "已取消",
+          "cancelledAfterStart": "啟動後已取消",
           "completed": "已完成",
           "failed": "執行失敗",
           "insufficientCredits": "額度不足，未啟動",
           "queued": "排隊中",
           "rejected": "未啟動",
-          "running": "執行中"
+          "running": "執行中",
+          "withdrawn": "已撤回，未啟動"
         },
         "repeatEvery": "每{{interval}}",
         "repeats": "重複",
         "runAt": "執行時間",
         "saveSchedule": "儲存定時任務",
         "time": "時間（{{timezone}}）",
+        "timeUnknown": "時間未知",
         "updateScheduleAria": "更新定時自動化"
       },
       "types": {

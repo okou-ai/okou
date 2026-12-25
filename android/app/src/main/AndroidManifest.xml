@@ -34,23 +34,10 @@
         <meta-data
             android:name="asset_statements"
             android:resource="@string/asset_statements" />
-        <meta-data
-            android:name="firebase_messaging_auto_init_enabled"
-            android:value="false" />
-        <meta-data
-            android:name="firebase_data_collection_default_enabled"
-            android:value="false" />
         <!-- AGP merges unit test manifests in two passes. The first applies the debug label
              override before SDK providers exist. The second adds the providers after the
-             label is already replaced. Ignore unmatched rules only on these four elements. -->
-        <!-- :core:push keeps firebase-messaging as an implementation dependency, so :app's
-             compile classpath intentionally omits FirebaseInitProvider while stripping it here. -->
-        <provider
-            android:name="com.google.firebase.provider.FirebaseInitProvider"
-            android:exported="false"
-            tools:ignore="MissingClass"
-            tools:ignore_warning="true"
-            tools:node="remove" />
+             label is already replaced. Ignore unmatched rules only on these removed SDK providers
+             and the debug label override. -->
         <provider
             android:name="io.sentry.android.core.SentryInitProvider"
             android:exported="false"

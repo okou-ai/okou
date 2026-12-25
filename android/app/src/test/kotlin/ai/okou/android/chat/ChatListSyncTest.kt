@@ -1,36 +1,14 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_DATE
-import ai.okou.android.CHAT_EVENT
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.advanceAndRun
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.SignedTransferHttpException
-import ai.okou.android.api.boundedTransportRetryDelayMillis
-import ai.okou.android.api.expectFailure
-import ai.okou.android.api.generated.ChatArchive
-import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
-import ai.okou.android.api.generated.ChatEvents
-import ai.okou.android.api.httpError
-import ai.okou.android.api.isWorkspaceSessionFailure
-import ai.okou.android.api.retryUnexecutedWrite
-import ai.okou.android.chatEventWire
-import ai.okou.android.jsonResponse
-import ai.okou.android.requireRequest
-import ai.okou.android.runChatApiTest
-import ai.okou.android.runStep
-import ai.okou.android.testConfirmedChat
+import ai.okou.android.*
+import ai.okou.android.api.*
+import ai.okou.android.api.generated.*
 import java.net.ConnectException
 import java.net.SocketTimeoutException
+import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.async
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
@@ -172,10 +150,7 @@ class ChatListSyncTest {
                         invalid == "identity" -> eventsResponse(chatEventWire(seq = 23))
                         else ->
                             eventsResponse(
-                                chatEventWire(
-                                    id = "77777777-7777-4777-8777-777777777777",
-                                    seq = 16,
-                                ),
+                                chatEventWire("77777777-7777-4777-8777-777777777777", seq = 16),
                                 hasMore = true,
                             )
                     }
@@ -207,18 +182,8 @@ class ChatListSyncTest {
             val previous = longTail()
             fixture.events = {
                 eventsResponse(
-                    chatEventWire(
-                        id = eventId(102),
-                        seq = 102,
-                        kind = "renamed",
-                        title = "First title",
-                    ),
-                    chatEventWire(
-                        id = eventId(103),
-                        seq = 103,
-                        kind = "renamed",
-                        title = "Newest title",
-                    ),
+                    chatEventWire(eventId(102), seq = 102, kind = "renamed", title = "First title"),
+                    chatEventWire(eventId(103), 103, kind = "renamed", title = "Newest title"),
                 )
             }
             fixture.snapshot = { fixture.snapshotResponse(eventId(102), 102) }
@@ -262,10 +227,8 @@ class ChatListSyncTest {
         val sync = ChatListSync(fixture.service)
         val original = sync.synchronize(longTail())
         assertEquals(setOf(CHAT_PERSONAL), original.deletedThreadIds)
-        assertEquals(
-            setOf(CHAT_IN_PROJECT),
-            checkNotNull(sync.rebase(original.checkpoint)).deletedThreadIds,
-        )
+        val expectedSet = setOf(CHAT_IN_PROJECT)
+        assertEquals(expectedSet, checkNotNull(sync.rebase(original.checkpoint)).deletedThreadIds)
     }
 
     @Test
@@ -302,12 +265,7 @@ class ChatListSyncTest {
                 val previous = longTail()
                 fixture.events = {
                     eventsResponse(
-                        chatEventWire(
-                            id = eventId(102),
-                            seq = 102,
-                            kind = "renamed",
-                            title = "Newest title",
-                        ),
+                        chatEventWire(eventId(102), 102, kind = "renamed", title = "Newest title"),
                     )
                 }
                 fixture.snapshot = {
@@ -334,10 +292,8 @@ class ChatListSyncTest {
         val sync = ChatListSync(fixture.service)
         val caughtUp = sync.synchronize(longTail())
         assertTrue(caughtUp.shouldRebase)
-        assertEquals(
-            401,
-            expectFailure<ApiFailure.Http> { sync.rebase(caughtUp.checkpoint) }.status,
-        )
+        val actual = expectFailure<ApiFailure.Http> { sync.rebase(caughtUp.checkpoint) }.status
+        assertEquals(401, actual)
     }
 
     @Test
@@ -392,12 +348,7 @@ class ChatListSyncTest {
                 17 -> MockResponse().setResponseCode(410)
                 20 ->
                     eventsResponse(
-                        chatEventWire(
-                            id = eventId(21),
-                            seq = 21,
-                            thread = CHAT_IN_PROJECT,
-                            kind = "deleted",
-                        ),
+                        chatEventWire(eventId(21), 21, CHAT_IN_PROJECT, kind = "deleted"),
                         hasMore = true,
                     )
                 21 -> {
@@ -533,10 +484,8 @@ class ChatListSyncTest {
                 testConfirmedChat(id = CHAT_IN_PROJECT).copy(hasDraft = true),
                 testConfirmedChat(id = "remote-draft").copy(hasDraft = true),
             )
-        assertEquals(
-            setOf("remote-draft", "edited"),
-            draftThreadIdsFromFlags(threads.confirmedDraftIds(), flags),
-        )
+        val expected = setOf("remote-draft", "edited")
+        assertEquals(expected, draftThreadIdsFromFlags(threads.confirmedDraftIds(), flags))
         assertEquals(setOf("edited"), draftThreadIdsFromFlags(emptySet(), flags))
     }
 }

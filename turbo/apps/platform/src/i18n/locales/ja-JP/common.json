@@ -5234,10 +5234,13 @@
     }
   },
   "projectGit": {
+    "agentsNoCli": "対応するコーディングエージェントが見つかりません",
+    "agentsNoCliHint": "このコンピューターに Claude Code、Codex、または Antigravity をインストールすると、ステータス確認と承認がここでできます。",
     "agentsRunning": "{{n}}件実行中",
     "agentsUnsupported": "ローカルエージェントを表示するには Okou Node を更新してください",
     "agentsWaiting": "{{n}}件承認待ち",
     "allow": "許可",
+    "approvalActionFailed": "承認結果を送信できませんでした。再試行するかターミナルで応答してください。",
     "cancel": "キャンセル",
     "clean": "変更なし",
     "cleanHint": "このフォルダ内の変更がここに表示されます。",
@@ -5248,6 +5251,11 @@
     "deny": "拒否",
     "denyReasonPlaceholder": "理由（任意）",
     "denyWithReason": "理由",
+    "desktopAgentsEnableHint": "Mac で Okou を開き、「設定 → 権限」から「Coding Agents」を有効にしてください。",
+    "desktopAgentsNotEnabled": "Coding Agents が有効になっていません",
+    "desktopAgentsOutdated": "Coding Agents の更新が必要です",
+    "desktopAgentsUpdateHint": "Mac で Okou を開き、「設定 → 権限」から「Coding Agents」を更新してください。",
+    "desktopTerminalFallback": "旧バージョンの Okou Desktop をお使いですか？ターミナルで実行",
     "diff": "差分",
     "empty": "テキストの変更なし",
     "emptyFile": "空のファイル",
@@ -5260,6 +5268,8 @@
     "harnessClaude": "Claude Code",
     "harnessCodex": "Codex",
     "hooksMissing": "Hooks が未設定です",
+    "hooksOutdated": "Hooks の更新が必要です",
+    "hooksUntrusted": "Hooks がまだ信頼されていません",
     "largeHint": "コンピュータで変更を確認してください。",
     "noAgents": "アクティブなエージェントはありません",
     "noCommits": "コミットなし",
@@ -6876,18 +6886,21 @@
         "onceOn": "{{date}} の {{time}} で 1 回",
         "outcome": {
           "cancelled": "キャンセル済み",
+          "cancelledAfterStart": "開始後にキャンセル",
           "completed": "完了",
           "failed": "実行失敗",
           "insufficientCredits": "クレジット不足のためスキップ",
           "queued": "待機中",
           "rejected": "未開始",
-          "running": "実行中"
+          "running": "実行中",
+          "withdrawn": "開始前に取り消し"
         },
         "repeatEvery": "{{interval}} ごと",
         "repeats": "繰り返し",
         "runAt": "実行時刻",
         "saveSchedule": "スケジュールの保存",
         "time": "時間 ({{timezone}})",
+        "timeUnknown": "時刻不明",
         "updateScheduleAria": "更新スケジュールのオートメーション"
       },
       "types": {

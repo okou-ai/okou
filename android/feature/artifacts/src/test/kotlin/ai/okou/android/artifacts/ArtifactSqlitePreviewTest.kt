@@ -2,18 +2,14 @@
 
 package ai.okou.android.artifacts
 
-import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.feature.artifacts.R
-import ai.okou.android.keyboardInputModeManager
-import ai.okou.android.withTouchMode
 import android.content.ClipboardManager
 import android.text.format.Formatter
 import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -22,19 +18,14 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
-import androidx.compose.ui.unit.width
+import androidx.compose.ui.unit.*
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import java.io.File
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Rule
-import org.junit.Test
+import org.junit.*
+import org.junit.Assert.*
 import org.junit.rules.TemporaryFolder
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @Config(qualifiers = "en-rUS-w412dp-h892dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -82,18 +73,16 @@ internal class ArtifactSqlitePreviewTest : ArtifactPreviewFixture() {
         onOpenObject: (SqliteSchemaObject) -> Unit = {},
         returnFocusKey: String? = null,
         onReturnFocusConsumed: () -> Unit = {},
-    ) {
-        compose.setContent {
-            CompositionLocalProvider(LocalDestinationInteractive provides true) {
-                OkouTheme(dark = false) {
-                    ArtifactSqliteOverviewBody(
-                        index = index,
-                        active = true,
-                        onOpenObject = onOpenObject,
-                        returnFocusKey = returnFocusKey,
-                        onReturnFocusConsumed = onReturnFocusConsumed,
-                    )
-                }
+    ) = compose.setContent {
+        CompositionLocalProvider(LocalDestinationInteractive provides true) {
+            OkouTheme(dark = false) {
+                ArtifactSqliteOverviewBody(
+                    index = index,
+                    active = true,
+                    onOpenObject = onOpenObject,
+                    returnFocusKey = returnFocusKey,
+                    onReturnFocusConsumed = onReturnFocusConsumed,
+                )
             }
         }
     }
@@ -181,13 +170,8 @@ internal class ArtifactSqlitePreviewTest : ArtifactPreviewFixture() {
     @Test
     fun overviewRendersSummarySectionsAndDisablesVirtualTables() {
         val opened = mutableListOf<String>()
-        val users =
-            tableSchema(
-                "users",
-                col("id", "INTEGER", primaryKey = true),
-                rowCount = 1_000,
-                rowCountCapped = true,
-            )
+        val idColumn = col("id", "INTEGER", primaryKey = true)
+        val users = tableSchema("users", idColumn, rowCount = 1_000, rowCountCapped = true)
         val activeUsers =
             tableSchema("active_users", col("id", "INTEGER"), kind = SqliteObjectKind.View)
         val docsFts = tableSchema("docs_fts", kind = SqliteObjectKind.VirtualTable)
@@ -320,11 +304,7 @@ internal class ArtifactSqlitePreviewTest : ArtifactPreviewFixture() {
         compose.text("Showing first 1 rows and 1 columns.").assertIsDisplayed()
 
         compose.runOnIdle {
-            overlay.value =
-                sampleOverlay(
-                    temporary.newFile("trunc_exp.sqlite"),
-                    exportableSchema,
-                )
+            overlay.value = sampleOverlay(temporary.newFile("trunc_exp.sqlite"), exportableSchema)
         }
         compose
             .text("Showing first 1 columns. Save or open the file for the full table.")
@@ -484,11 +464,8 @@ internal class ArtifactSqlitePreviewTest : ArtifactPreviewFixture() {
             List(50) { index ->
                 listOf(txt("row-${index.toString().padStart(2, '0')}"), num(index.toString()))
             }
-        renderTablePage(
-            "tall.sqlite",
-            tableSchema("tall_metrics", col("name"), col("score", "INTEGER")),
-            rows,
-        )
+        val schemaObject = tableSchema("tall_metrics", col("name"), col("score", "INTEGER"))
+        renderTablePage("tall.sqlite", schemaObject, rows)
 
         compose.awaitTag("artifact_sqlite_header_1")
         compose.text("row-00").assertIsDisplayed()
@@ -582,26 +559,18 @@ internal fun <A : ComponentActivity> AndroidComposeTestRule<*, A>.str(
     vararg args: Any,
 ): String = activity.getString(id, *args)
 
-internal fun ComposeTestRule.tag(tag: String, useUnmergedTree: Boolean = false) =
-    onNodeWithTag(tag, useUnmergedTree = useUnmergedTree)
+internal fun ComposeTestRule.tag(tag: String) = onNodeWithTag(tag)
 
-internal fun ComposeTestRule.text(
-    label: String,
-    substring: Boolean = false,
-    useUnmergedTree: Boolean = false,
-) = onNodeWithText(label, substring = substring, useUnmergedTree = useUnmergedTree)
+internal fun ComposeTestRule.text(label: String, substring: Boolean = false) =
+    onNodeWithText(label, substring = substring)
 
-internal fun ComposeTestRule.desc(
-    label: String,
-    substring: Boolean = false,
-    useUnmergedTree: Boolean = false,
-) = onNodeWithContentDescription(label, substring = substring, useUnmergedTree = useUnmergedTree)
+internal fun ComposeTestRule.desc(label: String) = onNodeWithContentDescription(label)
 
-internal fun ComposeTestRule.awaitTag(tag: String, timeoutMillis: Long = 5_000) =
-    waitUntilExactlyOneExists(hasTestTag(tag), timeoutMillis)
+internal fun ComposeTestRule.awaitTag(tag: String) =
+    waitUntilExactlyOneExists(hasTestTag(tag), 5_000)
 
-internal fun ComposeTestRule.awaitText(label: String, timeoutMillis: Long = 5_000) =
-    waitUntilExactlyOneExists(hasText(label), timeoutMillis)
+internal fun ComposeTestRule.awaitText(label: String) =
+    waitUntilExactlyOneExists(hasText(label), 5_000)
 
 internal fun <A : ComponentActivity> AndroidComposeTestRule<*, A>.clipboardText(): String? =
     activity
@@ -617,17 +586,16 @@ internal fun SemanticsNodeInteraction.textLayout(): TextLayoutResult {
     return layouts.single()
 }
 
-internal fun ComposeTestRule.waitUntilAsserts(timeoutMillis: Long = 5_000, block: () -> Unit) {
-    waitUntil(timeoutMillis) {
+internal fun ComposeTestRule.waitUntilAsserts(block: () -> Unit) =
+    waitUntil(5_000) {
         runCatching {
                 block()
                 true
             }
             .getOrDefault(false)
     }
-}
 
-internal fun ComposeTestRule.waitUntilRowOrder(vararg labels: String, timeoutMillis: Long = 5_000) {
+internal fun ComposeTestRule.waitUntilRowOrder(vararg labels: String, timeoutMillis: Long = 5_000) =
     waitUntil(timeoutMillis) {
         runCatching {
                 labels
@@ -637,7 +605,6 @@ internal fun ComposeTestRule.waitUntilRowOrder(vararg labels: String, timeoutMil
             }
             .getOrDefault(false)
     }
-}
 
 internal fun <A : ComponentActivity> AndroidComposeTestRule<*, A>.pressBack() = runOnUiThread {
     activity.onBackPressedDispatcher.onBackPressed()
@@ -650,10 +617,7 @@ internal fun <A : ComponentActivity> AndroidComposeTestRule<*, A>.assertStableSo
     val header1 = tag("${prefix}_1")
     val initial0 = header0.getUnclippedBoundsInRoot()
     val initial1 = header1.getUnclippedBoundsInRoot()
-    assertTrue(
-        "Expected >= 48dp header height, got ${initial0.height}",
-        initial0.height >= 48.dp,
-    )
+    assertTrue("Expected >= 48dp header height, got ${initial0.height}", initial0.height >= 48.dp)
     assertEquals(initial1.height, initial0.height)
 
     header1.performClick()

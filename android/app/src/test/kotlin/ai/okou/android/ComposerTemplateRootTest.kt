@@ -1,28 +1,16 @@
 package ai.okou.android
 
 import ai.okou.android.api.generated.BuiltinTemplates
-import ai.okou.android.chat.ChatChanges
-import ai.okou.android.chat.ComposerInlineContent
-import ai.okou.android.chat.ComposerTarget
-import ai.okou.android.chat.messageParts
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import ai.okou.android.chat.*
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.sp
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS-w400dp-h800dp",
-    application = ComposerRootApplication::class,
-)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
     private val sheet = hasTestTag("connector-sheet")
@@ -34,10 +22,9 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
         "type":"custom","selection":{"userTemplateId":"${ComposerTemplateFixture.CustomId}"}}}"""
 
     private fun draftDocument(parts: String) =
-        Json.parseToJsonElement(
-                """{"draftUserMessage":{"version":1,"parts":[$parts]},"draftAttachments":null}""",
-            )
-            .jsonObject
+        parseJsonObject(
+            """{"draftUserMessage":{"version":1,"parts":[$parts]},"draftAttachments":null}""",
+        )
 
     private fun start(parts: String? = null): ComposerApiFixture {
         val app = compose.activity.application as ComposerRootApplication
@@ -67,7 +54,7 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
     private fun openTemplates() {
         tag("chat-options-button").performClick()
         waitExists(hasText("Templates") and isEnabled())
-        text("Templates").performScrollTo().performClick()
+        text("Templates").scrollAndClick()
     }
 
     private fun templates() {
@@ -93,7 +80,7 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
 
     private fun send(fixture: ComposerApiFixture, expected: String) {
         assertTrue(fixture.inputs.isEmpty())
-        sendButton().assertIsEnabled().performClick()
+        sendButton().assertEnabledAndClick()
         awaitConversation { fixture.inputs.isNotEmpty() }
         assertEquals(
             Json.parseToJsonElement("""{"version":1,"parts":[$expected]}"""),
@@ -148,7 +135,7 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
         node(hasScrollToIndexAction() and hasAnyAncestor(sheet)).performScrollToIndex(12)
         val first = text("Deck 12").assertIsDisplayed().displayedBounds()
         text("Deck 13").performClick()
-        text("PPTX").performScrollTo().performClick()
+        text("PPTX").scrollAndClick()
         val reload = LatchGate()
         releaseLatches(reload.release) {
             fixture.chats.interceptCommandPath("/api/builtin-templates", "GET") {
@@ -314,30 +301,24 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
         val search = tag("composer-template-search")
         search.performClick().performTextInput("weekly")
         waitGone(hasText("周报"))
-        waitExists(hasText("Weekly Review"))
-        text("Weekly Review").performClick()
-        text("PPTX").performScrollTo().performClick()
+        awaitLabel("Weekly Review").performClick()
+        text("PPTX").scrollAndClick()
         recreate()
         waitExists(hasText("Insert template") and isEnabled())
         node(hasContentDescription("Back") and hasAnyAncestor(sheet)).performClick()
         search.assertTextContains("weekly")
-        text("Weekly Review").assertIsDisplayed()
-        text("周报").assertDoesNotExist()
+        assertDisplayedWithout("Weekly Review", "周报")
         dismissByDragHandle()
         waitGone(sheet)
         input().assertIsFocused().assertTextContains("Use this!")
-        assertEquals(
-            TextRange(4, 8),
-            input().fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
-        )
+        assertEquals(TextRange(4, 8), input().selectionRange())
         assertTrue(fixture.inputs.isEmpty())
 
         templates()
-        waitExists(hasText("Weekly Review"))
-        text("Weekly Review").performClick()
+        awaitLabel("Weekly Review").performClick()
         text("HTML").assertIsSelected()
-        text("PPTX").performScrollTo().performClick()
-        text("Warm Sand").performScrollTo().performClick()
+        text("PPTX").scrollAndClick()
+        text("Warm Sand").scrollAndClick()
         recreate()
         waitExists(hasText("Insert template") and isEnabled())
         text("PPTX").assertIsSelected()
@@ -345,10 +326,8 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
         text("Insert template").performClick()
         waitGone(sheet)
         input().assertIsFocused()
-        assertEquals(
-            "Use Weekly Review!",
-            input().fetchSemanticsNode().config[SemanticsProperties.InputText].text,
-        )
+        val actual = input().fetchSemanticsNode().config[SemanticsProperties.InputText].text
+        assertEquals("Use Weekly Review!", actual)
         val edited = input().textLayoutResult().layoutInput
         assertTrue(edited.text.text.contains("Template"))
         assertEquals(plain.fontSize, edited.style.fontSize)
@@ -375,8 +354,8 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
         waitTag("composer-template-search")
         search.performClick().performTextInput("weekly")
         awaitMatch(hasText("Weekly Review") and isEnabled()).performClick()
-        text("PPTX").performScrollTo().performClick()
-        text("Warm Sand").performScrollTo().performClick()
+        text("PPTX").scrollAndClick()
+        text("Warm Sand").scrollAndClick()
         val replacement =
             custom.replace(ComposerTemplateFixture.CustomId, "94275ba7-29a4-41c4-8248-b623171b1302")
         replaceDraft(fixture, replacement)

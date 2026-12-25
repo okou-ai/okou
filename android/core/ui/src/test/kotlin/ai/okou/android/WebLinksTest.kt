@@ -1,9 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.preferences.timezoneOptions
-import android.content.ActivityNotFoundException
-import android.content.ContextWrapper
-import android.content.Intent
+import android.content.*
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.browser.customtabs.CustomTabsIntent
@@ -12,9 +10,7 @@ import java.time.Duration
 import java.util.Locale
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -108,11 +104,8 @@ class WebLinksTest {
     @Test
     fun memorySnapshotsExpireAfterTenMinutesOfDeepSleep() {
         val mark = MemorySnapshotClock.markNow()
-        val wrapped =
-            TimedMemorySnapshot(
-                "snapshot",
-                monotonicTimeSource { MemorySnapshotClock.nowMillis() }.markNow(),
-            )
+        val confirmedAt = monotonicTimeSource { MemorySnapshotClock.nowMillis() }.markNow()
+        val wrapped = TimedMemorySnapshot("snapshot", confirmedAt)
         val uptime = SystemClock.uptimeMillis()
 
         ShadowSystemClock.simulateDeepSleep(Duration.ofMillis(599_999))

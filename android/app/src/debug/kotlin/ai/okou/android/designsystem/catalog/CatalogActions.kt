@@ -4,7 +4,6 @@ import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionSurface
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
-import ai.okou.android.R
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.actions.OkouButtonDefaults
 import ai.okou.android.designsystem.components.actions.OkouCloseButton
@@ -14,6 +13,7 @@ import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
+import ai.okou.android.feature.chatlist.R as ChatListR
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -121,10 +121,14 @@ internal fun CatalogActions() {
             Row(horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm)) {
                 SwipeActionSample(
                     "Mark as unread",
-                    R.drawable.ic_mark_chat_unread,
+                    ChatListR.drawable.okou_ic_mark_chat_unread,
                     okou.swipeReadState,
                 )
-                SwipeActionSample("Archive", R.drawable.ic_archive, okou.swipeNeutral)
+                SwipeActionSample(
+                    "Archive",
+                    ChatListR.drawable.okou_ic_archive,
+                    okou.swipeNeutral,
+                )
                 SwipeActionSample("Delete chat", UiR.drawable.okou_ic_delete, okou.swipeDestructive)
             }
         }
@@ -193,13 +197,13 @@ internal fun CatalogActions() {
                 )
             }
             OkouFloatingCapsule(
-                icon = R.drawable.ic_edit_square,
+                icon = UiR.drawable.okou_ic_edit_square,
                 label = "New Message",
                 onClick = {},
                 modifier = Modifier.fillMaxWidth(),
             )
             OkouFloatingCapsule(
-                icon = R.drawable.ic_edit_square,
+                icon = UiR.drawable.okou_ic_edit_square,
                 label = "New Message",
                 onClick = {},
                 modifier = Modifier.fillMaxWidth(),

@@ -21,8 +21,12 @@ public final class ComputerInput {
   public private(set) var controlling = false {
     didSet {
       guard oldValue != controlling else { return }
-      if !controlling { trackCursor(nil) }
-      if controlling { clipboard?.start() } else { clipboard?.close() }
+      if controlling {
+        clipboard?.pause()
+      } else {
+        trackCursor(nil)
+        clipboard?.close()
+      }
     }
   }
   public private(set) var hasVideo = false
@@ -56,6 +60,12 @@ public final class ComputerInput {
     wantsControl = enabled
     controlling = enabled
     if !enabled { release() }
+  }
+
+  /// Control can stay granted while the canvas has released keyboard and pointer input.
+  public func setClipboardFocus(_ focused: Bool) {
+    guard controlling else { return }
+    clipboard?.setFocused(focused)
   }
 
   /// Drop queued gestures, but release anything that could already be on the host.

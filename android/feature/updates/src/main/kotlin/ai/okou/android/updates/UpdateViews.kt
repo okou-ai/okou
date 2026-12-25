@@ -11,7 +11,7 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.feature.updates.R
 import ai.okou.android.sizeLabel
-import ai.okou.android.state.rememberUpdateWorkspaceState
+import ai.okou.android.state.rememberPageStateHolder
 import ai.okou.android.updateDownloadLabel
 import ai.okou.android.updatePercent
 import android.text.format.Formatter
@@ -138,7 +138,7 @@ fun UpdateHost(
     content: @Composable (openUpdates: () -> Unit) -> Unit,
 ) {
     var details by detailsOpen
-    val savedUi = rememberUpdateWorkspaceState()
+    val savedUi = rememberPageStateHolder()
     val showDetails = details && !state.required
     if (state.required) {
         LaunchedEffect(Unit) {

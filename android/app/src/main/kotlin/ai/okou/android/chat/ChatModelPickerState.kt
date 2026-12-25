@@ -17,6 +17,12 @@ import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
+internal data class ConversationModelControls(
+    val chats: ChatListModel,
+    val confirmed: ConfirmedChat,
+    val edits: ConversationModelEdits?,
+)
+
 /** The composer selection can change while a running task keeps its original model. */
 internal class ChatModelPickerState(
     val defaults: DefaultModelState,

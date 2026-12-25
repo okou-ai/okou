@@ -1,20 +1,14 @@
 package ai.okou.android
 
 import android.view.View
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
-import androidx.compose.ui.unit.DpRect
-import androidx.compose.ui.unit.width
-import androidx.navigationevent.DirectNavigationEventInput
-import androidx.navigationevent.NavigationEvent
+import androidx.compose.ui.unit.*
+import androidx.navigationevent.*
 import java.util.concurrent.CopyOnWriteArrayList
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() {
@@ -116,10 +110,10 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
                 "Expected exiting code viewer to keep sliding right past $expanded, saw $exitingCode",
                 exitingCode.left > expanded.left,
             )
-            val finishing = listRow.captureToImage().toPixelMap()
+            val finishing = listRow.pixels()
             advance(250)
             assertEquals(listBounds, list.bounds())
-            val settled = listRow.captureToImage().toPixelMap()
+            val settled = listRow.pixels()
             assertTrue(
                 "Expected the returning list to be visible beneath the exit layer",
                 (0 until settled.height step 4).any { y ->
@@ -205,7 +199,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         }
         back.cancel()
         assertTrue(web === websiteView())
-        compose.runOnIdle {
+        onIdle {
             assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO, web.importantForAccessibility)
         }
     }
@@ -265,10 +259,8 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
             catchUp(request)
         }
         app.fixture.historyReply = "[Project update](/chats/$CHAT_IN_PROJECT)"
-        app.fixture.setChatHistory(
-            replyEventWire(text = "Peer transcript", thread = CHAT_IN_PROJECT),
-            thread = CHAT_IN_PROJECT,
-        )
+        val peerReply = replyEventWire(text = "Peer transcript", thread = CHAT_IN_PROJECT)
+        app.fixture.setChatHistory(peerReply, thread = CHAT_IN_PROJECT)
         openChat()
         awaitText("Project update", partial = true)
         val list = tag("chat_list")
@@ -375,11 +367,8 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         val back = PredictiveBackGesture(compose)
         back.assertSlides(settings)
         val revealedBounds = unmergedTag("chat_list").bounds()
-        assertParallax(
-            bounds,
-            revealedBounds,
-            "Expected chat list underlay to parallax left of $bounds, saw $revealedBounds",
-        )
+        val message = "Expected chat list underlay to parallax left of $bounds, saw $revealedBounds"
+        assertParallax(bounds, revealedBounds, message)
         unmergedTag("chat_search").assertDoesNotExist()
         back.commit()
         assertEquals(bounds, pane.bounds())
@@ -477,18 +466,16 @@ internal class PredictiveBackGesture(private val compose: AndroidComposeTestRule
         edge: Int = NavigationEvent.EDGE_LEFT,
         progress: Float = 0.8f,
     ) {
-        val initial = page.getUnclippedBoundsInRoot()
+        val initial = page.bounds()
         start(edge, progress)
-        val dragged = page.getUnclippedBoundsInRoot()
+        val dragged = page.bounds()
         val moved =
             when (edge) {
                 NavigationEvent.EDGE_RIGHT -> dragged.left < initial.left
                 else -> dragged.left > initial.left
             }
-        assertTrue(
-            "Expected the current page to slide horizontally from $initial, saw $dragged",
-            moved,
-        )
+        val message = "Expected the current page to slide horizontally from $initial, saw $dragged"
+        assertTrue(message, moved)
         assertEquals(initial.width.value, dragged.width.value, 0.5f)
     }
 
@@ -496,10 +483,8 @@ internal class PredictiveBackGesture(private val compose: AndroidComposeTestRule
         val initial = page.fetchSemanticsNode().boundsInRoot
         start(edge)
         val dragged = page.fetchSemanticsNode().boundsInRoot
-        assertTrue(
-            "Expected the search toolbar to contract from $initial, saw $dragged",
-            dragged.width < initial.width,
-        )
+        val diagnostic = "Expected the search toolbar to contract from $initial, saw $dragged"
+        assertTrue(diagnostic, dragged.width < initial.width)
     }
 
     fun cancel() = compose.runOnIdle { input.backCancelled() }

@@ -1,21 +1,12 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_EVENT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.CHAT_PROJECT
-import ai.okou.android.HISTORY_RUN
-import ai.okou.android.api.generated.AcceptedInput
-import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant2
+import ai.okou.android.*
+import ai.okou.android.api.generated.*
 import ai.okou.android.api.httpError
-import ai.okou.android.runStep
-import ai.okou.android.settleAfter
-import ai.okou.android.testConfirmedChat
+import ai.okou.android.chat.ComposerInlineContent as InlineContent
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.encodeToJsonElement
-import kotlinx.serialization.json.jsonObject
+import kotlinx.coroutines.test.*
+import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -27,12 +18,7 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
         ComposerFeedbackSelection("Original assistant", CHAT_EVENT, ComposerFeedbackRange(0, 18))
     private val thread = testConfirmedChat(title = "Planning")
     private val reply =
-        testReply(
-            "Original assistant answer",
-            id = CHAT_EVENT,
-            runId = HISTORY_RUN,
-            sourceSeqId = 3,
-        )
+        testReply("Original assistant answer", CHAT_EVENT, HISTORY_RUN, sourceSeqId = 3)
 
     private fun sel(quote: String, source: ComposerFeedbackSource? = null) =
         ComposerFeedbackSelection(quote, source = source)
@@ -60,10 +46,9 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
         )
 
     private fun draftDoc(parts: String) =
-        Json.parseToJsonElement(
-                """{"draftUserMessage":{"version":1,"parts":[$parts]},"draftAttachments":null}""",
-            )
-            .jsonObject
+        parseJsonObject(
+            """{"draftUserMessage":{"version":1,"parts":[$parts]},"draftAttachments":null}""",
+        )
 
     @Test
     fun addEditAndSyncMultiQuoteDraftWithoutChurningLocalBlockIds() = check { service, _, create ->
@@ -73,7 +58,7 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
 
         val noteText = "Check ${chat.displayToken()}"
         val mention = ComposerInlineMention(6, 6 + chat.displayToken().length, chat)
-        model.edit(existing, ComposerInlineContent(noteText, listOf(mention)), firstId)
+        model.edit(existing, InlineContent(noteText, listOf(mention)), firstId)
 
         val mailSource = ComposerFeedbackSource.Mail("mail-1", ComposerFeedbackMailStatus.DRAFT)
         assertTrue(model.addFeedback(existing, sel("Email excerpt", mailSource)))
@@ -113,8 +98,8 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
         val mail =
             ComposerFeedbackSource.Mail("mail-42", ComposerFeedbackMailStatus.SENT, "sent-42")
         val blockId = first.addFeedbackId(sel("Email line", mail))
-        first.edit(existing, ComposerInlineContent("Intro"), first.draft().textGaps.first().id)
-        settleAfter { first.edit(existing, ComposerInlineContent("Please revise"), blockId) }
+        first.edit(existing, InlineContent("Intro"), first.draft().textGaps.first().id)
+        settleAfter { first.edit(existing, InlineContent("Please revise"), blockId) }
 
         val persisted = checkNotNull(store.journal().drafts[existing.key])
         assertEquals(mail, persisted.feedbackBlocks.single().source)
@@ -143,22 +128,17 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
             assertEquals(fork.key, model.blockFocusRequest?.targetKey)
             assertEquals(blockId, model.blockFocusRequest?.blockId)
 
-            model.edit(fork, ComposerInlineContent("Explore alternative"), blockId)
+            model.edit(fork, InlineContent("Explore alternative"), blockId)
             assertTrue(model.canSend(fork))
             settleAfter { model.send(fork) }
 
             val request = service.firstInputs.single()
             assertEquals(HISTORY_RUN, request.sourceRunId)
             assertEquals(CHAT_EVENT, request.sourceEventId)
-            assertEquals(
-                CHAT_PROJECT,
-                (request.destination as SendRequestVariant4DestinationVariant2).projectId,
-            )
+            val actual = (request.destination as SendRequestVariant4DestinationVariant2).projectId
+            assertEquals(CHAT_PROJECT, actual)
             assertEquals("Original assistant\nExplore alternative", request.prompt)
-            assertEquals(
-                expectedFeedbackMessage("Explore alternative"),
-                request.userMessage,
-            )
+            assertEquals(expectedFeedbackMessage("Explore alternative"), request.userMessage)
             model.closeFork(fork)
             assertEquals("Source draft", model.entry(existing).text)
             assertEquals("New chat draft", model.entry(ordinary).text)
@@ -171,11 +151,7 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
         runCurrent()
         assertTrue(model.startFork(thread, reply, sel("Original assistant")))
         val fork = checkNotNull(model.replyFork)
-        model.edit(
-            fork,
-            ComposerInlineContent("Branch note"),
-            model.draft(fork).feedbackBlocks.single().id,
-        )
+        model.edit(fork, InlineContent("Branch note"), model.draft(fork).feedbackBlocks.single().id)
 
         service.firstWrite = { throw httpError(422) }
         runStep { model.send(fork) }
@@ -211,15 +187,15 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
     fun editingLocallyLeavesAnUnsupportedAttachmentAndItsReferencesOnTheServer() =
         check { service, _, create ->
             val original =
-                Json.parseToJsonElement(
-                        """{"draftUserMessage":{"version":1,"parts":[
+                parseJsonObject(
+                    """{"draftUserMessage":{"version":1,"parts":[
                             {"type":"artifact","artifactId":"$CHAT_EVENT","titleSnapshot":"Report"},
                             {"type":"file","fileId":"f","filenameSnapshot":"Notes","contentType":"text/plain"}
                         ]},"draftAttachments":[
                             {"id":"f","url":"/notes","filename":"Notes","contentType":"text/plain","size":8,"future":true}
                         ]}""",
-                    )
-                    .jsonObject
+                )
+
             service.drafts[serverTarget] = original
             val model = openIdle(create)
             assertEquals(ComposerSync.Unsupported, model.sync())
@@ -325,7 +301,7 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
         val model = openIdle(create)
         val mail = ComposerFeedbackSource.Mail("m-7", ComposerFeedbackMailStatus.DRAFT)
         val blockId = model.addFeedbackId(sel("Draft mail line", mail))
-        model.edit(existing, ComposerInlineContent("Change tone"), blockId)
+        model.edit(existing, InlineContent("Change tone"), blockId)
         runStep { model.send(existing) }
 
         val pending = checkNotNull(model.entry().pending)
@@ -394,7 +370,7 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
             assertEquals(copies.drop(1), model.attachments())
             val expected =
                 listOf(
-                    Json.parseToJsonElement(context).jsonObject,
+                    parseJsonObject(context),
                     lead,
                     textDraftPart("\n\n"),
                     item.messagePart(),
@@ -481,11 +457,7 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
         check { _, _, create ->
             val model = openIdle(create)
             assertTrue(model.addFeedback(existing, sel("Quoted point")))
-            model.edit(
-                existing,
-                ComposerInlineContent("After quote"),
-                model.draft().textGaps.last().id,
-            )
+            model.edit(existing, InlineContent("After quote"), model.draft().textGaps.last().id)
             advanceUntilIdle()
 
             model.prependSuggestion(
@@ -514,10 +486,8 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
             val firstThread = ComposerTarget(service.firstInputs.single().clientThreadId)
             assertTrue(model.addFeedback(home, sel("Same origin quote")))
             settleAfter { firstReceipt.complete(Unit) }
-            assertEquals(
-                "Same origin quote",
-                model.draft(firstThread).feedbackBlocks.single().quote,
-            )
+            val actual = model.draft(firstThread).feedbackBlocks.single().quote
+            assertEquals("Same origin quote", actual)
             assertFalse(model.uiState.value.hasFeedback(project))
 
             val secondReceipt = service.holdFirstInput()

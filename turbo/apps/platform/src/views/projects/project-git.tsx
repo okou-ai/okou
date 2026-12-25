@@ -1,3 +1,4 @@
+import { NodeTunnelError } from "@okouai/core/node-tunnel/session";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import type { Project } from "@okouai/api-contracts/validators/projects";
 import { Collapsible } from "@base-ui/react/collapsible";
@@ -34,7 +35,7 @@ import {
 import type { ReactNode } from "react";
 import { MarkdownEventBody } from "../components/markdown.tsx";
 import { useTranslation } from "react-i18next";
-import { Link } from "../router/link.tsx";
+import { openProjectGit$ } from "../../signals/chat-page/panel-coordinator.ts";
 import { ResizeSeam } from "../okou-page/resize-seam.tsx";
 import { projects$ } from "../../signals/projects/projects.ts";
 import {
@@ -50,16 +51,13 @@ import {
   type GitSummary,
 } from "../../signals/projects/project-git.ts";
 import {
-  localAgentPanelState$,
-  type LocalAgentPanelState,
-} from "../../signals/projects/project-local-agent.ts";
-import {
   LocalAgentApprovalSlot,
   LocalAgentListView,
   LocalAgentSidebarBadge,
 } from "./project-local-agents.tsx";
 import {
   hasChange,
+  hasGitSelection$,
   gitSelection$,
   gitDetail$,
   selectGitFile$,
@@ -126,18 +124,15 @@ export function ProjectGitSummary({
   list: boolean;
 }) {
   const summary = useGet(gitSummaries$).get(folderKey(project))?.summary;
+  const open = useSet(openProjectGit$);
   const { t } = useTranslation();
   const base = folderBasename(project.path ?? "");
   const description = `project-git-${list ? "list" : "sidebar"}-${project.id}`;
   return (
-    <Link
-      pathname="/projects/:projectId"
-      options={{
-        pathParams: { projectId: project.id },
-        panel: new URLSearchParams({
-          pnl_type: "local",
-          pnl_projectId: project.id,
-        }),
+    <button
+      type="button"
+      onClick={() => {
+        open(project.id);
       }}
       aria-label={t(
         ($) => {
@@ -146,9 +141,8 @@ export function ProjectGitSummary({
         { name: project.name },
       )}
       aria-describedby={description}
-      title={project.path ?? undefined}
       className={cn(
-        "flex w-full min-w-0 items-center gap-2 rounded-lg px-2 text-nav-copy-muted hover:bg-state-hover hover:text-nav-copy focus-visible:ring-2 focus-visible:ring-ring [&>svg]:shrink-0",
+        "flex w-full min-w-0 items-center gap-2 rounded-lg px-2 text-left text-nav-copy-muted hover:bg-state-hover hover:text-nav-copy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&>svg]:shrink-0",
         list ? "h-14 text-base" : "h-8 text-sm",
       )}
     >
@@ -175,7 +169,7 @@ export function ProjectGitSummary({
         />
         <ChevronRight className="shrink-0" size={14} />
       </span>
-    </Link>
+    </button>
   );
 }
 
@@ -401,26 +395,6 @@ function CleanChanges() {
   );
 }
 
-function resolveEffectiveLocalTab(
-  explicit: LocalPanelTab | null,
-  status: GitStatus | GitStatusError | null,
-  agentState: LocalAgentPanelState,
-  hasFileSelection: boolean,
-): LocalPanelTab {
-  if (explicit) {
-    return explicit;
-  }
-  if (hasFileSelection) {
-    return "changes";
-  }
-  const gitCleanOrNotRepo =
-    status === "notRepository" ||
-    (typeof status === "object" && status !== null && status.count === 0);
-  const hasAgents =
-    agentState.kind === "ready" && agentState.snapshot.sessions.length > 0;
-  return gitCleanOrNotRepo && hasAgents ? "agents" : "changes";
-}
-
 function LocalPanelTabs({
   activeTab,
   changesCount,
@@ -491,28 +465,39 @@ function ReviewChangesBody({
   return null;
 }
 
+function resolveInitialTab(
+  result: ReturnType<typeof useLastLoadable<LocalPanelTab>>,
+): LocalPanelTab | null {
+  if (result.state === "hasData") {
+    return result.data;
+  }
+  return result.state === "hasError" ? "changes" : null;
+}
+
+function resolveGitStatus(
+  result: ReturnType<typeof useLastLoadable<GitStatus | GitStatusError>>,
+): GitStatus | GitStatusError | null {
+  if (result.state === "hasData") {
+    return result.data;
+  }
+  if (result.state === "hasError") {
+    return result.error instanceof NodeTunnelError ? "offline" : "failed";
+  }
+  return null;
+}
+
 function Review({ project, reader }: { project: Project; reader: Reader }) {
   const { t } = useTranslation();
   const result = useLastLoadable(reader.status$);
   const loading = useLoadableState(reader.status$) === "loading";
-  const agentState = useGet(localAgentPanelState$);
+  const agentCount = useGet(reader.localAgent.sessionCount$);
   const explicitTab = useGet(explicitLocalTab$);
-  const selection = useGet(gitSelection$);
-  const status =
-    result.state === "hasData"
-      ? result.data
-      : result.state === "hasError"
-        ? "failed"
-        : null;
+  const hasSelection = useGet(hasGitSelection$);
+  const initialTab = resolveInitialTab(useLastLoadable(reader.initialTab$));
+  const status = resolveGitStatus(result);
   const ready = typeof status === "object" ? status : null;
-  const activeTab = resolveEffectiveLocalTab(
-    explicitTab,
-    status,
-    agentState,
-    selection !== null,
-  );
-  const agentCount =
-    agentState.kind === "ready" ? agentState.snapshot.sessions.length : 0;
+  const activeTab: LocalPanelTab | null =
+    explicitTab ?? (hasSelection ? "changes" : initialTab);
 
   return (
     <>
@@ -560,14 +545,21 @@ function Review({ project, reader }: { project: Project; reader: Reader }) {
           </span>
         )}
       </div>
-      <LocalAgentApprovalSlot />
-      <LocalPanelTabs
-        activeTab={activeTab}
-        changesCount={ready?.count ?? 0}
-        agentCount={agentCount}
-      />
-      {activeTab === "agents" ? (
-        <LocalAgentListView />
+      <LocalAgentApprovalSlot localAgent={reader.localAgent} />
+      {activeTab !== null && (
+        <LocalPanelTabs
+          activeTab={activeTab}
+          changesCount={ready?.count ?? 0}
+          agentCount={agentCount}
+        />
+      )}
+      {activeTab === null ? (
+        <LoadingChanges />
+      ) : activeTab === "agents" ? (
+        <LocalAgentListView
+          localAgent={reader.localAgent}
+          connectionId={project.connectionId}
+        />
       ) : (
         <ReviewChangesBody status={status} ready={ready} />
       )}

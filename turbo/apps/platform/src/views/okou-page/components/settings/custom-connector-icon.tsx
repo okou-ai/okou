@@ -55,7 +55,7 @@ export function CustomConnectorIcon({
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 items-center justify-center rounded-full font-medium text-white",
+        "inline-flex shrink-0 items-center justify-center rounded-full font-medium text-on-filled",
       )}
       style={{
         width: size,

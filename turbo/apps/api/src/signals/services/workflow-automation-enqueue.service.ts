@@ -6,7 +6,17 @@ import {
   chatEventRunlessInputPredicate,
   chatEvents,
 } from "@okouai/db/schema/chat-event";
-import { and, eq, exists, isNull, lte, ne, notExists, or } from "drizzle-orm";
+import {
+  and,
+  eq,
+  exists,
+  isNull,
+  lte,
+  ne,
+  notExists,
+  or,
+  sql,
+} from "drizzle-orm";
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 import type { PreparedChatEventRow } from "./chat-event-append.service";
 import { pendingThreadInputWatermarkCondition } from "./chat-queued-event.service";
@@ -191,8 +201,65 @@ export function workflowAutomationQueueEventPlan(
   };
 }
 
+/** Earlier manual runs can move the next time without changing these settings. */
+export function manualRunSchedule(automation: AutomationRow) {
+  return {
+    scheduleType: automation.scheduleType,
+    cronExpression: automation.cronExpression,
+    intervalSeconds: automation.intervalSeconds,
+    timezone: automation.timezone,
+    atTime: automation.atTime?.toISOString() ?? null,
+  };
+}
+
+/** A manual Run may advance only the same idle recurrence it was requested for. */
+export function manualRecurrenceCondition(
+  automation: AutomationRow,
+  inputId: string | null,
+  runId: string,
+) {
+  if (inputId === null) {
+    return sql`false`;
+  }
+  const schedule = sql.param(
+    manualRunSchedule(automation),
+    chatAutomationContext.eventPayload,
+  );
+  return and(
+    // The launch records both timestamps together. An edit during the run
+    // changes updatedAt even when the owner restores the original settings.
+    eq(workflowAutomations.lastRunId, runId),
+    eq(workflowAutomations.lastRunAt, workflowAutomations.updatedAt),
+    exists(
+      new QueryBuilder()
+        .select({ id: chatAutomationContext.id })
+        .from(chatAutomationContext)
+        .where(
+          and(
+            eq(chatAutomationContext.id, inputId),
+            eq(chatAutomationContext.automationId, automation.id),
+            sql`${chatAutomationContext.eventPayload} -> 'schedule' = ${schedule}`,
+          ),
+        ),
+    ),
+  );
+}
+
 /** Recheck ownership after the Runner handoff, including an edit during dispatch. */
 export function onceScheduleInputCondition(inputId: string) {
+  const requested = sql`${chatAutomationContext.eventPayload} -> 'schedule'`;
+  // Keep the request-time check for old API inputs until those queues drain
+  // and the older writers are no longer serving or eligible for rollback.
+  const manual = and(
+    eq(chatAutomationContext.eventType, "manual"),
+    or(
+      isNull(requested),
+      and(
+        sql`(${requested} ->> 'atTime')::timestamp = ${workflowAutomations.atTime}`,
+        sql`${requested} ->> 'timezone' = ${workflowAutomations.timezone}`,
+      ),
+    ),
+  );
   return and(
     eq(workflowAutomations.scheduleType, "once"),
     or(
@@ -213,10 +280,7 @@ export function onceScheduleInputCondition(inputId: string) {
                   workflowAutomations.updatedAt,
                   chatAutomationContext.createdAt,
                 ),
-                or(
-                  eq(chatAutomationContext.eventType, "manual"),
-                  isNull(workflowAutomations.nextRunAt),
-                ),
+                or(manual, isNull(workflowAutomations.nextRunAt)),
               ),
             ),
         ),

@@ -67,7 +67,7 @@ parallel animations with the same duration still drift apart.
     easing `(0.2, 0, 0, 1)`, decelerating entry `(0, 0, 0, 1)`, and
     accelerating exit `(0.3, 0, 1, 1)` for previews, in-place header search,
     title crossfade, and sheet levels.
-  - `holdReveal`: `400ms` for the hold-to-talk panel opening from its button.
+  - `hold reveal`: `400ms` for the hold-to-talk panel opening from its button.
 - **iOS:** Navigation pushes/pops, interactive edge-swipe back, and sheet
   detents are system-owned. Send-transition composer motion synchronizes with
   the system keyboard animation curve when the keyboard is changing.
@@ -156,7 +156,7 @@ follows the growth directly without its own animation.
   standard easing, leaves the same way, and can be pulled down to dismiss; the
   system back swipe still moves it sideways. Levels inside a preview (an
   archive entry, a database table, the full code) use the page slide-over.
-  Details are in [Artifacts and viewers](../../../android/design/features/artifacts.md).
+  Details are in [Artifacts and viewers](../features/artifacts.md).
   Wide search detail selection and wide-pane expand/collapse update directly in
   place. (iOS uses native sheet presentation and navigation push inside
   previews.)
@@ -181,7 +181,7 @@ follows the growth directly without its own animation.
 ## Adaptive panel transitions
 
 - **Android:**
-  - **Nested panel levels** (such as Chat options sub-panels and batch mail
+  - **Nested panel levels** (such as `Add to chat` sub-panels and batch mail
     draft drill-down): Use a `200ms` horizontal shared-axis transition (`20dp`
     translation with standard easing, `72ms` accelerating fade-out, `128ms`
     decelerating fade-in, RTL-mirrored, reversible on interruption).

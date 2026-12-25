@@ -1,41 +1,10 @@
 package ai.okou.android
 
-import ai.okou.android.artifacts.ArtifactCatalogModel
-import ai.okou.android.artifacts.ArtifactDetailPane
-import ai.okou.android.artifacts.ArtifactPreviewEdge
-import ai.okou.android.artifacts.ArtifactPreviewMode
-import ai.okou.android.artifacts.ArtifactQuery
-import ai.okou.android.artifacts.previewMode
-import ai.okou.android.artifacts.rememberArtifactPreviewActions
-import ai.okou.android.artifacts.rememberArtifactSaveLauncher
-import ai.okou.android.chat.ChatListUiState
-import ai.okou.android.chat.WorkspaceSearchHeader
-import ai.okou.android.chat.WorkspaceSearchInputFocus
-import ai.okou.android.chat.WorkspaceSearchType
-import ai.okou.android.connectors.ConnectorDetailHost
-import ai.okou.android.connectors.ConnectorModel
-import ai.okou.android.connectors.ConnectorTarget
-import ai.okou.android.connectors.ConnectorUiState
-import ai.okou.android.connectors.CustomConnectorDefinition
-import ai.okou.android.connectors.CustomConnectorIconResult
-import ai.okou.android.connectors.toConnectorEntry
-import ai.okou.android.remotedevices.ComputerDetailHost
-import ai.okou.android.remotedevices.RemoteDeviceDirectoryModel
-import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
-import ai.okou.android.remotedevices.computerRowKey
-import ai.okou.android.state.ArtifactCatalogOpening
-import ai.okou.android.state.ConnectorDirectoryScope
-import ai.okou.android.state.DirectoryOpeningRow
-import ai.okou.android.state.WorkflowTab
-import ai.okou.android.state.rememberArtifactPageHolder
-import ai.okou.android.state.rememberArtifactPageState
-import ai.okou.android.state.rememberChatSearchHost
-import ai.okou.android.state.rememberComputersDirectory
-import ai.okou.android.state.rememberConnectorDirectory
-import ai.okou.android.state.rememberDirectoryOpeningRow
-import ai.okou.android.state.rememberDirectoryReturnFocus
-import ai.okou.android.state.rememberWorkflowsRoute
-import ai.okou.android.state.rememberWorkspacePageState
+import ai.okou.android.artifacts.*
+import ai.okou.android.chat.*
+import ai.okou.android.connectors.*
+import ai.okou.android.remotedevices.*
+import ai.okou.android.state.*
 import ai.okou.android.workflows.WorkflowDetailHost
 import ai.okou.android.workflows.WorkflowModel
 import android.content.Intent
@@ -44,21 +13,14 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.result.ActivityResultLauncher
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.*
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.*
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
-import androidx.lifecycle.compose.LifecycleStartEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.*
 import java.util.TimeZone
 
 private fun LazyListState.openingRow(key: Any) =
@@ -327,9 +289,7 @@ internal fun WorkspaceHubStandalone(
         openingQuery?.let {
             previousArtifactQuery = it
             artifactPage.filter = it.filter
-            if (searchState.keyword != it.keyword) {
-                searchState.restoreQuery(it.keyword)
-            }
+            if (searchState.keyword != it.keyword) searchState.restoreQuery(it.keyword)
             artifacts?.query(it, debounce = false)
         }
         artifactReturnFocus.returningFrom(
@@ -384,9 +344,7 @@ internal fun WorkspaceHubStandalone(
             connectors.closeCustomEditor()
             if (searchState.type == WorkspaceSearchType.Connectors) {
                 restoreCreateCustomFocus = true
-                if (!wide) {
-                    enterConnectorDirectory()
-                }
+                if (!wide) enterConnectorDirectory()
             }
             return
         }
@@ -422,25 +380,19 @@ internal fun WorkspaceHubStandalone(
     fun selectCreatedCustomConnector(created: CustomConnectorDefinition) {
         pendingConnectorEditorExit = null
         connectorOpeningRow = null
-        if (searchState.keyword.isNotEmpty()) {
-            searchState.clearQuery()
-        }
+        if (searchState.keyword.isNotEmpty()) searchState.clearQuery()
         connectorDirectory.target = created.target
         if (connectorDirectory.scope == ConnectorDirectoryScope.Connected) {
             connectorDirectory.scope = ConnectorDirectoryScope.Custom
             connectorDirectory.category = null
-        } else if (connectorDirectory.category != null) {
-            connectorDirectory.category = null
-        }
+        } else if (connectorDirectory.category != null) connectorDirectory.category = null
         connectors?.select(created.target, created.toConnectorEntry())
     }
 
     fun clearDeletedConnectorDetail() {
         leaveSearchField()
         val target = connectorDirectory.target ?: return
-        if (searchState.type == WorkspaceSearchType.Connectors) {
-            restoreConnectorRow(target)
-        }
+        if (searchState.type == WorkspaceSearchType.Connectors) restoreConnectorRow(target)
         connectorOpeningRow = null
         connectorDirectory.target = null
         connectors?.select(null)
@@ -520,10 +472,7 @@ internal fun WorkspaceHubStandalone(
         list = { listModifier ->
             Column(
                 listModifier
-                    .observeReturnFocus(
-                        searchState.returnFocus,
-                        active = selectedDetail == null,
-                    )
+                    .observeReturnFocus(searchState.returnFocus, active = selectedDetail == null)
                     .testTag("chat_search"),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -783,9 +732,7 @@ internal fun WorkspaceHubStandalone(
                             onBack = ::closeComputerDetail,
                             onNewChat = onNewComputerChat,
                             onDeleted = { deletedId ->
-                                if (computersDirectory.deviceId == deletedId) {
-                                    closeComputerDetail()
-                                }
+                                if (computersDirectory.deviceId == deletedId) closeComputerDetail()
                             },
                         )
                     }

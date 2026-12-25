@@ -100,9 +100,7 @@ private fun RecoveryResetConfirmation(cards: ConversationActionCards, target: Re
     if (!recoveryResetEligible(read, input, composerTarget, selection, accountId)) return
     val chatState = cards.chats?.uiState?.collectAsStateWithLifecycle()?.value
     val savingModel =
-        composerTarget.threadId?.let { id ->
-            chatState?.conversationModelEdits?.get(id)?.pending?.any { it.isModelSwitch }
-        } == true
+        composerTarget.threadId?.let { id -> chatState?.hasPendingModelSwitch(id) } == true
     val entry = input.entry(composerTarget)
     val busy = input.journal == null || composerTarget.key in input.busy
     OkouConfirmationDialog(

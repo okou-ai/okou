@@ -2,19 +2,14 @@ package ai.okou.android
 
 import ai.okou.android.designsystem.foundations.okouColors
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
+import java.util.concurrent.*
+import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @Config(qualifiers = "en-rUS-w412dp-h780dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -68,7 +63,7 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
                 waitExists(good and saving and politeLiveRegion)
                 val toggle = node(good and before).assertIsNotEnabled()
                 // Sample inside the checked circle, above the progress indicator.
-                val pixels = toggle.captureToImage().toPixelMap()
+                val pixels = toggle.pixels()
                 val fill = pixels[pixels.width / 2, pixels.height / 8].toArgb()
                 if (removing) assertEquals(selected.toArgb(), fill)
                 else assertNotEquals(selected.toArgb(), fill)
@@ -94,8 +89,8 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
         waitExists(good and isOn() and isEnabled())
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         fun assertRatingColors() {
-            val up = node(good and isOn()).captureToImage().toPixelMap()
-            val down = node(bad and isOff()).captureToImage().toPixelMap()
+            val up = node(good and isOn()).pixels()
+            val down = node(bad and isOff()).pixels()
             assertTrue(up.containsColor(colors.secondaryContainer))
             assertTrue(up.containsColor(colors.onSecondaryContainer))
             assertTrue(down.containsColor(okouColors(dark = false).placeholder))
@@ -115,7 +110,7 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
             assertRatingColors()
         }
         awaitText("Couldn’t load feedback.")
-        val up = node(good and isOn()).assertIsNotEnabled().captureToImage().toPixelMap()
+        val up = node(good and isOn()).assertIsNotEnabled().pixels()
         assertTrue(up.containsColor(colors.secondaryContainer))
         assertFalse(up.containsColor(colors.onSecondaryContainer))
     }
@@ -133,10 +128,8 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
             open(rejectFirst = true)
             waitMainIdle { readGate.started.count == 0L }
             text(USAGE_REPLY).assertIsDisplayed()
-            val up = node(good).assertIsNotEnabled().captureToImage().toPixelMap()
-            assertTrue(
-                up.containsColor(okouColors(dark = false).placeholder),
-            )
+            val up = node(good).assertIsNotEnabled().pixels()
+            assertTrue(up.containsColor(okouColors(dark = false).placeholder))
         }
         waitExists(good and isOn())
         openForm()
@@ -182,7 +175,7 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
     fun downvoteAllowsEmptyDetailsAndTappingItAgainRemovesWithoutOpeningAnEditor() {
         open()
         openForm()
-        text("Submit feedback").assertIsDisplayed().performClick()
+        text("Submit feedback").assertDisplayedAndClick()
         waitExists(bad and isOn() and isEnabled())
         assertEquals(
             Json.parseToJsonElement("""{"rating":"down","reasons":[],"comment":""}"""),

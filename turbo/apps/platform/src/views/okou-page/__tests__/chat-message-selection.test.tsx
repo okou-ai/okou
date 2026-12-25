@@ -129,6 +129,36 @@ test("chat-selection-actions-002 Copy keeps the selected passage through native 
   expect(document.querySelector("[aria-keyshortcuts=q]")).toBeNull();
 });
 
+test("A late copy leaves a newly selected passage available to fork", async () => {
+  const next = "Check the release date with the team.";
+  const writing = context.mocks.deferred<string>();
+  const finish = context.mocks.deferred<void>();
+  vi.spyOn(navigator.clipboard, "writeText").mockImplementation((text) => {
+    writing.resolve(text);
+    return finish.promise;
+  });
+  mockChatLifecycle(context, {
+    threadId: RUN_THREAD_ID,
+    chatEvents: completedConversation(passage, next),
+  });
+  await setupPage({ context, path: RUN_PATH });
+  await screen.findByText(next);
+  await selectPassage(passage);
+  click(await findButton("Copy"));
+  try {
+    await expect(writing.promise).resolves.toBe(passage);
+    await selectPassage(next);
+    fireEvent.copy(document);
+  } finally {
+    finish.resolve();
+  }
+  await screen.findByText("Copied");
+  click(await findButton("Fork"));
+  const dialog = await screen.findByRole("dialog", { name: "Okou" });
+  expect(dialog).toHaveTextContent(next);
+  expect(dialog).not.toHaveTextContent(passage);
+});
+
 test("chat-selection-actions-004 Fork carries the original passage after pointer release clears selection", async () => {
   await conversation();
   await releaseSelection("Fork");

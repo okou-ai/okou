@@ -1,46 +1,32 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.state.ArtifactImageViewerState
+import android.graphics.*
 import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.RectF
 import android.view.KeyEvent
 import android.view.View
 import android.view.View.MeasureSpec
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.BroadcastFrameClock
-import androidx.compose.runtime.Recomposer
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsNode
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.semantics.*
 import androidx.test.core.app.ActivityScenario
 import com.github.panpf.zoomimage.compose.ZoomState
 import com.github.panpf.zoomimage.compose.rememberZoomState
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.*
 import kotlinx.coroutines.test.StandardTestDispatcher
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "mdpi", application = MediaTestApplication::class)
@@ -196,11 +182,8 @@ class ImageViewerFirstFrameTest {
             harness.runEffects()
             harness.drawFrame()
             checkOriginalCrop()
-            assertEquals(
-                "Left edge of the detail on the first original frame",
-                markerLeft(),
-                firstEdge,
-            )
+            val diagnostic = "Left edge of the detail on the first original frame"
+            assertEquals(diagnostic, markerLeft(), firstEdge)
         }
     }
 
@@ -355,9 +338,7 @@ internal class TestBitmaps {
         }
 
     fun recycleAll() {
-        for (index in allocated.lastIndex downTo 0) {
-            allocated[index].recycle()
-        }
+        for (index in allocated.lastIndex downTo 0) allocated[index].recycle()
         allocated.clear()
     }
 }

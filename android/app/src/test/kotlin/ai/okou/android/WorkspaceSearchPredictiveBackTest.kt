@@ -3,12 +3,9 @@ package ai.okou.android
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Transition
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldState
@@ -16,29 +13,20 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.unit.DpRect
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import androidx.compose.ui.unit.width
-import androidx.navigationevent.DirectNavigationEventInput
-import androidx.navigationevent.NavigationEvent
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
-import org.junit.Rule
-import org.junit.Test
+import androidx.navigationevent.*
+import org.junit.*
+import org.junit.Assert.*
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
@@ -77,17 +65,15 @@ internal class WorkspaceSearchPredictiveBackTest : ComposeRuleFixture {
         query.performTextInputSelection(TextRange(2, 6))
         tag("results").performScrollToIndex(18)
         val row = tag("item-18")
-        val rowTop = row.getUnclippedBoundsInRoot().top
+        val rowTop = row.bounds().top
         val expanded = queryBounds()
         assertEquals(Color.Blue, bodyPixel())
 
         compose.runWithManualClock {
             drag(0.26f)
             val mid = queryBounds()
-            assertTrue(
-                "Expected width between $collapsed and $expanded, saw $mid",
-                mid.width < expanded.width && mid.width > collapsed.width,
-            )
+            val diagnostic = "Expected width between $collapsed and $expanded, saw $mid"
+            assertTrue(diagnostic, mid.width < expanded.width && mid.width > collapsed.width)
             drag(0.55f, start = false)
             assertLiveHome()
             tag("home").assertDoesNotExist()
@@ -96,7 +82,7 @@ internal class WorkspaceSearchPredictiveBackTest : ComposeRuleFixture {
             back { backCancelled() }
             step(320)
             assertEquals(expanded, queryBounds())
-            assertEquals(rowTop, row.getUnclippedBoundsInRoot().top)
+            assertEquals(rowTop, row.bounds().top)
             assertQueryState("launch agenda", TextRange(2, 6))
             assertEquals(0, closes)
         }
@@ -276,10 +262,8 @@ internal class WorkspaceSearchPredictiveBackTest : ComposeRuleFixture {
             dispatchImeVisibility(true)
             step()
             step(WorkspaceSearchMotionMillis - 80L + 32L)
-            assertTrue(
-                "IME visibility change restarted search entry",
-                checkNotNull(latestTransition).currentState,
-            )
+            val diagnostic = "IME visibility change restarted search entry"
+            assertTrue(diagnostic, checkNotNull(latestTransition).currentState)
             assertEquals(Color.Blue, bodyPixel())
 
             dispatchImeVisibility(false)
@@ -305,25 +289,22 @@ internal class WorkspaceSearchPredictiveBackTest : ComposeRuleFixture {
 
     private fun queryBounds() = query.bounds()
 
-    private fun fieldSlotBounds() = tag("workspace_search_field").getUnclippedBoundsInRoot()
+    private fun fieldSlotBounds() = tag("workspace_search_field").bounds()
 
-    private fun back(action: DirectNavigationEventInput.() -> Unit) = compose.runOnIdle {
+    private fun back(action: DirectNavigationEventInput.() -> Unit) = onIdle {
         input.action()
     }
 
     private fun completeAndAssertClosed() {
         back { backCompleted() }
-        tag("avatar").assertIsDisplayed()
-        query.assertDoesNotExist()
+        assertDisplayedWithout(tag("avatar"), query)
         assertEquals(1, closes)
     }
 
     private fun assertLiveHome() {
         val px = bodyPixel()
-        assertTrue(
-            "Expected live Home content during drag, saw $px",
-            px.red > 0.95f && px.green < 0.9f,
-        )
+        val diagnostic = "Expected live Home content during drag, saw $px"
+        assertTrue(diagnostic, px.red > 0.95f && px.green < 0.9f)
     }
 
     private fun assertQueryState(text: String, selection: TextRange? = null) {
@@ -336,11 +317,7 @@ internal class WorkspaceSearchPredictiveBackTest : ComposeRuleFixture {
     }
 
     private fun dispatchImeVisibility(visible: Boolean) = compose.runOnIdle {
-        dispatchImeInsets(
-            compose.activity.window.decorView,
-            if (visible) 240 else 0,
-            visible = visible,
-        )
+        dispatchImeInsets(compose.activity.window.decorView, if (visible) 240 else 0, visible)
     }
 
     private fun render(
@@ -420,21 +397,20 @@ internal class WorkspaceSearchPredictiveBackTest : ComposeRuleFixture {
 
     private fun drag(progress: Float, start: Boolean = true) {
         if (start) {
-            compose.runOnIdle {
+            onIdle {
                 input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
             }
         }
         compose.runOnIdle {
-            input.backProgressed(
-                NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = progress),
-            )
+            val event = NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = progress)
+            input.backProgressed(event)
         }
         if (!compose.mainClock.autoAdvance) advance(48)
         compose.waitForIdle()
     }
 
     private fun bodyPixel(): Color {
-        val frame = tag("pane").captureToImage().toPixelMap()
+        val frame = tag("pane").pixels()
         return frame[frame.width / 2, frame.height * 3 / 4]
     }
 

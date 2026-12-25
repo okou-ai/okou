@@ -41,8 +41,6 @@
         <item quantity="other">일치하는 메시지 %d개</item>
     </plurals>
     <string name="conversation_link_unavailable">이 대화 링크를 사용할 수 없습니다</string>
-    <string name="chat_model_save_failed">이 채팅의 모델 변경을 저장하지 못했습니다.</string>
-    <string name="chat_model_save_unconfirmed">이 채팅의 모델 변경을 확인하지 못했습니다.</string>
     <string name="conversation_feedback_suggestion">제안</string>
     <string name="conversation_feedback_email_draft">이메일 초안</string>
     <string name="conversation_feedback_sent_email">보낸 이메일</string>

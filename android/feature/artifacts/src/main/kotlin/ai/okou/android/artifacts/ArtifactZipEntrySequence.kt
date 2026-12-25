@@ -7,8 +7,8 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R
 import ai.okou.android.rememberPagerSettlement
 import ai.okou.android.rememberPreparationSkeleton
-import ai.okou.android.state.rememberImageViewerExpanded
 import ai.okou.android.state.rememberLocalFileSaveTarget
+import ai.okou.android.state.rememberSavedBoolean
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -59,7 +59,7 @@ internal fun ZipEntrySequenceScreen(
         }
     }
 
-    val expandedState = rememberImageViewerExpanded(overlay.initiallyExpanded)
+    val expandedState = rememberSavedBoolean(overlay.initiallyExpanded)
     val settledIndex = selection.index
     val settledEntry = overlay.selectedEntry
     val settledPrepared = selection.prepared

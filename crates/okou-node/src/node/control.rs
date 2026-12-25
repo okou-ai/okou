@@ -60,6 +60,7 @@ enum ControlMessage {
         name: Option<String>,
     },
     RefreshIrohTransport,
+    RefreshLocalAgentHooks,
     PrepareUpdate,
     AccessRevoked,
     DevAgentAccessRevoked,
@@ -97,8 +98,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
         .map_err(|err| tracing::warn!(%err,"Desktop diagnostics unavailable"));
     #[cfg(target_os = "macos")]
     let _local_agent = {
-        ctx.local_agent
-            .set_hooks_health(crate::local_agent::hooks::inspect_hooks(&options.home));
+        crate::local_agent::hooks::refresh_health(ctx.local_agent.clone(), options.home.clone());
         crate::local_agent::server::listen(
             &crate::doctor::embedded_path(&options.home),
             ctx.local_agent.clone(),
@@ -267,6 +267,13 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                     stdout.flush().await.map_err(|e| e.to_string())?;
                 }
             }
+            ControlMessage::RefreshLocalAgentHooks => {
+                #[cfg(target_os = "macos")]
+                crate::local_agent::hooks::refresh_health(
+                    ctx.local_agent.clone(),
+                    options.home.clone(),
+                );
+            }
             ControlMessage::V3Presence { channel } => {
                 let (client, rx, task) = super::v3_presence::Client::start(channel);
                 ctx.set_v3(client);
@@ -303,6 +310,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     }
 
     // stdin closed: Desktop quit or crashed.
+    ctx.local_agent.drain_all_approvals();
     chrome.stop(&ctx);
     ctx.send_goaway("shutdown");
     tokio::time::sleep(SHUTDOWN_DRAIN).await;

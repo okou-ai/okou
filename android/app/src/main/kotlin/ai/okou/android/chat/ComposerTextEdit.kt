@@ -1,6 +1,5 @@
 package ai.okou.android.chat
 
-import ai.okou.android.remotedevices.ChromeProfile
 import androidx.compose.ui.text.TextRange
 
 /** A programmatic edit updates the text, bindings and selection together. */
@@ -51,7 +50,7 @@ internal fun ComposerInlineContent.insertSkill(
 
 internal fun ComposerTextEdit.selectProfiles(
     mention: ComposerInlineMention,
-    profiles: List<ChromeProfile>,
+    profiles: List<ComputerChromeProfile>,
 ): ComposerTextEdit {
     val computer = mention.target as ComposerMentionTarget.Computer
     val replacement = mention.copy(target = computer.copy(chromeProfiles = profiles))

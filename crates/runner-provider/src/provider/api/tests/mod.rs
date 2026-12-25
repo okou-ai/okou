@@ -674,8 +674,7 @@ async fn assert_heartbeat_failure_recovers_without_axiom_warning(
     let sink = Arc::clone(&ingested);
     let ingest = axiom
         .mock_async(move |when, then| {
-            when.method(POST)
-                .path("/v1/datasets/vm0-web-logs-test/ingest");
+            when.method(POST).path("/v1/ingest/vm0-web-logs-test");
             then.respond_with(move |request: &HttpMockRequest| {
                 let batch: Vec<Value> = serde_json::from_slice(request.body_ref()).unwrap();
                 sink.lock().unwrap().extend(batch);

@@ -20,10 +20,9 @@ internal class DefaultModelApiFixture(
     @Volatile var beforeCatalogReturn: (() -> Unit)? = null
     @Volatile
     var preference =
-        Json.parseToJsonElement(
-                """{"selectedModel":"$gptModel","serviceTier":null,"modelSettings":{"claude-test":{"effort":"high"}},"selectedImageModel":null,"updatedAt":null}""",
-            )
-            .jsonObject
+        parseJsonObject(
+            """{"selectedModel":"$gptModel","serviceTier":null,"modelSettings":{"claude-test":{"effort":"high"}},"selectedImageModel":null,"updatedAt":null}""",
+        )
 
     init {
         api.interceptCommand { request ->

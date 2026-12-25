@@ -13,6 +13,7 @@ import {
   nodeTunnelContract,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 
+import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 
 import { describe, expect, it } from "vitest";
@@ -23,10 +24,14 @@ import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
 import { now, withMockNowForTest } from "../../../lib/time";
 
+import { auditEventsRoutes } from "../audit-events";
 import { nodeTunnelRoutes } from "../node-tunnel";
 import { remoteDevicesRoutes } from "../remote-devices";
 import { serveAblyPresence } from "./helpers/ably-publications";
 import type { ApiTestUser } from "./helpers/api-bdd";
+import { createRunsApi } from "./helpers/api-bdd-runs";
+import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
+import { publicChatActor } from "./helpers/public-chat-actor";
 import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
 import { publishedChannelMessages } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
@@ -540,6 +545,51 @@ describe("node tunnel routes", () => {
         directAddrs: identity.transport.directAddrs,
       },
     });
+  });
+
+  it("records a host kind on stream failure only after authorization", async () => {
+    const owner = member();
+    // Desktop can advertise terminal support without a fresh transport proof.
+    const { hostId } = await createComputerUseBddApi(
+      context,
+    ).startComputerUseHost(owner, {
+      hostName: "Office Mac",
+      supportedCapabilities: serviceCapabilities("node.terminal.v1"),
+    });
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    const sessionId = randomUUID();
+    for (const operation of ["desktop", "terminal"] as const) {
+      const result = await accept(
+        nodeTunnelApi.authorizeStream({
+          headers,
+          body: { connectionId: hostId, operation, sessionId },
+        }),
+        [409],
+      );
+      expect(result.body.error.code).toBe("HOST_UNSUPPORTED");
+    }
+
+    const audit = setupApp({ context, routes: auditEventsRoutes })(
+      auditEventsContract,
+    );
+    const history = await accept(
+      audit.list({ headers, query: { connectionId: hostId } }),
+      [200],
+    );
+    expect(history.body.events).toMatchObject([
+      {
+        outcome: "failure",
+        connectionKind: "desktop",
+        deviceName: "Office Mac",
+        details: { operation: "terminal", status: 409 },
+      },
+      {
+        outcome: "failure",
+        connectionKind: null,
+        deviceName: null,
+        details: { operation: "remote_desktop", status: 409 },
+      },
+    ]);
   });
 
   it("signs a terminal grant for one browser session on the current host generation", async () => {
@@ -1402,5 +1452,103 @@ describe("node tunnel routes", () => {
       }),
       [409],
     );
+  });
+
+  it("requires exec permission (not fs) for agent tokens requesting svc:local-agent", async () => {
+    setupOkouRelayEnv();
+    const owner = member();
+    const chat = await publicChatActor(context, {
+      actor: owner,
+      tier: "team",
+      skipPersonalModel: true,
+    });
+    await chat.requestSendEvent(
+      owner,
+      {
+        prompt: "Check local agents",
+        model: null,
+        clientEventId: randomUUID(),
+      },
+      [201],
+    );
+    const execution = await createRunsApi(context).nextReceivedExecution(
+      chat.runnerGroup,
+    );
+    chat.rememberExecution(execution.runId, execution.sandboxToken);
+    const agentHeaders = {
+      authorization: "Bearer " + okouTokenFromExecution(execution),
+    };
+    const hosts = createComputerUseBddApi(context);
+    const install = randomUUID();
+    const host = await hosts.startComputerUseHost(owner, {
+      installationId: install,
+      supportedCapabilities: serviceCapabilities("node.local-agent.v1"),
+      irohTransport: makeIrohTransport(install).transport,
+    });
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: owner.userId }],
+    });
+
+    // Granting fs alone does not grant Control: svc:local-agent is denied.
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    await accept(
+      remoteDevicesApi.setServiceAccess({
+        headers,
+        params: { deviceId: host.hostId },
+        body: { service: "fs", action: "allow", expiresIn: "1h" },
+      }),
+      [204],
+    );
+    const fsOnlyDenied = await accept(
+      nodeTunnelApi.connectV3({
+        headers: agentHeaders,
+        query: { service: "control" },
+        body: { connectionId: host.hostId, services: ["svc:local-agent"] },
+      }),
+      [403],
+    );
+    expect(fsOnlyDenied.body.error.code).toBe("REMOTE_DEVICE_ACCESS_REQUIRED");
+
+    // Grant Control access: svc:local-agent is now authorized.
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    await accept(
+      remoteDevicesApi.setServiceAccess({
+        headers,
+        params: { deviceId: host.hostId },
+        body: { service: "control", action: "allow", expiresIn: "1h" },
+      }),
+      [204],
+    );
+    const execTicket = await accept(
+      nodeTunnelApi.connectV3({
+        headers: agentHeaders,
+        query: { service: "control" },
+        body: { connectionId: host.hostId, services: ["svc:local-agent"] },
+      }),
+      [200],
+    );
+    expect(decodeSegment(execTicket.body.ticket.split(".")[1])).toMatchObject({
+      operations: expect.arrayContaining(["local-agent"]),
+    });
+
+    // Revoking exec immediately blocks svc:local-agent even while fs remains allowed.
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    await accept(
+      remoteDevicesApi.setServiceAccess({
+        headers,
+        params: { deviceId: host.hostId },
+        body: { service: "exec", action: "deny" },
+      }),
+      [204],
+    );
+    const execRevoked = await accept(
+      nodeTunnelApi.connectV3({
+        headers: agentHeaders,
+        query: { service: "control" },
+        body: { connectionId: host.hostId, services: ["svc:local-agent"] },
+      }),
+      [403],
+    );
+    expect(execRevoked.body.error.code).toBe("REMOTE_DEVICE_ACCESS_REQUIRED");
   });
 });

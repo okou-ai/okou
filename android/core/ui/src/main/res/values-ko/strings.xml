@@ -141,4 +141,6 @@
     <string name="conversation_approval_loading">요청 불러오는 중…</string>
     <string name="conversation_approval_continues">확인 후 채팅이 계속됩니다.</string>
     <string name="conversation_action_cancel_request">요청 취소</string>
+    <string name="for_you">추천</string>
+    <string name="recovery_retry">다시 시도</string>
 </resources>

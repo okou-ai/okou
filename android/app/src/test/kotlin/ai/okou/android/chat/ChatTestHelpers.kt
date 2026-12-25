@@ -1,21 +1,12 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.HISTORY_RUN
-import ai.okou.android.MemorySnapshotClock
-import ai.okou.android.RecoveryApiFixture
+import ai.okou.android.*
+import ai.okou.android.RecoveryApiFixture as RecoveryApi
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
-import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.promptEventWire
-import ai.okou.android.runWithCleanups
-import ai.okou.android.testConfirmedChat
-import ai.okou.android.testHistoryEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.*
 import androidx.room.Room
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteDriver
@@ -25,18 +16,8 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import java.io.File
 import java.nio.file.Files
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
+import java.util.concurrent.*
+import kotlinx.coroutines.*
 
 /** Notify a suspending test when a blocking callback arrives, then wait for its release. */
 internal class RequestBarrier(private val timeoutSeconds: Long = 5) {
@@ -69,61 +50,6 @@ internal fun ViewModelStore.openChatCache(
         put("chat-cache", object : ViewModel(lease) {})
     }
 
-internal fun <C> listOnlyModel(
-    service: ChatListService,
-    cache: C,
-    identity: WorkspaceIdentity,
-    dispatcher: CoroutineDispatcher,
-    readDetail: suspend (String) -> ThreadDetail?,
-    authorized: () -> Boolean = { true },
-    wallMillis: () -> Long = System::currentTimeMillis,
-): ChatListModel where C : ChatListCache, C : ProjectListCache =
-    listOnlyModel(
-        service = service,
-        cache = cache,
-        projectCache = cache,
-        identity = identity,
-        dispatcher = dispatcher,
-        readDetail = readDetail,
-        authorized = authorized,
-        wallMillis = wallMillis,
-    )
-
-internal fun listOnlyModel(
-    service: ChatListService,
-    cache: ChatListCache,
-    projectCache: ProjectListCache,
-    identity: WorkspaceIdentity,
-    dispatcher: CoroutineDispatcher,
-    readDetail: suspend (String) -> ThreadDetail?,
-    authorized: () -> Boolean = { true },
-    monotonicMillis: () -> Long = MemorySnapshotClock::nowMillis,
-    wallMillis: () -> Long = System::currentTimeMillis,
-    onFailure: (Exception) -> Unit = {},
-    onNotificationsMayBeRead: ((Long) -> Unit)? = null,
-    automaticReadSubmission: (String) -> Job? = { null },
-    stopAutomaticRead: (String) -> Unit = {},
-    onDeleted: (String) -> Unit = {},
-    draftReadOrder: () -> Long = ChatDraftOrder::current,
-): ChatListModel =
-    ChatListModel(
-        service = service,
-        cache = cache,
-        projectCache = projectCache,
-        identity = identity,
-        authorized = authorized,
-        onFailure = onFailure,
-        dispatcher = dispatcher,
-        monotonicMillis = monotonicMillis,
-        wallMillis = wallMillis,
-        onNotificationsMayBeRead = onNotificationsMayBeRead,
-        automaticReadSubmission = automaticReadSubmission,
-        stopAutomaticRead = stopAutomaticRead,
-        readDetail = readDetail,
-        onDeleted = onDeleted,
-        draftReadOrder = draftReadOrder,
-    )
-
 internal fun ViewModelStore.openHistoryWarming(
     service: ChatHistoryWarmingService,
     cache: ChatHistoryWarmingCache,
@@ -148,7 +74,7 @@ internal fun ViewModelStore.openHistoryWarming(
         .also { put("warming", it) }
 
 internal class RecoveryUiHarness(
-    val remote: RecoveryApiFixture,
+    val remote: RecoveryApi,
     val history: ConversationHistoryModel,
     val recovery: AssistantRecoveryModel,
     val composer: ChatComposerModel,
@@ -172,7 +98,7 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, Com
     defaultEvents: Boolean = false,
     autoOpen: Boolean = false,
     beforeCleanup: () -> Unit = {},
-    setup: (RecoveryApiFixture) -> Unit = {},
+    setup: (RecoveryApi) -> Unit = {},
     wrapApi: (ChatListApiFixture) -> Unit = {},
     block: (RecoveryUiHarness) -> Unit,
 ) {
@@ -205,12 +131,9 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, Com
                     }
                 },
             ) {
-                val remote = RecoveryApiFixture(api)
+                val remote = RecoveryApi(api)
                 if (defaultEvents) {
-                    remote.set(
-                        RecoveryApiFixture.input(),
-                        RecoveryApiFixture.failure(reason = failureReason),
-                    )
+                    remote.set(RecoveryApi.input(), RecoveryApi.failure(reason = failureReason))
                 }
                 setup(remote)
                 wrapApi(api)
@@ -262,7 +185,7 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, Com
                 if (autoOpen) runOnUiThread(open)
                 val failure =
                     HistoryMessage(
-                        id = RecoveryApiFixture.FAILURE,
+                        id = RecoveryApi.FAILURE,
                         runId = HISTORY_RUN,
                         role = HistoryRole.System,
                         blocks = emptyList(),

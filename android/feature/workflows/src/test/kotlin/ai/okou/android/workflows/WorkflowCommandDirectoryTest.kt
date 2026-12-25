@@ -1,18 +1,10 @@
 package ai.okou.android.workflows
 
 import ai.okou.android.api.generated.CanonicalOptional
-import ai.okou.android.api.generated.workflows.WorkflowAutomation
-import ai.okou.android.api.generated.workflows.WorkflowDetail
-import ai.okou.android.api.generated.workflows.WorkflowDetailShadowedBy
-import ai.okou.android.api.generated.workflows.WorkflowDetailVisibility
-import ai.okou.android.api.generated.workflows.WorkflowSummary
-import ai.okou.android.api.generated.workflows.WorkflowSummaryShadowedBy
-import ai.okou.android.api.generated.workflows.WorkflowSummaryVisibility
+import ai.okou.android.api.generated.workflows.*
 import ai.okou.android.api.httpError
 import ai.okou.android.state.WorkflowTab
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -189,10 +181,8 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
                 if (!alreadyEditing) editInstructions()
 
                 val draft = instructionDraft()
-                assertEquals(
-                    latest.editableInstructions().value.copy(instruction = "Mine"),
-                    draft.value,
-                )
+                val expected = latest.editableInstructions().value.copy(instruction = "Mine")
+                assertEquals(expected, draft.value)
                 saveAndRun(draft)
                 val request = service.workflowUpdates.single()
                 assertEquals(CanonicalOptional.Present("Mine"), request.instruction)
@@ -260,9 +250,7 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
         return listOf(
             mine,
             sharedSummary()
-                .copy(
-                    shadowedBy = WorkflowSummaryShadowedBy(mine.id, mine.name, mine.displayName),
-                ),
+                .copy(shadowedBy = WorkflowSummaryShadowedBy(mine.id, mine.name, mine.displayName)),
         )
     }
 
@@ -327,10 +315,8 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
                 service.chatRead = { listOf(service.boundRule()) }
                 showChat("one")
                 openWorkflow()
-                assertEquals(
-                    service.summary.name,
-                    model.chatAutomations.value.groups?.keys?.single()?.name,
-                )
+                val expectedName = service.summary.name
+                assertEquals(expectedName, model.chatAutomations.value.groups?.keys?.single()?.name)
                 val detail = service.holdDetail()
                 val shared = sharedSummary()
                 selectAndRun(shared.id)

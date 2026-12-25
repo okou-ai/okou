@@ -2,7 +2,7 @@ package ai.okou.android.designsystem.components.statusandfeedback
 
 import ai.okou.android.core.ui.R
 import ai.okou.android.designsystem.foundations.LocalOkouColors
-import ai.okou.android.rememberReducedMotion
+import ai.okou.android.rememberAnimationActive
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -69,7 +69,7 @@ fun OkouLoadingMark(modifier: Modifier = Modifier, width: Dp = 56.dp) {
     val mark = painterResource(R.drawable.okou_logomark)
     val texture = painterResource(R.drawable.okou_loading_texture)
     val turn =
-        if (rememberReducedMotion()) null
+        if (!rememberAnimationActive()) null
         else
             rememberInfiniteTransition(label = "loading mark")
                 .animateFloat(

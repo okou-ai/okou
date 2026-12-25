@@ -66,11 +66,11 @@ const runtimeImportRestrictions = Object.freeze([
 
 const runtimeSyntaxRestrictions = Object.freeze([
   {
-    // Only the optional formula renderer, diff viewer and terminal load on demand.
+    // Only the optional formula renderer, diff viewer, diagram engine and terminal load on demand.
     selector:
-      "ImportExpression:not([source.value='katex']):not([source.value='ghostty-web']):not([source.value='@pierre/diffs'])",
+      "ImportExpression:not([source.value='katex']):not([source.value='ghostty-web']):not([source.value='@pierre/diffs']):not([source.value='@okouai/mermaid-lite'])",
     message:
-      'Dynamic JavaScript imports other than import("katex"), import("ghostty-web") and import("@pierre/diffs") are not allowed. Keep application code in the single bundle; locale resources remain separate JSON assets.',
+      'Dynamic JavaScript imports other than import("katex"), import("ghostty-web"), import("@pierre/diffs") and import("@okouai/mermaid-lite") are not allowed. Keep application code in the single bundle; locale resources remain separate JSON assets.',
   },
   {
     selector: "CallExpression[callee.property.name='then']",
@@ -103,6 +103,25 @@ const intlFormatterRestrictions = Object.freeze([
       "CallExpression[callee.property.name=/^toLocale(Date|Time)?String$/][arguments.length>0]",
     message:
       "toLocale*String with a locale or options constructs an Intl formatter on every call. Use a formatter from src/signals/locale-formatters.ts.",
+  },
+]);
+
+const testSyntaxRestrictions = Object.freeze([
+  {
+    selector: "AwaitExpression > CallExpression[callee.name='click']",
+    message:
+      "click() is synchronous, so awaiting it hides what the test waits for. Remove `await` and await the observable result. See docs/app/app-testing.md.",
+  },
+  {
+    selector: "ExpressionStatement > CallExpression[callee.name='setupPage']",
+    message:
+      "Await setupPage(): otherwise the test can end before the page starts and pass without checking it. See docs/app/app-testing.md.",
+  },
+  {
+    selector:
+      "ExpressionStatement > CallExpression[callee.object.name=/^(user|userEvent)$/]",
+    message:
+      "Await every userEvent operation: otherwise the assertion runs before the interaction finishes. See docs/app/app-testing.md.",
   },
 ]);
 
@@ -190,6 +209,7 @@ export default [
       "ccstate/no-on-rejection": "error",
       "ccstate/no-with-cleanup": "error",
       "ccstate/no-settle": "error",
+      "ccstate/no-single-all-settled": "error",
       "ccstate/no-best-effort": "error",
       "ccstate/no-computed-signal": "error",
       "ccstate/no-getter-setter-params": "error",
@@ -294,6 +314,7 @@ export default [
       "ccstate/no-mockapi-raw-async": "error",
       "no-restricted-syntax": [
         "error",
+        ...testSyntaxRestrictions,
         {
           selector:
             "CallExpression[callee.name=/^(it|test)$/][arguments.2.type='Literal']",

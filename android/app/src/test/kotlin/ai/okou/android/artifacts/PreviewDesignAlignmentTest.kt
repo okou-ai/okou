@@ -1,54 +1,30 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.ActivityFileFixture
-import ai.okou.android.ArtifactApiFixture
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.FakeMediaPlayerRegistry
-import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.TestOkouApplication
-import ai.okou.android.assertDisplayed
-import ai.okou.android.assertMissing
-import ai.okou.android.chat.ChatAttachmentFilePreview
-import ai.okou.android.chat.ChatAttachmentReference
-import ai.okou.android.chat.ConversationCodeSource
-import ai.okou.android.chat.ConversationInlineImage
-import ai.okou.android.chat.FullCodePage
-import ai.okou.android.chat.testArtifactActions
+import ai.okou.android.artifacts.ArtifactPreviewState as PreviewState
+import ai.okou.android.chat.*
 import ai.okou.android.core.markdown.R as MarkdownR
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.jsonResponse
 import ai.okou.android.politeLiveRegion
-import ai.okou.android.setOkouContent
-import ai.okou.android.stateDesc
-import ai.okou.android.testConfirmedChat
-import ai.okou.android.withKeyboardInput
 import android.os.Looper
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.*
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.DpSize
-import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ViewModelProvider
+import androidx.compose.ui.unit.*
+import androidx.lifecycle.*
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.testing.TestLifecycleOwner
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.lifecycle.viewmodel.*
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import kotlinx.coroutines.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
@@ -130,10 +106,7 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
         val kind = if (video) ArtifactKind.Video else ArtifactKind.File
         val item = ArtifactItem(id, title, kind, null)
         val media = ArtifactContent.Media(url = url.toHttpUrl(), video = video)
-        return ViewerMediaSource.Artifact(
-            ArtifactPreviewState(item.id, item, content = media),
-            null,
-        )
+        return ViewerMediaSource.Artifact(PreviewState(item.id, item, content = media), null)
     }
 
     private fun renderVideoPage(
@@ -161,7 +134,7 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
         val playLabel = string(MediaR.string.artifact_play)
         val previewFailedLabel = string(MediaR.string.artifact_preview_unavailable)
         desc(playLabel).performClick()
-        compose.waitUntil(5_000) { onIdle { players.current != null } }
+        waitIdle(5_000) { players.current != null }
         onIdle { checkNotNull(players.current).emitGenericError() }
         waitOne(hasText(previewFailedLabel))
         onIdle(replace)
@@ -175,13 +148,9 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
         node.assert(politeLiveRegion)
     }
 
-    private fun advanceFrameAndIdle() {
-        nextFrameAndSettle()
-    }
+    private fun advanceFrameAndIdle() = nextFrameAndSettle()
 
-    private fun advanceAndIdle(millis: Long) {
-        advanceAndSettle(millis)
-    }
+    private fun advanceAndIdle(millis: Long): Unit = advanceAndSettle(millis)
 
     private fun waitForTextOnMain(text: String) =
         compose.waitUntil(5_000) {
@@ -220,11 +189,9 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
                 advanceAndIdle(100L)
                 val pauseButton = desc(string(MediaR.string.artifact_pause))
                 pauseButton.assertIsDisplayed()
-                pauseButton.performSemanticsAction(SemanticsActions.RequestFocus) {
-                    assertTrue(it())
-                }
+                pauseButton.focus()
                 pauseButton.assertIsFocused()
-                val boundsBefore = tag("artifact_audio_player").getUnclippedBoundsInRoot()
+                val boundsBefore = tag("artifact_audio_player").bounds()
                 tag("artifact_audio_buffering").assertDoesNotExist()
                 advanceAndIdle(250L)
                 assertPoliteLiveRegion(
@@ -239,9 +206,9 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
                     slotSiblings.indexOf(bufferingNode.id) in
                         0 until slotSiblings.indexOf(pauseNode.id),
                 )
-                pauseButton.assertIsDisplayed().assertIsFocused()
+                pauseButton.assertDisplayedAndFocused()
                 desc(string(MediaR.string.artifact_play_media)).assertIsDisplayed()
-                assertEquals(boundsBefore, tag("artifact_audio_player").getUnclippedBoundsInRoot())
+                assertEquals(boundsBefore, tag("artifact_audio_player").bounds())
                 pauseButton.performClick()
                 advanceFrameAndIdle()
                 assertFalse(checkNotNull(players.current).playWhenReady)
@@ -277,12 +244,10 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
             )
             desc(string(MediaR.string.artifact_play)).performClick()
             waitOne(hasContentDescription(string(MediaR.string.artifact_pause)))
-            val edgeBounds = tag("video_edge_probe").getUnclippedBoundsInRoot()
-            val controlsBounds = tag("artifact_video_controls").getUnclippedBoundsInRoot()
-            assertTrue(
-                "Expected edge overlay above controls ($edgeBounds vs $controlsBounds)",
-                edgeBounds.bottom <= controlsBounds.top + 1.dp,
-            )
+            val edgeBounds = tag("video_edge_probe").bounds()
+            val controlsBounds = tag("artifact_video_controls").bounds()
+            val diagnostic = "Expected edge overlay above controls ($edgeBounds vs $controlsBounds)"
+            assertTrue(diagnostic, edgeBounds.bottom <= controlsBounds.top + 1.dp)
         }
 
     @Test
@@ -358,7 +323,7 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
                 )
             }
             val openLabel = string(MediaR.string.artifact_open_with)
-            text(openLabel).assertIsEnabled().performClick()
+            text(openLabel).assertEnabledAndClick()
             waitOne(hasText(string(MediaR.string.artifact_open_no_app)))
             text(string(R.string.chat_attachment_preview_unavailable)).assertDoesNotExist()
             text(openLabel).assertIsEnabled()
@@ -406,12 +371,12 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
             )
         }
         desc(string(MediaR.string.artifact_image_actions)).assertDoesNotExist()
-        desc(string(MediaR.string.artifact_share_image)).assertIsDisplayed().performClick()
+        desc(string(MediaR.string.artifact_share_image)).assertDisplayedAndClick()
         assertTrue(shared)
     }
 
     @Test
-    fun loadingInlineImageShowsNoWordsAndDescribesItsState() {
+    fun loadingInlineImageShowsNoWordsAndDescribesItsState(): Unit =
         ChatListApiFixture().use { api ->
             val gate = CountDownLatch(1)
             val previous = api.commandResponse
@@ -442,37 +407,28 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
                 val fullLoading = string(MediaR.string.artifact_image_loading)
                 waitOne(hasTestTag("inline_image_loading"))
                 unmergedText(fullLoading).assertDoesNotExist()
-                desc("Diagram")
-                    .assert(
-                        stateDesc(fullLoading),
-                    )
+                desc("Diagram").assert(stateDesc(fullLoading))
             } finally {
                 gate.countDown()
                 scope.cancel()
             }
         }
-    }
 
     @Test
     fun videoViewerRecoversOnReplacementLocalFileAndUsesVideoUnavailableForUnavailableProblem() =
         withMediaPlayers { players ->
             val firstFile = tempFile("first.mp4", 1, 2)
             val secondFile = tempFile("second.mp4", 3, 4)
-            val sourceState =
-                mutableStateOf<ViewerMediaSource>(
-                    ViewerMediaSource.Local(LocalFileState.Ready(firstFile)),
-                )
+            val firstSource = ViewerMediaSource.Local(LocalFileState.Ready(firstFile))
+            val sourceState = mutableStateOf<ViewerMediaSource>(firstSource)
             renderVideoPage("Demo clip", { sourceState.value })
             triggerErrorAndRecover(players) {
                 sourceState.value = ViewerMediaSource.Local(LocalFileState.Ready(secondFile))
             }
             val item = ArtifactItem("vid-unavail", "Expired video", ArtifactKind.Video, null)
             onIdle {
-                sourceState.value =
-                    ViewerMediaSource.Artifact(
-                        ArtifactPreviewState(item.id, item, problem = ArtifactProblem.Unavailable),
-                        null,
-                    )
+                val state = PreviewState(item.id, item, problem = ArtifactProblem.Unavailable)
+                sourceState.value = ViewerMediaSource.Artifact(state, null)
             }
             waitOne(hasText(string(MediaR.string.inline_video_unavailable)))
         }
@@ -536,12 +492,9 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
             try {
                 setInteractiveContent(withLifecycle = true) {
                     if (!showSlowCheck.value) {
+                        val previewState = PreviewState(item.id, item)
                         AudioMediaPreview(
-                            ViewerMediaSource.Artifact(
-                                ArtifactPreviewState(item.id, item),
-                                null,
-                                localState.value,
-                            ),
+                            ViewerMediaSource.Artifact(previewState, null, localState.value),
                             active = true,
                             paging = false,
                             problem = null,
@@ -552,7 +505,7 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
                         ArtifactPreview(
                             source =
                                 ViewerMediaSource.Artifact(
-                                    ArtifactPreviewState(item.id, item),
+                                    PreviewState(item.id, item),
                                     model = null,
                                     localFile = blockingFile,
                                 ),
@@ -681,8 +634,8 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
                 waitForTextOnMain(errorText)
             }
             fun clickMenuSource(menuDesc: String, expectedCount: Int) {
-                desc(menuDesc).assertIsDisplayed().performClick()
-                text(viewSource).assertIsDisplayed().performClick()
+                desc(menuDesc).assertDisplayedAndClick()
+                text(viewSource).assertDisplayedAndClick()
                 assertEquals(expectedCount, openedSources.size)
             }
             // Missing Image: keeps View source conversation in overflow menu.
@@ -722,9 +675,9 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
                 FullCodePage(source = code, wide = false, expanded = false, back = {}, expand = {})
             }
         }
-        val pageBounds = tag("conversation_full_code").getUnclippedBoundsInRoot()
-        val toolbarBounds = tag("conversation_code_toolbar").getUnclippedBoundsInRoot()
-        val codeBounds = tag("conversation_code_source").getUnclippedBoundsInRoot()
+        val pageBounds = tag("conversation_full_code").bounds()
+        val toolbarBounds = tag("conversation_code_toolbar").bounds()
+        val codeBounds = tag("conversation_code_source").bounds()
         val scrollContainers = compose.onAllNodes(hasScrollAction()).fetchSemanticsNodes()
         assertTrue("Expected scrollable container for FullCodePage", scrollContainers.isNotEmpty())
         val outerScrollBounds = compose.onAllNodes(hasScrollAction())[0].getUnclippedBoundsInRoot()

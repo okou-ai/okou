@@ -1,27 +1,20 @@
 package ai.okou.android.chat
 
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.httpError
+import ai.okou.android.*
+import ai.okou.android.api.*
 import ai.okou.android.chat.MailDraftBounceReason as BounceReason
 import ai.okou.android.designsystem.foundations.okouColors
-import ai.okou.android.resolvePalette
-import ai.okou.android.withTouchMode
 import android.provider.Settings
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.*
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 class MailReviewPanelTest : MailReviewPanelFixture() {
 
@@ -301,10 +294,8 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
                 compose.onNodeWithTag("resource-card-trailing-icon", useUnmergedTree = true)
             chevron.assertWidthIsEqualTo(16.dp).assertHeightIsEqualTo(16.dp)
             val tint = okouColors(dark = false).trailingValue
-            assertTrue(
-                "Mail chevron should render in the shared trailing colour",
-                tint.toArgb() in chevron.captureToImage().toPixelMap().buffer,
-            )
+            val diagnostic = "Mail chevron should render in the shared trailing colour"
+            assertTrue(diagnostic, tint.toArgb() in chevron.captureToImage().toPixelMap().buffer)
             onIdle { fixture.replaceFirstDraft(draft.copy(status = MailDraftStatus.DELETED)) }
             waitText("Discarded")
             card.assertHeightIsEqualTo(cardHeight).assertHasNoClickAction().assert(isFocusable())
@@ -372,10 +363,8 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
     @Test
     fun checkStatusShowsDisabledCheckingLabelWhileInFlightAndTransitionsToSent() {
         val sending = mailDraft("Outlook", MailDraftProvider.OUTLOOK)
-        withMailFixture(
-            standalone = true,
-            draft = sending.copy(status = MailDraftStatus.SENDING),
-        ) { fixture ->
+        val draft = sending.copy(status = MailDraftStatus.SENDING)
+        withMailFixture(standalone = true, draft = draft) { fixture ->
             waitText("Sending…")
             openDraft()
             text("Check status").assertIsEnabled()
@@ -471,9 +460,7 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
         waitText(REVIEW_BODY)
         pauseAndResume {
             compose.runOnUiThread {
-                fixture.setSecondDraft(
-                    mailDraft("Refreshed subject").copy(body = "Refreshed body"),
-                )
+                fixture.setSecondDraft(mailDraft("Refreshed subject").copy(body = "Refreshed body"))
                 assertEquals(REVIEW_BODY, fixture.model.state.value[secondMailId]?.draft?.body)
             }
         }

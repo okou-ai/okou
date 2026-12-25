@@ -33,6 +33,7 @@ import ai.okou.android.designsystem.components.navigationandsearch.OkouSearchRes
 import ai.okou.android.designsystem.components.navigationandsearch.OkouSearchResultSupporting
 import ai.okou.android.designsystem.components.navigationandsearch.OkouSearchSectionTitle
 import ai.okou.android.designsystem.foundations.OkouSpace
+import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.observeReturnFocus
 import ai.okou.android.pageBottomInset
@@ -750,7 +751,7 @@ private fun SearchResults(
     val keyword = search.keyword
     val type = search.type
     val untitled = stringResource(UiR.string.composer_new)
-    val archived = stringResource(R.string.chat_archived)
+    val archived = stringResource(ChatListR.string.chat_archived)
     val visibleChats =
         remember(list.threadsByRecency) { list.threadsByRecency.filter { it.hidden != true } }
     val projectNames = remember(list.projects) { list.projects.associate { it.id to it.name } }
@@ -882,7 +883,7 @@ private fun SearchResults(
                 addGroup(
                     WorkspaceSearchType.Chats,
                     if (keyword.isEmpty()) R.string.chat_search_recent
-                    else R.string.chat_list_title,
+                    else ChatListR.string.chat_list_title,
                     chats,
                     grouped,
                     count = counts[WorkspaceSearchType.Chats],
@@ -1014,7 +1015,7 @@ private fun SearchResults(
                 when {
                     searchingMessages -> R.string.chat_search_messages_loading
                     remotePending -> R.string.chat_search_loading
-                    else -> R.string.chat_loading
+                    else -> ChatListR.string.chat_loading
                 },
             )
         } else null
@@ -1578,7 +1579,7 @@ internal val WorkspaceSearchType.label: Int
     get() =
         when (this) {
             WorkspaceSearchType.All -> UiR.string.chat_search_all
-            WorkspaceSearchType.Chats -> R.string.chat_list_title
+            WorkspaceSearchType.Chats -> ChatListR.string.chat_list_title
             WorkspaceSearchType.Messages -> R.string.chat_search_messages
             WorkspaceSearchType.Workflows -> R.string.chat_search_workflows
             WorkspaceSearchType.Artifacts -> R.string.chat_search_artifacts

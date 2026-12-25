@@ -15,7 +15,7 @@ import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
-import ai.okou.android.state.rememberAllReplyArtifacts
+import ai.okou.android.state.rememberSavedBoolean
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -69,7 +69,7 @@ internal fun RemainingReplyArtifacts(
             Box(modifier) { MessageArtifactCard(cards.single(), turnKey, actions) }
         return
     }
-    var showsAll by rememberAllReplyArtifacts()
+    var showsAll by rememberSavedBoolean()
     val interactive by rememberUpdatedState(LocalDestinationInteractive.current)
     val open = { card: ReplyArtifact ->
         (actions.openInlineImage ?: actions.open)(card.link, card.turnFocusKey(turnKey))

@@ -575,23 +575,86 @@ async fn recv_pipe_drop(
         .expect("pipe reader drop channel closed")
 }
 
+fn try_read_pid_file(path: &str) -> Option<u32> {
+    match std::fs::read_to_string(path) {
+        Ok(pid) => match pid.trim().parse() {
+            Ok(pid) => Some(pid),
+            Err(_) if pid.trim().is_empty() => None,
+            Err(e) => panic!("pid file {path} contains invalid pid: {e}"),
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => panic!("read pid file {path}: {e}"),
+    }
+}
+
 async fn read_pid_file(path: &str) -> u32 {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
-    loop {
-        match std::fs::read_to_string(path) {
-            Ok(pid) => match pid.trim().parse() {
-                Ok(pid) => return pid,
-                Err(_) if pid.trim().is_empty() => {}
-                Err(e) => panic!("pid file {path} contains invalid pid: {e}"),
-            },
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => panic!("read pid file {path}: {e}"),
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        use std::os::fd::{AsFd, AsRawFd, RawFd};
+
+        use nix::errno::Errno;
+        use nix::sys::inotify::{AddWatchFlags, InitFlags, Inotify};
+        use tokio::io::unix::AsyncFd;
+
+        struct InotifyFd(Inotify);
+
+        impl AsRawFd for InotifyFd {
+            fn as_raw_fd(&self) -> RawFd {
+                self.0.as_fd().as_raw_fd()
+            }
         }
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "pid file was not written: {path}"
-        );
-        tokio::task::yield_now().await;
+
+        let parent = std::path::Path::new(path)
+            .parent()
+            .unwrap_or_else(|| panic!("pid file {path} has no parent"));
+        let inotify = Inotify::init(InitFlags::IN_CLOEXEC | InitFlags::IN_NONBLOCK)
+            .expect("initialize inotify for pid file");
+        let _watch = inotify
+            .add_watch(
+                parent,
+                AddWatchFlags::IN_CREATE
+                    | AddWatchFlags::IN_CLOSE_WRITE
+                    | AddWatchFlags::IN_MOVED_TO
+                    | AddWatchFlags::IN_MODIFY,
+            )
+            .unwrap_or_else(|e| panic!("watch pid file parent {}: {e}", parent.display()));
+        // SAFETY: the owned descriptor is valid and stays fixed until deregistration.
+        let async_fd =
+            unsafe { AsyncFd::register(InotifyFd(inotify)) }.expect("register inotify fd");
+
+        tokio::time::timeout(Duration::from_secs(1), async {
+            loop {
+                if let Some(pid) = try_read_pid_file(path) {
+                    return pid;
+                }
+                let mut ready = async_fd.readable().await.expect("wait for pid file event");
+                loop {
+                    match ready.get_inner().0.read_events() {
+                        Ok(_) => {}
+                        Err(Errno::EAGAIN) => {
+                            ready.clear_ready();
+                            break;
+                        }
+                        Err(e) => panic!("read inotify events for {path}: {e}"),
+                    }
+                }
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("pid file was not written: {path}"))
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    {
+        tokio::time::timeout(Duration::from_secs(1), async {
+            loop {
+                if let Some(pid) = try_read_pid_file(path) {
+                    return pid;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("pid file was not written: {path}"))
     }
 }
 

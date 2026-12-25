@@ -35,7 +35,7 @@ import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.shareLinkScopeLabel
-import ai.okou.android.state.rememberCopiedShareLink
+import ai.okou.android.state.rememberSavedKey
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import androidx.annotation.DrawableRes
@@ -515,7 +515,7 @@ internal fun ConversationShareSheet(
             onDone
         else visit::backFromPanel
     val back = if (panel == ConversationSharePanel.Access) visit::backFromPanel else null
-    var copiedLink by rememberCopiedShareLink()
+    var copiedLink by rememberSavedKey()
     var linkNotice by remember(panel, state.link?.id) { mutableStateOf<ShareLinkNotice?>(null) }
     val actionLabels =
         when (panel) {

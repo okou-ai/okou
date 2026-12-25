@@ -141,4 +141,6 @@
     <string name="conversation_approval_loading">リクエストを読み込み中…</string>
     <string name="conversation_approval_continues">確認後にチャットが続行されます。</string>
     <string name="conversation_action_cancel_request">リクエストをキャンセル</string>
+    <string name="for_you">あなたへ</string>
+    <string name="recovery_retry">再試行</string>
 </resources>

@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.chat.MailDraftStatus as Status
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.recordingWebOpener
 import ai.okou.android.web.LocalAuthenticatedWebOpener
@@ -18,8 +19,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = MailTestApplication::class)
@@ -147,24 +147,17 @@ class MailDraftBodyTest {
                     gmailMessageId = "message/id",
                     gmailThreadId = "thread/id",
                 )
-        val gmail = checkNotNull(draft.providerReviewUrl(MailDraftStatus.DRAFT))
+        val gmail = checkNotNull(draft.providerReviewUrl(Status.DRAFT))
         assertEquals("mail.google.com", gmail.host)
         assertEquals(draft.from, gmail.queryParameter("authuser"))
         assertEquals("drafts?compose=message%2Fid", gmail.encodedFragment)
-        assertEquals(
-            "all/thread%2Fid",
-            draft.providerReviewUrl(MailDraftStatus.SENT)?.encodedFragment,
-        )
-        assertNull(draft.providerReviewUrl(MailDraftStatus.DELETED))
+        assertEquals("all/thread%2Fid", draft.providerReviewUrl(Status.SENT)?.encodedFragment)
+        assertNull(draft.providerReviewUrl(Status.DELETED))
         val link = "https://outlook.office.com/mail/deeplink/read/2?itemId=message%2Fid"
         val outlook = mailDraft(provider = MailDraftProvider.OUTLOOK)
-        assertEquals(
-            link,
-            outlook.copy(outlookWebLink = link).providerReviewUrl(MailDraftStatus.SENT).toString(),
-        )
-        assertNull(
-            outlook.copy(outlookWebLink = "file:///mail").providerReviewUrl(MailDraftStatus.DRAFT),
-        )
+        val actual = outlook.copy(outlookWebLink = link).providerReviewUrl(Status.SENT).toString()
+        assertEquals(link, actual)
+        assertNull(outlook.copy(outlookWebLink = "file:///mail").providerReviewUrl(Status.DRAFT))
     }
 }
 
@@ -258,11 +251,8 @@ class MailDraftBodyReviewTest : MailReviewPanelFixture() {
         val openedInApp = mutableListOf<Pair<HttpUrl, String>>()
         val opener = recordingWebOpener(openedInApp)
         withMailFixture(draft = draft, mount = false) { fixture ->
-            content(
-                fixture,
-                standalone = true,
-                extraProviders = listOf(LocalAuthenticatedWebOpener provides opener),
-            )
+            val extraProviders = listOf(LocalAuthenticatedWebOpener provides opener)
+            content(fixture, standalone = true, extraProviders = extraProviders)
             waitText(draft.subject)
             openDraft()
             val expected = "Open Okou and Read docs"

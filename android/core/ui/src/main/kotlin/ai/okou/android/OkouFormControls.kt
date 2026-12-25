@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -54,9 +53,11 @@ import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.material3.TextFieldLabelScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -66,6 +67,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -86,6 +88,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import kotlin.math.ceil
 import kotlinx.coroutines.flow.filterNotNull
@@ -245,16 +248,19 @@ fun OkouFormLabel(
 fun okouFormLabelHeight(label: String, fieldWidth: Int): Dp {
     val measurer = rememberTextMeasurer()
     val style = MaterialTheme.typography.bodySmall
-    return with(LocalDensity.current) {
-        val textConstraints =
-            if (fieldWidth == Constraints.Infinity) Constraints()
-            else {
-                val textWidth =
-                    (fieldWidth - NativeAboveLabelPadding.roundToPx() * 2).coerceAtLeast(1)
-                Constraints(maxWidth = textWidth)
-            }
-        measurer.measure(label, style, constraints = textConstraints).size.height.toDp() +
-            NativeAboveLabelPadding
+    val density = LocalDensity.current
+    return remember(measurer, density, style, fieldWidth, label) {
+        with(density) {
+            val textConstraints =
+                if (fieldWidth == Constraints.Infinity) Constraints()
+                else {
+                    val textWidth =
+                        (fieldWidth - NativeAboveLabelPadding.roundToPx() * 2).coerceAtLeast(1)
+                    Constraints(maxWidth = textWidth)
+                }
+            measurer.measure(label, style, constraints = textConstraints).size.height.toDp() +
+                NativeAboveLabelPadding
+        }
     }
 }
 
@@ -295,7 +301,15 @@ fun okouFormSupportingHeight(
     fieldWidth: Int,
     references: List<String> = emptyList(),
     style: TextStyle = okouFormSupportingTextStyle(),
-): Dp {
+): Dp = rememberOkouFormSupportingHeightState(message, fieldWidth, references, style).value
+
+@Composable
+private fun rememberOkouFormSupportingHeightState(
+    message: String?,
+    fieldWidth: Int,
+    references: List<String> = emptyList(),
+    style: TextStyle = okouFormSupportingTextStyle(),
+): State<Dp> {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val reservedPixels =
@@ -318,13 +332,8 @@ fun okouFormSupportingHeight(
         }
     val target = with(density) { maxOf(reservedPixels, messagePixels).toDp() }
     // The native outline's minimum includes its supporting slot. Keep both in sync while animating.
-    if (rememberReducedMotion()) return target
-    val animated =
-        animateDpAsState(
-            targetValue = target,
-            animationSpec = OkouMotion.disclosure(),
-        )
-    return animated.value
+    if (rememberReducedMotion()) return rememberUpdatedState(target)
+    return animateDpAsState(targetValue = target, animationSpec = OkouMotion.disclosure())
 }
 
 @Composable
@@ -346,7 +355,7 @@ fun OkouFormFieldSupport(
 }
 
 @Composable
-private fun OkouOutlinedFieldFrame(
+internal fun OkouOutlinedFieldFrame(
     label: String,
     showLabel: Boolean,
     supportingText: String?,
@@ -367,16 +376,38 @@ private fun OkouOutlinedFieldFrame(
     val hasSupportingSlot = reserveSupportingSpace || supportingText != null
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val labelHeight = if (showLabel) okouFormLabelHeight(label, constraints.maxWidth) else 0.dp
-        val supportHeight =
+        val supportHeightState =
             if (hasSupportingSlot) {
-                okouFormSupportingHeight(supportingText, constraints.maxWidth, supportingReferences)
-            } else 0.dp
-        val supportReservation =
-            if (hasSupportingSlot) OkouFormLayout.SupportingTextGap + supportHeight else 0.dp
+                rememberOkouFormSupportingHeightState(
+                    supportingText,
+                    constraints.maxWidth,
+                    supportingReferences,
+                )
+            } else null
+        val baseMinHeight =
+            minInputHeight +
+                labelHeight +
+                if (hasSupportingSlot) OkouFormLayout.SupportingTextGap else 0.dp
         val fieldModifier =
             modifier
                 .fillMaxWidth()
-                .heightIn(min = minInputHeight + labelHeight + supportReservation)
+                .then(
+                    if (supportHeightState != null) {
+                        Modifier.layout { measurable, constraints ->
+                            val minHeight =
+                                constraints.constrainHeight(
+                                    (baseMinHeight + supportHeightState.value).roundToPx(),
+                                )
+                            val placeable =
+                                measurable.measure(constraints.copy(minHeight = minHeight))
+                            layout(placeable.width, placeable.height) {
+                                placeable.placeRelative(0, 0)
+                            }
+                        }
+                    } else {
+                        Modifier.heightIn(min = baseMinHeight)
+                    },
+                )
                 .semantics {
                     contentDescription = label
                     if (isError && supportingText != null) error(supportingText)
@@ -384,9 +415,23 @@ private fun OkouOutlinedFieldFrame(
         val labelContent: (@Composable TextFieldLabelScope.() -> Unit)? =
             if (showLabel) ({ OkouFormLabel(label) }) else null
         val supportingContent: (@Composable () -> Unit)? =
-            if (hasSupportingSlot) {
+            if (supportHeightState != null) {
                 {
-                    Box(Modifier.fillMaxWidth().height(supportHeight).clipToBounds()) {
+                    Box(
+                        Modifier.fillMaxWidth()
+                            .layout { measurable, constraints ->
+                                val height =
+                                    constraints.constrainHeight(
+                                        supportHeightState.value.roundToPx(),
+                                    )
+                                val placeable =
+                                    measurable.measure(
+                                        constraints.copy(minHeight = height, maxHeight = height),
+                                    )
+                                layout(placeable.width, height) { placeable.placeRelative(0, 0) }
+                            }
+                            .clipToBounds(),
+                    ) {
                         OkouFormFieldSupport(
                             supportingText,
                             if (isError) colors.error else colors.onSurfaceVariant,
@@ -617,7 +662,7 @@ private fun okouActionDefaultPadding(
  * The Material button behind [OkouActionButton], for callers that draw their own label. While
  * [pending] it keeps keyboard focus and its inset focus ring, reads as disabled, ignores clicks and
  * draws no hover or press ripple. Inside a card's action row ([LocalChatCardActions]) it draws iOS
- * `ChatCardButtonStyle` (`ChatCardButton`'s metrics): 8 dp corners, 12 × 8 dp padding, a 44 dp
+ * `ChatCardButtonStyle` ([ChatCardButtonDefaults]): 8 dp corners, 12 × 8 dp padding, a 44 dp
  * control in a 48 dp target, a medium 15 sp label, and the outline on the page fill, with the same
  * pending, focus and semantics behavior.
  */

@@ -2,11 +2,7 @@ package ai.okou.android.workflows
 
 import ai.okou.android.api.generated.workflows.WorkflowAutomation
 import ai.okou.android.api.httpError
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -76,10 +72,7 @@ internal class WorkflowRealtimeTest : WorkflowModelTestFixture() {
         val rule =
             service
                 .gmailRule(null)
-                .copy(
-                    chatThreadId = "one",
-                    workflow = service.boundRule().workflow,
-                )
+                .copy(chatThreadId = "one", workflow = service.boundRule().workflow)
         var reads = 0
         service.chatRead = {
             reads++

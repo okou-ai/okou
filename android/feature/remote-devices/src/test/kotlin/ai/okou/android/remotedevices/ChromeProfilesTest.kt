@@ -1,20 +1,17 @@
 package ai.okou.android.remotedevices
 
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.ApiTransport
-import ai.okou.android.api.WorkspaceTokenProvider
+import ai.okou.android.*
+import ai.okou.android.api.*
 import ai.okou.android.api.generated.remotedevices.RemoteDevicesApi
-import ai.okou.android.jsonResponse
-import ai.okou.android.requireRequest
+import ai.okou.android.chat.*
 import java.nio.ByteBuffer
+import kotlin.time.Instant
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockWebServer
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
+import org.robolectric.*
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -76,10 +73,8 @@ internal class ChromeProfilesTest {
             reply(
                 """[${summary(id)},${summary(second)},${summary("33333333-3333-4333-8333-333333333333", false)}]""",
             )
-        assertEquals(
-            listOf(ChromeProfile(id, "工作"), ChromeProfile(second, "工作")),
-            stream.readChromeProfiles(),
-        )
+        val expected = listOf(ChromeProfile(id, "工作"), ChromeProfile(second, "工作"))
+        assertEquals(expected, stream.readChromeProfiles())
         val header = WireFixture()
         header.writeFrame(json("""{"target":"svc:control","operation":"chrome-profiles"}"""))
         assertTrue(header.sent.contentEquals(stream.sent))
@@ -100,5 +95,77 @@ internal class ChromeProfilesTest {
                     is IllegalArgumentException,
             )
         }
+    }
+
+    @Test
+    fun chromeProfileGrantRequiresEligibleHostAndTracksEarliestControlExpiry() {
+        val now = Instant.parse("2026-12-24T12:00:00Z")
+        val early = "2026-12-24T12:05:00Z"
+        val late = "2026-12-24T12:30:00Z"
+        val forwardEarlier = "2026-12-24T12:01:00Z"
+        val desktopConnection =
+            RemoteDeviceConnectionInfo(
+                id = second,
+                displayName = "Mac",
+                lastSeenAt = null,
+                supportsRemoteDesktop = true,
+            )
+        val terminalOnly =
+            RemoteDeviceConnectionInfo(
+                id = id,
+                displayName = "CLI",
+                lastSeenAt = null,
+                supportsTerminal = true,
+                supportsRemoteDesktop = false,
+            )
+        val allowed =
+            RemoteDeviceItem(
+                id = id,
+                displayName = "Mac",
+                accessAllowed = true,
+                connections = listOf(terminalOnly, desktopConnection),
+                services =
+                    listOf(
+                        RemoteDeviceServicePolicy(
+                            RemoteDevicePolicyService.DESKTOP,
+                            RemoteDevicePolicyAction.ALLOW,
+                            late,
+                        ),
+                        RemoteDeviceServicePolicy(
+                            RemoteDevicePolicyService.EXEC,
+                            RemoteDevicePolicyAction.ALLOW,
+                            early,
+                        ),
+                        RemoteDeviceServicePolicy(
+                            RemoteDevicePolicyService.FORWARD,
+                            RemoteDevicePolicyAction.ALLOW,
+                            forwardEarlier,
+                        ),
+                    ),
+                resourcePolicy = RemoteDeviceResourcePolicy(RemoteDevicePolicyAction.ALLOW),
+                supportsTunnelV3 = true,
+            )
+
+        val expected = ChromeProfileGrant(second, Instant.parse(early))
+        assertEquals(expected, allowed.chromeProfileGrant(now))
+        assertNull(allowed.chromeProfileGrant(Instant.parse(early)))
+        assertNull(allowed.copy(sharedWithMe = true).chromeProfileGrant(now))
+        assertNull(allowed.copy(supportsTunnelV3 = false).chromeProfileGrant(now))
+        assertNull(allowed.copy(isAndroidHost = true).chromeProfileGrant(now))
+        assertNull(allowed.copy(connections = listOf(terminalOnly)).chromeProfileGrant(now))
+        assertNull(allowed.copy(services = null).chromeProfileGrant(now))
+        assertNull(
+            allowed
+                .copy(
+                    services =
+                        listOf(
+                            RemoteDeviceServicePolicy(
+                                RemoteDevicePolicyService.DESKTOP,
+                                RemoteDevicePolicyAction.ASK,
+                            ),
+                        ),
+                )
+                .chromeProfileGrant(now),
+        )
     }
 }

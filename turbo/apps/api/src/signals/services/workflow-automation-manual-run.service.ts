@@ -10,7 +10,10 @@ import {
 } from "./workflow-automation.service";
 import { buildWorkflowScheduleAutomationBrief } from "./workflow-automation-brief.service";
 import type { WorkflowAutomationContext } from "./workflow-automation-context.service";
-import type { AutomationRow } from "./workflow-automation-enqueue.service";
+import {
+  manualRunSchedule,
+  type AutomationRow,
+} from "./workflow-automation-enqueue.service";
 import { runWorkflowAutomationNow$ } from "./workflow-automation-run.service";
 import { workflowAutomationTriggerSource } from "./workflow-automation-trigger-source";
 import { ensureWorkflowUserAutomationThread$ } from "./workflow-user-automation-thread.service";
@@ -34,6 +37,9 @@ function manualTriggerContext(args: {
       automationId: args.automation.id,
       trigger: "manual",
       requestedAt,
+      ...(args.automation.kind === "schedule"
+        ? { schedule: manualRunSchedule(args.automation) }
+        : {}),
       ...(args.sourceRunId === undefined
         ? {}
         : { sourceRunId: args.sourceRunId }),

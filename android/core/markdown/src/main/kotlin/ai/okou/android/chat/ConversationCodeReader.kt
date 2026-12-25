@@ -25,7 +25,7 @@ import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackResult
-import ai.okou.android.state.rememberMermaidSourceExpansion
+import ai.okou.android.state.rememberSavedNullableBoolean
 import ai.okou.android.updateFocusOutline
 import androidx.annotation.StringRes
 import androidx.compose.foundation.ScrollState
@@ -169,7 +169,7 @@ fun ConversationCodeCard(
             colors.onSecondaryContainer.toArgb(),
         )
     }
-    val sourceExpansion = if (source.isMermaid) rememberMermaidSourceExpansion() else null
+    val sourceExpansion = if (source.isMermaid) rememberSavedNullableBoolean() else null
     val sourceExpanded = sourceExpansion?.value == true
     var result by
         remember(renderer, request) {

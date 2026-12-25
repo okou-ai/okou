@@ -9,7 +9,7 @@ fn wait_for_finished<T>(handle: &JoinHandle<T>) {
     let deadline = Instant::now() + WATCHDOG;
     while !handle.is_finished() {
         assert!(Instant::now() < deadline, "fixture worker must finish");
-        thread::yield_now();
+        thread::sleep(POLL_INTERVAL);
     }
 }
 

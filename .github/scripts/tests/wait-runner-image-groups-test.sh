@@ -220,6 +220,15 @@ assert_output_contains "$output_file" '"arm-2":"rootfs-arm-2"'
 assert_output_contains "$output_file" '"x86-1":"rootfs-x86-1"'
 assert_output_contains "$output_file" '"arm-1":"snapshot-arm-1"'
 assert_output_contains "$output_file" '"x86-1":"snapshot-x86-1"'
+producer_map=$(sed -n 's/^producer-run-map=//p' "$output_file" | tail -n1)
+jq -e '
+  .["arm-1"] == {"runId":"42","runUrl":"https://github.com/okou-ai/okou/actions/runs/42","target":"aarch64-unknown-linux-musl"} and
+  .["arm-2"] == {"runId":"42","runUrl":"https://github.com/okou-ai/okou/actions/runs/42","target":"aarch64-unknown-linux-musl"} and
+  .["x86-1"] == {"runId":"42","runUrl":"https://github.com/okou-ai/okou/actions/runs/42","target":"x86_64-unknown-linux-musl"}
+' <<<"$producer_map" >/dev/null || {
+  echo "unexpected producer-run-map: $producer_map" >&2
+  exit 1
+}
 
 mkdir -p "$TEST_DIR/incorrect-provenance"
 cp "$MANIFEST_DIR/arm64.json" "$MANIFEST_DIR/x86_64.json" "$TEST_DIR/incorrect-provenance/"

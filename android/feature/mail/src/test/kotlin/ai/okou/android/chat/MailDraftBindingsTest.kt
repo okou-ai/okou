@@ -1,30 +1,16 @@
 package ai.okou.android.chat
 
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.WorkspaceTokenProvider
-import ai.okou.android.api.expectFailure
-import ai.okou.android.enqueueBody
-import ai.okou.android.requireRequest
-import ai.okou.android.withMockApiTransport
+import ai.okou.android.*
+import ai.okou.android.api.*
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardWatchEventKinds.ENTRY_MODIFY
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.toList
-import kotlinx.coroutines.runInterruptible
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
+import kotlinx.coroutines.test.*
+import kotlinx.serialization.json.*
+import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -397,15 +383,11 @@ class MailDraftBindingsTest {
             }
             assertEquals(1, tokens.renewals)
             val requests = List(9) { server.requireRequest() }
-            assertEquals(
-                listOf("GET", "GET", "GET", "GET", "GET", "POST", "DELETE", "GET", "GET"),
-                requests.map { it.method },
-            )
+            val expected = listOf("GET", "GET", "GET", "GET", "GET", "POST", "DELETE", "GET", "GET")
+            assertEquals(expected, requests.map { it.method })
             assertEquals(List(3) { route }, requests.take(3).map { it.path })
-            assertEquals(
-                listOf("api", "mail", "drafts", id, "attachments", part),
-                requests[3].requestUrl?.pathSegments,
-            )
+            val expectedList = listOf("api", "mail", "drafts", id, "attachments", part)
+            assertEquals(expectedList, requests[3].requestUrl?.pathSegments)
             assertEquals("$route/send", requests[5].path)
             assertEquals(route, requests[6].path)
             assertEquals(requests[3].path, requests.last().path)
@@ -439,9 +421,8 @@ class MailDraftBindingsTest {
             val directory = Files.createTempDirectory("okou-mail-preview")
             val target = Files.createFile(directory.resolve("draft.part"))
             try {
-                server.enqueue(
-                    MockResponse().setBody("partial").setHeader("Content-Length", "1024"),
-                )
+                val response = MockResponse().setBody("partial").setHeader("Content-Length", "1024")
+                server.enqueue(response)
                 target.fileSystem.newWatchService().use { writes ->
                     directory.register(writes, ENTRY_MODIFY)
                     val download = async {

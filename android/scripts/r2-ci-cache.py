@@ -10,36 +10,74 @@ Gradle or test subprocesses.
 import argparse
 from collections.abc import Callable, Iterator
 import contextlib
-from datetime import datetime, timezone
+from datetime import datetime, timedelta
 import hashlib
 import hmac
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import importlib.util
 import ipaddress
 import json
 import os
 from pathlib import Path
-import queue
 import re
 import secrets
-import signal
 import ssl
-import subprocess
 import sys
 import tempfile
 import threading
-import time
 from typing import BinaryIO
 from urllib.parse import quote, urljoin, urlsplit
 
-BUCKET_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{1,61}[a-z0-9]")
-ACCOUNT_PATTERN = re.compile(r"[a-f0-9]{32}")
-TOKEN_PATTERN = re.compile(r"[a-f0-9]{32}")
+
+def _load_r2_cache_core():
+    here = Path(__file__).resolve().parent
+    sibling = here / "r2_cache_core.py"
+    if sibling.is_file():
+        core_path = sibling
+    elif here.name == "scripts" and here.parent.name == "android":
+        core_path = here.parents[1] / ".github/scripts/r2_cache_core.py"
+    else:
+        raise RuntimeError("missing sibling r2_cache_core.py")
+    if not core_path.is_file():
+        raise RuntimeError(f"missing shared R2 cache core: {core_path}")
+    spec = importlib.util.spec_from_file_location("r2_cache_core", core_path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"unable to load shared R2 cache core: {core_path}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["r2_cache_core"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_CORE = _load_r2_cache_core()
+
+TOKEN_PATTERN = _CORE.TOKEN_PATTERN
 GRADLE_KEY_PATTERN = re.compile(r"[a-f0-9]{32,64}")
 MAVEN_SEGMENT_PATTERN = re.compile(r"[A-Za-z0-9._+-]{1,255}")
 
 GRADLE_PREFIX = "android-gradle-dependencies/gradle-cache-v1"
+GRADLE_SEED_PREFIX = "android-gradle-dependencies/gradle-cache-seed-v1"
 MAVEN_PREFIX = "android-gradle-dependencies/maven-central-v1"
+GRADLE_SEED_WRITER_JOBS = frozenset(
+    {
+        "app-jvm-tests",
+        "instrumentation",
+        "module-tests",
+        "lint",
+        "release-smoke-apk",
+        "release-smoke-aab",
+    }
+)
+GRADLE_SEED_SHARDED_JOBS = frozenset(
+    {
+        "app-jvm-tests",
+        "instrumentation",
+    }
+)
+GRADLE_SEED_READER_ALIASES = {
+    "capture": "instrumentation",
+}
 MAVEN_UPSTREAM_URLS = (
     "https://repo.maven.apache.org/maven2",
     "https://maven-central.storage-download.googleapis.com/maven2",
@@ -52,36 +90,29 @@ MAVEN_CHECKSUM_SUFFIXES = (
 )
 
 MAX_GRADLE_ENTRY_BYTES = 128 * 1024 * 1024
+MAX_SEED_ENTRY_BYTES = 2 * 1024 * 1024
+MAX_SEED_ARCHIVE_BYTES = 128 * 1024 * 1024
+SEED_REFRESH_MIN_COVERAGE = _CORE.SEED_REFRESH_MIN_COVERAGE
+MAX_SEED_AGE = _CORE.MAX_SEED_AGE
+SHUTDOWN_TIMEOUT_SECONDS = _CORE.SHUTDOWN_TIMEOUT_SECONDS
+SHUTDOWN_PUBLISH_TIMEOUT_SECONDS = _CORE.SHUTDOWN_PUBLISH_TIMEOUT_SECONDS
 MAX_MAVEN_ENTRY_BYTES = 512 * 1024 * 1024
 MAX_DRAIN_BYTES = 512 * 1024 * 1024
 MAX_MAVEN_PATH_LEN = 1024
 MAX_MODULE_METADATA_BYTES = 1024 * 1024
-STREAM_CHUNK_BYTES = 64 * 1024
-HTTP_TIMEOUT_SECONDS = 30
-POOL_SIZE = 16
-CIRCUIT_BREAKER_THRESHOLD = 5
-RETRYABLE_STATUSES = frozenset({408, 429, 500, 502, 503, 504})
+STREAM_CHUNK_BYTES = _CORE.STREAM_CHUNK_BYTES
+HTTP_TIMEOUT_SECONDS = _CORE.HTTP_TIMEOUT_SECONDS
+CIRCUIT_BREAKER_THRESHOLD = _CORE.CIRCUIT_BREAKER_THRESHOLD
+RETRYABLE_STATUSES = _CORE.RETRYABLE_STATUSES
 REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 MAX_UPSTREAM_REDIRECTS = 5
 UPSTREAM_USER_AGENT = "okou-android-ci-cache/1.0"
-AUTH_ERROR_STATUSES = frozenset({401, 403})
-EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
+AUTH_ERROR_STATUSES = _CORE.AUTH_ERROR_STATUSES
 
-
-def _open_http_connection(
-    scheme: str,
-    host: str,
-    port: int | None,
-    *,
-    timeout: float,
-    ssl_context: ssl.SSLContext | None,
-) -> http.client.HTTPConnection:
-    if scheme == "https":
-        # Python 3.11+ with explicit ssl.create_default_context() verifies certificates and hostnames.
-        return http.client.HTTPSConnection(  # nosemgrep: python.lang.security.audit.httpsconnection-detected.httpsconnection-detected
-            host, port, timeout=timeout, context=ssl_context
-        )
-    return http.client.HTTPConnection(host, port, timeout=timeout)
+_open_http_connection = _CORE.open_http_connection
+_parse_content_length = _CORE.parse_content_length
+sigv4_sign = _CORE.sigv4_sign
+_terminate_proc = _CORE.terminate_proc
 
 
 def default_gradle_user_home() -> Path:
@@ -100,6 +131,33 @@ def is_dependency_seed_writer() -> bool:
 
 def is_gradle_remote_cache_push_enabled() -> bool:
     return os.getenv("SHARD_INDEX", "").strip() in ("", "0")
+
+
+def resolve_gradle_seed_family() -> str | None:
+    job = os.getenv("GITHUB_JOB", "").strip()
+    if job in GRADLE_SEED_WRITER_JOBS:
+        return job
+    return GRADLE_SEED_READER_ALIASES.get(job)
+
+
+def is_gradle_seed_writer() -> bool:
+    if (
+        os.getenv("GITHUB_EVENT_NAME") != "push"
+        or os.getenv("GITHUB_REF") != "refs/heads/main"
+    ):
+        return False
+    job = os.getenv("GITHUB_JOB", "").strip()
+    if job not in GRADLE_SEED_WRITER_JOBS:
+        return False
+    shard = os.getenv("SHARD_INDEX", "").strip()
+    if job in GRADLE_SEED_SHARDED_JOBS:
+        if shard != "0":
+            return False
+    elif shard not in ("", "0"):
+        return False
+    repo = os.getenv("GITHUB_REPOSITORY", "").strip()
+    workflow_ref = os.getenv("GITHUB_WORKFLOW_REF", "").strip()
+    return bool(repo) and workflow_ref.startswith(f"{repo}/.github/workflows/android.yml@")
 
 
 def validate_maven_relpath(raw_segments: list[str]) -> str | None:
@@ -289,96 +347,19 @@ def resolve_local_gradle_artifact(
     return matched, hash_alg
 
 
-def _parse_content_length(headers: dict[str, str]) -> int | None:
-    raw = headers.get("content-length")
-    if raw is None:
-        return None
-    try:
-        declared = int(raw)
-    except ValueError as exc:
-        raise http.client.HTTPException("invalid Content-Length") from exc
-    if declared < 0:
-        raise http.client.HTTPException("negative Content-Length")
-    return declared
-
-
-def _drain_response_if_small(resp: http.client.HTTPResponse, limit: int = 64 * 1024) -> tuple[bytes, bool]:
-    data = resp.read(limit + 1)
-    if len(data) > limit:
-        return b"", False
-    return data, resp.isclosed() and not resp.will_close
-
-
 def validate_r2_config(bucket: str, account: str, access_key: str, secret_key: str) -> None:
-    if not bucket.endswith("-dev") or not BUCKET_PATTERN.fullmatch(bucket):
-        raise ValueError("Android R2 cache requires the repository development bucket (-dev)")
-    if not ACCOUNT_PATTERN.fullmatch(account):
-        raise ValueError("Android R2 cache requires a valid 32-hex R2 account ID")
-    if not access_key or not secret_key:
-        raise ValueError("Android R2 cache requires repository R2 credentials")
-
-
-def sigv4_sign(
-    method: str,
-    host: str,
-    canonical_uri: str,
-    payload_sha256: str,
-    access_key: str,
-    secret_key: str,
-    *,
-    extra_headers: dict[str, str] | None = None,
-    now: datetime | None = None,
-    region: str = "auto",
-    service: str = "s3",
-) -> dict[str, str]:
-    timestamp = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    amz_date = timestamp.strftime("%Y%m%dT%H%M%SZ")
-    date_stamp = timestamp.strftime("%Y%m%d")
-
-    headers = {
-        "host": host,
-        "x-amz-content-sha256": payload_sha256,
-        "x-amz-date": amz_date,
-    }
-    if extra_headers:
-        for name, value in extra_headers.items():
-            headers[name.lower()] = value.strip()
-
-    sorted_names = sorted(headers)
-    canonical_headers = "".join(f"{name}:{headers[name]}\n" for name in sorted_names)
-    signed_headers = ";".join(sorted_names)
-    canonical_request = "\n".join(
-        [method, canonical_uri, "", canonical_headers, signed_headers, payload_sha256]
-    )
-    scope = f"{date_stamp}/{region}/{service}/aws4_request"
-    string_to_sign = "\n".join(
-        [
-            "AWS4-HMAC-SHA256",
-            amz_date,
-            scope,
-            hashlib.sha256(canonical_request.encode("utf-8")).hexdigest(),
-        ]
+    _CORE.validate_r2_config(
+        bucket,
+        account,
+        access_key,
+        secret_key,
+        require_dev_bucket=True,
+        label="Android R2 cache",
     )
 
-    def sign(key: bytes, message: str) -> bytes:
-        return hmac.new(key, message.encode("utf-8"), hashlib.sha256).digest()
 
-    signing_key = sign(
-        sign(sign(sign(("AWS4" + secret_key).encode("utf-8"), date_stamp), region), service),
-        "aws4_request",
-    )
-    signature = hmac.new(signing_key, string_to_sign.encode("utf-8"), hashlib.sha256).hexdigest()
-
-    request_headers = {name: value for name, value in headers.items() if name != "host"}
-    request_headers["Authorization"] = (
-        f"AWS4-HMAC-SHA256 Credential={access_key}/{scope}, "
-        f"SignedHeaders={signed_headers}, Signature={signature}"
-    )
-    return request_headers
-
-
-class R2Client:
-    """Thread-safe persistent-connection R2 S3 client using SigV4 over stdlib http.client."""
+class R2Client(_CORE.R2Client):
+    """Android R2 client enforcing repository development bucket (-dev) validation."""
 
     def __init__(
         self,
@@ -390,287 +371,16 @@ class R2Client:
         endpoint_url: str | None = None,
         timeout: float = HTTP_TIMEOUT_SECONDS,
     ) -> None:
-        validate_r2_config(bucket, account, access_key, secret_key)
-        self.bucket = bucket
-        self.account = account
-        self.access_key = access_key
-        self.secret_key = secret_key
-        self.timeout = timeout
-        if endpoint_url is None:
-            self.scheme = "https"
-            self.host = f"{account}.r2.cloudflarestorage.com"
-            self.port: int | None = None
-            self.host_header = self.host
-        else:
-            parsed = urlsplit(endpoint_url)
-            if parsed.scheme not in ("http", "https") or not parsed.hostname:
-                raise ValueError("invalid endpoint URL")
-            self.scheme = parsed.scheme
-            self.host = parsed.hostname
-            self.port = parsed.port
-            self.host_header = parsed.netloc
-        self._ssl_context = ssl.create_default_context() if self.scheme == "https" else None
-        self._pool: queue.LifoQueue[http.client.HTTPConnection] = queue.LifoQueue(maxsize=POOL_SIZE)
-        self._close_lock = threading.Lock()
-        self._closed = False
-
-    def _new_connection(self) -> http.client.HTTPConnection:
-        return _open_http_connection(
-            self.scheme,
-            self.host,
-            self.port,
-            timeout=self.timeout,
-            ssl_context=self._ssl_context,
+        super().__init__(
+            bucket,
+            account,
+            access_key,
+            secret_key,
+            endpoint_url=endpoint_url,
+            timeout=timeout,
+            require_dev_bucket=True,
+            label="Android R2 cache",
         )
-
-    def _acquire(self, *, fresh: bool = False) -> http.client.HTTPConnection:
-        with self._close_lock:
-            if self._closed:
-                raise OSError("R2 client closed")
-        if not fresh:
-            with contextlib.suppress(queue.Empty):
-                return self._pool.get_nowait()
-        return self._new_connection()
-
-    def _release(self, conn: http.client.HTTPConnection, *, reusable: bool) -> None:
-        if reusable:
-            with self._close_lock:
-                if not self._closed:
-                    with contextlib.suppress(queue.Full):
-                        self._pool.put_nowait(conn)
-                        return
-        with contextlib.suppress(OSError):
-            conn.close()
-
-    def close(self) -> None:
-        with self._close_lock:
-            self._closed = True
-        while True:
-            try:
-                conn = self._pool.get_nowait()
-            except queue.Empty:
-                break
-            with contextlib.suppress(OSError):
-                conn.close()
-
-    def _canonical_uri(self, key: str) -> str:
-        return quote(f"/{self.bucket}/{key}", safe="/-_.~")
-
-    def _request(
-        self,
-        method: str,
-        key: str,
-        *,
-        body: bytes = b"",
-        extra_headers: dict[str, str] | None = None,
-        max_response_bytes: int = 64 * 1024,
-    ) -> tuple[int, dict[str, str], bytes]:
-        uri = self._canonical_uri(key)
-        payload_sha256 = hashlib.sha256(body).hexdigest()
-        last_error: Exception | None = None
-
-        for attempt in range(2):
-            headers = sigv4_sign(
-                method,
-                self.host_header,
-                uri,
-                payload_sha256,
-                self.access_key,
-                self.secret_key,
-                extra_headers=extra_headers,
-            )
-            if body or method == "PUT":
-                headers["Content-Length"] = str(len(body))
-            conn = self._acquire(fresh=attempt > 0)
-            resp: http.client.HTTPResponse | None = None
-            reusable = False
-            try:
-                conn.request(method, uri, body=body if method == "PUT" else None, headers=headers)
-                resp = conn.getresponse()
-                status = resp.status
-                if status in RETRYABLE_STATUSES and attempt == 0:
-                    continue
-                resp_headers = {k.lower(): v for k, v in resp.getheaders()}
-                content_length = resp_headers.get("content-length")
-                declared: int | None = None
-                if content_length is not None:
-                    try:
-                        declared = int(content_length)
-                    except ValueError as exc:
-                        raise http.client.HTTPException("invalid Content-Length") from exc
-                    if declared < 0:
-                        raise http.client.HTTPException("negative Content-Length")
-                    if declared > max_response_bytes:
-                        raise ValueError("object exceeds maximum size")
-                data = resp.read(max_response_bytes + 1)
-                if len(data) > max_response_bytes:
-                    raise ValueError("object exceeds maximum size")
-                if status == 200 and declared is not None and len(data) != declared:
-                    raise http.client.IncompleteRead(data, max(0, declared - len(data)))
-                reusable = (
-                    resp.isclosed()
-                    and not resp.will_close
-                    and (declared is None or len(data) == declared)
-                )
-                return status, resp_headers, data
-            except (http.client.HTTPException, OSError) as exc:
-                last_error = exc
-                # Stale keep-alive sockets fail immediately; do not double wait time on timeouts.
-                if attempt == 0 and not isinstance(exc, TimeoutError):
-                    continue
-                raise
-            finally:
-                if resp is not None and not reusable:
-                    resp.close()
-                self._release(conn, reusable=reusable)
-        raise last_error or OSError("R2 request failed")
-
-    def get_object(
-        self, key: str, *, max_bytes: int
-    ) -> tuple[int, dict[str, str], bytes]:
-        return self._request("GET", key, max_response_bytes=max_bytes)
-
-    @contextlib.contextmanager
-    def open_object_stream(
-        self, key: str, *, max_bytes: int
-    ) -> Iterator[tuple[int, int | None, dict[str, str], http.client.HTTPResponse | None]]:
-        uri = self._canonical_uri(key)
-        last_error: Exception | None = None
-        conn: http.client.HTTPConnection | None = None
-        resp: http.client.HTTPResponse | None = None
-        status = 0
-        declared: int | None = None
-        resp_headers: dict[str, str] = {}
-
-        for attempt in range(2):
-            headers = sigv4_sign(
-                "GET",
-                self.host_header,
-                uri,
-                EMPTY_SHA256,
-                self.access_key,
-                self.secret_key,
-            )
-            attempt_conn = self._acquire(fresh=attempt > 0)
-            attempt_resp: http.client.HTTPResponse | None = None
-            keep_open = False
-            reusable = False
-            try:
-                attempt_conn.request("GET", uri, headers=headers)
-                attempt_resp = attempt_conn.getresponse()
-                status = attempt_resp.status
-                if status in RETRYABLE_STATUSES and attempt == 0:
-                    continue
-                resp_headers = {k.lower(): v for k, v in attempt_resp.getheaders()}
-                if status == 200:
-                    declared = _parse_content_length(resp_headers)
-                    if declared is None:
-                        raise http.client.HTTPException("missing Content-Length")
-                    if declared > max_bytes:
-                        raise ValueError("object exceeds maximum size")
-                    conn = attempt_conn
-                    resp = attempt_resp
-                    keep_open = True
-                    break
-                _, reusable = _drain_response_if_small(attempt_resp)
-                declared = None
-                break
-            except (http.client.HTTPException, OSError) as exc:
-                last_error = exc
-                if attempt == 0 and not isinstance(exc, TimeoutError):
-                    continue
-                raise
-            finally:
-                if not keep_open:
-                    if attempt_resp is not None and not reusable:
-                        attempt_resp.close()
-                    self._release(attempt_conn, reusable=reusable)
-        else:
-            raise last_error or OSError("R2 GET stream failed")
-
-        if conn is None or resp is None:
-            yield status, None, resp_headers, None
-            return
-
-        try:
-            yield 200, declared, resp_headers, resp
-        finally:
-            reusable = resp.isclosed() and not resp.will_close and getattr(resp, "length", None) == 0
-            if not reusable:
-                with contextlib.suppress(OSError):
-                    resp.close()
-            self._release(conn, reusable=reusable)
-
-    def put_object(
-        self,
-        key: str,
-        body: bytes,
-        *,
-        if_none_match: bool = True,
-    ) -> int:
-        extra: dict[str, str] = {}
-        if if_none_match:
-            extra["if-none-match"] = "*"
-        status, _, _ = self._request("PUT", key, body=body, extra_headers=extra)
-        return status
-
-    def put_file(
-        self,
-        key: str,
-        file_obj: BinaryIO,
-        size: int,
-        payload_sha256: str,
-        *,
-        if_none_match: bool = True,
-    ) -> int:
-        uri = self._canonical_uri(key)
-        extra: dict[str, str] = {}
-        if if_none_match:
-            extra["if-none-match"] = "*"
-        last_error: Exception | None = None
-        for attempt in range(2):
-            headers = sigv4_sign(
-                "PUT",
-                self.host_header,
-                uri,
-                payload_sha256,
-                self.access_key,
-                self.secret_key,
-                extra_headers=extra,
-            )
-            conn = self._acquire(fresh=attempt > 0)
-            resp: http.client.HTTPResponse | None = None
-            reusable = False
-            try:
-                file_obj.seek(0)
-                conn.putrequest("PUT", uri)
-                for header_name, header_val in headers.items():
-                    conn.putheader(header_name, header_val)
-                conn.putheader("Content-Length", str(size))
-                conn.endheaders()
-                remaining = size
-                while remaining > 0:
-                    chunk = file_obj.read(min(remaining, STREAM_CHUNK_BYTES))
-                    if not chunk:
-                        raise OSError("unexpected EOF while streaming R2 PUT")
-                    conn.send(chunk)
-                    remaining -= len(chunk)
-                resp = conn.getresponse()
-                status = resp.status
-                if status in RETRYABLE_STATUSES and attempt == 0:
-                    continue
-                _, reusable = _drain_response_if_small(resp)
-                return status
-            except (http.client.HTTPException, OSError) as exc:
-                last_error = exc
-                if attempt == 0 and not isinstance(exc, TimeoutError):
-                    continue
-                raise
-            finally:
-                if resp is not None and not reusable:
-                    resp.close()
-                self._release(conn, reusable=reusable)
-        raise last_error or OSError("R2 PUT failed")
 
 
 class UpstreamMavenClient:
@@ -845,6 +555,37 @@ class UpstreamMavenClient:
         return last_status, None, 0, None, {}
 
 
+class GradleSeedStore(_CORE.HotEntrySeedStore):
+    """Fail-open background-loaded ZIP_STORED L1 hot-entry seed for Gradle Build Cache."""
+
+    def __init__(
+        self,
+        client: R2Client,
+        *,
+        family: str | None,
+        writer: bool,
+        max_entry_bytes: int = MAX_SEED_ENTRY_BYTES,
+        max_archive_bytes: int = MAX_SEED_ARCHIVE_BYTES,
+        min_coverage: float = SEED_REFRESH_MIN_COVERAGE,
+        max_age: timedelta = MAX_SEED_AGE,
+        now_fn: Callable[[], datetime] | None = None,
+    ) -> None:
+        if writer and not family:
+            raise ValueError("Gradle seed writer requires a resolved job family")
+        self.family = family
+        super().__init__(
+            client,
+            seed_key=f"{GRADLE_SEED_PREFIX}/{family}.zip" if family else None,
+            writer=writer,
+            key_validator=lambda key: bool(GRADLE_KEY_PATTERN.fullmatch(key)),
+            max_entry_bytes=max_entry_bytes,
+            max_archive_bytes=max_archive_bytes,
+            min_coverage=min_coverage,
+            max_age=max_age,
+            now_fn=now_fn,
+        )
+
+
 def client_from_env() -> R2Client:
     return R2Client(
         os.environ.get("R2_BUCKET_NAME", ""),
@@ -867,6 +608,13 @@ class GradleCacheProxyServer(ThreadingHTTPServer):
         gradle_user_home: Path | None = None,
         maven_upstreams: tuple[str, ...] = MAVEN_UPSTREAM_URLS,
         maven_timeout: float = HTTP_TIMEOUT_SECONDS,
+        seed_family: str | None = None,
+        seed_writer: bool = False,
+        seed_max_entry_bytes: int = MAX_SEED_ENTRY_BYTES,
+        seed_max_archive_bytes: int = MAX_SEED_ARCHIVE_BYTES,
+        seed_min_coverage: float = SEED_REFRESH_MIN_COVERAGE,
+        seed_max_age: timedelta = MAX_SEED_AGE,
+        now_fn: Callable[[], datetime] | None = None,
     ) -> None:
         self.r2_client = client
         self.token = token
@@ -877,6 +625,16 @@ class GradleCacheProxyServer(ThreadingHTTPServer):
             / "files-2.1"
         )
         self.maven_client = UpstreamMavenClient(maven_upstreams, timeout=maven_timeout)
+        self.seed_store = GradleSeedStore(
+            client,
+            family=seed_family,
+            writer=seed_writer,
+            max_entry_bytes=seed_max_entry_bytes,
+            max_archive_bytes=seed_max_archive_bytes,
+            min_coverage=seed_min_coverage,
+            max_age=seed_max_age,
+            now_fn=now_fn,
+        )
         self.stats_lock = threading.Lock()
         self._consecutive_errors = 0
         self._circuit_open = False
@@ -884,6 +642,8 @@ class GradleCacheProxyServer(ThreadingHTTPServer):
         self._maven_inflight: dict[str, tuple[threading.Lock, int]] = {}
         self.stats = {
             "hits": 0,
+            "seed_hits": 0,
+            "seed_bytes_read": 0,
             "misses": 0,
             "puts": 0,
             "already_cached": 0,
@@ -902,6 +662,7 @@ class GradleCacheProxyServer(ThreadingHTTPServer):
             "maven_bytes_written": 0,
         }
         super().__init__(server_address, GradleCacheRequestHandler)
+        self.seed_store.start()
 
     @contextlib.contextmanager
     def maven_key_lock(self, relpath: str) -> Iterator[bool]:
@@ -944,16 +705,27 @@ class GradleCacheProxyServer(ThreadingHTTPServer):
             if immediate or self._consecutive_errors >= CIRCUIT_BREAKER_THRESHOLD:
                 self._circuit_open = True
 
-    def snapshot_stats(self) -> dict[str, int]:
+    def snapshot_stats(self) -> dict[str, int | str]:
         with self.stats_lock:
-            snap = dict(self.stats)
+            snap: dict[str, int | str] = dict(self.stats)
             snap["circuit_open"] = 1 if self._circuit_open else 0
-            return snap
+        snap.update(self.seed_store.snapshot_stats())
+        return snap
+
+    def read_gradle_seed(self, key: str) -> bytes | None:
+        return self.seed_store.read(key)
+
+    def record_gradle_seed_candidate(self, key: str, data: bytes) -> None:
+        self.seed_store.record_candidate(key, data)
+
+    def finalize_seed(self, *, publish_seed: bool) -> None:
+        self.seed_store.finalize(publish_seed=publish_seed, circuit_open=self.is_circuit_open())
 
     def server_close(self) -> None:
         try:
             super().server_close()
         finally:
+            self.seed_store.close()
             self.r2_client.close()
 
 
@@ -1423,6 +1195,13 @@ class GradleCacheRequestHandler(BaseHTTPRequestHandler):
         if not GRADLE_KEY_PATTERN.fullmatch(target):
             self._send(404)
             return
+        seed_data = self.server.read_gradle_seed(target)
+        if seed_data is not None:
+            self.server.bump("seed_hits")
+            self.server.bump("seed_bytes_read", len(seed_data))
+            self.server.bump("bytes_read", len(seed_data))
+            self._send(200, seed_data, content_type="application/vnd.gradle.build-cache-artifact.v2")
+            return
         if self.server.is_circuit_open():
             self.server.bump("short_circuited")
             self._send(404)
@@ -1438,6 +1217,7 @@ class GradleCacheRequestHandler(BaseHTTPRequestHandler):
             return
         if status == 200:
             self.server.record_upstream_success()
+            self.server.record_gradle_seed_candidate(target, data)
             self.server.bump("hits")
             self.server.bump("bytes_read", len(data))
             self._send(200, data, content_type="application/vnd.gradle.build-cache-artifact.v2")
@@ -1488,11 +1268,13 @@ class GradleCacheRequestHandler(BaseHTTPRequestHandler):
             return
         if status in (200, 201, 204):
             self.server.record_upstream_success()
+            self.server.record_gradle_seed_candidate(target, body)
             self.server.bump("puts")
             self.server.bump("bytes_written", len(body))
             self._send(200)
         elif status == 412:
             self.server.record_upstream_success()
+            self.server.record_gradle_seed_candidate(target, body)
             self.server.bump("already_cached")
             self._send(200)
         else:
@@ -1504,6 +1286,8 @@ class GradleCacheRequestHandler(BaseHTTPRequestHandler):
         if kind != "gradle" or target != "shutdown":
             self._send(404, close=True)
             return
+        publish_seed = urlsplit(self.path).query == "publish_seed=1"
+        self.server.finalize_seed(publish_seed=publish_seed)
         payload = json.dumps(self.server.snapshot_stats(), sort_keys=True).encode("utf-8")
         self._send(200, payload, content_type="application/json", close=True)
         threading.Thread(target=self.server.shutdown, daemon=True).start()
@@ -1511,20 +1295,6 @@ class GradleCacheRequestHandler(BaseHTTPRequestHandler):
 
 def default_control_file() -> Path:
     return Path(os.environ.get("RUNNER_TEMP") or tempfile.gettempdir()) / "r2-gradle-cache.json"
-
-
-def _terminate_proc(proc: subprocess.Popen[bytes]) -> None:
-    try:
-        proc.terminate()
-    except OSError:
-        proc.poll()
-        return
-    try:
-        proc.wait(timeout=1.0)
-    except subprocess.TimeoutExpired:
-        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
-            proc.kill()
-            proc.wait(timeout=1.0)
 
 
 def _parse_control_info(info: object) -> tuple[int, int, str] | None:
@@ -1548,56 +1318,18 @@ def _parse_control_info(info: object) -> tuple[int, int, str] | None:
 def run_gradle_proxy(control_file: Path) -> int:
     client = client_from_env()
     token = secrets.token_hex(16)
-    server = GradleCacheProxyServer(("127.0.0.1", 0), client, token)
-    wake_r, wake_w = os.pipe()
-    os.set_blocking(wake_w, False)
-    shutdown_watcher: threading.Thread | None = None
-    try:
-        port = server.server_address[1]
-
-        def handle_term(_signum: int, _frame: object) -> None:
-            with contextlib.suppress(OSError):
-                os.write(wake_w, b"T")
-
-        signal.signal(signal.SIGTERM, handle_term)
-        signal.signal(signal.SIGINT, handle_term)
-
-        control_file.parent.mkdir(parents=True, exist_ok=True)
-        tmp_path = control_file.with_name(f".{control_file.name}.{os.getpid()}.tmp")
-        tmp_path.unlink(missing_ok=True)
-        fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        moved = False
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as out:
-                json.dump({"pid": os.getpid(), "port": port, "token": token}, out)
-            os.replace(tmp_path, control_file)
-            moved = True
-        finally:
-            if not moved:
-                tmp_path.unlink(missing_ok=True)
-
-        def watch_term() -> None:
-            with contextlib.suppress(OSError):
-                if os.read(wake_r, 1) == b"T":
-                    server.shutdown()
-
-        shutdown_watcher = threading.Thread(target=watch_term, daemon=True)
-        shutdown_watcher.start()
-
-        server.serve_forever(poll_interval=0.2)
-    finally:
-        signal.signal(signal.SIGTERM, signal.SIG_DFL)
-        signal.signal(signal.SIGINT, signal.SIG_DFL)
-        with contextlib.suppress(OSError):
-            os.write(wake_w, b"Q")
-        if shutdown_watcher is not None:
-            shutdown_watcher.join(timeout=2.0)
-        with contextlib.suppress(OSError):
-            os.close(wake_r)
-        with contextlib.suppress(OSError):
-            os.close(wake_w)
-        server.server_close()
-    return 0
+    server = GradleCacheProxyServer(
+        ("127.0.0.1", 0),
+        client,
+        token,
+        seed_family=resolve_gradle_seed_family(),
+        seed_writer=is_gradle_seed_writer(),
+    )
+    return _CORE.serve_until_signal(
+        server,
+        control_file,
+        {"pid": os.getpid(), "port": server.server_address[1], "token": token},
+    )
 
 
 def start_gradle_proxy(control_file: Path) -> int:
@@ -1608,60 +1340,24 @@ def start_gradle_proxy(control_file: Path) -> int:
         os.environ.get("AWS_ACCESS_KEY_ID", ""),
         os.environ.get("AWS_SECRET_ACCESS_KEY", ""),
     )
-    control_file.unlink(missing_ok=True)
-    proc = subprocess.Popen(
-        [sys.executable, "-I", str(Path(__file__).resolve()), "gradle-proxy", "--control-file", str(control_file)],
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
+    proc, parsed, err = _CORE.spawn_detached_proxy(
+        Path(__file__).resolve(),
+        "gradle-proxy",
+        control_file,
+        parse_control=_parse_control_info,
+        health_path_fn=lambda info: f"/{info[2]}/health",
+        port_fn=lambda info: info[0],
     )
-    deadline = time.monotonic() + 5.0
-    info: object = None
-    while time.monotonic() < deadline:
-        if proc.poll() is not None:
-            control_file.unlink(missing_ok=True)
-            print("::warning::Android R2 Gradle build cache proxy exited during startup")
-            return 0
-        if control_file.is_file():
-            with contextlib.suppress(OSError, UnicodeDecodeError, json.JSONDecodeError):
-                info = json.loads(control_file.read_text(encoding="utf-8"))
-                break
-        time.sleep(0.05)
-
-    parsed = _parse_control_info(info)
-    if parsed is None:
-        _terminate_proc(proc)
-        control_file.unlink(missing_ok=True)
-        print("::warning::Android R2 Gradle build cache proxy did not become ready in time")
+    if err is not None or proc is None or parsed is None:
+        warning = {
+            "exited": "Android R2 Gradle build cache proxy exited during startup",
+            "timeout": "Android R2 Gradle build cache proxy did not become ready in time",
+            "unhealthy": "Android R2 Gradle build cache proxy failed health check",
+        }.get(err or "", "Android R2 Gradle build cache proxy failed to start")
+        print(f"::warning::{warning}")
         return 0
 
     port, _, token = parsed
-    healthy = False
-    while True:
-        if proc.poll() is not None:
-            break
-        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=1.0)
-        try:
-            with contextlib.suppress(http.client.HTTPException, OSError):
-                conn.request("GET", f"/{token}/health")
-                resp = conn.getresponse()
-                resp.read()
-                if resp.status == 200:
-                    healthy = True
-                    break
-        finally:
-            conn.close()
-        if time.monotonic() >= deadline:
-            break
-        time.sleep(0.05)
-
-    if not healthy:
-        _terminate_proc(proc)
-        control_file.unlink(missing_ok=True)
-        print("::warning::Android R2 Gradle build cache proxy failed health check")
-        return 0
-
     exported = False
     try:
         print(f"::add-mask::{token}")
@@ -1703,23 +1399,14 @@ def stop_gradle_proxy(control_file: Path) -> int:
         control_file.unlink(missing_ok=True)
         return 0
     port, pid, token = parsed
-    stats: dict[str, int] | None = None
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3.0)
-    try:
-        with contextlib.suppress(http.client.HTTPException, OSError, json.JSONDecodeError, UnicodeDecodeError):
-            conn.request("POST", f"/{token}/shutdown", headers={"Content-Length": "0"})
-            resp = conn.getresponse()
-            raw = resp.read(65536)
-            if resp.status == 200:
-                parsed_stats = json.loads(raw.decode("utf-8"))
-                if isinstance(parsed_stats, dict):
-                    stats = parsed_stats
-    finally:
-        conn.close()
-    if stats is None:
-        with contextlib.suppress(OSError):
-            os.kill(pid, signal.SIGTERM)
-    control_file.unlink(missing_ok=True)
+    publish_seed = os.getenv("JOB_STATUS", "").strip() == "success"
+    shutdown_path = f"/{token}/shutdown?publish_seed=1" if publish_seed else f"/{token}/shutdown"
+    shutdown_timeout = (
+        SHUTDOWN_PUBLISH_TIMEOUT_SECONDS if publish_seed else SHUTDOWN_TIMEOUT_SECONDS
+    )
+    stats = _CORE.shutdown_proxy_via_control(
+        port, pid, control_file, shutdown_path, timeout=shutdown_timeout
+    )
     if stats is not None:
         print(
             "Android R2 Gradle build cache: "
@@ -1729,7 +1416,10 @@ def stop_gradle_proxy(control_file: Path) -> int:
             f"short_circuited={stats.get('short_circuited', 0)} "
             f"circuit_open={stats.get('circuit_open', 0)} "
             f"errors={stats.get('errors', 0)} bytes_read={stats.get('bytes_read', 0)} "
-            f"bytes_written={stats.get('bytes_written', 0)}"
+            f"bytes_written={stats.get('bytes_written', 0)} "
+            f"seed_hits={stats.get('seed_hits', 0)} "
+            f"seed_state={stats.get('seed_state', 'disabled')} "
+            f"seed_refresh={stats.get('seed_refresh', 'disabled')}"
         )
         print(
             "Android R2 Maven Central mirror: "

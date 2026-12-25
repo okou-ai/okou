@@ -8,6 +8,9 @@ import ai.okou.android.api.generated.ProjectEventsEventsItemKind
 import ai.okou.android.api.generated.ProjectRecord
 import ai.okou.android.api.generated.ProjectSnapshotVariant1
 import ai.okou.android.api.generated.ProjectSnapshotVariant2
+import java.util.UUID
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -15,6 +18,25 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 
 const val ProjectNameLimit = 120
+
+fun newProjectOperationId(wallMillis: Long): String {
+    val random = UUID.randomUUID()
+    // The Project API uses the UUIDv7 timestamp to bound receipt retries.
+    val timestamp = wallMillis shl 16
+    val versionAndRandom = 0x7000L or (random.mostSignificantBits and 0x0fffL)
+    return UUID(timestamp or versionAndRandom, random.leastSignificantBits).toString()
+}
+
+fun isFreshProjectOperationId(id: String, wallMillis: Long): Boolean {
+    val uuid = UUID.fromString(id)
+    val issued = uuid.mostSignificantBits ushr 16
+    val skew = 5.minutes.inWholeMilliseconds
+    // Match the server's project-operation-id freshness check for receipt replay.
+    return uuid.version() == 7 &&
+        uuid.variant() == 2 &&
+        issued <= wallMillis + skew &&
+        issued > wallMillis - (7.days.inWholeMilliseconds - skew)
+}
 
 typealias ConfirmedProject = ProjectArchiveProjectsItem
 

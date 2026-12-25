@@ -127,11 +127,23 @@ prevent that ref from mounting or abort it too early.
 
 #### DOM lifecycle: use `onRef`
 
-Use `onRef` when the process genuinely requires a mounted DOM element or when
-the acquired resource is owned by that element. Examples include:
+Most `onRef` uses are a bad smell: they use a render effect to do what a command
+should do. Mounting becomes the trigger, so the work depends on whether React
+mounts the element and runs again on every remount. The operation that caused it
+cannot await, cancel or report it. Tests have to render the element and wait for
+the effect, and users pay CPU for work they did not ask for.
 
-- focus, selection, measurement, and scrolling;
-- DOM event listeners;
+Before adding one, name what caused the work. A click, submit, selection or
+navigation continues in its own command, including the DOM work that follows the
+commit; see
+[Continue Orchestration in the Command](app/resize-observer.md#continue-orchestration-in-the-command).
+
+Use `onRef` only when the work needs the mounted element itself, or when that
+element owns the acquired resource:
+
+- the element's own initial focus, selection or scroll position;
+- a DOM event listener that a React prop cannot express;
+- registering the element so that a command can focus, measure or scroll it;
 - an editor, iframe, or browser resource whose lifetime matches the element.
 
 The inner command receives the mounted element and an `AbortSignal` that is
@@ -172,6 +184,15 @@ provides a mount signal. If the element parameter is unused, prove that the
 behavior is still about the committed presence of that DOM subtree. Otherwise,
 the DOM is only being used as a generic lifecycle trigger.
 
+A component must not subscribe to an element that only an event handler uses.
+It renders again each time the element mounts. Read the element with `get`
+inside the command that uses it.
+
+A ref or `load` callback that has nothing new to record must not write state.
+Copying a Map or object creates a new reference, so every subscriber recomputes
+and renders even when the entries are equal. Attach a measuring ref to an element
+that stays mounted; otherwise every remount measures again.
+
 An inline callback ref changes identity on every render and can repeatedly
 detach and attach. A wrapper can also discard the React-compatible cleanup
 function returned by `onRef`. These transitions must not write state, navigate,
@@ -190,25 +211,6 @@ const autoStartRef$ = onRef(
 
 The authorization flow should instead start from the explicit connect command.
 The dialog is a projection of that flow, not its trigger.
-
-#### React effect: use only for component-owned external synchronization
-
-An effect is appropriate only when React committing a component is the real
-owner and none of the earlier boundaries express the work correctly. Typical
-examples are component-local integration with a third-party imperative API or
-a browser facility that is not tied to one ref.
-
-Before adding an effect, verify that the work is not:
-
-- derived state that belongs in `computed`;
-- a business event that belongs in a command;
-- route work that belongs in setup;
-- a DOM resource that belongs in `onRef`;
-- synchronization between duplicate mutable sources of truth.
-
-An effect must have symmetric cleanup, and its dependency list must represent
-the semantic identity of the external synchronization. Do not use an effect as
-a generic response to state changes when a command can express the cause.
 
 ### Design Commands Around Business Semantics
 
@@ -309,6 +311,33 @@ Do not replace a multi-stage domain state machine with `useLoadableSet`, and do
 not maintain manual `loading` booleans when a loadable already represents the
 same lifecycle.
 
+#### Choose a loadable hook by its refetch behavior
+
+The read hooks differ in what they return while a replacement Promise is
+pending, and after it rejects:
+
+| Hook               | During a refetch                   | After the refetch fails |
+| ------------------ | ---------------------------------- | ----------------------- |
+| `useLoadable`      | `loading`                          | `hasError`              |
+| `useLoadableState` | `"loading"`, without data or error | `"hasError"`            |
+| `useLastLoadable`  | The previous settled result        | `hasError`              |
+| `useResolved`      | `undefined`                        | `undefined`             |
+| `useLastResolved`  | The previous data, if any          | `undefined`             |
+
+- Use `useLastLoadable` or `useLastResolved` when content should stay visible
+  during a refresh. Do not add `previousValue$` or `hasLoaded$` state beside
+  them. A failed refresh still replaces the retained data, so render that error.
+- Use `useLoadableState` when the component renders only the phase and a refetch
+  should show as loading. Replacing `useLastLoadable` with it makes settled
+  content flash back to its loading state on every refresh.
+- `useLastResolved` returns `undefined` both before the first result and after an
+  error. Use a loadable when the two need different UI.
+
+`useLoadableSet` tracks calls made through that hook instance. Another component
+that uses the same command sees `idle`, so read the state where the command is
+invoked. Unmounting the component stops the tracking but does not cancel the
+command; pass the owner's signal for that.
+
 ### Own Signals Outside Render
 
 Create signal groups at the narrowest lifecycle that owns their identity:
@@ -342,6 +371,52 @@ into a second mutable Store. Derived values stay computed from the
 authoritative source. React effects and ref callbacks must not become
 synchronization bridges between two mutable state systems.
 
+### Load and Mount on Demand
+
+Most visits never open a given dialog, menu or preview, but a request or subtree
+created for a closed one is paid for every time its host renders. Users lose CPU
+and network time while the page loads, and every test that renders the host gets
+slower.
+
+A hook that reads an async `computed` starts its request. Call it from a
+component that mounts when the user opens the content:
+
+```tsx
+// Wrong: items$ loads whenever Panel renders, even if nobody opens it.
+function Panel({ open }: Props) {
+  const items = useLastLoadable(items$);
+  return open ? <PanelContent items={items} /> : null;
+}
+
+// Correct: PanelContent reads items$ after the panel opens.
+function Panel({ open }: Props) {
+  return open ? <PanelContent /> : null;
+}
+```
+
+- Let the `computed` load the data. Do not add a preload command or request data
+  for content the user has not selected.
+- If the component must stay mounted, select between the real signal and a stable
+  empty signal, as in
+  [Separate Presence from Payload](#4-separate-presence-from-payload).
+- If the read must be cancellable, use `createDemandReader` and open it with
+  `set(openReader$, signal)`. A `computed` must not read a signal itself. See
+  [asynchronous ownership](app/platform-ccstate.md#asynchronous-ownership).
+- Render thumbnails and frames from returned data. Do not mount a guessed number
+  of them and replace them when the response arrives.
+
+Hiding an element with `hidden`, `invisible` or `opacity-0` does not unmount it:
+its components still render, subscribe and load media. Conditionally render closed
+or inactive content, and mount `<video>` or `<iframe>` when it is shown. CSS
+visibility remains correct for:
+
+- light copy or controls that change at a container breakpoint;
+- visible content that hides its own frame until the frame loads;
+- a layout whose guide requires stable geometry, such as
+  [scroll restoration](app/styles.md#the-workspace-canvas),
+  [rails](app/rail-travel.md#boundaries-and-interaction) and
+  [chat cards](chat.md#fixed-height-and-stable-layout).
+
 ### Review Checklist
 
 For each new effect or command, verify:
@@ -350,7 +425,8 @@ For each new effect or command, verify:
 - What event starts this work: user action, route setup, DOM mount, or state
   derivation?
 - Does the chosen API match that event and owner?
-- If `onRef` is used, does the command actually depend on the element?
+- If `onRef` is used, does the command actually depend on the element, or could
+  the command that caused the mount do the work?
 - Does one semantic command own the complete business transition?
 - Does every async process have an `AbortSignal` with an eventual abort path?
 - Are acquired listeners, observers, timers, URLs, and external objects released
@@ -358,6 +434,7 @@ For each new effect or command, verify:
 - Is state derived instead of synchronized through a command, ref, or effect?
 - Are signal factories created outside render and scoped to their domain
   identity?
+- Does closed or inactive content avoid requests, media and hidden subtrees?
 - Would the behavior remain correct if React restarted render, remounted a ref,
   or changed which dialog subtree was mounted?
 
@@ -440,7 +517,7 @@ Do not weaken or suppress the rule.
 The following patterns are not defects by themselves:
 
 - a stable callback ref returned by `useSet`;
-- `onRef` paired with its provided `AbortSignal` and cleanup;
+- `onRef` that needs its element and pairs the provided `AbortSignal` with cleanup;
 - a signal factory owned by a clear domain lifecycle with teardown;
 - a product-visible domain phase or identity-scoped draft with explicit lifecycle
   and reconciliation;
@@ -737,7 +814,8 @@ const loading = state === "loading";
 Do not replace `useLastLoadable` mechanically. `useLastLoadable` intentionally
 keeps the previous resolved value during refetch, whereas `useLoadableState`
 returns `loading` for a replacement Promise. Confirm that the UI should expose
-that transition before changing the hook.
+that transition before changing the hook. See
+[loadable hook behavior](#choose-a-loadable-hook-by-its-refetch-behavior).
 
 #### 3. Reserve Hook Equality for Lists of Stable Items
 
@@ -821,6 +899,17 @@ may legitimately need both the full group list and the rendered slice.
 Avoid passing volatile computed collections through several component layers.
 Subscribe in the component that uses the value. This reduces prop coupling and
 makes the subscription visible at the render boundary.
+
+A list container must not subscribe to a value that only a callback, a dialog or
+one item uses. Each change renders the container and every item again. Read
+callback-only values with `get` inside the command, and let the dialog or item
+subscribe to its own value.
+
+In a long list, every primitive is multiplied by the item count. A permanently
+mounted tooltip trigger, a hidden `<video>` or a repeated translation lookup in
+each item slows every test that renders the list and wastes user CPU, even if
+nobody touches an item. Mount an overlay or media element on hover, focus or
+open, and render a long list in batches when most of it is outside the viewport.
 
 Stable props and `React.memo` can prevent parent-driven executions, but they do
 not stop updates caused by a component's own external-store subscription.

@@ -60,7 +60,11 @@ import {
 } from "../../lib/db-raw-rows";
 import { chatThreadInitializationCtes } from "./chat-thread-initialization-plan";
 import { nowDate, nowDateSql } from "../../lib/time";
-import { unreadWindowStart } from "./chat-thread-unread";
+import {
+  projectAllowsUnread,
+  threadProjectJoin,
+  unreadWindowStart,
+} from "./chat-thread-unread";
 import { safeSqlStateCode, isUniqueViolation } from "../../lib/pg-errors";
 import { chatThreadOrganizationPredicate } from "./chat-thread-organization.service";
 import type { CancelRunResult } from "./agent-run-terminal-transition.service";
@@ -208,14 +212,7 @@ export function chatIndicators(
         lastTerminalAt: chatThreads.lastTerminalAt,
       })
       .from(chatThreads)
-      .leftJoin(
-        projects,
-        and(
-          eq(projects.id, chatThreads.projectId),
-          eq(projects.userId, chatThreads.userId),
-          eq(projects.orgId, chatThreads.orgId),
-        ),
-      )
+      .leftJoin(projects, threadProjectJoin())
       .where(
         and(
           visibleThreads,
@@ -226,17 +223,7 @@ export function chatIndicators(
             isNull(chatThreads.lastReadAt),
             gt(chatThreads.lastTerminalAt, chatThreads.lastReadAt),
           ),
-          // Restoring a Project must not let pre-archive replies take unread slots.
-          or(
-            isNull(chatThreads.projectId),
-            and(
-              eq(projects.archived, false),
-              or(
-                isNull(projects.lastArchivedAt),
-                gt(chatThreads.lastTerminalAt, projects.lastArchivedAt),
-              ),
-            ),
-          ),
+          projectAllowsUnread(),
           // Check all active runs, including those outside the active window.
           args.includeActiveUnread
             ? undefined

@@ -2,10 +2,8 @@ package ai.okou.android.remotedevices
 
 import ai.okou.android.api.httpError
 import ai.okou.android.feature.remotedevices.R
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.*
+import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -152,10 +150,8 @@ internal class ComputerSetupTest : RemoteDeviceDirectoryFixture() {
             RemoteDeviceSoftwareInfo(product, "1.2.0", supportsRemoteUpdate = false)
         val desktop = software(RemoteDeviceSoftwareProduct.DESKTOP)
         assertEquals(R.drawable.okou_computer_mac, ownedDevice(software = desktop).picture())
-        assertEquals(
-            R.drawable.okou_computer_mini,
-            ownedDevice(displayName = "Office Mac Mini", software = desktop).picture(),
-        )
+        val actual = ownedDevice(displayName = "Office Mac Mini", software = desktop).picture()
+        assertEquals(R.drawable.okou_computer_mini, actual)
         assertEquals(
             R.drawable.okou_computer_server,
             ownedDevice(software = software(RemoteDeviceSoftwareProduct.NODE)).picture(),

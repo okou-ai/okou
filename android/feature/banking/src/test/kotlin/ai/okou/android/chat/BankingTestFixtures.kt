@@ -1,41 +1,27 @@
 package ai.okou.android.chat
 
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.ApiTransport
-import ai.okou.android.errorResponse
-import ai.okou.android.jsonResponse
-import ai.okou.android.testApiTransport
-import ai.okou.android.withTouchMode
+import ai.okou.android.*
+import ai.okou.android.api.*
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import java.io.Closeable
 import java.util.Locale
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.*
-import okhttp3.mockwebserver.Dispatcher
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.RecordedRequest
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import okhttp3.mockwebserver.*
+import org.junit.Assert.*
 
 internal const val BANK_CHAT_ID = "0195c3f0-0000-7000-8000-000000000001"
 internal const val BANK_ACCOUNT = "77777777-7777-4777-8777-777777777777"
@@ -89,12 +75,7 @@ internal fun bankingStatusFixture(
                             },
                     repairInstitutions =
                         if (repair) {
-                            listOf(
-                                BankingRepairInstitution(
-                                    institutionLoginId = "institution-login",
-                                    institutionName = "Other Bank",
-                                ),
-                            )
+                            listOf(BankingRepairInstitution("institution-login", "Other Bank"))
                         } else {
                             emptyList()
                         },
@@ -215,12 +196,7 @@ internal class FakeBankingContinuation : ConversationActionContinuation {
 
     fun failWithUnavailable() {
         failWith =
-            ApiFailure.Http(
-                status = 503,
-                code = "SERVICE_UNAVAILABLE",
-                serverMessage = "Unavailable",
-                retryAfterSeconds = null,
-            )
+            ApiFailure.Http(503, "SERVICE_UNAVAILABLE", "Unavailable", retryAfterSeconds = null)
     }
 
     override fun recorded(threadId: String, actionId: String): FollowupDelivery? =
@@ -246,9 +222,7 @@ internal class FakeBankingContinuation : ConversationActionContinuation {
     }
 }
 
-internal class BankingTestServer(
-    reverify: suspend () -> Unit = {},
-) : Closeable {
+internal class BankingTestServer(reverify: suspend () -> Unit = {}) : Closeable {
     private val server = MockWebServer()
     private val transport: ApiTransport
     val service: BankingActionService
@@ -286,9 +260,7 @@ internal class BankingTestServer(
                                 status =
                                     status.copy(
                                         grant =
-                                            status.grant?.copy(
-                                                status = BankingGrantStatus.REVOKED,
-                                            ),
+                                            status.grant?.copy(status = BankingGrantStatus.REVOKED),
                                     )
                             path.endsWith("/grant") -> {
                                 val parsed = parseSavedGrant(request.body.clone().readUtf8())
@@ -395,10 +367,8 @@ internal class BankingTestGate(private val timeoutSeconds: Long = 5) {
     fun hold() {
         enteredLatch.countDown()
         entered.complete(Unit)
-        assertTrue(
-            "Gate was not released before timeout",
-            release.await(timeoutSeconds, TimeUnit.SECONDS),
-        )
+        val diagnostic = "Gate was not released before timeout"
+        assertTrue(diagnostic, release.await(timeoutSeconds, TimeUnit.SECONDS))
     }
 
     suspend fun awaitEntered() = entered.await()
@@ -427,10 +397,7 @@ internal fun SemanticsNodeInteraction.assertTextColor(expected: Color) {
 }
 
 internal inline fun <A : ComponentActivity> AndroidComposeTestRule<ActivityScenarioRule<A>, A>
-    .withKeyboardInput(
-    recreate: Boolean = true,
-    block: () -> Unit,
-) =
+    .withKeyboardInput(recreate: Boolean = true, block: () -> Unit) =
     withTouchMode(false) {
         if (recreate) activityRule.scenario.recreate()
         block()

@@ -25,7 +25,7 @@ import ai.okou.android.rememberPaneReadFeedback
 import ai.okou.android.replaceTextPreservingSelection
 import ai.okou.android.restoreFormSelection
 import ai.okou.android.state.rememberJournalTextField
-import ai.okou.android.state.rememberSettingsFlag
+import ai.okou.android.state.rememberSavedBoolean
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -140,7 +140,7 @@ fun PersonalInstructionsSettings(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val modelState = model?.uiState?.collectAsStateWithLifecycle()
     val state = modelState?.value ?: remember { PersonalInstructionsState() }
-    var opened by rememberSettingsFlag()
+    var opened by rememberSavedBoolean()
     if (model != null) {
         DisposableEffect(model) {
             val read = model.uiState.value.read
@@ -156,13 +156,13 @@ fun PersonalInstructionsSettings(
             onPauseOrDispose {}
         }
     }
-    var closeAfterSave by rememberSettingsFlag()
+    var closeAfterSave by rememberSavedBoolean()
     var discard by remember(model) { mutableStateOf<InstructionsDiscard?>(null) }
     var restoreDiscard by remember(model) { mutableStateOf<InstructionsDiscard?>(null) }
     val editorScroll = rememberScrollState()
     val panelScroll = rememberScrollState()
-    var editorFocused by rememberSettingsFlag()
-    var editorKeyboardVisible by rememberSettingsFlag()
+    var editorFocused by rememberSavedBoolean()
+    var editorKeyboardVisible by rememberSavedBoolean()
     fun closeSheet() {
         model?.closePanel(clearFeedback = true)
         dismiss()

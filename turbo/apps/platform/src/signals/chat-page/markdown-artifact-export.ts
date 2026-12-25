@@ -14,6 +14,7 @@ import { fetchResource } from "../../lib/resource-fetch.ts";
 import { triggerBlobDownload } from "../../views/okou-page/attachment-url.ts";
 import { requiredAttachmentSource$ } from "../attachment-download-source.ts";
 import { passArtifactPaywall$ } from "../okou-page/artifact-paywall.ts";
+import { hasMermaidNodes, mermaidRuntime$ } from "../mermaid-diagram.ts";
 import { openSettingsBillingPlansDialog$ } from "../okou-page/settings/settings-dialog.ts";
 
 const MAX_MARKDOWN_EXPORT_BYTES = 5 * 1024 * 1024;
@@ -173,11 +174,14 @@ export const downloadMarkdownArtifact$ = command(
       signal,
     );
     signal.throwIfAborted();
+    const mermaidRuntime = hasMermaidNodes(tree)
+      ? get(mermaidRuntime$)
+      : undefined;
     const blob =
       input.format === "pdf"
         ? await generateMessagePdfBlob(
             [source],
-            { imageUrls, htmlPreview },
+            { imageUrls, htmlPreview, mermaidRuntime },
             signal,
             htmlPreview ? documentUrl : baseUrl,
           )
@@ -186,7 +190,13 @@ export const downloadMarkdownArtifact$ = command(
               kind: "docx",
               input: {
                 source,
-                assets: await preparePdfAssets(tree, imageUrls, signal),
+                assets: await preparePdfAssets(
+                  tree,
+                  imageUrls,
+                  signal,
+                  undefined,
+                  mermaidRuntime,
+                ),
                 baseUrl,
               },
             },

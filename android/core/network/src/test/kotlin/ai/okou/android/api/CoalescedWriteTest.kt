@@ -1,18 +1,13 @@
 package ai.okou.android.api
 
-import ai.okou.android.chat.isChatId
-import ai.okou.android.chat.isStrictUuid
+import ai.okou.android.chat.*
 import ai.okou.android.updates.compareAndroidVersions
 import ai.okou.android.updates.isAndroidVersion
 import java.net.ConnectException
 import java.net.SocketTimeoutException
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.async
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -189,8 +184,7 @@ class CoalescedWriteTest {
     @Test
     fun handlesLeapYearsAndRejectsInvalidCalendarOrMalformedValues() {
         val leapDay = parseApiTimestampMillis("2024-02-29T00:00:00Z")
-        val nextDay = parseApiTimestampMillis("2024-03-01T00:00:00Z")
-        assertEquals(86_400_000L, nextDay - leapDay)
+        assertEquals(86_400_000L, parseApiTimestampMillis("2024-03-01T00:00:00Z") - leapDay)
 
         val invalid =
             listOf(

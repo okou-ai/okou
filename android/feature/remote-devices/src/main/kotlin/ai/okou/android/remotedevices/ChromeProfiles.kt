@@ -3,6 +3,7 @@ package ai.okou.android.remotedevices
 import ai.okou.android.api.OkouJson
 import ai.okou.android.chat.isStrictUuid
 import java.nio.ByteBuffer
+import kotlin.time.Instant
 import kotlinx.serialization.Serializable
 
 /** Only these two fields belong to a message. The rest of the summary is session-local. */
@@ -10,6 +11,16 @@ import kotlinx.serialization.Serializable
 data class ChromeProfile(val profileId: String, val name: String) {
     val valid: Boolean
         get() = isStrictUuid(profileId) && name.length in 1..80 && name.isComputerLabel()
+}
+
+data class ChromeProfileGrant(val host: String, val expiresAt: Instant?)
+
+// The directory is a preflight only. The scoped ticket checks node.chrome.v2 and the live grant.
+fun RemoteDeviceItem.chromeProfileGrant(now: Instant): ChromeProfileGrant? {
+    if (!isLinkedComputer || sharedWithMe || !supportsTunnelV3) return null
+    val allow = controlPolicy(now) as? RemoteDeviceControlPolicy.Allow ?: return null
+    val host = connections.firstOrNull { it.supportsRemoteDesktop }?.id ?: return null
+    return ChromeProfileGrant(host, allow.expiresAt)
 }
 
 // A computer name or profile snapshot must be valid Unicode and storable in JSONB.

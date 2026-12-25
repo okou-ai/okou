@@ -108,9 +108,10 @@ async fn bounded_mitmdump_reader_finishes_oversized_record_at_eof() {
 #[tokio::test]
 async fn stdout_monitor_discards_oversized_record_and_recovers() {
     let (writer, reader) = tokio::io::duplex(1024);
+    let warning = b"Client TLS handshake failed for private.example";
     let future = async {
         tokio::join!(
-            write_oversized_record_then(writer, b"stdout recovered"),
+            write_oversized_record_then(writer, warning),
             monitor_mitmdump_stdout(reader),
         );
     };
@@ -140,8 +141,13 @@ async fn stdout_monitor_discards_oversized_record_and_recovers() {
         4,
         "overflow event leaked record content"
     );
-    let recovered = captured_event(&events, "stdout recovered");
+    let recovered = captured_event(&events, "mitmdump stdout");
     assert_eq!(recovered.level, Level::INFO);
+    assert_eq!(
+        recovered.fields["observed_bytes"],
+        warning.len().to_string()
+    );
+    assert_eq!(recovered.fields.len(), 2);
 }
 
 #[tokio::test]

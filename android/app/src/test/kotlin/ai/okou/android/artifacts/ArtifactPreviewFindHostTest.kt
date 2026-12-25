@@ -1,41 +1,22 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.ActivityFileFixture
-import ai.okou.android.ArtifactApiFixture
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.assertMissing
-import ai.okou.android.assertReadOnlyGrant
-import ai.okou.android.bounds
-import ai.okou.android.chat.LocalFileViewer
-import ai.okou.android.chat.ModalLocalFileViewerDialog
-import ai.okou.android.clipboardManager
+import ai.okou.android.*
+import ai.okou.android.chat.*
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.displayedBounds
 import ai.okou.android.feature.artifacts.R as ArtifactsR
-import ai.okou.android.inTag
-import ai.okou.android.releaseLatches
-import ai.okou.android.runWithManualClock
-import ai.okou.android.setOkouContent
 import ai.okou.android.state.rememberArtifactPageState
-import ai.okou.android.waitMainIdle
 import android.content.Intent
 import android.net.Uri
 import android.text.format.Formatter
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.lifecycle.viewmodel.*
 import java.io.File
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicReference
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -67,15 +48,7 @@ internal abstract class ArtifactPreviewUiFixture : ActivityFileFixture() {
         contentType: String,
         filename: String = file.name,
         fileState: LocalFileState = LocalFileState.Ready(file),
-    ) =
-        LocalFilePreviewItem(
-            accessKey = accessKey,
-            kind = kind,
-            filename = filename,
-            contentType = contentType,
-            size = file.length(),
-            file = fileState,
-        )
+    ) = LocalFilePreviewItem(accessKey, kind, filename, contentType, file.length(), fileState)
 
     protected fun mountLocalViewer(
         items: List<LocalFilePreviewItem>,
@@ -157,12 +130,8 @@ internal abstract class ArtifactPreviewUiFixture : ActivityFileFixture() {
             ArtifactFileRoutes(api).apply(routes).installOn(api)
             val model = createModel(api)
             val item = ArtifactItem(id, filename, kind, null)
-            val visit =
-                ArtifactPreviewVisit(
-                    CHAT_PERSONAL,
-                    listOf(ArtifactPreviewEntry(id, filename, item = item)),
-                    start = 0,
-                )
+            val entries = listOf(ArtifactPreviewEntry(id, filename, item = item))
+            val visit = ArtifactPreviewVisit(CHAT_PERSONAL, entries, start = 0)
             compose.runOnUiThread {
                 model.setActive(true, showCatalog = false)
                 model.showArtifactVisit(visit)
@@ -307,8 +276,7 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
         waitTag("artifact_image_toolbar", 5_000)
         tag("image_viewer_pager").performTouchInput { swipeLeft() }
         waitText("Heading")
-        val find = openPopupItem("Find")
-        assertTrue(find.bounds().top < popupItem("Save file").bounds().top)
+        assertTrue(openPopupItem("Find").bounds().top < popupItem("Save file").bounds().top)
         copy.performClick()
         compose.waitUntil(5_000) { clipboardText() == "# Heading\nSome markdown" }
         openFindAndSearch("heading")
@@ -366,7 +334,7 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
         openFindAndSearch("auth")
         waitText("1 / 3")
         tag("artifact_zip_entry_0").assertDoesNotExist()
-        tag("artifact_zip_entry_1").assertIsDisplayed().performClick()
+        tag("artifact_zip_entry_1").assertDisplayedAndClick()
         // Inside ZipEntrySequenceScreen, open independent Find on Token.kt.
         waitTag("artifact_code_preview", 5_000)
         openFindAndSearch("token")
@@ -384,8 +352,7 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
         }
         waitTag("artifact_find_bar", 5_000)
         waitText("1 / 3")
-        tag("artifact_zip_entry_1").assertIsDisplayed()
-        tag("artifact_zip_entry_0").assertDoesNotExist()
+        assertDisplayedWithout(tag("artifact_zip_entry_1"), tag("artifact_zip_entry_0"))
     }
 
     @Test
@@ -608,11 +575,8 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
         val header = "targz-log-header-line\n"
         val oversizedPayload =
             (header + "t".repeat(MAX_ZIP_TEXT_BYTES.toInt() + 20_000)).encodeToByteArray()
-        val tarGzFile =
-            writeFile(
-                "oversized-log.tar.gz",
-                buildTarGzBytes(listOf("./logs/app.log" to oversizedPayload)),
-            )
+        val bytes = buildTarGzBytes(listOf("./logs/app.log" to oversizedPayload))
+        val tarGzFile = writeFile("oversized-log.tar.gz", bytes)
         val previewLabel = Formatter.formatShortFileSize(compose.activity, MAX_ZIP_TEXT_BYTES)
         val totalLabel =
             Formatter.formatShortFileSize(compose.activity, oversizedPayload.size.toLong())

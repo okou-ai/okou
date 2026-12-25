@@ -1,19 +1,14 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.LatchGate
+import ai.okou.android.*
 import ai.okou.android.chat.ChatAttachmentReference
-import ai.okou.android.releaseLatches
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.RecordedRequest
-import okhttp3.mockwebserver.SocketPolicy
+import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -253,10 +248,8 @@ class ArtifactLinkAccessTest {
             editor.refresh()
             val changedServer = editor.state.first { !it.refreshing && reads.get() == 3 }
             assertEquals(ArtifactAudience.PRIVATE, changedServer.confirmed?.audience)
-            assertEquals(
-                ArtifactAccessDraft(ArtifactAudience.PUBLIC, ArtifactAudienceRole.VIEWER),
-                changedServer.draft,
-            )
+            val expected = ArtifactAccessDraft(ArtifactAudience.PUBLIC, ArtifactAudienceRole.VIEWER)
+            assertEquals(expected, changedServer.draft)
         }
     }
 
@@ -490,13 +483,8 @@ class ArtifactLinkAccessTest {
                         fileId = "file-att-1",
                     ),
             )
-        assertEquals(
-            ArtifactQuoteMetadata(
-                fileId = "file-att-1",
-                filenameSnapshot = "notes.txt",
-            ),
-            attachmentPreview.resolveQuoteMetadata(),
-        )
+        val expected = ArtifactQuoteMetadata(fileId = "file-att-1", filenameSnapshot = "notes.txt")
+        assertEquals(expected, attachmentPreview.resolveQuoteMetadata())
 
         val authFileLink =
             "https://app.okou.ai/api/web/file-url?file_id=file-auth-1&filename=report.json"
@@ -513,10 +501,7 @@ class ArtifactLinkAccessTest {
                     ),
             )
         assertEquals(
-            ArtifactQuoteMetadata(
-                fileId = "file-auth-1",
-                filenameSnapshot = "report.json",
-            ),
+            ArtifactQuoteMetadata(fileId = "file-auth-1", filenameSnapshot = "report.json"),
             authFilePreview.resolveQuoteMetadata(),
         )
     }

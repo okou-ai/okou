@@ -1,24 +1,12 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.HISTORY_RUN
-import ai.okou.android.api.generated.CanonicalInteger1
-import ai.okou.android.api.generated.ComposerDraft
-import ai.okou.android.api.generated.SendRequestVariant1
-import ai.okou.android.api.generated.SendRequestVariant1UserMessage
-import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1
-import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1Type
-import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant7
-import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant7Type
-import ai.okou.android.foryou.ForYouCard
-import ai.okou.android.foryou.ForYouDirectionTarget
-import ai.okou.android.foryou.SuggestionContent
-import ai.okou.android.testHistoryEvent
+import ai.okou.android.*
+import ai.okou.android.api.generated.*
+import ai.okou.android.chat.ChatAttachmentReference as AttachmentRef
+import ai.okou.android.chat.HistoryEvent as Event
+import ai.okou.android.foryou.*
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -98,12 +86,10 @@ class StructuredUserMessageTest {
             ),
             partsMsg(context(charts), body).visualization,
         )
-        val event =
-            eventParts(
-                context("Private notes\n\n$charts\n\n$explicit\n\nOther private context"),
-                body,
-            )
-        val restored = message(HistoryEvent.decode(event.archiveJson()))
+        val privateContext =
+            context("Private notes\n\n$charts\n\n$explicit\n\nOther private context")
+        val event = eventParts(privateContext, body)
+        val restored = message(Event.decode(event.archiveJson()))
         assertEquals(
             VisualizationSelection(VisualizationOutput.Report, listOf(VisualizationChart.Pie)),
             restored.visualization,
@@ -123,12 +109,8 @@ class StructuredUserMessageTest {
         assertNull(partsMsg(txt(explicit)).visualization)
     }
 
-    private fun assertRoundTrip(event: HistoryEvent, label: String = "") =
-        assertEquals(
-            label,
-            event.archiveJson(),
-            HistoryEvent.decode(event.archiveJson()).archiveJson(),
-        )
+    private fun assertRoundTrip(event: Event, label: String = "") =
+        assertEquals(label, event.archiveJson(), Event.decode(event.archiveJson()).archiveJson())
 
     private fun assertSummary(parts: String, summary: String) {
         assertEquals(parts, summary, partsMsg(parts).blocks.userSummaryText())
@@ -236,15 +218,10 @@ class StructuredUserMessageTest {
             assertEquals(invalid, "Verbatim fallback", feedback.displayQuote)
         }
 
-        val blankRationale =
-            partsMsg(
-                suggestionContextPart(title = "Title only", rationale = "   "),
-                fb("Raw background"),
-            )
-        assertEquals(
-            "Title only",
-            checkNotNull(blankRationale.blocks.single().feedback).displayQuote,
-        )
+        val parts = suggestionContextPart(title = "Title only", rationale = "   ")
+        val blankRationale = partsMsg(parts, fb("Raw background"))
+        val actual = checkNotNull(blankRationale.blocks.single().feedback).displayQuote
+        assertEquals("Title only", actual)
     }
 
     @Test
@@ -373,10 +350,7 @@ class StructuredUserMessageTest {
         assertEquals(sent.blocks, projectUserMessageBlocks(stored))
         val block = sent.blocks.single()
         assertEquals("review.annotated.png", sent.blocks.userSummaryText())
-        assertEquals(
-            ChatAttachmentReference("marked", "review.annotated.png", "image/png"),
-            block.attachment,
-        )
+        assertEquals(AttachmentRef("marked", "review.annotated.png", "image/png"), block.attachment)
         assertEquals(block.attachment?.filename, block.sharedFilename())
     }
 
@@ -384,16 +358,14 @@ class StructuredUserMessageTest {
     fun structuredPendingBubbleUsesOnlyTheFilesInTheSend() {
         val parts = """${wsSkill("review")},${filePart("marked", "review.png", "image/png")}"""
         val document = """{"version":1,"parts":[$parts]}"""
-        val original = ChatAttachmentReference("original", "review.jpg", "image/jpeg")
+        val original = AttachmentRef("original", "review.jpg", "image/jpeg")
         val pending =
             pendingText("Review", "input", "sort", Json.decodeFromString(document))
                 .copy(attachmentReferences = listOf(original))
         val blocks = optimisticMessage(pending.preview(sending = true)).blocks
         assertEquals(message(event(document)).blocks.userSummaryText(), blocks.userSummaryText())
-        assertEquals(
-            listOf(ChatAttachmentReference("marked", "review.png", "image/png")),
-            blocks.mapNotNull { it.attachment },
-        )
+        val expectedList = listOf(AttachmentRef("marked", "review.png", "image/png"))
+        assertEquals(expectedList, blocks.mapNotNull { it.attachment })
     }
 
     @Test
@@ -431,10 +403,8 @@ class StructuredUserMessageTest {
                 eventParts(filePart("photo", "updated.png", "image/png"), id = "second", seq = 2),
             )
         val rows = listOf(ConversationMessage(second), ConversationMessage(first))
-        assertEquals(
-            "first.png",
-            second.blocks.single().sharedFilename(rows.sharedAttachmentNames()),
-        )
+        val actual = second.blocks.single().sharedFilename(rows.sharedAttachmentNames())
+        assertEquals("first.png", actual)
         assertEquals(
             "updated.png",
             second.blocks.single().sharedFilename(rows.take(1).sharedAttachmentNames()),
@@ -496,10 +466,8 @@ class StructuredUserMessageTest {
             )
         val projected = message(event)
         assertEquals(listOf(projectId), projected.blocks.last().voiceClipIds)
-        assertEquals(
-            listOf(HistoryBlockKind.Feedback, HistoryBlockKind.Voice),
-            projected.blocks.map { it.kind },
-        )
+        val expectedList = listOf(HistoryBlockKind.Feedback, HistoryBlockKind.Voice)
+        assertEquals(expectedList, projected.blocks.map { it.kind })
         val fb = checkNotNull(projected.blocks.first().feedback)
         assertEquals(HistoryFeedbackSource.Artifact("file-1", "spec.md", artifactId), fb.source)
         assertEquals(
@@ -520,10 +488,8 @@ class StructuredUserMessageTest {
         assertEquals(HistoryInlineReference.Project(projectId), fb.note[3].inlineReference)
         assertEquals(HistoryInlineReference.Chat(CHAT_IN_PROJECT), fb.note[5].inlineReference)
         assertTrue(fb.note[7].inlineReference is HistoryInlineReference.Template)
-        assertEquals(
-            "Original line\nUpdate Report for Launch using Notes and Brief",
-            projected.blocks.userSummaryText(),
-        )
+        val expectedText = "Original line\nUpdate Report for Launch using Notes and Brief"
+        assertEquals(expectedText, projected.blocks.userSummaryText())
         assertRoundTrip(event)
     }
 
@@ -596,31 +562,23 @@ class StructuredUserMessageTest {
             )
         val rows = listOf(suggestionEvent, inlineEvent, legacyRefOnly)
         val transcript = projectEvents(rows)
-        assertEquals(
-            "Fix save permission\nAvoid restoring denied access.\nApply Design Spec",
-            transcript.messages[0].blocks.userSummaryText(),
-        )
-        assertEquals(
-            "Compare Android Core rollout on Mac · Office",
-            transcript.messages[1].blocks.userSummaryText(),
-        )
+        val expectedText = "Fix save permission\nAvoid restoring denied access.\nApply Design Spec"
+        assertEquals(expectedText, transcript.messages[0].blocks.userSummaryText())
+        val actual = transcript.messages[1].blocks.userSummaryText()
+        assertEquals("Compare Android Core rollout on Mac · Office", actual)
 
         suspend fun find(query: String) =
             conversationFindResults(transcript.messages, rows, false, emptyMap(), query)
         val browse = find("")
-        assertEquals(
-            listOf(legacyRefOnly.id, inlineEvent.id, suggestionEvent.id),
-            browse.map { it.id },
-        )
+        val expectedList = listOf(legacyRefOnly.id, inlineEvent.id, suggestionEvent.id)
+        assertEquals(expectedList, browse.map { it.id })
         assertEquals("", browse[0].text)
         assertFalse(browse[0].attachmentOnly)
         assertEquals("Compare Android Core rollout on Mac · Office", browse[1].text)
         assertEquals(inlineEvent.id, find("Office").single().id)
         assertTrue(find(projectId).isEmpty())
-        assertEquals(
-            "Fix save permission Avoid restoring denied access. Apply Design Spec",
-            browse[2].text,
-        )
+        val expected = "Fix save permission Avoid restoring denied access. Apply Design Spec"
+        assertEquals(expected, browse[2].text)
 
         val noteHit = find("Design Spec").single()
         assertEquals(suggestionEvent.id, noteHit.id)
@@ -642,14 +600,9 @@ class StructuredUserMessageTest {
             )
         val projected = message(mixed)
         assertEquals("See Architecture\ndiagram.png", projected.blocks.userSummaryText())
+        val messages = listOf(projected)
         val hit =
-            conversationFindResults(
-                    listOf(projected),
-                    listOf(mixed),
-                    false,
-                    emptyMap(),
-                    "See Architecture",
-                )
+            conversationFindResults(messages, listOf(mixed), false, emptyMap(), "See Architecture")
                 .single()
         assertEquals(mixed.id, hit.id)
         assertEquals("See Architecture", hit.text)
@@ -678,10 +631,8 @@ class StructuredUserMessageTest {
                 """{"type":"feedback","quote":"Valid quote","note":[42,{},{"type":""},{"type":"text","text":99},{"type":"future_note","keep":true},{"type":"text","text":"Tail"}]}""",
             )
         val feedback = checkNotNull(malformedNotes.blocks.single().feedback)
-        assertEquals(
-            List(5) { HistoryBlockKind.Unsupported } + HistoryBlockKind.Text,
-            feedback.note.map { it.kind },
-        )
+        val expectedList = List(5) { HistoryBlockKind.Unsupported } + HistoryBlockKind.Text
+        assertEquals(expectedList, feedback.note.map { it.kind })
         assertEquals("Tail", feedback.note.last().text)
     }
 
@@ -704,10 +655,8 @@ class StructuredUserMessageTest {
                 )
                 .preview(sending = true)
         assertNull(preview.blocks)
-        assertEquals(
-            listOf(HistoryBlock(HistoryBlockKind.Text, "Preset card title")),
-            optimisticMessage(preview).blocks,
-        )
+        val expectedList = listOf(HistoryBlock(HistoryBlockKind.Text, "Preset card title"))
+        assertEquals(expectedList, optimisticMessage(preview).blocks)
     }
 
     private fun suggestionContextPart(
@@ -744,5 +693,5 @@ class StructuredUserMessageTest {
             payload = """{"userMessage":$userMessageJson}""",
         )
 
-    private fun message(event: HistoryEvent) = projectEvents(event).messages.single()
+    private fun message(event: Event) = projectEvents(event).messages.single()
 }

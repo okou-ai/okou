@@ -11,9 +11,6 @@ import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.state.JournalEditor
-import ai.okou.android.workflows.ComposerWorkflow
-import ai.okou.android.workflows.WorkflowDirectoryState
-import ai.okou.android.workflows.WorkflowRepository
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.SnackbarHostState
@@ -44,7 +41,6 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntRect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 internal class ComposerBoundsRef {
     var bounds: Rect = Rect.Zero
@@ -165,10 +161,6 @@ internal fun ComposerSuggestionsHost(
     val latestEditingEnabled by rememberUpdatedState(editingEnabled)
     val latestActiveMentions by rememberUpdatedState(activeMentions)
     val workflowCatalog = model.workflowCatalog
-    val workflowState =
-        key(workflowCatalog) {
-            workflowCatalog?.state?.collectAsStateWithLifecycle()?.value ?: WorkflowDirectoryState()
-        }
     val workflowVisit = suggestions.compactWorkflow
     val mentionVisit = suggestions.compactMention
     val visit = suggestions.visit
@@ -230,9 +222,15 @@ internal fun ComposerSuggestionsHost(
             }
     // A keyboard can mark an already committed word to show suggestions without editing it.
     val pendingInput = liveWorkflowToken != workflowToken
+    val workflowState =
+        if (workflowPresentation != null && workflowCatalog != null) {
+            workflowCatalog.collectWorkflowStateWithLifecycle()
+        } else null
     val displayed =
         remember(workflowPresentation, workflowState, skills, pendingInput) {
-            workflowPresentation?.display(workflowState, skills?.state, pendingInput)
+            if (workflowPresentation != null && workflowState != null) {
+                workflowPresentation.display(workflowState, skills?.state, pendingInput)
+            } else null
         }
     val workflowCandidates = displayed?.candidates ?: WorkflowCandidates()
     val workflowHeight =
@@ -312,10 +310,13 @@ internal fun ComposerSuggestionsHost(
             onDispose { workflowOverlay.unregister(workflowOwner) }
         }
     }
-    fun chooseWorkflow(item: ComposerWorkflow, token: WorkflowToken?) {
+    fun chooseWorkflow(item: ComposerWorkflowChoice, token: WorkflowToken?) {
         suggestions.editFromPicker(latestEditingEnabled, latestActiveController.value) { current ->
             if (token != null && current.workflowToken() != token) return@editFromPicker null
-            if (workflowCatalog?.state?.value?.snapshot?.matches(item) != true) {
+            if (
+                !model.isWorkspaceAuthorized() ||
+                    workflowCatalog?.current()?.snapshot?.matches(item) != true
+            ) {
                 dismissSuggestions()
                 return@editFromPicker null
             }
@@ -390,7 +391,9 @@ internal fun ComposerSuggestionsHost(
         }
     }
     LaunchedWhileInteractive(target.key, workflowStart, workflowCatalog) {
-        if (workflowStart != null) workflowCatalog?.showSuggestions(target.threadId)
+        if (workflowStart != null && model.isWorkspaceAuthorized()) {
+            workflowCatalog?.showSuggestions(target.threadId)
+        }
     }
     LaunchedEffect(mentionOpen, mentionQuery) { mentionPosition?.requestScrollToItem(0) }
     LiveDestinationBackHandler(
@@ -599,7 +602,7 @@ private fun ComposerSuggestionCompactSheets(
     workflowToken: WorkflowToken?,
     mentionToken: MentionToken?,
     activeController: ComposerTextController,
-    workflowCatalog: WorkflowRepository?,
+    workflowCatalog: ComposerWorkflowCatalog?,
     skills: SkillSuggestions?,
     workspaceProject: String?,
     mentionDestination: MentionDestination,
@@ -728,7 +731,7 @@ private sealed interface ActiveComposerSuggestion {
 
     data class Workflow(
         override val heightLimit: Int,
-        val state: WorkflowDirectoryState,
+        val state: ComposerWorkflowState,
         val candidates: WorkflowCandidates,
         val position: LazyListState,
         val highlighted: String?,

@@ -5259,10 +5259,13 @@
     }
   },
   "projectGit": {
+    "agentsNoCli": "कोई समर्थित कोडिंग एजेंट नहीं मिला",
+    "agentsNoCliHint": "यहाँ लाइव स्थिति देखने और अनुरोध स्वीकृत करने के लिए इस कंप्यूटर पर Claude Code, Codex या Antigravity इंस्टॉल करें।",
     "agentsRunning": "{{n}} चल रहे हैं",
     "agentsUnsupported": "लोकल एजेंट देखने के लिए Okou Node अपडेट करें",
     "agentsWaiting": "{{n}} स्वीकृति के लिए प्रतीक्षारत",
     "allow": "अनुमति दें",
+    "approvalActionFailed": "निर्णय भेजा नहीं जा सका। फिर से प्रयास करें या टर्मिनल में जवाब दें।",
     "cancel": "रद्द करें",
     "clean": "कोई बदलाव नहीं",
     "cleanHint": "इस फ़ोल्डर में किए गए बदलाव यहाँ दिखेंगे।",
@@ -5273,6 +5276,11 @@
     "deny": "अस्वीकार करें",
     "denyReasonPlaceholder": "कारण (वैकल्पिक)",
     "denyWithReason": "कारण",
+    "desktopAgentsEnableHint": "अपने Mac पर Okou खोलें, Settings → Permissions में जाएं और Coding Agents सक्षम करें।",
+    "desktopAgentsNotEnabled": "Coding Agents सक्षम नहीं हैं",
+    "desktopAgentsOutdated": "Coding Agents अपडेट आवश्यक है",
+    "desktopAgentsUpdateHint": "अपने Mac पर Okou खोलें, Settings → Permissions में जाएं और Coding Agents अपडेट करें।",
+    "desktopTerminalFallback": "पुराना Okou Desktop उपयोग कर रहे हैं? Terminal में चलाएं",
     "diff": "अंतर",
     "empty": "टेक्स्ट में कोई बदलाव नहीं",
     "emptyFile": "खाली फ़ाइल",
@@ -5285,6 +5293,8 @@
     "harnessClaude": "Claude Code",
     "harnessCodex": "Codex",
     "hooksMissing": "Hooks इंस्टॉल नहीं हैं",
+    "hooksOutdated": "Hooks को अपडेट की आवश्यकता है",
+    "hooksUntrusted": "Hooks अभी विश्वसनीय नहीं हैं",
     "largeHint": "अपने कंप्यूटर पर बदलाव देखें।",
     "noAgents": "कोई सक्रिय एजेंट नहीं",
     "noCommits": "अभी कोई कमिट नहीं है",
@@ -6906,18 +6916,21 @@
         "onceOn": "एक बार {{date}} पर {{time}} पर",
         "outcome": {
           "cancelled": "रद्द किया गया",
+          "cancelledAfterStart": "शुरू होने के बाद रद्द किया गया",
           "completed": "पूरा हुआ",
           "failed": "रन विफल रहा",
           "insufficientCredits": "अपर्याप्त क्रेडिट के कारण छोड़ दिया गया",
           "queued": "कतार में",
           "rejected": "शुरू नहीं हुआ",
-          "running": "चल रहा है"
+          "running": "चल रहा है",
+          "withdrawn": "शुरू होने से पहले वापस लिया गया"
         },
         "repeatEvery": "प्रत्येक {{interval}}",
         "repeats": "दोहराव",
         "runAt": "पर चलाएँ",
         "saveSchedule": "शेड्यूल सहेजें",
         "time": "समय ({{timezone}})",
+        "timeUnknown": "समय अज्ञात है",
         "updateScheduleAria": "शेड्यूल ऑटोमेशन अपडेट करें"
       },
       "types": {

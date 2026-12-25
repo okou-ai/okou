@@ -12,10 +12,7 @@ import kotlinx.serialization.json.*
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
-import okhttp3.mockwebserver.Dispatcher
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.*
 import okio.ByteString
 
 /** Only the external Ably wire service is replaced; the pinned Android SDK and adapter are real. */
@@ -129,13 +126,12 @@ internal class AblyProtocolFixture : Closeable {
 
     fun jwt(): String = "fixture-jwt-${issuedTokens.incrementAndGet()}"
 
-    private fun connected(webSocket: WebSocket) {
+    private fun connected(webSocket: WebSocket) =
         check(
             webSocket.send(
                 """{"action":4,"connectionId":"local-connection","connectionDetails":{"clientId":"user-a","connectionKey":"local-key","connectionStateTtl":120000,"maxIdleInterval":120000}}""",
             ),
         )
-    }
 
     suspend fun attach(channel: String) =
         send("""{"action":11,"channel":${JsonPrimitive(channel)}}""")
@@ -164,9 +160,7 @@ internal class AblyProtocolFixture : Closeable {
             """{"action":9,"channel":${JsonPrimitive(channel)},"error":{"code":40160,"statusCode":401,"message":"Channel unavailable"}}""",
         )
 
-    private suspend fun send(frame: String) {
-        check(socket.await().send(frame))
-    }
+    private suspend fun send(frame: String) = check(socket.await().send(frame))
 
     override fun close() {
         activeSocket?.close(1000, "Fixture closed")

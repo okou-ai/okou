@@ -12,7 +12,7 @@ import ai.okou.android.feature.playupdates.R
 import ai.okou.android.openAppLink
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.sizeLabel
-import ai.okou.android.state.rememberSettingsFlag
+import ai.okou.android.state.rememberSavedBoolean
 import ai.okou.android.updateDownloadLabel
 import ai.okou.android.updatePercent
 import android.content.ActivityNotFoundException
@@ -127,7 +127,7 @@ internal fun PlayUpdateContent(
         ) -> Unit,
 ) {
     val context = LocalContext.current
-    var details by rememberSettingsFlag()
+    var details by rememberSavedBoolean()
     var openError by remember(status.step, details, required) { mutableStateOf<Int?>(null) }
     val ui =
         status.presentation(

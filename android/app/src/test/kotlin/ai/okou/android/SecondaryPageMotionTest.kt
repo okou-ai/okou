@@ -1,19 +1,13 @@
 package ai.okou.android
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.runtime.*
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpRect
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import okhttp3.mockwebserver.MockResponse
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @Config(qualifiers = "en-rUS-w1000dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -126,14 +120,11 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     fun cyclicConversationLinkPushesPopsAndClearsOntoSameChatWithoutCrash() {
+        val linkEvent = replyEventWire(text = "[Open project chat](/chats/$CHAT_IN_PROJECT)")
+        app.fixture.setChatHistory(linkEvent)
+        val text = "[Return to personal](/chats/$CHAT_PERSONAL)"
         app.fixture.setChatHistory(
-            replyEventWire(text = "[Open project chat](/chats/$CHAT_IN_PROJECT)"),
-        )
-        app.fixture.setChatHistory(
-            replyEventWire(
-                text = "[Return to personal](/chats/$CHAT_PERSONAL)",
-                thread = CHAT_IN_PROJECT,
-            ),
+            replyEventWire(text = text, thread = CHAT_IN_PROJECT),
             thread = CHAT_IN_PROJECT,
         )
         openPersonalChat("Open project chat", partial = true)
@@ -152,11 +143,8 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
                         .onAllNodesWithTag("conversation", useUnmergedTree = true)
                         .fetchSemanticsNodes()
                         .map { with(compose.density) { it.positionInRoot.x.toDp() } }
-                assertEquals(
-                    "Expected entering and exiting conversation nodes, saw $allLefts",
-                    2,
-                    allLefts.size,
-                )
+                val diagnostic = "Expected entering and exiting conversation nodes, saw $allLefts"
+                assertEquals(diagnostic, 2, allLefts.size)
                 val exitingLeft = allLefts.first { it != activeLeft }
                 if (push) {
                     assertTrue(
@@ -234,10 +222,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
             }
             // Confirm base conversation is still mounted mid-exit before interrupting into the
             // match and then immediately into Chat resources without letting transitions settle.
-            assertEquals(
-                1,
-                nodeCount(hasTestTag("conversation"), useUnmergedTree = true),
-            )
+            assertEquals(1, nodeCount(hasTestTag("conversation"), useUnmergedTree = true))
             node(match).performSemanticsAction(SemanticsActions.OnClick)
             compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
                 hasAny(hasContentDescription("Chat actions"))
@@ -268,10 +253,8 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun shareOnEnteringWideChatDoesNotMirrorIntoExitingChat() {
         app.fixture.historyReply = "[Project update](/chats/$CHAT_IN_PROJECT)"
-        app.fixture.setChatHistory(
-            replyEventWire(text = "Peer transcript", thread = CHAT_IN_PROJECT),
-            thread = CHAT_IN_PROJECT,
-        )
+        val peerReply = replyEventWire(text = "Peer transcript", thread = CHAT_IN_PROJECT)
+        app.fixture.setChatHistory(peerReply, thread = CHAT_IN_PROJECT)
         openPersonalChat("Project update", partial = true)
         partialText("Project update").performFirstLinkClick()
         awaitText("Peer transcript")
@@ -279,10 +262,8 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         duringExit(trigger = { desc("Back").performClick() }) {
             compose.runOnIdle { assertTrue(ready.sharing.open(CHAT_PERSONAL)) }
             nextFrameAndSettle()
-            assertEquals(
-                1,
-                nodeCount(hasTestTag("conversation_share_create"), useUnmergedTree = true),
-            )
+            val actual = nodeCount(hasTestTag("conversation_share_create"), useUnmergedTree = true)
+            assertEquals(1, actual)
         }
         tag("conversation_share_create").assertIsDisplayed()
     }
@@ -392,7 +373,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
             advance(144)
             if (imeHeight != null) {
                 val height = with(compose.density) { imeHeight.roundToPx() }
-                compose.runOnIdle {
+                onIdle {
                     dispatchImeInsets(compose.activity.window.decorView, height)
                 }
                 advanceFrame()

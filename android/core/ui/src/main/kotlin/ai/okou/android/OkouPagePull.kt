@@ -1,7 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.designsystem.foundations.OkouMotion
-import ai.okou.android.state.rememberPreviewWindowOpened
+import ai.okou.android.state.rememberSavedBoolean
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -20,7 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.layout
+import androidx.compose.ui.graphics.graphicsLayer
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -91,10 +92,14 @@ fun OkouPreviewWindowPage(
     content: @Composable (dismiss: () -> Unit) -> Unit,
 ) {
     // A recreated window is already open; only the first one rises.
-    var opened by rememberPreviewWindowOpened()
+    var opened by rememberSavedBoolean()
+    val reducedMotion = rememberReducedMotion()
     val scope = rememberCoroutineScope()
     val latestDismissed by rememberUpdatedState(onDismissed)
-    val pull = remember { WindowPagePull(scope, opened) { latestDismissed() } }
+    val pull = remember {
+        WindowPagePull(scope, opened || reducedMotion, reducedMotion) { latestDismissed() }
+    }
+    SideEffect { pull.reducedMotion = reducedMotion }
     LaunchedEffect(pull) {
         pull.settle()
         opened = true
@@ -105,12 +110,7 @@ fun OkouPreviewWindowPage(
                 .drawBehind {
                     drawRect(Color.Black.copy(alpha = SlideOverScrimMaxAlpha * (1f - pull.away)))
                 }
-                .layout { measurable, constraints ->
-                    val page = measurable.measure(constraints)
-                    layout(page.width, page.height) {
-                        page.place(0, (pull.away * page.height).roundToInt())
-                    }
-                },
+                .graphicsLayer { translationY = pull.away * size.height },
         ) {
             content(pull::dismiss)
         }
@@ -121,6 +121,7 @@ fun OkouPreviewWindowPage(
 private class WindowPagePull(
     private val scope: CoroutineScope,
     opened: Boolean,
+    var reducedMotion: Boolean,
     private val onDismissed: () -> Unit,
 ) : OkouPagePull() {
     private val position = Animatable(if (opened) 0f else 1f)
@@ -155,6 +156,10 @@ private class WindowPagePull(
     }
 
     private suspend fun slideTo(place: Float) {
+        if (reducedMotion) {
+            position.snapTo(place)
+            return
+        }
         val left = (OkouMotion.pageMillis * abs(place - position.value)).roundToInt()
         position.animateTo(place, tween(left, easing = OkouMotion.pageEasing))
     }

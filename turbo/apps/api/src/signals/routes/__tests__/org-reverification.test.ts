@@ -200,6 +200,24 @@ test("stale Team sessions cannot grant a device service or authorize an interact
   const audit = setupApp({ context, routes: auditEventsRoutes })(
     auditEventsContract,
   );
+  const attempts = await accept(
+    audit.list({ headers, query: { connectionId: deviceId } }),
+    [200],
+  );
+  expect(attempts.body.events).toMatchObject([
+    {
+      action: "connection.accessed",
+      outcome: "denied",
+      connectionKind: null,
+      details: { operation: "terminal", status: 403 },
+    },
+    {
+      action: "connection.accessed",
+      outcome: "denied",
+      connectionKind: null,
+      details: { operation: "remote_desktop", status: 403 },
+    },
+  ]);
   const log = await accept(
     audit.list({ headers, query: { type: "security" } }),
     [200],

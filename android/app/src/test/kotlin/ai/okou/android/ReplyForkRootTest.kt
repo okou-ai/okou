@@ -1,20 +1,15 @@
 package ai.okou.android
 
-import ai.okou.android.chat.ComposerJournalStore
-import ai.okou.android.chat.DraftInput
-import ai.okou.android.chat.encodeVoiceWav
+import ai.okou.android.chat.*
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import java.util.concurrent.CountDownLatch
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.JsonPrimitive
-import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.junit.*
+import org.junit.Assert.*
+import org.robolectric.annotation.*
 
 class ReplyForkTestApplication : TestOkouApplication() {
     internal val fixture = ComposerApiFixture(simulateHistory = false)
@@ -45,6 +40,12 @@ internal class ReplyForkRootTest : MainActivityFixture() {
     private val app
         get() = compose.activity.application as ReplyForkTestApplication
 
+    private fun openChatForFork(): SemanticsMatcher {
+        app.readDrafts.countDown()
+        awaitLabel("Personal chat").performClick()
+        return hasContentDescription("More reply actions")
+    }
+
     @After
     fun close() {
         app.readDrafts.countDown()
@@ -55,9 +56,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
     fun settingsBackPreviewsTheForkActionWithoutExposingItToInput() {
-        app.readDrafts.countDown()
-        awaitLabel("Personal chat").performClick()
-        val fork = hasContentDescription("More reply actions")
+        val fork = openChatForFork()
         waitExists(fork)
         val actions = hasContentDescription("Chat actions")
         waitExists(actions)
@@ -74,7 +73,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
         back.assertSlides(settings)
         back.commit()
         node(actions).assertIsDisplayed()
-        node(fork).assertIsDisplayed().performClick()
+        node(fork).assertDisplayedAndClick()
         text("Fork from here").performClick()
         assertDisplayed("Forked from Personal chat")
     }
@@ -99,9 +98,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
 
     @Test
     fun forkVoiceDraftCanBePlayedInTheSheet() {
-        app.readDrafts.countDown()
-        awaitLabel("Personal chat").performClick()
-        val fork = hasContentDescription("More reply actions")
+        val fork = openChatForFork()
         waitExists(fork)
         clickThrough(node(fork), text("Fork from here"))
         assertDisplayed("Fork chat")
@@ -142,14 +139,10 @@ internal class ReplyForkRootTest : MainActivityFixture() {
             .assertIsDisplayed()
         node(editor and sheet).performTextInput("Try another approach")
         val model = hasTestTag("composer-model") and sheet and isEnabled()
-        waitExists(model)
-        node(model).performClick()
+        awaitMatch(model).performClick()
         val picker = hasTestTag("model-picker")
-        val row = hasTestTag("chat-model-list") and isEnabled()
-        waitExists(row)
-        node(row).performClick()
-        val choice = hasText("Claude Sonnet 5") and hasAnyAncestor(picker)
-        awaitMatch(choice).performClick()
+        awaitMatch(hasTestTag("chat-model-list") and isEnabled()).performClick()
+        awaitMatch(hasText("Claude Sonnet 5") and hasAnyAncestor(picker)).performClick()
         node(
                 SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and
                     hasAnyAncestor(hasAnyDescendant(picker)),
@@ -185,9 +178,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
 
     @Test
     fun phoneChatExitRetainsTopBarChromeAndReplyForkIcon() {
-        app.readDrafts.countDown()
-        awaitLabel("Personal chat").performClick()
-        val fork = hasContentDescription("More reply actions")
+        val fork = openChatForFork()
         val actions = hasContentDescription("Chat actions")
         waitExists(fork)
         node(actions).assertIsDisplayed()
@@ -201,15 +192,12 @@ internal class ReplyForkRootTest : MainActivityFixture() {
             assertMissing(node(actions), node(fork))
             advanceAndSettle(300)
         }
-        tag("chat_list").assertIsDisplayed()
-        unmergedTag("conversation").assertDoesNotExist()
+        assertDisplayedWithout(tag("chat_list"), unmergedTag("conversation"))
     }
 
     @Test
     fun outsideTapInForkSheetDismissesMentionSuggestionPopup() {
-        app.readDrafts.countDown()
-        awaitLabel("Personal chat").performClick()
-        val fork = hasContentDescription("More reply actions")
+        val fork = openChatForFork()
         waitExists(fork)
         clickThrough(node(fork), text("Fork from here"))
 

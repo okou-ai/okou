@@ -2870,4 +2870,47 @@ describe("okou mcp command", () => {
 
     expect(outputText(consoleError)).toContain("timed out after 1s");
   });
+
+  it("reports command timeout when the SDK request timer fires just before Date.now reaches the deadline", async () => {
+    const base = 1_700_000_000_000;
+    let phase: "deadline" | "connect" | "catch" = "deadline";
+    using _clock = vi.spyOn(Date, "now").mockImplementation(() => {
+      if (phase === "deadline") {
+        return base;
+      }
+      if (phase === "connect") {
+        phase = "catch";
+        return base + 990;
+      }
+      return base + 999;
+    });
+    server.use(
+      http.get("http://localhost:3000/api/mcp-connectors", () => {
+        phase = "connect";
+        return HttpResponse.json({
+          connectors: [runMcpConnector()],
+        });
+      }),
+      http.post(MCP_ENDPOINT, async ({ request }) => {
+        await waitForRequestAbort(request);
+        return HttpResponse.json({});
+      }),
+    );
+
+    await expect(
+      mcpCommand.parseAsync([
+        "node",
+        "okou",
+        "call",
+        "_acme-mcp",
+        "search",
+        "--input",
+        "{}",
+        "--timeout",
+        "1s",
+      ]),
+    ).rejects.toThrow("process.exit called");
+
+    expect(outputText(consoleError)).toContain("timed out after 1s");
+  });
 });

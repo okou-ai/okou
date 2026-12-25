@@ -40,6 +40,8 @@ export interface AgentRunLaunchSnapshotV5 {
   titleOnCompletion?: true;
   chatLaunch?: ChatLaunchTail;
   creditSteerThreshold?: number;
+  /** HKDF-keyed HMAC-SHA256 digest of the Codex binding's normalized member identity at launch. */
+  codexMemberDigest?: string;
   framework: "claude-code" | "codex" | "pi" | "antigravity";
   runnerProfile: string;
 }

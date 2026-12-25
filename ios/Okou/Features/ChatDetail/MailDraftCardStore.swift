@@ -57,7 +57,7 @@ final class MailDraftCardStore {
   }
   var isWorking: Bool { snapshot(of: attempt).isWorking }
   var requiresReadback: Bool { snapshot(of: attempt).requiresReadback }
-  var error: String? { snapshot(of: attempt).error }
+  var error: MailDraftFailure? { snapshot(of: attempt).error }
   var sentCount: Int { snapshot(of: attempt).sentCount }
 
   init(
@@ -329,7 +329,7 @@ final class MailDraftCardStore {
       $0.isWorking = false
       $0.requiresReadback = transition.requiresReadback
       $0.canRetryAfterRead = false
-      $0.error = transition.error
+      $0.error = transition.error.map(MailDraftFailure.inline)
       if transition.incrementSent { $0.sentCount += 1 }
     }
   }
@@ -340,7 +340,7 @@ final class MailDraftCardStore {
       $0.isWorking = false
       $0.requiresReadback = false
       $0.canRetryAfterRead = false
-      $0.error = message
+      $0.error = .inline(message)
     }
   }
 
@@ -350,7 +350,7 @@ final class MailDraftCardStore {
       $0.isWorking = false
       $0.requiresReadback = true
       $0.canRetryAfterRead = false
-      if let message { $0.error = message }
+      if let message { $0.error = .inline(message) }
     }
   }
 
@@ -576,8 +576,12 @@ extension MailDraftCardStore {
         let failure = MailDraftMutationFailure(
           error: error, sending: sending, reviewedGmail: gmail != nil)
         let checkingApproval = gmail?.awaitingApproval == true
+        let reviewedSendFailed = gmail?.action == .send && requiresReadback && !checkingApproval
         update {
-          $0.error = checkingApproval ? ChatRequestFailure.message(for: error) : failure.message
+          let message = checkingApproval ? ChatRequestFailure.message(for: error) : failure.message
+          $0.error =
+            reviewedSendFailed
+            ? .reviewedSend(MailSendNotice(batchID: batchID, message: message)) : .inline(message)
           if failure.isRateLimited || action == .read {
             // Confirmed not accepted by the provider; keep the draft ready for explicit retry
             // without triggering a GET readback storm while rate-limited.
@@ -644,7 +648,8 @@ extension MailDraftCardStore {
       }
       guard reviewedSend != nil, target?.id == id, target?.matches(draft) == true else {
         update {
-          $0.error = String(localized: "This draft changed. Review it again.", table: "MailBatch")
+          $0.error = .inline(
+            String(localized: "This draft changed. Review it again.", table: "MailBatch"))
         }
         return nil
       }
@@ -657,7 +662,9 @@ extension MailDraftCardStore {
     guard reviewsGmail, target?.matches(draft) == true, target?.id == id,
       draft.provider != "gmail" || (reviewedSend != nil && draft.gmailMessageId?.isEmpty == false)
     else {
-      update { $0.error = String(localized: "This draft changed. Review it before sending.") }
+      update {
+        $0.error = .inline(String(localized: "This draft changed. Review it before sending."))
+      }
       return nil
     }
     return draft
@@ -684,7 +691,8 @@ extension MailDraftCardStore {
         try stateStore.set(confirm, latest)
         update {
           $0.requiresReadback = latest?.status == .sending
-          $0.error = String(localized: "This draft changed. Review it again.", table: "MailBatch")
+          $0.error = .inline(
+            String(localized: "This draft changed. Review it again.", table: "MailBatch"))
         }
         return
       case .updated(let updated):

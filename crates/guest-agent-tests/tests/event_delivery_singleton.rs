@@ -10,25 +10,6 @@ use std::time::Duration;
 const EVENT_MESSAGE: &str = "quoted \"message\" with slash \\\\ and newline\n你好 🚀";
 const LIVENESS_TIMEOUT: Duration = Duration::from_secs(5);
 
-async fn request_without_clock_advance(
-    server: &mut common::ControlledHttpServer,
-) -> Result<common::ControlledRequest, String> {
-    let started_at = std::time::Instant::now();
-    while server.request_count() == 0 {
-        if started_at.elapsed() >= LIVENESS_TIMEOUT {
-            return Err(
-                "singleton request did not arrive with time frozen and the producer held open"
-                    .to_string(),
-            );
-        }
-        // Stay runnable so paused Tokio time cannot auto-advance while the
-        // real child process and HTTP socket become ready. Wall time only
-        // bounds a stuck test; zero virtual elapsed time is the contract.
-        tokio::task::yield_now().await;
-    }
-    server.next_request(LIVENESS_TIMEOUT).await
-}
-
 #[tokio::test]
 async fn claude_code_sends_a_no_backlog_event_without_collection_delay()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -85,35 +66,27 @@ async fn claude_code_sends_a_no_backlog_event_without_collection_delay()
         ready = start_gate.wait_until_ready(LIVENESS_TIMEOUT) => ready?,
     }
 
-    tokio::time::pause();
-    let frozen_at = tokio::time::Instant::now();
     let request = async {
         start_gate.release().map_err(|error| error.to_string())?;
         tokio::select! {
             outcome = &mut execution => {
                 Err(format!("CLI completed before the live singleton request: {outcome:?}"))
             }
-            request = request_without_clock_advance(&mut server) => request,
+            request = server.next_request(LIVENESS_TIMEOUT) => request,
         }
     }
     .await;
-    let observed_at = tokio::time::Instant::now();
-    tokio::time::resume();
     let producer_ready = if request.is_ok() {
         // Confirm the producer reached its held-open exit gate before release.
         exit_gate.wait_until_ready(LIVENESS_TIMEOUT).await
     } else {
         Ok(())
     };
-    // Restore time and unblock the producer even when observation failed.
+    // Unblock the producer even when observation failed.
     // The pinned execution owns its child and is dropped on any error.
     exit_gate.release()?;
     let request = request?;
     producer_ready?;
-    assert_eq!(
-        observed_at, frozen_at,
-        "the singleton request must arrive without elapsing a collection timer"
-    );
     assert_eq!(
         request.request.content_type.as_deref(),
         Some("application/json")

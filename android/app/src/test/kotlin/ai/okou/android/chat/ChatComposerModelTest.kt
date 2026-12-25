@@ -2,45 +2,18 @@
 
 package ai.okou.android.chat
 
-import ai.okou.android.AppFilesFixture
-import ai.okou.android.CHAT_DATE
-import ai.okou.android.CHAT_EVENT
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.CHAT_PROJECT
-import ai.okou.android.TestOkouApplication
-import ai.okou.android.advanceAndRun
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.RequiredUpdate
-import ai.okou.android.api.expectFailure
-import ai.okou.android.api.generated.AcceptedInput
-import ai.okou.android.api.generated.CanonicalOptional
-import ai.okou.android.api.generated.ComposerDraft
-import ai.okou.android.api.generated.CreateThreadRequest
+import ai.okou.android.*
+import ai.okou.android.api.*
+import ai.okou.android.api.generated.*
 import ai.okou.android.api.generated.CreateThreadRequestReasoningEffort as ReasoningEffort
-import ai.okou.android.api.generated.CreateThreadRequestServiceTier
-import ai.okou.android.api.generated.CreatedThread
-import ai.okou.android.api.generated.DraftReceipt
-import ai.okou.android.api.generated.SendRequestVariant1
-import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant9
-import ai.okou.android.api.generated.SendRequestVariant4
 import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant2 as ProjectDest
 import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant3 as NewProjectDest
-import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.chat.ComposerEntry as Entry
+import ai.okou.android.chat.ComposerInlineMention as Mention
+import ai.okou.android.chat.ComposerPrefillResult as PrefillResult
 import ai.okou.android.chat.TextDisposition as Disposition
-import ai.okou.android.drainScopeJobs
-import ai.okou.android.runStep
-import ai.okou.android.settings.DefaultModelChoice
-import ai.okou.android.settings.DefaultModelOptions
-import ai.okou.android.settings.DefaultModelPreference
-import ai.okou.android.settings.DefaultModelRecord
-import ai.okou.android.settings.DefaultModelState
-import ai.okou.android.settings.ModelEffort
-import ai.okou.android.settings.ModelSetting
-import ai.okou.android.settleAfter
-import ai.okou.android.testModel
-import ai.okou.android.withTestMain
+import ai.okou.android.settings.*
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.pm.ProviderInfo
@@ -48,30 +21,19 @@ import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
 import android.provider.OpenableColumns
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.*
 import androidx.test.core.app.ApplicationProvider
-import java.io.File
-import java.io.IOException
-import java.io.InputStream
+import java.io.*
 import java.net.ConnectException
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.async
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
-import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
@@ -172,8 +134,12 @@ internal class AttachmentMetadataProvider(
     private val displayName: String?,
     private val size: Long?,
     private val streamTypes: Array<String>? = null,
-    private val failure: RuntimeException? = null,
+    var failure: RuntimeException? = null,
 ) : StubContentProvider() {
+    val getTypeCalls = AtomicInteger()
+    val getStreamTypesCalls = AtomicInteger()
+    val queryCalls = AtomicInteger()
+
     override fun query(
         uri: Uri,
         projection: Array<out String>?,
@@ -181,6 +147,7 @@ internal class AttachmentMetadataProvider(
         selectionArgs: Array<out String>?,
         sortOrder: String?,
     ): Cursor {
+        queryCalls.incrementAndGet()
         failure?.let { throw it }
         return MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)).apply {
             addRow(arrayOf<Any?>(displayName, size))
@@ -188,11 +155,15 @@ internal class AttachmentMetadataProvider(
     }
 
     override fun getType(uri: Uri): String? {
+        getTypeCalls.incrementAndGet()
         failure?.let { throw it }
         return type
     }
 
-    override fun getStreamTypes(uri: Uri, mimeTypeFilter: String): Array<String>? = streamTypes
+    override fun getStreamTypes(uri: Uri, mimeTypeFilter: String): Array<String>? {
+        getStreamTypesCalls.incrementAndGet()
+        return streamTypes
+    }
 }
 
 internal fun stubAttachmentService(
@@ -213,9 +184,9 @@ internal fun stubAttachmentService(
         ) = save(target, text, attachments)
     }
 
-internal fun failingInputStream(message: String = "The file is unreadable"): InputStream =
+internal fun failingInputStream(): InputStream =
     object : InputStream() {
-        override fun read(): Int = throw IOException(message)
+        override fun read(): Int = throw IOException("The file is unreadable")
     }
 
 internal fun ComposerJournalStore.registerAttachment(
@@ -242,10 +213,9 @@ internal abstract class ChatComposerModelTestFixture : AppFilesFixture() {
     protected val existing = ComposerTarget(threadId = CHAT_PERSONAL)
 
     protected fun forwardedChatSource() =
-        Json.parseToJsonElement(
-                """{"type":"chat_thread","threadId":"$CHAT_PERSONAL","runId":"$CHAT_EVENT","titleSnapshot":"Original"}""",
-            )
-            .jsonObject
+        parseJsonObject(
+            """{"type":"chat_thread","threadId":"$CHAT_PERSONAL","runId":"$CHAT_EVENT","titleSnapshot":"Original"}""",
+        )
 
     protected fun registerStubProvider(authority: String, provider: ContentProvider) {
         provider.attachInfo(app, ProviderInfo().apply { this.authority = authority })
@@ -394,7 +364,7 @@ internal abstract class ChatComposerModelTestFixture : AppFilesFixture() {
             }
         }
 
-        fun enableAttachments(beforeUpload: (DraftChatAttachment) -> Unit = {}) {
+        fun enableAttachments(beforeUpload: (DraftChatAttachment) -> Unit = {}): Unit =
             setAttachmentService(
                 upload = { file, attachment ->
                     beforeUpload(attachment)
@@ -407,7 +377,6 @@ internal abstract class ChatComposerModelTestFixture : AppFilesFixture() {
                     )
                 },
             )
-        }
 
         fun setAttachmentService(
             upload: suspend (File, DraftChatAttachment) -> ChatAttachmentReference,
@@ -721,30 +690,23 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
                 plainDraftDocument(
                     "Review @Notes",
                     listOf(file),
-                    mentions = listOf(ComposerInlineMention(7, 13, other)),
+                    mentions = listOf(Mention(7, 13, other)),
                 )
             val model = openModel(create, projectTarget)
-            assertEquals(
-                ComposerPrefillResult.Ready,
-                model.prefillComputer(CHAT_PERSONAL, "Mac", CHAT_PROJECT),
-            )
+            val actual = model.prefillComputer(CHAT_PERSONAL, "Mac", CHAT_PROJECT)
+            assertEquals(PrefillResult.Ready, actual)
             advanceUntilIdle()
             val content = checkNotNull(service.drafts[workspaceDraft]?.editableContent())
             assertEquals("@Mac Review @Notes", content.text)
-            assertEquals(
-                listOf(ComposerInlineMention(0, 4, target), ComposerInlineMention(12, 18, other)),
-                content.mentions,
-            )
+            assertEquals(listOf(Mention(0, 4, target), Mention(12, 18, other)), content.mentions)
             assertEquals(listOf(file), content.attachments)
             assertEquals(
                 content.mentions,
                 store.journal().drafts.getValue(workspaceDraft.key).mentions,
             )
             assertTrue(service.firstInputs.isEmpty())
-            assertEquals(
-                ComposerPrefillResult.Ready,
-                model.prefillComputer(CHAT_PERSONAL, "Mac", CHAT_PROJECT),
-            )
+            val actualPrefillComputer = model.prefillComputer(CHAT_PERSONAL, "Mac", CHAT_PROJECT)
+            assertEquals(PrefillResult.Ready, actualPrefillComputer)
             assertEquals(content.text, model.entry(projectTarget).text)
             settleAfter { model.send(projectTarget) }
             val sent = service.firstInputs.single()
@@ -779,20 +741,15 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
     fun rejectedComputerChatKeepsTheBoundReferenceAndUnboundTextDistinct() =
         checkOpened(homeTarget) { service, _, model ->
             settleAfter { model.edit(homeTarget, "@Mac is a label") }
-            assertEquals(
-                ComposerPrefillResult.Ready,
-                model.prefillComputer(CHAT_PERSONAL, "Mac", null),
-            )
+            assertEquals(PrefillResult.Ready, model.prefillComputer(CHAT_PERSONAL, "Mac", null))
             advanceUntilIdle()
             service.firstWrite = { throw httpError(409, "CONFLICT") }
             runStep { model.send(homeTarget) }
             assertNull(model.entry(homeTarget).pending)
             assertEquals("@Mac @Mac is a label", model.entry(homeTarget).text)
             val bound = ComposerMentionTarget.Computer(CHAT_PERSONAL, "Mac")
-            assertEquals(
-                listOf(ComposerInlineMention(0, 4, bound)),
-                model.uiState.value.mentions(homeTarget),
-            )
+            val expectedList = listOf(Mention(0, 4, bound))
+            assertEquals(expectedList, model.uiState.value.mentions(homeTarget))
         }
 
     @Test
@@ -817,14 +774,14 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
             assertFalse(prefill.isCompleted)
 
             runStep { refresh.complete(Unit) }
-            assertEquals(ComposerPrefillResult.Ready, prefill.await())
+            assertEquals(PrefillResult.Ready, prefill.await())
             assertEquals("/release-review Current draft", model.entry(homeTarget).text)
             advanceAndRun(500)
 
             service.readinessFailure = networkError("Could not check workspace readiness")
             val failed = async { model.prefillNew("/another-workflow ") }
             runCurrent()
-            assertEquals(ComposerPrefillResult.NetworkFailed, failed.await())
+            assertEquals(PrefillResult.NetworkFailed, failed.await())
             assertEquals("/release-review Current draft", model.entry(homeTarget).text)
         }
 
@@ -902,14 +859,8 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
         check { service, store, create ->
             val a = ComposerTarget(projectId = "a")
             val b = ComposerTarget(projectId = "b")
-            val legacy =
-                ComposerJournal(
-                    entries =
-                        mapOf(
-                            a.key to ComposerEntry(text = "A"),
-                            b.key to ComposerEntry(text = "B"),
-                        ),
-                )
+            val entries = mapOf(a.key to Entry(text = "A"), b.key to Entry(text = "B"))
+            val legacy = ComposerJournal(entries = entries)
             store.persist(identity, legacy).await()
             val model = openModel(create, a, settle = true)
             assertEquals("A", model.entry(b).text)
@@ -921,7 +872,7 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
         }
         check { service, store, create ->
             service.drafts[existingRemote] = plainDraftDocument("Current Web draft")
-            val old = ComposerJournal(entries = mapOf(existing.key to ComposerEntry(text = "Old")))
+            val old = ComposerJournal(entries = mapOf(existing.key to Entry(text = "Old")))
             store.persist(identity, old).await()
             assertEquals("Current Web draft", openModel(create, settle = true).entry().text)
             assertEquals("Old", store.journal().legacyDrafts.getValue(existing.key))
@@ -1062,11 +1013,8 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
                     userMessage = wireMessage(listOf(textDraftPart(prompt))),
                     hasTextContent = true,
                 )
-            val entry =
-                ComposerEntry(
-                    pending = PendingText(eventId, CHAT_PERSONAL, null, input, TextStage.Sending),
-                    suggestionOption = "preset",
-                )
+            val pending = PendingText(eventId, CHAT_PERSONAL, null, input, TextStage.Sending)
+            val entry = Entry(pending = pending, suggestionOption = "preset")
             val journal = ComposerJournal(format = 5, entries = mapOf(cardTarget.key to entry))
             store.persist(identity, journal).await()
             val model = create(false, identity)
@@ -1188,8 +1136,8 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
             ComposerJournal(
                 entries =
                     mapOf(
-                        existing.key to ComposerEntry("saved existing"),
-                        "new:$CHAT_PROJECT" to ComposerEntry("项目 draft"),
+                        existing.key to Entry("saved existing"),
+                        "new:$CHAT_PROJECT" to Entry("项目 draft"),
                     ),
             )
         withJournalStore { store ->
@@ -1259,10 +1207,6 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
             service.failFirstWrite(error = { httpError(422) })
             val rejected = model.sendCustom(skip = skip)
             advanceUntilIdle()
-            withContext(Dispatchers.IO) {
-                val deadline = System.nanoTime() + 5_000_000_000L
-                while (failedFile.exists() && System.nanoTime() < deadline) Thread.yield()
-            }
 
             assertNull(rejected)
             assertEquals("Follow up", model.entry(cardTarget).text)
@@ -1304,15 +1248,15 @@ internal class ChatComposerSuggestionDraftTest : ChatComposerModelTestFixture() 
     @Test
     fun malformedQuoteLeavesTheDraftAndSuggestionReceiptUntouched() = check { service, _, create ->
         val original =
-            Json.parseToJsonElement(
-                    """{"draftAttachments":null,"draftUserMessage":{"version":1,"parts":[
+            parseJsonObject(
+                """{"draftAttachments":null,"draftUserMessage":{"version":1,"parts":[
                         {"type":"additional_info","text":"Context"},
                         {"type":"feedback","quote":"Q","eventId":"$CHAT_EVENT","note":[
                             {"type":"artifact","artifactId":"$CHAT_PROJECT","titleSnapshot":"Plan"}
                         ]}
                     ]}}""",
-                )
-                .jsonObject
+            )
+
         service.drafts[existingRemote] = original
         val model = openIdle(create)
         val result = runCatching {
@@ -1328,18 +1272,18 @@ internal class ChatComposerSuggestionDraftTest : ChatComposerModelTestFixture() 
 
     @Test
     fun malformedPresetSourceCannotBecomeAdditionalContext() = checkOpened { service, _, model ->
-        val source = Json.parseToJsonElement("""{"type":"source","kind":"slack"}""").jsonObject
+        val source = parseJsonObject("""{"type":"source","kind":"slack"}""")
         val original =
             plainDraftDocument("Keep", structuredParts = listOf(textDraftPart("Keep"), source))
         service.drafts[existingRemote] = original
         val preset =
-            Json.parseToJsonElement(
-                    """{"draftAttachments":null,"draftUserMessage":{"version":1,"parts":[
+            parseJsonObject(
+                """{"draftAttachments":null,"draftUserMessage":{"version":1,"parts":[
                         {"type":"source","kind":"mcp","clientId":" "},
                         {"type":"artifact","artifactId":"$CHAT_PROJECT","titleSnapshot":"Plan"}
                     ]}}""",
-                )
-                .jsonObject
+            )
+
         val result = runCatching {
             model.prependSuggestion("card", "preset", CHAT_PERSONAL, preset)
         }
@@ -1589,10 +1533,9 @@ internal class ChatSentDraftMarkerTest : ChatComposerModelTestFixture() {
                 "chromeProfiles":[{"profileId":"invalid","name":"Work"}]}"""
         val part =
             if (inQuote) """{"type":"feedback","quote":"Try","note":[$computer]}""" else computer
-        return Json.parseToJsonElement(
-                """{"draftUserMessage":{"version":1,"parts":[$part]},"draftAttachments":null}""",
-            )
-            .jsonObject
+        return parseJsonObject(
+            """{"draftUserMessage":{"version":1,"parts":[$part]},"draftAttachments":null}""",
+        )
     }
 
     private fun checkReadOnlyReplacement(replacement: JsonObject, retry: Boolean = false) =
@@ -1841,11 +1784,9 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
                     "oversized.txt",
                     failure = AttachmentFailure.TooLarge,
                 )
+            val path = "/artifacts/cc81471c8d954c6397aca8272bedd543.txt"
             val ready =
-                textAttachmentRef(
-                        id = "926dfbef-07ff-4e5d-9a76-89dd56f0f361",
-                        path = "/artifacts/cc81471c8d954c6397aca8272bedd543.txt",
-                    )
+                textAttachmentRef(id = "926dfbef-07ff-4e5d-9a76-89dd56f0f361", path = path)
                     .restoredAttachment()
             store.persistDraft(existing, "Keep this draft", listOf(oversized, ready))
             val model = openModel(create, settle = true)
@@ -1866,10 +1807,8 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             assertEquals(ready, result.last())
             runStep { model.send(existing) }
             assertEquals("Keep this draft", service.requests.single().prompt)
-            assertEquals(
-                result.map { it.reference?.part() },
-                service.requests.single().userMessage.parts.drop(1),
-            )
+            val expected = result.map { it.reference?.part() }
+            assertEquals(expected, service.requests.single().userMessage.parts.drop(1))
         }
 
     private class StorageGate {
@@ -1925,11 +1864,7 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
 
     @Test
     fun fileReadFollowsOrKeepsTheFollowUpDependingOnWhereThePickerStarted() {
-        fun verify(
-            initial: ComposerTarget,
-            openNext: ComposerTarget?,
-            keepsInPicker: Boolean,
-        ) {
+        fun verify(initial: ComposerTarget, openNext: ComposerTarget?, keepsInPicker: Boolean) {
             val gate = StorageGate()
             check(storageDispatcher = gate::wrap) { service, store, create ->
                 val (model, receipt, id, thread) =
@@ -2005,15 +1940,11 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             }
 
             val ready = model.uiState.first { it.canSend(existing) }
-            assertEquals(
-                listOf("first.txt", "second.txt"),
-                ready.attachments(existing).map { it.filename },
-            )
+            val expectedList = listOf("first.txt", "second.txt")
+            assertEquals(expectedList, ready.attachments(existing).map { it.filename })
             runStep { model.send(existing) }
-            assertEquals(
-                ready.attachments(existing).map { it.reference?.part() },
-                service.requests.single().userMessage.parts,
-            )
+            val expected = ready.attachments(existing).map { it.reference?.part() }
+            assertEquals(expected, service.requests.single().userMessage.parts)
         }
     }
 
@@ -2252,10 +2183,8 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             assertEquals(2, service.requests.size)
             val second = service.requests.last().clientEventId
             assertEquals(second, model.entry().receipt!!.eventId)
-            assertEquals(
-                service.requests.map { it.clientEventId },
-                model.messages().map { it.eventId },
-            )
+            val expected = service.requests.map { it.clientEventId }
+            assertEquals(expected, model.messages().map { it.eventId })
             runStep { gate.complete(Unit) }
             assertEquals(second, model.entry().receipt!!.eventId)
             assertEquals(Disposition.Accepted, model.entry().receipt!!.disposition)

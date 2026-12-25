@@ -425,12 +425,9 @@ ci_script_path_matches() {
     .github/scripts/artifacts/verify-okou-cli-artifact.sh | \
     .github/scripts/checks/install-subscription-usage-clis.sh | \
     .github/scripts/api-worker-preview.cjs | \
-    .github/scripts/api-worker-preview.test.cjs | \
-    .github/scripts/api-worker-workflow.test.cjs | \
     .github/scripts/neon-preview-branch.sh | \
     .github/scripts/resolve-app-preview-url.sh | \
-    .github/scripts/resolve-build-commit-sha.sh | \
-    .github/scripts/verify-api-worker-preview.sh)
+    .github/scripts/resolve-build-commit-sha.sh)
       if [ "$scope" = "turbo" ]; then return 0; fi
       return 1
       ;;

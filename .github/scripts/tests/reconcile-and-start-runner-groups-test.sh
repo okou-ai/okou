@@ -48,6 +48,17 @@ if [ "$*" = "bash -s -- $RUNNER_DIR" ]; then
   bash -s -- "${MOCK_REMOTE_ROOT}/${host}"
   exit 0
 fi
+if [ "$1" = "bash" ] && [ "$2" = "-s" ] && [ "$3" = "--" ] && [ "$#" -eq 5 ]; then
+  if [ "${MOCK_FAILURE:-none}" = inspect-ssh ]; then
+    echo "ssh: connection reset" >&2
+    exit 255
+  fi
+  shift 3
+  script_body=$(cat)
+  script_body=${script_body//\/var\/lib\/vm0-runner/${MOCK_REMOTE_ROOT}\/${host}\/var\/lib\/vm0-runner}
+  bash -s -- "$@" <<<"$script_body"
+  exit 0
+fi
 if [[ "$*" == "bash -s -- ${BIN_DIR}/runner.recovery."* ]]; then
   shift 3
   mapped_args=()
@@ -72,6 +83,10 @@ service_name=$(printf '%s\n' "$*" | sed -n "s/.*--name ['\"]*\\([a-z0-9-]*\\).*/
 case "$*" in
   "test -x ${BIN_DIR}/runner") ;;
   "sudo ${BIN_DIR}/runner config "*)
+    if [ "${MOCK_FAILURE:-none}" = config-missing-snapshot ]; then
+      echo "error: config error: profile vm0/default snapshot is incomplete: snapshot complete marker is invalid" >&2
+      exit 1
+    fi
     printf '%s\n' "$*" >"${MOCK_REMOTE_ROOT}/${host}/config"
     ;;
   "sudo ${BIN_DIR}/runner service stop "*)
@@ -115,6 +130,23 @@ cat >"${tmp_dir}/bin/sudo" <<'SH'
 exec "$@"
 SH
 chmod +x "${tmp_dir}/bin/sudo"
+
+cat >"${tmp_dir}/bin/gh" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+if [ "${1:-}" = "api" ] && [[ "${2:-}" == "repos/okou-ai/okou/actions/runs/42/jobs"* ]]; then
+  cat <<'JSON'
+{"jobs":[
+  {"id":9900,"name":"Runner image (arm64) / Build runner image (arm64)","html_url":"https://github.com/okou-ai/okou/actions/runs/42/job/9900"},
+  {"id":9901,"name":"Runner image (x86_64) / Build runner image (x86_64)","html_url":"https://github.com/okou-ai/okou/actions/runs/42/job/9901"}
+]}
+JSON
+  exit 0
+fi
+echo "unexpected gh command: $*" >&2
+exit 1
+SH
+chmod +x "${tmp_dir}/bin/gh"
 
 cat >"${tmp_dir}/bin/curl" <<'PYTHON'
 #!/usr/bin/env python3
@@ -191,7 +223,10 @@ run_case() {
     axiom_sessions_token=fixture-session=token
     axiom_telemetry_token=fixture-telemetry=token
   fi
-  local host host_index=0
+  local host host_index=0 rootfs_hash snapshot_hash
+  local rootfs_map='{"arm-1":"rootfs-arm","x86-1":"rootfs-x86-1","x86-2":"rootfs-x86-2"}'
+  local snapshot_map='{"arm-1":"snapshot-arm","x86-1":"snapshot-x86-1","x86-2":"snapshot-x86-2"}'
+  local producer_run_map='{"arm-1":{"runId":"42","runUrl":"https://github.com/okou-ai/okou/actions/runs/42","target":"aarch64-unknown-linux-musl"},"x86-1":{"runId":"42","runUrl":"https://github.com/okou-ai/okou/actions/runs/42","target":"x86_64-unknown-linux-musl"},"x86-2":{"runId":"42","runUrl":"https://github.com/okou-ai/okou/actions/runs/42","target":"x86_64-unknown-linux-musl"}}'
   if [ ! -d "$case_dir" ]; then
     for host in arm-1 x86-1 x86-2; do
       host_index=$((host_index + 1))
@@ -204,6 +239,23 @@ run_case() {
       fi
     done
   fi
+  for host in arm-1 x86-1 x86-2; do
+    rootfs_hash=$(jq -r --arg h "$host" '.[$h]' <<<"$rootfs_map")
+    snapshot_hash=$(jq -r --arg h "$host" '.[$h]' <<<"$snapshot_map")
+    local image_dir="${case_dir}/${host}/var/lib/vm0-runner/images/${rootfs_hash}"
+    local snap_dir="${image_dir}/snapshots/${snapshot_hash}"
+    if [ "$failure" = missing-image ] && [ "$host" = "$selected_host" ]; then
+      rm -rf "$image_dir"
+    else
+      mkdir -p "$snap_dir"
+      touch "${image_dir}/rootfs.ext4" \
+        "${snap_dir}/.snapshot-complete" \
+        "${snap_dir}/snapshot.bin" \
+        "${snap_dir}/memory.bin" \
+        "${snap_dir}/cow.img" \
+        "${snap_dir}/cow.img.bitmap"
+    fi
+  done
   : >"${case_dir}/service.log"
 
   local status=0
@@ -213,19 +265,21 @@ run_case() {
     AXIOM_TOKEN_SESSIONS="$axiom_sessions_token" \
     AXIOM_TOKEN_TELEMETRY="$axiom_telemetry_token" \
     BIN_DIR="/var/lib/vm0-runner/bin/${job_ref}" \
+    GITHUB_RUN_ID=777 \
     JOB_REF="$job_ref" \
     METAL_HOSTS=arm-1,x86-1,x86-2 \
     METAL_USER=ci \
     OFFICIAL_RUNNER_SECRET=test-secret \
+    PRODUCER_RUN_MAP="$producer_run_map" \
     REPO=okou-ai/okou \
     GH_TOKEN=fixture-token \
-    ROOTFS_HASH_MAP='{"arm-1":"rootfs-arm","x86-1":"rootfs-x86-1","x86-2":"rootfs-x86-2"}' \
+    ROOTFS_HASH_MAP="$rootfs_map" \
     RUNNER_API_URL=https://api.example.test \
     RUNNER_DIR="/var/lib/vm0-runner/runners/${job_ref}" \
     RUNNER_GROUP="vm0/development-${service_ref}" \
     RUNNER_SERVICE_REF="$service_ref" \
     RUNNER_SHA_MAP="$runner_sha_map" \
-    SNAPSHOT_HASH_MAP='{"arm-1":"snapshot-arm","x86-1":"snapshot-x86-1","x86-2":"snapshot-x86-2"}' \
+    SNAPSHOT_HASH_MAP="$snapshot_map" \
     SELECTED_HOST="$selected_host" \
     VERCEL_BYPASS=test-bypass \
     AWS_ACCESS_KEY_ID=test-access \
@@ -244,6 +298,45 @@ run_case() {
     [ "$status" -eq 2 ] || fail "${case_name}: invalid placement must fail"
     [ ! -s "${case_dir}/service.log" ] || fail "${case_name}: invalid placement touched services"
     [ ! -s "${case_dir}/github-output" ] || fail "${case_name}: invalid placement published a receipt"
+    return
+  fi
+  if [ "$failure" = missing-image ] || [ "$failure" = inspect-ssh ]; then
+    [ "$status" -eq 1 ] || fail "${case_name}: ${failure} must fail deployment with status 1"
+    [ ! -s "${case_dir}/service.log" ] || fail "${case_name}: ${failure} must fail before stopping or starting services"
+    [ ! -s "${case_dir}/github-output" ] || fail "${case_name}: ${failure} published a deployment receipt"
+    host_index=0
+    for host in arm-1 x86-1 x86-2; do
+      host_index=$((host_index + 1))
+      [ -f "${case_dir}/${host}/${service_ref}-${host_index}" ] ||
+        fail "${case_name}: ${failure} retired existing service on ${host}"
+    done
+    if [ "$failure" = missing-image ]; then
+      grep -Fq '::error title=Missing runner image files on host::' "${case_dir}/output" ||
+        fail "${case_name}: missing host image error annotation absent"
+      grep -Fq 'gh run rerun --job 9901 --repo okou-ai/okou' "${case_dir}/output" ||
+        fail "${case_name}: missing targeted Runner Image job rerun command"
+      grep -Fq 'gh run rerun 42 --repo okou-ai/okou' "${case_dir}/output" ||
+        fail "${case_name}: missing full Runner Image run rerun command"
+      grep -Fq 'gh run rerun 777 --failed --repo okou-ai/okou' "${case_dir}/output" ||
+        fail "${case_name}: missing consumer failed-job rerun command"
+    else
+      grep -Fq "failed to inspect runner image files on ${selected_host}" "${case_dir}/output" ||
+        fail "${case_name}: expected SSH inspection failure diagnostic"
+      if grep -Fq 'Missing runner image files on host' "${case_dir}/output"; then
+        fail "${case_name}: SSH inspection failure must not report missing host image files"
+      fi
+    fi
+    return
+  fi
+  if [ "$failure" = config-missing-snapshot ]; then
+    [ "$status" -ne 0 ] || fail "${case_name}: runner config snapshot failure must fail deployment"
+    [ ! -f "${case_dir}/${selected_host}/${service_ref}-${selected_index}" ] ||
+      fail "${case_name}: failed config left selected service running"
+    [ ! -s "${case_dir}/github-output" ] || fail "${case_name}: failed config published a receipt"
+    grep -Fq '::error title=Missing runner image files on host::' "${case_dir}/output" ||
+      fail "${case_name}: runner config snapshot error must emit rerun guidance"
+    grep -Fq 'gh run rerun --job 9901 --repo okou-ai/okou' "${case_dir}/output" ||
+      fail "${case_name}: runner config snapshot error must name targeted producer job"
     return
   fi
   if [ "$failure" != none ]; then
@@ -313,6 +406,11 @@ run_case failed-health-check pr-9 x86-2 3 health
 run_case invalid-identity pr-9 x86-2 3 identity
 run_case failed-retirement pr-1 x86-1 2 retire
 run_case cancelled-start pr-9 x86-2 3 cancel
+run_case missing-host-image pr-1 x86-1 2 missing-image
+# Restoring the missing host image allows a retry of the same deployment to pass.
+run_case missing-host-image pr-1 x86-1 2 none
+run_case inspect-ssh-failure pr-1 x86-1 2 inspect-ssh
+run_case config-incomplete-snapshot pr-1 x86-1 2 config-missing-snapshot
 # A new staging image ref can select another host while service names stay fixed.
 run_case staging staging-000000000000 arm-1 1 none
 run_case staging staging-222222222222 x86-1 2 none

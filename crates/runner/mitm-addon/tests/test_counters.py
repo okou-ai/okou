@@ -8,9 +8,7 @@ from tests.usage_buffer_helpers import RecordingEnqueue, event
 
 def assert_counter_underflow_log(call, counter: str) -> None:
     message, fields = call.args
-    assert message == (
-        "Usage pending counter release had no matching admission; keeping counter non-negative."
-    )
+    assert message == "Usage underbilling signal"
     assert fields == {
         "type": "usage_underbilling",
         "reason": "usage_pending_counter_underflow",

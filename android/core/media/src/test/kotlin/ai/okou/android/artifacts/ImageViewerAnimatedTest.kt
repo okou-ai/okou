@@ -1,10 +1,8 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.LocalPlatformAnimationScale
-import ai.okou.android.ScopedEntryLifecycleOwner
-import ai.okou.android.designsystem.foundations.OkouLightColors
-import ai.okou.android.designsystem.foundations.OkouMotion
-import ai.okou.android.rememberSystemAnimationScale
+import ai.okou.android.*
+import ai.okou.android.artifacts.AnimatedImageTestFixtures as Images
+import ai.okou.android.designsystem.foundations.*
 import ai.okou.android.state.ArtifactImageViewerState
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -12,28 +10,19 @@ import android.graphics.drawable.Animatable
 import android.graphics.drawable.ColorDrawable
 import android.os.Looper
 import android.provider.Settings
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.*
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
@@ -49,16 +38,13 @@ import com.github.panpf.zoomimage.compose.ZoomState
 import com.github.panpf.zoomimage.compose.rememberZoomState
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
+import org.robolectric.*
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -145,12 +131,7 @@ class ImageViewerAnimatedTest {
 
     private fun pinnedFile(name: String, bytes: ByteArray, cacheKey: String): PinnedDiskFile {
         val file = File(temporary.root, name).apply { writeBytes(bytes) }
-        return PinnedDiskFile(
-            file = file,
-            cacheKey = cacheKey,
-            pin = { null },
-            discardUnreadable = {},
-        )
+        return PinnedDiskFile(file, cacheKey, pin = { null }, discardUnreadable = {})
     }
 
     private fun setViewerContent(
@@ -263,8 +244,7 @@ class ImageViewerAnimatedTest {
     fun activeAnimatedImagePlaysDisablesSubsamplingAndPausesBelowResumed() =
         withRecordedDecodes { recorder ->
             val maxLifecycle = mutableStateOf(Lifecycle.State.RESUMED)
-            val sourceFile =
-                pinnedFile("active.gif", AnimatedImageTestFixtures.animatedGif, "active-gif")
+            val sourceFile = pinnedFile("active.gif", Images.animatedGif, "active-gif")
             val zoom =
                 setViewerContent(sourceFile, "Animated clip", maxLifecycle = { maxLifecycle.value })
             val animatable =
@@ -280,8 +260,7 @@ class ImageViewerAnimatedTest {
     @Test
     fun reducedMotionHoldsAnimatedImageOnStaticFirstFrame() = withRecordedDecodes { recorder ->
         val viewerScale = mutableFloatStateOf(0f)
-        val sourceFile =
-            pinnedFile("reduced.webp", AnimatedImageTestFixtures.animatedWebP, "reduced-webp")
+        val sourceFile = pinnedFile("reduced.webp", Images.animatedWebP, "reduced-webp")
         val zoom =
             setViewerContent(
                 sourceFile = sourceFile,
@@ -311,8 +290,7 @@ class ImageViewerAnimatedTest {
         withRecordedDecodes { recorder ->
             val active = mutableStateOf(false)
             val cacheKey = "adjacent-animated-gif"
-            val sourceFile =
-                pinnedFile("adjacent.gif", AnimatedImageTestFixtures.animatedGif, cacheKey)
+            val sourceFile = pinnedFile("adjacent.gif", Images.animatedGif, cacheKey)
             setViewerContent(sourceFile, "Gallery GIF", active = { active.value })
             val (memoryCache, frameZeroKey) =
                 recorder.awaitFrameZeroCached(
@@ -328,7 +306,7 @@ class ImageViewerAnimatedTest {
 
     @Test
     fun staticPngDecodesStaticallyAndEnablesZoomSubsampling() = withRecordedDecodes { recorder ->
-        val sourceFile = pinnedFile("static.png", AnimatedImageTestFixtures.staticPng, "static-png")
+        val sourceFile = pinnedFile("static.png", Images.staticPng, "static-png")
         val zoom = setViewerContent(sourceFile, "Static photo")
         awaitCondition(recorder, "Expected static PNG to configure zoom subsampling") {
             zoom().subsampling.subsamplingImage != null
@@ -418,12 +396,7 @@ class ImageViewerAnimatedTest {
     fun fitImageActionSurvivesImmediateViewportResize() = withTestBitmaps {
         val thumbnail = solid(160, 80, Color.BLUE)
         val viewportWidth = mutableStateOf(240.dp)
-        val zoom =
-            renderBitmapViewer(
-                thumbnail = thumbnail,
-                width = { viewportWidth.value },
-                height = 240.dp,
-            )
+        val zoom = renderBitmapViewer(thumbnail, width = { viewportWidth.value }, height = 240.dp)
         val zoomIn = customAction("Zoom in")
         applyAndIdle { assertTrue(zoomIn.action()) }
         assertTrue(zoom.zoomable.isZoomed)

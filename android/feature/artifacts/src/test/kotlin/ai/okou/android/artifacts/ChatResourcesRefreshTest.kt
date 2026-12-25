@@ -1,12 +1,12 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.jsonResponse
-import ai.okou.android.releaseLatches
+import ai.okou.android.*
+import ai.okou.android.artifacts.ArtifactCatalogChange as CatalogChange
+import ai.okou.android.artifacts.RelatedChatResource as ChatResource
 import android.graphics.Color
 import coil3.imageLoader
 import java.io.ByteArrayOutputStream
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -14,11 +14,8 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.test.*
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
 import org.junit.Test
@@ -121,7 +118,7 @@ class ChatResourcesRefreshTest {
                 val originalStart = checkNotNull(catalog.value.relatedChats.readStart)
                 ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(300))
                 repeat(3) {
-                    runStep { changes.emit(ArtifactCatalogChange(list = true)) }
+                    runStep { changes.emit(CatalogChange(list = true)) }
                 }
                 assertEquals(originalStart, catalog.value.relatedChats.readStart)
                 assertTrue(started.tryReceive().isFailure)
@@ -130,14 +127,11 @@ class ChatResourcesRefreshTest {
                 started.awaitPaths(paths)
                 val followUp = catalog.value.relatedChats
                 assertNotEquals(originalStart, followUp.readStart)
-                assertEquals(emptyList<RelatedChatResource>(), followUp.confirmed?.rows())
+                assertEquals(emptyList<ChatResource>(), followUp.confirmed?.rows())
 
                 releaseFollowUp.countDown()
                 val completed = catalog.first { !it.relatedChats.checking }.relatedChats
-                assertEquals(
-                    "Updated related chat",
-                    completed.confirmed?.rows()?.single()?.title,
-                )
+                assertEquals("Updated related chat", completed.confirmed?.rows()?.single()?.title)
                 runCurrent()
                 assertFalse(catalog.value.relatedChats.checking)
                 assertTrue(started.tryReceive().isFailure)
@@ -172,7 +166,7 @@ class ChatResourcesRefreshTest {
             releaseLatches(releaseOriginal) {
                 model.setActive(true, ArtifactQuery(chatThreadId = TEST_CHAT_PERSONAL))
                 started.awaitPaths(originalPaths)
-                changes.emit(ArtifactCatalogChange(messageThreads = setOf(TEST_CHAT_PERSONAL)))
+                changes.emit(CatalogChange(messageThreads = setOf(TEST_CHAT_PERSONAL)))
                 runCurrent()
 
                 val next = ArtifactQuery(chatThreadId = TEST_CHAT_IN_PROJECT)
@@ -188,10 +182,7 @@ class ChatResourcesRefreshTest {
 
                 assertTrue(started.tryReceive().isFailure)
                 assertEquals(confirmed.relatedChats, catalog.value.relatedChats)
-                assertEquals(
-                    emptyList<RelatedChatResource>(),
-                    confirmed.relatedChats.confirmed?.rows(),
-                )
+                assertEquals(emptyList<ChatResource>(), confirmed.relatedChats.confirmed?.rows())
             }
         }
 
@@ -218,7 +209,7 @@ class ChatResourcesRefreshTest {
                 val catalog = model.observeCatalog(query)
                 model.setActive(true, query)
                 started.awaitPaths(paths)
-                runStep { changes.emit(ArtifactCatalogChange(list = true)) }
+                runStep { changes.emit(CatalogChange(list = true)) }
 
                 releaseDenial.countDown()
                 val denied = catalog.first {
@@ -229,15 +220,12 @@ class ChatResourcesRefreshTest {
                 assertEquals(denied.relatedChats, catalog.value.relatedChats)
                 assertTrue(started.tryReceive().isFailure)
 
-                changes.emit(ArtifactCatalogChange(list = true))
+                changes.emit(CatalogChange(list = true))
                 started.awaitPaths(paths)
                 val recovered = catalog.first {
                     !it.relatedChats.checking && it.relatedChats.confirmed != null
                 }
-                assertEquals(
-                    emptyList<RelatedChatResource>(),
-                    recovered.relatedChats.confirmed?.rows(),
-                )
+                assertEquals(emptyList<ChatResource>(), recovered.relatedChats.confirmed?.rows())
             }
         }
 
@@ -420,9 +408,7 @@ class ChatResourcesRefreshTest {
                 if (query.chatThreadId != null) {
                     catalog.first { it.relatedChats.confirmed != null }
                     runStep {
-                        changes.emit(
-                            ArtifactCatalogChange(artifactThreads = setOf(TEST_CHAT_IN_PROJECT)),
-                        )
+                        changes.emit(CatalogChange(artifactThreads = setOf(TEST_CHAT_IN_PROJECT)))
                     }
                     assertNull(catalog.value.reading)
                 }
@@ -430,9 +416,7 @@ class ChatResourcesRefreshTest {
                 assertEquals("old-second", pages.receive())
                 repeat(3) {
                     runStep {
-                        changes.emit(
-                            ArtifactCatalogChange(artifactThreads = setOf(TEST_CHAT_PERSONAL)),
-                        )
+                        changes.emit(CatalogChange(artifactThreads = setOf(TEST_CHAT_PERSONAL)))
                     }
                 }
                 assertEquals(ArtifactCatalogRead.More, catalog.value.reading)
@@ -442,10 +426,8 @@ class ChatResourcesRefreshTest {
                 release.countDown()
                 assertEquals("new-first", pages.receive())
                 assertEquals(ArtifactCatalogRead.Refreshing, catalog.value.reading)
-                assertEquals(
-                    listOf("old-first", "old-second"),
-                    catalog.value.page?.items?.map { it.id },
-                )
+                val expectedList = listOf("old-first", "old-second")
+                assertEquals(expectedList, catalog.value.page?.items?.map { it.id })
                 refresh.countDown()
                 val updated = catalog.first { it.page?.items?.firstOrNull()?.id == "new-first" }
                 assertEquals(listOf("new-first", "new-second"), updated.page?.items?.map { it.id })
@@ -463,7 +445,7 @@ class ChatResourcesRefreshTest {
         withResources { api, model, changes ->
             val all = ArtifactQuery()
             val files = ArtifactQuery(ArtifactFilter.Files)
-            val resync = ArtifactCatalogChange(resync = true)
+            val resync = CatalogChange(resync = true)
             runStep { model.setActive(true, showCatalog = false) }
             runStep { changes.emit(resync) }
             assertNull(model.observeCatalog(all).value.reading)
@@ -583,9 +565,7 @@ class ChatResourcesRefreshTest {
                         else -> releaseDetour
                     }
                 check(gate.await(8, TimeUnit.SECONDS))
-                jsonResponse(
-                    singleArtifactCatalogJson(if (kind == "file") "file-2" else "all-2"),
-                )
+                jsonResponse(singleArtifactCatalogJson(if (kind == "file") "file-2" else "all-2"))
             }
             try {
                 // Switching to pinned All retains its catalog even past 10 minutes.
@@ -794,9 +774,7 @@ class ChatResourcesRefreshTest {
         val started = Channel<String>(capacity)
         val release = CountDownLatch(1)
         api.onCatalog { kind ->
-            check(
-                started.trySend(kind ?: "ALL").isSuccess,
-            )
+            check(started.trySend(kind ?: "ALL").isSuccess)
             check(release.await(8, TimeUnit.SECONDS))
             jsonResponse(singleArtifactCatalogJson(artifactId))
         }

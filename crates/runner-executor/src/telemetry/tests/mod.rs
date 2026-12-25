@@ -120,12 +120,18 @@ async fn final_traffic_is_independent_of_raw_files_batches_and_receipts() {
             &json!({"ingested": ingested, "failed": 0}).to_string(),
         ))
     };
-    for raw_receipts in [vec![], vec![receipt(1), receipt(1)], vec![receipt(0)]] {
+    for (debug_run, file_present, raw_receipts) in [
+        (false, false, vec![]),
+        (false, true, vec![]),
+        (true, true, vec![receipt(1), receipt(1)]),
+        (true, true, vec![receipt(0)]),
+    ] {
         let batches = raw_receipts.len();
         let server =
             RawHttpTestServer::spawn(raw_receipts.into_iter().chain([receipt(1)]).collect()).await;
         let run_id = RunId::new_v4();
         let mut context = runner_types::test_fixtures::execution_context_for_test(run_id);
+        context.debug_run = debug_run;
         context.cli_agent_type = "codex".into();
         context.subscription_usage_identity = Some(SubscriptionUsageIdentity {
             user_id: "owner".into(),
@@ -152,7 +158,8 @@ async fn final_traffic_is_independent_of_raw_files_batches_and_receipts() {
             .observe_packet(13);
 
         let path = dir.path().join(format!("network-{run_id}.jsonl"));
-        if batches > 0 {
+        if file_present {
+            // A stale file must not authorize a network upload on an ordinary run.
             // Each input record consumes more than half the upload batch budget.
             let row = json!({
                 "timestamp": "2026-12-10T01:02:04Z", "type": "http", "request_size": 5,
@@ -185,10 +192,9 @@ async fn final_traffic_is_independent_of_raw_files_batches_and_receipts() {
         assert!(
             network
                 .iter()
-                .all(|r| r
-                    .starts_with("POST /v1/datasets/vm0-sandbox-telemetry-network-dev/ingest "))
+                .all(|r| r.starts_with("POST /v1/ingest/vm0-sandbox-telemetry-network-dev "))
         );
-        assert!(operations.starts_with("POST /v1/datasets/vm0-sandbox-op-log-dev/ingest "));
+        assert!(operations.starts_with("POST /v1/ingest/vm0-sandbox-op-log-dev "));
         let [summary]: [Value; 1] =
             serde_json::from_str(operations.split_once("\r\n\r\n").unwrap().1).unwrap();
         assert_eq!(summary["op_type"], "sandbox_network_summary");

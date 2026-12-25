@@ -200,6 +200,23 @@ describe("Control session ownership", () => {
     sibling.release();
     await session.closed;
   });
+  it("tryAcquire returns tunnel errors as results and propagates unexpected failures", async () => {
+    const pool = createControlPool(() => {
+      return 0;
+    });
+    const { signal } = new AbortController();
+    const tunnelError = new NodeTunnelError("host_offline", "offline");
+    await expect(
+      pool.tryAcquire(NODE_ID, signal, () => {
+        return Promise.reject(tunnelError);
+      }),
+    ).resolves.toStrictEqual({ kind: "error", error: tunnelError });
+    await expect(
+      pool.tryAcquire(NODE_ID, signal, () => {
+        return Promise.reject(new TypeError("unexpected bug"));
+      }),
+    ).rejects.toThrow("unexpected bug");
+  });
 });
 
 describe("node tunnel session", () => {

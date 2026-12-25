@@ -481,6 +481,19 @@ runner_e2e_network_logs() {
     _runner_axiom_query "$apl" "${2:-}"
 }
 
+runner_e2e_assert_no_network_logs() {
+    local run_id="$1" logs
+    # Never print a leaked row or a failed query's response body.
+    logs=$(runner_e2e_network_logs "$run_id" 10 2>/dev/null) || {
+        echo "Network telemetry read failed for run $run_id (exit $?)" >&2
+        return 1
+    }
+    if ! jq -e 'length == 0' <<<"$logs" >/dev/null; then
+        echo "Unexpected network details for ordinary run $run_id" >&2
+        return 1
+    fi
+}
+
 runner_e2e_assert_network_content_omitted() {
     # Axiom returns nulls for absent columns, including individual header names.
     jq -e --arg marker "$1" '

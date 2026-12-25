@@ -55,13 +55,21 @@ def test_underbilling_writes_proxy_row_and_process_event(tmp_path):
     }
 
 
-def test_underbilling_log_without_proxy_path_uses_process_event(mitm_ctx):
+def test_underbilling_without_proxy_path_only_exports_operational_fields(mitm_ctx):
     with mitm_ctx() as log:
         log_usage_underbilling(
             "",
-            "Usage underbilling signal",
-            "expected_reason",
+            "Billable firewall private.example has no handler",
+            "missing_reporting_context",
             "risk",
+            run_id="run-1",
+            missing_sandbox_token=True,
+            dropped_webhook_batch_count=2,
+            url="https://private.example/path?query=secret",
+            firewall_name="private.example",
+            permission="read:private",
+            params={"private": "secret"},
+            parse_error="private request contents",
             type="usage_event",
             reason="wrong_reason",
             component="wrong_component",
@@ -73,16 +81,19 @@ def test_underbilling_log_without_proxy_path_uses_process_event(mitm_ctx):
     assert message == "Usage underbilling signal"
     assert fields == {
         "type": "usage_underbilling",
-        "reason": "expected_reason",
+        "reason": "missing_reporting_context",
         "underbilling_class": "risk",
         "component": "mitm_addon",
+        "run_id": "run-1",
+        "missing_sandbox_token": True,
+        "dropped_webhook_batch_count": 2,
     }
 
 
-def test_underbilling_process_event_preserves_context(mitm_ctx):
+def test_underbilling_process_event_preserves_context(mitm_ctx, tmp_path):
     with mitm_ctx() as log:
         log_usage_underbilling(
-            "",
+            str(tmp_path / "proxy.jsonl"),
             "Cannot report usage event",
             "missing_reporting_context",
             "confirmed",
@@ -118,10 +129,10 @@ def test_underbilling_process_event_preserves_context(mitm_ctx):
     }
 
 
-def test_underbilling_process_event_sanitizes_url(mitm_ctx):
+def test_underbilling_process_event_sanitizes_url(mitm_ctx, tmp_path):
     with mitm_ctx() as log:
         log_usage_underbilling(
-            "",
+            str(tmp_path / "proxy.jsonl"),
             "X response unparseable",
             "unparseable_usage_response",
             "confirmed",
@@ -132,7 +143,7 @@ def test_underbilling_process_event_sanitizes_url(mitm_ctx):
     assert fields["url"] == "https://example.com/v1/search"
 
 
-def test_underbilling_process_event_redacts_secret_strings_not_boolean_flags(mitm_ctx):
+def test_underbilling_process_event_redacts_secret_strings_not_boolean_flags(mitm_ctx, tmp_path):
     sensitive_context = {
         "sandbox_token": "secret-token",
         "missing_sandbox_token": True,
@@ -142,7 +153,7 @@ def test_underbilling_process_event_redacts_secret_strings_not_boolean_flags(mit
 
     with mitm_ctx() as log:
         log_usage_underbilling(
-            "",
+            str(tmp_path / "proxy.jsonl"),
             "Cannot report usage event",
             "missing_reporting_context",
             "confirmed",
@@ -157,10 +168,10 @@ def test_underbilling_process_event_redacts_secret_strings_not_boolean_flags(mit
     assert "secret-token" not in json.dumps(fields)
 
 
-def test_underbilling_process_event_redacts_common_key_fields(mitm_ctx):
+def test_underbilling_process_event_redacts_common_key_fields(mitm_ctx, tmp_path):
     with mitm_ctx() as log:
         log_usage_underbilling(
-            "",
+            str(tmp_path / "proxy.jsonl"),
             "Cannot report usage event",
             "missing_reporting_context",
             "confirmed",
@@ -246,12 +257,12 @@ def test_underbilling_process_event_redacts_common_key_fields(mitm_ctx):
     assert "bytes-token-value" not in serialized
 
 
-def test_underbilling_process_event_bounds_multiline_values(mitm_ctx):
+def test_underbilling_process_event_bounds_multiline_values(mitm_ctx, tmp_path):
     long_value = f"first line\n{'x' * 400}\nlast line"
 
     with mitm_ctx() as log:
         log_usage_underbilling(
-            "",
+            str(tmp_path / "proxy.jsonl"),
             "Usage underbilling signal",
             "expected_reason",
             "risk",
@@ -268,10 +279,10 @@ def test_underbilling_process_event_bounds_multiline_values(mitm_ctx):
     assert len(parse_error) == 256
 
 
-def test_underbilling_process_event_preserves_structured_field_whitespace(mitm_ctx):
+def test_underbilling_process_event_preserves_structured_field_whitespace(mitm_ctx, tmp_path):
     with mitm_ctx() as log:
         log_usage_underbilling(
-            "",
+            str(tmp_path / "proxy.jsonl"),
             "Usage underbilling signal",
             "expected_reason",
             "risk",
@@ -282,10 +293,10 @@ def test_underbilling_process_event_preserves_structured_field_whitespace(mitm_c
     assert fields["parse_error"] == "\t" * 129
 
 
-def test_underbilling_process_event_bounds_non_scalar_values(mitm_ctx):
+def test_underbilling_process_event_bounds_non_scalar_values(mitm_ctx, tmp_path):
     with mitm_ctx() as log:
         log_usage_underbilling(
-            "",
+            str(tmp_path / "proxy.jsonl"),
             "Usage underbilling signal",
             "expected_reason",
             "risk",
@@ -299,10 +310,10 @@ def test_underbilling_process_event_bounds_non_scalar_values(mitm_ctx):
     assert len(debug_payload) <= 256
 
 
-def test_underbilling_process_event_preserves_field_keys(mitm_ctx):
+def test_underbilling_process_event_preserves_field_keys(mitm_ctx, tmp_path):
     with mitm_ctx() as log:
         log_usage_underbilling(
-            "",
+            str(tmp_path / "proxy.jsonl"),
             "Usage underbilling signal",
             "expected_reason",
             "risk",
@@ -315,10 +326,11 @@ def test_underbilling_process_event_preserves_field_keys(mitm_ctx):
 
 def test_underbilling_process_event_escapes_nonstandard_whitespace_and_controls(
     mitm_ctx,
+    tmp_path,
 ):
     with mitm_ctx() as log:
         log_usage_underbilling(
-            "",
+            str(tmp_path / "proxy.jsonl"),
             "Usage underbilling signal",
             "expected_reason",
             "risk",
@@ -329,10 +341,10 @@ def test_underbilling_process_event_escapes_nonstandard_whitespace_and_controls(
     assert fields["parse_error"] == "left\u00a0middle\f\x1b[31mright"
 
 
-def test_underbilling_process_event_escapes_message_controls(mitm_ctx):
+def test_underbilling_process_event_escapes_message_controls(mitm_ctx, tmp_path):
     with mitm_ctx() as log:
         log_usage_underbilling(
-            "",
+            str(tmp_path / "proxy.jsonl"),
             "Usage underbilling\nsignal\twith\x1bcontrols",
             "expected_reason",
             "risk",

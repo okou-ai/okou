@@ -1,26 +1,17 @@
 package ai.okou.android.chat
 
-import ai.okou.android.artifacts.ArtifactDocumentFormat
-import ai.okou.android.artifacts.LocalFilePreviewKind
-import ai.okou.android.artifacts.artifactDocumentFormat
-import ai.okou.android.artifacts.localFilePreviewKind
+import ai.okou.android.artifacts.*
 import ai.okou.android.completeOnExit
 import android.graphics.Bitmap
 import android.net.Uri
-import java.io.ByteArrayOutputStream
-import java.io.File
-import java.io.InputStream
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.update
+import java.io.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.advanceUntilIdle
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @Config(qualifiers = "en-rUS")
@@ -69,12 +60,7 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
         assertEquals("sticker.webp", fromClip.filename)
 
         val fromExt =
-            meta(
-                "ext",
-                type = "application/octet-stream",
-                displayName = "contract.pdf",
-                path = "contract",
-            )
+            meta("ext", "application/octet-stream", displayName = "contract.pdf", path = "contract")
         assertEquals("application/pdf", fromExt.contentType)
         assertEquals("contract.pdf", fromExt.filename)
     }
@@ -251,14 +237,10 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
             val meta = meta(language, type = providerType, displayName = name, size = 64L)
             assertEquals(name, meta.filename)
 
-            assertEquals(
-                LocalFilePreviewKind.Document,
-                localFilePreviewKind(meta.contentType, meta.filename),
-            )
-            assertEquals(
-                ArtifactDocumentFormat.Code(language),
-                artifactDocumentFormat(meta.contentType, meta.filename),
-            )
+            val actual = localFilePreviewKind(meta.contentType, meta.filename)
+            assertEquals(LocalFilePreviewKind.Document, actual)
+            val expectedCode = ArtifactDocumentFormat.Code(language)
+            assertEquals(expectedCode, artifactDocumentFormat(meta.contentType, meta.filename))
             return meta.contentType
         }
 
@@ -272,10 +254,8 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
         val video = meta("mpegts", type = "video/mp2ts", displayName = "clip.ts", size = 1024L)
         assertEquals("video/mp2ts", video.contentType)
         assertEquals("clip.ts", video.filename)
-        assertEquals(
-            LocalFilePreviewKind.Video,
-            localFilePreviewKind(video.contentType, video.filename),
-        )
+        val actual = localFilePreviewKind(video.contentType, video.filename)
+        assertEquals(LocalFilePreviewKind.Video, actual)
     }
 
     @Test
@@ -329,11 +309,8 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
                 composer.addAttachments("new:", "new:", listOf(first, second))
                 blockedUploads.first { it == 2 }
 
-                composer.addAttachmentSources(
-                    "new:",
-                    "new:",
-                    listOf(IncomingAttachmentSource(third, clipMimeHint = "text/plain")),
-                )
+                val incoming = listOf(IncomingAttachmentSource(third, clipMimeHint = "text/plain"))
+                composer.addAttachmentSources("new:", "new:", incoming)
                 thirdReadFinished.await()
 
                 val stagedState =
@@ -349,10 +326,8 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
                 assertTrue(thirdAttachment.staged)
                 assertEquals(thirdPayload.size.toLong(), thirdAttachment.size)
                 assertNull(thirdAttachment.reference)
-                assertEquals(
-                    "staged-while-slots-busy",
-                    composer.attachmentFile(thirdAttachment.key).readText(),
-                )
+                val actual = composer.attachmentFile(thirdAttachment.key).readText()
+                assertEquals("staged-while-slots-busy", actual)
             }
         }
 
@@ -364,11 +339,8 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
         ) { composer, uri ->
             composer.open(ComposerTarget())
             assertTrue(composer.canStageAttachments)
-            composer.addAttachmentSources(
-                "new:",
-                "new:",
-                listOf(IncomingAttachmentSource(uri, clipMimeHint = "image/png")),
-            )
+            val incoming = listOf(IncomingAttachmentSource(uri, clipMimeHint = "image/png"))
+            composer.addAttachmentSources("new:", "new:", incoming)
         }
 
     @Test
@@ -436,9 +408,7 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
         size: Long? = null,
         failure: RuntimeException? = null,
     ) {
-        registerStubProvider(
-            authority,
-            AttachmentMetadataProvider(type, displayName, size, streamTypes, failure),
-        )
+        val provider = AttachmentMetadataProvider(type, displayName, size, streamTypes, failure)
+        registerStubProvider(authority, provider)
     }
 }

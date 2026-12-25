@@ -28,7 +28,10 @@ import {
   prepareAutomationDisabledFeedEvent$,
 } from "./automation-disabled-feed-event.service";
 import { settleMorningBriefScheduleForRun$ } from "./legacy-morning-brief-settlement.service";
-import type { AutomationRow } from "./workflow-automation-enqueue.service";
+import {
+  manualRecurrenceCondition,
+  type AutomationRow,
+} from "./workflow-automation-enqueue.service";
 
 const MAX_CONSECUTIVE_FAILURES = 3;
 
@@ -80,7 +83,7 @@ export const advanceRecurringWorkflowSchedule$ = command(
     args: {
       readonly automation: AutomationRow;
       readonly scheduleEventId: string | null;
-      readonly manual?: boolean;
+      readonly manualRunId?: string;
       readonly outcome: "completed" | "failed" | "skipped";
     },
     signal: AbortSignal,
@@ -100,7 +103,7 @@ export const advanceRecurringWorkflowSchedule$ = command(
       automation.officialBlueprintKey === MORNING_BRIEF_OFFICIAL_BLUEPRINT_KEY;
     // A manual Run can advance an idle schedule, but cannot consume a queued
     // occurrence. An edit or a prior settlement wins over a scheduled Run.
-    const requireEmptySlot = isMorningBrief || !args.manual;
+    const requireEmptySlot = isMorningBrief || !args.manualRunId;
     if (requireEmptySlot && automation.nextRunAt !== null) {
       return false;
     }
@@ -147,10 +150,21 @@ export const advanceRecurringWorkflowSchedule$ = command(
       {
         values: {
           ...inFlightScheduleAdvanceValues(advance),
+          // Keep inputs queued by an older API until all pre-upgrade slots settle.
+          ...(scheduleType === "loop" && automation.pendingScheduleEventId
+            ? { lastLoopInputId: automation.pendingScheduleEventId }
+            : {}),
           pendingScheduleEventId: null,
         },
         where: and(
           inFlightScheduleAdvanceCondition(advance),
+          args.manualRunId
+            ? manualRecurrenceCondition(
+                automation,
+                scheduleEventId,
+                args.manualRunId,
+              )
+            : undefined,
           automation.pendingScheduleEventId === null
             ? isNull(workflowAutomations.pendingScheduleEventId)
             : eq(
@@ -295,7 +309,7 @@ export const settleWorkflowAutomationRun$ = command(
       {
         automation,
         scheduleEventId,
-        manual,
+        manualRunId: manual ? input.runId : undefined,
         outcome: skipped ? "skipped" : settlement,
       },
       signal,

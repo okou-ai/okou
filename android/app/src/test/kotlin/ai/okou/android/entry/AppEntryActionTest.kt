@@ -3,6 +3,8 @@ package ai.okou.android.entry
 import ai.okou.android.MainActivity
 import ai.okou.android.R
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.entry.AppEntryAction as Action
+import ai.okou.android.entry.PendingComposerEntryKind as EntryKind
 import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
@@ -14,8 +16,7 @@ import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
+import org.robolectric.*
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
@@ -29,20 +30,17 @@ class AppEntryActionTest {
     fun buildAndExtractRoundTripsEveryEntryAction() {
         val actions =
             listOf(
-                AppEntryAction.NewChat,
-                AppEntryAction.VoiceInput,
-                AppEntryAction.TakePhoto,
-                AppEntryAction.PickPhotos,
-                AppEntryAction.PickFiles,
-                AppEntryAction.Search,
-                AppEntryAction.OpenChat("user-a", "org-a", VALID_THREAD_ID),
+                Action.NewChat,
+                Action.VoiceInput,
+                Action.TakePhoto,
+                Action.PickPhotos,
+                Action.PickFiles,
+                Action.Search,
+                Action.OpenChat("user-a", "org-a", VALID_THREAD_ID),
             )
         for (action in actions) {
             val intent = buildAppEntryIntent(context, action)
-            assertEquals(
-                ComponentName(context, MainActivity::class.java),
-                intent.component,
-            )
+            assertEquals(ComponentName(context, MainActivity::class.java), intent.component)
             val request = extractAppEntryRequest(intent)
             assertNotNull("Expected request for $action", request)
             assertEquals(action, request?.action)
@@ -51,20 +49,16 @@ class AppEntryActionTest {
 
     @Test
     fun extractRejectsHistoryReplayMalformedIdsAndUnknownActions() {
-        val validNewChat = buildAppEntryIntent(context, AppEntryAction.NewChat)
+        val validNewChat = buildAppEntryIntent(context, Action.NewChat)
+        val intent = Intent(validNewChat).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
         assertNull(
-            extractAppEntryRequest(
-                Intent(validNewChat).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY),
-            ),
+            extractAppEntryRequest(intent),
         )
         assertNull(extractAppEntryRequest(Intent(context, MainActivity::class.java)))
         assertNull(extractAppEntryRequest(Intent("ai.okou.android.action.UNKNOWN")))
 
         val validOpenChat =
-            buildAppEntryIntent(
-                context,
-                AppEntryAction.OpenChat("user-a", "org-a", VALID_THREAD_ID),
-            )
+            buildAppEntryIntent(context, Action.OpenChat("user-a", "org-a", VALID_THREAD_ID))
         val badMutations =
             listOf(
                 Intent(validOpenChat).putExtra(EXTRA_ENTRY_THREAD_ID, "not-a-uuid"),
@@ -73,18 +67,13 @@ class AppEntryActionTest {
                 Intent(validOpenChat).putExtra(EXTRA_ENTRY_WORKSPACE_ID, "w".repeat(513)),
                 Intent(validOpenChat).apply { removeExtra(EXTRA_ENTRY_WORKSPACE_ID) },
             )
-        for (mutated in badMutations) {
-            assertNull(extractAppEntryRequest(mutated))
-        }
+        for (mutated in badMutations) assertNull(extractAppEntryRequest(mutated))
     }
 
     @Test
     fun clearAppEntryExtrasStripsEntryActionAndExtrasWithoutTouchingMainAction() {
         val entryIntent =
-            buildAppEntryIntent(
-                context,
-                AppEntryAction.OpenChat("user-a", "org-a", VALID_THREAD_ID),
-            )
+            buildAppEntryIntent(context, Action.OpenChat("user-a", "org-a", VALID_THREAD_ID))
         clearAppEntryExtras(entryIntent)
         assertNull(entryIntent.action)
         assertNull(entryIntent.getStringExtra(EXTRA_ENTRY_USER_ID))
@@ -104,7 +93,7 @@ class AppEntryActionTest {
     @Test
     fun inboxHandlesConsumeClearUnlessUserAndClearOpenChat() {
         val inbox = AppEntryInbox()
-        val newChat = AppEntryRequest(id = "req-1", action = AppEntryAction.NewChat)
+        val newChat = AppEntryRequest(id = "req-1", action = Action.NewChat)
         inbox.submit(newChat)
         assertNull(inbox.consume("other-id"))
         assertEquals(newChat, inbox.pending.value)
@@ -115,11 +104,7 @@ class AppEntryActionTest {
         assertEquals(newChat, inbox.consume("req-1"))
         assertNull(inbox.pending.value)
 
-        val openChat =
-            AppEntryRequest(
-                id = "req-2",
-                action = AppEntryAction.OpenChat("user-a", "org-a", VALID_THREAD_ID),
-            )
+        val openChat = AppEntryRequest("req-2", Action.OpenChat("user-a", "org-a", VALID_THREAD_ID))
         inbox.submit(openChat)
         inbox.clearUnlessUser("user-a")
         assertEquals(openChat, inbox.pending.value)
@@ -133,45 +118,29 @@ class AppEntryActionTest {
 
     @Test
     fun targetsNewChatAndComposerKindMappingsCoverEveryAction() {
-        assertTrue(AppEntryAction.NewChat.targetsNewChat)
-        assertTrue(AppEntryAction.VoiceInput.targetsNewChat)
-        assertTrue(AppEntryAction.TakePhoto.targetsNewChat)
-        assertTrue(AppEntryAction.PickPhotos.targetsNewChat)
-        assertTrue(AppEntryAction.PickFiles.targetsNewChat)
-        assertFalse(AppEntryAction.Search.targetsNewChat)
-        assertFalse(AppEntryAction.OpenChat("u", "w", VALID_THREAD_ID).targetsNewChat)
+        assertTrue(Action.NewChat.targetsNewChat)
+        assertTrue(Action.VoiceInput.targetsNewChat)
+        assertTrue(Action.TakePhoto.targetsNewChat)
+        assertTrue(Action.PickPhotos.targetsNewChat)
+        assertTrue(Action.PickFiles.targetsNewChat)
+        assertFalse(Action.Search.targetsNewChat)
+        assertFalse(Action.OpenChat("u", "w", VALID_THREAD_ID).targetsNewChat)
 
-        assertEquals(
-            PendingComposerEntryKind.FocusInput,
-            AppEntryAction.NewChat.toComposerEntryKind(),
-        )
-        assertEquals(
-            PendingComposerEntryKind.StartVoice,
-            AppEntryAction.VoiceInput.toComposerEntryKind(),
-        )
-        assertEquals(
-            PendingComposerEntryKind.TakePhoto,
-            AppEntryAction.TakePhoto.toComposerEntryKind(),
-        )
-        assertEquals(
-            PendingComposerEntryKind.PickPhotos,
-            AppEntryAction.PickPhotos.toComposerEntryKind(),
-        )
-        assertEquals(
-            PendingComposerEntryKind.PickFiles,
-            AppEntryAction.PickFiles.toComposerEntryKind(),
-        )
-        assertNull(AppEntryAction.Search.toComposerEntryKind())
-        assertNull(AppEntryAction.OpenChat("u", "w", VALID_THREAD_ID).toComposerEntryKind())
+        assertEquals(EntryKind.FocusInput, Action.NewChat.toComposerEntryKind())
+        assertEquals(EntryKind.StartVoice, Action.VoiceInput.toComposerEntryKind())
+        assertEquals(EntryKind.TakePhoto, Action.TakePhoto.toComposerEntryKind())
+        assertEquals(EntryKind.PickPhotos, Action.PickPhotos.toComposerEntryKind())
+        assertEquals(EntryKind.PickFiles, Action.PickFiles.toComposerEntryKind())
+        assertNull(Action.Search.toComposerEntryKind())
+        assertNull(Action.OpenChat("u", "w", VALID_THREAD_ID).toComposerEntryKind())
     }
 
     @Test
     fun androidDynamicShortcutStoreClearsOnlyMismatchedPersistedShortcuts() {
         val store = AndroidDynamicShortcutStore(context)
         try {
-            store.setDynamicShortcuts(
-                listOf(DynamicChatShortcut("user-a", "org-a", VALID_THREAD_ID, "Alpha")),
-            )
+            val entries = listOf(DynamicChatShortcut("user-a", "org-a", VALID_THREAD_ID, "Alpha"))
+            store.setDynamicShortcuts(entries)
             assertEquals(1, ShortcutManagerCompat.getDynamicShortcuts(context).size)
 
             assertFalse(store.clearIfMismatch("user-a", "org-a"))
@@ -239,8 +208,7 @@ class AppEntryActionTest {
 
             val intent =
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    assertNotNull(launchedPending)
-                    shadowOf(launchedPending).savedIntent
+                    shadowOf(checkNotNull(launchedPending)).savedIntent
                 } else {
                     launchedLegacy
                 }
@@ -261,8 +229,7 @@ class AppEntryActionTest {
 
         service.onClick()
 
-        assertNotNull(unlockRunnable)
-        assertTrue(!launched)
+        assertFalse(launched)
         checkNotNull(unlockRunnable).run()
         assertTrue(launched)
     }

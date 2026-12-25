@@ -1,12 +1,9 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ComposerApiFixture
-import ai.okou.android.jsonResponse
+import ai.okou.android.*
 import java.io.Closeable
 import java.util.concurrent.CopyOnWriteArrayList
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.*
 
 internal val browserInputRequest =
     BrowserUserActionRequest(

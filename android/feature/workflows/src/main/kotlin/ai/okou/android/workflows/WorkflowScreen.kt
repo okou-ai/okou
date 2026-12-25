@@ -57,8 +57,8 @@ import ai.okou.android.state.WorkflowDraftAction
 import ai.okou.android.state.WorkflowDraftReturn
 import ai.okou.android.state.WorkflowScope
 import ai.okou.android.state.WorkflowTab
-import ai.okou.android.state.rememberWorkflowDiscardConfirmation
-import ai.okou.android.state.rememberWorkflowEditorReturnFocus
+import ai.okou.android.state.rememberSavedBoolean
+import ai.okou.android.state.rememberSavedKey
 import ai.okou.android.visibleSearchRows
 import ai.okou.android.workspaceDetailHorizontalInset
 import ai.okou.android.workspaceDetailTopPadding
@@ -264,7 +264,7 @@ fun WorkflowDetailHost(
         WorkflowSnackbarHost(detailSnackbar, manageTimeout = false)
     }
     var editorReturnFocus by
-        rememberWorkflowEditorReturnFocus(workflowId, initialRuleId?.let(::ruleEditorFocusKey))
+        key(workflowId) { rememberSavedKey(initialRuleId?.let(::ruleEditorFocusKey)) }
     val savedRuleId =
         state.savedRuleId?.takeIf { id ->
             editing == null &&
@@ -272,7 +272,7 @@ fun WorkflowDetailHost(
                 tab == WorkflowTab.Automations &&
                 detail?.automations?.any { it.id == id } == true
         }
-    var discard by rememberWorkflowDiscardConfirmation(workflowId, editing != null)
+    var discard by key(workflowId, editing != null) { rememberSavedBoolean() }
     val draftFocusAction = draftReturn?.action
     fun exitEditor() {
         val current = model?.state?.value ?: return

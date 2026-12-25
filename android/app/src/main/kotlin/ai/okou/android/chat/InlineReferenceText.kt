@@ -97,7 +97,7 @@ internal enum class ReferenceKind(@StringRes val label: Int, @DrawableRes val ic
     Artifact(R.string.inline_reference_artifact, UiR.drawable.okou_ic_description),
     Template(R.string.inline_reference_template, UiR.drawable.okou_ic_slideshow),
     File(R.string.inline_reference_file, UiR.drawable.okou_ic_description),
-    Folder(R.string.inline_reference_folder, R.drawable.ic_folder_open),
+    Folder(R.string.inline_reference_folder, UiR.drawable.okou_ic_folder_open),
     Skill(R.string.inline_reference_skill, R.drawable.ic_extension),
 }
 

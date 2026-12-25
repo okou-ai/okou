@@ -1,22 +1,15 @@
 package ai.okou.android.api
 
-import ai.okou.android.releaseLatches
-import ai.okou.android.requireRequest
+import ai.okou.android.*
 import java.io.IOException
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.async
-import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.*
 import kotlinx.coroutines.test.runTest
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.mockwebserver.Dispatcher
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -88,10 +81,8 @@ class SignedTransferClientTest {
     fun signedDownloadAndUploadCarryOnlyTheirOwnHeaders() = runTest {
         withTransferClient {
             enqueue(MockResponse().setBody("file").setHeader("Set-Cookie", "session=private"))
-            assertEquals(
-                "file",
-                transfers.download(url("/signed?signature=fixture"), 16).decodeToString(),
-            )
+            val actual = transfers.download(url("/signed?signature=fixture"), 16).decodeToString()
+            assertEquals("file", actual)
             enqueue(MockResponse().setResponseCode(204))
             transfers.upload(
                 url("/upload?signature=fixture"),
@@ -110,13 +101,7 @@ class SignedTransferClientTest {
             assertEquals("fixture", upload.getHeader("x-amz-meta-file"))
             assertEquals("text/plain", upload.getHeader("Content-Type"))
             for (name in
-                listOf(
-                    "Authorization",
-                    "Cookie",
-                    "X-Client-Type",
-                    "Proxy-Authorization",
-                    "Host",
-                )) {
+                listOf("Authorization", "Cookie", "X-Client-Type", "Proxy-Authorization", "Host")) {
                 expectFailure<IllegalArgumentException> {
                     transfers.upload(url("/upload"), byteArrayOf(), mapOf(name to "secret"))
                 }
@@ -146,11 +131,7 @@ class SignedTransferClientTest {
     fun loopbackCleartextRequiresExplicitOptIn() = runTest {
         assertTrue(isAllowedTransportUrl("https://api.example/".toHttpUrl()))
         for (loopback in
-            listOf(
-                "http://localhost:8080/",
-                "http://127.0.0.1:8080/",
-                "http://[::1]:8080/",
-            )) {
+            listOf("http://localhost:8080/", "http://127.0.0.1:8080/", "http://[::1]:8080/")) {
             val url = loopback.toHttpUrl()
             assertFalse(isAllowedTransportUrl(url))
             assertTrue(isAllowedTransportUrl(url, allowLoopbackCleartext = true))
@@ -216,13 +197,8 @@ class SignedTransferClientTest {
     fun downloadPrefixHandlesFull200ResponsesChunkedCutoffAndZeroByte416() = runTest {
         withTransferClient {
             // Origin ignores Range and returns 200 OK with oversized payload -> truncated at 8.
-            assertPrefix(
-                "/no-range.log",
-                MockResponse().setResponseCode(200).setBody("abcdefghijklmno"),
-                "abcdefgh",
-                true,
-                15L,
-            )
+            val response = MockResponse().setResponseCode(200).setBody("abcdefghijklmno")
+            assertPrefix("/no-range.log", response, "abcdefgh", true, 15L)
 
             // Chunked 200 OK larger than limit -> truncated with null totalBytes.
             assertPrefix(
@@ -254,10 +230,7 @@ class SignedTransferClientTest {
         }
     }
 
-    private class TransferHarness(
-        val server: MockWebServer,
-        val transfers: SignedTransferClient,
-    ) {
+    private class TransferHarness(val server: MockWebServer, val transfers: SignedTransferClient) {
         fun url(path: String) = server.url(path)
 
         fun enqueue(response: MockResponse) = server.enqueue(response)

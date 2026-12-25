@@ -96,7 +96,7 @@ public actor ChatCommands {
     if let retained = try? ChatAttachmentFile.retaining(
       file, filename: uploaded.filename, attachmentID: uploaded.id)
     {
-      artifacts.retainUpload(retained, id: uploaded.id)
+      artifacts.retainUpload(retained, attachment: uploaded)
     }
     return uploaded
   }

@@ -35,7 +35,7 @@ import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.pageGround
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackResult
-import ai.okou.android.state.rememberConnectorEditorDiscardConfirmation
+import ai.okou.android.state.rememberSavedBoolean
 import ai.okou.android.workspaceDetailHorizontalInset
 import ai.okou.android.workspaceDetailTopPadding
 import android.net.Uri
@@ -192,7 +192,7 @@ internal fun CustomConnectorEditorScreen(
         }
     }
 
-    var confirmDiscard by rememberConnectorEditorDiscardConfirmation(session.editingId ?: "create")
+    var confirmDiscard by key(session.editingId ?: "create") { rememberSavedBoolean() }
     LaunchedEffect(session.isDirty) {
         if (!session.isDirty) confirmDiscard = false
     }

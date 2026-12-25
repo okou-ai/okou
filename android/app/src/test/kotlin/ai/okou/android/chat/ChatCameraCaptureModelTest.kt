@@ -1,23 +1,14 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_EVENT
-import ai.okou.android.CHAT_PROJECT
-import ai.okou.android.HISTORY_RUN
-import ai.okou.android.api.MaxChatAttachmentBytes
-import ai.okou.android.api.expectFailure
+import ai.okou.android.*
+import ai.okou.android.api.*
 import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.runStep
-import ai.okou.android.settleAfter
-import ai.okou.android.testConfirmedChat
 import androidx.lifecycle.ViewModelStore
-import java.io.File
-import java.io.RandomAccessFile
+import java.io.*
 import java.util.UUID
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -40,9 +31,8 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
         return file
     }
 
-    private fun makeOversized(file: File) {
+    private fun makeOversized(file: File): Unit =
         RandomAccessFile(file, "rw").use { it.setLength(MaxChatAttachmentBytes + 1L) }
-    }
 
     private suspend fun ChatComposerModel.awaitAttachment(
         target: ComposerTarget = home,
@@ -321,10 +311,8 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
 
         val cache = temporary.newFolder("camera-cache")
         val valid = cameraCaptureFile(cache, id, generated)
-        assertEquals(
-            cameraCapturesRoot(cache).canonicalFile,
-            valid?.parentFile?.parentFile?.canonicalFile,
-        )
+        val expectedCanonicalFile = cameraCapturesRoot(cache).canonicalFile
+        assertEquals(expectedCanonicalFile, valid?.parentFile?.parentFile?.canonicalFile)
         assertNull(cameraCaptureFile(cache, "../escape", generated))
         assertNull(cameraCaptureFile(cache, id, "../evil.jpg"))
     }

@@ -568,7 +568,7 @@ function VideoBody({
       <div
         className={
           dialog
-            ? "h-full min-h-0 w-full overflow-hidden bg-black"
+            ? "h-full min-h-0 w-full overflow-hidden bg-overlay"
             : "flex min-h-0 flex-1 items-center justify-center p-5 [container-type:size]"
         }
         data-testid={`artifact-${surface}-video-stage`}
@@ -583,8 +583,8 @@ function VideoBody({
             preload={dialog ? "metadata" : undefined}
             className={
               dialog
-                ? "block h-full w-full bg-black object-contain"
-                : "block aspect-[var(--artifact-video-aspect-ratio,16/9)] h-auto w-[min(100cqw,calc(100cqh*var(--artifact-video-aspect-ratio,16/9)))] rounded-xl border border-border/70 bg-black object-contain shadow-sm"
+                ? "block h-full w-full bg-overlay object-contain"
+                : "block aspect-[var(--artifact-video-aspect-ratio,16/9)] h-auto w-[min(100cqw,calc(100cqh*var(--artifact-video-aspect-ratio,16/9)))] rounded-xl border border-border/70 bg-overlay object-contain shadow-sm"
             }
             aria-label={t(
               ($) => {

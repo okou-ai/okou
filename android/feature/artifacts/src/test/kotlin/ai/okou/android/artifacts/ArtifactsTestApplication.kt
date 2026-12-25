@@ -47,11 +47,8 @@ open class ArtifactsTestApplication :
     override val zipDiskCache by zipDiskCacheLazy
 
     private val mediaCacheLazy = lazy {
-        ArtifactMediaCache(
-            this,
-            cacheDir.resolve("test-media-${UUID.randomUUID()}"),
-            allowLoopbackCleartext = true,
-        )
+        val directory = cacheDir.resolve("test-media-${UUID.randomUUID()}")
+        ArtifactMediaCache(this, directory, allowLoopbackCleartext = true)
     }
     private val imageLoaderLazy = lazy {
         ImageLoader.Builder(this)
@@ -67,11 +64,8 @@ open class ArtifactsTestApplication :
             .build()
     }
 
-    var mediaPlayerFactory: ((Context, Boolean) -> Player)? = null
-
     override fun createMediaPlayer(context: Context, video: Boolean): Player =
-        mediaPlayerFactory?.invoke(context, video)
-            ?: mediaCacheLazy.value.createPlayer(context, video)
+        mediaCacheLazy.value.createPlayer(context, video)
 
     private fun File.newReadFile(suffix: String): File {
         mkdirs()
@@ -86,9 +80,7 @@ open class ArtifactsTestApplication :
 
     override fun createZipExtractDir(layerId: Long): File = File(zipReadDirectory, "layer-$layerId")
 
-    override fun deleteZipExtractDirs(dirs: List<File>) {
-        dirs.forEach { it.deleteRecursively() }
-    }
+    override fun deleteZipExtractDirs(dirs: List<File>) = dirs.forEach { it.deleteRecursively() }
 
     @OptIn(DelicateCoilApi::class)
     override fun onCreate() {
@@ -96,9 +88,7 @@ open class ArtifactsTestApplication :
         SingletonImageLoader.reset()
         super.onCreate()
         // FileProvider caches paths statically across Robolectric tests despite fresh cacheDirs.
-        checkNotNull(
-                contentResolver.acquireContentProviderClient("$packageName.artifact-shares"),
-            )
+        checkNotNull(contentResolver.acquireContentProviderClient("$packageName.artifact-shares"))
             .close()
     }
 

@@ -1,6 +1,7 @@
 package ai.okou.android.remotedevices
 
-import ai.okou.android.chat.CanonicalRemoteDeviceActionService
+import ai.okou.android.*
+import ai.okou.android.chat.*
 import ai.okou.android.chat.RemoteDevicePolicyAction.ALLOW
 import ai.okou.android.chat.RemoteDevicePolicyAction.ASK
 import ai.okou.android.chat.RemoteDevicePolicyAction.DENY
@@ -8,14 +9,9 @@ import ai.okou.android.chat.RemoteDevicePolicyService.DESKTOP
 import ai.okou.android.chat.RemoteDevicePolicyService.EXEC
 import ai.okou.android.chat.RemoteDevicePolicyService.FORWARD
 import ai.okou.android.chat.RemoteDevicePolicyService.FS
-import ai.okou.android.chat.RemoteDeviceResourcePolicy
-import ai.okou.android.chat.RemoteDeviceServicePolicy
-import ai.okou.android.enqueueJson
-import ai.okou.android.withMockApiTransport
+import ai.okou.android.chat.RemoteDeviceServicePolicy as ServicePolicy
 import kotlinx.coroutines.test.runTest
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 internal class RemoteDeviceDirectoryPolicyTest {
@@ -69,21 +65,16 @@ internal class RemoteDeviceDirectoryPolicyTest {
 
             assertEquals(
                 listOf(
-                    RemoteDeviceServicePolicy(EXEC, ALLOW, execExpiry),
-                    RemoteDeviceServicePolicy(FS, ASK),
-                    RemoteDeviceServicePolicy(FORWARD, DENY),
-                    RemoteDeviceServicePolicy(DESKTOP, ALLOW),
+                    ServicePolicy(EXEC, ALLOW, execExpiry),
+                    ServicePolicy(FS, ASK),
+                    ServicePolicy(FORWARD, DENY),
+                    ServicePolicy(DESKTOP, ALLOW),
                 ),
                 devices.getValue(owned).services,
             )
-            assertEquals(
-                RemoteDeviceResourcePolicy(ALLOW, resourceExpiry),
-                devices.getValue(owned).resourcePolicy,
-            )
-            assertEquals(
-                listOf(RemoteDeviceServicePolicy(FS, ALLOW)),
-                devices.getValue(shared).services,
-            )
+            val expected = RemoteDeviceResourcePolicy(ALLOW, resourceExpiry)
+            assertEquals(expected, devices.getValue(owned).resourcePolicy)
+            assertEquals(listOf(ServicePolicy(FS, ALLOW)), devices.getValue(shared).services)
             assertEquals(RemoteDeviceResourcePolicy(DENY), devices.getValue(shared).resourcePolicy)
             assertNull(devices.getValue(legacy).services)
             assertNull(devices.getValue(legacy).resourcePolicy)

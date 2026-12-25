@@ -1,47 +1,16 @@
 package ai.okou.android.foryou
 
-import ai.okou.android.AppFilesFixture
-import ai.okou.android.CHAT_DATE
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.FIRST_SUGGESTION
-import ai.okou.android.TestChatComposerService
-import ai.okou.android.TestChatService
-import ai.okou.android.TestOkouApplication
-import ai.okou.android.WorkspaceForYouResponses
-import ai.okou.android.advanceAndRun
+import ai.okou.android.*
+import ai.okou.android.api.*
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.RequiredUpdate
-import ai.okou.android.api.generated.ChatEvents
-import ai.okou.android.api.generated.ChatSnapshot
-import ai.okou.android.api.generated.ChatThreadMetadata
-import ai.okou.android.api.generated.ForYouCards
-import ai.okou.android.api.generated.ForYouConsumeRequest
-import ai.okou.android.api.generated.ForYouFeedbackRequest
-import ai.okou.android.api.generated.ForYouFeedbackRequestKind
-import ai.okou.android.api.generated.Indicators
-import ai.okou.android.api.httpError
+import ai.okou.android.api.generated.*
 import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.chat.ChatCacheStore
-import ai.okou.android.chat.ChatComposerModel
-import ai.okou.android.chat.ChatComposerService
-import ai.okou.android.chat.ComposerJournalStore
-import ai.okou.android.chat.ServerDraftTarget
-import ai.okou.android.chat.composerSendActions
-import ai.okou.android.chat.listOnlyModel
-import ai.okou.android.chat.openChatCache
-import ai.okou.android.chatEventWire
-import ai.okou.android.runStep
+import ai.okou.android.chat.*
+import ai.okou.android.foryou.ForYouAction as Action
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
@@ -129,7 +98,7 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
             ChatThreadMetadata(id, "Title for $id")
         }
         seedDeck(service, model, "live", "old", unread = 2L)
-        runStep { model.act("live", ForYouAction.OpenDirection) }
+        runStep { model.act("live", Action.OpenDirection) }
         val previous = checkNotNull(model.state.value.direction)
         service.cardsRead = { cards(suggestion("live", "new-"), suggestion("other")) }
         load(model)
@@ -144,10 +113,7 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
         val current = checkNotNull(state.direction)
         assertEquals("new-custom", current.chat?.id)
         for (editor in listOf(previous, current)) {
-            model.act(
-                "live",
-                ForYouAction.SendDirection(editor) { _, _ -> error("Unexpected send") },
-            )
+            model.act("live", Action.SendDirection(editor) { _, _ -> error("Unexpected send") })
             assertFalse(model.state.value.busy)
         }
     }
@@ -159,7 +125,7 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
             ChatThreadMetadata(id, "Original chat")
         }
         seedDeck(service, model, "live")
-        runStep { model.act("live", ForYouAction.OpenDirection) }
+        runStep { model.act("live", Action.OpenDirection) }
         service.cardsRead = { cards(suggestion("live", "new-")) }
         load(model)
         assertEquals("new-custom", model.state.value.unverifiedChatId)
@@ -207,7 +173,7 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
     private fun ForYouModel.respondLater(cardId: String, id: String? = null) {
         showFeedback(cardId, true)
         val kind = ForYouFeedbackRequestKind.LATER
-        act(cardId, if (id == null) ForYouAction.Respond(kind) else ForYouAction.Respond(kind, id))
+        act(cardId, if (id == null) Action.Respond(kind) else Action.Respond(kind, id))
     }
 
     private fun TestScope.load(model: ForYouModel) = runStep { model.load() }
@@ -445,7 +411,7 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
             // Active Choose action keeps retrying source(id) even if For You hides mid-retry.
             runStep { model.visible(true) }
             val suggestion = model.state.value.current as ForYouCard.Suggestion
-            model.act(suggestion.id, ForYouAction.Choose(suggestion.content.options.single()))
+            model.act(suggestion.id, Action.Choose(suggestion.content.options.single()))
             runCurrent()
             assertEquals(1, service.sourceAttempts[CHAT_PERSONAL])
             model.visible(false)
@@ -653,7 +619,7 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
                 cancelAll(heldSummary401, heldSource) {
                     withHeldDeck(service, model) {
                         shown(model, "live")
-                        runStep { model.act("live", ForYouAction.OpenDirection) }
+                        runStep { model.act("live", Action.OpenDirection) }
                         assertTrue(model.state.value.busy)
                         val transitions =
                             recordTransitions(model) {

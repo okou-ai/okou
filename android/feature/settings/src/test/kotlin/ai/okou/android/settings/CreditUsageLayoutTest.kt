@@ -1,36 +1,25 @@
 package ai.okou.android.settings
 
-import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.OkouTheme
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
+import ai.okou.android.*
+import ai.okou.android.settings.CreditUsageKind as Kind
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import kotlinx.coroutines.*
+import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
 
     @Test
     fun memberViewOmitsTabsOpensBreakdownSheetAndShowsLoadMoreTailFailure() {
         var openedChatId: String? = null
-        renderUsage(
-            state = sampleMineState(loadMoreFailed = true),
-            showTeamTab = false,
-            onOpenChat = { openedChatId = it },
-        )
+        val mineState = sampleMineState(loadMoreFailed = true)
+        renderUsage(state = mineState, showTeamTab = false, onOpenChat = { openedChatId = it })
 
         text("My usage").assertDoesNotExist()
         text("Team usage").assertDoesNotExist()
@@ -128,14 +117,7 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
 
     @Test
     fun clampedMemberTabSelectsMyRange() {
-        renderUsage(
-            state =
-                CreditUsageState(
-                    selectedTab = CreditUsageTab.Team,
-                    timezone = "UTC",
-                ),
-            showTeamTab = false,
-        )
+        renderUsage(CreditUsageState(CreditUsageTab.Team, timezone = "UTC"), showTeamTab = false)
 
         text("Today").assertIsSelected()
         text("Billing period").assertIsNotSelected()
@@ -220,10 +202,8 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
                     }
                 }
             }
-            compose.waitUntilExactlyOneExists(
-                hasText("Quarterly forecast", substring = true),
-                5_000,
-            )
+            val matcher = hasText("Quarterly forecast", substring = true)
+            compose.waitUntilExactlyOneExists(matcher, 5_000)
             assertEquals(1, usageReads)
 
             // Begin Settings exit: host stops active reads via hide() while keeping leaveSettings()
@@ -255,12 +235,8 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun narrowWidthAndLargeTextStackUsageRowsCleanly() {
-        renderUsage(
-            state = sampleMineState(loadMoreFailed = false),
-            showTeamTab = true,
-            fontScale = 2f,
-            widthDp = 320,
-        )
+        val mineState = sampleMineState(loadMoreFailed = false)
+        renderUsage(state = mineState, showTeamTab = true, fontScale = 2f, widthDp = 320)
         compose.assertNoVisualOverflow("Total credits", "Models", "Quarterly forecast")
     }
 
@@ -281,7 +257,7 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
         fontScale: Float? = null,
         widthDp: Int? = null,
         onOpenChat: (String) -> Unit = {},
-    ) {
+    ) =
         compose.setScaledContent(widthDp = widthDp, fontScale = fontScale) {
             CreditUsageContent(
                 workspaceName = "Acme",
@@ -294,10 +270,9 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
                 onOpenChat = onOpenChat,
             )
         }
-    }
 
     private fun kindBreakdown(
-        kind: CreditUsageKind,
+        kind: Kind,
         provider: String,
         credits: Double,
         usageKind: String,
@@ -334,18 +309,13 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
                                     breakdown =
                                         listOf(
                                             kindBreakdown(
-                                                CreditUsageKind.MODEL,
+                                                Kind.MODEL,
                                                 "claude-sonnet-4",
                                                 100.5,
                                                 "model",
                                                 displayName = "Claude Sonnet 4",
                                             ),
-                                            kindBreakdown(
-                                                CreditUsageKind.OTHER,
-                                                "exa",
-                                                20.0,
-                                                "web-search",
-                                            ),
+                                            kindBreakdown(Kind.OTHER, "exa", 20.0, "web-search"),
                                         ),
                                     lastActivityAt = "2026-12-13T10:00:00Z",
                                 ),
@@ -356,12 +326,7 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
                                     tokens = 8_000.0,
                                     breakdown =
                                         listOf(
-                                            kindBreakdown(
-                                                CreditUsageKind.IMAGE,
-                                                "gpt-image-2",
-                                                30.0,
-                                                "image",
-                                            ),
+                                            kindBreakdown(Kind.IMAGE, "gpt-image-2", 30.0, "image"),
                                         ),
                                     lastActivityAt = "2026-12-13T09:00:00Z",
                                 ),
@@ -391,7 +356,7 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
                                     breakdown =
                                         listOf(
                                             kindBreakdown(
-                                                CreditUsageKind.MODEL,
+                                                Kind.MODEL,
                                                 "claude-sonnet-4",
                                                 120.5,
                                                 "model",

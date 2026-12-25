@@ -1,12 +1,8 @@
 package ai.okou.android
 
 import ai.okou.android.designsystem.foundations.okouColors
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.luminance
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertTrue
+import androidx.compose.ui.graphics.*
+import org.junit.Assert.*
 import org.junit.Test
 
 class PaletteColorsTest {
@@ -108,19 +104,15 @@ class PaletteColorsTest {
                     )) {
                     val disabledContainer =
                         colors.onSurface.copy(alpha = 0.12f).compositeOver(surface)
-                    assertTrue(
-                        "$palette/$dark onSurface vs disabled container",
-                        contrastRatio(colors.onSurface, disabledContainer) >= 4.5f,
-                    )
+                    val message = "$palette/$dark onSurface vs disabled container"
+                    assertTrue(message, contrastRatio(colors.onSurface, disabledContainer) >= 4.5f)
                 }
                 val foreground = OkouCategoricalPalette.foregroundColor(dark, colors)
                 for (index in 0 until OkouCategoricalPalette.size) {
                     val container = OkouCategoricalPalette.colorForIndex(index, dark)
                     val textRatio = contrastRatio(foreground, container)
-                    assertTrue(
-                        "$palette/$dark categorical[$index] text contrast $textRatio",
-                        textRatio >= 4.5f,
-                    )
+                    val diagnostic = "$palette/$dark categorical[$index] text contrast $textRatio"
+                    assertTrue(diagnostic, textRatio >= 4.5f)
                     for (surface in
                         listOf(
                             colors.surface,

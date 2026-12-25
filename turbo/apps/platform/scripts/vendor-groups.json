@@ -21,7 +21,6 @@
     "@multiformats/multiaddr": 1,
     "@multiformats/multiaddr-matcher": 1,
     "@noble/hashes": 1,
-    "@okouai/mermaid-lite": 5,
     "@posthog/core": 1,
     "@ricky0123/vad-web": 5,
     "@sentry/browser": 4,

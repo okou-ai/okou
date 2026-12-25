@@ -91,9 +91,12 @@ import {
 import { locale$ } from "../locale.ts";
 import { monthDayTimeFormat$ } from "../locale-formatters.ts";
 import { logger } from "../log.ts";
+import type { MermaidLiteApi } from "@okouai/mermaid-lite";
 import {
   createMermaidDiagramRegistry,
   embedMermaidSignals,
+  hasMermaidNodes,
+  mermaidRuntime$,
   type MermaidDiagramRegistry,
 } from "../mermaid-diagram.ts";
 import {
@@ -1318,23 +1321,26 @@ function collectPendingRichEmbeds(
     EventTreeRegistries,
     "chatActionContext" | "mermaidDiagrams" | "patchPreviews"
   >,
+  mermaidRuntime: Promise<MermaidLiteApi> | undefined,
 ): Promise<void>[] {
   const { chatActionContext, mermaidDiagrams, patchPreviews } = registries;
   const pendingEmbeds: Promise<void>[] = [];
   for (const { plan, tree } of prepared) {
-    const mermaidEmbed = embedMermaidSignals(tree, async (code, index) => {
-      const diagram = await mermaidDiagrams.prepare(code);
-      return plan.body.streaming
-        ? diagram
-        : {
-            ...diagram,
-            openPreview$: diagramPreview(
-              chatActionContext.threadId,
-              plan.eventId,
-              index,
-            ),
-          };
-    });
+    const mermaidEmbed = mermaidRuntime
+      ? embedMermaidSignals(tree, async (code, index) => {
+          const diagram = await mermaidDiagrams.prepare(code, mermaidRuntime);
+          return plan.body.streaming
+            ? diagram
+            : {
+                ...diagram,
+                openPreview$: diagramPreview(
+                  chatActionContext.threadId,
+                  plan.eventId,
+                  index,
+                ),
+              };
+        })
+      : undefined;
     if (mermaidEmbed !== undefined) {
       pendingEmbeds.push(mermaidEmbed);
     }
@@ -1390,7 +1396,16 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       if (prepared.length === 0) {
         return;
       }
-      const pendingEmbeds = collectPendingRichEmbeds(prepared, registries);
+      const mermaidRuntime = prepared.some(({ tree }) => {
+        return hasMermaidNodes(tree);
+      })
+        ? get(mermaidRuntime$)
+        : undefined;
+      const pendingEmbeds = collectPendingRichEmbeds(
+        prepared,
+        registries,
+        mermaidRuntime,
+      );
       if (pendingEmbeds.length > 0) {
         await Promise.all(pendingEmbeds);
         signal.throwIfAborted();
@@ -2912,7 +2927,6 @@ interface ChatThreadComposerContext {
   readonly onOptimisticSend?: (submission: ComposerSubmission) => void;
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.create.imageSize$
 function createChatThreadComposerSignals(
   options: CreateChatThreadComposerSignalsOptions,
 ): ComposerSignals {
@@ -2970,7 +2984,6 @@ export const resumeThreadDraftHandoff$ = command(
   },
 );
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.create.imageSize$
 function createThreadComposerSignalsWithContext(
   threadId: string,
   chatEvents: ChatEventSignals,
@@ -3029,7 +3042,6 @@ function createThreadComposerSignalsWithContext(
 /**
  * Forks a passage into a new Chat with the default executor.
  */
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.prepare$.result.composer.create.imageSize$
 const createChatForwardComposerSignals: ChatForwardComposerFactory = (
   target: ChatForwardTarget,
   forward: ChatForwardContext,
@@ -3042,7 +3054,6 @@ const createChatForwardComposerSignals: ChatForwardComposerFactory = (
     projectId,
   );
   const prepare$ = command(
-    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.composer.create.imageSize$
     ({ set }, signal: AbortSignal): ChatForwardComposerState => {
       signal.throwIfAborted();
       set(composer.setup$, signal);
@@ -3060,7 +3071,6 @@ const createChatForwardComposerSignals: ChatForwardComposerFactory = (
  * catches up the thread's events so the member can join running work there,
  * and it leaves that thread's saved draft untouched.
  */
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.composer.create.imageSize$
 export function createInPlaceThreadComposerSignals(
   threadId: string,
   onOptimisticSend: (submission: ComposerSubmission) => void,
@@ -3107,7 +3117,6 @@ function publicChatThreadScrollSignals(scroll: ChatThreadScrollSignals) {
   };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.responseFeedback.draft$
 export function createChatPanelSignals(
   threadId: string,
   draft: DraftSignals,

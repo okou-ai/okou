@@ -25,8 +25,8 @@ import ai.okou.android.state.ComposerOptionsPresentation
 import ai.okou.android.state.JournalEditor
 import ai.okou.android.state.UploadedAttachmentReturn
 import ai.okou.android.state.rememberComposerOptions
-import ai.okou.android.state.rememberDraftAttachmentsOpen
 import ai.okou.android.state.rememberJournalEditor
+import ai.okou.android.state.rememberSavedBoolean
 import ai.okou.android.state.rememberUploadedAttachmentReturn
 import ai.okou.android.workspaceListPaneWidth
 import androidx.compose.animation.core.animateFloatAsState
@@ -651,8 +651,7 @@ internal fun ChatComposerField(
     var voiceInput by remember(model, target.key) { mutableStateOf<VoiceInput?>(null) }
     val windowInfo = LocalWindowInfo.current
     // Opening the sheet can dismiss the IME and switch to the inline layout.
-    val attachmentsOpen =
-        if (state.attachments.isNotEmpty()) rememberDraftAttachmentsOpen() else null
+    val attachmentsOpen = if (state.attachments.isNotEmpty()) rememberSavedBoolean() else null
     fun editorCovered() =
         destinationState.panel.value != null ||
             options.value.page != ComposerOptionsPage.Closed ||

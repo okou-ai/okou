@@ -1,7 +1,7 @@
 import { and, count, eq, gte, isNull, or, sql } from "drizzle-orm";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { pgIntegerDecoder } from "../../lib/db-structured-result";
-import { unreadWindowStart } from "./chat-thread-unread";
+import { projectAllowsUnread, unreadWindowStart } from "./chat-thread-unread";
 
 /** Count every eligible thread in the indicator window across all workspaces. */
 export function unreadIosNotificationThreadCondition(userId: string) {
@@ -11,6 +11,7 @@ export function unreadIosNotificationThreadCondition(userId: string) {
     eq(chatThreads.muted, false),
     eq(chatThreads.archived, false),
     gte(chatThreads.lastTerminalAt, unreadWindowStart()),
+    projectAllowsUnread(),
     // Read cursors are published through JavaScript Dates, at millisecond precision.
     or(
       isNull(chatThreads.lastReadAt),

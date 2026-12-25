@@ -641,3 +641,78 @@ fn unusable_download_keeps_the_working_installation() {
         "working installation"
     );
 }
+
+#[tokio::test]
+async fn install_script_braces_variables_before_non_ascii_bytes_and_renders_zh_messages() {
+    // macOS /bin/sh (Bash 3.2) uses single-byte locale ctype checks when
+    // scanning unbraced $VAR names, so a following UTF-8 lead byte (e.g. `…`
+    // or `）`) can be absorbed into the identifier and fail under `set -u`.
+    let script = fs::read(script_path()).unwrap();
+    let mut i = 0;
+    while i < script.len() {
+        if script[i] == b'$'
+            && i + 1 < script.len()
+            && (script[i + 1].is_ascii_alphabetic() || script[i + 1] == b'_')
+        {
+            let start = i + 1;
+            let mut end = start + 1;
+            while end < script.len() && (script[end].is_ascii_alphanumeric() || script[end] == b'_')
+            {
+                end += 1;
+            }
+            if end < script.len() && script[end] >= 0x80 {
+                let var = std::str::from_utf8(&script[start..end]).unwrap();
+                panic!(
+                    "unbraced ${var} immediately followed by non-ASCII byte 0x{:02x} in install.sh; use ${{{var}}}",
+                    script[end]
+                );
+            }
+            i = end;
+        } else {
+            i += 1;
+        }
+    }
+
+    let temp = tempfile::tempdir().unwrap();
+    let asset_name = current_asset_name();
+
+    let ok_server = MockServer::start_async().await;
+    mock_complete_release(&ok_server, "1.28.0", &asset_name).await;
+    let ok_dir = temp.path().join("zh-ok-bin");
+    let ok_out = installer_command(temp.path(), &ok_dir, &ok_server)
+        .env("LC_ALL", "zh_CN.UTF-8")
+        .args(["--version", "1.28.0"])
+        .output()
+        .unwrap();
+    assert!(
+        ok_out.status.success(),
+        "zh install.sh failed:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&ok_out.stdout),
+        String::from_utf8_lossy(&ok_out.stderr)
+    );
+    let ok_stdout = String::from_utf8_lossy(&ok_out.stdout);
+    assert!(
+        ok_stdout.contains("正在下载 Okou Node 1.28.0…"),
+        "stdout: {ok_stdout}"
+    );
+
+    let err_server = MockServer::start_async().await;
+    err_server
+        .mock_async(|when, then| {
+            when.method(GET).path("/releases/v1.28.0/SHA256SUMS");
+            then.status(404).body("Not Found");
+        })
+        .await;
+    let err_dir = temp.path().join("zh-404-bin");
+    let err_out = installer_command(temp.path(), &err_dir, &err_server)
+        .env("LC_ALL", "zh_CN.UTF-8")
+        .args(["--version", "1.28.0"])
+        .output()
+        .unwrap();
+    assert!(!err_out.status.success());
+    let err_stderr = String::from_utf8_lossy(&err_out.stderr);
+    assert!(
+        err_stderr.contains("下载失败（HTTP 404）"),
+        "stderr: {err_stderr}"
+    );
+}

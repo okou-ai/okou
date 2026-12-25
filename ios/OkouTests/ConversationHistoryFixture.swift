@@ -82,7 +82,7 @@ final class ConversationHistoryFixture: Sendable {
           if let snapshot { return try await snapshot(request) }
           return missingHistorySnapshot()
         case path:
-          return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
+          return ChatHTTPResponse.noReadMarker
         case path + "/mark-read":
           return ChatHTTPResponse(body: "{\"lastReadAt\":\"2026-10-20T00:00:00Z\"}")
         case "/api/chat/events":
@@ -117,7 +117,7 @@ final class ConversationHistoryFixture: Sendable {
     switch request.url?.path {
     case "/api/indicators":
       if let additional { return try await additional(request) }
-      return ChatHTTPResponse(body: #"{"threads":{},"unreadAt":{}}"#)
+      return try ChatHTTPResponse.emptyIndicators(request)
     case "/api/chat-threads/snapshot":
       if let threadSnapshot { return try await threadSnapshot(request) }
       return Self.threadSnapshotResponse()

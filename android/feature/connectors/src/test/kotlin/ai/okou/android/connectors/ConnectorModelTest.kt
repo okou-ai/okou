@@ -1,29 +1,11 @@
 package ai.okou.android.connectors
 
-import ai.okou.android.CONNECTOR_AUTHORIZATION_URL
-import ai.okou.android.CONNECTOR_CALENDAR
-import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
-import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
-import ai.okou.android.CONNECTOR_DEVICE_ACCOUNT
-import ai.okou.android.CONNECTOR_DEVICE_EXAMPLE
-import ai.okou.android.CONNECTOR_EXAMPLE_DEVICE_CODE
-import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
-import ai.okou.android.CONNECTOR_MANUAL_EXAMPLE
-import ai.okou.android.CONNECTOR_OAUTH_ATTEMPT
-import ai.okou.android.CONNECTOR_SLACK_ACCOUNT
-import ai.okou.android.ConnectorApiFixture
-import ai.okou.android.FixtureConnectorIcon
-import ai.okou.android.LatchGate
-import ai.okou.android.releaseLatches
+import ai.okou.android.*
+import ai.okou.android.connectors.ConnectorAccountStatus as AccountStatus
 import ai.okou.android.state.ConnectorDirectoryScope
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
+import androidx.lifecycle.*
+import androidx.lifecycle.viewmodel.*
+import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Clock
 import kotlin.time.Duration
@@ -31,20 +13,10 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 import kotlin.time.TimeSource
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.job
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -65,12 +37,11 @@ internal abstract class ConnectorModelTestFixture {
         permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
         realtimeInvalidations: Flow<ConnectorRealtimeInvalidation> = emptyFlow(),
         onAccountChanged: ((ConnectorTarget, String?) -> Unit)? = null,
-        onPermissionsSaved: () -> Unit = {},
         onSessionFailure: (Exception) -> Unit = {
             throw AssertionError("Unexpected session failure", it)
         },
         exercise: suspend (ConnectorApiFixture, ConnectorModel) -> Unit,
-    ) {
+    ): Unit =
         ConnectorApiFixture(includeGrantExamples, includeStravaExample = includeStravaExample)
             .use { fixture ->
                 configure(fixture)
@@ -92,7 +63,6 @@ internal abstract class ConnectorModelTestFixture {
                                                 permissionInvalidations = permissionInvalidations,
                                                 realtimeInvalidations = realtimeInvalidations,
                                                 onAccountChanged = onAccountChanged,
-                                                onPermissionsSaved = onPermissionsSaved,
                                                 sessionFailure = onSessionFailure,
                                             )
                                         }
@@ -110,7 +80,6 @@ internal abstract class ConnectorModelTestFixture {
                     Dispatchers.resetMain()
                 }
             }
-    }
 
     protected fun withSingleThreadMainModel(
         configure: (ConnectorApiFixture) -> Unit = {},
@@ -120,7 +89,6 @@ internal abstract class ConnectorModelTestFixture {
         permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
         realtimeInvalidations: Flow<ConnectorRealtimeInvalidation> = emptyFlow(),
         onAccountChanged: ((ConnectorTarget, String?) -> Unit)? = null,
-        onPermissionsSaved: () -> Unit = {},
         exercise: suspend (ConnectorApiFixture, ConnectorModel) -> Unit,
     ) = runBlocking {
         Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { main ->
@@ -133,7 +101,6 @@ internal abstract class ConnectorModelTestFixture {
                 permissionInvalidations = permissionInvalidations,
                 realtimeInvalidations = realtimeInvalidations,
                 onAccountChanged = onAccountChanged,
-                onPermissionsSaved = onPermissionsSaved,
                 exercise = exercise,
             )
         }
@@ -146,7 +113,6 @@ internal abstract class ConnectorModelTestFixture {
         includeStravaExample: Boolean = false,
         clock: TimeSource = TimeSource.Monotonic,
         permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
-        onPermissionsSaved: () -> Unit = {},
         awaitOverviewFirst: Boolean = false,
         exercise: suspend (ConnectorApiFixture, ConnectorModel) -> Unit,
     ) =
@@ -156,7 +122,6 @@ internal abstract class ConnectorModelTestFixture {
             includeStravaExample = includeStravaExample,
             clock = clock,
             permissionInvalidations = permissionInvalidations,
-            onPermissionsSaved = onPermissionsSaved,
         ) { fixture, model ->
             model.setOpen(true)
             if (awaitOverviewFirst) model.await { it.connected.data != null }
@@ -650,8 +615,7 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
         withModel(CONNECTOR_CALENDAR, configure = { it.failDiscovery = true }) { fixture, model ->
             model.await {
                 it.browse.data == null &&
-                    it.accountsFor("slack").singleOrNull()?.status ==
-                        ConnectorAccountStatus.Reauthorize
+                    it.accountsFor("slack").singleOrNull()?.status == AccountStatus.Reauthorize
             }
 
             assertNull(model.uiState.value.browse.failure)
@@ -683,10 +647,7 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
                 model.select(calendarTarget)
                 val readback = model.await { it.accounts.data != null }
                 assertEquals(previousIcon, readback.detail.data?.entry?.icon)
-                assertEquals(
-                    updatedIcon,
-                    readback.connected.data?.get(calendarTarget)?.entry?.icon,
-                )
+                assertEquals(updatedIcon, readback.connected.data?.get(calendarTarget)?.entry?.icon)
             }
             model.await { it.detail.data?.entry?.icon == updatedIcon }
         }
@@ -867,16 +828,13 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
             val target = CONNECTOR_CALENDAR_SECONDARY
             val before = model.await { state ->
                 state.connected.data?.get(calendarTarget)?.accounts?.any {
-                    it.id == target && it.status == ConnectorAccountStatus.UpdatePermissions
+                    it.id == target && it.status == AccountStatus.UpdatePermissions
                 } == true
             }
-            assertEquals(
-                ConnectorAccountStatus.Unknown,
-                before.accountsFor("slack").single().status,
-            )
+            assertEquals(AccountStatus.Unknown, before.accountsFor("slack").single().status)
             requireNotNull(fixture.inspectionReplyGate).countDown()
             model.await {
-                it.accountsFor("slack").singleOrNull()?.status == ConnectorAccountStatus.Reauthorize
+                it.accountsFor("slack").singleOrNull()?.status == AccountStatus.Reauthorize
             }
 
             model.startBrowserAuth(target, open = true)
@@ -886,10 +844,8 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
             val incomplete = model.awaitProblem(ConnectorProblem.AuthorizationIncomplete)
             assertNull(incomplete.action?.result)
             assertEquals(before.accounts.data, incomplete.accounts.data)
-            assertEquals(
-                before.connected.data?.get(calendarTarget)?.accounts,
-                incomplete.connected.data?.get(calendarTarget)?.accounts,
-            )
+            val expectedAccounts = before.connected.data?.get(calendarTarget)?.accounts
+            assertEquals(expectedAccounts, incomplete.connected.data?.get(calendarTarget)?.accounts)
 
             fixture.expiredExactAccountId = null
             model.startBrowserAuth(target, open = true)
@@ -898,10 +854,7 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
             assertEquals(target, confirmed.action?.target?.connectionId)
             val accounts = confirmed.accountsFor(CONNECTOR_CALENDAR)
             assertEquals(before.accounts.data?.map { it.id }, accounts.map { it.id })
-            assertEquals(
-                ConnectorAccountStatus.Connected,
-                accounts.single { it.id == target }.status,
-            )
+            assertEquals(AccountStatus.Connected, accounts.single { it.id == target }.status)
         }
 
     @Test
@@ -919,10 +872,7 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
             model.resume()
             val connected = model.awaitAuthorized()
             assertEquals(CONNECTOR_GMAIL_ACCOUNT, connected.action?.target?.connectionId)
-            assertEquals(
-                ConnectorAccountStatus.Connected,
-                connected.accountsFor("gmail").single().status,
-            )
+            assertEquals(AccountStatus.Connected, connected.accountsFor("gmail").single().status)
         }
 
     @Test
@@ -1110,7 +1060,7 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
     ) {
         val result = model.awaitAuthorized()
         assertEquals(CONNECTOR_DEVICE_ACCOUNT, result.action?.target?.connectionId)
-        assertEquals(ConnectorAccountStatus.Connected, result.accounts.data?.single()?.status)
+        assertEquals(AccountStatus.Connected, result.accounts.data?.single()?.status)
         assertEquals(1, fixture.deviceStartRequests.get())
         assertEquals(pollRequests, fixture.devicePollRequests.get())
     }
@@ -1169,7 +1119,7 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
             val confirmed = model.awaitAuthorized()
             val account = confirmed.accountsFor(CONNECTOR_MANUAL_EXAMPLE).single()
             assertEquals(account.id, confirmed.action?.target?.connectionId)
-            assertEquals(ConnectorAccountStatus.Connected, account.status)
+            assertEquals(AccountStatus.Connected, account.status)
         }
     }
 
@@ -1192,10 +1142,8 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
             fixture.failAccountReads = false
             model.resume()
             val refreshed = model.await { it.accounts.data?.isNotEmpty() == true }
-            assertEquals(
-                "Example workspace",
-                refreshed.accountsFor(CONNECTOR_MANUAL_EXAMPLE).single().displayName,
-            )
+            val actual = refreshed.accountsFor(CONNECTOR_MANUAL_EXAMPLE).single().displayName
+            assertEquals("Example workspace", actual)
             assertNull(refreshed.action?.result)
             assertEquals(1, fixture.manualRequests.get())
         }
@@ -1237,10 +1185,8 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
             }
             val renamed = model.await { it.action?.result == ConnectorResult.Renamed }
             assertNull(renamed.accounts.data)
-            assertEquals(
-                "Meeting calendar",
-                renamed.account(CONNECTOR_CALENDAR, CONNECTOR_CALENDAR_PRIMARY).displayName,
-            )
+            val actual = renamed.account(CONNECTOR_CALENDAR, CONNECTOR_CALENDAR_PRIMARY).displayName
+            assertEquals("Meeting calendar", actual)
         }
 }
 

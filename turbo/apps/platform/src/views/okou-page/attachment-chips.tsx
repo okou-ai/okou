@@ -808,15 +808,15 @@ function ComposerMediaPreviewButton({
       />
       <span
         className={cn(
-          "pointer-events-none absolute inset-0 flex items-center justify-center transition-colors group-hover/image-preview:bg-black/30",
-          uploading ? "bg-black/30" : "bg-black/0",
+          "pointer-events-none absolute inset-0 flex items-center justify-center transition-colors group-hover/image-preview:bg-overlay/30",
+          uploading ? "bg-overlay/30" : "bg-transparent",
         )}
       >
         {!uploading && (
           <PreviewIcon
             size={18}
             className={cn(
-              "text-white drop-shadow group-hover/image-preview:opacity-100",
+              "text-on-filled drop-shadow group-hover/image-preview:opacity-100",
               kind === "video" ? "opacity-80" : "opacity-0",
             )}
           />

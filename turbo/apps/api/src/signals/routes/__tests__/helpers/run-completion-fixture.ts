@@ -16,15 +16,12 @@ import { HttpResponse, http } from "msw";
 import { randomUUID } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import { onTestFinished } from "vitest";
-import { array, looseObject, string, type infer as zInfer } from "zod";
-import {
-  apiTestS3PresignedUrl,
-  useAxiomTelemetryHttp,
-} from "../../../../__tests__/mocks";
+import type { infer as zInfer } from "zod";
+import { apiTestS3PresignedUrl } from "../../../../__tests__/mocks";
 
 import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
-import { env, mockOptionalEnv, optionalEnv } from "../../../../lib/env";
+import { env, mockOptionalEnv } from "../../../../lib/env";
 import { now } from "../../../../lib/time";
 import { server } from "../../../../mocks/server";
 import { settleIncludingAbort } from "../../../utils";
@@ -39,6 +36,7 @@ import { createBddApi, type ApiTestUser } from "./api-bdd";
 import { mockClaudeCodeTokenEndpoint } from "./api-bdd-auth-device";
 import { createChatCallbacksApi } from "./api-bdd-chat-callbacks";
 import { createRunsApi } from "./api-bdd-runs";
+import { readProjectedChatEvents } from "./chat-event-test-reader";
 import { mockClerkUsers } from "./clerk-users";
 import { updateFeatureSwitchesForUser } from "./feature-switches";
 import { createRouteMocks } from "./route-test";
@@ -122,78 +120,6 @@ export function createRunCompletionFixture(context: TestContext) {
       }),
       [200],
     );
-  }
-
-  const runContextRecords = array(
-    looseObject({ runId: string(), recordType: string().optional() }),
-  );
-
-  function captureRunContextIngest({
-    rejectCompletion = false,
-  }: { readonly rejectCompletion?: boolean } = {}) {
-    const previousToken = optionalEnv("AXIOM_TOKEN_TELEMETRY");
-    const token = "xaat-bdd-telemetry";
-    onTestFinished(() => {
-      mockOptionalEnv("AXIOM_TOKEN_TELEMETRY", previousToken);
-    });
-    mockOptionalEnv("AXIOM_TOKEN_TELEMETRY", token);
-    const datasetName = `vm0-run-context-${env("AXIOM_DATASET_SUFFIX")}`;
-    useAxiomTelemetryHttp(datasetName);
-    const records: zInfer<typeof runContextRecords> = [];
-    server.use(
-      http.post(
-        "https://api.axiom.co/v1/datasets/:dataset/ingest",
-        async ({ params, request }) => {
-          const bytes = Buffer.from(await request.arrayBuffer());
-          const body =
-            request.headers.get("content-encoding") === "gzip"
-              ? gunzipSync(bytes).toString("utf8")
-              : bytes.toString("utf8");
-          const events: unknown = request.headers
-            .get("content-type")
-            ?.includes("ndjson")
-            ? body.split("\n").map((line): unknown => {
-                return JSON.parse(line);
-              })
-            : JSON.parse(body);
-          if (params.dataset === datasetName) {
-            const batch = runContextRecords.parse(events);
-            records.push(...batch);
-            if (
-              rejectCompletion &&
-              batch.some((record) => {
-                return record.recordType === "run-completion";
-              })
-            ) {
-              return HttpResponse.json(
-                { message: "Axiom rejected the completion snapshot" },
-                { status: 400 },
-              );
-            }
-          }
-          return HttpResponse.json({
-            ingested: Array.isArray(events) ? events.length : 1,
-            failed: 0,
-            processedBytes: bytes.byteLength,
-          });
-        },
-      ),
-    );
-    return {
-      token,
-      context(runId: string) {
-        return records.filter((record) => {
-          return record.runId === runId && record.recordType === "run-dispatch";
-        });
-      },
-      completions(runId: string) {
-        return records.filter((record) => {
-          return (
-            record.runId === runId && record.recordType === "run-completion"
-          );
-        });
-      },
-    };
   }
 
   function officialRunnerHeaders() {
@@ -355,11 +281,7 @@ export function createRunCompletionFixture(context: TestContext) {
     const acceptedByRunId = new Map<string, ExecutionContext>();
     const acceptedOrder: string[] = [];
 
-    async function register(): Promise<{
-      readonly runnerId: string;
-      readonly hostname: string;
-      readonly heartbeatGeneration: number;
-    }> {
+    async function register() {
       const runnerId = randomUUID();
       const heartbeatGeneration = 1;
       const hostname = `runner-${runnerId}.okou.app`;
@@ -414,8 +336,6 @@ export function createRunCompletionFixture(context: TestContext) {
         }),
         [200],
       );
-
-      return { runnerId, hostname, heartbeatGeneration };
     }
 
     function nextAccepted(afterIndex: number): ExecutionContext {
@@ -485,7 +405,7 @@ export function createRunCompletionFixture(context: TestContext) {
 
     const runner = createDirectRunnerHarness(group);
 
-    const [registeredRunner] = await Promise.all([
+    await Promise.all([
       runner.register(),
       provisionOrg(actor),
       addPersonalClaudeProvider(actor),
@@ -534,6 +454,22 @@ export function createRunCompletionFixture(context: TestContext) {
       return await runs.readThreadRunOutcome(actor, threadId, runId);
     }
 
+    async function terminalEvents(run: { threadId: string; runId: string }) {
+      signIn(actor);
+      const events = await readProjectedChatEvents(context, {
+        threadId: run.threadId,
+        headers: SESSION_HEADERS,
+      });
+      return events.filter((event) => {
+        return (
+          event.runId === run.runId &&
+          (event.eventType === "run.completed" ||
+            event.eventType === "run.failed" ||
+            event.eventType === "run.cancelled")
+        );
+      });
+    }
+
     async function cancelRun(runId: string) {
       signIn(actor);
       const response = await accept(
@@ -549,9 +485,9 @@ export function createRunCompletionFixture(context: TestContext) {
     return {
       actor,
       group,
-      registeredRunner,
       launchChatRun,
       readRunOutcome,
+      terminalEvents,
       cancelRun,
     };
   }
@@ -563,7 +499,6 @@ export function createRunCompletionFixture(context: TestContext) {
     runnersHeartbeatApi,
     runsCancelApi,
     webhooksAgentCompleteApi,
-    captureRunContextIngest,
     userPreferencesApi,
     setDebugSwitch,
     enableDebugRun,

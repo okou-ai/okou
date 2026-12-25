@@ -2,6 +2,8 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=runner-image-host-check.sh
+. "${SCRIPT_DIR}/runner-image-host-check.sh"
 
 require_env() {
   local name=$1
@@ -23,6 +25,7 @@ required_env=(
   METAL_HOSTS
   METAL_USER
   OFFICIAL_RUNNER_SECRET
+  PRODUCER_RUN_MAP
   REPO
   ROOTFS_HASH_MAP
   RUNNER_API_URL
@@ -47,6 +50,23 @@ if [[ ! "$SELECTED_HOST" =~ ^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$ ]] ||
 fi
 export SELECTED_HOST
 echo "Selected runner service host: ${SELECTED_HOST}"
+
+SELECTED_ROOTFS_HASH=$(jq -r --arg h "$SELECTED_HOST" '.[$h] // empty' <<<"$ROOTFS_HASH_MAP")
+SELECTED_SNAPSHOT_HASH=$(jq -r --arg h "$SELECTED_HOST" '.[$h] // empty' <<<"$SNAPSHOT_HASH_MAP")
+if [ -z "$SELECTED_ROOTFS_HASH" ] || [ -z "$SELECTED_SNAPSHOT_HASH" ]; then
+  echo "::error::No rootfs/snapshot hash found for ${SELECTED_HOST} in hash map" >&2
+  exit 2
+fi
+SELECTED_PRODUCER_RUN_ID=$(jq -r --arg h "$SELECTED_HOST" '.[$h].runId // empty' <<<"$PRODUCER_RUN_MAP")
+SELECTED_PRODUCER_RUN_URL=$(jq -r --arg h "$SELECTED_HOST" '.[$h].runUrl // empty' <<<"$PRODUCER_RUN_MAP")
+SELECTED_TARGET=$(jq -r --arg h "$SELECTED_HOST" '.[$h].target // empty' <<<"$PRODUCER_RUN_MAP")
+if [[ ! "$SELECTED_PRODUCER_RUN_ID" =~ ^[1-9][0-9]*$ ]] ||
+  [ -z "$SELECTED_PRODUCER_RUN_URL" ] ||
+  ! runner_image_architecture_label "$SELECTED_TARGET" >/dev/null; then
+  echo "::error::Invalid or missing producer metadata for ${SELECTED_HOST} in PRODUCER_RUN_MAP" >&2
+  exit 2
+fi
+export SELECTED_TARGET SELECTED_PRODUCER_RUN_ID SELECTED_PRODUCER_RUN_URL
 
 work_dir=$(mktemp -d "${RUNNER_TEMP:-/tmp}/runner-reconcile-start.XXXXXX")
 export RUNNER_RECEIPT_FILE="${work_dir}/receipt.json"
@@ -89,6 +109,24 @@ if [ "$recovery_needed" = "true" ]; then
 
   RECOVERY_DIR="$recovery_dir" \
     "${SCRIPT_DIR}/reconcile-runner-binary-groups.sh" restore
+fi
+
+# Verify host image files on the selected host before retiring any running
+# preview service so a retained manifest pointing at GC-evicted files fails
+# cleanly with exact Runner Image rerun instructions.
+image_check_status=0
+missing_image_detail=$(runner_image_check_host_files \
+  "${METAL_USER}@${SELECTED_HOST}" \
+  "$SELECTED_ROOTFS_HASH" \
+  "$SELECTED_SNAPSHOT_HASH") || image_check_status=$?
+if [ "$image_check_status" -eq 1 ]; then
+  runner_image_report_missing_host_files \
+    "$SELECTED_HOST" "$SELECTED_TARGET" "$SELECTED_ROOTFS_HASH" "$SELECTED_SNAPSHOT_HASH" \
+    "$REPO" "$SELECTED_PRODUCER_RUN_ID" "$SELECTED_PRODUCER_RUN_URL" \
+    "$missing_image_detail" "${GITHUB_RUN_ID:-}"
+  exit 1
+elif [ "$image_check_status" -ne 0 ]; then
+  exit 1
 fi
 
 read_host_capacity() {
@@ -137,6 +175,8 @@ reconcile_service_on_host() {
     return 1
   fi
 
+  local config_log="${LOG_DIR}/${HOST}.config.log"
+  local config_status=0
   # shellcheck disable=SC2029
   ssh "$REMOTE" "sudo ${BIN_DIR}/runner config \
     --profile vm0/default \
@@ -147,7 +187,19 @@ reconcile_service_on_host() {
     --runner-dirname ${RUNNER_DIRNAME} \
     --concurrency-factor 1.5 \
     --api-url ${RUNNER_API_URL} \
-    --token vm0_official_${OFFICIAL_RUNNER_SECRET}"
+    --token vm0_official_${OFFICIAL_RUNNER_SECRET}" >"$config_log" 2>&1 || config_status=$?
+  cat "$config_log"
+  if [ "$config_status" -ne 0 ]; then
+    if grep -qE 'rootfs not found:|snapshot is incomplete:' "$config_log"; then
+      local config_detail
+      config_detail=$(grep -m1 -E 'rootfs not found:|snapshot is incomplete:' "$config_log" | tr -d '\r')
+      runner_image_report_missing_host_files \
+        "$HOST" "$SELECTED_TARGET" "$ROOTFS_HASH" "$SNAPSHOT_HASH" \
+        "$REPO" "$SELECTED_PRODUCER_RUN_ID" "$SELECTED_PRODUCER_RUN_URL" \
+        "$config_detail" "${GITHUB_RUN_ID:-}"
+    fi
+    return "$config_status"
+  fi
 
   # shellcheck disable=SC2029
   ssh "$REMOTE" "sudo rm -f ${RUNNER_DIR}/status.json"
@@ -195,6 +247,7 @@ REMOTE_SCRIPT
 }
 
 LOG_DIR=$(mktemp -d)
+export LOG_DIR
 HOSTS=()
 PIDS=()
 PGIDS=()
@@ -300,7 +353,9 @@ cleanup_runner_start() {
 trap cleanup_runner_start EXIT
 trap 'request_runner_start_exit 130' INT
 trap 'request_runner_start_exit 143' TERM
-export -f read_host_capacity reconcile_service_on_host
+export -f read_host_capacity reconcile_service_on_host \
+  runner_image_architecture_label runner_image_lookup_producer_job \
+  runner_image_report_missing_host_files
 HOST_INDEX=0
 for HOST in $(echo "$METAL_HOSTS" | tr ',' ' '); do
   HOST_INDEX=$((HOST_INDEX + 1))

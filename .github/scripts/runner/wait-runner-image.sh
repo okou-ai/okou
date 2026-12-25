@@ -2,7 +2,10 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=runner-image-target.sh
 . "${SCRIPT_DIR}/runner-image-target.sh"
+# shellcheck source=runner-image-host-check.sh
+. "${SCRIPT_DIR}/runner-image-host-check.sh"
 
 emit() {
   local key=$1 value=$2
@@ -42,8 +45,9 @@ mkdir -p "$OUTPUT_DIR"
 
 GH_ERR=$(mktemp)
 GH_RESPONSE=$(mktemp)
+MANIFEST_OUTPUT=$(mktemp)
 cleanup() {
-  rm -f "$GH_ERR" "$GH_RESPONSE"
+  rm -f "$GH_ERR" "$GH_RESPONSE" "$MANIFEST_OUTPUT"
 }
 trap cleanup EXIT
 
@@ -349,8 +353,9 @@ while true; do
 
   if [ -n "$selected_artifact" ]; then
     selected_run_id=$(jq -r '.workflow_run.id' <<<"$selected_artifact")
+    selected_url=""
     if [ -n "$reopened_at" ]; then
-      selected_url=$(jq -r --arg id "$selected_run_id" '.[$id]' <<<"$producer_urls")
+      selected_url=$(jq -r --arg id "$selected_run_id" '.[$id] // empty' <<<"$producer_urls")
     fi
     echo "runner image artifact found: name=${ARTIFACT_NAME} run_id=${selected_run_id} head_sha=${HEAD_SHA}"
     rm -rf "${OUTPUT_DIR:?}"/*
@@ -434,6 +439,15 @@ if [ ! -f "$MANIFEST_PATH" ]; then
   fi
 fi
 
+if [[ ! "$selected_run_id" =~ ^[1-9][0-9]*$ ]]; then
+  echo "invalid runner image producer run id: ${selected_run_id}" >&2
+  exit 1
+fi
+if [ -z "$selected_url" ]; then
+  selected_url="${GITHUB_SERVER_URL:-https://github.com}/${REPO}/actions/runs/${selected_run_id}"
+fi
+
+GITHUB_OUTPUT="$MANIFEST_OUTPUT" \
 MANIFEST_PATH="$MANIFEST_PATH" \
 PRODUCER_RUN_ID="$selected_run_id" \
 HEAD_SHA="$HEAD_SHA" \
@@ -442,7 +456,30 @@ TARGET="$TARGET" \
 PROFILE="$PROFILE" \
 METAL_HOSTS="$METAL_HOSTS" \
 SELECTED_HOST="${SELECTED_HOST:-}" \
-"$(dirname "$0")/runner-image-manifest.sh" validate
+"$(dirname "$0")/runner-image-manifest.sh" validate >/dev/null
+
+if [ -n "${SELECTED_HOST:-}" ] && [ -n "${METAL_USER:-}" ]; then
+  selected_rootfs_hash=$(sed -n 's/^selected-rootfs-hash=//p' "$MANIFEST_OUTPUT" | tail -n1)
+  selected_snapshot_hash=$(sed -n 's/^selected-snapshot-hash=//p' "$MANIFEST_OUTPUT" | tail -n1)
+  host_check_status=0
+  missing_detail=$(runner_image_check_host_files \
+    "${METAL_USER}@${SELECTED_HOST}" \
+    "$selected_rootfs_hash" \
+    "$selected_snapshot_hash") || host_check_status=$?
+  if [ "$host_check_status" -eq 1 ]; then
+    runner_image_report_missing_host_files \
+      "$SELECTED_HOST" "$TARGET" "$selected_rootfs_hash" "$selected_snapshot_hash" \
+      "$REPO" "$selected_run_id" "$selected_url" "$missing_detail" "${GITHUB_RUN_ID:-}"
+    exit 1
+  elif [ "$host_check_status" -ne 0 ]; then
+    exit 1
+  fi
+fi
+
+cat "$MANIFEST_OUTPUT"
+if [ -n "${GITHUB_OUTPUT:-}" ]; then
+  cat "$MANIFEST_OUTPUT" >> "$GITHUB_OUTPUT"
+fi
 
 emit "producer-run-id" "$selected_run_id"
 emit "producer-run-url" "$selected_url"

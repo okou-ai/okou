@@ -14,7 +14,7 @@ struct ClipboardPanel: View {
       Text("Clipboard").font(.headline)
       if let link = input.clipboard {
         if !input.controlling {
-          Text("Take control, then copy text or an image. Nothing syncs automatically.")
+          Text("Take control to send or receive text and images. Copying to this Mac is manual.")
           Button("Take control") { input.control(true) }.buttonStyle(.borderedProminent)
         } else if link.status == .unavailable {
           Text("Clipboard unavailable. Check that the remote computer is unlocked.")
@@ -48,7 +48,7 @@ struct ClipboardPanel: View {
       Picker("Direction", selection: $outgoing) {
         Text("Send").tag(true)
         Text("Receive").tag(false)
-      }.labelsHidden().pickerStyle(.segmented).disabled(!link.ready)
+      }.labelsHidden().pickerStyle(.segmented).disabled(!link.canTransfer)
         .onChange(of: outgoing) {
           message = nil
           preview = nil
@@ -70,7 +70,7 @@ struct ClipboardPanel: View {
         Text(
           outgoing
             ? "Copy text or an image on this Mac, then preview it here."
-            : "Copy text or an image on the remote computer while controlling it."
+            : "Click the remote desktop, copy text or an image there, then reopen Clipboard."
         )
         .foregroundStyle(.secondary)
       }
@@ -95,7 +95,7 @@ struct ClipboardPanel: View {
         }
         Spacer()
         Button(outgoing ? "Send to remote" : "Copy to this Mac") {
-          guard input.controlling, link.ready, let item, let board else { return }
+          guard input.controlling, link.canTransfer, let item, let board else { return }
           if outgoing {
             guard let preview, board.isCurrent(preview) else {
               self.preview = nil
@@ -109,7 +109,7 @@ struct ClipboardPanel: View {
             message = board.copy(item) ? "Copied to this Mac" : "Couldn’t copy this item."
           }
         }.buttonStyle(.borderedProminent).disabled(item == nil)
-      }.disabled(!link.ready)
+      }.disabled(!link.canTransfer)
     }
   }
 }

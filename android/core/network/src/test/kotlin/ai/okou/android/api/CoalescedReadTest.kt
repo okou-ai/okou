@@ -2,18 +2,10 @@ package ai.okou.android.api
 
 import java.io.IOException
 import java.net.ConnectException
+import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineExceptionHandler
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.test.*
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -68,10 +60,8 @@ class CoalescedReadTest {
         val preDispatch = SlotHarness(scope = this) { "single" }
         preDispatch.refresh()
         runStep { preDispatch.refresh() }
-        assertFalse(preDispatch.running)
+        preDispatch.assertFinished(attempts = 1)
         assertEquals(1, preDispatch.starts)
-        assertEquals(1, preDispatch.attempts)
-        assertEquals(1, preDispatch.finishes)
         assertEquals(listOf("single"), preDispatch.results)
 
         slot.refresh()
@@ -87,10 +77,8 @@ class CoalescedReadTest {
 
         runStep { gate.complete("first") }
 
-        assertFalse(slot.running)
+        slot.assertFinished(attempts = 2)
         assertEquals(2, slot.starts)
-        assertEquals(2, slot.attempts)
-        assertEquals(1, slot.finishes)
         assertEquals(listOf("first", "second"), slot.results)
     }
 
@@ -107,10 +95,8 @@ class CoalescedReadTest {
 
         runStep { gate.complete("only") }
 
-        assertFalse(slot.running)
+        slot.assertFinished(attempts = 1)
         assertEquals(1, slot.starts)
-        assertEquals(1, slot.attempts)
-        assertEquals(1, slot.finishes)
         assertEquals(listOf("only"), slot.results)
     }
 
@@ -267,11 +253,8 @@ class CoalescedReadTest {
 
         verifyCase(httpError(403), expectedSessionCalls = 0, expectedDenied = true)
         verifyCase(httpError(401), expectedSessionCalls = 1, expectedDenied = true)
-        verifyCase(
-            failure = ApiFailure.UpdateRequired(RequiredUpdate("0.4.0")),
-            expectedSessionCalls = 1,
-            expectedDenied = false,
-        )
+        val updateRequired = ApiFailure.UpdateRequired(RequiredUpdate("0.4.0"))
+        verifyCase(failure = updateRequired, expectedSessionCalls = 1, expectedDenied = false)
         verifyCase(
             failure = httpError(404),
             customDenied = { it is ApiFailure.Http && it.status == 404 },
@@ -366,9 +349,7 @@ class CoalescedReadTest {
 
                 slot.refresh()
                 testScheduler.runCurrent()
-                if (preQueued) {
-                    slot.refresh()
-                }
+                if (preQueued) slot.refresh()
                 gate.complete("first")
                 testScheduler.runCurrent()
 
@@ -485,11 +466,7 @@ class CoalescedReadTest {
         // Case 3: scope.cancel() inside onStart skips read() and fires onFinish once.
         val startScope = queuedScope()
         val start =
-            SlotHarness(
-                scope = startScope,
-                onStart = { startScope.cancel() },
-                failOnSuccess = true,
-            ) {
+            SlotHarness(startScope, onStart = { startScope.cancel() }, failOnSuccess = true) {
                 "never"
             }
         runStep { start.refresh() }
@@ -587,11 +564,7 @@ class CoalescedReadTest {
                 }
 
             slot.refresh()
-            if (immediate) {
-                assertTrue(slot.running)
-            } else {
-                testScheduler.runCurrent()
-            }
+            if (immediate) assertTrue(slot.running) else testScheduler.runCurrent()
             slot.cancel()
             if (!immediate && replaceOnCancel) {
                 assertTrue(slot.running)

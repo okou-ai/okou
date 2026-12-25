@@ -141,4 +141,6 @@
     <string name="conversation_approval_loading">Anfrage wird geladen…</string>
     <string name="conversation_approval_continues">Der Chat wird nach der Bestätigung fortgesetzt.</string>
     <string name="conversation_action_cancel_request">Anfrage abbrechen</string>
+    <string name="for_you">Für dich</string>
+    <string name="recovery_retry">Erneut versuchen</string>
 </resources>

@@ -763,6 +763,20 @@ Runner and addon ship together; shared catalog and API schemas do not change.
 
 ## Logging Boundaries
 
+Runner publishes network and proxy log paths only for assignments launched
+with Debug Run enabled. Empty paths disable both JSONL outputs for ordinary
+Runs. Keep source registration, DNS readiness, non-TCP byte counts, TCP
+draining, provider authentication and usage accounting active in both modes.
+Only Debug Runs request `logs.flush` and upload network details.
+
+Without a proxy log path, underbilling alerts retain a fixed message, their
+classification and selected operational fields such as Run ID and batch counts.
+Omit the original message and request context, including destinations, firewall
+names, parameters and parser errors, from the independent process event.
+Native mitmdump output can include destinations in TLS warnings. The shared
+process cannot attribute that text to a Debug Run. Retain the stream, severity
+and size without copying unstructured output or malformed envelopes into logs.
+
 The addon and Runner keep traffic records, run-local diagnostics, and process
 diagnostics on separate paths:
 

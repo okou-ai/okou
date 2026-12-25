@@ -1,14 +1,11 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ConversationCopyFeedback
-import ai.okou.android.CopyFeedbackNotice
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.core.ui.R as UiR
 import android.os.Build
 import android.os.TransactionTooLargeException
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.Clipboard
+import androidx.compose.ui.platform.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -75,10 +72,8 @@ class ConversationClipboardFeedbackTest {
         feedback.report("first", failedCode)
         feedback.report("first", copiedCode)
         assertEquals(listOf(failedReply, failedCode, copiedCode), feedback.notices.map { it.value })
-        assertEquals(
-            listOf(failedReply, failedCode, copiedCode),
-            feedback.noticesFor("first").map { it.value },
-        )
+        val expected = listOf(failedReply, failedCode, copiedCode)
+        assertEquals(expected, feedback.noticesFor("first").map { it.value })
         assertTrue(feedback.noticesFor("second").isEmpty())
         assertTrue(feedback.noticesFor(null).isEmpty())
 

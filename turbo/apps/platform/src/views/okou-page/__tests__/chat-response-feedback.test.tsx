@@ -23,6 +23,7 @@ import {
 import { readClipboardItemText } from "./chat-clipboard-test-helpers.ts";
 import { chatListEvent } from "./chat-list-test-helpers.ts";
 import {
+  continuityEventRow,
   continuitySidebarLink,
   continuityThread,
   installContinuityWorkspace,
@@ -885,6 +886,96 @@ test("Opening Side Chat preserves the original response and its saved rating", a
   const { good: selected } = await findRating(retainedActions, "up");
   expect(retainedActions).toBe(actions);
   expect(selected.querySelector("svg")).toHaveAttribute("fill", "currentColor");
+});
+
+test("Dismissing failed feedback leaves Side Chat with a fresh draft for its own reply", async () => {
+  const main = continuityThread(997, 1, "Release checklist");
+  const side = continuityThread(997, 2, "Release budget");
+  const sideRun = crypto.randomUUID();
+  const sideReply = "The release budget is ready.";
+  function turn(threadId: string, runId: string, answer: string) {
+    return [
+      continuityEventRow(997, 1, threadId, "input.prompt", {
+        runId,
+        payload: {
+          userMessage: {
+            version: 1,
+            parts: [{ type: "text", text: "Is it ready?" }],
+          },
+        },
+      }),
+      continuityEventRow(997, 2, threadId, "output.message", {
+        runId,
+        payload: { content: answer },
+      }),
+      continuityEventRow(997, 3, threadId, "run.completed", { runId }),
+    ];
+  }
+  const workspace = installContinuityWorkspace(context, {
+    caseId: 997,
+    threads: [main, side],
+    chatEventRows: [
+      ...turn(main.id, RUN_ID, RESPONSE),
+      ...turn(side.id, sideRun, sideReply),
+    ],
+  });
+  const submission = context.mocks.deferred<FeedbackSubmission>();
+  context.mocks.api(
+    chatResponseFeedbackContract.upsert,
+    ({ params, body, respond }) => {
+      if (params.threadId === main.id) {
+        return respond(503, {
+          error: { code: "SERVICE_UNAVAILABLE", message: "Please retry." },
+        });
+      }
+      submission.resolve({
+        threadId: params.threadId,
+        runId: params.runId,
+        body,
+      });
+      return respond(200, { runId: params.runId, ...body });
+    },
+  );
+  await setupPage({
+    context,
+    ...workspace.pageOptions,
+    path: `/chats/${main.id}?pnl_type=chat&pnl_threadId=${side.id}`,
+  });
+  const mainActions = await responseActions();
+  const sideActions = await responseActions(sideReply);
+  const first = await openNegativeFeedback(mainActions);
+  click(await findEnabledButton("Incomplete content", first));
+  await fill(
+    within(first).getByRole("textbox", { name: COMMENT_LABEL }),
+    "The checklist needs owners.",
+  );
+  click(await findEnabledButton("Submit feedback", first));
+  await within(first).findByRole("alert");
+  click(await findEnabledButton("Cancel", first));
+  await expectDialogClosed();
+
+  const second = await openNegativeFeedback(sideActions);
+  expect(within(second).queryByRole("alert")).not.toBeInTheDocument();
+  const comment = within(second).getByRole("textbox", { name: COMMENT_LABEL });
+  expect(comment).toHaveValue("");
+  expect(queryButton("Incomplete content", second)).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await fill(comment, "Show the budget in dollars.");
+  click(await findEnabledButton("Submit feedback", second));
+  await expectDialogClosed();
+  await findRating(sideActions, "down");
+  await findRating(mainActions);
+  await expect(submission.promise).resolves.toStrictEqual({
+    threadId: side.id,
+    runId: sideRun,
+    body: {
+      rating: "down",
+      reasons: [],
+      comment: "Show the budget in dollars.",
+    },
+  });
 });
 
 test("Negative feedback saves the chosen reasons and comment, closes the dialog and can be removed", async () => {

@@ -1,22 +1,19 @@
 package ai.okou.android
 
 import android.graphics.Insets
+import android.provider.Settings
 import android.util.TypedValue
 import android.view.ContextThemeWrapper
 import android.view.WindowInsets
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.*
+import org.robolectric.annotation.*
 
 /** Every page's own ground fills the window behind the system bars; only its content is inset. */
 @RunWith(RobolectricTestRunner::class)
@@ -40,10 +37,10 @@ internal class PageGroundRootTest : ArtifactCatalogRootTestFixture() {
     fun settingsContentClearsTheStatusBarAndScrollsUnderTheGestureBar() {
         openInbox()
         compose.openChatListSettings()
-        val root = compose.onRoot().getUnclippedBoundsInRoot()
-        assertTrue(text("Settings").getUnclippedBoundsInRoot().top >= StatusBar)
+        val root = compose.onRoot().bounds()
+        assertTrue(text("Settings").bounds().top >= StatusBar)
         val page = compose.onNode(hasVerticalScroll)
-        assertEquals(root.bottom, page.getUnclippedBoundsInRoot().bottom)
+        assertEquals(root.bottom, page.bounds().bottom)
 
         page.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, 100_000f)) }
         compose.waitForIdle()
@@ -83,14 +80,11 @@ internal class PageGroundRootTest : ArtifactCatalogRootTestFixture() {
     fun eachPaneOfAWideWindowKeepsItsGroundToBothEdges() {
         openInbox()
         text("Personal chat").performClick()
-        val pane = tag("conversation").getUnclippedBoundsInRoot().left
+        val pane = tag("conversation").bounds().left
         val split = with(compose.density) { pane.roundToPx() }
         for ((row, colors) in edgeRows()) {
-            assertEquals(
-                "List pane, $row",
-                setOf(Color(0xFFFCF9F8)),
-                colors.take(split - 1).toSet(),
-            )
+            val diagnostic = "List pane, $row"
+            assertEquals(diagnostic, setOf(Color(0xFFFCF9F8)), colors.take(split - 1).toSet())
             assertEquals("Detail pane, $row", setOf(Color.White), colors.drop(split).toSet())
         }
     }
@@ -103,9 +97,91 @@ internal class PageGroundRootTest : ArtifactCatalogRootTestFixture() {
     fun launchWindowSharesTheDarkPageGround() =
         assertLaunchWindow(Color(0xFF242321), lightBars = false)
 
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp-night")
+    fun searchGroundTracksTransitionAndPredictiveBack() {
+        val inbox = Color(0xFF353332)
+        val search = Color(0xFF242321)
+        openInbox()
+        assertEdges("Inbox", inbox)
+
+        val openSearch = tag("workspace_search_entry").clickAction()
+        compose.runWithManualClock {
+            compose.runOnUiThread { assertTrue(openSearch()) }
+            val midTransition =
+                (1..8).any {
+                    advance(32)
+                    val pixel = edgeRows().first().second.first()
+                    pixel != inbox && pixel != search
+                }
+            assertTrue("Search open ground never animated between Inbox and Search", midTransition)
+            advance(WorkspaceSearchMotionMillis.toLong())
+        }
+        tag("chat_search").assertIsDisplayed()
+        assertEdges("Search", search)
+
+        val back = PredictiveBackGesture(compose)
+        back.start(progress = 0.11f)
+        val dragged = edgeRows().first().second.first()
+        val diagnostic = "Expected predictive back ground between $search and $inbox, saw $dragged"
+        assertTrue(diagnostic, dragged != search && dragged != inbox)
+        assertEdges("Predictive back", dragged)
+        back.cancel()
+        assertEdges("Cancelled predictive back", search)
+
+        back.start(progress = 0.11f)
+        back.commit()
+        tag("chat_list").assertIsDisplayed()
+        assertEdges("Inbox after back", inbox)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp-night")
+    fun reducedMotionSnapsSearchGroundWithoutIntermediateFrames() {
+        val inbox = Color(0xFF353332)
+        val search = Color(0xFF242321)
+        val resolver = RuntimeEnvironment.getApplication().contentResolver
+        val setting = Settings.Global.ANIMATOR_DURATION_SCALE
+        val originalScale = Settings.Global.getString(resolver, setting)
+        try {
+            openInbox()
+            updateAndSettle { Settings.Global.putFloat(resolver, setting, 0f) }
+            assertEdges("Inbox", inbox)
+
+            val openSearch = tag("workspace_search_entry").clickAction()
+            compose.runWithManualClock {
+                compose.runOnUiThread { assertTrue(openSearch()) }
+                repeat(3) {
+                    advanceFrame()
+                    val pixel = edgeRows().first().second.first()
+                    val diagnostic = "Reduced-motion Search drew intermediate ground $pixel"
+                    assertTrue(diagnostic, pixel == inbox || pixel == search)
+                }
+                assertEdges("Reduced-motion Search", search)
+            }
+            tag("chat_search").assertIsDisplayed()
+
+            val backNode = node(hasContentDescription("Back") and inTag("chat_search"))
+            val back = backNode.clickAction()
+            compose.runWithManualClock {
+                compose.runOnUiThread { assertTrue(back()) }
+                repeat(3) {
+                    advanceFrame()
+                    val pixel = edgeRows().first().second.first()
+                    val diagnostic = "Reduced-motion Inbox drew intermediate ground $pixel"
+                    assertTrue(diagnostic, pixel == inbox || pixel == search)
+                }
+                assertEdges("Reduced-motion Inbox", inbox)
+            }
+            tag("chat_list").assertIsDisplayed()
+        } finally {
+            Settings.Global.putString(resolver, setting, originalScale)
+        }
+    }
+
     private fun assertInboxAndSettingsGrounds(inbox: Color, grouped: Color) {
         openInbox()
-        assertTrue(tag("chat_list").getUnclippedBoundsInRoot().top >= StatusBar)
+        assertTrue(tag("chat_list").bounds().top >= StatusBar)
         assertEdges("Inbox", inbox)
         compose.openChatListSettings()
         text("Settings").assertIsDisplayed()
@@ -141,7 +217,7 @@ internal class PageGroundRootTest : ArtifactCatalogRootTestFixture() {
         }
 
     private fun edgeRows(): List<Pair<String, List<Color>>> {
-        val frame = compose.onRoot().captureToImage().toPixelMap()
+        val frame = compose.onRoot().pixels()
         return listOf("first pixel row" to 0, "last pixel row" to frame.height - 1).map { (name, y)
             ->
             name to List(frame.width) { x -> frame[x, y] }
@@ -162,7 +238,7 @@ internal class PageGroundRootTest : ArtifactCatalogRootTestFixture() {
         compose.waitUntilAtLeastOneExists(hasText("Personal chat"), 10_000)
         val (top, bottom) =
             with(compose.density) { StatusBar.roundToPx() to GestureBar.roundToPx() }
-        compose.runOnIdle {
+        updateAndSettle {
             val status = WindowInsets.Type.statusBars()
             val navigation = WindowInsets.Type.navigationBars()
             compose.activity.window.decorView.dispatchApplyWindowInsets(
@@ -174,7 +250,6 @@ internal class PageGroundRootTest : ArtifactCatalogRootTestFixture() {
                     .build(),
             )
         }
-        compose.waitForIdle()
     }
 
     private companion object {
@@ -183,8 +258,6 @@ internal class PageGroundRootTest : ArtifactCatalogRootTestFixture() {
         val hasAnyText = SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)
         val hasVerticalScroll: SemanticsMatcher =
             hasScrollAction() and
-                SemanticsMatcher.keyIsDefined(
-                    SemanticsProperties.VerticalScrollAxisRange,
-                )
+                SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
     }
 }

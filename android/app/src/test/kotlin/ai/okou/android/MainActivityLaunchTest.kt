@@ -7,15 +7,11 @@ import android.content.pm.PackageManager
 import android.view.ViewGroup
 import androidx.core.net.toUri
 import androidx.test.core.app.ApplicationProvider
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
+import org.robolectric.*
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
@@ -70,16 +66,16 @@ class MainActivityLaunchTest {
         val resourceId = checkNotNull(info.metaData).getInt("asset_statements")
         assertEquals(R.string.asset_statements, resourceId)
 
-        val statements = Json.parseToJsonElement(app.getString(resourceId)).jsonArray
-        val sites = statements.map { entry ->
-            val statement = entry.jsonObject
-            val relations =
-                statement.getValue("relation").jsonArray.map { it.jsonPrimitive.content }
-            assertEquals(listOf("delegate_permission/common.get_login_creds"), relations)
-            val target = statement.getValue("target").jsonObject
-            assertEquals("web", target.getValue("namespace").jsonPrimitive.content)
-            target.getValue("site").jsonPrimitive.content
-        }
+        val sites =
+            Json.parseToJsonElement(app.getString(resourceId)).jsonArray.map { entry ->
+                val statement = entry.jsonObject
+                val relations =
+                    statement.getValue("relation").jsonArray.map { it.jsonPrimitive.content }
+                assertEquals(listOf("delegate_permission/common.get_login_creds"), relations)
+                val target = statement.getValue("target").jsonObject
+                assertEquals("web", target.str("namespace"))
+                target.str("site")
+            }
         assertEquals(listOf("https://okou.ai", "https://app.okou.ai"), sites)
     }
 
@@ -155,29 +151,18 @@ class MainActivityLaunchTest {
 
     @Test
     fun extractsNormalizedAttemptIdFromHttpsAppLinkAndCustomScheme() {
-        assertEquals(
-            validAttempt,
-            extractConnectorAuthorizationAttemptId(
-                viewIntent(
-                    "https://app.okou.ai/native/connector-authorization?attemptId=${validAttempt.uppercase()}&platform=android",
-                ),
-            ),
-        )
-        assertEquals(
-            validAttempt,
-            extractConnectorAuthorizationAttemptId(
-                viewIntent(
-                    "https://staging-app.omby.ai/native/connector-authorization?attemptId=$validAttempt&platform=android",
-                ),
-                allowedConnectorReturnHosts("https://staging-app.omby.ai"),
-            ),
-        )
-        assertEquals(
-            validAttempt,
-            extractConnectorAuthorizationAttemptId(
-                viewIntent("ai.okou.android://connector-authorization/${validAttempt.uppercase()}"),
-            ),
-        )
+        val upper = validAttempt.uppercase()
+        fun appLink(host: String, id: String) =
+            viewIntent("$host/native/connector-authorization?attemptId=$id&platform=android")
+
+        val prod = appLink("https://app.okou.ai", upper)
+        assertEquals(validAttempt, extractConnectorAuthorizationAttemptId(prod))
+        val stage = "https://staging-app.omby.ai"
+        val staging = appLink(stage, validAttempt)
+        val hosts = allowedConnectorReturnHosts(stage)
+        assertEquals(validAttempt, extractConnectorAuthorizationAttemptId(staging, hosts))
+        val custom = viewIntent("ai.okou.android://connector-authorization/$upper")
+        assertEquals(validAttempt, extractConnectorAuthorizationAttemptId(custom))
     }
 
     @Test
@@ -210,10 +195,8 @@ class MainActivityLaunchTest {
                     .addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY),
             ) + rejectedUris.map(::viewIntent)
         for (intent in rejected) {
-            assertNull(
-                "Expected rejection for $intent",
-                extractConnectorAuthorizationAttemptId(intent),
-            )
+            val diagnostic = "Expected rejection for $intent"
+            assertNull(diagnostic, extractConnectorAuthorizationAttemptId(intent))
         }
     }
 

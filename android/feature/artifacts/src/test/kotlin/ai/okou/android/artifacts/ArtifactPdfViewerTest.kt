@@ -1,9 +1,6 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.CopyFeedbackNotice
-import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.OkouTheme
-import ai.okou.android.recordingWebOpener
+import ai.okou.android.*
 import ai.okou.android.state.SavedStatePolicy
 import ai.okou.android.web.AuthenticatedWebOpener
 import ai.okou.android.web.LocalAuthenticatedWebOpener
@@ -17,13 +14,9 @@ import android.text.TextPaint
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.core.os.BundleCompat
 import androidx.lifecycle.ViewModelStore
@@ -32,18 +25,13 @@ import androidx.pdf.PdfPasswordException
 import androidx.pdf.content.ExternalLink
 import androidx.pdf.view.PdfView
 import androidx.test.platform.app.InstrumentationRegistry
-import java.io.Closeable
-import java.io.File
-import java.io.IOException
+import java.io.*
 import java.util.concurrent.atomic.AtomicInteger
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.*
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -497,11 +485,7 @@ internal class ArtifactPdfViewerTest : ArtifactPreviewFixture() {
 
         compose.runOnIdle {
             preview.value =
-                ArtifactPreviewState(
-                    item.id,
-                    item = item,
-                    content = ArtifactContent.Text("Not a PDF"),
-                )
+                ArtifactPreviewState(item.id, item, content = ArtifactContent.Text("Not a PDF"))
         }
         waitForText("No preview is available for this file")
         assertNoTag("artifact_pdf_loading_skeleton")
@@ -625,10 +609,10 @@ internal class ArtifactPdfViewerTest : ArtifactPreviewFixture() {
                 .callActivityOnSaveInstanceState(compose.activity, savedState)
         }
         SavedStatePolicy.verify(savedState)
-        val hierarchy = savedState.getBundle("android:viewHierarchyState")
-        val views = hierarchy?.let {
-            BundleCompat.getSparseParcelableArray(it, "android:views", Parcelable::class.java)
-        }
+        val views =
+            savedState.getBundle("android:viewHierarchyState")?.let {
+                BundleCompat.getSparseParcelableArray(it, "android:views", Parcelable::class.java)
+            }
         assertNull(views?.get(pdfView.id))
     }
 

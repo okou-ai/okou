@@ -1,14 +1,10 @@
 package ai.okou.android.auth
 
-import ai.okou.android.TestAuthentication
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.runStep
-import ai.okou.android.testAuthenticationState
-import ai.okou.android.testOrganization
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 

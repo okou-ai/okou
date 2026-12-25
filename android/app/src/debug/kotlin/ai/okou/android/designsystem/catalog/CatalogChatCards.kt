@@ -1,5 +1,7 @@
 package ai.okou.android.designsystem.catalog
 
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.chat.ConversationActionButtons
 import ai.okou.android.chat.ConversationActionCard
 import ai.okou.android.chat.ConversationActionNote
@@ -12,12 +14,10 @@ import ai.okou.android.chat.ConversationResourceCardTrailingIcon
 import ai.okou.android.chat.MarkdownBlocks
 import ai.okou.android.chat.markdownBlocks
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.designsystem.components.content.ChatCardButton
-import ai.okou.android.designsystem.components.content.ChatCardButtonEmphasis
 import ai.okou.android.designsystem.components.content.ChatCardSummary
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouIconSize
-import ai.okou.android.state.rememberCatalogFlag
+import ai.okou.android.state.rememberSavedBoolean
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -39,7 +39,7 @@ import androidx.compose.ui.res.painterResource
  */
 @Composable
 internal fun CatalogChatCards() {
-    var showsSheet by rememberCatalogFlag()
+    var showsSheet by rememberSavedBoolean()
     OkouCatalogPage(CatalogPage.ChatCards) {
         OkouCatalogSection("Action cards", source = "Okou") {
             ConversationActionCard(
@@ -52,12 +52,13 @@ internal fun CatalogChatCards() {
                 },
             ) {
                 ConversationActionButtons {
-                    ChatCardButton(
-                        "Allow for 1 hour",
+                    OkouActionButton("Allow for 1 hour", onClick = {})
+                    OkouActionButton(
+                        "Deny",
                         onClick = {},
-                        emphasis = ChatCardButtonEmphasis.Primary,
+                        treatment = OkouActionTreatment.Outline,
+                        destructive = true,
                     )
-                    ChatCardButton("Deny", onClick = {}, destructive = true)
                 }
             }
             CatalogSampleLabel("Without a mark, and with a third action")
@@ -67,29 +68,25 @@ internal fun CatalogChatCards() {
                 details = { Text("Okou reads your events to plan the week.") },
             ) {
                 ConversationActionButtons {
-                    ChatCardButton(
-                        "Connect",
+                    OkouActionButton("Connect", onClick = {})
+                    OkouActionButton(
+                        "Not now",
                         onClick = {},
-                        emphasis = ChatCardButtonEmphasis.Primary,
+                        treatment = OkouActionTreatment.Outline,
                     )
-                    ChatCardButton("Not now", onClick = {})
-                    ChatCardButton(
-                        "Details",
-                        onClick = {},
-                        emphasis = ChatCardButtonEmphasis.Detail,
-                    )
+                    OkouActionButton("Details", onClick = {}, treatment = OkouActionTreatment.Text)
                 }
             }
             CatalogSampleLabel("Working, and unavailable")
             ConversationActionCard(title = null, titleText = "Reset Codex usage") {
                 ConversationActionButtons {
-                    ChatCardButton(
-                        "Resetting…",
+                    OkouActionButton("Resetting…", onClick = {}, pending = true)
+                    OkouActionButton(
+                        "Unavailable",
                         onClick = {},
-                        emphasis = ChatCardButtonEmphasis.Primary,
-                        pending = true,
+                        enabled = false,
+                        treatment = OkouActionTreatment.Outline,
                     )
-                    ChatCardButton("Unavailable", onClick = {}, enabled = false)
                 }
             }
         }

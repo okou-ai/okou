@@ -1,8 +1,9 @@
-import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
+import { useGet, useLastResolved, useLoadable } from "ccstate-react";
+import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
+import { effectiveImageModel$ } from "../../signals/external/user-models.ts";
 import {
-  composerImageModelSelection$,
-  currentImageToolChange$,
+  composerImageModelDraft$,
   imageGenerationEnabled$,
   selectComposerImageModel$,
 } from "../../signals/okou-page/composer-image-model.ts";
@@ -22,11 +23,11 @@ export function ComposerImageModelOptions({
 }) {
   const { t } = useTranslation();
   const mobile = useMediaQuery("(width < 640px)") && showSize;
-  const selected = useLastResolved(composerImageModelSelection$);
+  const selected = useLastResolved(effectiveImageModel$);
+  const draft = useGet(composerImageModelDraft$);
   const enabled = useLoadable(imageGenerationEnabled$);
   const off = enabled.state === "hasData" && !enabled.data;
-  const change = useLoadable(currentImageToolChange$);
-  const selectModel = useSet(selectComposerImageModel$);
+  const [change, selectModel] = useLoadableSet(selectComposerImageModel$);
   const signal = useGet(rootSignal$);
   return (
     <>
@@ -38,11 +39,13 @@ export function ComposerImageModelOptions({
             detach(selectModel("off", off, signal), Reason.DomCallback);
           },
         }}
-        preferred={selected ?? null}
+        preferred={draft ?? selected ?? null}
         label={t(($) => {
           return $.settings.paidTools.tools["image-generation"].name;
         })}
-        disabled={enabled.state !== "hasData" || change.state === "loading"}
+        disabled={
+          enabled.state !== "hasData" || (change.state === "loading" && !draft)
+        }
         upgrade={signals.imageModelUpgrade}
         onSelect={(model) => {
           detach(selectModel(model, off, signal), Reason.DomCallback);

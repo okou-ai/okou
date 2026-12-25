@@ -176,6 +176,9 @@ export function prepareSubscriptionModelEnvironment(
   return {
     id: sourceId,
     subscriptionAccountId: accountId,
+    ...(source.identity.codexMemberDigest
+      ? { codexMemberDigest: source.identity.codexMemberDigest }
+      : {}),
     type,
     credentialOwner: "member",
     environment,

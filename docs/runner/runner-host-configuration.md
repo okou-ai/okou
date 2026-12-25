@@ -62,10 +62,25 @@ host telemetry. Only the host holds the credential. Run-scoped uploads use
 the user and framework published with the assignment. Host operations without
 a current Run retain the official Runner attribution.
 
-The Runner uploads network logs after completion using the existing file,
-batch and time limits. Its field allowlist excludes HTTP headers and bodies.
-After Axiom confirms a raw batch, the Runner emits the corresponding
-`model_provider_request` operations on a best-effort basis.
+Only a Debug Run records network details. The API captures the Debug Run
+window at launch. The Runner uses that decision throughout the assignment,
+including retries and deferred upload. No additional membership check applies.
+For ordinary Runs it skips file delivery even if an older file exists at the
+same path. For Debug Runs the file, batch and time limits apply after completion.
+The field allowlist excludes HTTP headers and bodies. After Axiom confirms a
+raw batch, the Runner emits the corresponding `model_provider_request`
+operations on a best-effort basis. These rows represent the opted-in sample.
+
+Sandbox IPs can be reused while DNS replies and kernel messages are in flight.
+Each Debug Run source registration keeps the last 256 dnsmasq query serials
+in memory. Only replies matching those serials can enter its file, including
+multiple answers to one query. Late answers outside that window are omitted.
+If a registration ends without a confirmed DNS drain, even a queued query
+can belong to the previous Run. DNS detail capture on that IP resumes with
+the first registration after a successful drain. DNS forwarding and readiness
+observations continue throughout.
+Before counting or logging a non-TCP packet, the Runner checks that the raw
+kernel timestamp is present and no earlier than the current IP registration.
 
 At final job flush the Runner emits at most one `sandbox_network_summary`
 for a Run with observed traffic, independently of the network file, batch
@@ -75,7 +90,10 @@ including interruptions. Each contributes one to `conn_count`. Both
 `duration_ms` and `max_conn_duration_ms` report the longest observation.
 Rate-limited outbound non-TCP packets from the kernel add only to
 `net_tx_bytes`. DNS log rows contribute nothing. Sampling and proxy-level
-accounting limit coverage of bytes on the wire.
+accounting limit coverage of bytes on the wire. The host firewall's rate-limited
+LOG target feeds the kernel log before Runner attribution. The Debug Run
+decision controls the Runner's copy. Check kernel journal retention and
+forwarding separately on each host.
 
 If the addon snapshot is unavailable or the kernel reader fails to acknowledge
 the drain, the Runner marks surviving observations with `success=false` and

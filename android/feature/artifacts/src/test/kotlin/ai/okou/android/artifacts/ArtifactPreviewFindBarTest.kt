@@ -1,41 +1,26 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.designsystem.foundations.OkouColors
-import ai.okou.android.designsystem.foundations.okouColors
+import ai.okou.android.designsystem.foundations.*
 import ai.okou.android.feature.artifacts.R
-import ai.okou.android.resolvePalette
-import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.width
+import androidx.compose.ui.text.*
+import androidx.compose.ui.unit.*
 import java.text.NumberFormat
 import java.util.Locale
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @OptIn(ExperimentalTestApi::class)
 @Config(qualifiers = "en-rUS-w412dp-h892dp-mdpi")
@@ -147,7 +132,7 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
         onBack: () -> Unit = {},
         saveEnabled: Boolean = false,
         title: String? = null,
-    ) {
+    ) =
         ImageViewerToolbar(
             backLabel = UiR.string.okou_back,
             onBack = onBack,
@@ -162,7 +147,6 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
             imageActions = false,
             onFind = onFind,
         )
-    }
 
     private fun openFindAndType(
         controller: PreviewFindController,
@@ -174,11 +158,10 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
         if (query != null) findInput().performTextInput(query)
     }
 
-    private fun assertFindControlTargets(closeLabel: String = "Close find") {
+    private fun assertFindControlTargets(closeLabel: String = "Close find") =
         listOf(compose.desc(closeLabel), findPrev(), findNext()).forEach {
             it.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
         }
-    }
 
     private fun assertFindCountFits() {
         val layout = compose.tag("artifact_find_count").textLayout()
@@ -326,12 +309,7 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
     @Config(qualifiers = "en-rUS-w320dp-h640dp-mdpi")
     fun twoRowReflowAt320dp200PercentPreserves48dpTargets() {
         val controller =
-            renderTextFindPreview(
-                pageKey = "narrow-1",
-                text = "match one match two",
-                dark = true,
-                fontScale = 2f,
-            )
+            renderTextFindPreview("narrow-1", "match one match two", dark = true, fontScale = 2f)
         openFindAndType(controller, query = "match", barTag = "artifact_find_bar_two_row")
         compose.awaitText("1 / 2")
         assertFindControlTargets()
@@ -536,11 +514,8 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
         compose.awaitText("1 / 1,000+")
         compose.tag("artifact_text_truncation_notice").assertIsDisplayed()
         val highlighted = codeNode.textLayout().layoutInput.text.spanStyles
-        assertPreservesSpans(
-            syntaxSpansOnHeader,
-            highlighted,
-            "Expected syntax spans to remain alongside Find highlights",
-        )
+        val message = "Expected syntax spans to remain alongside Find highlights"
+        assertPreservesSpans(syntaxSpansOnHeader, highlighted, message)
         assertTrue(
             highlighted.any {
                 it.item.background == okou.primaryAction && it.item.color == okou.onPrimaryAction
@@ -595,11 +570,8 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
         findInput().performTextReplacement("topNeedle")
         compose.awaitText("1 / 1")
         compose.waitUntil(5_000) { compose.runOnIdle { scrollState.value < bottomScroll } }
-        assertSingleActiveHighlight(
-            compose.tag("artifact_plain_text_source"),
-            okouColors(dark = false),
-            "topNeedle",
-        )
+        val contentNode = compose.tag("artifact_plain_text_source")
+        assertSingleActiveHighlight(contentNode, okouColors(dark = false), "topNeedle")
         // Updating plain text in place re-runs Find cleanly without stale ranges.
         compose.runOnIdle { docText = "fresh topNeedle and second topNeedle" }
         compose.awaitText("1 / 2")
@@ -641,11 +613,7 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
     fun localizedLongSearchingAndCappedCounterReflowToTwoRowsWith48dpTargets() {
         val controller =
             renderFindPreview(pageKey = "fr-searching") { find ->
-                BindPreviewFindMode(
-                    find = find,
-                    enabled = true,
-                    mode = PreviewFindMode.NavigateMatches,
-                )
+                BindPreviewFindMode(find, enabled = true, mode = PreviewFindMode.NavigateMatches)
             }
         openFindAndType(controller, query = "test", barTag = "artifact_find_bar_two_row")
         findInput().performImeAction()

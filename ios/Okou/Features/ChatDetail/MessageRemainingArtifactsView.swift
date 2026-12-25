@@ -104,6 +104,7 @@ struct MessageRemainingArtifactsView: View, Equatable {
   }
 
   private let request: Request
+  private let cached: [MessageRemainingArtifacts.Entry]?
   @State private var resolved: (request: Request, entries: [MessageRemainingArtifacts.Entry])?
   @State private var showsAllSheet = false
   /// The deliverable selected from the "View all" sheet; opened once the sheet finishes dismissing.
@@ -128,6 +129,7 @@ struct MessageRemainingArtifactsView: View, Equatable {
     let cached = Self.cachedEntries(
       for: request, markdown: markdown,
       resolve: { ChatArtifactReference.parse($0, webURL: request.webURL, apiURL: request.apiURL) })
+    self.cached = cached
     _resolved = State(initialValue: cached.map { (request, $0) })
   }
 
@@ -135,10 +137,11 @@ struct MessageRemainingArtifactsView: View, Equatable {
     lhs.hiddenSources == rhs.hiddenSources && lhs.finalSource == rhs.finalSource
       && lhs.markdown === rhs.markdown && lhs.viewer === rhs.viewer
       && lhs.artifactGroup == rhs.artifactGroup && lhs.loadsContent == rhs.loadsContent
+      && (lhs.cached != nil) == (rhs.cached != nil)
   }
 
   private var currentEntries: [MessageRemainingArtifacts.Entry] {
-    resolved?.request == request ? (resolved?.entries ?? []) : []
+    cached ?? (resolved?.request == request ? resolved?.entries : nil) ?? []
   }
 
   var body: some View {
@@ -188,10 +191,13 @@ struct MessageRemainingArtifactsView: View, Equatable {
           .presentationDragIndicator(.visible)
           .okouSheetBackground()
         }
+      } else if cached == nil && resolved?.request != request {
+        // Give the task a mounted child even before the number of deliverables is known.
+        Color.clear.frame(height: 0).preference(key: MessagePreparationPending.self, value: true)
       }
     }
     .task(id: request) {
-      guard resolved?.request != request else { return }
+      guard cached == nil, resolved?.request != request else { return }
       var hiddenContents: [AttributedString] = []
       for source in request.hiddenSources {
         let parsed = await markdown.content(for: source)

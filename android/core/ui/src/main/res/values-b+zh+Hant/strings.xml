@@ -141,4 +141,6 @@
     <string name="conversation_approval_loading">正在載入請求…</string>
     <string name="conversation_approval_continues">確認後聊天將繼續。</string>
     <string name="conversation_action_cancel_request">取消請求</string>
+    <string name="for_you">為你推薦</string>
+    <string name="recovery_retry">重試</string>
 </resources>

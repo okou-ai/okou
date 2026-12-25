@@ -1,36 +1,24 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.ArtifactApiFixture
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.drainScopeJobs
-import ai.okou.android.jsonResponse
-import ai.okou.android.own
-import ai.okou.android.viewModelScopeJobs
-import ai.okou.android.withTestMain
-import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.rememberScrollState
+import ai.okou.android.*
+import androidx.compose.foundation.*
 import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.ViewModelStore
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
-import java.io.ByteArrayOutputStream
-import java.io.File
+import java.io.*
 import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.GZIPOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.*
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
 import org.junit.rules.TemporaryFolder
@@ -43,7 +31,7 @@ internal fun TestArtifactPreview(
     position: ScrollState = rememberScrollState(),
     active: Boolean = true,
     paging: Boolean = false,
-) {
+) =
     ArtifactPreview(
         source = ViewerMediaSource.Artifact(preview, model = null),
         position = position,
@@ -54,7 +42,6 @@ internal fun TestArtifactPreview(
         documentActions = documentActions,
         textSelectionModifier = textSelectionModifier,
     )
-}
 
 internal fun buildZipBytes(vararg entries: Pair<String, ByteArray>) =
     buildZipBytes(entries.asList())
@@ -122,9 +109,7 @@ internal fun buildDeclaredBombTarGzBytes(): ByteArray =
 internal fun TemporaryFolder.createSqliteFile(name: String, vararg statements: String): File {
     val file = File(newFolder(), name)
     BundledSQLiteDriver().open(file.path).use { connection ->
-        for (sql in statements) {
-            connection.execSQL(sql)
-        }
+        for (sql in statements) connection.execSQL(sql)
     }
     return file
 }

@@ -1,44 +1,25 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ComposeRuleFixture
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.TestOkouApplication
+import ai.okou.android.*
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.designsystem.foundations.LocalOkouColors
-import ai.okou.android.designsystem.foundations.okouColors
-import ai.okou.android.isColorClose
-import ai.okou.android.resolvePalette
-import ai.okou.android.setOkouContent
-import ai.okou.android.testInputModeManager
+import ai.okou.android.designsystem.foundations.*
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
-import org.junit.Rule
-import org.junit.Test
+import org.junit.*
+import org.junit.Assert.*
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w320dp-h568dp", application = TestOkouApplication::class)
@@ -58,23 +39,15 @@ internal class ComposerPrimaryButtonTest : ComposeRuleFixture {
             expectedContainer = okou.tonalFill.compositeOver(okou.composerFill)
             surfaceVariant = colors.surfaceVariant
             Box(Modifier.background(colors.surface)) {
-                ComposerPrimaryButton(
-                    ComposerPrimaryRole.Send,
-                    enabled = false,
-                    onClick = {},
-                )
+                ComposerPrimaryButton(ComposerPrimaryRole.Send, enabled = false, onClick = {})
             }
         }
-        val pixels = descRes(UiR.string.composer_send).captureToImage().toPixelMap()
+        val pixels = descRes(UiR.string.composer_send).pixels()
         val actual = pixels[pixels.width / 2, with(compose.density) { 8.dp.roundToPx() }]
-        assertTrue(
-            "Expected the disabled container $expectedContainer, saw $actual",
-            isColorClose(actual, expectedContainer, tolerance = 2f / 255f),
-        )
-        assertFalse(
-            "Disabled action button must not use surfaceVariant ($surfaceVariant)",
-            isColorClose(actual, surfaceVariant, tolerance = 2f / 255f),
-        )
+        val diagnostic = "Expected the disabled container $expectedContainer, saw $actual"
+        assertTrue(diagnostic, isColorClose(actual, expectedContainer, tolerance = 2f / 255f))
+        val message = "Disabled action button must not use surfaceVariant ($surfaceVariant)"
+        assertFalse(message, isColorClose(actual, surfaceVariant, tolerance = 2f / 255f))
     }
 
     @Test
@@ -87,18 +60,14 @@ internal class ComposerPrimaryButtonTest : ComposeRuleFixture {
         compose.setOkouContent {
             CompositionLocalProvider(LocalInputModeManager provides keyboardMode) {
                 Box(Modifier.background(colors.surface).padding(8.dp)) {
-                    ComposerPrimaryButton(
-                        ComposerPrimaryRole.Send,
-                        enabled = true,
-                        onClick = {},
-                    )
+                    ComposerPrimaryButton(ComposerPrimaryRole.Send, enabled = true, onClick = {})
                 }
             }
         }
         val button = descRes(UiR.string.composer_send)
-        val before = button.assertIsDisplayed().captureToImage().toPixelMap()
-        button.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-        val after = button.captureToImage().toPixelMap()
+        val before = button.assertIsDisplayed().pixels()
+        button.focus(assertSuccess = false).assertIsFocused()
+        val after = button.pixels()
         var added = false
         for (x in 0 until minOf(before.width, after.width)) {
             for (y in 0 until minOf(before.height, after.height)) {
@@ -111,9 +80,6 @@ internal class ComposerPrimaryButtonTest : ComposeRuleFixture {
             }
             if (added) break
         }
-        assertTrue(
-            "Enabled Send should draw an onPrimaryAction keyboard focus outline",
-            added,
-        )
+        assertTrue("Enabled Send should draw an onPrimaryAction keyboard focus outline", added)
     }
 }

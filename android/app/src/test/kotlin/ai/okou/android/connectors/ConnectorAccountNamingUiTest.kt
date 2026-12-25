@@ -1,41 +1,18 @@
 package ai.okou.android.connectors
 
-import ai.okou.android.ActivityComposeFixture
-import ai.okou.android.CONNECTOR_CALENDAR
-import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
-import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
-import ai.okou.android.CONNECTOR_SLACK_ACCOUNT
-import ai.okou.android.ConnectorApiFixture
-import ai.okou.android.FixtureCustomConnector
-import ai.okou.android.FixtureCustomField
-import ai.okou.android.assertDisplayed
-import ai.okou.android.assertMissing
-import ai.okou.android.bounds
-import ai.okou.android.focus
-import ai.okou.android.inTag
-import ai.okou.android.press
-import ai.okou.android.releaseLatches
-import ai.okou.android.setOkouContent
-import ai.okou.android.withKeyboardInput
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import ai.okou.android.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpRect
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import java.util.concurrent.CountDownLatch
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -47,7 +24,7 @@ private const val NAMING_UI_NET_FAIL = "Couldn’t reach Okou. Check your connec
 private const val POLICY_ERROR = "Couldn’t save the access policy change."
 private const val POLICY_UNCONFIRMED = "Couldn’t confirm the access policy change."
 
-@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp")
+@Config(qualifiers = "en-rUS-w412dp-h892dp")
 internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
 
     private val onSheet = inTag(NAMING_UI_SHEET_TAG)
@@ -88,7 +65,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
             save.assertIsNotEnabled()
             assertMissing("Enter an account name.")
             presetChip("personal").performClick()
-            save.assertIsEnabled().performClick()
+            save.assertEnabledAndClick()
             assertSavedName(fixture, "Personal")
         }
 
@@ -103,7 +80,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
             assertMissing(sheetText("gmail@example.com"))
             val save = sheetButton("Save").assertIsNotEnabled()
             namingInput().performTextReplacement("  Production  ")
-            save.assertIsEnabled().performClick()
+            save.assertEnabledAndClick()
             assertSavedName(fixture, "Production")
         }
 
@@ -115,14 +92,12 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
                 sheetButton("Skip").performClick()
                 compose.waitGoneTag(NAMING_UI_SHEET_TAG)
                 assertEquals(0, fixture.renameRequests.get())
-                tag("connector-account-$CONNECTOR_GMAIL_ACCOUNT")
-                    .assertIsDisplayed()
-                    .assertIsFocused()
+                tag("connector-account-$CONNECTOR_GMAIL_ACCOUNT").assertDisplayedAndFocused()
                 val customAccountId = openSecondCustomNaming(model)
                 namingInput().assertIsFocused().press(Key.Escape)
                 compose.waitGoneTag(NAMING_UI_SHEET_TAG)
                 assertEquals(0, fixture.renameRequests.get())
-                tag("connector-account-$customAccountId").assertIsDisplayed().assertIsFocused()
+                tag("connector-account-$customAccountId").assertDisplayedAndFocused()
             }
         }
 
@@ -210,7 +185,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
             input.performTextReplacement("Remote Billing")
             save.assertIsNotEnabled()
             input.performTextReplacement("Team Billing")
-            save.assertIsEnabled().performClick()
+            save.assertEnabledAndClick()
             assertSavedName(fixture, "Team Billing")
         }
 
@@ -281,7 +256,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
             namingInput().performTextReplacement("Remote Inbox")
             sheetButton("Save").assertIsNotEnabled()
             namingInput().performTextReplacement("Team Inbox")
-            sheetButton("Save").assertIsEnabled().performClick()
+            sheetButton("Save").assertEnabledAndClick()
             assertSavedName(fixture, "Team Inbox")
         }
     }
@@ -290,7 +265,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
     @Config(qualifiers = "en-rUS-w320dp-h800dp")
     fun narrowScreenAtDoubleFontScaleKeepsNamingPromptAndPinnedActionsReachable() =
         assertCompactNamingFlow(presetKey = "primary", expectedName = "Primary", fontScale = 2f) {
-            presetChip("company").performScrollTo().assertIsDisplayed()
+            presetChip("company").scrollAndAssertDisplayed()
         }
 
     @Test
@@ -300,21 +275,12 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
 
     @Test
     fun serverConfirmedExpiryOverridesDeviceClock() {
-        val policy =
-            ConnectorMemberPolicy(
-                allowed = true,
-                enabled = false,
-                expiresAt = Clock.System.now() + 1.hours,
-            )
+        val expiresAt = Clock.System.now() + 1.hours
+        val policy = ConnectorMemberPolicy(allowed = true, enabled = false, expiresAt = expiresAt)
         compose.setOkouContent {
-            ConnectorAccountPolicyRow(
-                title = "Access policy",
-                policy = policy,
-                enabled = true,
-                update = {},
-            )
+            ConnectorAccountPolicyRow("Access policy", policy, enabled = true, update = {})
         }
-        policyNode("Access expired").assertIsDisplayed().assertIsEnabled().performClick()
+        policyNode("Access expired").assertIsDisplayed().assertEnabledAndClick()
         val choices =
             listOf("Allow for 1 hour", "Allow for 24 hours", "Allow for 7 days", "Allow always")
         val positions = choices.map { text(it).bounds().top }
@@ -333,14 +299,14 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
                 node(hasText("Allow always") and inTag("workspace_popup")).assertIsSelected()
                 text("Allow for 1 hour").performClick()
                 compose.waitUntil(10_000) { fixture.policyWriteReplyStarted.count == 0L }
-                policyNode("Allowed · 1 hour remaining").assertIsDisplayed().assertIsEnabled()
+                policyNode("Allowed · 1 hour remaining").assertDisplayedAndEnabled()
                 assertMissing("Submitting…")
                 text("Rename").assertIsEnabled()
                 text("Disconnect account").assertIsEnabled()
                 assertRenameDisconnectBoundsUnchanged(renameBounds, disconnectBounds)
             }
             waitPopupText(POLICY_ERROR)
-            policyNode("Allow always").assertIsDisplayed().assertIsEnabled()
+            policyNode("Allow always").assertDisplayedAndEnabled()
             assertRenameDisconnectBoundsUnchanged(renameBounds, disconnectBounds)
             // Closing the account panel while the Snackbar is displayed must not replay it on
             // detail.
@@ -408,7 +374,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
                 val row = focusAndOpenRow(targetTag)
                 compose.runOnIdle { viewportHeight = 280.dp }
                 clickBack()
-                row.assertIsDisplayed().assertIsFocused()
+                row.assertDisplayedAndFocused()
             }
         }
 
@@ -425,7 +391,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
                 compose.runOnIdle { model.resume() }
                 clickBack()
                 compose.waitGoneTag("connector-slack")
-                tag("connector-$CONNECTOR_CALENDAR").assertIsDisplayed().assertIsFocused()
+                tag("connector-$CONNECTOR_CALENDAR").assertDisplayedAndFocused()
             }
         }
 
@@ -482,11 +448,11 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
         compose.withConnectorHub(fontScale = fontScale) { fixture, _ ->
             connectGmail(fixture)
             sheetText("Name your Gmail account").assertIsDisplayed()
-            sheetButton("Skip").assertIsDisplayed().assertIsEnabled()
+            sheetButton("Skip").assertDisplayedAndEnabled()
             sheetButton("Save").assertIsDisplayed().assertIsNotEnabled()
             verifyExtra()
-            presetChip(presetKey).performScrollTo().assertIsDisplayed().performClick()
-            sheetButton("Save").assertIsEnabled().performClick()
+            presetChip(presetKey).scrollAndAssertDisplayed().performClick()
+            sheetButton("Save").assertEnabledAndClick()
             assertSavedName(fixture, expectedName)
         }
 
@@ -546,8 +512,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
                     hasClickAction() and
                     inTag("connector-authorization-actions"),
             )
-            .assertIsEnabled()
-            .performClick()
+            .assertEnabledAndClick()
         compose.waitText("Name your Billing API account")
     }
 

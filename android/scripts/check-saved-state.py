@@ -18,7 +18,6 @@ BOUNDARIES = frozenset(
         Path("feature/connectors/src/main/kotlin/ai/okou/android/state/ConnectorsSavedState.kt"),
         Path("feature/remote-devices/src/main/kotlin/ai/okou/android/state/RemoteDevicesSavedState.kt"),
         Path("feature/settings/src/main/kotlin/ai/okou/android/state/SettingsSavedState.kt"),
-        Path("feature/updates/src/main/kotlin/ai/okou/android/state/UpdatesSavedState.kt"),
         Path("feature/workflows/src/main/kotlin/ai/okou/android/state/WorkflowsSavedState.kt"),
     }
 )
@@ -34,24 +33,32 @@ RESTRICTED = re.compile(
 )
 
 
-def violations(root: Path) -> list[str]:
+def violations(root: Path, *, check_stale_boundaries: bool = False) -> list[str]:
     errors = []
+    matched_boundaries: set[Path] = set()
     for path in main_source_files(root):
         relative = path.relative_to(root)
-        if relative in BOUNDARIES:
-            continue
         source = code_only(path.read_text())
+        if relative in BOUNDARIES:
+            if check_stale_boundaries and RESTRICTED.search(source):
+                matched_boundaries.add(relative)
+            continue
         for match in RESTRICTED.finditer(source):
             line = source.count("\n", 0, match.start()) + 1
             errors.append(
                 f"{relative}:{line}: use ai.okou.android.state for saved UI metadata; "
                 "documents and pending writes belong to their persistent owner"
             )
+    if check_stale_boundaries:
+        for stale in sorted(BOUNDARIES - matched_boundaries):
+            errors.append(
+                f"{stale}: unused BOUNDARIES entry; remove it from check-saved-state.py"
+            )
     return errors
 
 
 if __name__ == "__main__":
-    findings = violations(Path(__file__).resolve().parent.parent)
+    findings = violations(Path(__file__).resolve().parent.parent, check_stale_boundaries=True)
     if findings:
         print("\n".join(findings), file=sys.stderr)
         sys.exit(1)

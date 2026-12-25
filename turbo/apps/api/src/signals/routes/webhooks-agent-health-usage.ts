@@ -20,7 +20,10 @@ import {
 } from "../services/cron-steer-run-time-budget.service";
 import { bestEffort, settle, tapError } from "../utils";
 import { recordRunnerUsageBatch$ } from "../services/provider-usage-publication.service";
-import { claimRunSubscriptionUsage$ } from "../services/runner-subscription-usage.service";
+import {
+  claimRunSubscriptionUsage$,
+  heartbeatSubscriptionMemberColumns,
+} from "../services/runner-subscription-usage.service";
 import {
   getSandboxAuthForRun,
   unauthorizedRunMismatch,
@@ -48,10 +51,20 @@ const heartbeat$ = command(async ({ get, set }, signal: AbortSignal) => {
 
   const db = set(writeDb$);
   const heartbeatAt = nowDate();
+  const heartbeatRunColumns = {
+    status: activeAgentRuns.status,
+    orgId: activeAgentRuns.orgId,
+    modelProvider: activeAgentRuns.modelProvider,
+    modelProviderId: activeAgentRuns.modelProviderId,
+    modelProviderCredentialScope: activeAgentRuns.modelProviderCredentialScope,
+    triggerSource: activeAgentRuns.triggerSource,
+    chatThreadId: activeAgentRuns.chatThreadId,
+    startedAt: activeAgentRuns.startedAt,
+  };
   // The active row outlives the public status: a run cancelled while running
   // keeps it until the runner reports completion, and its sandbox keeps
   // heartbeating meanwhile. Row existence is the only gate.
-  const [run] = await db
+  const heartbeatUpdate = db
     .update(activeAgentRuns)
     .set({ lastHeartbeatAt: heartbeatAt })
     .where(
@@ -59,18 +72,16 @@ const heartbeat$ = command(async ({ get, set }, signal: AbortSignal) => {
         eq(activeAgentRuns.runId, body.runId),
         eq(activeAgentRuns.userId, auth.userId),
       ),
-    )
-    .returning({
-      status: activeAgentRuns.status,
-      orgId: activeAgentRuns.orgId,
-      modelProvider: activeAgentRuns.modelProvider,
-      modelProviderId: activeAgentRuns.modelProviderId,
-      modelProviderCredentialScope:
-        activeAgentRuns.modelProviderCredentialScope,
-      triggerSource: activeAgentRuns.triggerSource,
-      chatThreadId: activeAgentRuns.chatThreadId,
-      startedAt: activeAgentRuns.startedAt,
-    });
+    );
+  const usageHeartbeatRows = body.checkSubscriptionUsage
+    ? await heartbeatUpdate.returning({
+        ...heartbeatRunColumns,
+        ...heartbeatSubscriptionMemberColumns(),
+      })
+    : null;
+  const [run] =
+    usageHeartbeatRows ??
+    (await heartbeatUpdate.returning(heartbeatRunColumns));
   signal.throwIfAborted();
 
   if (!run || (run.status !== "pending" && run.status !== "running")) {
@@ -102,13 +113,14 @@ const heartbeat$ = command(async ({ get, set }, signal: AbortSignal) => {
     );
   }
 
+  const usageHeartbeatRun = usageHeartbeatRows?.[0];
   if (
-    body.checkSubscriptionUsage &&
-    run.status === "running" &&
-    run.orgId === auth.orgId &&
-    run.modelProviderCredentialScope === "member" &&
-    run.modelProviderId &&
-    isPersonalSubscriptionProviderType(run.modelProvider)
+    usageHeartbeatRun &&
+    usageHeartbeatRun.status === "running" &&
+    usageHeartbeatRun.orgId === auth.orgId &&
+    usageHeartbeatRun.modelProviderCredentialScope === "member" &&
+    usageHeartbeatRun.modelProviderId &&
+    isPersonalSubscriptionProviderType(usageHeartbeatRun.modelProvider)
   ) {
     const claimed = await tapError(
       set(
@@ -116,8 +128,10 @@ const heartbeat$ = command(async ({ get, set }, signal: AbortSignal) => {
         {
           orgId: auth.orgId,
           userId: auth.userId,
-          accountId: run.modelProviderId,
-          providerType: run.modelProvider,
+          accountId: usageHeartbeatRun.modelProviderId,
+          providerType: usageHeartbeatRun.modelProvider,
+          codexMemberDigest: usageHeartbeatRun.codexMemberDigest,
+          codexBindingIdentity: usageHeartbeatRun.codexBindingIdentity,
         },
         heartbeatAt.getTime(),
         signal,

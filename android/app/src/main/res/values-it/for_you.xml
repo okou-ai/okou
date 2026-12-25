@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="for_you">Per te</string>
     <string name="for_you_write">Scrivi le tue indicazioni</string>
     <string name="for_you_feedback_title">Spiega a Okou il motivo. Orienta ciò che verrà dopo.</string>
     <string name="for_you_feedback_done">Fatto</string>
@@ -24,11 +23,6 @@
     <string name="for_you_loading">Caricamento dei suggerimenti</string>
     <string name="for_you_draft_option">Prepara una bozza nella chat esistente</string>
     <string name="for_you_new_option">Invia a una nuova chat</string>
-    <plurals name="for_you_unread">
-        <item quantity="one">%s scheda non letta</item>
-        <item quantity="many">%s di schede non lette</item>
-        <item quantity="other">%s schede non lette</item>
-    </plurals>
     <plurals name="for_you_automation_failures"><item quantity="one">Abbiamo messo in pausa questa automazione perché %d esecuzione consecutiva non è andata a buon fine. Così hai il tempo di capire cosa è successo prima che riparta.</item><item quantity="many">Abbiamo messo in pausa questa automazione perché %d esecuzioni consecutive non sono andate a buon fine. Così hai il tempo di capire cosa è successo prima che riparta.</item><item quantity="other">Abbiamo messo in pausa questa automazione perché %d esecuzioni consecutive non sono andate a buon fine. Così hai il tempo di capire cosa è successo prima che riparta.</item></plurals>
     <string name="for_you_credit_expiry_week">I crediti acquistati scadono entro 7 giorni</string>
     <string name="for_you_credit_expiry_last_day">I crediti acquistati scadono entro 24 ore</string>

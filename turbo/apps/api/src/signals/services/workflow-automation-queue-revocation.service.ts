@@ -97,7 +97,7 @@ export function priorGoogleEventCreditNotice(
   );
 }
 
-/** A one-time edit must not leave the previous automatic input runnable. */
+/** A schedule edit retires only the previous automatic input, never Run now. */
 export const scheduleEditTarget$ = command(
   async (
     { set },

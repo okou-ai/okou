@@ -1,15 +1,18 @@
 """Unit tests for android/scripts/r2-ci-cache.py."""
 
 from contextlib import closing, contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
 import hashlib
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -17,6 +20,8 @@ import threading
 import time
 import unittest
 from unittest.mock import patch
+import warnings
+import zipfile
 
 SCRIPT = Path(__file__).with_name("r2-ci-cache.py").resolve()
 SPEC = importlib.util.spec_from_file_location("r2_ci_cache", SCRIPT)
@@ -45,6 +50,12 @@ class MockR2Server(ThreadingHTTPServer):
 
     def __init__(self) -> None:
         self.objects: dict[str, bytes] = {}
+        self.object_headers: dict[str, dict[str, str]] = {}
+        self.path_status_overrides: dict[tuple[str, str], int] = {}
+        self.entered: dict[str, threading.Event] = {}
+        self.release: dict[str, threading.Event] = {}
+        self.put_entered: dict[str, threading.Event] = {}
+        self.put_release: dict[str, threading.Event] = {}
         self.requests: list[tuple[str, str, dict[str, str]]] = []
         self.fail_next_get = 0
         self.fail_next_put = 0
@@ -104,6 +115,16 @@ class MockR2Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802
         hdrs = {k.lower(): v for k, v in self.headers.items()}
         self.server.requests.append(("GET", self.path, hdrs))
+        entered = self.server.entered.get(self.path)
+        if entered is not None:
+            entered.set()
+        release = self.server.release.get(self.path)
+        if release is not None:
+            release.wait(timeout=5)
+        override = self.server.path_status_overrides.get(("GET", self.path))
+        if override is not None:
+            self._send(override)
+            return
         if self.server.force_status is not None:
             self._send(self.server.force_status)
             return
@@ -133,13 +154,23 @@ class MockR2Handler(BaseHTTPRequestHandler):
             self.wfile.write(data[: max(1, len(data) // 2)])
             self.wfile.flush()
             return
-        self._send(200, data)
+        self._send(200, data, headers=self.server.object_headers.get(self.path))
 
     def do_PUT(self) -> None:  # noqa: N802
         hdrs = {k.lower(): v for k, v in self.headers.items()}
         length = int(hdrs.get("content-length", "0"))
         body = self.rfile.read(length)
         self.server.requests.append(("PUT", self.path, hdrs))
+        put_entered = self.server.put_entered.get(self.path)
+        if put_entered is not None:
+            put_entered.set()
+        put_release = self.server.put_release.get(self.path)
+        if put_release is not None:
+            put_release.wait(timeout=5)
+        override = self.server.path_status_overrides.get(("PUT", self.path))
+        if override is not None:
+            self._send(override)
+            return
         if self.server.force_status is not None:
             self._send(self.server.force_status)
             return
@@ -239,7 +270,14 @@ class R2CiCacheTest(unittest.TestCase):
         )
         self.mock_thread.start()
         self.endpoint = f"http://127.0.0.1:{self.mock_r2.server_address[1]}"
-        self.client = MOD.R2Client(BUCKET, ACCOUNT, ACCESS_KEY, SECRET_KEY, endpoint_url=self.endpoint)
+        self.client = self.new_client()
+
+    def new_client(self):
+        return MOD.R2Client(BUCKET, ACCOUNT, ACCESS_KEY, SECRET_KEY, endpoint_url=self.endpoint)
+
+    @staticmethod
+    def connect(port):
+        return closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5))
 
     def tearDown(self) -> None:
         self.client.close()
@@ -303,13 +341,15 @@ class R2CiCacheTest(unittest.TestCase):
         )
 
     @contextmanager
-    def proxy(self, token, *, gradle_user_home=None, maven_upstreams=None):
-        kwargs = {}
+    def proxy(self, token, *, client=None, gradle_user_home=None, maven_upstreams=None, **seed_kwargs):
+        kwargs = dict(seed_kwargs)
         if gradle_user_home is not None:
             kwargs["gradle_user_home"] = gradle_user_home
         if maven_upstreams is not None:
             kwargs["maven_upstreams"] = maven_upstreams
-        proxy = MOD.GradleCacheProxyServer(("127.0.0.1", 0), self.client, token, **kwargs)
+        proxy = MOD.GradleCacheProxyServer(
+            ("127.0.0.1", 0), self.client if client is None else client, token, **kwargs
+        )
         thread = threading.Thread(target=proxy.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
         thread.start()
         try:
@@ -319,6 +359,9 @@ class R2CiCacheTest(unittest.TestCase):
             proxy.shutdown()
             proxy.server_close()
             thread.join(timeout=5)
+
+    def maven_proxy(self, token, home, *upstreams):
+        return self.proxy(token, gradle_user_home=home, maven_upstreams=upstreams)
 
     @contextmanager
     def maven_server(self):
@@ -331,6 +374,10 @@ class R2CiCacheTest(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
             thread.join(timeout=5)
+
+    def assert_stats(self, stats, **expected):
+        for name, count in expected.items():
+            self.assertEqual(stats[name], count, name)
 
     def assert_request(self, conn, status, method, path, *, expected=None, no_length=False, **kwargs):
         conn.request(method, path, **kwargs)
@@ -347,7 +394,7 @@ class R2CiCacheTest(unittest.TestCase):
         key1 = "a" * 32
         key2 = "b" * 32
         with self.proxy(token) as (proxy, port, t):
-            with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
+            with self.connect(port) as conn:
                 # Wrong token rejected
                 self.assert_request(conn, 404, "GET", f"/wrong/{key1}")
 
@@ -394,14 +441,11 @@ class R2CiCacheTest(unittest.TestCase):
                 r = conn.getresponse()
                 self.assertEqual(r.status, 200)
                 stats = json.loads(r.read().decode("utf-8"))
-                self.assertEqual(stats["hits"], 2)
-                self.assertEqual(stats["misses"], 1)
-                self.assertEqual(stats["puts"], 2)
-                self.assertEqual(stats["already_cached"], 1)
-                self.assertEqual(stats["skipped_oversized"], 0)
-                self.assertEqual(stats["short_circuited"], 0)
-                self.assertEqual(stats["circuit_open"], 0)
-                self.assertEqual(stats["errors"], 2)
+                self.assert_stats(
+                    stats,
+                    hits=2, misses=1, puts=2, already_cached=1, skipped_oversized=0, short_circuited=0,
+                    circuit_open=0, errors=2,
+                )
                 self.assertEqual(stats["bytes_read"], len(payload) + len(b"hello-world"))
                 self.assertEqual(stats["bytes_written"], len(payload) + len(b"hello-world"))
             t.join(timeout=5)
@@ -413,7 +457,7 @@ class R2CiCacheTest(unittest.TestCase):
         payload = b"complete-gradle-artifact-bytes-" * 50
         self.mock_r2.objects[f"/{BUCKET}/{MOD.GRADLE_PREFIX}/{key}"] = payload
         with self.proxy(token) as (proxy, port, _):
-            with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
+            with self.connect(port) as conn:
                 # Single mid-transfer truncation triggers retry and returns complete bytes
                 self.mock_r2.truncate_next_get = 1
                 self.assert_request(conn, 200, "GET", f"/{token}/{key}", expected=payload)
@@ -466,7 +510,7 @@ class R2CiCacheTest(unittest.TestCase):
             self.addCleanup(setattr, MOD, "MAX_DRAIN_BYTES", orig_drain)
             MOD.MAX_GRADLE_ENTRY_BYTES = 16
             MOD.MAX_DRAIN_BYTES = 64
-            with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
+            with self.connect(port) as conn:
                 self.assert_request(conn, 204, "PUT", f"/{token}/{key}", body=b"x" * 32, headers={"Content-Length": "32"}, no_length=True)
                 # Same keep-alive connection remains usable
                 self.assert_request(conn, 200, "GET", f"/{token}/health", expected=b"ok")
@@ -491,9 +535,7 @@ class R2CiCacheTest(unittest.TestCase):
                 self.assert_healthy(sock, port, token)
 
             stats = proxy.snapshot_stats()
-            self.assertEqual(stats["skipped_oversized"], 3)
-            self.assertEqual(stats["errors"], 1)
-            self.assertEqual(stats["puts"], 0)
+            self.assert_stats(stats, skipped_oversized=3, errors=1, puts=0)
 
     def test_r2_client_pools_and_reuses_connections_across_proxy_threads(self) -> None:
         token = "3" * 32
@@ -501,7 +543,7 @@ class R2CiCacheTest(unittest.TestCase):
         self.mock_r2.objects[f"/{BUCKET}/{MOD.GRADLE_PREFIX}/{key}"] = b"pooled-value"
         with self.proxy(token) as (proxy, port, _):
             for _ in range(5):
-                with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
+                with self.connect(port) as conn:
                     self.assert_request(conn, 200, "GET", f"/{token}/{key}", headers={"Connection": "close"}, expected=b"pooled-value")
             self.assertEqual(self.mock_r2.accepted_connections, 1)
 
@@ -694,7 +736,7 @@ class R2CiCacheTest(unittest.TestCase):
         # Immediate trip on 403 stops further R2 calls on GET, PUT, and Expect: 100-continue PUT
         with self.proxy(token) as (proxy, port, _):
             self.mock_r2.force_status = 403
-            with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
+            with self.connect(port) as conn:
                 self.assert_request(conn, 404, "GET", f"/{token}/{key}")
                 req_count_after_403 = len(self.mock_r2.requests)
 
@@ -724,15 +766,13 @@ class R2CiCacheTest(unittest.TestCase):
 
             self.assertEqual(len(self.mock_r2.requests), req_count_after_403)
             stats = proxy.snapshot_stats()
-            self.assertEqual(stats["circuit_open"], 1)
-            self.assertEqual(stats["errors"], 1)
-            self.assertEqual(stats["short_circuited"], 5)
+            self.assert_stats(stats, circuit_open=1, errors=1, short_circuited=5)
 
     def test_circuit_breaker_only_counts_consecutive_failures(self) -> None:
         token = "4" * 32
         key = "3" * 32
         with self.proxy(token) as (proxy, port, _):
-            with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
+            with self.connect(port) as conn:
                 # 4 failures followed by a healthy 404 must reset consecutive error counter
                 self.mock_r2.force_status = 503
                 for _ in range(MOD.CIRCUIT_BREAKER_THRESHOLD - 1):
@@ -896,23 +936,12 @@ class R2CiCacheTest(unittest.TestCase):
             (coil_ver / "aaa111").mkdir(parents=True)
             (coil_ver / "bbb222").mkdir(parents=True)
             (coil_ver / "aaa111/coil.aar").write_bytes(aar_bytes)
+            variants = [
+                {"name": name, "files": [{"name": "coil.aar", "url": "coil-android-3.6.3.aar"}]}
+                for name in ("androidApiElements-published", "androidRuntimeElements-published")
+            ]
             (coil_ver / "bbb222/coil-android-3.6.3.module").write_text(
-                json.dumps(
-                    {
-                        "formatVersion": "1.1",
-                        "variants": [
-                            {
-                                "name": "androidApiElements-published",
-                                "files": [{"name": "coil.aar", "url": "coil-android-3.6.3.aar"}],
-                            },
-                            {
-                                "name": "androidRuntimeElements-published",
-                                "files": [{"name": "coil.aar", "url": "coil-android-3.6.3.aar"}],
-                            },
-                        ],
-                    }
-                ),
-                encoding="utf-8",
+                json.dumps({"formatVersion": "1.1", "variants": variants}), encoding="utf-8"
             )
 
             # Ambiguous, unsafe, symlinked, corrupt, and oversized .module mappings must not serve locally.
@@ -983,10 +1012,8 @@ class R2CiCacheTest(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            with self.proxy(
-                token, gradle_user_home=ghome, maven_upstreams=(upstream_url,)
-            ) as (proxy, port, _):
-                with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
+            with self.maven_proxy(token, ghome, upstream_url) as (proxy, port, _):
+                with self.connect(port) as conn:
                     base = f"/{token}/maven-central/org/example/demo/1.0"
                     conn.request("HEAD", f"{base}/demo-1.0.jar")
                     r = conn.getresponse()
@@ -1073,9 +1100,7 @@ class R2CiCacheTest(unittest.TestCase):
                     self.assertEqual(len(upstream.requests), up_before)
 
                 stats = proxy.snapshot_stats()
-                self.assertEqual(stats["maven_local_hits"], 9)
-                self.assertEqual(stats["maven_r2_hits"], 0)
-                self.assertEqual(stats["maven_upstream_hits"], 0)
+                self.assert_stats(stats, maven_local_hits=9, maven_r2_hits=0, maven_upstream_hits=0)
 
     def test_maven_mirror_r2_pull_through_immutability_and_streaming(self) -> None:
         token = "6" * 32
@@ -1083,10 +1108,8 @@ class R2CiCacheTest(unittest.TestCase):
         payload = (b"native-runtime-chunk-0123456789abcdef" * 5000)  # ~185 KiB multi-chunk stream
         with tempfile.TemporaryDirectory() as tmp, self.maven_server() as (upstream, upstream_url):
             upstream.objects[f"/{rel}"] = payload
-            with self.proxy(
-                token, gradle_user_home=Path(tmp), maven_upstreams=(upstream_url,)
-            ) as (proxy, port, _):
-                with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
+            with self.maven_proxy(token, Path(tmp), upstream_url) as (proxy, port, _):
+                with self.connect(port) as conn:
                     # Cold miss fetches upstream and stores immutably in R2.
                     self.assert_request(conn, 200, "GET", f"/{token}/maven-central/{rel}", expected=payload)
                     r2_key = f"/{BUCKET}/{MOD.MAVEN_PREFIX}/{rel}"
@@ -1131,7 +1154,7 @@ class R2CiCacheTest(unittest.TestCase):
                     race_out: list[tuple[int, bytes]] = []
 
                     def fetch_race() -> None:
-                        with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as c2:
+                        with self.connect(port) as c2:
                             c2.request("GET", f"/{token}/maven-central/{rel_race}")
                             r2_resp = c2.getresponse()
                             race_out.append((r2_resp.status, r2_resp.read()))
@@ -1160,10 +1183,7 @@ class R2CiCacheTest(unittest.TestCase):
                     self.assertIn(b"405", resp)
 
                 stats = proxy.snapshot_stats()
-                self.assertEqual(stats["maven_upstream_hits"], 3)
-                self.assertEqual(stats["maven_puts"], 1)
-                self.assertEqual(stats["maven_already_cached"], 1)
-                self.assertEqual(stats["maven_r2_hits"], 1)
+                self.assert_stats(stats, maven_upstream_hits=3, maven_puts=1, maven_already_cached=1, maven_r2_hits=1)
                 self.assertEqual(stats["maven_bytes_written"], len(payload))
                 self.assertEqual(stats["maven_bytes_read"], 2 * len(payload) + len(race_bytes))
 
@@ -1191,12 +1211,8 @@ class R2CiCacheTest(unittest.TestCase):
             primary.status_overrides[f"/{rel_down}"] = 429
             secondary.status_overrides[f"/{rel_down}"] = 503
 
-            with self.proxy(
-                token,
-                gradle_user_home=Path(tmp),
-                maven_upstreams=(primary_url, secondary_url),
-            ) as (proxy, port, _):
-                with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
+            with self.maven_proxy(token, Path(tmp), primary_url, secondary_url) as (proxy, port, _):
+                with self.connect(port) as conn:
                     # HEAD falls back on primary 429 -> secondary 200 without hitting R2 or caching.
                     r2_before_head = len(self.mock_r2.requests)
                     conn.request("HEAD", f"/{token}/maven-central/{rel_429}")
@@ -1238,10 +1254,8 @@ class R2CiCacheTest(unittest.TestCase):
             upstream.objects[f"/{snap}"] = b"snap-v1"
             upstream.objects[f"/{snap_ts}"] = b"snap-ts-v1"
             upstream.objects[f"/{release_named_snapshot}"] = b"release-jar"
-            with self.proxy(
-                token, gradle_user_home=Path(tmp), maven_upstreams=(upstream_url,)
-            ) as (proxy, port, _):
-                with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
+            with self.maven_proxy(token, Path(tmp), upstream_url) as (proxy, port, _):
+                with self.connect(port) as conn:
                     self.assert_request(conn, 200, "GET", f"/{token}/maven-central/{meta}", expected=b"<metadata>v1</metadata>")
                     self.assert_request(conn, 200, "GET", f"/{token}/maven-central/{snap}", expected=b"snap-v1")
                     self.assert_request(conn, 200, "GET", f"/{token}/maven-central/{snap_ts}", expected=b"snap-ts-v1")
@@ -1323,12 +1337,8 @@ class R2CiCacheTest(unittest.TestCase):
             primary.objects[f"/{rel_no_cl}"] = b"non-empty-payload"
             primary.omit_head_length.add(f"/{rel_no_cl}")
 
-            with self.proxy(
-                token,
-                gradle_user_home=Path(tmp),
-                maven_upstreams=(primary_url, secondary_url),
-            ) as (proxy, port, _):
-                with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
+            with self.maven_proxy(token, Path(tmp), primary_url, secondary_url) as (proxy, port, _):
+                with self.connect(port) as conn:
                     conn.request("HEAD", f"/{token}/maven-central/{rel_ok}")
                     hr = conn.getresponse()
                     self.assertEqual(hr.status, 200)
@@ -1341,7 +1351,7 @@ class R2CiCacheTest(unittest.TestCase):
                     self.assert_request(conn, 200, "GET", f"/{token}/maven-central/{rel_noloc}", expected=fallback_bytes)
                     self.assert_request(conn, 200, "GET", f"/{token}/maven-central/{rel_loop}", expected=fallback_bytes)
 
-                with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
+                with self.connect(port) as conn:
                     conn.request("HEAD", f"/{token}/maven-central/{rel_no_cl}")
                     hr = conn.getresponse()
                     self.assertEqual(hr.status, 200)
@@ -1361,15 +1371,13 @@ class R2CiCacheTest(unittest.TestCase):
             upstream.entered[f"/{rel}"] = entered
             upstream.release[f"/{rel}"] = release
 
-            with self.proxy(
-                token, gradle_user_home=Path(tmp), maven_upstreams=(upstream_url,)
-            ) as (proxy, port, _):
+            with self.maven_proxy(token, Path(tmp), upstream_url) as (proxy, port, _):
                 results: list[tuple[int, bytes]] = []
                 errors: list[Exception] = []
 
                 def worker() -> None:
                     try:
-                        with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
+                        with self.connect(port) as conn:
                             conn.request("GET", f"/{token}/maven-central/{rel}")
                             resp = conn.getresponse()
                             results.append((resp.status, resp.read()))
@@ -1402,9 +1410,7 @@ class R2CiCacheTest(unittest.TestCase):
                 self.assertEqual(results, [(200, payload), (200, payload), (200, payload)])
                 self.assertEqual(len(upstream.requests), 1)
                 stats = proxy.snapshot_stats()
-                self.assertEqual(stats["maven_upstream_hits"], 1)
-                self.assertEqual(stats["maven_puts"], 1)
-                self.assertEqual(stats["maven_r2_hits"], 2)
+                self.assert_stats(stats, maven_upstream_hits=1, maven_puts=1, maven_r2_hits=2)
                 self.assertEqual(stats["maven_bytes_read"], 3 * len(payload))
                 with proxy._maven_locks_guard:
                     self.assertEqual(proxy._maven_inflight, {})
@@ -1421,23 +1427,21 @@ class R2CiCacheTest(unittest.TestCase):
             local_empty.parent.mkdir(parents=True)
             local_empty.write_bytes(b"")
 
-            with self.proxy(
-                token, gradle_user_home=ghome, maven_upstreams=(upstream_url,)
-            ) as (proxy, port, _):
-                with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
+            with self.maven_proxy(token, ghome, upstream_url) as (proxy, port, _):
+                with self.connect(port) as conn:
                     self.assert_request(conn, 200, "GET", f"/{token}/maven-central/{rel_local}", expected=b"")
                 stats = proxy.snapshot_stats()
                 self.assertEqual(stats["maven_local_hits"], 1)
                 self.assertEqual(stats["maven_bytes_read"], 0)
 
-                with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
+                with self.connect(port) as conn:
                     self.assert_request(conn, 200, "GET", f"/{token}/maven-central/{rel_r2}", expected=b"")
                 stats = proxy.snapshot_stats()
                 self.assertEqual(stats["maven_r2_hits"], 1)
                 self.assertEqual(stats["maven_bytes_read"], 0)
                 conns_after_first = self.mock_r2.accepted_connections
 
-                with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
+                with self.connect(port) as conn:
                     self.assert_request(conn, 200, "GET", f"/{token}/maven-central/{rel_r2}", expected=b"")
                 stats = proxy.snapshot_stats()
                 self.assertEqual(stats["maven_r2_hits"], 2)
@@ -1452,12 +1456,10 @@ class R2CiCacheTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp, self.maven_server() as (upstream, upstream_url):
             upstream.objects[f"/{rel_up}"] = payload
-            with self.proxy(
-                token, gradle_user_home=Path(tmp), maven_upstreams=(upstream_url,)
-            ) as (proxy, port, _):
+            with self.maven_proxy(token, Path(tmp), upstream_url) as (proxy, port, _):
                 # Mid-stream R2 truncation closes client socket so client raises IncompleteRead.
                 self.mock_r2.truncate_next_get = 1
-                with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
+                with self.connect(port) as conn:
                     conn.request("GET", f"/{token}/maven-central/{rel_r2}")
                     resp = conn.getresponse()
                     with self.assertRaises(http.client.IncompleteRead):
@@ -1469,12 +1471,607 @@ class R2CiCacheTest(unittest.TestCase):
 
                 # R2 403 trips the R2 circuit breaker, yet Maven mirror still falls back cleanly to upstream.
                 self.mock_r2.force_status = 403
-                with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
+                with self.connect(port) as conn:
                     self.assert_request(conn, 200, "GET", f"/{token}/maven-central/{rel_up}", expected=payload)
                     self.assertEqual(proxy.snapshot_stats()["circuit_open"], 1)
                     r2_after_trip = len(self.mock_r2.requests)
                     self.assert_request(conn, 200, "GET", f"/{token}/maven-central/{rel_up}", expected=payload)
                     self.assertEqual(len(self.mock_r2.requests), r2_after_trip)
+
+    @staticmethod
+    def _build_seed_zip(
+        entries: list[tuple[str, bytes]],
+        *,
+        compression: int = zipfile.ZIP_STORED,
+        local_extra: bytes = b"",
+    ) -> bytes:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, mode="w", compression=compression) as zf:
+            for name, payload in entries:
+                info = zipfile.ZipInfo(filename=name, date_time=(2026, 1, 1, 0, 0, 0))
+                info.compress_type = compression
+                if local_extra:
+                    info.extra = local_extra
+                zf.writestr(info, payload, compress_type=compression)
+        return buf.getvalue()
+
+    @staticmethod
+    def _wait_seed_loader(proxy) -> None:
+        loader = proxy.seed_store._loader_thread
+        if loader is not None:
+            loader.join(timeout=5)
+            assert not loader.is_alive(), "seed loader thread did not finish"
+
+    def test_gradle_seed_env_reader_and_writer_authorization_matrix(self) -> None:
+        saved = {
+            k: os.environ.get(k)
+            for k in (
+                "GITHUB_EVENT_NAME",
+                "GITHUB_REF",
+                "GITHUB_JOB",
+                "SHARD_INDEX",
+                "GITHUB_REPOSITORY",
+                "GITHUB_WORKFLOW_REF",
+            )
+        }
+
+        def with_env(overrides: dict[str, str | None]):
+            for key in saved:
+                os.environ.pop(key, None)
+            for key, val in overrides.items():
+                if val is not None:
+                    os.environ[key] = val
+
+        try:
+            for job in ("app-jvm-tests", "instrumentation", "module-tests", "lint", "release-smoke-apk", "release-smoke-aab"):
+                with_env({"GITHUB_JOB": job})
+                self.assertEqual(MOD.resolve_gradle_seed_family(), job)
+
+            with_env({"GITHUB_JOB": "capture"})
+            self.assertEqual(MOD.resolve_gradle_seed_family(), "instrumentation")
+
+            for unknown in (None, "", "detect", "release-avd", "ci-gate-android"):
+                with_env({"GITHUB_JOB": unknown})
+                self.assertIsNone(MOD.resolve_gradle_seed_family())
+
+            base_main = {
+                "GITHUB_EVENT_NAME": "push",
+                "GITHUB_REF": "refs/heads/main",
+                "GITHUB_REPOSITORY": "okou-ai/okou",
+                "GITHUB_WORKFLOW_REF": "okou-ai/okou/.github/workflows/android.yml@refs/heads/main",
+            }
+            for job in ("app-jvm-tests", "instrumentation"):
+                with_env(base_main | {"GITHUB_JOB": job, "SHARD_INDEX": "0"})
+                self.assertTrue(MOD.is_gradle_seed_writer(), job)
+                for bad_shard in (None, "", "1", "5", "invalid"):
+                    with_env(base_main | {"GITHUB_JOB": job, "SHARD_INDEX": bad_shard})
+                    self.assertFalse(MOD.is_gradle_seed_writer(), (job, bad_shard))
+
+            for job in ("module-tests", "lint", "release-smoke-apk", "release-smoke-aab"):
+                for shard in (None, "", "0"):
+                    with_env(base_main | {"GITHUB_JOB": job, "SHARD_INDEX": shard})
+                    self.assertTrue(MOD.is_gradle_seed_writer(), (job, shard))
+                with_env(base_main | {"GITHUB_JOB": job, "SHARD_INDEX": "1"})
+                self.assertFalse(MOD.is_gradle_seed_writer(), job)
+
+            for label, override in (
+                ("pr-event", {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_JOB": "module-tests"}),
+                ("merge-group", {"GITHUB_EVENT_NAME": "merge_group", "GITHUB_JOB": "module-tests"}),
+                ("dispatch", {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_JOB": "module-tests"}),
+                ("other-ref", {"GITHUB_REF": "refs/heads/feature", "GITHUB_JOB": "module-tests"}),
+                ("capture-job", {"GITHUB_JOB": "capture"}),
+                (
+                    "capture-workflow",
+                    {
+                        "GITHUB_JOB": "module-tests",
+                        "GITHUB_WORKFLOW_REF": "okou-ai/okou/.github/workflows/android-capture.yml@refs/heads/main",
+                    },
+                ),
+                (
+                    "other-repo-workflow",
+                    {
+                        "GITHUB_JOB": "module-tests",
+                        "GITHUB_WORKFLOW_REF": "fork/okou/.github/workflows/android.yml@refs/heads/main",
+                    },
+                ),
+                ("missing-workflow-ref", {"GITHUB_JOB": "module-tests", "GITHUB_WORKFLOW_REF": None}),
+                ("missing-repo", {"GITHUB_JOB": "module-tests", "GITHUB_REPOSITORY": None}),
+            ):
+                with_env(base_main | override)
+                self.assertFalse(MOD.is_gradle_seed_writer(), label)
+        finally:
+            for key, val in saved.items():
+                if val is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = val
+
+    def test_gradle_seed_background_load_fallback_concurrent_pread_and_open_breaker(self) -> None:
+        token = "d" * 32
+        k1 = "a" * 32
+        k2 = "b" * 32
+        k3 = "c" * 32
+        k_miss = "f" * 32
+        p1 = b"seeded-payload-1-" * 200
+        p2 = b"seeded-payload-2-" * 150
+        p3 = b"l2-only-payload-3-" * 100
+        seed_path = f"/{BUCKET}/{MOD.GRADLE_SEED_PREFIX}/app-jvm-tests.zip"
+        # Include non-empty local extra bytes to verify Local File Header offset math.
+        self.mock_r2.objects[seed_path] = self._build_seed_zip(
+            [(k1, p1), (k2, p2)], local_extra=b"\xef\xbe\x04\x00test"
+        )
+        self.mock_r2.object_headers[seed_path] = {
+            "Last-Modified": format_datetime(datetime(2026, 12, 24, 10, 0, tzinfo=timezone.utc), usegmt=True)
+        }
+        self.mock_r2.objects[f"/{BUCKET}/{MOD.GRADLE_PREFIX}/{k1}"] = p1
+        self.mock_r2.objects[f"/{BUCKET}/{MOD.GRADLE_PREFIX}/{k3}"] = p3
+
+        entered = threading.Event()
+        release = threading.Event()
+        self.mock_r2.entered[seed_path] = entered
+        self.mock_r2.release[seed_path] = release
+
+        try:
+            with self.proxy(token, seed_family="app-jvm-tests", seed_writer=False) as (proxy, port, _):
+                self.assertTrue(entered.wait(timeout=5))
+                self.assertEqual(proxy.snapshot_stats()["seed_state"], "loading")
+
+                # While background seed download is in progress, GETs fall through to R2 L2 without blocking.
+                with self.connect(port) as conn:
+                    self.assert_request(conn, 200, "GET", f"/{token}/{k1}", expected=p1)
+                self.assertEqual(proxy.snapshot_stats()["hits"], 1)
+                self.assertEqual(proxy.snapshot_stats()["seed_hits"], 0)
+
+                release.set()
+                self._wait_seed_loader(proxy)
+                ready_stats = proxy.snapshot_stats()
+                self.assertEqual(ready_stats["seed_state"], "ready")
+                self.assertEqual(ready_stats["seed_entries"], 2)
+
+                # Concurrent multi-threaded GETs serve lock-free via os.pread with zero R2 traffic.
+                r2_before_seed_hits = len(self.mock_r2.requests)
+                errors: list[Exception] = []
+
+                def reader_worker(idx: int) -> None:
+                    try:
+                        with self.connect(port) as c:
+                            for _ in range(4):
+                                target_k, expected = (k1, p1) if idx % 2 == 0 else (k2, p2)
+                                c.request("GET", f"/{token}/{target_k}")
+                                resp = c.getresponse()
+                                body = resp.read()
+                                if resp.status != 200 or body != expected:
+                                    raise AssertionError(f"unexpected response: {resp.status}")
+                    except Exception as exc:  # pragma: no cover - surfaced by assertion
+                        errors.append(exc)
+
+                threads = [threading.Thread(target=reader_worker, args=(i,)) for i in range(6)]
+                for t in threads:
+                    t.start()
+                for t in threads:
+                    t.join(timeout=5)
+                self.assertEqual(errors, [])
+                self.assertEqual(len(self.mock_r2.requests), r2_before_seed_hits)
+                after_concurrent = proxy.snapshot_stats()
+                self.assertEqual(after_concurrent["seed_hits"], 24)
+                self.assertEqual(after_concurrent["hits"], 1)
+
+                # Unseeded key falls back to R2 L2.
+                with self.connect(port) as conn:
+                    self.assert_request(conn, 200, "GET", f"/{token}/{k3}", expected=p3)
+                    self.assertEqual(proxy.snapshot_stats()["hits"], 2)
+
+                    # Even after L2 circuit breaker trips on 403, L1 seed hits keep serving locally.
+                    self.mock_r2.force_status = 403
+                    self.assert_request(conn, 404, "GET", f"/{token}/{k_miss}")
+                    self.assertEqual(proxy.snapshot_stats()["circuit_open"], 1)
+                    r2_after_trip = len(self.mock_r2.requests)
+                    self.assert_request(conn, 200, "GET", f"/{token}/{k2}", expected=p2)
+                    self.assertEqual(len(self.mock_r2.requests), r2_after_trip)
+                    self.assertEqual(proxy.snapshot_stats()["seed_hits"], 25)
+        finally:
+            release.set()
+
+    def test_gradle_seed_corrupt_invalid_oversized_and_r2_error_fail_open(self) -> None:
+        token = "e" * 32
+        k1 = "1" * 32
+        l2_payload = b"healthy-r2-l2-artifact"
+        self.mock_r2.objects[f"/{BUCKET}/{MOD.GRADLE_PREFIX}/{k1}"] = l2_payload
+        seed_path = f"/{BUCKET}/{MOD.GRADLE_SEED_PREFIX}/lint.zip"
+
+        # Craft specific invalid ZIP fixtures.
+        deflated_zip = self._build_seed_zip([(k1, b"deflated-data" * 20)], compression=zipfile.ZIP_DEFLATED)
+        empty_zip = self._build_seed_zip([])
+        bad_name_zip = self._build_seed_zip([("../escape", b"evil")])
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            dup_zip = self._build_seed_zip([(k1, b"one"), (k1, b"two")])
+        oversized_entry_zip = self._build_seed_zip([(k1, b"x" * 200)])
+
+        # Flip one payload byte after building a valid ZIP_STORED archive to trigger CRC mismatch.
+        valid_for_crc = bytearray(self._build_seed_zip([(k1, b"crc-check-payload")]))
+        payload_idx = valid_for_crc.index(b"crc-check-payload")
+        valid_for_crc[payload_idx] ^= 0xFF
+        bad_crc_zip = bytes(valid_for_crc)
+
+        # Set encrypted flag bit (bit 0) in Local File Header and Central Directory.
+        enc_zip = bytearray(self._build_seed_zip([(k1, b"plain")]))
+        flags = struct.unpack_from("<H", enc_zip, 6)[0]
+        struct.pack_into("<H", enc_zip, 6, flags | 0x1)
+        cd_pos = enc_zip.index(b"PK\x01\x02")
+        cd_flags = struct.unpack_from("<H", enc_zip, cd_pos + 8)[0]
+        struct.pack_into("<H", enc_zip, cd_pos + 8, cd_flags | 0x1)
+        encrypted_zip = bytes(enc_zip)
+
+        cases: list[tuple[str, bytes | None, int | None, bool, str]] = [
+            ("missing-404", None, None, False, "missing"),
+            ("r2-503-error", None, 503, False, "error"),
+            ("r2-403-error", None, 403, False, "error"),
+            ("truncated-download", self._build_seed_zip([(k1, b"x" * 100)]), None, True, "error"),
+            ("empty-bytes", b"", None, False, "corrupt"),
+            ("garbage-bytes", b"not-a-zip-archive", None, False, "corrupt"),
+            ("empty-zip", empty_zip, None, False, "corrupt"),
+            ("deflated-zip", deflated_zip, None, False, "corrupt"),
+            ("bad-crc", bad_crc_zip, None, False, "corrupt"),
+            ("bad-filename", bad_name_zip, None, False, "corrupt"),
+            ("duplicate-key", dup_zip, None, False, "corrupt"),
+            ("encrypted-entry", encrypted_zip, None, False, "corrupt"),
+            ("entry-over-cap", oversized_entry_zip, None, False, "corrupt"),
+            ("archive-over-cap", self._build_seed_zip([(k1, b"y" * 80), ("2" * 32, b"z" * 80)]), None, False, "oversized"),
+        ]
+
+        for label, seed_bytes, seed_status, truncate, expected_state in cases:
+            with self.subTest(case=label):
+                self.mock_r2.objects.pop(seed_path, None)
+                self.mock_r2.path_status_overrides.clear()
+                self.mock_r2.truncate_next_get = 0
+                if seed_bytes is not None:
+                    self.mock_r2.objects[seed_path] = seed_bytes
+                if seed_status is not None:
+                    self.mock_r2.path_status_overrides[("GET", seed_path)] = seed_status
+                if truncate:
+                    self.mock_r2.truncate_next_get = 2
+
+                client = self.new_client()
+                try:
+                    with self.proxy(
+                        token,
+                        client=client,
+                        seed_family="lint",
+                        seed_writer=False,
+                        seed_max_entry_bytes=128,
+                        seed_max_archive_bytes=400 if label == "archive-over-cap" else 8192,
+                    ) as (proxy, port, _):
+                        self._wait_seed_loader(proxy)
+                        stats = proxy.snapshot_stats()
+                        self.assertEqual(stats["seed_state"], expected_state, label)
+                        # Seed errors must never trip the L2 circuit breaker.
+                        self.assertEqual(stats["circuit_open"], 0, label)
+                        self.assertEqual(stats["errors"], 0, label)
+                        with self.connect(port) as conn:
+                            self.assert_request(conn, 200, "GET", f"/{token}/{k1}", expected=l2_payload)
+                        after = proxy.snapshot_stats()
+                        self.assertEqual(after["hits"], 1, label)
+                        self.assertEqual(after["seed_hits"], 0, label)
+                        self.assertEqual(after["circuit_open"], 0, label)
+                finally:
+                    client.close()
+
+    def test_gradle_seed_drift_age_size_caps_and_main_writer_refresh(self) -> None:
+        token = "f" * 32
+        seed_path = f"/{BUCKET}/{MOD.GRADLE_SEED_PREFIX}/module-tests.zip"
+        now = datetime(2026, 12, 24, 12, 0, tzinfo=timezone.utc)
+        fresh_lm = format_datetime(now - timedelta(days=1), usegmt=True)
+        stale_lm = format_datetime(now - timedelta(days=7, minutes=1), usegmt=True)
+
+        keys = [f"{i:032x}" for i in range(1, 9)]
+        k1, k2, k3, k4, k5, k6, k_big, k_stale = keys
+
+        @contextmanager
+        def loaded_seed(*, max_bytes=4096, writer=True):
+            with closing(self.new_client()) as client, self.proxy(
+                token,
+                client=client,
+                seed_family="module-tests",
+                seed_writer=writer,
+                seed_max_entry_bytes=100,
+                seed_max_archive_bytes=max_bytes,
+                now_fn=lambda: now,
+            ) as (proxy, port, _):
+                self._wait_seed_loader(proxy)
+                yield proxy, port
+
+        def shutdown_proxy(port: int, *, publish_seed: bool = True) -> dict[str, int | str]:
+            path = f"/{token}/shutdown?publish_seed=1" if publish_seed else f"/{token}/shutdown"
+            with self.connect(port) as conn:
+                conn.request("POST", path, headers={"Content-Length": "0"})
+                resp = conn.getresponse()
+                self.assertEqual(resp.status, 200)
+                return json.loads(resp.read().decode("utf-8"))
+
+        def seed_put_count():
+            return sum(1 for m, p, _ in self.mock_r2.requests if m == "PUT" and p == seed_path)
+
+        def read_uploaded_seed() -> dict[str, bytes]:
+            raw = self.mock_r2.objects[seed_path]
+            with zipfile.ZipFile(io.BytesIO(raw), mode="r") as zf:
+                out = {}
+                for info in zf.infolist():
+                    self.assertEqual(info.compress_type, zipfile.ZIP_STORED)
+                    out[info.filename] = zf.read(info.filename)
+                return out
+
+        # 1. Warmup from 404: skips > max_entry_bytes, includes GET + PUT + 412 PUT, packs smallest-first under archive cap.
+        self.mock_r2.objects[f"/{BUCKET}/{MOD.GRADLE_PREFIX}/{k1}"] = b"a" * 20
+        self.mock_r2.objects[f"/{BUCKET}/{MOD.GRADLE_PREFIX}/{k2}"] = b"b" * 30
+        self.mock_r2.objects[f"/{BUCKET}/{MOD.GRADLE_PREFIX}/{k3}"] = b"c" * 90  # fits entry cap, dropped by archive cap
+        self.mock_r2.objects[f"/{BUCKET}/{MOD.GRADLE_PREFIX}/{k_big}"] = b"Z" * 150  # exceeds entry cap (100)
+        self.mock_r2.objects[f"/{BUCKET}/{MOD.GRADLE_PREFIX}/{k5}"] = b"e" * 25  # triggers 412 already_cached on PUT
+
+        # Archive cap 950 bytes: fits the 4 smallest entries (657B + 256B margin = 913B) while dropping k3 (1143B).
+        with loaded_seed(max_bytes=950) as (proxy, port):
+            self.assertEqual(proxy.snapshot_stats()["seed_state"], "missing")
+            with self.connect(port) as conn:
+                self.assert_request(conn, 200, "GET", f"/{token}/{k3}", expected=b"c" * 90)
+                self.assert_request(conn, 200, "GET", f"/{token}/{k1}", expected=b"a" * 20)
+                self.assert_request(conn, 200, "GET", f"/{token}/{k2}", expected=b"b" * 30)
+                self.assert_request(conn, 200, "GET", f"/{token}/{k_big}", expected=b"Z" * 150)
+                self.assert_request(
+                    conn, 200, "PUT", f"/{token}/{k4}", body=b"d" * 22, headers={"Content-Length": "22"}
+                )
+                self.assert_request(
+                    conn, 200, "PUT", f"/{token}/{k5}", body=b"e" * 25, headers={"Content-Length": "25"}
+                )
+            stats = shutdown_proxy(port)
+            self.assertEqual(stats["seed_refresh"], "published")
+            self.assertEqual(stats["seed_refresh_entries"], 4)
+            self.assertLessEqual(stats["seed_refresh_bytes"], 950)
+
+        uploaded = read_uploaded_seed()
+        self.assertEqual(uploaded, {k1: b"a" * 20, k4: b"d" * 22, k5: b"e" * 25, k2: b"b" * 30})
+
+        # 2. Fresh steady-state run (100% eligible coverage + oversized L2 hit + age < 7d) skips refresh.
+        self.mock_r2.object_headers[seed_path] = {"Last-Modified": fresh_lm}
+        puts_before = seed_put_count()
+        with loaded_seed() as (proxy, port):
+            with self.connect(port) as conn:
+                self.assert_request(conn, 200, "GET", f"/{token}/{k1}", expected=b"a" * 20)
+                self.assert_request(conn, 200, "GET", f"/{token}/{k2}", expected=b"b" * 30)
+                self.assert_request(conn, 200, "GET", f"/{token}/{k_big}", expected=b"Z" * 150)
+            stats = shutdown_proxy(port)
+            self.assertEqual(stats["seed_hits"], 2)
+            self.assertEqual(stats["hits"], 1)
+            self.assertEqual(stats["seed_refresh"], "skipped_fresh")
+        self.assertEqual(seed_put_count(), puts_before)
+
+        # 3. Drift < 80% (via R2 GET miss + new PUT) refreshes and drops unaccessed keys (k4, k5, k_stale).
+        self.mock_r2.objects[seed_path] = self._build_seed_zip(
+            [(k1, b"a" * 20), (k2, b"b" * 30), (k4, b"d" * 22), (k_stale, b"old")]
+        )
+        self.mock_r2.object_headers[seed_path] = {"Last-Modified": fresh_lm}
+        self.mock_r2.objects[f"/{BUCKET}/{MOD.GRADLE_PREFIX}/{k5}"] = b"e" * 25
+        with loaded_seed() as (proxy, port):
+            with self.connect(port) as conn:
+                # 3 covered (k1, k2, k4) + 2 uncovered (k5 via GET, k6 via PUT) => 3/5 = 60% < 80%.
+                self.assert_request(conn, 200, "GET", f"/{token}/{k1}", expected=b"a" * 20)
+                self.assert_request(conn, 200, "GET", f"/{token}/{k2}", expected=b"b" * 30)
+                self.assert_request(conn, 200, "GET", f"/{token}/{k4}", expected=b"d" * 22)
+                self.assert_request(conn, 200, "GET", f"/{token}/{k5}", expected=b"e" * 25)
+                self.assert_request(
+                    conn, 200, "PUT", f"/{token}/{k6}", body=b"f" * 16, headers={"Content-Length": "16"}
+                )
+            stats = shutdown_proxy(port)
+            self.assertEqual(stats["seed_refresh"], "published")
+            self.assertEqual(stats["seed_refresh_entries"], 5)
+        self.assertEqual(
+            read_uploaded_seed(),
+            {k1: b"a" * 20, k2: b"b" * 30, k4: b"d" * 22, k5: b"e" * 25, k6: b"f" * 16},
+        )
+
+        # 4. Age >= 7d OR missing Last-Modified refreshes even at 100% seed coverage.
+        for age_label, hdrs in (("age-7d", {"Last-Modified": stale_lm}), ("no-last-modified", {})):
+            with self.subTest(age=age_label):
+                self.mock_r2.object_headers[seed_path] = hdrs
+                with loaded_seed() as (proxy, port):
+                    with self.connect(port) as conn:
+                        self.assert_request(conn, 200, "GET", f"/{token}/{k1}", expected=b"a" * 20)
+                    stats = shutdown_proxy(port)
+                    self.assertEqual(stats["seed_hits"], 1, age_label)
+                    self.assertEqual(stats["seed_refresh"], "published", age_label)
+
+        # 5. Corrupt seed self-heals on main writer.
+        self.mock_r2.objects[seed_path] = b"corrupted-seed-data"
+        with loaded_seed() as (proxy, port):
+            self.assertEqual(proxy.snapshot_stats()["seed_state"], "corrupt")
+            with self.connect(port) as conn:
+                self.assert_request(conn, 200, "GET", f"/{token}/{k1}", expected=b"a" * 20)
+            stats = shutdown_proxy(port)
+            self.assertEqual(stats["seed_refresh"], "published")
+        self.assertEqual(read_uploaded_seed(), {k1: b"a" * 20})
+
+        # 6. Guards that must NOT publish: failed job, non-writer, empty run, load error, in-flight load, open breaker, failed PUT.
+        self.mock_r2.objects.pop(seed_path, None)
+        guard_cases = (
+            ("job-failed", True, False, None, None, "skipped_job_failed"),
+            ("non-writer", False, True, None, None, "skipped_not_writer"),
+            ("empty-run", True, True, None, None, "skipped_empty"),
+            ("load-error", True, True, 503, None, "skipped_unavailable"),
+            ("put-failed", True, True, None, 503, "failed"),
+        )
+        for label, writer, pub, get_err, put_err, expected_refresh in guard_cases:
+            with self.subTest(guard=label):
+                self.mock_r2.objects.pop(seed_path, None)
+                self.mock_r2.path_status_overrides.clear()
+                if get_err is not None:
+                    self.mock_r2.path_status_overrides[("GET", seed_path)] = get_err
+                if put_err is not None:
+                    self.mock_r2.path_status_overrides[("PUT", seed_path)] = put_err
+                with loaded_seed(writer=writer) as (proxy, port):
+                    if label != "empty-run":
+                        with self.connect(port) as conn:
+                            self.assert_request(conn, 200, "GET", f"/{token}/{k1}", expected=b"a" * 20)
+                    stats = shutdown_proxy(port, publish_seed=pub)
+                    self.assertEqual(stats["seed_refresh"], expected_refresh, label)
+                    self.assertNotIn(seed_path, self.mock_r2.objects, label)
+                    self.mock_r2.path_status_overrides.clear()
+
+        # In-flight background load at shutdown aborts cleanly without blocking or overwriting,
+        # and a subsequent load error after shutdown must not mutate finalized seed_state.
+        entered = threading.Event()
+        release = threading.Event()
+        self.mock_r2.objects[seed_path] = self._build_seed_zip([(k1, b"a" * 20)])
+        self.mock_r2.entered[seed_path] = entered
+        self.mock_r2.release[seed_path] = release
+        self.mock_r2.path_status_overrides[("GET", seed_path)] = 503
+        c_inflight = self.new_client()
+        try:
+            with self.proxy(token, client=c_inflight, seed_family="module-tests", seed_writer=True) as (proxy, port, _):
+                self.assertTrue(entered.wait(timeout=5))
+                with self.connect(port) as conn:
+                    self.assert_request(conn, 200, "GET", f"/{token}/{k1}", expected=b"a" * 20)
+                stats = shutdown_proxy(port)
+                self.assertEqual(stats["seed_state"], "loading")
+                self.assertEqual(stats["seed_refresh"], "skipped_unavailable")
+                release.set()
+                self._wait_seed_loader(proxy)
+                self.assertEqual(proxy.snapshot_stats()["seed_state"], "loading")
+        finally:
+            release.set()
+            self.mock_r2.entered.pop(seed_path, None)
+            self.mock_r2.release.pop(seed_path, None)
+            self.mock_r2.path_status_overrides.clear()
+            c_inflight.close()
+
+        # Concurrent POST /shutdown requests serialize behind the single seed publish attempt.
+        self.mock_r2.objects.pop(seed_path, None)
+        put_entered = threading.Event()
+        put_release = threading.Event()
+        self.mock_r2.put_entered[seed_path] = put_entered
+        self.mock_r2.put_release[seed_path] = put_release
+        c_conc = self.new_client()
+        try:
+            with self.proxy(token, client=c_conc, seed_family="module-tests", seed_writer=True) as (proxy, port, _):
+                self._wait_seed_loader(proxy)
+                with self.connect(port) as conn:
+                    self.assert_request(conn, 200, "GET", f"/{token}/{k1}", expected=b"a" * 20)
+                put_count_before = seed_put_count()
+                results: list[dict[str, int | str]] = []
+                errors: list[Exception] = []
+
+                def call_shutdown() -> None:
+                    try:
+                        results.append(shutdown_proxy(port))
+                    except Exception as exc:  # pragma: no cover - surfaced by assertion
+                        errors.append(exc)
+
+                t1 = threading.Thread(target=call_shutdown)
+                second_entered = threading.Event()
+                finalize_calls = 0
+                finalize_guard = threading.Lock()
+                orig_finalize = proxy.finalize_seed
+
+                def observed_finalize(*, publish_seed: bool) -> None:
+                    nonlocal finalize_calls
+                    with finalize_guard:
+                        finalize_calls += 1
+                        if finalize_calls >= 2:
+                            second_entered.set()
+                    orig_finalize(publish_seed=publish_seed)
+
+                proxy.finalize_seed = observed_finalize  # type: ignore[method-assign]
+                t1.start()
+                self.assertTrue(put_entered.wait(timeout=5))
+                t2 = threading.Thread(target=call_shutdown)
+                t2.start()
+                self.assertTrue(second_entered.wait(timeout=5))
+                put_release.set()
+                t1.join(timeout=5)
+                t2.join(timeout=5)
+                self.assertEqual(errors, [])
+                self.assertEqual(len(results), 2)
+                for res in results:
+                    self.assertEqual(res["seed_refresh"], "published")
+                put_count_after = seed_put_count()
+                self.assertEqual(put_count_after - put_count_before, 1)
+        finally:
+            put_release.set()
+            self.mock_r2.put_entered.pop(seed_path, None)
+            self.mock_r2.put_release.pop(seed_path, None)
+            c_conc.close()
+
+        # Open L2 circuit breaker skips seed refresh.
+        self.mock_r2.objects.pop(seed_path, None)
+        c_open = self.new_client()
+        try:
+            with self.proxy(token, client=c_open, seed_family="module-tests", seed_writer=True) as (proxy, port, _):
+                self._wait_seed_loader(proxy)
+                with self.connect(port) as conn:
+                    self.assert_request(conn, 200, "GET", f"/{token}/{k1}", expected=b"a" * 20)
+                    self.mock_r2.force_status = 403
+                    self.assert_request(conn, 404, "GET", f"/{token}/{k2}")
+                self.mock_r2.force_status = None
+                stats = shutdown_proxy(port)
+                self.assertEqual(stats["seed_refresh"], "skipped_circuit_open")
+                self.assertNotIn(seed_path, self.mock_r2.objects)
+        finally:
+            c_open.close()
+
+    def test_stop_gradle_proxy_cli_reports_seed_stats_and_gates_on_job_status(self) -> None:
+        token = "9" * 32
+        k1 = "7" * 32
+        payload = b"cli-stop-seed-entry"
+        seed_path = f"/{BUCKET}/{MOD.GRADLE_SEED_PREFIX}/release-smoke-apk.zip"
+        self.mock_r2.objects[f"/{BUCKET}/{MOD.GRADLE_PREFIX}/{k1}"] = payload
+
+        for job_status, expected_refresh, expect_published in (
+            ("failure", "skipped_job_failed", False),
+            ("cancelled", "skipped_job_failed", False),
+            ("", "skipped_job_failed", False),
+            ("success", "published", True),
+        ):
+            with self.subTest(job_status=job_status), tempfile.TemporaryDirectory() as tmp:
+                self.mock_r2.objects.pop(seed_path, None)
+                control = Path(tmp) / "r2-gradle-cache.json"
+                client = self.new_client()
+                try:
+                    with self.proxy(
+                        token, client=client, seed_family="release-smoke-apk", seed_writer=True
+                    ) as (proxy, port, _):
+                        self._wait_seed_loader(proxy)
+                        with self.connect(port) as conn:
+                            self.assert_request(conn, 200, "GET", f"/{token}/{k1}", expected=payload)
+                        control.write_text(
+                            json.dumps({"pid": os.getpid(), "port": port, "token": token}),
+                            encoding="utf-8",
+                        )
+                        env = {"PATH": os.environ.get("PATH", "")}
+                        if job_status:
+                            env["JOB_STATUS"] = job_status
+                        stop_res = subprocess.run(
+                            [
+                                sys.executable,
+                                "-I",
+                                "-W",
+                                "error",
+                                str(SCRIPT),
+                                "stop-gradle-proxy",
+                                "--control-file",
+                                str(control),
+                            ],
+                            env=env,
+                            text=True,
+                            capture_output=True,
+                            check=True,
+                        )
+                        self.assertEqual(stop_res.stderr, "")
+                        self.assertIn(
+                            f"seed_hits=0 seed_state=missing seed_refresh={expected_refresh}",
+                            stop_res.stdout,
+                        )
+                        self.assertEqual(seed_path in self.mock_r2.objects, expect_published)
+                        self.assertFalse(control.exists())
+                finally:
+                    client.close()
 
 
 if __name__ == "__main__":

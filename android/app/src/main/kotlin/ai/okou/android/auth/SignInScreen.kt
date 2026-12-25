@@ -21,7 +21,7 @@ import ai.okou.android.isShortWindowHeight
 import ai.okou.android.openWebLink
 import ai.okou.android.pageBottomInset
 import ai.okou.android.pageGround
-import ai.okou.android.state.rememberSettingsFlag
+import ai.okou.android.state.rememberSavedBoolean
 import android.os.SystemClock
 import androidx.annotation.StringRes
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -96,7 +96,7 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun NativeAuthentication(model: NativeAuthModel) {
     LaunchedEffect(model) { model.shown() }
-    var showsClerkFlow by rememberSettingsFlag()
+    var showsClerkFlow by rememberSavedBoolean()
     if (showsClerkFlow) {
         ClerkAuthentication(model.email.text.toString()) { showsClerkFlow = false }
         return

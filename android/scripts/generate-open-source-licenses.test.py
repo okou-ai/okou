@@ -31,6 +31,10 @@ def pom(license_name=None, name="Example", website=None):
     )
 
 
+def make_module(coordinate, *poms, redirect=None, archive=None):
+    return Module(coordinate, redirect, [] if archive is None else [archive], list(poms))
+
+
 def write_zip(file, entries):
     with ZipFile(file, "w") as archive:
         for name, contents in entries.items():
@@ -58,9 +62,7 @@ class LicenseCatalogTest(unittest.TestCase):
         self.bundled.mkdir()
         self.geist = self.root / "Geist-LICENSE.txt"
         self.geist.write_text("Font terms.", encoding="utf-8")
-        (self.licenses / "Apache-2.0.txt").write_text(
-            "Apache terms.", encoding="utf-8"
-        )
+        (self.licenses / "Apache-2.0.txt").write_text("Apache terms.", encoding="utf-8")
         (self.bundled / "Lucide-LICENSE.txt").write_text(
             "ISC License\n\nCopyright (c) 2026 Lucide Icons and Contributors\n\nISC terms.",
             encoding="utf-8",
@@ -75,16 +77,12 @@ class LicenseCatalogTest(unittest.TestCase):
         self.write_policy()
 
     def write_policy(self, upstream=None):
-        (self.licenses / "policy.json").write_text(
-            json.dumps(
-                {
-                    "families": {"example": "Example"},
-                    "upstreamLicenses": upstream or {},
-                    "googleSdk": ["example:sdk"],
-                }
-            ),
-            encoding="utf-8",
-        )
+        policy = {
+            "families": {"example": "Example"},
+            "upstreamLicenses": upstream or {},
+            "googleSdk": ["example:sdk"],
+        }
+        (self.licenses / "policy.json").write_text(json.dumps(policy), encoding="utf-8")
 
     def archive(self, filename, entries):
         path = self.root / filename
@@ -95,31 +93,21 @@ class LicenseCatalogTest(unittest.TestCase):
     def generate(self, modules):
         return LicenseCatalog(self.licenses, self.bundled).generate(modules, self.geist)
 
-    def test_groups_redirects_with_identical_attribution_and_keeps_distinct_notices(
-        self,
-    ):
+    def test_groups_redirects_with_identical_attribution_and_keeps_distinct_notices(self):
         apache = pom("Apache-2.0")
-        android = Module("example:library-android:1", None, [], [apache])
-        redirect = Module("example:library:1", android.coordinate, [], [pom(), apache])
+        android = make_module("example:library-android:1", apache)
+        redirect = make_module("example:library:1", pom(), apache, redirect=android.coordinate)
         bsd_text = "Copyright (c) 2026 Example Authors\n\nBSD terms."
-        bsd = Module(
+        bsd = make_module(
             "example:protocol:1",
-            None,
-            [
-                self.archive(
-                    "protocol.jar", {"META-INF/example/LICENSE.txt": bsd_text}
-                ),
-            ],
-            [pom("BSD-3-Clause")],
+            pom("BSD-3-Clause"),
+            archive=self.archive("protocol.jar", {"META-INF/example/LICENSE.txt": bsd_text} ),
         )
         notice = "Separate vendored notice."
-        extra = Module(
+        extra = make_module(
             "example:extra:1",
-            None,
-            [
-                self.archive("extra.jar", {"META-INF/NOTICE.txt": notice}),
-            ],
-            [apache],
+            apache,
+            archive=self.archive("extra.jar", {"META-INF/NOTICE.txt": notice}),
         )
         modules = [android, redirect, bsd, extra]
         data = self.generate(modules)
@@ -128,23 +116,17 @@ class LicenseCatalogTest(unittest.TestCase):
         standard = entry_for(catalog, android.coordinate)
         distinct = entry_for(catalog, extra.coordinate)
         bsd_entry = entry_for(catalog, bsd.coordinate)
-        self.assertEqual(
-            standard["coordinates"], sorted([redirect.coordinate, android.coordinate])
-        )
+        self.assertEqual(standard["coordinates"], sorted([redirect.coordinate, android.coordinate]))
         self.assertEqual(standard["licenses"], distinct["licenses"])
         self.assertEqual(texts_for(catalog, distinct, "notices"), [notice])
         self.assertEqual(texts_for(catalog, bsd_entry, "licenses"), [bsd_text])
         self.assertEqual(bsd_entry["copyright"], ["Copyright (c) 2026 Example Authors"])
-        lobe_entry = next(
-            entry for entry in catalog["entries"] if entry["name"] == "Lobe Icons"
-        )
+        lobe_entry = next(entry for entry in catalog["entries"] if entry["name"] == "Lobe Icons")
         self.assertEqual(lobe_entry["licenseNames"], ["MIT"])
         self.assertEqual(lobe_entry["copyright"], ["Copyright (c) 2023 LobeHub"])
         self.assertEqual(lobe_entry["sources"], ["@lobehub/icons-static-svg 1.107.0"])
         self.assertEqual(lobe_entry["website"], "https://github.com/lobehub/lobe-icons")
-        lucide_entry = next(
-            entry for entry in catalog["entries"] if entry["name"] == "Lucide"
-        )
+        lucide_entry = next(entry for entry in catalog["entries"] if entry["name"] == "Lucide")
         self.assertEqual(lucide_entry["licenseNames"], ["ISC"])
         bundled_assets = {
             entry["name"]
@@ -165,24 +147,17 @@ class LicenseCatalogTest(unittest.TestCase):
             "Mermaid-Native-NOTICE.txt": "Mermaid Native notices.",
         }.items():
             (self.bundled / filename).write_text(text, encoding="utf-8")
-        (self.licenses / "Mermaid-Native-LICENSE-d3-sankey.txt").write_text(
-            "BSD terms.", encoding="utf-8"
-        )
-        mermaid = Module(
+        (self.licenses / "Mermaid-Native-LICENSE-d3-sankey.txt").write_text("BSD terms.", encoding="utf-8")
+        mermaid = make_module(
             "build.raft.mermaid:mermaid-core-android:0.1.21",
-            None,
-            [
-                self.archive("mermaid.aar", {"AndroidManifest.xml": "<manifest />"}),
-            ],
-            [pom("Apache-2.0")],
+            pom("Apache-2.0"),
+            archive=self.archive("mermaid.aar", {"AndroidManifest.xml": "<manifest />"}),
         )
         catalog = json.loads(self.generate([mermaid]))
         entry = entry_for(catalog, mermaid.coordinate)
         self.assertIn(apache_text, texts_for(catalog, entry, "licenses"))
         self.assertEqual(entry["copyright"], [copyright_line, unicode_copyright])
-        self.assertEqual(
-            texts_for(catalog, entry, "notices"), ["Mermaid Native notices."]
-        )
+        self.assertEqual(texts_for(catalog, entry, "notices"), ["Mermaid Native notices."])
 
     def test_includes_ratex_code_and_bundled_katex_font_terms(self):
         coordinate = "io.github.erweixin:ratex-android:0.1.16"
@@ -190,7 +165,7 @@ class LicenseCatalogTest(unittest.TestCase):
         (self.licenses / "ratex-android.txt").write_text("RaTeX MIT terms.", encoding="utf-8")
         (self.bundled / "KaTeX-fonts-OFL-1.1.txt").write_text("KaTeX OFL terms.", encoding="utf-8")
         (self.bundled / "KaTeX-fonts-NOTICE.txt").write_text("KaTeX attribution.", encoding="utf-8")
-        module = Module(coordinate, None, [self.archive("ratex.aar", {})], [pom("MIT")])
+        module = make_module(coordinate, pom("MIT"), archive=self.archive("ratex.aar", {}))
         catalog = json.loads(self.generate([module]))
         entry = entry_for(catalog, coordinate)
         self.assertCountEqual(
@@ -202,35 +177,17 @@ class LicenseCatalogTest(unittest.TestCase):
         self.write_policy({"other:bsd:1": "upstream-bsd.txt"})
         bsd_text = "Copyright © 2026 Upstream BSD\n\nBSD terms."
         (self.licenses / "upstream-bsd.txt").write_text(bsd_text, encoding="utf-8")
-        leaf = Module(
-            "other:lib-android:1", None, [], [pom("Apache-2.0", "Target Library")]
-        )
-        middle = Module(
+        leaf = make_module("other:lib-android:1", pom("Apache-2.0", "Target Library"))
+        middle = make_module(
             "other:lib-middle:1",
-            leaf.coordinate,
-            [
-                self.archive(
-                    "middle.jar", {"META-INF/MANIFEST.MF": "Manifest-Version: 1.0"}
-                ),
-            ],
-            [pom("Apache-2.0", "Middle Alias")],
+            pom("Apache-2.0", "Middle Alias"),
+            redirect=leaf.coordinate,
+            archive=self.archive("middle.jar", {"META-INF/MANIFEST.MF": "Manifest-Version: 1.0"} ),
         )
-        top = Module(
-            "other:lib:1", middle.coordinate, [], [pom("Apache-2.0", "Top Alias")]
-        )
-        http = Module(
-            "example:a:1",
-            None,
-            [],
-            [pom("Apache-2.0", website="http://example.invalid/a")],
-        )
-        https = Module(
-            "example:b:1",
-            None,
-            [],
-            [pom("Apache-2.0", website="https://example.invalid/b")],
-        )
-        bsd = Module("other:bsd:1", None, [], [pom("BSD-3-Clause")])
+        top = make_module("other:lib:1", pom("Apache-2.0", "Top Alias"), redirect=middle.coordinate)
+        http = make_module("example:a:1", pom("Apache-2.0", website="http://example.invalid/a"))
+        https = make_module("example:b:1", pom("Apache-2.0", website="https://example.invalid/b"))
+        bsd = make_module("other:bsd:1", pom("BSD-3-Clause"))
         modules = [top, middle, leaf, http, https, bsd]
         data = self.generate(modules)
         self.assertEqual(data, self.generate(modules[::-1]))
@@ -241,15 +198,13 @@ class LicenseCatalogTest(unittest.TestCase):
             redirected["coordinates"],
             sorted([top.coordinate, middle.coordinate, leaf.coordinate]),
         )
-        self.assertEqual(
-            entry_for(catalog, http.coordinate)["website"], "https://example.invalid/b"
-        )
+        self.assertEqual(entry_for(catalog, http.coordinate)["website"], "https://example.invalid/b")
         bsd_entry = entry_for(catalog, bsd.coordinate)
         self.assertEqual(texts_for(catalog, bsd_entry, "licenses"), [bsd_text])
         self.assertEqual(bsd_entry["copyright"], ["Copyright © 2026 Upstream BSD"])
 
-        cycle_a = Module("cycle:a:1", "cycle:b:1", [], [pom("Apache-2.0")])
-        cycle_b = Module("cycle:b:1", "cycle:a:1", [], [pom("Apache-2.0")])
+        cycle_a = make_module("cycle:a:1", pom("Apache-2.0"), redirect="cycle:b:1")
+        cycle_b = make_module("cycle:b:1", pom("Apache-2.0"), redirect="cycle:a:1")
         with self.assertRaisesRegex(ValueError, "Maven license redirect cycle"):
             self.generate([cycle_a, cycle_b])
 
@@ -274,22 +229,12 @@ class LicenseCatalogTest(unittest.TestCase):
             "third_party_licenses.json": json.dumps(index),
             "third_party_licenses.txt": bytes(blob),
         }
-        google = Module(
+        google = make_module(
             "example:sdk:1",
-            None,
-            [
-                self.archive("google.aar", files),
-            ],
-            [pom("Android Software Development Kit License")],
+            pom("Android Software Development Kit License"),
+            archive=self.archive("google.aar", files),
         )
-        other = Module(
-            "example:other:1",
-            None,
-            [
-                self.archive("other.aar", files),
-            ],
-            [pom("Apache-2.0")],
-        )
+        other = make_module("example:other:1", pom("Apache-2.0"), archive=self.archive("other.aar", files))
         catalog = json.loads(self.generate([google, other]))
         sdk = entry_for(catalog, google.coordinate)
         self.assertEqual(sdk["licenseNames"], ["Android SDK License"])
@@ -300,9 +245,7 @@ class LicenseCatalogTest(unittest.TestCase):
                 f"Separate library\n\n{distinct}",
             ],
         )
-        self.assertEqual(
-            sdk["notices"], entry_for(catalog, other.coordinate)["notices"]
-        )
+        self.assertEqual(sdk["notices"], entry_for(catalog, other.coordinate)["notices"])
 
         for bad in ({"start": 0, "length": 999}, blank, {"start": 1, "length": 1}):
             with (
@@ -318,9 +261,7 @@ class LicenseCatalogTest(unittest.TestCase):
                 )
                 self.generate([replace(google, archives=[archive])])
         with self.assertRaisesRegex(ValueError, "Incomplete Google license data"):
-            incomplete = self.archive(
-                "incomplete.aar", {"third_party_licenses.txt": bytes(blob)}
-            )
+            incomplete = self.archive("incomplete.aar", {"third_party_licenses.txt": bytes(blob)})
             self.generate([replace(google, archives=[incomplete])])
 
     def test_rejects_missing_unknown_copyleft_and_unapproved_sdk_licenses(self):
@@ -334,9 +275,7 @@ class LicenseCatalogTest(unittest.TestCase):
                 self.subTest(license_name=license_name),
                 self.assertRaisesRegex(ValueError, "example:blocked:1"),
             ):
-                self.generate(
-                    [Module("example:blocked:1", None, [], [pom(license_name)])]
-                )
+                self.generate([make_module("example:blocked:1", pom(license_name))])
 
     def test_native_transport_keeps_the_locked_crate_notices_without_maven(self):
         catalog = json.loads(self.generate([]))
@@ -365,23 +304,23 @@ class LicenseCatalogTest(unittest.TestCase):
             "com.google.android.play:app-update:2.1.0",
             "com.google.android.play:core-common:2.0.3",
         ):
-            module = Module(coordinate, None, [], [pom(terms)])
+            module = make_module(coordinate, pom(terms))
             self.assertEqual([terms], metadata(module, set()).licenses)
             with self.assertRaisesRegex(ValueError, "needs the complete upstream"):
                 LicenseCatalog(self.licenses, self.bundled).attribution(module, [terms])
         with self.assertRaisesRegex(ValueError, "unapproved license"):
-            metadata(Module("example:other:1", None, [], [pom(terms)]), set())
+            metadata(make_module("example:other:1", pom(terms)), set())
 
     def test_remote_native_libraries_use_reviewed_versions(self):
         metadata = generator["module_metadata"]
         missing = replace(pom(), licenses=[])
-        verifier = Module("org.rustls:rustls-platform-verifier:0.2.0", None, [], [missing])
+        verifier = make_module("org.rustls:rustls-platform-verifier:0.2.0", missing)
         self.assertEqual(["Apache-2.0"], metadata(verifier, set()).licenses)
         with self.assertRaisesRegex(ValueError, "does not declare"):
             metadata(replace(verifier, coordinate="org.rustls:rustls-platform-verifier:0.3.0"), set())
         with self.assertRaisesRegex(ValueError, "unapproved license"):
             metadata(replace(verifier, poms=[pom("LGPL-2.1-or-later")]), set())
-        native = Module("org.connectbot:termlib:0.4.0", None, [], [pom("Apache-2.0")])
+        native = make_module("org.connectbot:termlib:0.4.0", pom("Apache-2.0"))
         (self.licenses / "libvterm.txt").write_text("Terminal terms.", encoding="utf-8")
         attribution = LicenseCatalog(self.licenses, self.bundled).attribution(native, ["Apache-2.0"])
         self.assertEqual(["Apache-2.0", "MIT"], [item[0] for item in attribution.licenses])
@@ -398,7 +337,7 @@ class LicenseCatalogTest(unittest.TestCase):
           <organization><name>${name}</name></organization>
           <developers><developer><name>Developer</name></developer></developers>
         </project>""")
-        library = Module("other:lib:1", None, [], [child, parent])
+        library = make_module("other:lib:1", child, parent)
         entry = entry_for(json.loads(self.generate([library])), library.coordinate)
         self.assertEqual(entry["licenseNames"], ["Apache-2.0"])
         self.assertEqual(entry["name"], "Library 1")
@@ -492,9 +431,7 @@ class LicenseCatalogTest(unittest.TestCase):
         del request["archivePaths"]["hash-one/lib.aar"]
         result = run()
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn(
-            "Missing runtime archive 'hash-one/lib.aar' for a:lib:1", result.stderr
-        )
+        self.assertIn("Missing runtime archive 'hash-one/lib.aar' for a:lib:1", result.stderr)
         self.assertEqual(output.read_bytes(), data)
 
 

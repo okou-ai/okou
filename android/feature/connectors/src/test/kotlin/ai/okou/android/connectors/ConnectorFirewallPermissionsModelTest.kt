@@ -35,11 +35,7 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
         invalidations: Flow<Invalidation> = emptyFlow(),
         exercise: suspend (ConnectorApiFixture, ConnectorModel) -> Unit,
     ) =
-        withModel(
-            CONNECTOR_CALENDAR,
-            configure = configure,
-            permissionInvalidations = invalidations,
-        ) { f, m ->
+        withModel(CONNECTOR_CALENDAR, configure, permissionInvalidations = invalidations) { f, m ->
             m.openPermissions()
             exercise(f, m)
         }
@@ -260,10 +256,8 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
         fixture.grant(CAL_READ, "allow")
         model.showPermissions()
         assertNotNull(model.ui.permissionGrants.data)
-        assertEquals(
-            Policy.Allow,
-            model.await { it.policy(CAL_READ) == Policy.Allow }.policy(CAL_READ),
-        )
+        val actual = model.await { it.policy(CAL_READ) == Policy.Allow }.policy(CAL_READ)
+        assertEquals(Policy.Allow, actual)
     }
 
     @Test

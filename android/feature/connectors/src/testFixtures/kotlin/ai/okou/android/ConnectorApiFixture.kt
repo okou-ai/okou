@@ -1,21 +1,16 @@
 package ai.okou.android
 
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.ApiTransport
+import ai.okou.android.api.*
 import ai.okou.android.connectors.ConnectorService
 import java.io.Closeable
 import java.net.ConnectException
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.*
+import java.util.concurrent.atomic.*
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
 import kotlinx.serialization.json.*
-import okhttp3.mockwebserver.Dispatcher
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.*
 
 const val CONNECTOR_CALENDAR = "google-calendar"
 const val CONNECTOR_CALENDAR_PRIMARY = "10000000-0000-4000-8000-000000000001"
@@ -63,10 +58,7 @@ data class FixtureCustomField(
     val description: String? = null,
 )
 
-data class FixtureCustomInjection(
-    val name: String,
-    val valueTemplate: String,
-)
+data class FixtureCustomInjection(val name: String, val valueTemplate: String)
 
 private fun List<FixtureCustomInjection>.toJson() =
     JsonArray(
@@ -484,9 +476,7 @@ class ConnectorApiFixture(
                         val category = url.queryParameter("category")
                         if (keyword == null && category == null) {
                             defaultDiscoveryRequests.incrementAndGet()
-                        } else if (keyword != null) {
-                            keywordDiscoveryRequests.incrementAndGet()
-                        }
+                        } else if (keyword != null) keywordDiscoveryRequests.incrementAndGet()
                         val gate =
                             if (keyword != null) keywordDiscoveryGate ?: discoveryGate
                             else discoveryGate
@@ -669,11 +659,7 @@ class ConnectorApiFixture(
             }
         }
 
-    fun addAccount(
-        slug: String,
-        id: String,
-        name: String = slug,
-    ): Unit =
+    fun addAccount(slug: String, id: String, name: String = slug): Unit =
         synchronized(accounts) {
             accounts[id] = FixtureAccount(slug, name, "$slug@example.com", enabled = true)
         }
@@ -924,10 +910,7 @@ class ConnectorApiFixture(
                 val snapshot = customConnectors.values.toList()
                 json(
                     buildJsonObject {
-                        put(
-                            "connectors",
-                            JsonArray(snapshot.map { it.toJson() }),
-                        )
+                        put("connectors", JsonArray(snapshot.map { it.toJson() }))
                     },
                 )
             }
@@ -1480,10 +1463,7 @@ class ConnectorApiFixture(
                                 "nativeAppAuthorization",
                                 buildJsonObject {
                                     put("provider", "google")
-                                    put(
-                                        "serverClientId",
-                                        CONNECTOR_GOOGLE_NATIVE_SERVER_CLIENT_ID,
-                                    )
+                                    put("serverClientId", CONNECTOR_GOOGLE_NATIVE_SERVER_CLIENT_ID)
                                     put("scopes", JsonArray(scopes.map(::JsonPrimitive)))
                                     put("state", CONNECTOR_GOOGLE_NATIVE_STATE)
                                 },
@@ -1522,11 +1502,7 @@ class ConnectorApiFixture(
                         },
                     )
                 }
-                if (slug == CONNECTOR_CALENDAR) {
-                    reauthorizeCalendar()
-                } else {
-                    authorizeGmail()
-                }
+                if (slug == CONNECTOR_CALENDAR) reauthorizeCalendar() else authorizeGmail()
                 if (loseFirstGoogleNativeCallbackReply && googleNativeCallbackRequests.size == 1) {
                     rejected(503)
                 } else {

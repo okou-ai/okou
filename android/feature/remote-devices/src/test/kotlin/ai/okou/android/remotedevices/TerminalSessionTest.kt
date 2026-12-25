@@ -1,11 +1,8 @@
 package ai.okou.android.remotedevices
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.*
@@ -119,17 +116,13 @@ internal class TerminalSessionTest {
         session.receive(
             json("""{"type":"list","ids":["added","first","second"],"titles":{"added":"logs"}}"""),
         )
-        assertEquals(
-            listOf(Shell("first", null), Shell("second", null), Shell("added", "logs")),
-            session.state.value.shells,
-        )
+        val expected = listOf(Shell("first", null), Shell("second", null), Shell("added", "logs"))
+        assertEquals(expected, session.state.value.shells)
         session.receive(
             json("""{"type":"list","ids":["added","second"],"titles":{"second":"deploy"}}"""),
         )
-        assertEquals(
-            listOf(Shell("second", "deploy"), Shell("added", null)),
-            session.state.value.shells,
-        )
+        val expectedList = listOf(Shell("second", "deploy"), Shell("added", null))
+        assertEquals(expectedList, session.state.value.shells)
         session.end(checkNotNull(session.state.value.screen).id)
         session.assertNext("""{"type":"end","id":"second"}""")
     }

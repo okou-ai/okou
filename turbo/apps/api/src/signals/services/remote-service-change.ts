@@ -123,7 +123,7 @@ function servicePolicyChange(
     action: "device.access_changed",
     deviceId,
     connectionId: deviceId,
-    connectionKind: "desktop",
+    connectionKind: sql`saved.host_kind`,
     threadId,
     details: auditDetailsSql({
       displayName: sql`saved.display_name`,
@@ -320,7 +320,7 @@ export const changeRemoteService$ = command(
         savedChange,
         await set(writeDb$).execute(sql`
        WITH saved AS (
-         SELECT ${hosts.id} AS id,${hosts.displayName} AS display_name
+         SELECT ${hosts.id} AS id, ${hosts.displayName} AS display_name, ${hosts.hostKind} AS host_kind
          FROM ${hosts} JOIN ${shares} ON ${recipientAccess(owner)}
          WHERE ${eq(hosts.id, deviceId)}
          AND ${eq(hosts.connectionGeneration, host.generation)} AND ${policy.ownedThread}
@@ -347,7 +347,7 @@ export const changeRemoteService$ = command(
       savedChange,
       await set(writeDb$).execute(sql`
     WITH owned AS MATERIALIZED (
-      SELECT id, display_name, access_allowed, access_expires_at, ${desktop}::boolean AS desktop
+      SELECT id, display_name, host_kind, access_allowed, access_expires_at, ${desktop}::boolean AS desktop
       FROM ${hosts} WHERE ${ownedConnection(owner, deviceId)}
         AND (NOT ${approval} OR ((${batch} OR NOT access_allowed OR access_expires_at <= ${timestamp}) AND ${policy.mayApprove}))
 AND ${hosts.supportedCapabilities} @> jsonb_build_array(${NODE_TUNNEL_V3_CAPABILITY}::text, ${NODE_V3_PRESENCE}::text)

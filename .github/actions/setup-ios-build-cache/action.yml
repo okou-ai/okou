@@ -81,10 +81,11 @@ runs:
         toolchain=$(shasum -a 256 "$toolchain_file" | cut -d ' ' -f 1)
         lock=$(shasum -a 256 ios/Okou.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved | cut -d ' ' -f 1)
         if [[ "$IOS_CACHE_TARGET" == staging ]]; then
-          # Refresh main's seed for Swift changes, not edits to tests or version
-          # metadata. This only selects a seed. Xcode still validates all inputs.
-          sources=$(git ls-files -s -z -- 'ios/**/*.swift' ':!ios/OkouTests/**' \
-            ':!ios/**/Tests/**' ':!ios/**/ChatDataTestSupport/**' | shasum -a 256 | cut -d ' ' -f 1)
+          # Refresh the seed when Staging settings or app sources change.
+          # Xcode still validates all inputs when reusing individual entries.
+          sources=$(git ls-files -s -z -- ios/Config/Staging.xcconfig 'ios/**/*.swift' \
+            ':!ios/OkouTests/**' ':!ios/**/Tests/**' ':!ios/**/ChatDataTestSupport/**' \
+            | shasum -a 256 | cut -d ' ' -f 1)
         elif [[ "$IOS_CACHE_TARGET" == archive ]]; then
           inputs_file="$RUNNER_TEMP/ios-cache-inputs.json"
           python3 ios/scripts/archive-promotion.py inputs --toolchain "$toolchain_file" --output "$inputs_file"

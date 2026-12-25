@@ -1,16 +1,8 @@
 package ai.okou.android.auth
 
-import ai.okou.android.ContentComposeFixture
-import ai.okou.android.MainActivityFixture
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.TestAuthentication
-import ai.okou.android.TestOkouApplication
-import ai.okou.android.withKeyboardInput
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
@@ -51,7 +43,7 @@ internal class WorkspaceChooserRootTest : MainActivityFixture() {
             trigger.focusAndEnter()
             val current = awaitCurrentOption()
             val target = option(TARGET_WORKSPACE)
-            current.assertIsDisplayed().assertIsFocused().assertIsSelected()
+            current.assertDisplayedAndFocused().assertIsSelected()
             option("Workspace 0").assertIsNotDisplayed()
             current.press(Key.DirectionDown)
             target.assertIsFocused().assertIsNotSelected()
@@ -85,22 +77,17 @@ internal class WorkspaceChooserRootTest : MainActivityFixture() {
                 val target = option(TARGET_WORKSPACE)
                 current.assertIsFocused().press(Key.DirectionDown)
                 val targetLabel = unmergedText(TARGET_WORKSPACE)
-                val initialBounds = targetLabel.getUnclippedBoundsInRoot()
+                val initialBounds = targetLabel.bounds()
                 target.assertIsFocused().press(Key.Enter)
-                compose.waitUntilExactlyOneExists(
-                    hasContentDescription(label(R.string.auth_switch_workspace_pending)),
-                    5_000,
-                )
+                val matcher = hasContentDescription(label(R.string.auth_switch_workspace_pending))
+                compose.waitUntilExactlyOneExists(matcher, 5_000)
                 current.assertIsSelected().assertIsNotEnabled()
                 target.assertIsNotSelected().assertIsNotEnabled()
-                val pendingBounds = targetLabel.getUnclippedBoundsInRoot()
-                assertEquals(
-                    initialBounds.right - initialBounds.left,
-                    pendingBounds.right - pendingBounds.left,
-                )
+                val pendingBounds = targetLabel.bounds()
+                val expectedLeft = initialBounds.right - initialBounds.left
+                assertEquals(expectedLeft, pendingBounds.right - pendingBounds.left)
                 allowFailure.complete(Unit)
-                val message = label(R.string.auth_switch_workspace_failed)
-                awaitLabel(message, 5_000).assertIsDisplayed()
+                awaitLabel(label(R.string.auth_switch_workspace_failed), 5_000).assertIsDisplayed()
                 option("Workspace 47").assertIsNotDisplayed()
                 current.assertIsSelected()
                 target.assertIsFocused().press(Key.Enter)
@@ -169,10 +156,8 @@ internal class WorkspaceChooserRootTest : MainActivityFixture() {
 
     private fun awaitCurrentOption() =
         option(CURRENT_WORKSPACE).also {
-            compose.waitUntilExactlyOneExists(
-                hasText(CURRENT_WORKSPACE) and isSelectable() and isFocused(),
-                5_000,
-            )
+            val matcher = hasText(CURRENT_WORKSPACE) and isSelectable() and isFocused()
+            compose.waitUntilExactlyOneExists(matcher, 5_000)
         }
 
     private fun label(resource: Int) = compose.activity.getString(resource)
@@ -185,13 +170,11 @@ internal class WorkspaceChooserRootTest : MainActivityFixture() {
         return desc(desc)
     }
 
-    private fun SemanticsNodeInteraction.press(key: Key) = performKeyInput { pressKey(key) }
-
     private fun SemanticsNodeInteraction.focusAndEnter() =
         performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused().press(Key.Enter)
 }
 
-@Config(sdk = [35], qualifiers = "en-rUS")
+@Config(qualifiers = "en-rUS")
 internal class WorkspaceChooserRefreshTest : ContentComposeFixture() {
     @Test
     fun chooserRefreshesOnceWhenWorkspaceBecomesReadyAfterOpening() {

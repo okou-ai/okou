@@ -21,6 +21,14 @@ function exactRegex(value) {
   return `^${value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`;
 }
 
+// Reports a class pattern in a plain string and in a template literal.
+function restrictClass(pattern, message) {
+  return [
+    { selector: `Literal[value=/${pattern}/]`, message },
+    { selector: `TemplateElement[value.raw=/${pattern}/]`, message },
+  ];
+}
+
 // The stroke weights live in `@theme`, so a component asks for a border and the
 // system decides how thick it is. These catch the two ways a component can open
 // a second registry for that decision: an arbitrary-length border utility, and a
@@ -92,6 +100,104 @@ const cursorRestrictions = [
   },
 ];
 
+// Controls and previews revealed by hover change opacity immediately, because a
+// temporary compositing layer makes nearby content flicker in Safari. This reads
+// one class string at a time; `data-hovering:`, which the shared scrollbar uses
+// for Base UI's fade, is not a hover variant and does not match.
+const OPACITY_TRANSITION_CLASS =
+  "(^|[\\s:])transition(-opacity|-all|-\\[[^\\]\\s]*opacity[^\\]\\s]*\\])?($|\\s)";
+const HOVER_OPACITY_CLASS = "(^|[\\s:])(group-|peer-)?hover[^\\s:]*:opacity-";
+const HOVER_OPACITY_TRANSITION = `^(?=[\\s\\S]*${OPACITY_TRANSITION_CLASS})(?=[\\s\\S]*${HOVER_OPACITY_CLASS})`;
+const HOVER_OPACITY_TRANSITION_MESSAGE =
+  "Opacity that changes on hover must change immediately: the transition makes nearby content flicker in Safari. Remove the opacity transition. If other properties still animate, name them, e.g. `transition-transform`. See docs/app/styles.md.";
+const hoverOpacityRestrictions = restrictClass(
+  HOVER_OPACITY_TRANSITION,
+  HOVER_OPACITY_TRANSITION_MESSAGE,
+);
+
+// Shared buttons already drop `title`. This covers the native elements.
+const nativeTitleRestrictions = [
+  {
+    selector:
+      "JSXOpeningElement[name.name=/^(a|button)$/] > JSXAttribute[name.name='title']",
+    message:
+      "Browser tooltips must not be used in application controls. Remove `title` and name an icon control with `aria-label`. If a hover hint helps a standalone toolbar control, use `showTooltip` on a shared button or `TooltipHint` around a link. See docs/app/styles.md.",
+  },
+];
+
+// `white` and `black` swap in Dark, so a fixed fill under them loses its contrast
+// and a scrim lightens the image it should dim. `\x2F` is the opacity slash:
+// a selector's regular expression cannot contain a literal one.
+const THEME_FLIPPED_COLOR_CLASS =
+  "(^|[\\s:!])(text|bg|border(-[xytblrse])?|divide(-[xy])?|outline|ring|ring-offset|inset-ring|shadow|inset-shadow|drop-shadow|text-shadow|fill|stroke|from|via|to|decoration|placeholder|caret|accent)-(white|black)($|[\\s!\\x2F])";
+const themeFlippedColorRestrictions = restrictClass(
+  THEME_FLIPPED_COLOR_CLASS,
+  "`white` and `black` swap in Dark. Use `text-on-filled` for content on a fixed dark or colored fill, `bg-overlay` for a scrim or a media backdrop, and `bg-card` or `text-foreground` for a surface that follows the theme. See docs/app/styles.md.",
+);
+
+// `transition-all` also animates properties that nobody chose, such as layout,
+// a focus ring or a theme change.
+const transitionAllRestrictions = restrictClass(
+  "(^|[\\s:!])transition-all($|[\\s!])",
+  "Name the properties that change, e.g. `transition-colors` or `transition-[scale,border-color]`, instead of `transition-all`. See docs/app/styles.md.",
+);
+
+const webkitScrollbarRestrictions = restrictClass(
+  "::-webkit-scrollbar",
+  "Every supported browser ignores `::-webkit-scrollbar` next to the standard properties. Use `[scrollbar-width:none]` or the shared scroll components. See docs/app/styles.md.",
+);
+
+// A focus variant in the same chain, e.g. `aria-pressed:focus-visible:ring-2`, is
+// the focus indicator and stays allowed.
+const selectionRingRestrictions = restrictClass(
+  "(^|\\s)(?!\\S*focus)\\S*(aria-(pressed|selected|checked|current)|data-(selected|checked|pressed|active|current))\\S*:ring(-|$|\\s)",
+  "Selection is never a ring: `ring-*` belongs to the focus indicator. Recolor the border, e.g. `aria-pressed:border-primary`. See docs/app/styles.md.",
+);
+
+// Base UI's Button adds button semantics to whatever it renders.
+const buttonLinkRestrictions = [
+  {
+    selector:
+      "JSXOpeningElement[name.name=/^(Button|IconButton|ToggleButton)$/] > JSXAttribute[name.name='render'] JSXOpeningElement[name.name=/^(a|Link)$/]",
+    message:
+      "Do not render a link through a button. Use an anchor or Router `Link` with `buttonVariants`. See docs/app/styles.md.",
+  },
+];
+
+// Matches a class selector outside an attribute selector, so
+// `[data-file="a.png"]` is allowed.
+const CLASS_SELECTOR = "^([^\\[]|\\[[^\\]]*\\])*?\\.[A-Za-z_-]";
+const DOM_QUERY_CALL =
+  "CallExpression[callee.property.name=/^(querySelector|querySelectorAll|closest|matches)$/]";
+const CLASS_QUERY_MESSAGE =
+  "Do not find an element by its styling class: a visual change would break the behavior. Query a semantic role or a behavior-specific data attribute. See docs/app/styles.md.";
+const classQueryRestrictions = [
+  {
+    selector: `${DOM_QUERY_CALL} > Literal.arguments[value=/${CLASS_SELECTOR}/]`,
+    message: CLASS_QUERY_MESSAGE,
+  },
+  {
+    selector: `${DOM_QUERY_CALL} > TemplateLiteral.arguments > TemplateElement[value.raw=/${CLASS_SELECTOR}/]`,
+    message: CLASS_QUERY_MESSAGE,
+  },
+  {
+    selector: "CallExpression[callee.property.name='getElementsByClassName']",
+    message: CLASS_QUERY_MESSAGE,
+  },
+];
+
+const commonRestrictions = [
+  ...cursorRestrictions,
+  ...hoverOpacityRestrictions,
+  ...nativeTitleRestrictions,
+  ...themeFlippedColorRestrictions,
+  ...transitionAllRestrictions,
+  ...webkitScrollbarRestrictions,
+  ...selectionRingRestrictions,
+  ...buttonLinkRestrictions,
+  ...classQueryRestrictions,
+];
+
 const productionSourceFiles = [
   "apps/platform/src/**/*.{ts,tsx}",
   "packages/ui/src/**/*.{ts,tsx}",
@@ -158,7 +264,7 @@ export default [
       "no-restricted-syntax": [
         "error",
         ...strokeWidthRestrictions,
-        ...cursorRestrictions,
+        ...commonRestrictions,
       ],
     },
   },
@@ -174,13 +280,13 @@ export default [
     //   rather than settled by a guard that was not written for it.
     //
     // Neither is a competing opinion about how thick a border is. The
-    // exemption covers stroke width only; the cursor restriction still applies.
+    // exemption covers stroke width only; the other restrictions still apply.
     files: [
       "apps/platform/src/views/components/mermaid-diagram.tsx",
       "apps/platform/src/views/okou-page/components/chat-card.tsx",
     ],
     rules: {
-      "no-restricted-syntax": ["error", ...cursorRestrictions],
+      "no-restricted-syntax": ["error", ...commonRestrictions],
     },
   },
 ];

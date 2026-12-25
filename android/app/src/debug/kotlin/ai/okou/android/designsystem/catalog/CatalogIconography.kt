@@ -13,6 +13,7 @@ import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.artifacts.R as ArtifactsR
+import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.feature.remotedevices.R as RemoteDevicesR
 import ai.okou.android.feature.settings.R as SettingsR
 import androidx.annotation.DrawableRes
@@ -204,10 +205,10 @@ private fun MenuComparison() {
 
 private val MenuExamples =
     listOf(
-        "Unpin chat" to AppR.drawable.ic_keep_off,
+        "Unpin chat" to ChatListR.drawable.okou_ic_keep_off,
         "Rename" to UiR.drawable.okou_ic_pencil,
         "Mute chat" to UiR.drawable.okou_ic_bell_off,
-        "Archive chat" to AppR.drawable.ic_archive,
+        "Archive chat" to ChatListR.drawable.okou_ic_archive,
     )
 
 /** iOS's adaptive grid (92 dp minimum columns, 16 dp apart): each glyph over its name. */
@@ -236,8 +237,8 @@ private fun LucideGrid() {
 /** Every Lucide glyph Android ships (designsystem/foundations/icons.json), by Lucide name. */
 private val LucideIcons: List<Pair<String, Int>> =
     listOf(
-        "archive" to AppR.drawable.ic_archive,
-        "archive-restore" to AppR.drawable.ic_unarchive,
+        "archive" to ChatListR.drawable.okou_ic_archive,
+        "archive-restore" to ChatListR.drawable.okou_ic_unarchive,
         "arrow-down" to UiR.drawable.okou_ic_arrow_downward,
         "arrow-left" to UiR.drawable.okou_ic_arrow_back,
         "arrow-right" to MediaR.drawable.okou_ic_arrow_forward,
@@ -285,13 +286,13 @@ private val LucideIcons: List<Pair<String, Int>> =
         "file-text" to UiR.drawable.okou_ic_description,
         "file-warning" to UiR.drawable.okou_ic_file_warning,
         "folder" to UiR.drawable.okou_ic_folder,
-        "folder-input" to AppR.drawable.ic_folder_input,
-        "folder-minus" to AppR.drawable.ic_folder_minus,
-        "folder-open" to AppR.drawable.ic_folder_open,
-        "folder-plus" to AppR.drawable.ic_create_new_folder,
+        "folder-input" to ChatListR.drawable.okou_ic_folder_input,
+        "folder-minus" to ChatListR.drawable.okou_ic_folder_minus,
+        "folder-open" to UiR.drawable.okou_ic_folder_open,
+        "folder-plus" to UiR.drawable.okou_ic_create_new_folder,
         "git-branch" to AppR.drawable.ic_fork_right,
         "globe" to UiR.drawable.okou_ic_language,
-        "hand-heart" to AppR.drawable.ic_volunteer_activism,
+        "hand-heart" to ChatListR.drawable.okou_ic_volunteer_activism,
         "handshake" to SettingsR.drawable.okou_ic_handshake,
         "history" to UiR.drawable.okou_ic_history,
         "hourglass" to UiR.drawable.okou_ic_hourglass,
@@ -313,10 +314,10 @@ private val LucideIcons: List<Pair<String, Int>> =
         "maximize-2" to UiR.drawable.okou_ic_fullscreen,
         "megaphone" to SettingsR.drawable.okou_ic_campaign,
         "message-circle" to UiR.drawable.okou_ic_chat,
-        "message-circle-check" to AppR.drawable.ic_mark_chat_read,
+        "message-circle-check" to ChatListR.drawable.okou_ic_mark_chat_read,
         "message-circle-warning" to UiR.drawable.okou_ic_message_circle_warning,
         "message-square" to UiR.drawable.okou_ic_chat_bubble,
-        "message-square-dot" to AppR.drawable.ic_mark_chat_unread,
+        "message-square-dot" to ChatListR.drawable.okou_ic_mark_chat_unread,
         "messages-square" to UiR.drawable.okou_ic_messages_square,
         "mic" to AppR.drawable.ic_mic,
         "minimize-2" to UiR.drawable.okou_ic_fullscreen_exit,
@@ -327,7 +328,7 @@ private val LucideIcons: List<Pair<String, Int>> =
         "pause" to MediaR.drawable.okou_ic_pause,
         "pencil" to UiR.drawable.okou_ic_pencil,
         "pin" to UiR.drawable.okou_ic_pin,
-        "pin-off" to AppR.drawable.ic_keep_off,
+        "pin-off" to ChatListR.drawable.okou_ic_keep_off,
         "play" to MediaR.drawable.okou_ic_play_arrow,
         "plug" to UiR.drawable.okou_ic_plug,
         "plus" to UiR.drawable.okou_ic_add,
@@ -342,7 +343,7 @@ private val LucideIcons: List<Pair<String, Int>> =
         "sparkles" to UiR.drawable.okou_ic_auto_awesome,
         "square" to MarkdownR.drawable.okou_ic_check_box_outline_blank,
         "square-check" to MarkdownR.drawable.okou_ic_check_box,
-        "square-pen" to AppR.drawable.ic_edit_square,
+        "square-pen" to UiR.drawable.okou_ic_edit_square,
         "sun-moon" to SettingsR.drawable.okou_ic_brightness_6,
         "sunset" to SettingsR.drawable.okou_ic_wb_twilight,
         "table" to ArtifactsR.drawable.okou_ic_table_chart,

@@ -11,6 +11,7 @@ import ai.okou.android.designsystem.components.actions.OkouFloatingGroup
 import ai.okou.android.designsystem.components.actions.OkouFloatingSurface
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.feature.chatlist.R as ChatListR
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -165,8 +166,8 @@ internal fun WorkspaceToolbarActions(
                         )
                         add(
                             WorkspaceMenuItem(
-                                stringResource(R.string.chat_project_create),
-                                R.drawable.ic_create_new_folder,
+                                stringResource(ChatListR.string.chat_project_create),
+                                UiR.drawable.okou_ic_create_new_folder,
                                 enabled = openProjectCreation != null,
                             ) {
                                 menu = false

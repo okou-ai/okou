@@ -1,70 +1,40 @@
 package ai.okou.android
 
-import ai.okou.android.chat.ComposerDestination
-import ai.okou.android.chat.ComposerDestinationOverlay
-import ai.okou.android.chat.ComposerMentionRows
-import ai.okou.android.chat.ComposerMentionSource
-import ai.okou.android.chat.ComposerMentionTarget
-import ai.okou.android.chat.ComposerSuggestionPopup
-import ai.okou.android.chat.ComposerWorkflowRows
-import ai.okou.android.chat.MentionCandidate
-import ai.okou.android.chat.WorkflowCandidates
-import ai.okou.android.chat.WorkflowMatch
+import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.designsystem.foundations.OkouLightColors
-import ai.okou.android.designsystem.foundations.OkouMotion
-import ai.okou.android.workflows.ComposerWorkflow
-import ai.okou.android.workflows.ComposerWorkflowSnapshot
-import ai.okou.android.workflows.WorkflowDirectoryState
+import ai.okou.android.designsystem.foundations.*
+import ai.okou.android.feature.chatlist.R as ChatListR
 import android.view.View
 import android.view.WindowManager
+import android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+import android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
 import androidx.compose.animation.core.updateTransition
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.focusable
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.*
 import androidx.compose.material3.Text
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.*
+import androidx.compose.ui.focus.*
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PixelMap
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
-import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
-import org.junit.Rule
-import org.junit.Test
+import org.junit.*
+import org.junit.Assert.*
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
@@ -90,13 +60,11 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
     @Test
     fun reducedMotionPreservesTheActiveSegmentAndProgressSemantics() {
         motion.scaleFactor = 0f
-        setScaledContent { ContentReadProgress(R.string.chat_loading, visible = true) }
+        setScaledContent { ContentReadProgress(ChatListR.string.chat_loading, visible = true) }
         val indicator = compose.onNodeWithContentDescription("Loading chats…")
-        assertEquals(
-            ProgressBarRangeInfo.Indeterminate,
-            indicator.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo],
-        )
-        val pixels = indicator.captureToImage().toPixelMap()
+        val actual = indicator.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo]
+        assertEquals(ProgressBarRangeInfo.Indeterminate, actual)
+        val pixels = indicator.pixels()
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         assertEquals(colors.primary, pixels[pixels.width / 8, pixels.height / 2])
         assertEquals(colors.secondaryContainer, pixels[pixels.width * 3 / 4, pixels.height / 2])
@@ -119,7 +87,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
                             .testTag("subject"),
                     ) {
                         ContentReadProgress(
-                            R.string.chat_loading,
+                            ChatListR.string.chat_loading,
                             visible = visible.value,
                             modifier = Modifier.testTag("bar"),
                         )
@@ -131,10 +99,8 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
                             .testTag("reference"),
                     ) {
                         if (startReference.value) {
-                            LinearProgressIndicator(
-                                Modifier.fillMaxWidth().height(4.dp),
-                                strokeCap = StrokeCap.Round,
-                            )
+                            val modifier = Modifier.fillMaxWidth().height(4.dp)
+                            LinearProgressIndicator(modifier, strokeCap = StrokeCap.Round)
                         }
                     }
                 }
@@ -149,8 +115,8 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
                     SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo),
             )
         fun opacityAtCurrentPhase(): Float {
-            val actual = subject.captureToImage().toPixelMap()
-            val reference = compose.onNodeWithTag("reference").captureToImage().toPixelMap()
+            val actual = subject.pixels()
+            val reference = compose.onNodeWithTag("reference").pixels()
             val y = actual.height / 4
             val opacity = 1f - (0 until actual.width).minOf { actual[it, y].blue }
             for (x in 0 until actual.width) {
@@ -196,12 +162,8 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             assertTrue("Reversal starts during exit", reversal > 0f && reversal <= exiting)
             advance(32)
             val returning = opacityAtCurrentPhase()
-            assertEquals(
-                "Reversed entry at 48 ms",
-                0.47f,
-                (returning - reversal) / (1f - reversal),
-                0.05f,
-            )
+            val diagnostic = "Reversed entry at 48 ms"
+            assertEquals(diagnostic, 0.47f, (returning - reversal) / (1f - reversal), 0.05f)
             advance(112)
             assertEquals(1f, opacityAtCurrentPhase(), 0.01f)
             range.assertExists()
@@ -287,7 +249,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
     fun rtlKeepsTheRightEdgeFixedAndExpandsTowardTheLeft() {
         renderSearchPane(direction = LayoutDirection.Rtl)
         // Home draws no field: the field grows from its empty slot as the home row fades out.
-        val closed = compose.onNodeWithTag("workspace_search_field").getUnclippedBoundsInRoot()
+        val closed = compose.onNodeWithTag("workspace_search_field").bounds()
         val startMarker = centerOf("leading")
         assertEquals(Color.Blue, pixel(frame(), startMarker))
         compose.runWithManualClock {
@@ -298,9 +260,9 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             assertEquals(1f, leavingMarker.blue, 0.02f)
             compose.mainClock.advanceTimeBy(64)
             val field = compose.onNodeWithTag("input")
-            val midway = field.getUnclippedBoundsInRoot()
+            val midway = field.bounds()
             compose.mainClock.advanceTimeBy(256)
-            val open = field.getUnclippedBoundsInRoot()
+            val open = field.bounds()
             assertEquals(closed.right, midway.right)
             assertEquals(closed.right, open.right)
             assertEquals(closed.top, open.top)
@@ -326,7 +288,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         val cardBounds = card.bounds()
         val transcriptBounds = transcript.bounds()
         compose.runOnIdle { name.value = "A very long destination title ".repeat(8) }
-        val hint = unmergedTag("composer_destination").assertIsDisplayed().bounds()
+        val hint = unmergedTag("composer_destination").displayedBounds()
         assertEquals(cardBounds, card.bounds())
         assertEquals(transcriptBounds, transcript.bounds())
         assertEquals(cardBounds.left, hint.left)
@@ -362,7 +324,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
                         .toInt()
             }
         fun ink(): Float {
-            val pixels = host.captureToImage().toPixelMap()
+            val pixels = host.pixels()
             var darkest = 1f
             for (x in columns) for (y in rows) darkest = minOf(darkest, pixels[x, y].red)
             return 1f - darkest
@@ -466,12 +428,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
                     Column(Modifier.fillMaxSize().background(colors.surface)) {
                         Box(Modifier.weight(1f).fillMaxWidth())
                         ComposerDestinationOverlay(
-                            ComposerDestination(
-                                "Research",
-                                UiR.drawable.okou_ic_folder,
-                                0.dp,
-                                onSelect = {},
-                            ),
+                            ComposerDestination("Research", UiR.drawable.okou_ic_folder, 0.dp, {}),
                         ) {
                             Box(Modifier.fillMaxWidth().height(56.dp))
                         }
@@ -480,9 +437,9 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             }
         }
         val chip = unmergedTag("composer_destination")
-        val before = chip.assertIsDisplayed().captureToImage().toPixelMap()
+        val before = chip.assertIsDisplayed().pixels()
         chip.focus(assertSuccess = false).assertIsFocused()
-        val after = chip.captureToImage().toPixelMap()
+        val after = chip.pixels()
         assertTrue(
             "Enabled destination InputChip should draw an onSecondaryContainer keyboard focus outline",
             after.countColor(colors.onSecondaryContainer, tolerance = 0f) >
@@ -501,10 +458,8 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         setScaledContent {
             val editor = rememberTextFieldState()
             Box {
-                BasicTextField(
-                    state = editor,
-                    modifier = Modifier.focusRequester(editorFocus).testTag("editor"),
-                )
+                val modifier = Modifier.focusRequester(editorFocus).testTag("editor")
+                BasicTextField(state = editor, modifier = modifier)
                 TestPopup(
                     state = active,
                     onClick = { clicks++ },
@@ -523,14 +478,10 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             drawPopupFrame()
             tag("editor").assertIsFocused()
             val openWindow = testPopupWindows().single()
-            assertTrue(
-                "Suggestion popup must remain non-focusable",
-                openWindow.hasFlag(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE),
-            )
-            assertFalse(
-                "Open suggestion popup must remain touchable",
-                openWindow.hasFlag(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE),
-            )
+            val message = "Suggestion popup must remain non-focusable"
+            assertTrue(message, openWindow.hasFlag(FLAG_NOT_FOCUSABLE))
+            val failureMessage = "Open suggestion popup must remain touchable"
+            assertFalse(failureMessage, openWindow.hasFlag(FLAG_NOT_TOUCHABLE))
             val popupNode = tag("composer-workflow-popup")
             val midEnterBottom = popupNode.bottomInWindow()
             assertTrue(
@@ -558,11 +509,11 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             val exitingWindow = testPopupWindows().single()
             assertTrue(
                 "Exiting suggestion popup must stay non-focusable",
-                exitingWindow.hasFlag(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE),
+                exitingWindow.hasFlag(FLAG_NOT_FOCUSABLE),
             )
             assertTrue(
                 "Exiting suggestion popup must immediately become non-touchable",
-                exitingWindow.hasFlag(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE),
+                exitingWindow.hasFlag(FLAG_NOT_TOUCHABLE),
             )
             assertEquals(
                 "Exiting popup must retain the last rendered snapshot instead of flashing empty",
@@ -571,10 +522,8 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             )
             assertEquals(false, lastRenderedInteractive)
             settlePopupMotion()
-            assertTrue(
-                "Exiting suggestion popup window must tear down after settle",
-                testPopupWindows().isEmpty(),
-            )
+            val diagnostic = "Exiting suggestion popup window must tear down after settle"
+            assertTrue(diagnostic, testPopupWindows().isEmpty())
             assertEquals(0, clicks)
         }
     }
@@ -591,15 +540,11 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             updateAndSettle { active = null }
             repeat(4) { drawPopupFrame() }
             popupNode.assertDoesNotExist()
-            assertTrue(
-                testPopupWindows().single().hasFlag(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE),
-            )
+            assertTrue(testPopupWindows().single().hasFlag(FLAG_NOT_TOUCHABLE))
 
             updateAndSettle { active = TestSuggestion.Workflow("/second") }
             drawPopupFrame()
-            assertFalse(
-                testPopupWindows().single().hasFlag(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE),
-            )
+            assertFalse(testPopupWindows().single().hasFlag(FLAG_NOT_TOUCHABLE))
             text("/second").assertIsDisplayed()
             val reversingBottom = popupNode.bottomInWindow()
             assertTrue(
@@ -623,11 +568,8 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         compose.runWithManualClock {
             updateAndSettle { active = TestSuggestion.Mention("@Design") }
             drawPopupFrame()
-            assertEquals(
-                "Switching suggestion modes must reuse one popup window without overlap",
-                1,
-                testPopupWindows().size,
-            )
+            val message = "Switching suggestion modes must reuse one popup window without overlap"
+            assertEquals(message, 1, testPopupWindows().size)
             tag("composer-workflow-popup").assertDoesNotExist()
             assertDisplayed(tag("composer-mention-popup"), text("@Design"))
         }
@@ -645,18 +587,14 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             val window = testPopupWindows().single()
             val popupNode = tag("composer-workflow-popup").assertIsDisplayed()
             val gapPx = with(compose.density) { 8.dp.toPx() }
-            assertTrue(
-                "Zero animation scale must open directly at resting position",
-                abs((window.height - popupNode.bottomInWindow()) - gapPx) <= 2f,
-            )
+            val diagnostic = "Zero animation scale must open directly at resting position"
+            assertTrue(diagnostic, abs((window.height - popupNode.bottomInWindow()) - gapPx) <= 2f)
 
             updateAndSettle { active = null }
             drawPopupFrame()
             popupNode.assertDoesNotExist()
-            assertTrue(
-                "Zero animation scale must drop the suggestion popup immediately",
-                testPopupWindows().isEmpty(),
-            )
+            val message = "Zero animation scale must drop the suggestion popup immediately"
+            assertTrue(message, testPopupWindows().isEmpty())
         }
     }
 
@@ -673,10 +611,8 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             updateAndSettle { maxState = Lifecycle.State.STARTED }
             drawPopupFrame()
             tag("composer-workflow-popup").assertDoesNotExist()
-            assertTrue(
-                "Leaving RESUMED must drop the suggestion popup immediately",
-                testPopupWindows().isEmpty(),
-            )
+            val diagnostic = "Leaving RESUMED must drop the suggestion popup immediately"
+            assertTrue(diagnostic, testPopupWindows().isEmpty())
         }
     }
 
@@ -686,16 +622,13 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         var workflowClicks = 0
         var mentionClicks = 0
         val workflow =
-            ComposerWorkflow(
+            ComposerWorkflowChoice(
                 id = "wf-1",
                 name = "release-check",
                 displayName = "Release check",
                 description = "Verify release readiness",
             )
-        val workflowState =
-            WorkflowDirectoryState(
-                snapshot = ComposerWorkflowSnapshot(listOf(workflow), recent = emptyList()),
-            )
+        val workflowState = ComposerWorkflowState(ComposerWorkflowCatalogSnapshot(listOf(workflow)))
         val workflowCandidates =
             WorkflowCandidates(all = listOf(WorkflowMatch(workflow, emptyList(), rank = 0)))
         val mentionTarget = ComposerMentionTarget.Project("proj-1", "Design")
@@ -757,46 +690,43 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
     private fun renderSearchPane(
         direction: LayoutDirection = LayoutDirection.Ltr,
         home: @Composable () -> Unit = {},
-    ) {
-        compose.setContent {
-            CompositionLocalProvider(LocalLayoutDirection provides direction) {
-                MaterialTheme(colorScheme = lightColorScheme()) {
-                    val transition = updateTransition(search.value)
-                    WorkspaceSearchPane(
-                        transition,
-                        Modifier.size(400.dp, 320.dp).background(Color.White).testTag("pane"),
-                        toolbar = {
-                            WorkspaceListSearchToolbar(
-                                widthDp = 400,
-                                listWidth = null,
-                                transition = it,
-                                avatar = { Swatch(Color.Blue, "leading") },
-                                searchBack = {
-                                    Swatch(Color.Red, "back")
-                                }, // The toolbar composes the field only for the search state.
-                                field = { modifier, _ ->
-                                    Box(modifier.fillMaxWidth().height(48.dp).testTag("input")) {
-                                        Box(
-                                            Modifier.align(Alignment.CenterStart)
-                                                .size(16.dp)
-                                                .background(Color.Red)
-                                                .testTag("input marker"),
-                                        )
-                                    }
-                                },
-                                actions = {
-                                    Swatch(Color.Magenta, "first action")
-                                    Swatch(Color.Magenta, "last action")
-                                },
-                            )
-                        },
-                    ) { searching ->
-                        Box(
-                            Modifier.fillMaxSize()
-                                .background(if (searching) Color.Blue else Color.Red),
-                        ) {
-                            if (!searching) home()
-                        }
+    ) = compose.setContent {
+        CompositionLocalProvider(LocalLayoutDirection provides direction) {
+            MaterialTheme(colorScheme = lightColorScheme()) {
+                val transition = updateTransition(search.value)
+                WorkspaceSearchPane(
+                    transition,
+                    Modifier.size(400.dp, 320.dp).background(Color.White).testTag("pane"),
+                    toolbar = {
+                        WorkspaceListSearchToolbar(
+                            widthDp = 400,
+                            listWidth = null,
+                            transition = it,
+                            avatar = { Swatch(Color.Blue, "leading") },
+                            searchBack = {
+                                Swatch(Color.Red, "back")
+                            }, // The toolbar composes the field only for the search state.
+                            field = { modifier, _ ->
+                                Box(modifier.fillMaxWidth().height(48.dp).testTag("input")) {
+                                    Box(
+                                        Modifier.align(Alignment.CenterStart)
+                                            .size(16.dp)
+                                            .background(Color.Red)
+                                            .testTag("input marker"),
+                                    )
+                                }
+                            },
+                            actions = {
+                                Swatch(Color.Magenta, "first action")
+                                Swatch(Color.Magenta, "last action")
+                            },
+                        )
+                    },
+                ) { searching ->
+                    Box(
+                        Modifier.fillMaxSize().background(if (searching) Color.Blue else Color.Red),
+                    ) {
+                        if (!searching) home()
                     }
                 }
             }
@@ -814,7 +744,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         error("The toolbar did not switch to $tag within five frames")
     }
 
-    private fun frame() = tag("pane").captureToImage().toPixelMap()
+    private fun frame() = tag("pane").pixels()
 
     private fun centerOf(tag: String): DpOffset {
         val bounds = tag(tag).bounds()
@@ -895,7 +825,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         state: TestSuggestion?,
         onClick: (() -> Unit)? = null,
         onRender: ((TestSuggestion, Boolean) -> Unit)? = null,
-    ) {
+    ) =
         ComposerSuggestionPopup(
             state = state,
             anchor = IntRect(16, 420, 360, 500),
@@ -917,7 +847,6 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
                         ),
             )
         }
-    }
 
     private fun settlePopupMotion() {
         compose.mainClock.advanceTimeBy(OkouMotion.pressMillis.toLong() + 32)
@@ -930,12 +859,9 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
     private fun View.hasFlag(flag: Int): Boolean =
         ((layoutParams as WindowManager.LayoutParams).flags and flag) != 0
 
-    private fun drawPopupFrame() {
-        nextFrameAndSettle()
-    }
+    private fun drawPopupFrame() = nextFrameAndSettle()
 }
 
 @Composable
-private fun Swatch(color: Color, tag: String) {
+private fun Swatch(color: Color, tag: String) =
     Box(Modifier.size(48.dp).background(color).testTag(tag))
-}

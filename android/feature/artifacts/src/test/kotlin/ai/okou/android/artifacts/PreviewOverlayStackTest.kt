@@ -1,24 +1,17 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.WorkspacePageDirection
-import ai.okou.android.WorkspacePageMotion
+import ai.okou.android.*
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import java.io.File
 import java.util.concurrent.Executor
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.asCoroutineDispatcher
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.*
 import kotlinx.coroutines.test.runTest
 import okio.ByteString
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class PreviewOverlayStackTest {
@@ -63,12 +56,8 @@ class PreviewOverlayStackTest {
             WorkspacePageDirection.entries
                 .map { direction ->
                     val push = direction == WorkspacePageDirection.Push
-                    previewOverlayTransition(
-                            if (push) "page" else moving,
-                            if (push) moving else "page",
-                            direction,
-                        )!!
-                        .motion
+                    val from = if (push) "page" else moving
+                    previewOverlayTransition(from, if (push) moving else "page", direction)!!.motion
                 }
                 .distinct()
                 .single()

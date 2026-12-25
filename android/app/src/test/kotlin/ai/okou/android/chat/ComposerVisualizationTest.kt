@@ -1,15 +1,10 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.CHAT_PROJECT
-import ai.okou.android.api.generated.AcceptedInput
-import ai.okou.android.api.generated.ComposerDraft
-import ai.okou.android.api.generated.DraftReceipt
-import ai.okou.android.api.generated.DraftReceiptSync
+import ai.okou.android.*
+import ai.okou.android.api.generated.*
 import ai.okou.android.api.httpError
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -55,10 +50,8 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
             advanceUntilIdle()
             assertFalse(model.canSend(home))
             assertFalse(model.canSend())
-            assertEquals(
-                report,
-                model.uiState.value.visualization(ComposerTarget(projectId = CHAT_PROJECT)),
-            )
+            val actual = model.uiState.value.visualization(ComposerTarget(projectId = CHAT_PROJECT))
+            assertEquals(report, actual)
             assertEquals(
                 mapOf(
                     existing.key to DraftVisualization(charts),
@@ -74,10 +67,8 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
             assertEquals(charts, reopened.uiState.value.visualization(existing))
             reopened.editVisualization(existing) { VisualizationSelection() }
             advanceUntilIdle()
-            assertEquals(
-                mapOf(home.key to DraftVisualization(report)),
-                store.journal().visualizations,
-            )
+            val expectedMap = mapOf(home.key to DraftVisualization(report))
+            assertEquals(expectedMap, store.journal().visualizations)
             assertTrue(service.drafts.isEmpty())
         }
 
@@ -155,10 +146,8 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
             model.editVisualization(existing) { report }
             response.complete(Unit)
             advanceUntilIdle()
-            assertEquals(
-                listOf(JsonPrimitive(false), JsonPrimitive(true)),
-                commits.map { it["sent"] },
-            )
+            val expectedList = listOf(JsonPrimitive(false), JsonPrimitive(true))
+            assertEquals(expectedList, commits.map { it["sent"] })
             assertEquals(emptyList<JsonObject>(), commits.last().messageParts())
             assertEquals(report, model.uiState.value.visualization(existing))
             val message = service.requests.single().userMessage
@@ -198,11 +187,8 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
     fun remoteContextIsNeverAdoptedAsAPickerChoiceOrRewritten() {
         for (info in listOf(webReport, "Private instructions\n\n$webReport")) {
             check { service, _, create ->
-                val protected =
-                    plainDraftDocument(
-                        "Web",
-                        structuredParts = listOf(context(info), textDraftPart("Web")),
-                    )
+                val structuredParts = listOf(context(info), textDraftPart("Web"))
+                val protected = plainDraftDocument("Web", structuredParts = structuredParts)
                 service.drafts[remote] = protected
                 val model = openIdle(create)
                 assertEquals(ComposerSync.Unsupported, model.sync())
@@ -269,10 +255,8 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
             advanceUntilIdle()
             val original = service.requests.first()
             assertEquals(listOf(original, original), service.requests)
-            assertEquals(
-                wireMessage(listOf(context(webReport), textDraftPart("Trend"))),
-                original.userMessage,
-            )
+            val expected = wireMessage(listOf(context(webReport), textDraftPart("Trend")))
+            assertEquals(expected, original.userMessage)
             assertEquals(charts, model.uiState.value.visualization(existing))
             assertTrue(service.drafts.values.all { it.messageParts().orEmpty().isEmpty() })
             assertFalse(model.canSend())
@@ -292,10 +276,7 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
                 response.complete(Unit)
                 advanceUntilIdle()
                 assertEquals("Trend", model.entry(home).text)
-                assertEquals(
-                    (next ?: report).nonEmpty(),
-                    model.uiState.value.visualization(home),
-                )
+                assertEquals((next ?: report).nonEmpty(), model.uiState.value.visualization(home))
             }
         }
     }
@@ -313,10 +294,8 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
             val created = ComposerTarget(service.firstInputs.single().clientThreadId)
             assertNull(model.uiState.value.visualization(created))
             assertEquals(charts, model.uiState.value.visualization(project))
-            assertEquals(
-                mapOf(home.key to DraftVisualization(charts)),
-                store.journal().visualizations,
-            )
+            val expectedMap = mapOf(home.key to DraftVisualization(charts))
+            assertEquals(expectedMap, store.journal().visualizations)
         }
 
     @Test
@@ -341,16 +320,12 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
             response.complete(Unit)
             advanceUntilIdle()
             val request = service.firstInputs.single()
-            assertEquals(
-                wireMessage(listOf(context(webReport), textDraftPart("First"))),
-                request.userMessage,
-            )
+            val expected = wireMessage(listOf(context(webReport), textDraftPart("First")))
+            assertEquals(expected, request.userMessage)
             val created = ComposerTarget(request.clientThreadId)
             assertEquals(charts, model.uiState.value.visualization(created))
-            assertEquals(
-                mapOf(created.key to DraftVisualization(charts)),
-                store.journal().visualizations,
-            )
+            val expectedMap = mapOf(created.key to DraftVisualization(charts))
+            assertEquals(expectedMap, store.journal().visualizations)
             assertEquals(mapOf(workspace to original), service.drafts)
             assertEquals(original, store.journal().drafts.getValue(home.key).draftDocument())
         }

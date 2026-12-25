@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="for_you">추천</string>
     <string name="for_you_write">직접 방향 작성</string>
     <string name="for_you_feedback_title">Okou에게 이유를 알려 주세요. 다음 제안에 반영돼요.</string>
     <string name="for_you_feedback_done">완료</string>
@@ -24,7 +23,6 @@
     <string name="for_you_loading">제안 불러오는 중</string>
     <string name="for_you_draft_option">기존 채팅에 초안 준비</string>
     <string name="for_you_new_option">새 채팅으로 보내기</string>
-    <plurals name="for_you_unread"><item quantity="other">읽지 않은 카드 %s개</item></plurals>
     <plurals name="for_you_automation_failures"><item quantity="other">%d회 연속으로 실행을 완료하지 못해 이 자동화를 일시 중지했어요. 다시 실행되기 전에 무슨 일이 있었는지 확인할 수 있어요.</item></plurals>
     <string name="for_you_credit_expiry_week">구매한 크레딧이 7일 이내에 만료됩니다</string>
     <string name="for_you_credit_expiry_last_day">구매한 크레딧이 24시간 이내에 만료됩니다</string>

@@ -1,44 +1,23 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityComposeFixture
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.OkouTheme
-import ai.okou.android.WORKFLOW_RELEASE
-import ai.okou.android.WORKFLOW_SHARED
-import ai.okou.android.connectors.ConnectedService
-import ai.okou.android.connectors.ConnectorBrowse
-import ai.okou.android.connectors.ConnectorEntry
-import ai.okou.android.connectors.ConnectorRead
-import ai.okou.android.connectors.ConnectorTarget
-import ai.okou.android.connectors.ConnectorUiState
+import ai.okou.android.*
+import ai.okou.android.connectors.*
 import ai.okou.android.designsystem.foundations.okouColors
-import ai.okou.android.resolvePalette
-import ai.okou.android.setSystemThemedContent
-import ai.okou.android.textLayoutResult
-import ai.okou.android.withKeyboardInput
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
-@Config(sdk = [35], qualifiers = "en-rUS-w320dp-h780dp")
+@Config(qualifiers = "en-rUS-w320dp-h780dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class WorkflowRecapCardTest : ActivityComposeFixture() {
     private fun setThemedContent(
@@ -173,7 +152,7 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
         val links = testLinkActions()
         setThemedContent { ConversationMessageRow(row.value, links = links) }
         val header = text("Morning digest")
-        header.performSemanticsAction(SemanticsActions.RequestFocus)
+        header.focus(assertSuccess = false)
         header.assertIsFocused()
         row.value = reply(card, recapEvent(2, "Saved"))
         assertDisplayed("Saved")
@@ -202,12 +181,12 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
             }
         }
         val header = text("Second workflow")
-        header.performSemanticsAction(SemanticsActions.RequestFocus)
+        header.focus(assertSuccess = false)
         header.assertIsFocused()
         row.value = reply(first, second, updated)
         assertMissing("Morning digest")
         assertDisplayed("Revised digest")
-        header.assertIsDisplayed().assertIsFocused()
+        header.assertDisplayedAndFocused()
     }
 
     @Test
@@ -218,16 +197,12 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
         val row = mutableStateOf(reply(first, second, recapEvent(3, "Saved")))
         setThemedContent {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                ConversationMessageRow(
-                    row.value,
-                    artifactActions = testArtifactActions(),
-                )
+                ConversationMessageRow(row.value, testArtifactActions())
             }
         }
-        val firstCard = tag("message_${first.id}").getUnclippedBoundsInRoot()
-        fun secondCard() = tag("message_${second.id}").getUnclippedBoundsInRoot()
-        fun gapBefore(label: String) =
-            text(label).getUnclippedBoundsInRoot().top - secondCard().bottom
+        val firstCard = tag("message_${first.id}").bounds()
+        fun secondCard() = tag("message_${second.id}").bounds()
+        fun gapBefore(label: String) = text(label).bounds().top - secondCard().bottom
         assertEquals(8.dp, secondCard().top - firstCard.bottom)
         assertEquals(12.dp, gapBefore("Saved"))
         row.value = reply(first, second, recapEvent(4, "[Report](/artifacts/aaaaaaaaaa.pdf)"))
@@ -245,11 +220,8 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
             }
         }
         fun gap() =
-            tag("conversation_reply_actions").getUnclippedBoundsInRoot().top -
-                compose
-                    .onNodeWithTag("message_${row.value.message.id}")
-                    .getUnclippedBoundsInRoot()
-                    .bottom
+            tag("conversation_reply_actions").bounds().top -
+                compose.onNodeWithTag("message_${row.value.message.id}").bounds().bottom
         assertEquals(12.dp, gap())
         row.value = reply(card, recapEvent(2, "Saved"))
         text("Saved").assertIsDisplayed()
@@ -258,12 +230,9 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
 
     @Test
     fun expandingWorkKeepsTheCardAboveItsConfirmationUnderOneReplyHeader() {
+        val preparing = recapEvent(1, "Preparing")
         val history =
-            projectEvents(
-                recapEvent(1, "Preparing"),
-                recapEvent(2),
-                recapEvent(3, "Saved as a private workflow"),
-            )
+            projectEvents(preparing, recapEvent(2), recapEvent(3, "Saved as a private workflow"))
         val rows = conversationTurns(history.messages, emptySet()).messages
         setThemedContent {
             Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -288,11 +257,7 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
         val dark = mutableStateOf(false)
         setThemedContent(dark = { dark.value }, fontScale = 2f) {
             Column(Modifier.width(320.dp).verticalScroll(rememberScrollState()).padding(24.dp)) {
-                WorkflowRecapCard(
-                    recap,
-                    "idless",
-                    testLinkActions { _, _ -> error("No workflow") },
-                )
+                WorkflowRecapCard(recap, "idless", testLinkActions { _, _ -> error("No workflow") })
             }
         }
         for (night in listOf(false, true)) {
@@ -319,7 +284,7 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
                     "Notify",
                     "Email",
                 )) {
-                val node = text(label).performScrollTo().assertIsDisplayed()
+                val node = text(label).scrollAndAssertDisplayed()
                 // Semantics can rebuild the paragraph at the available width. Check actual lines.
                 val layout = node.textLayoutResult()
                 assertFalse(label, layout.didOverflowHeight)

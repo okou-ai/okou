@@ -1,6 +1,6 @@
+import { isGmailConnector } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
 import {
-  isWorkspaceConnector,
-  permitsWorkspaceEndpoint,
+  permitsGmailEndpoint,
   workspaceMcpOnly,
 } from "./google-workspace-access";
 import { ANTIGRAVITY_FIREWALL_SECRET } from "../../lib/model-provider-firewalls";
@@ -3922,9 +3922,9 @@ async function rejectsFirewallSources(
   }
   const blocked = sources.some((slug) => {
     return (
-      isWorkspaceConnector(slug) &&
+      isGmailConnector(slug) &&
       (slug !== args.body.matchedFirewall?.connectorSlug ||
-        !permitsWorkspaceEndpoint(slug, args.body.mcpRequest?.endpoint))
+        !permitsGmailEndpoint(args.body.mcpRequest?.endpoint))
     );
   });
   return (

@@ -4,7 +4,6 @@ import ChatDataTestSupport
 import ChatDomain
 import CoreFoundation
 import SwiftUI
-import Synchronization
 import XCTest
 
 @testable import Okou
@@ -12,8 +11,8 @@ import XCTest
 /// Only the HTTP provider is synthetic. Navigation decoding, workspace scoping,
 /// draft persistence, native editors and command delivery use production code.
 final class MentionNavigationFixture: Sendable {
-  let http: ChatHTTPFixture
-  let paths: MentionRequestLog
+  let delivery: AttachmentFlowFixture
+
   static func thread(_ index: Int) -> String {
     String(format: "74000000-0000-4000-8000-%012d", index)
   }
@@ -34,20 +33,11 @@ final class MentionNavigationFixture: Sendable {
     ])
   }
 
-  init() {
-    let paths = MentionRequestLog()
-    self.paths = paths
-    http = ChatHTTPFixture.api(
-      onHandledRequest: { request in
-        paths.value.withLock { $0.append(request.url!.path) }
-      },
-      handler: { request in
-        guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
-        let path = request.url!.path
-        if path == "/api/chat-threads/snapshot" { try requireListSnapshotRead(request) }
-        switch path {
-        case "/api/feature-switches/enabled":
-          return ChatHTTPResponse(body: "{\"enabled\":[]}")
+  init(failSend: Bool = false) {
+    delivery = AttachmentFlowFixture(
+      failSend: failSend,
+      threadList: { request in
+        switch request.url?.path {
         case "/api/chat-threads/snapshot":
           var threads: [[String: Any]] = (1...30).map {
             Self.row(
@@ -75,9 +65,9 @@ final class MentionNavigationFixture: Sendable {
           return ChatHTTPResponse.threadSnapshot(
             archive: try JSONSerialization.string(withJSONObject: ["chatThreads": threads]))
         case "/api/chat-threads/events":
-          return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
+          return try ChatHTTPResponse.emptyThreadChanges(request)
         case "/api/indicators":
-          return ChatHTTPResponse(body: "{\"threads\":{},\"unreadAt\":{}}")
+          return try ChatHTTPResponse.emptyIndicators(request)
         default: throw URLError(.unsupportedURL)
         }
       })
@@ -97,15 +87,13 @@ final class MentionNavigationFixture: Sendable {
   }
 
   @MainActor func workspace() async throws -> WorkspaceStore {
-    let store = http.workspace()
+    let store = delivery.http.workspace()
     await store.prepareWorkspaceComposer()
     await store.list.refresh()
     XCTAssertNil(store.list.error)
     return store
   }
 }
-
-final class MentionRequestLog: Sendable { let value = Mutex<[String]>([]) }
 
 @MainActor
 extension WorkspaceStore {
@@ -115,57 +103,48 @@ extension WorkspaceStore {
 }
 
 struct MentionComposerHarness: View {
-  let workspace: WorkspaceStore?
-  let state: ComposerDraftStore
-  let conversation: ConversationStore?
-  let source: ComposerMentionSource?
+  private var workspace: WorkspaceStore?
+  private var conversation: ConversationStore?
+  private var standalone: ComposerDraftStore?
+  private var source: ComposerMentionSource?
+  private var followup: String?
 
-  private var models: ChatModelSelectionStore?
+  init(workspace: WorkspaceStore) {
+    self.workspace = workspace
+  }
 
   init(
-    workspace: WorkspaceStore, source: ComposerMentionSource? = nil,
-    models: ChatModelSelectionStore? = nil
+    conversation: ConversationStore, source: ComposerMentionSource? = nil, followup: String? = nil
   ) {
-    self.models = models
-    self.workspace = workspace
-    state = workspace.newComposer
-    conversation = nil
-    self.source = source
-  }
-  init(conversation: ConversationStore, source: ComposerMentionSource) {
-    workspace = nil
     self.conversation = conversation
-    state = conversation.composer
     self.source = source
+    self.followup = followup
   }
-  init(state: ComposerDraftStore, source: ComposerMentionSource? = nil) {
-    workspace = nil
-    conversation = nil
-    self.state = state
-    self.source = source
+
+  init(draft: ComposerDraftStore) {
+    standalone = draft
   }
 
   var body: some View {
-    VStack(alignment: .leading) {
-      Text("Okou").font(.title2.weight(.semibold)).padding()
-      Spacer(minLength: 0)
-    }
-    .safeAreaBar(edge: .bottom, spacing: 0) {
-      let composer = workspace?.newComposer ?? state
-      // Production provides the session Store at the workspace root.
-      StoreProvider(composer.store) {
-        ChatComposerView(
-          isBusy: false, showsProgress: false, canStop: false, needsUpgrade: false, error: nil,
-          attachmentURL: URL(string: "https://example.invalid")!,
-          draftState: composer,
-          submit: {
-            if let workspace { await workspace.sendNewChat() } else { await conversation?.send() }
-          }, refresh: nil, modelSelection: models, connectorSelection: models?.connectors,
-          mentionSource: source ?? workspace?.mentionTestSource
-        )
-        .transaction {
-          $0.animation = nil
-          $0.disablesAnimations = true
+    Color.clear.safeAreaBar(edge: .bottom, spacing: 0) {
+      if let composer = workspace?.newComposer ?? conversation?.composer ?? standalone {
+        // Production provides the session Store at the workspace root.
+        StoreProvider(composer.store) {
+          ChatComposerView(
+            isBusy: conversation?.isSending ?? false, showsProgress: false, canStop: false,
+            needsUpgrade: false, error: conversation?.error,
+            attachmentURL: conversation?.webURL ?? URL(string: "https://example.invalid")!,
+            draftState: composer,
+            submit: {
+              if let workspace { await workspace.sendNewChat() } else { await conversation?.send() }
+            }, refresh: nil,
+            mentionSource: source ?? workspace?.mentionTestSource,
+            workflowSource: conversation?.workflowSource, recommendedFollowup: followup
+          )
+          .transaction {
+            $0.animation = nil
+            $0.disablesAnimations = true
+          }
         }
       }
     }
@@ -210,5 +189,20 @@ func mountMentionHost<V: View>(_ host: UIHostingController<V>) async throws -> U
   try await mountNativeHost(host) { window in
     guard let input = mentionInputs(in: host.view).first else { return false }
     return input.window === window
+  }
+}
+
+@MainActor
+func mountFocusedComposer<V: View>(
+  _ host: UIHostingController<V>
+) async throws -> (UIWindow, ComposerTextView) {
+  let window = try await mountMentionHost(host)
+  do {
+    let input = try XCTUnwrap(mentionInputs(in: host.view).first)
+    try await focusMentionInput(input)
+    return (window, input)
+  } catch {
+    unmount(window)
+    throw error
   }
 }

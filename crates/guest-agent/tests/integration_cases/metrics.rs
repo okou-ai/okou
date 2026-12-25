@@ -14,20 +14,14 @@ const WRITE_FAILURE_CHILD_ENV: &str = "OKOU_TEST_METRICS_WRITE_FAILURE_CHILD";
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
-async fn wait_for_line_count(path: &Path, expected: usize) -> TestResult {
-    for _ in 0..1_000 {
-        let count = std::fs::read_to_string(path)
-            .map(|content| content.lines().count())
-            .unwrap_or(0);
-        if count == expected {
-            return Ok(());
-        }
-        tokio::task::yield_now().await;
-    }
-
+async fn assert_line_count(path: &Path, expected: usize) -> TestResult {
+    tokio::task::yield_now().await;
     let observed = std::fs::read_to_string(path)
         .map(|content| content.lines().count())
         .unwrap_or(0);
+    if observed == expected {
+        return Ok(());
+    }
     Err(std::io::Error::other(format!(
         "expected {expected} metrics records in {}, observed {observed}",
         path.display()
@@ -36,9 +30,7 @@ async fn wait_for_line_count(path: &Path, expected: usize) -> TestResult {
 }
 
 async fn settle_runnable_tasks() {
-    for _ in 0..1_000 {
-        tokio::task::yield_now().await;
-    }
+    tokio::task::yield_now().await;
 }
 
 fn metrics_entries(path: &Path) -> TestResult<Vec<Value>> {
@@ -107,40 +99,28 @@ async fn stop_metrics_loop(shutdown: CancellationToken, handle: JoinHandle<()>) 
     Ok(())
 }
 
-fn keep_paused_clock_stable() -> JoinHandle<()> {
-    tokio::spawn(async {
-        loop {
-            tokio::task::yield_now().await;
-        }
-    })
-}
-
 #[tokio::test(start_paused = true)]
 async fn metrics_loop_reuses_retained_handle_across_ticks() -> TestResult {
-    let clock_guard = keep_paused_clock_stable();
     let temp = tempfile::tempdir()?;
     let metrics_path = temp.path().join("runtime").join("metrics.jsonl");
     let moved_path = temp.path().join("runtime").join("moved-metrics.jsonl");
     let (shutdown, handle) = spawn_metrics_loop(metrics_path.clone(), system_metrics_sources());
 
-    wait_for_line_count(&metrics_path, 1).await?;
+    assert_line_count(&metrics_path, 1).await?;
     std::fs::rename(&metrics_path, &moved_path)?;
 
     tokio::time::advance(METRICS_INTERVAL).await;
-    wait_for_line_count(&moved_path, 2).await?;
+    assert_line_count(&moved_path, 2).await?;
 
     assert!(!metrics_path.exists());
     assert_valid_metrics_entries(&moved_path, 2)?;
 
     stop_metrics_loop(shutdown, handle).await?;
-    clock_guard.abort();
-    let _ = clock_guard.await;
     Ok(())
 }
 
 #[tokio::test(start_paused = true)]
 async fn metrics_loop_reports_steal_and_preserves_cpu_state_across_invalid_samples() -> TestResult {
-    let clock_guard = keep_paused_clock_stable();
     let temp = tempfile::tempdir()?;
     let metrics_path = temp.path().join("runtime").join("metrics.jsonl");
     let proc_stat = temp.path().join("proc-stat");
@@ -149,26 +129,26 @@ async fn metrics_loop_reports_steal_and_preserves_cpu_state_across_invalid_sampl
     let sources = guest_agent::metrics::MetricsSources::new(proc_stat.clone(), None);
     let (shutdown, handle) = spawn_metrics_loop(metrics_path.clone(), sources);
 
-    wait_for_line_count(&metrics_path, 1).await?;
+    assert_line_count(&metrics_path, 1).await?;
     std::fs::write(&proc_stat, "cpu 16 4 0 170 0 0 0 10 8 2\n")?;
     tokio::time::advance(METRICS_INTERVAL).await;
-    wait_for_line_count(&metrics_path, 2).await?;
+    assert_line_count(&metrics_path, 2).await?;
 
     std::fs::write(&proc_stat, "cpu malformed\n")?;
     tokio::time::advance(METRICS_INTERVAL).await;
-    wait_for_line_count(&metrics_path, 3).await?;
+    assert_line_count(&metrics_path, 3).await?;
 
     std::fs::write(&proc_stat, format!("cpu {} 1 0 0 0 0 0 0\n", u64::MAX))?;
     tokio::time::advance(METRICS_INTERVAL).await;
-    wait_for_line_count(&metrics_path, 4).await?;
+    assert_line_count(&metrics_path, 4).await?;
 
     std::fs::write(&proc_stat, "cpu 1 0 0 9 0 0 0 0\n")?;
     tokio::time::advance(METRICS_INTERVAL).await;
-    wait_for_line_count(&metrics_path, 5).await?;
+    assert_line_count(&metrics_path, 5).await?;
 
     std::fs::write(&proc_stat, "cpu 24 6 0 250 0 0 0 20 12 3\n")?;
     tokio::time::advance(METRICS_INTERVAL).await;
-    wait_for_line_count(&metrics_path, 6).await?;
+    assert_line_count(&metrics_path, 6).await?;
 
     let entries = metrics_entries(&metrics_path)?;
     let [initial, updated, malformed, overflow, regressed, restored] = entries.as_slice() else {
@@ -186,14 +166,11 @@ async fn metrics_loop_reports_steal_and_preserves_cpu_state_across_invalid_sampl
     assert_eq!(restored["cpu_steal_percent"].as_f64(), Some(10.0));
 
     stop_metrics_loop(shutdown, handle).await?;
-    clock_guard.abort();
-    let _ = clock_guard.await;
     Ok(())
 }
 
 #[tokio::test(start_paused = true)]
 async fn metrics_loop_emits_only_complete_cgroup_cpu_samples() -> TestResult {
-    let clock_guard = keep_paused_clock_stable();
     let temp = tempfile::tempdir()?;
     let metrics_path = temp.path().join("runtime").join("metrics.jsonl");
     let proc_stat = temp.path().join("proc-stat");
@@ -225,14 +202,14 @@ async fn metrics_loop_emits_only_complete_cgroup_cpu_samples() -> TestResult {
     let sources = guest_agent::metrics::MetricsSources::new(proc_stat, Some(cgroups));
     let (shutdown, handle) = spawn_metrics_loop(metrics_path.clone(), sources);
 
-    wait_for_line_count(&metrics_path, 1).await?;
+    assert_line_count(&metrics_path, 1).await?;
     std::fs::write(
         &control,
         "usage_usec 31\nnr_throttled 32\nthrottled_usec 33\n",
     )?;
     std::fs::remove_file(&workload)?;
     tokio::time::advance(METRICS_INTERVAL).await;
-    wait_for_line_count(&metrics_path, 2).await?;
+    assert_line_count(&metrics_path, 2).await?;
 
     std::fs::write(&control, "usage_usec invalid\n")?;
     std::fs::write(
@@ -240,7 +217,7 @@ async fn metrics_loop_emits_only_complete_cgroup_cpu_samples() -> TestResult {
         "usage_usec 41\nnr_throttled 42\nthrottled_usec 43\n",
     )?;
     tokio::time::advance(METRICS_INTERVAL).await;
-    wait_for_line_count(&metrics_path, 3).await?;
+    assert_line_count(&metrics_path, 3).await?;
 
     let entries = metrics_entries(&metrics_path)?;
     let [complete, missing_workload, malformed_control] = entries.as_slice() else {
@@ -294,19 +271,16 @@ async fn metrics_loop_emits_only_complete_cgroup_cpu_samples() -> TestResult {
     );
 
     stop_metrics_loop(shutdown, handle).await?;
-    clock_guard.abort();
-    let _ = clock_guard.await;
     Ok(())
 }
 
 #[tokio::test(start_paused = true)]
 async fn metrics_loop_delays_after_a_missed_tick_without_catching_up() -> TestResult {
-    let clock_guard = keep_paused_clock_stable();
     let temp = tempfile::tempdir()?;
     let metrics_path = temp.path().join("runtime").join("metrics.jsonl");
     let (shutdown, handle) = spawn_metrics_loop(metrics_path.clone(), system_metrics_sources());
 
-    wait_for_line_count(&metrics_path, 1).await?;
+    assert_line_count(&metrics_path, 1).await?;
     tokio::time::advance(METRICS_INTERVAL * 3).await;
     settle_runnable_tasks().await;
 
@@ -321,7 +295,7 @@ async fn metrics_loop_delays_after_a_missed_tick_without_catching_up() -> TestRe
     assert_eq!(metrics_entries(&metrics_path)?.len(), 2);
 
     tokio::time::advance(Duration::from_millis(1)).await;
-    wait_for_line_count(&metrics_path, 3).await?;
+    assert_line_count(&metrics_path, 3).await?;
     let restored_entries = metrics_entries(&metrics_path)?;
     let [_, _, restored] = restored_entries.as_slice() else {
         return Err(std::io::Error::other("expected restored metric cadence").into());
@@ -329,8 +303,6 @@ async fn metrics_loop_delays_after_a_missed_tick_without_catching_up() -> TestRe
     assert_eq!(restored["scheduled_lag_ms"].as_u64(), Some(0));
 
     stop_metrics_loop(shutdown, handle).await?;
-    clock_guard.abort();
-    let _ = clock_guard.await;
     Ok(())
 }
 
@@ -368,13 +340,12 @@ async fn metrics_loop_reopens_after_cached_write_failure() -> TestResult {
 
 #[cfg(unix)]
 async fn run_cached_write_failure_scenario() -> TestResult {
-    let clock_guard = keep_paused_clock_stable();
     let temp = tempfile::tempdir()?;
     let metrics_path = temp.path().join("runtime").join("metrics.jsonl");
     let moved_path = temp.path().join("runtime").join("moved-metrics.jsonl");
     let (shutdown, handle) = spawn_metrics_loop(metrics_path.clone(), system_metrics_sources());
 
-    wait_for_line_count(&metrics_path, 1).await?;
+    assert_line_count(&metrics_path, 1).await?;
     std::fs::rename(&metrics_path, &moved_path)?;
     let first_record_bytes = std::fs::metadata(&moved_path)?.len();
 
@@ -388,13 +359,11 @@ async fn run_cached_write_failure_scenario() -> TestResult {
     limit_guard.restore()?;
 
     tokio::time::advance(METRICS_INTERVAL).await;
-    wait_for_line_count(&metrics_path, 1).await?;
+    assert_line_count(&metrics_path, 1).await?;
 
     assert_valid_metrics_entries(&moved_path, 1)?;
     assert_valid_metrics_entries(&metrics_path, 1)?;
 
     stop_metrics_loop(shutdown, handle).await?;
-    clock_guard.abort();
-    let _ = clock_guard.await;
     Ok(())
 }

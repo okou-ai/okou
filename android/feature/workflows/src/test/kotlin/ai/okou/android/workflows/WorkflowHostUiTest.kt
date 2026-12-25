@@ -1,51 +1,30 @@
 package ai.okou.android.workflows
 
-import ai.okou.android.FeedbackReceipt
-import ai.okou.android.OkouTheme
-import ai.okou.android.PaneFeedback
-import ai.okou.android.PaneFeedbackError
-import ai.okou.android.PaneFeedbackFailure
-import ai.okou.android.PaneReadAnnouncements
-import ai.okou.android.api.generated.workflows.WorkflowAccess
-import ai.okou.android.api.generated.workflows.WorkflowAccessOrganizationRole
-import ai.okou.android.api.generated.workflows.WorkflowAccessVisibility
-import ai.okou.android.api.generated.workflows.WorkflowAutomation
-import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3
-import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventConfig
-import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventConfigEvent
-import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventConfigProvider
-import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventType
-import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3Kind
-import ai.okou.android.api.generated.workflows.WorkflowDetail
-import ai.okou.android.api.generated.workflows.WorkflowDetailFileContentsItem
-import ai.okou.android.api.generated.workflows.WorkflowDetailFilesItem
-import ai.okou.android.api.generated.workflows.WorkflowDetailVisibility
+import ai.okou.android.*
+import ai.okou.android.api.generated.workflows.*
+import ai.okou.android.api.generated.workflows.WorkflowAccessOrganizationRole as OrgRole
+import ai.okou.android.api.generated.workflows.WorkflowDetailFileContentsItem as FileContents
+import ai.okou.android.api.generated.workflows.WorkflowDetailFilesItem as FileItem
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.state.WorkflowTab
 import android.content.ClipboardManager
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.InputModeManager
+import androidx.compose.runtime.*
+import androidx.compose.ui.input.*
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.lifecycle.*
+import androidx.lifecycle.viewmodel.*
 import java.time.LocalDate
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonNull
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
-import org.junit.Rule
-import org.junit.Test
+import org.junit.*
+import org.junit.Assert.*
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -290,11 +269,8 @@ class WorkflowHostUiTest {
                     store,
                     viewModelFactory {
                         initializer {
-                            WorkflowModel(
-                                WorkflowService(WorkflowModelTestFixture.Service()),
-                                { true },
-                                {},
-                            )
+                            val service = WorkflowService(WorkflowModelTestFixture.Service())
+                            WorkflowModel(service, { true }, {})
                         }
                     },
                 )[WorkflowModel::class.java]
@@ -309,12 +285,7 @@ class WorkflowHostUiTest {
         val privateDetail = testWorkflowDetail()
         val shared = privateDetail.copy(visibility = WorkflowDetailVisibility.PUBLIC)
         val viewers =
-            WorkflowAccess(
-                WorkflowAccessVisibility.ORGANIZATION,
-                WorkflowAccessOrganizationRole.VIEWER,
-                true,
-                true,
-            )
+            WorkflowAccess(WorkflowAccessVisibility.ORGANIZATION, OrgRole.VIEWER, true, true)
         val initial =
             WorkflowState().copy(detail = privateDetail, sharing = WorkflowSharing.Private)
         val state = mutableStateOf(initial)
@@ -346,9 +317,7 @@ class WorkflowHostUiTest {
             state.value =
                 state.value.copy(
                     sharing =
-                        WorkflowSharing.Shared(
-                            viewers.copy(organizationRole = WorkflowAccessOrganizationRole.EDITOR),
-                        ),
+                        WorkflowSharing.Shared(viewers.copy(organizationRole = OrgRole.EDITOR)),
                 )
         }
         save.assertIsNotEnabled()
@@ -384,13 +353,13 @@ class WorkflowHostUiTest {
 
     @Test
     fun openFileFollowsTheSharedRoleWithoutReopening() = withModel { model ->
-        val file = WorkflowDetailFileContentsItem("notes.txt", "one")
+        val file = FileContents("notes.txt", "one")
         val detail =
             testWorkflowDetail()
                 .copy(
                     visibility = WorkflowDetailVisibility.PUBLIC,
                     canManage = false,
-                    files = listOf(WorkflowDetailFilesItem(file.path, 3.0)),
+                    files = listOf(FileItem(file.path, 3.0)),
                     fileContents = listOf(file),
                 )
         val editing = WorkflowEditSession.File(WorkflowEdit.File(file))
@@ -407,8 +376,7 @@ class WorkflowHostUiTest {
         compose.runOnIdle { state.value = pending.copy(sharing = WorkflowSharing.Shared(editor)) }
         field.assertIsEnabled()
         save.assertIsNotEnabled()
-        val viewer =
-            editor.copy(organizationRole = WorkflowAccessOrganizationRole.VIEWER, canEdit = false)
+        val viewer = editor.copy(organizationRole = OrgRole.VIEWER, canEdit = false)
         compose.runOnIdle { state.value = pending.copy(sharing = WorkflowSharing.Shared(viewer)) }
         field.assertDoesNotExist()
         save.assertDoesNotExist()
@@ -421,16 +389,9 @@ class WorkflowHostUiTest {
         fun detail(notes: String, other: String) =
             testWorkflowDetail()
                 .copy(
-                    files =
-                        listOf(
-                            WorkflowDetailFilesItem(path, 3.0),
-                            WorkflowDetailFilesItem("other.txt", 3.0),
-                        ),
+                    files = listOf(FileItem(path, 3.0), FileItem("other.txt", 3.0)),
                     fileContents =
-                        listOf(
-                            WorkflowDetailFileContentsItem(path, notes),
-                            WorkflowDetailFileContentsItem("other.txt", other),
-                        ),
+                        listOf(FileContents(path, notes), FileContents("other.txt", other)),
                 )
         val current = mutableStateOf(detail("one", "one"))
         compose.setContent {
@@ -455,12 +416,7 @@ class WorkflowHostUiTest {
     fun onceDisablesSaveAtTheDeadlineWithoutAnotherEdit() = withModel { model ->
         val deadline = Instant.parse("2099-04-01T09:00:00Z")
         var now = deadline - 2.seconds
-        val fields =
-            ScheduleFields(
-                timezone = "UTC",
-                frequency = RuleFrequency.Once,
-                date = LocalDate.of(2099, 4, 1),
-            )
+        val fields = ScheduleFields("UTC", RuleFrequency.Once, date = LocalDate.of(2099, 4, 1))
         val editing = WorkflowEditSession.Rule(WorkflowEdit.Rule(null, RuleFields(fields)))
         val detail = testWorkflowDetail()
         mountEditor(detail, editing, model, now = { now }) { WorkflowState() }
@@ -488,10 +444,8 @@ class WorkflowHostUiTest {
                 createdAt = "2026-12-06T00:00:00.000Z",
                 canPublish = true,
             )
-        val editing =
-            WorkflowEditSession.Rule(
-                WorkflowEdit.Rule(id = null, original = RuleFields(ScheduleFields("UTC"))),
-            )
+        val rule = WorkflowEdit.Rule(id = null, original = RuleFields(ScheduleFields("UTC")))
+        val editing = WorkflowEditSession.Rule(rule)
         val writing = mutableStateOf(false)
         mountEditor(detail, editing, model) { WorkflowState().copy(writing = writing.value) }
         compose.onNodeWithText("09:00").performClick()

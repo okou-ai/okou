@@ -309,25 +309,32 @@ pub async fn run(fix: bool) -> io::Result<bool> {
 }
 
 async fn check_local_agent_hooks(fix: bool) -> io::Result<bool> {
-    use crate::local_agent::{HookInstallStatus, hooks};
+    use crate::local_agent::{Harness, HookInstallStatus, hooks};
 
     let home = home_dir()?;
     let mut report = Report::default();
-    let health = if fix {
-        let installed = hooks::install_hooks(&home).await?;
-        for (harness, note) in installed.notes {
-            report.line("FIXED", harness.as_str(), &note);
-        }
-        installed.health
+    let hooks = if fix {
+        hooks::install_hooks(&home).await
     } else {
-        hooks::inspect_hooks(&home)
+        hooks::inspect_hooks(&home).await
     };
+    for (harness, note) in &hooks.notes {
+        report.line("FIXED", harness.as_str(), note);
+    }
 
-    for (label, status) in [
-        ("Claude hooks", health.claude),
-        ("Codex hooks", health.codex),
-        ("Antigravity hooks", health.antigravity),
+    for (harness, label, status) in [
+        (Harness::Claude, "Claude hooks", hooks.health.claude),
+        (Harness::Codex, "Codex hooks", hooks.health.codex),
+        (
+            Harness::Antigravity,
+            "Antigravity hooks",
+            hooks.health.antigravity,
+        ),
     ] {
+        if let Some((_, problem)) = hooks.problems.iter().find(|(known, _)| *known == harness) {
+            report.issue(label, problem);
+            continue;
+        }
         match status {
             HookInstallStatus::Ready => report.line("OK", label, "Installed"),
             HookInstallStatus::CliNotFound => report.line("SKIP", label, "CLI not installed"),

@@ -3,6 +3,15 @@ import ChatDomain
 import SwiftUI
 import Textual
 
+/// A temporary body or deliverable placeholder must not replace a settled row height.
+struct MessagePreparationPending: PreferenceKey {
+  static let defaultValue = false
+
+  static func reduce(value: inout Bool, nextValue: () -> Bool) {
+    value = value || nextValue()
+  }
+}
+
 struct MessageActionContext: Hashable, Sendable {
 
   let threadID: String
@@ -47,6 +56,7 @@ struct MessageBodyView: View, Equatable {
   }
 
   private let request: Request
+  private let cachedPlan: MessageRenderPlan?
   @State private var prepared: (request: Request, plan: MessageRenderPlan)?
 
   init(
@@ -73,10 +83,10 @@ struct MessageBodyView: View, Equatable {
       permissionMember: permissionActions?.member, artifacts: artifacts)
     let request = Request(source: text, context: context)
     self.request = request
-    _prepared = State(
-      initialValue: markdown.cachedPlan(for: text, context: context).map {
-        (request, $0)
-      })
+    // A reconfigured host can keep its old State. Supply this request's plan as input too.
+    let cached = markdown.cachedPlan(for: text, context: context)
+    cachedPlan = cached
+    _prepared = State(initialValue: cached.map { (request, $0) })
   }
 
   nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
@@ -87,30 +97,38 @@ struct MessageBodyView: View, Equatable {
       && lhs.loadsActions == rhs.loadsActions
       && lhs.loadsDiagrams == rhs.loadsDiagrams
       && lhs.leadingProseInset == rhs.leadingProseInset
+      && (lhs.cachedPlan != nil) == (rhs.cachedPlan != nil)
+  }
+
+  private var currentPlan: MessageRenderPlan? {
+    if let cachedPlan { return cachedPlan }
+    guard let prepared else { return nil }
+    if prepared.request == request { return prepared.plan }
+    // Only an append to this same streaming reply can keep the previous display.
+    guard request.context.action?.isStreaming == true,
+      prepared.request.context == request.context, text.hasPrefix(prepared.request.source)
+    else { return nil }
+    return prepared.plan
   }
 
   var body: some View {
-    let preview =
-      request.context.action?.htmlPreviewEnabled == true && text.contains("html-preview")
-    // Retain only this growing reply while its next Markdown plan is being prepared.
-    let extending =
-      preview && prepared?.request.context == request.context
-      && request.context.action?.isStreaming == true
-      && text.hasPrefix(prepared?.request.source ?? "")
-    let plan = prepared?.request == request || extending ? prepared?.plan : nil
+    let plan = currentPlan
     Group {
       if let plan {
         MessageRenderUnitView(
           unit: plan.root, message: self, resources: plan.resources,
           measurement: plan.hasIndependentUnits ? unitMeasurement : nil)
-      } else if preview {
+      } else if request.context.action?.htmlPreviewEnabled == true {
         MessageHTMLPlaceholder()
+      } else if request.context.action?.isStreaming == true {
+        OkouThinkingMark().padding(.leading, leadingProseInset)
       } else {
-        Text(text)
-          .textSelection(.enabled)
-          .padding(.leading, leadingProseInset)
+        ProgressView().controlSize(.small).padding(.leading, leadingProseInset)
       }
     }
+    .preference(
+      key: MessagePreparationPending.self, value: cachedPlan == nil && prepared?.request != request
+    )
     // Keep overrides closest to the content; the bundled style sets the same environment keys.
     .textual.tableStyle(.overflow)
     .modifier(OkouMarkdownStyle())
@@ -138,10 +156,18 @@ struct MessageBodyView: View, Equatable {
     )
     .task(id: request) {
       guard prepared?.request != request else { return }
-      guard let plan = await markdown.renderPlan(for: request.source, context: request.context),
-        !Task.isCancelled
-      else { return }
-      prepared = (request, plan)
+      if let cachedPlan {
+        prepared = (request, cachedPlan)
+        return
+      }
+      // A memory warning can invalidate the cache generation while this view is still mounted.
+      while !Task.isCancelled {
+        guard let plan = await markdown.renderPlan(for: request.source, context: request.context)
+        else { continue }
+        guard !Task.isCancelled else { return }
+        prepared = (request, plan)
+        return
+      }
     }
   }
 }

@@ -2,27 +2,13 @@ package ai.okou.android.chat
 
 import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.ProjectSkills
-import ai.okou.android.api.generated.ProjectSkillsSkillsItem
-import ai.okou.android.api.generated.ProjectSkillsSkillsItemScope
-import ai.okou.android.workflows.ComposerWorkflow
-import ai.okou.android.workflows.ComposerWorkflowSnapshot
-import ai.okou.android.workflows.WorkflowDirectoryState
+import ai.okou.android.api.generated.*
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.test.*
+import org.junit.Assert.*
 import org.junit.Test
 
 internal class ComposerSkillCatalogTest {
@@ -41,9 +27,9 @@ internal class ComposerSkillCatalogTest {
     private val target =
         ComposerMentionTarget.WorkspaceSkill(CHAT_PROJECT, item.name, item.path, "workspace")
     private val directory =
-        WorkflowDirectoryState(
-            ComposerWorkflowSnapshot(
-                listOf(ComposerWorkflow("workflow", "review-pr", null, null)),
+        ComposerWorkflowState(
+            ComposerWorkflowCatalogSnapshot(
+                listOf(ComposerWorkflowChoice("workflow", "review-pr", null, null)),
                 emptyList(),
             ),
         )
@@ -59,10 +45,8 @@ internal class ComposerSkillCatalogTest {
         clock += 9.minutes
         assertEquals(empty, catalog.initial(project))
         assertEquals(ComposerSkills.Loading, catalog.initial(project.copy(id = "other")))
-        assertEquals(
-            ComposerSkills.Loading,
-            catalog.initial(project.copy(connectionId = "different")),
-        )
+        val actual = catalog.initial(project.copy(connectionId = "different"))
+        assertEquals(ComposerSkills.Loading, actual)
         assertEquals(ComposerSkills.Loading, catalog.initial(project.copy(path = "/other")))
         clock += 1.minutes
         assertEquals(ComposerSkills.Loading, catalog.initial(project))
@@ -169,7 +153,7 @@ internal class ComposerSkillCatalogTest {
         for (skillsFirst in listOf(false, true)) {
             val picker = WorkflowSuggestionPresentation("review")
             if (skillsFirst) {
-                picker.commit(picker.display(WorkflowDirectoryState(), skills), visible = true)
+                picker.commit(picker.display(ComposerWorkflowState(), skills), visible = true)
                 picker.commit(picker.display(directory, skills), visible = true)
             }
             val failed = picker.display(directory, ComposerSkills.Failed)
@@ -189,7 +173,7 @@ internal class ComposerSkillCatalogTest {
         picker.commit(picker.display(directory, ComposerSkills.Loading), visible = true)
         picker.commit(picker.display(directory, skills), visible = true)
         val denied =
-            picker.display(WorkflowDirectoryState(failed = true, accessGeneration = 1), skills)
+            picker.display(ComposerWorkflowState(failed = true, accessGeneration = 1), skills)
         picker.commit(denied, visible = true)
         assertEquals("a-review", denied.candidates.rows.single().name)
         val recovered = picker.display(directory.copy(accessGeneration = 1), skills)
@@ -213,15 +197,13 @@ internal class ComposerSkillCatalogTest {
         val exact = ComposerSkill(target)
         val skills = ComposerSkills.Loaded(listOf(partial, exact))
         val picker = WorkflowSuggestionPresentation("review")
-        val first = picker.display(WorkflowDirectoryState(), skills)
+        val first = picker.display(ComposerWorkflowState(), skills)
         assertEquals(listOf("review", "a-review"), first.candidates.rows.map { it.name })
         picker.commit(first, visible = true)
+        val workflows = listOf(ComposerWorkflowChoice("workflow", "review", null, null))
         val directory =
-            WorkflowDirectoryState(
-                ComposerWorkflowSnapshot(
-                    listOf(ComposerWorkflow("workflow", "review", null, null)),
-                    emptyList(),
-                ),
+            ComposerWorkflowState(
+                ComposerWorkflowCatalogSnapshot(workflows, emptyList()),
             )
         val loaded = picker.display(directory, skills)
         assertEquals(first.candidates.rows, loaded.candidates.rows.take(2))
@@ -231,11 +213,90 @@ internal class ComposerSkillCatalogTest {
     @Test
     fun confirmedEmptySkillsDoNotPopulateUntilTheNextQuery() {
         val picker = WorkflowSuggestionPresentation("rev")
-        val directory = WorkflowDirectoryState()
+        val directory = ComposerWorkflowState()
         picker.commit(picker.display(directory, ComposerSkills.Loaded(emptyList())), visible = true)
         val updated = ComposerSkills.Loaded(listOf(ComposerSkill(target)))
         assertTrue(picker.display(directory, updated).candidates.rows.isEmpty())
         val next = WorkflowSuggestionPresentation("re").display(directory, updated)
         assertEquals(target, (next.candidates.rows.single() as SkillMatch).target)
+    }
+
+    @Test
+    fun mixedSourceFuzzyMatchingPreservesDigitRunsRangesAndOrderAcrossRefreshes() {
+        val workflows =
+            ComposerWorkflowCatalogSnapshot(
+                listOf(
+                    ComposerWorkflowChoice("wf-exact", "v123", null, null),
+                    ComposerWorkflowChoice("wf-fuzzy", "v-123-run", null, null),
+                    ComposerWorkflowChoice("wf-split", "v1-23-run", null, null),
+                    ComposerWorkflowChoice("wf-desc", "audit", null, "Use v123 mode"),
+                ),
+            )
+        val skills =
+            ComposerSkills.Loaded(
+                listOf(
+                    ComposerSkill(target.copy(name = "v123-check", path = "a/SKILL.md")),
+                    ComposerSkill(target.copy(name = "v-123-skill", path = "b/SKILL.md")),
+                    ComposerSkill(target.copy(name = "v1-2-3", path = "c/SKILL.md")),
+                    ComposerSkill(
+                        target.copy(name = "helper", path = "d/SKILL.md"),
+                        description = "Supports v123",
+                    ),
+                ),
+            )
+
+        assertEquals(
+            listOf(
+                Triple("v123", 0, listOf(0..3)),
+                Triple("v123-check", 1, listOf(0..3)),
+                Triple("audit", 3, emptyList()),
+                Triple("v-123-run", 3, listOf(0..0, 2..4)),
+                Triple("helper", 3, emptyList()),
+                Triple("v-123-skill", 3, listOf(0..0, 2..4)),
+            ),
+            workflows.slashCandidates("v123", skills, SlashOrder.Ranked).rows.map {
+                Triple(it.name, it.rank, it.ranges)
+            },
+        )
+        assertEquals(
+            listOf("v123", "audit", "v-123-run", "v123-check", "helper", "v-123-skill"),
+            workflows.slashCandidates("v123", skills, SlashOrder.WorkflowsFirst).rows.map {
+                it.name
+            },
+        )
+        assertEquals(
+            listOf("v123-check", "helper", "v-123-skill", "v123", "audit", "v-123-run"),
+            workflows.slashCandidates("v123", skills, SlashOrder.SkillsFirst).rows.map { it.name },
+        )
+
+        val picker = WorkflowSuggestionPresentation("v123")
+        val initial = picker.display(ComposerWorkflowState(workflows), ComposerSkills.Loading)
+        picker.commit(initial, visible = true)
+        assertEquals(listOf("v123", "audit", "v-123-run"), initial.candidates.rows.map { it.name })
+
+        val combined = picker.display(ComposerWorkflowState(workflows), skills)
+        picker.commit(combined, visible = true)
+        assertEquals(
+            listOf(
+                Triple("v123", 0, listOf(0..3)),
+                Triple("audit", 3, emptyList()),
+                Triple("v-123-run", 3, listOf(0..0, 2..4)),
+                Triple("v123-check", 1, listOf(0..3)),
+                Triple("helper", 3, emptyList()),
+                Triple("v-123-skill", 3, listOf(0..0, 2..4)),
+            ),
+            combined.candidates.rows.map { Triple(it.name, it.rank, it.ranges) },
+        )
+
+        val narrowed =
+            ComposerWorkflowCatalogSnapshot(
+                workflows.workflows.filterNot { it.id == "wf-exact" } +
+                    ComposerWorkflowChoice("wf-added", "v123-new", null, null),
+            )
+        val refreshed = picker.display(ComposerWorkflowState(narrowed), skills)
+        assertEquals(
+            listOf("audit", "v-123-run", "v123-check", "helper", "v-123-skill"),
+            refreshed.candidates.rows.map { it.name },
+        )
     }
 }

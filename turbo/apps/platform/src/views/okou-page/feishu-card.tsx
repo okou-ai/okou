@@ -169,7 +169,7 @@ function FeishuGuideImage({ src, alt }: { src: string; alt: string }) {
       width={2112}
       height={1358}
       loading="lazy"
-      className="h-auto w-full rounded-lg border border-border bg-white"
+      className="h-auto w-full rounded-lg border border-border bg-[#ffffff]"
     />
   );
 }

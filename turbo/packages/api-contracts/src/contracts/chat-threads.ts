@@ -755,7 +755,12 @@ export const chatThreadDraftContract = c.router({
     path: "/api/chat-threads/:id/composer-draft",
     headers: authHeadersSchema,
     pathParams: chatThreadIdPathParamsSchema,
-    body: chatThreadByIdContract.patch.body,
+    body: object({
+      ...chatThreadByIdContract.patch.body.shape,
+      // Older servers must reject a conditional receipt instead of stripping
+      // an unknown field and clearing a newer edit in the same epoch.
+      sent: union([boolean(), literal("ifUnchanged")]).optional(),
+    }).superRefine(requireUserMessageForDraftAttachments),
     responses: {
       200: draftReceiptSchema,
       400: apiErrorSchema,
@@ -1475,6 +1480,9 @@ export type ChatThreadMetadata = zInfer<typeof chatThreadMetadataSchema>;
 export type ChatThreadDraft = zInfer<typeof chatThreadDraftSchema>;
 export type ChatThreadDraftRequest = zInfer<
   typeof chatThreadByIdContract.patch.body
+>;
+export type ThreadComposerDraftRequest = zInfer<
+  typeof chatThreadDraftContract.syncComposer.body
 >;
 export type ChatEvent = zInfer<typeof chatEventSchema>;
 /** The event variants the client consumes. */

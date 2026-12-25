@@ -1,27 +1,17 @@
 package ai.okou.android
 
-import ai.okou.android.auth.SessionEntryFailure
-import ai.okou.android.auth.SessionEntryScreen
-import ai.okou.android.auth.SessionStage
-import ai.okou.android.auth.SessionUiState
-import ai.okou.android.auth.WorkspaceMembership
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import ai.okou.android.auth.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.platform.WindowInfo
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.test.*
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.robolectric.annotation.Config
 
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h640dp")
+@Config(qualifiers = "en-rUS-w400dp-h640dp")
 internal class SessionEntryFocusTest : ActivityComposeFixture() {
     private var mode by mutableStateOf(InputMode.Keyboard)
     private var windowFocused by mutableStateOf(true)
@@ -65,10 +55,10 @@ internal class SessionEntryFocusTest : ActivityComposeFixture() {
         val row = text("Team 15").performScrollTo().focus(assertSuccess = false)
         row.assertIsFocused().press(Key.Enter)
         text("Preparing workspace…").assertIsDisplayed()
-        compose.runOnIdle {
+        onIdle {
             state = picker.copy(generation = 3, entryFailure = SessionEntryFailure.Selection)
         }
-        row.assertIsDisplayed().assertIsFocused()
+        row.assertDisplayedAndFocused()
     }
 
     @Test
@@ -76,11 +66,11 @@ internal class SessionEntryFocusTest : ActivityComposeFixture() {
         compose.withKeyboardInput {
             render()
             val row = text("Team 15").performScrollTo().focus(assertSuccess = false)
-            val top = row.assertIsDisplayed().assertIsFocused().bounds().top
+            val top = row.assertDisplayedAndFocused().bounds().top
             row.press(Key.Enter)
             text("Preparing workspace…").assertIsDisplayed()
             compose.runOnIdle { mode = InputMode.Touch }
-            compose.runOnIdle {
+            onIdle {
                 state = picker.copy(generation = 3, entryFailure = SessionEntryFailure.Selection)
             }
             assertEquals(top, row.assertIsDisplayed().assertIsNotFocused().bounds().top)

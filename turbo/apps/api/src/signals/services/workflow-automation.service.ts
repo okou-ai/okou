@@ -1,6 +1,9 @@
 import { workflowEventConnectorAllowedSql } from "./member-connector-account-access";
 import { confirmedGmailAccount$ } from "./gmail-trigger-mailbox.service";
-import { lastScheduleOccurrence } from "./workflow-schedule-occurrence";
+import {
+  lastScheduleOccurrence,
+  loopStartedAt,
+} from "./workflow-schedule-occurrence";
 import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import { isLegacyProactiveWorkflow } from "./proactive-workflow-definitions";
 import {
@@ -532,13 +535,15 @@ function rowSummaryBase(
   chatThreadId: string | null,
   parameterBindings = row.officialParameterBindings,
 ) {
+  const lastRunAt =
+    row.scheduleType === "loop" ? row.lastLoopStartedAt : row.lastRunAt;
   return {
     id: row.id,
     ownerUserId: row.ownerUserId,
     enabled: row.enabled,
     chatThreadId,
     nextRunAt: row.nextRunAt ? row.nextRunAt.toISOString() : null,
-    lastRunAt: row.lastRunAt ? row.lastRunAt.toISOString() : null,
+    lastRunAt: lastRunAt ? lastRunAt.toISOString() : null,
     official:
       row.officialBlueprintKey === null ||
       row.officialAppliedFingerprint === null ||
@@ -772,7 +777,10 @@ function preloadedRowToSummary(
       : row.officialParameterBindings;
   return {
     ...rowSummaryBase(row, chatThreadId, bindings),
-    ...(schedule.type === "cron" && options.lastOccurrence
+    ...(schedule.type === "loop" && row.lastRunId && !row.lastLoopStartedAt
+      ? { lastRunTimeUnknown: true }
+      : {}),
+    ...(schedule.type !== "once" && options.lastOccurrence
       ? { lastOccurrence: options.lastOccurrence }
       : {}),
     kind: "schedule",
@@ -913,10 +921,14 @@ function automationWithChatThreadColumns(owner: {
   };
 }
 
+function summaryAutomationColumns() {
+  return { ...workflowAutomationColumns(), lastLoopStartedAt: loopStartedAt() };
+}
+
 function observedAutomationColumns() {
   const snapshot = workflowAutomationSnapshotColumns();
   return {
-    ...workflowAutomationColumns(),
+    ...summaryAutomationColumns(),
     observedUpdatedAt: snapshot.observedUpdatedAt.as("observed_updated_at"),
     observedXmin: snapshot.observedXmin.as("observed_xmin"),
   };
@@ -941,7 +953,7 @@ const loadVisibleAutomation$ = command(
   } | null> => {
     const [row] = await get(db$)
       .select({
-        automation: workflowAutomationColumns(),
+        automation: summaryAutomationColumns(),
         lastOccurrence: lastScheduleOccurrence(args.userId),
         officialDefinitionName: workflows.officialDefinitionName,
         chatThreadId: workflowUserAutomationThreads.chatThreadId,
@@ -1015,7 +1027,7 @@ export const loadWorkflowAutomations$ = command(
   ): Promise<readonly WorkflowAutomationSummary[]> => {
     const rows = await get(db$)
       .select({
-        automation: workflowAutomationColumns(),
+        automation: summaryAutomationColumns(),
         lastOccurrence: lastScheduleOccurrence(args.userId),
         chatThreadId: workflowUserAutomationThreads.chatThreadId,
         webhook: workflowWebhookAutomations,
@@ -1077,7 +1089,7 @@ export const listWorkspaceWorkflowAutomations$ = command(
   ): Promise<readonly WorkflowAutomationsListEntry[]> => {
     const rows = await get(db$)
       .select({
-        automation: workflowAutomationColumns(),
+        automation: summaryAutomationColumns(),
         lastOccurrence: lastScheduleOccurrence(args.member.userId),
         workflow: workflows,
         chatThreadId: workflowUserAutomationThreads.chatThreadId,
@@ -1167,7 +1179,7 @@ export const listThreadBoundWorkflowAutomations$ = command(
   ): Promise<readonly ChatThreadWorkflowAutomation[]> => {
     const rows = await get(db$)
       .select({
-        automation: workflowAutomationColumns(),
+        automation: summaryAutomationColumns(),
         lastOccurrence: lastScheduleOccurrence(args.userId),
         workflow: workflows,
         chatThreadId: workflowUserAutomationThreads.chatThreadId,
@@ -2892,6 +2904,7 @@ export const createWorkflowAutomation$ = command(
 );
 
 interface OwnedAutomation {
+  readonly lastOccurrence: WorkflowScheduleOccurrence | null;
   readonly officialDefinitionName: string | null;
   readonly automation: AutomationRow;
   readonly chatThreadId: string | null;
@@ -3411,28 +3424,42 @@ function scheduleChanged(): AutomationActionFailure {
   };
 }
 
-// Recomputing a published time can skip a due cron or shorten a loop's
-// post-completion interval. An in-flight occurrence still uses the edit path.
-function shouldPreserveNextRun(
+// An unchanged schedule must retain its queued or running occurrence,
+// including ownership of the next time and the failure count.
+function sameSchedule(
   row: AutomationRow,
   schedule: WorkflowSchedule,
+  now: Date,
 ): boolean {
-  if (
-    !row.enabled ||
-    row.nextRunAt === null ||
-    row.pendingScheduleEventId !== null ||
-    row.scheduleType !== schedule.type
-  ) {
+  if (row.scheduleType !== schedule.type) {
     return false;
   }
   if (schedule.type === "loop") {
     return row.intervalSeconds === schedule.intervalSeconds;
   }
+  if (row.timezone !== schedule.timezone) {
+    return false;
+  }
+  if (schedule.type === "cron") {
+    return row.cronExpression === schedule.cronExpression;
+  }
+  // An expired time still goes through the normal validation error.
+  const atTime = parseScheduledAtTime(schedule.atTime, schedule.timezone);
   return (
-    schedule.type === "cron" &&
-    row.cronExpression === schedule.cronExpression &&
-    row.timezone === schedule.timezone
+    atTime.ok &&
+    atTime.date > now &&
+    row.atTime?.getTime() === atTime.date.getTime()
   );
+}
+
+function scheduleHistoryOnEdit(type: WorkflowScheduleType) {
+  return {
+    lastLoopInputId: null,
+    ...(type === "loop" ? {} : { lastLoopStartedAt: null }),
+    ...(type === "cron"
+      ? {}
+      : { lastCronInputId: null, lastCreditSkipAt: null }),
+  };
 }
 
 type UpdateAutomationResult =
@@ -3474,13 +3501,13 @@ export const updateWorkflowAutomation$ = command(
         message: "schedule is required for schedule automations",
       };
     }
-    if (shouldPreserveNextRun(automation, args.schedule)) {
+    const now = nowDate();
+    if (sameSchedule(automation, args.schedule, now)) {
       return {
         kind: "unchanged",
         summary: await set(rowToSummary$, automation, owned, signal),
       };
     }
-    const now = nowDate();
     const scheduleError = validateSchedule(args.schedule, now);
     if (scheduleError) {
       return { kind: "bad-request", message: scheduleError };
@@ -3492,27 +3519,27 @@ export const updateWorkflowAutomation$ = command(
       now,
       automation.lastRunAt,
     );
-    const target =
-      automation.scheduleType === "once" || cols.scheduleType === "once"
-        ? await set(scheduleEditTarget$, owned, signal)
-        : undefined;
+    const pending = await set(scheduleEditTarget$, owned, signal);
     signal.throwIfAborted();
-    if (target === "claimed") {
+    if (
+      pending === "claimed" &&
+      (automation.scheduleType === "once" || cols.scheduleType === "once")
+    ) {
       return {
         kind: "conflict",
         message:
           "The scheduled run has already started. Retry after it finishes.",
       };
     }
+    // A running recurrence can finish. Its callback cannot advance this edit.
+    const target = pending === "claimed" ? undefined : pending;
     const edit = writeDb
       .update(workflowAutomations)
       .set({
         ...cols,
+        ...scheduleHistoryOnEdit(cols.scheduleType),
         pendingScheduleEventId: null,
         nextRunAt,
-        ...(cols.scheduleType !== "cron"
-          ? { lastCronInputId: null, lastCreditSkipAt: null }
-          : {}),
         updatedAt: now,
       })
       .where(observedWorkflowAutomationCondition(automation))
@@ -4150,6 +4177,7 @@ const publishAutomationToggle$ = command(
     { set },
     args: {
       readonly row: AutomationRow;
+      readonly lastOccurrence?: WorkflowScheduleOccurrence | null;
       readonly memberUserId: string;
       readonly officialDefinitionName: string | null;
       readonly chatThreadId?: string | null;
@@ -4181,7 +4209,12 @@ const publishAutomationToggle$ = command(
       summary: await set(
         rowToSummary$,
         row,
-        { chatThreadId: resolvedChatThreadId, officialDefinitionName },
+        {
+          chatThreadId: resolvedChatThreadId,
+          officialDefinitionName,
+          lastOccurrence:
+            row.scheduleType === "loop" ? args.lastOccurrence : null,
+        },
         signal,
       ),
     };
@@ -4333,13 +4366,26 @@ const prepareAutomationToggle$ = command(
         message: "Manage this built-in task in the Proactive settings.",
       };
     }
-    if (
-      isUserSchedule(owned.automation) &&
-      owned.automation.enabled === enabled
-    ) {
+    const { automation } = owned;
+    if (!isUserSchedule(automation)) {
+      return owned;
+    }
+    if (automation.enabled === enabled) {
       return {
         kind: "ok",
-        summary: await set(rowToSummary$, owned.automation, owned, signal),
+        summary: await set(rowToSummary$, automation, owned, signal),
+      };
+    }
+    if (
+      enabled &&
+      automation.scheduleType === "once" &&
+      automation.atTime !== null &&
+      automation.atTime <= nowDate()
+    ) {
+      return {
+        kind: "conflict",
+        message:
+          "This one-time schedule has passed. Set a future time before enabling it.",
       };
     }
     return owned;
@@ -4482,6 +4528,7 @@ export const enableWorkflowAutomation$ = command(
         memberUserId: args.member.userId,
         officialDefinitionName: owned.officialDefinitionName,
         chatThreadId: enabled.row.chatThreadId,
+        lastOccurrence: owned.lastOccurrence,
       },
       signal,
     );
@@ -4609,6 +4656,7 @@ export const disableWorkflowAutomation$ = command(
         memberUserId: args.member.userId,
         officialDefinitionName: owned.officialDefinitionName,
         chatThreadId: row.chatThreadId,
+        lastOccurrence: owned.lastOccurrence,
       },
       signal,
     );

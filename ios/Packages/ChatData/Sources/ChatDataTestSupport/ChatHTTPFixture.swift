@@ -29,6 +29,23 @@ public struct ChatHTTPResponse: Sendable {
     // All fields are strings, including the compatibility middleware's version.
     try! self.init(status: status, json: failure)
   }
+  /// Empty pages are still scoped reads. Reject other operations and unknown cursor fields.
+  public static func emptyThreadChanges(_ request: URLRequest) throws -> Self {
+    try listEventsResponse(request, path: "/api/chat-threads/events", events: [])
+  }
+
+  public static func emptyProjectChanges(_ request: URLRequest) throws -> Self {
+    try listEventsResponse(request, path: "/api/projects/events", events: [])
+  }
+
+  public static func emptyIndicators(_ request: URLRequest) throws -> Self {
+    guard matchesChatRequest(request, method: "GET", path: "/api/indicators")
+    else { throw URLError(.unsupportedURL) }
+    return Self(body: #"{"threads":{},"unreadAt":{}}"#)
+  }
+
+  public static var noReadMarker: Self { Self(body: #"{"lastReadAt":null}"#) }
+
   public static func createdThread(id: String, createdAt: String) throws -> Self {
     let thread: [String: String?] = [
       "id": id, "createdAt": createdAt, "title": nil, "selectedModel": nil, "serviceTier": nil

@@ -2,23 +2,15 @@ package ai.okou.android.auth
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.runStep
-import ai.okou.android.settings.ConversationSwitches
-import ai.okou.android.settings.DefaultModelStore
-import ai.okou.android.settings.WorkspaceSettingsModel
+import ai.okou.android.settings.*
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.ViewModelStore
-import java.io.File
-import java.io.IOException
+import java.io.*
 import kotlin.io.path.createTempDirectory
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.withContext
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import kotlinx.coroutines.test.*
+import org.junit.Assert.*
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -27,11 +19,7 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
         tempPrefix: String,
         configure: (Resource) -> Unit = {},
         readEnabled: suspend () -> Set<String>,
-        block:
-            suspend TestScope.(
-                WorkspaceFeatureSwitches,
-                WorkspaceSettingsModel,
-            ) -> Unit,
+        block: suspend TestScope.(WorkspaceFeatureSwitches, WorkspaceSettingsModel) -> Unit,
     ) {
         check(configure = configure) { model, resources ->
             runCurrent()
@@ -77,10 +65,7 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
             tempPrefix = "switches-unrelated",
             readEnabled = {
                 if (failRead) throw ApiFailure.Network(IOException("offline"))
-                setOf(
-                    "usageSubscriptionTokens",
-                    "futureFeature",
-                )
+                setOf("usageSubscriptionTokens", "futureFeature")
             },
         ) { switches, settings ->
             // Seed a confirmed full snapshot, then force subsequent visits to fail.
@@ -128,10 +113,8 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
                 populated.conversationOptions.value,
             )
             runStep { switches.applyEffective(mapOf("_geminiAntigravity" to true)) }
-            assertEquals(
-                checkNotNull(populated.conversationOptions.value).copy(googleAi = true),
-                settings.uiState.value.conversationOptions.value,
-            )
+            val expected = checkNotNull(populated.conversationOptions.value).copy(googleAi = true)
+            assertEquals(expected, settings.uiState.value.conversationOptions.value)
         }
     }
 }

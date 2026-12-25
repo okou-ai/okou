@@ -674,6 +674,7 @@ type ClaimLaunchRecord =
       readonly threadId: string;
       readonly recordLastRunId: boolean;
       readonly recordLastRunAt: boolean;
+      readonly recordLoopStart: boolean;
       readonly disableClaimedOnceSchedule: boolean;
     };
 
@@ -1447,6 +1448,7 @@ export function createThreadClaimRunObjects(
           threadId: chatThreadId,
           recordLastRunId: launch.recordLastRunId,
           recordLastRunAt: launch.recordLastRunAt,
+          recordLoopStart: automation.scheduleType === "loop",
           disableClaimedOnceSchedule: automation.scheduleType === "once",
         },
       };
@@ -1705,6 +1707,9 @@ export function createThreadClaimRunObjects(
         ...(auxiliary?.kind === "tail" ? { chatLaunch: auxiliary.input } : {}),
         ...(input.creditSteerThreshold !== undefined
           ? { creditSteerThreshold: input.creditSteerThreshold }
+          : {}),
+        ...(modelProvider.codexMemberDigest
+          ? { codexMemberDigest: modelProvider.codexMemberDigest }
           : {}),
         framework: runtime.framework,
         runnerProfile: DEFAULT_PROFILE,
@@ -2493,15 +2498,20 @@ export function createThreadClaimRunObjects(
         }
         const database = set(writeDb$);
         const lastRunFields = () => {
+          // Manual settlement checks that this launch is still the latest write.
+          const launchedAt = nowDate();
           return {
             ...(launched.recordLastRunId
               ? { lastRunId: pending.admittedLaunch.run.id }
               : {}),
-            ...(launched.recordLastRunAt ? { lastRunAt: nowDate() } : {}),
+            ...(launched.recordLoopStart
+              ? { lastLoopStartedAt: pending.admittedLaunch.createdAt }
+              : {}),
+            ...(launched.recordLastRunAt ? { lastRunAt: launchedAt } : {}),
             ...(launched.disableClaimedOnceSchedule
               ? { enabled: false, pendingScheduleEventId: null }
               : {}),
-            updatedAt: nowDate(),
+            updatedAt: launchedAt,
           };
         };
         if (

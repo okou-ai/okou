@@ -6,46 +6,27 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.*
+import androidx.compose.ui.focus.*
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.window.Dialog
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
-import org.junit.Rule
-import org.junit.Test
+import org.junit.*
+import org.junit.Assert.*
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
+import org.robolectric.*
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 /** Long enough for the no-bounce disclosure spring to come to rest. */
 private const val DisclosureSettleMillis = 600L
@@ -240,6 +221,59 @@ class OkouOutlinedTextFieldTest {
             expand = { errorMessage.value = wrappedError },
             collapse = { errorMessage.value = null },
         )
+    }
+
+    @Test
+    fun okouOutlinedTextFieldSupportingHeightAnimationDefersToLayoutPhase() {
+        val platformScale = mutableFloatStateOf(1f)
+        val errorMessage = mutableStateOf<String?>(null)
+        var frameCompositions = 0
+        renderThemedField(width = 180.dp, platformScale = platformScale) {
+            val state = remember { TextFieldState() }
+            OkouOutlinedFieldFrame(
+                label = "Name",
+                showLabel = true,
+                supportingText = errorMessage.value,
+                reserveSupportingSpace = true,
+                supportingReferences = listOf("Required"),
+                isError = errorMessage.value != null,
+                minInputHeight = OutlinedTextFieldDefaults.MinHeight,
+                modifier = Modifier.testTag("animated_field"),
+            ) { fieldModifier, labelContent, supportingContent ->
+                SideEffect { frameCompositions++ }
+                OutlinedTextField(
+                    state = state,
+                    modifier = fieldModifier,
+                    textStyle = okouFormInputStyle(),
+                    labelPosition = TextFieldLabelPosition.Above(),
+                    label = labelContent,
+                    supportingText = supportingContent,
+                    isError = errorMessage.value != null,
+                    shape = OkouTextFieldDefaults.shape,
+                    colors = OkouTextFieldDefaults.colors(),
+                )
+            }
+        }
+        val field = compose.onNodeWithTag("animated_field")
+        val initialHeight = field.height()
+        compose.withManualClock {
+            trigger { errorMessage.value = wrappedError }
+            compose.drawFrame()
+            val afterExpandStart = frameCompositions
+            val heights =
+                List(6) {
+                    compose.drawFrame()
+                    field.height()
+                }
+            compose.mainClock.advanceTimeBy(DisclosureSettleMillis)
+            compose.waitForIdle()
+            val settledHeight = field.height()
+            assertTrue(
+                "Expected animated height between $initialHeight and $settledHeight, saw $heights",
+                heights.any { it > initialHeight && it < settledHeight },
+            )
+            assertEquals(afterExpandStart, frameCompositions)
+        }
     }
 
     @Test

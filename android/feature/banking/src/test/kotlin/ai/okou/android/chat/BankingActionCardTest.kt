@@ -1,43 +1,27 @@
 package ai.okou.android.chat
 
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.OkouTheme
-import ai.okou.android.SuspendGate
-import ai.okou.android.completeOnExit
-import ai.okou.android.resolvePalette
-import ai.okou.android.withTouchMode
+import ai.okou.android.*
 import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.*
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -156,12 +140,8 @@ class BankingAccountRefreshTest : BankingActionCardFixture() {
             val key2 = BankingCardKey.forCard(bankingRequest, "message-2", bankingUrl)
             renderModel(api, store) { model ->
                 Column {
-                    BankingActionCard(
-                        key1,
-                        bankingRequest,
-                        model,
-                        Modifier.testTag("banking-card-1"),
-                    )
+                    val modifier = Modifier.testTag("banking-card-1")
+                    BankingActionCard(key1, bankingRequest, model, modifier)
                     BankingActionCard(
                         key2,
                         bankingRequest,
@@ -220,7 +200,7 @@ abstract class BankingActionCardFixture {
         granted: Boolean = false,
         repair: Boolean = false,
         block: (BankingTestServer, ViewModelStore) -> Unit,
-    ) {
+    ): Unit =
         BankingTestServer().use { api ->
             api.status = bankingStatusFixture(connected, granted, repair)
             val store = ViewModelStore()
@@ -230,7 +210,6 @@ abstract class BankingActionCardFixture {
                 compose.runOnUiThread { store.clear() }
             }
         }
-    }
 
     internal fun withHeldSession(
         connected: Boolean = true,
@@ -296,7 +275,7 @@ abstract class BankingActionCardFixture {
         showCard: () -> Boolean = { true },
         showOverlay: () -> Boolean = { true },
         unavailable: () -> Unit = {},
-    ) {
+    ): Unit =
         renderModel(api, store, clock) { model ->
             CompositionLocalProvider(
                 LocalLifecycleOwner provides compose.activity,
@@ -325,7 +304,6 @@ abstract class BankingActionCardFixture {
                 if (showCard()) BankingActionCard(defaultKey, bankingRequest, model)
             }
         }
-    }
 
     internal fun text(label: String) = compose.onNodeWithText(label)
 
@@ -423,9 +401,8 @@ abstract class BankingActionCardFixture {
     internal fun cardText(text: String): SemanticsMatcher =
         hasTestTag("banking-action-card") and hasText(text, substring = true)
 
-    internal fun waitForCard(text: String) {
+    internal fun waitForCard(text: String) =
         compose.waitUntilAtLeastOneExists(cardText(text) and isEnabled(), 5_000)
-    }
 
     /** Opens the card once its status line says [status]. */
     internal fun openCard(status: String) {

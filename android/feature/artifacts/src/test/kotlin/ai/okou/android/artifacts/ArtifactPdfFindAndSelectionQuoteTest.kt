@@ -1,16 +1,11 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import android.graphics.RectF
 import android.net.Uri
 import android.util.SparseArray
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
@@ -27,9 +22,8 @@ import androidx.pdf.selection.model.GoToLinkSelection
 import androidx.pdf.selection.model.HyperLinkSelection
 import androidx.pdf.selection.model.TextSelection
 import androidx.pdf.view.PdfView
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.robolectric.annotation.Config
 
@@ -231,10 +225,8 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
         tag("artifact_find_input").performTextInput("budget")
         compose.waitUntilExactlyOneExists(hasText("1 / 2"), 5_000)
 
-        assertEquals(
-            listOf("budget" to (0..15), "budget" to (16..19)),
-            handle.searchedRanges.toList(),
-        )
+        val expected = listOf("budget" to (0..15), "budget" to (16..19))
+        assertEquals(expected, handle.searchedRanges.toList())
         awaitActiveHighlight(pageNum = 0)
 
         // Navigate to second match on page 18 (outside initial viewport -> still highlighted).
@@ -273,12 +265,7 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
     fun zeroPagePdfOpensAndDisposesWithoutCallingHighlights() {
         val mounted = mutableStateOf(true)
         val (controller, handle) =
-            openPdf(
-                "empty-pages.pdf",
-                pageCount = 0,
-                withToolbar = false,
-                mounted = { mounted.value },
-            )
+            openPdf("empty-pages.pdf", 0, withToolbar = false, mounted = { mounted.value })
 
         assertFalse(controller.canFind)
         compose.runOnIdle { mounted.value = false }
@@ -315,12 +302,9 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
 
     @Test
     fun pdfQueryTransitionThroughZeroMatchesReappliesHighlightsWhenRestored() {
+        val searchHandler = searchMatches(Triple("alpha", 10, RectF(20f, 30f, 80f, 46f)))
         val controller =
-            openPdf(
-                    "query-zero-restore.pdf",
-                    pageCount = 12,
-                    searchHandler = searchMatches(Triple("alpha", 10, RectF(20f, 30f, 80f, 46f))),
-                )
+            openPdf("query-zero-restore.pdf", pageCount = 12, searchHandler = searchHandler)
                 .controller
 
         compose.runOnIdle { controller.open() }
@@ -368,18 +352,12 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
 
         dispatchSelection(
             pdfView,
-            GoToLinkSelection(
-                GoToLinkSelection.Destination(1, 0f, 0f, 1f),
-                "Appendix B",
-                bounds,
-            ),
+            GoToLinkSelection(GoToLinkSelection.Destination(1, 0f, 0f, 1f), "Appendix B", bounds),
         )
         clickQuoteItem(checkNotNull(quoteItem(prepareMenu(pdfView))))
 
-        assertEquals(
-            listOf("Quarterly margin rose 14%.", "Architecture Guide", "Appendix B"),
-            quoted,
-        )
+        val expected = listOf("Quarterly margin rose 14%.", "Architecture Guide", "Appendix B")
+        assertEquals(expected, quoted)
     }
 
     @Test

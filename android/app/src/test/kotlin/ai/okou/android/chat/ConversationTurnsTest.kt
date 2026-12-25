@@ -66,10 +66,8 @@ class ConversationTurnsTest {
         val failure = row(3, "run.failed")
         val draft = assistantMsg("streaming-reply", "Draft kept after the failure")
         val stream = liveOutput(draft)
-        assertEquals(
-            listOf(input.id, draft.id, legacy.id),
-            content(input, legacy, output = stream).ids(),
-        )
+        val expected = listOf(input.id, draft.id, legacy.id)
+        assertEquals(expected, content(input, legacy, output = stream).ids())
         val after = content(input, legacy, failure, output = stream)
         assertEquals(listOf(input.id, draft.id, failure.id), after.ids())
         assertEquals(legacy.id, after.messages.last().key)
@@ -115,10 +113,8 @@ class ConversationTurnsTest {
 
         val steer = prompt(5)
         val nextError = errorRow(6, "New failure")
-        assertEquals(
-            listOf(input.id, failure.id, steer.id, nextError.id),
-            content(input, failure, laterLegacy, steer, nextError).ids(),
-        )
+        val expected = listOf(input.id, failure.id, steer.id, nextError.id)
+        assertEquals(expected, content(input, failure, laterLegacy, steer, nextError).ids())
     }
 
     @Test
@@ -167,12 +163,8 @@ class ConversationTurnsTest {
         val answer = row(4, time = "10:00:20")
         val delivered = prompt(5, promptPayload("Prompt 2"), revoke = pending.id, time = "10:00:25")
         val completed = done(6, time = "10:00:30")
-        val cached =
-            HistoryCheckpoint(
-                CHAT_PERSONAL,
-                listOf(start, pending, earlier, answer),
-                HistoryCursor(answer.id, answer.seqId),
-            )
+        val rows = listOf(start, pending, earlier, answer)
+        val cached = HistoryCheckpoint(CHAT_PERSONAL, rows, HistoryCursor(answer.id, answer.seqId))
         val service =
             object : TestChatService() {
                 override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
@@ -223,10 +215,8 @@ class ConversationTurnsTest {
         val finished = checkNotNull(doneContent.completion)
         assertEquals(reply.id, finished.anchorKey)
         assertEquals(input.id, finished.followupKey)
-        assertEquals(
-            java.time.Instant.parse("2026-11-24T10:00:46Z").toEpochMilli(),
-            finished.completedAtMillis,
-        )
+        val expectedToEpochMilli = java.time.Instant.parse("2026-11-24T10:00:46Z").toEpochMilli()
+        assertEquals(expectedToEpochMilli, finished.completedAtMillis)
         assertEquals(46_000L, doneContent.messages.last().summary?.elapsedMillis(0))
 
         val newRun = prompt(4, run = "second-run", time = "10:01:00")
@@ -531,10 +521,8 @@ class ConversationFollowupInsertionTest {
         assertEquals(TextRange(first.content.text.length), first.selection)
         val second = first.content.insertConversationFollowup("Make a checklist")
         assertEquals(first.content, second.content)
-        assertEquals(
-            TextRange(first.content.text.indexOf('\n') + 1, first.content.text.length),
-            second.selection,
-        )
+        val expected = TextRange(first.content.text.indexOf('\n') + 1, first.content.text.length)
+        assertEquals(expected, second.selection)
     }
 
     @Test

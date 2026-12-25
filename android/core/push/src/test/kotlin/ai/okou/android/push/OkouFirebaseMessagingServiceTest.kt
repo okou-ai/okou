@@ -1,7 +1,8 @@
 package ai.okou.android.push
 
-import ai.okou.android.auth.AuthenticationState
-import ai.okou.android.auth.NativeSession
+import ai.okou.android.auth.*
+import ai.okou.android.push.NotificationPostResult as PostResult
+import ai.okou.android.push.PushNotificationRenderer as Renderer
 import android.Manifest
 import android.app.Activity
 import android.app.NotificationChannel
@@ -13,27 +14,15 @@ import android.os.Build
 import android.os.LocaleList
 import androidx.core.app.NotificationCompat
 import androidx.test.core.app.ApplicationProvider
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.CyclicBarrier
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
+import java.util.concurrent.*
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.*
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
+import org.robolectric.*
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
@@ -45,10 +34,10 @@ class OkouFirebaseMessagingServiceTest {
     @Test
     fun chatRunsChannelIsCreatedWithHighImportanceAndLocalized() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        PushNotificationRenderer.ensureChatRunsChannel(context)
+        Renderer.ensureChatRunsChannel(context)
 
         val manager = context.getSystemService(NotificationManager::class.java)
-        val channel = manager.getNotificationChannel(PushNotificationRenderer.CHANNEL_ID_CHAT_RUNS)
+        val channel = manager.getNotificationChannel(Renderer.CHANNEL_ID_CHAT_RUNS)
         assertNotNull(channel)
         assertEquals(NotificationManager.IMPORTANCE_HIGH, channel.importance)
         assertEquals("Chat updates", channel.name.toString())
@@ -57,11 +46,8 @@ class OkouFirebaseMessagingServiceTest {
             Configuration(context.resources.configuration).apply {
                 setLocales(LocaleList.forLanguageTags("zh-Hans"))
             }
-        PushNotificationRenderer.ensureChatRunsChannel(
-            context.createConfigurationContext(zhConfig),
-        )
-        val localizedChannel =
-            manager.getNotificationChannel(PushNotificationRenderer.CHANNEL_ID_CHAT_RUNS)
+        Renderer.ensureChatRunsChannel(context.createConfigurationContext(zhConfig))
+        val localizedChannel = manager.getNotificationChannel(Renderer.CHANNEL_ID_CHAT_RUNS)
         assertEquals("对话更新", localizedChannel.name.toString())
     }
 
@@ -76,30 +62,26 @@ class OkouFirebaseMessagingServiceTest {
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             shadowApp.denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
-            assertFalse(PushNotificationRenderer.canPostNotifications(app))
-            assertEquals(NotificationPostResult.Blocked, app.notificationTray.post(payload))
+            assertFalse(Renderer.canPostNotifications(app))
+            assertEquals(PostResult.Blocked, app.notificationTray.post(payload))
             shadowApp.grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         }
 
         shadowNm.setNotificationsEnabled(false)
-        assertFalse(PushNotificationRenderer.canPostNotifications(app))
-        assertEquals(NotificationPostResult.Blocked, app.notificationTray.post(payload))
+        assertFalse(Renderer.canPostNotifications(app))
+        assertEquals(PostResult.Blocked, app.notificationTray.post(payload))
 
         shadowNm.setNotificationsEnabled(true)
-        assertTrue(PushNotificationRenderer.canPostNotifications(app))
-        assertEquals(NotificationPostResult.Posted, app.notificationTray.post(payload))
+        assertTrue(Renderer.canPostNotifications(app))
+        assertEquals(PostResult.Posted, app.notificationTray.post(payload))
         assertEquals(1, shadowNm.allNotifications.size)
 
         val channel =
-            checkNotNull(
-                notificationManager.getNotificationChannel(
-                    PushNotificationRenderer.CHANNEL_ID_CHAT_RUNS,
-                ),
-            )
+            checkNotNull(notificationManager.getNotificationChannel(Renderer.CHANNEL_ID_CHAT_RUNS))
         channel.importance = NotificationManager.IMPORTANCE_NONE
         notificationManager.createNotificationChannel(channel)
-        assertFalse(PushNotificationRenderer.canPostNotifications(app))
-        assertEquals(NotificationPostResult.Blocked, app.notificationTray.post(payload))
+        assertFalse(Renderer.canPostNotifications(app))
+        assertEquals(PostResult.Blocked, app.notificationTray.post(payload))
     }
 
     private fun setupSignedInApp(
@@ -109,9 +91,7 @@ class OkouFirebaseMessagingServiceTest {
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         val nm = app.getSystemService(NotificationManager::class.java)
         shadowOf(nm).setNotificationsEnabled(true)
-        if (signedIn) {
-            app.fakeAuthentication.state.value = testPushAuthState(session = "sess-a")
-        }
+        if (signedIn) app.fakeAuthentication.state.value = testPushAuthState(session = "sess-a")
         return app to nm
     }
 
@@ -125,12 +105,7 @@ class OkouFirebaseMessagingServiceTest {
     ): Boolean =
         OkouFirebaseMessagingService.handleRunNotification(
             this,
-            samplePushPayload(
-                userId = userId,
-                workspaceId = workspaceId,
-                threadId = threadId,
-                runId = runId,
-            ),
+            samplePushPayload(userId, workspaceId, threadId, runId),
             authReadyTimeoutMillis = authReadyTimeoutMillis,
             prefetchTimeoutMillis = prefetchTimeoutMillis,
         )
@@ -188,10 +163,7 @@ class OkouFirebaseMessagingServiceTest {
         try {
             val reinitJob = launch {
                 delay(20)
-                auth.state.value =
-                    testPushAuthState(
-                        session = "sess-a",
-                    )
+                auth.state.value = testPushAuthState(session = "sess-a")
             }
             assertTrue(app.handleRun("run-6"))
             reinitJob.join()
@@ -212,18 +184,13 @@ class OkouFirebaseMessagingServiceTest {
             // Foreground + same workspace -> suppressed.
             assertFalse(app.handleRun("run-same"))
             assertEquals(0, shadowOf(nm).allNotifications.size)
-            assertEquals(
-                NotificationPostResult.ForegroundSuppressed,
-                app.pushDiagnostics.snapshots.first().receipt?.outcome,
-            )
+            val actualOutcome = app.pushDiagnostics.snapshots.first().receipt?.outcome
+            assertEquals(PostResult.ForegroundSuppressed, actualOutcome)
 
             // Foreground + different workspace -> posted.
             assertTrue(app.handleRun("run-other", workspaceId = "org-b"))
             assertEquals(1, shadowOf(nm).allNotifications.size)
-            assertEquals(
-                NotificationPostResult.Posted,
-                app.pushDiagnostics.snapshots.first().receipt?.outcome,
-            )
+            assertEquals(PostResult.Posted, app.pushDiagnostics.snapshots.first().receipt?.outcome)
 
             // Background + same workspace -> posted.
             app.pushForeground.setForeground(owner, false)
@@ -283,10 +250,7 @@ class OkouFirebaseMessagingServiceTest {
                 .submit { services[0].get().handleIntent(delivery("new-run")) }
                 .get(5, TimeUnit.SECONDS)
             val remaining = shadowOf(nm).allNotifications.single()
-            assertEquals(
-                "new-run",
-                remaining.extras.getString(PushNotificationRenderer.EXTRA_RUN_ID),
-            )
+            assertEquals("new-run", remaining.extras.getString(Renderer.EXTRA_RUN_ID))
         } finally {
             resume.complete(Unit)
             workers.shutdownNow()
@@ -310,18 +274,15 @@ class OkouFirebaseMessagingServiceTest {
         val first =
             shadowNm.getNotification(
                 notificationTag("user-a", "run-1:completed"),
-                PushNotificationRenderer.NOTIFICATION_ID_CHAT_RUN,
+                Renderer.NOTIFICATION_ID_CHAT_RUN,
             )
         assertNotNull(first)
-        assertEquals("user-a", first.extras.getString(PushNotificationRenderer.EXTRA_USER_ID))
-        assertEquals("org-a", first.extras.getString(PushNotificationRenderer.EXTRA_WORKSPACE_ID))
-        assertEquals("thread-1", first.extras.getString(PushNotificationRenderer.EXTRA_THREAD_ID))
-        assertEquals("run-1", first.extras.getString(PushNotificationRenderer.EXTRA_RUN_ID))
-        assertEquals("completed", first.extras.getString(PushNotificationRenderer.EXTRA_STATUS))
-        assertEquals(
-            "run-1:completed",
-            first.extras.getString(PushNotificationRenderer.EXTRA_NOTIFICATION_ID),
-        )
+        assertEquals("user-a", first.extras.getString(Renderer.EXTRA_USER_ID))
+        assertEquals("org-a", first.extras.getString(Renderer.EXTRA_WORKSPACE_ID))
+        assertEquals("thread-1", first.extras.getString(Renderer.EXTRA_THREAD_ID))
+        assertEquals("run-1", first.extras.getString(Renderer.EXTRA_RUN_ID))
+        assertEquals("completed", first.extras.getString(Renderer.EXTRA_STATUS))
+        assertEquals("run-1:completed", first.extras.getString(Renderer.EXTRA_NOTIFICATION_ID))
         assertNotNull(first.contentIntent)
         val expectedFlags =
             Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -332,7 +293,7 @@ class OkouFirebaseMessagingServiceTest {
         assertNotNull(
             shadowNm.getNotification(
                 notificationTag("user-a", "run-2:completed"),
-                PushNotificationRenderer.NOTIFICATION_ID_CHAT_RUN,
+                Renderer.NOTIFICATION_ID_CHAT_RUN,
             ),
         )
     }
@@ -446,15 +407,11 @@ class OkouFirebaseMessagingServiceTest {
         val (app, manager) = setupSignedInApp()
         val otherChannel = "unrelated"
         manager.createNotificationChannel(
-            NotificationChannel(
-                otherChannel,
-                otherChannel,
-                NotificationManager.IMPORTANCE_DEFAULT,
-            ),
+            NotificationChannel(otherChannel, otherChannel, NotificationManager.IMPORTANCE_DEFAULT),
         )
         manager.notify(
             "other",
-            PushNotificationRenderer.NOTIFICATION_ID_CHAT_RUN,
+            Renderer.NOTIFICATION_ID_CHAT_RUN,
             NotificationCompat.Builder(app, otherChannel)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .build(),
@@ -464,17 +421,13 @@ class OkouFirebaseMessagingServiceTest {
         val run1 = "22222222-2222-4222-8222-222222222222"
         val run2 = "33333333-3333-4333-8333-333333333333"
         assertEquals(
-            NotificationPostResult.Posted,
+            PostResult.Posted,
             app.notificationTray.post(
-                samplePushPayload(
-                    threadId = threadId,
-                    runId = run1,
-                    body = "First run finished",
-                ),
+                samplePushPayload(threadId = threadId, runId = run1, body = "First run finished"),
             ),
         )
         assertEquals(
-            NotificationPostResult.Posted,
+            PostResult.Posted,
             app.notificationTray.post(
                 samplePushPayload(
                     threadId = threadId,
@@ -494,10 +447,8 @@ class OkouFirebaseMessagingServiceTest {
             )
         val session = checkNotNull(app.authentication.state.value.session)
         val active = recreated.snapshot(session)
-        assertEquals(
-            setOf("$run1:completed", "$run2:failed"),
-            active.map { it.notificationId }.toSet(),
-        )
+        val expected = setOf("$run1:completed", "$run2:failed")
+        assertEquals(expected, active.map { it.notificationId }.toSet())
         assertTrue(active.all { it.belongsTo(session) && it.threadId == threadId })
 
         recreated.removeReconciled(session, active.filter { it.runId == run1 })

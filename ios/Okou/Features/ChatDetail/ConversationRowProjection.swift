@@ -27,6 +27,7 @@ struct ConversationRowProjection {
         row.readEventID = window.readEventID
       }
       if let message = row.message, message.role == .assistant {
+        row.isStreaming = transcript.streamed.contains { $0.eventID == message.id }
         row.htmlPreviewEnabled = previews && message.text.contains("html-preview")
         row.mediaGalleryEnabled = galleries
         row.separatesQuestions =

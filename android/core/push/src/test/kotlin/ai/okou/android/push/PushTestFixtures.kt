@@ -1,23 +1,14 @@
 package ai.okou.android.push
 
-import ai.okou.android.auth.Authentication
-import ai.okou.android.auth.AuthenticationState
-import ai.okou.android.auth.MembershipAccess
-import ai.okou.android.auth.NativeSession
-import ai.okou.android.auth.WorkspaceMembership
+import ai.okou.android.auth.*
 import android.app.Activity
 import android.app.Application
 import android.content.Intent
 import java.util.UUID
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
-import okhttp3.mockwebserver.Dispatcher
-import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.*
 
 internal const val TEST_PUSH_APP_VERSION = "1.2.3"
 internal const val TEST_PUSH_INSTALL_UUID = "11111111-1111-4111-8111-111111111111"
@@ -42,9 +33,6 @@ internal class FakePushAuthentication(initial: AuthenticationState = testPushAut
     var sessionTokenAction: suspend (String, String) -> String? = { userId, sessionId ->
         super.sessionToken(userId, sessionId)
     }
-    var renewSessionTokenAction: suspend (String, String) -> String? = { userId, sessionId ->
-        super.renewSessionToken(userId, sessionId)
-    }
 
     override fun initialize() = initializeAction()
 
@@ -61,9 +49,6 @@ internal class FakePushAuthentication(initial: AuthenticationState = testPushAut
 
     override suspend fun sessionToken(userId: String, sessionId: String): String? =
         sessionTokenAction(userId, sessionId)
-
-    override suspend fun renewSessionToken(userId: String, sessionId: String): String? =
-        renewSessionTokenAction(userId, sessionId)
 
     override suspend fun signOut(expected: NativeSession) {
         state.value = AuthenticationState(initialized = true)
@@ -205,9 +190,8 @@ class TestPushHostApplication : Application(), PushMessagingHost {
 
     var onRunNotificationHook: suspend (AndroidPushPayload) -> Unit = {}
 
-    override suspend fun onRunNotificationReceived(payload: AndroidPushPayload) {
+    override suspend fun onRunNotificationReceived(payload: AndroidPushPayload): Unit =
         onRunNotificationHook(payload)
-    }
 
     override fun onTerminate() {
         pushRegistrarOverride = null

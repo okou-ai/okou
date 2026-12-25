@@ -1,27 +1,21 @@
 package ai.okou.android.settings
 
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.httpError
+import ai.okou.android.api.*
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.cancelAndJoinFixtureJobs
+import ai.okou.android.settings.SettingsNotice as Notice
 import java.io.IOException
 import java.net.UnknownHostException
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
 import kotlin.time.TimeSource
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.job
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.*
 import kotlinx.serialization.builtins.SetSerializer
 import kotlinx.serialization.builtins.serializer
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -162,14 +156,14 @@ class BuiltInToolsSettingsTest {
         runCurrent()
         assertEquals(initialImage, ui.displayedImage)
         assertNull(ui.pendingImage)
-        assertEquals(listOf(SettingsNotice.ImageModelSaveFailed), notices)
+        assertEquals(listOf(Notice.ImageModelSaveFailed), notices)
 
         fixture.failImage = false
         chooseAndRun(otherImage)
         assertEquals(listOf(otherImage, otherImage), fixture.imageWrites)
         assertEquals(otherImage, ui.confirmedImage)
         assertNull(ui.pendingImage)
-        assertEquals(listOf(SettingsNotice.ImageModelSaveFailed), notices)
+        assertEquals(listOf(Notice.ImageModelSaveFailed), notices)
 
         fixture.failImage = true
         settings.chooseImage(initialImage)
@@ -177,7 +171,7 @@ class BuiltInToolsSettingsTest {
         showAndRun()
         assertEquals(otherImage, ui.displayedImage)
         assertNull(ui.pendingImage)
-        assertEquals(listOf(SettingsNotice.ImageModelSaveFailed), notices)
+        assertEquals(listOf(Notice.ImageModelSaveFailed), notices)
     }
 
     @Test
@@ -363,7 +357,7 @@ class BuiltInToolsSettingsTest {
 
         assertEquals(true, ui.enabled(webSearchTool))
         assertTrue(ui.savingTools.isEmpty())
-        assertEquals(listOf(SettingsNotice.ToolSaveFailed), notices)
+        assertEquals(listOf(Notice.ToolSaveFailed), notices)
     }
 
     @Test
@@ -377,13 +371,13 @@ class BuiltInToolsSettingsTest {
         assertEquals(listOf(false), fixture.toolWrites)
         assertTrue(ui.savingTools.isEmpty())
         assertEquals(true, ui.enabled(webSearchTool))
-        assertEquals(listOf(SettingsNotice.ToolSaveUnconfirmed), notices)
+        assertEquals(listOf(Notice.ToolSaveUnconfirmed), notices)
 
         refreshAndRun()
         assertEquals(2, fixture.disabledReads)
         assertEquals(listOf(false), fixture.toolWrites)
         assertEquals(false, ui.enabled(webSearchTool))
-        assertEquals(listOf(SettingsNotice.ToolSaveUnconfirmed), notices)
+        assertEquals(listOf(Notice.ToolSaveUnconfirmed), notices)
     }
 
     @Test
@@ -403,7 +397,7 @@ class BuiltInToolsSettingsTest {
 
         assertTrue(ui.savingTools.isEmpty())
         assertEquals(true, ui.enabled(webSearchTool))
-        assertEquals(listOf(SettingsNotice.ToolSaveFailed), notices)
+        assertEquals(listOf(Notice.ToolSaveFailed), notices)
     }
 
     private fun toolsTest(
@@ -420,7 +414,7 @@ class BuiltInToolsSettingsTest {
                 }
             }
             val fixture = ToolFixture()
-            val notices = mutableListOf<SettingsNotice>()
+            val notices = mutableListOf<Notice>()
             val sessionFailures = mutableListOf<Exception>()
             val settings =
                 BuiltInToolsSettings(
@@ -522,7 +516,7 @@ class BuiltInToolsSettingsTest {
             assertNull(ui.pendingImage)
             assertTrue(ui.imageUnavailable)
             assertNull(cachedImage())
-            assertEquals(listOf(SettingsNotice.ImageModelSaveFailed), notices)
+            assertEquals(listOf(Notice.ImageModelSaveFailed), notices)
 
             settings.toggle(webSearchTool, true)
             val _ = settings.state.first { it.preferencesUnavailable && it.savingTools.isEmpty() }
@@ -531,10 +525,7 @@ class BuiltInToolsSettingsTest {
             assertTrue(ui.savingTools.isEmpty())
             assertTrue(ui.preferencesUnavailable)
             assertNull(cachedDisabled())
-            assertEquals(
-                listOf(SettingsNotice.ImageModelSaveFailed, SettingsNotice.ToolSaveFailed),
-                notices,
-            )
+            assertEquals(listOf(Notice.ImageModelSaveFailed, Notice.ToolSaveFailed), notices)
         }
 
     private inner class ToolsEnv(
@@ -542,7 +533,7 @@ class BuiltInToolsSettingsTest {
         val fixture: ToolFixture,
         val settings: BuiltInToolsSettings,
         private val cache: WorkspaceSettingsCache?,
-        val notices: List<SettingsNotice>,
+        val notices: List<Notice>,
         val sessionFailures: List<Exception>,
     ) {
         suspend fun cachedDisabled() =

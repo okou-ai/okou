@@ -1,31 +1,13 @@
 package ai.okou.android.web
 
+import ai.okou.android.*
 import ai.okou.android.BuildConfig
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.OkouThemeMode
-import ai.okou.android.TestAuthentication
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.RequiredUpdate
-import ai.okou.android.auth.AuthenticationState
-import ai.okou.android.auth.SessionModel
-import ai.okou.android.auth.SessionStage
-import ai.okou.android.auth.WorkspaceSessionFactory
-import ai.okou.android.chat.ChatCacheStore
-import ai.okou.android.chat.ComposerJournalStore
-import ai.okou.android.chat.ProjectExpansionStore
-import ai.okou.android.chat.RunControlOwners
-import ai.okou.android.chat.useCache
-import ai.okou.android.containsColor
-import ai.okou.android.drainScopeJobs
+import ai.okou.android.auth.*
+import ai.okou.android.chat.*
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.preferences.MemberPreferencesCache
-import ai.okou.android.resolvePalette
-import ai.okou.android.runStep
 import ai.okou.android.settings.DefaultModelStore
-import ai.okou.android.testAuthenticationState
-import ai.okou.android.testModel
-import ai.okou.android.viewModelScopeJobs
-import ai.okou.android.withTestMain
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -35,8 +17,6 @@ import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -44,28 +24,17 @@ import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.test.*
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.*
+import org.robolectric.annotation.*
 
 class AuthenticatedWebTestApplication : TestOkouApplication() {
     private val testWebScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
@@ -128,12 +97,7 @@ class AuthenticatedWebActivityTest {
     @get:Rule val temporary = TemporaryFolder()
 
     private val scope =
-        AuthenticatedWebSessionScope(
-            apiOrigin = BuildConfig.API_ORIGIN,
-            userId = "user-a",
-            sessionId = "sess-a",
-            workspaceId = "org-a",
-        )
+        AuthenticatedWebSessionScope(BuildConfig.API_ORIGIN, "user-a", "sess-a", "org-a")
     private val destination = "${BuildConfig.WEB_ORIGIN}/browsers/thread-1".toHttpUrl()
 
     private fun launchIntent(
@@ -208,22 +172,10 @@ class AuthenticatedWebActivityTest {
             extract(app, validIntent),
         )
         assertNull(extract(app, validIntent, expectedLaunchToken = "stale-previous-process-token"))
-        assertNull(
-            extract(
-                app,
-                launchIntent(
-                    app,
-                    url = "${BuildConfig.WEB_ORIGIN}/sign-in".toHttpUrl(),
-                    title = "Sign in",
-                ),
-            ),
-        )
-        assertNull(
-            extract(
-                app,
-                launchIntent(app, sessionScope = scope.copy(apiOrigin = "https://other.invalid")),
-            ),
-        )
+        val signIn = "${BuildConfig.WEB_ORIGIN}/sign-in".toHttpUrl()
+        assertNull(extract(app, launchIntent(app, signIn, "Sign in")))
+        val otherOrigin = scope.copy(apiOrigin = "https://other.invalid")
+        assertNull(extract(app, launchIntent(app, sessionScope = otherOrigin)))
     }
 
     @Test
@@ -322,13 +274,12 @@ class AuthenticatedWebActivityTest {
         val beforeCount = app.createdWebViews.size
         withLaunchedActivity(app, themeMode = OkouThemeMode.DARK) {
             compose.waitUntil(5_000) { app.createdWebViews.size > beforeCount }
-            val webView = app.createdWebViews.last()
-            val layoutParams = checkNotNull(webView.layoutParams)
+            val layoutParams = checkNotNull(app.createdWebViews.last().layoutParams)
             assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, layoutParams.width)
             assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, layoutParams.height)
 
             val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = true)
-            val pixels = compose.onNodeWithContentDescription("Close").captureToImage().toPixelMap()
+            val pixels = compose.onNodeWithContentDescription("Close").pixels()
             assertTrue(pixels.containsColor(colors.onSurface, tolerance = 0.05f))
             assertFalse(pixels.containsColor(Color.Black, tolerance = 0f))
         }
@@ -392,10 +343,7 @@ class AuthenticatedWebActivityTest {
                                     SessionModel(
                                         auth,
                                         WorkspaceSessionFactory { identity, tokens ->
-                                            appContext.createWorkspaceSession(
-                                                identity,
-                                                tokens,
-                                            )
+                                            appContext.createWorkspaceSession(identity, tokens)
                                         },
                                         "https://api.okou.ai",
                                         cache,

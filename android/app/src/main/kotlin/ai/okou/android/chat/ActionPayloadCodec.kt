@@ -88,5 +88,3 @@ internal fun decodeStrictBase64UrlJsonObject(
         }
     return parseStrictJsonObject(text, maxDepth)
 }
-
-internal fun String.trimJsWhitespace(): String = trim(Char::isWebWhitespace)

@@ -1,16 +1,12 @@
 package ai.okou.android.remotedevices
 
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.OkouTheme
-import ai.okou.android.resolvePalette
+import ai.okou.android.*
 import ai.okou.android.state.ComputersDirectoryScope
 import android.content.ClipData
 import android.os.PersistableBundle
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.width
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -22,16 +18,10 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import kotlin.time.Instant
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.job
+import kotlinx.coroutines.*
 import kotlinx.coroutines.test.runTest
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Rule
-import org.junit.Test
+import org.junit.*
+import org.junit.Assert.*
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -66,10 +56,8 @@ internal class ComputerToolsUiTest {
         val initial = RemoteDeviceDirectoryUiState(devices = devices)
         fun sections(state: RemoteDeviceDirectoryUiState) =
             checkNotNull(computersCatalogSections(state, ComputersDirectoryScope.All, ""))
-        assertEquals(
-            listOf("dev-4", "dev-3", "dev-2", "dev-11"),
-            sections(initial).mine.map { it.id },
-        )
+        val expected = listOf("dev-4", "dev-3", "dev-2", "dev-11")
+        assertEquals(expected, sections(initial).mine.map { it.id })
         val after = sections(initial.accessed("dev-2"))
         assertEquals(listOf("dev-2", "dev-4", "dev-3", "dev-11"), after.mine.map { it.id })
         assertEquals(listOf("dev-5"), after.shared.map { it.id })
@@ -79,11 +67,8 @@ internal class ComputerToolsUiTest {
     fun onlySelectableCaptureLimitsAppearInThePanel() {
         var selected: CaptureLimit? = null
         compose.setOkouContent {
-            ResolutionSheet(
-                CaptureLimit.FullHd,
-                listOf(CaptureLimit.Auto, CaptureLimit.FullHd, CaptureLimit.Qhd),
-                {},
-            ) {
+            val supported = listOf(CaptureLimit.Auto, CaptureLimit.FullHd, CaptureLimit.Qhd)
+            ResolutionSheet(CaptureLimit.FullHd, supported, {}) {
                 selected = it
             }
         }
@@ -97,10 +82,8 @@ internal class ComputerToolsUiTest {
     fun statisticsUseActualStreamDimensionsAndSelectedPath() {
         compose.setOkouContent(dark = true) {
             Column {
-                StatisticsRows(
-                    DisplaySpec(1640, 1080, Hevc),
-                    DesktopStatistics(33, 4096, 256, DesktopPath(false, 42)),
-                )
+                val display = DisplaySpec(1640, 1080, Hevc)
+                StatisticsRows(display, DesktopStatistics(33, 4096, 256, DesktopPath(false, 42)))
             }
         }
         compose.onNodeWithText("1640 × 1080 · HEVC").assertExists()

@@ -7,18 +7,26 @@ import { command, computed, state, type Computed } from "ccstate";
 import { animationFrame } from "signal-timers";
 import { array, number, object, string, type infer as Infer } from "zod";
 import type { Project } from "@okouai/api-contracts/validators/projects";
-import type { NodeTunnelSession } from "@okouai/core/node-tunnel/session";
 import {
   requestNodeFs$,
-  acquireDedicatedControl$,
+  tryAcquireDedicatedControl$,
   fetchNodeJson,
   errorCode,
 } from "../node-tunnel-transport.ts";
-import { createDemandReader, onDomEventFn, resetSignal } from "../utils.ts";
+import {
+  createDeferredPromise,
+  createDemandReader,
+  NEVER_RESOLVED_PROMISE,
+  onDomEventFn,
+  resetSignal,
+  setLoop,
+} from "../utils.ts";
 import {
   bindLocalAgentWorkspace$,
-  setupLocalAgentPanel$,
+  createLocalAgentPanel,
+  isHostUnsupported,
   syncLocalAgentSummaryConnections$,
+  type PanelTunnel,
 } from "./project-local-agent.ts";
 
 const headSchema = object({
@@ -82,24 +90,36 @@ function createRevision() {
   };
 }
 
-type GitRequest = (
-  path: string,
-  signal: AbortSignal,
-) => Promise<Awaited<ReturnType<typeof fetchNodeJson>> | null>;
+function waitForSignal(target: AbortSignal, owner: AbortSignal): Promise<void> {
+  if (target.aborted) {
+    return Promise.resolve();
+  }
+  const done = createDeferredPromise<void>({ rejection: "owner" }, owner);
+  target.addEventListener(
+    "abort",
+    () => {
+      if (!owner.aborted) {
+        done.resolve();
+      }
+    },
+    { once: true, signal: owner },
+  );
+  return done.promise;
+}
 
 const openStatusReader$ = createDemandReader(
   async (
-    { folder, request }: { folder: Folder; request: GitRequest },
+    { folder, tunnel }: { folder: Folder; tunnel: PanelTunnel },
     signal,
   ): Promise<GitStatus | GitStatusError> => {
+    await tunnel.ensureFresh();
+    signal.throwIfAborted();
     const query = new URLSearchParams({ path: folder.path });
-    const response = await request(
+    const response = await fetchNodeJson(
+      tunnel.session,
       "/v1/fs/git/status?" + query.toString(),
       signal,
     );
-    if (!response) {
-      return "offline";
-    }
     if (response.status === 200) {
       return statusSchema.parse(response.body);
     }
@@ -120,65 +140,139 @@ const openStatusReader$ = createDemandReader(
   },
 );
 
-// The panel owns one independent connection across file selections.
-const openFolder$ = command(({ set }, folder: Folder, signal: AbortSignal) => {
-  const { revision$, reload$ } = createRevision();
-  const disconnected$ = state(false);
+type TunnelPhase = "connecting" | "connected" | "offline" | "unsupported";
 
-  const connect = async () => {
-    const lease = await set(
-      acquireDedicatedControl$,
-      folder.connectionId,
+// SignalsObject factory derived from panelFolder$ via computed: owns one
+// dedicated Control tunnel shared by Git status, file diffs, and svc:local-agent.
+function createLocalPanelSignals(folder: Folder) {
+  const { revision$, reload$ } = createRevision();
+  const tunnelState$ = state<PanelTunnel | null>(null);
+  const tunnelPhase$ = state<TunnelPhase>("connecting");
+  const statusReaderState$ = state<ReturnType<
+    typeof openStatusReader$.write
+  > | null>(null);
+
+  const tunnel$ = computed((get) => {
+    return get(tunnelState$);
+  });
+  const localAgent = createLocalAgentPanel(folder.path, tunnel$);
+
+  const runTunnelRound$ = command(
+    async ({ set }, signal: AbortSignal): Promise<boolean> => {
+      const acquired = await set(
+        tryAcquireDedicatedControl$,
+        folder.connectionId,
+        signal,
+      );
+      signal.throwIfAborted();
+      if (acquired.kind === "error") {
+        set(tunnelState$, null);
+        if (isHostUnsupported(acquired.error)) {
+          set(tunnelPhase$, "unsupported");
+          set(localAgent.markUnsupported$);
+          return true;
+        }
+        set(tunnelPhase$, "offline");
+        set(localAgent.markOffline$);
+        return false;
+      }
+      const { lease } = acquired;
+      const tunnel: PanelTunnel = {
+        session: lease.session,
+        ensureFresh: () => {
+          return lease.ensureFresh();
+        },
+      };
+      set(tunnelState$, tunnel);
+      set(tunnelPhase$, "connected");
+      set(localAgent.streamOnTunnel$, tunnel, lease.signal);
+      await waitForSignal(lease.signal, signal).finally(() => {
+        lease.release();
+      });
+      signal.throwIfAborted();
+      set(tunnelState$, null);
+      set(tunnelPhase$, "offline");
+      set(localAgent.markOffline$);
+      return false;
+    },
+  );
+
+  const start$ = command(({ set }, signal: AbortSignal) => {
+    set(statusReaderState$, set(openStatusReader$, signal));
+    setLoop(
+      async () => {
+        return await set(runTunnelRound$, signal);
+      },
+      5000,
       signal,
     );
-    signal.throwIfAborted();
-    lease.signal.addEventListener(
-      "abort",
-      () => {
-        set(disconnected$, true);
-      },
-      { once: true, signal },
-    );
-    return lease;
-  };
-  const connection = Promise.allSettled([connect()]);
-  async function getSession(
-    owner: AbortSignal,
-  ): Promise<NodeTunnelSession | null> {
-    const [result] = await connection;
-    if (result.status === "rejected") {
-      return null;
-    }
-    const lifetime = AbortSignal.any([owner, signal]);
-    lifetime.throwIfAborted();
-    await result.value.ensureFresh();
-    lifetime.throwIfAborted();
-    return result.value.session;
-  }
-  async function request(path: string, lifetime: AbortSignal) {
-    const [result] = await connection;
-    if (result.status === "rejected") {
-      return null;
-    }
-    lifetime.throwIfAborted();
-    await result.value.ensureFresh();
-    lifetime.throwIfAborted();
-    return await fetchNodeJson(result.value.session, path, lifetime);
-  }
-  async function fileRequest(path: string, owner: AbortSignal) {
-    const response = await request(path, AbortSignal.any([owner, signal]));
-    return response?.status === 200 ? response.body : null;
-  }
-  const statuses = set(openStatusReader$, signal);
-  const status$ = computed(async (get): Promise<GitStatus | GitStatusError> => {
-    get(revision$);
-    return get(disconnected$)
-      ? "offline"
-      : await statuses.request({ folder, request });
   });
-  return { folder, status$, reload$, fileRequest, getSession };
-});
-export type Reader = ReturnType<typeof openFolder$.write>;
+
+  const firstStatus$ = computed(
+    async (get): Promise<GitStatus | GitStatusError> => {
+      const phase = get(tunnelPhase$);
+      if (phase === "connecting") {
+        return await NEVER_RESOLVED_PROMISE;
+      }
+      if (phase === "unsupported") {
+        return "unsupported";
+      }
+      const tunnel = get(tunnelState$);
+      const statuses = get(statusReaderState$);
+      if (phase === "offline" || !tunnel || !statuses) {
+        return "offline";
+      }
+      return await statuses.request({ folder, tunnel });
+    },
+  );
+
+  const status$ = computed(async (get): Promise<GitStatus | GitStatusError> => {
+    const revision = get(revision$);
+    if (revision === 0) {
+      return await get(firstStatus$);
+    }
+    const phase = get(tunnelPhase$);
+    if (phase === "connecting") {
+      return await NEVER_RESOLVED_PROMISE;
+    }
+    if (phase === "unsupported") {
+      return "unsupported";
+    }
+    const tunnel = get(tunnelState$);
+    const statuses = get(statusReaderState$);
+    if (phase === "offline" || !tunnel || !statuses) {
+      return "offline";
+    }
+    return await statuses.request({ folder, tunnel });
+  });
+
+  const initialTab$ = computed(async (get): Promise<LocalPanelTab> => {
+    const status = await get(firstStatus$);
+    const clean =
+      status === "notRepository" ||
+      (typeof status === "object" && status.count === 0);
+    if (!clean) {
+      return "changes";
+    }
+    const hasAgents = get(localAgent.firstAgentHasSessions$);
+    if (hasAgents === null) {
+      return await NEVER_RESOLVED_PROMISE;
+    }
+    return hasAgents ? "agents" : "changes";
+  });
+
+  return {
+    folder,
+    tunnel$,
+    status$,
+    reload$,
+    initialTab$,
+    localAgent,
+    start$,
+  };
+}
+
+export type Reader = Omit<ReturnType<typeof createLocalPanelSignals>, "start$">;
 
 interface GitWorkspace {
   readonly projectsById$: Computed<Map<string, Project>>;
@@ -203,12 +297,16 @@ export const gitSummaries$ = computed((get) => {
   return get(summaries$);
 });
 const scheduled$ = state(false);
-const panelReader$ = state<Reader | null>(null);
-export const gitPanelReader$ = computed((get) => {
-  return get(panelReader$);
+const panelFolder$ = state<Folder | null>(null);
+const panelSignals$ = computed((get) => {
+  const folder = get(panelFolder$);
+  return folder ? createLocalPanelSignals(folder) : null;
+});
+export const gitPanelReader$ = computed((get): Reader | null => {
+  return get(panelSignals$);
 });
 const hasGitConsumers$ = computed((get) => {
-  return get(summaries$).size > 0 || !!get(panelReader$);
+  return get(summaries$).size > 0 || !!get(panelFolder$);
 });
 
 export type LocalPanelTab = "changes" | "agents";
@@ -284,7 +382,7 @@ export const syncVisibleGitFolders$ = command(({ get, set }) => {
   const projectId = get(gitProjectId$);
   if (binding && projectId) {
     const project = get(binding.workspace.projectsById$).get(projectId);
-    const reader = get(panelReader$);
+    const reader = get(panelSignals$);
     const key =
       project?.connectionId && project.path ? folderKey(project) : null;
     if (key !== (reader ? folderKey(reader.folder) : null)) {
@@ -335,6 +433,7 @@ export const syncVisibleGitFolders$ = command(({ get, set }) => {
         [...wanted.values()].map((folder) => {
           return folder.connectionId;
         }),
+        signal,
       );
       await Promise.all(reads);
     }),
@@ -343,18 +442,18 @@ export const syncVisibleGitFolders$ = command(({ get, set }) => {
 });
 
 export const setupGitPanel$ = command(
-  ({ set }, folder: Folder, signal: AbortSignal) => {
-    const reader = set(openFolder$, folder, signal);
-    set(panelReader$, reader);
-    set(
-      setupLocalAgentPanel$,
-      { path: folder.path, getSession: reader.getSession },
-      signal,
-    );
+  ({ get, set }, folder: Folder, signal: AbortSignal) => {
+    set(panelFolder$, folder);
+    const panel = get(panelSignals$);
+    if (panel) {
+      set(panel.start$, signal);
+    }
     signal.addEventListener(
       "abort",
       () => {
-        set(panelReader$, null);
+        if (get(panelFolder$) === folder) {
+          set(panelFolder$, null);
+        }
       },
       { once: true },
     );
@@ -372,7 +471,7 @@ export const reloadThreadGit$ = command(
       return;
     }
     const key = folderKey(project);
-    const panel = get(panelReader$);
+    const panel = get(panelSignals$);
     if (panel && key === folderKey(panel.folder)) {
       set(panel.reload$);
     }

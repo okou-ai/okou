@@ -1,28 +1,18 @@
 package ai.okou.android.connectors
 
-import ai.okou.android.ActivityComposeFixture
-import ai.okou.android.textLayoutResult
+import ai.okou.android.*
 import android.content.Intent
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.remember
-import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performFirstLinkClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.font.FontWeight
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp")
+@Config(qualifiers = "en-rUS-w412dp-h892dp")
 internal class ConnectorSetupInstructionsTest : ActivityComposeFixture() {
     private val guideUrl = "https://docs.example.org/setup?view=app#ids"
     private val manual =
@@ -61,8 +51,8 @@ internal class ConnectorSetupInstructionsTest : ActivityComposeFixture() {
             submit.assertIsNotEnabled()
             account.performTextReplacement("1234")
             submit.assertIsEnabled()
-            toggle.performScrollTo().performClick()
-            guide.performScrollTo().assertIsDisplayed()
+            toggle.scrollAndClick()
+            guide.scrollAndAssertDisplayed()
             val content = guide.textLayoutResult().layoutInput.text
             assertTrue(content.spanStyles.any { it.item.fontWeight == FontWeight.Bold })
             guide.performFirstLinkClick()
@@ -70,7 +60,7 @@ internal class ConnectorSetupInstructionsTest : ActivityComposeFixture() {
             assertEquals(Intent.ACTION_VIEW, intent.action)
             assertEquals(guideUrl, intent.dataString)
             assertTrue(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
-            toggle.performScrollTo().performClick()
+            toggle.scrollAndClick()
             guide.assertDoesNotExist()
             account.assertTextContains("1234")
             submit.assertIsEnabled()
@@ -89,14 +79,14 @@ internal class ConnectorSetupInstructionsTest : ActivityComposeFixture() {
             ),
         ) {
             val toggle = text("Setup instructions")
-            toggle.performScrollTo().performClick()
+            toggle.scrollAndClick()
             text("Choose Generate token.", substring = true).assertExists()
-            text("Browser").performScrollTo().performClick()
+            text("Browser").scrollAndClick()
             toggle.assertDoesNotExist()
-            val help = text("App File Private").performScrollTo().assertIsDisplayed()
+            val help = text("App File Private").scrollAndAssertDisplayed()
             val content = help.textLayoutResult().layoutInput.text
             assertTrue(content.getLinkAnnotations(0, content.length).isEmpty())
-            text("API token").performScrollTo().performClick()
+            text("API token").scrollAndClick()
             toggle.assertExists()
             text("Choose Generate token.", substring = true).assertDoesNotExist()
         }
@@ -110,18 +100,14 @@ internal class ConnectorSetupInstructionsTest : ActivityComposeFixture() {
             ),
         ) {
             desc("Region").assertIsDisplayed()
-            unmergedText("Optional").assertIsDisplayed()
-            text("Setup instructions").assertDoesNotExist()
+            assertDisplayedWithout(unmergedText("Optional"), text("Setup instructions"))
             text("Connect account").assertIsEnabled()
         }
 
     private fun withMethods(vararg methods: ConnectorAuthMethod, verify: () -> Unit) {
+        val connectorEntry = ConnectorEntry("sample", "Sample", "Sample service", null, null, null)
         val detail =
-            ConnectorServiceDetail(
-                ConnectorEntry("sample", "Sample", "Sample service", null, null, null),
-                methods.toList(),
-                hasPermissions = false,
-            )
+            ConnectorServiceDetail(connectorEntry, methods.toList(), hasPermissions = false)
         compose.withConnectorHost(
             content = { model ->
                 ConnectorAuthorizationSheet(

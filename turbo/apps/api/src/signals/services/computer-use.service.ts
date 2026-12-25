@@ -574,6 +574,9 @@ const registerInstallation$ = command(
         .from(hosts)
         .where(owned),
     );
+    const nodeAudit = node
+      ? sql`, ${remoteConnectionAuditSql("connection.node_added")} AS audit_event_id`
+      : sql.empty();
     // Count legacy and out-of-tier slots too. Offer remaining slots in order:
     // concurrent registrations can take different slots, while the installation
     // unique index permits only one successful insert per request.
@@ -598,8 +601,7 @@ const registerInstallation$ = command(
       ORDER BY slot
       LIMIT GREATEST(0, (SELECT ${plan.maxHosts} FROM ${plan}) - (SELECT count(*) FROM ${active}))
       ON CONFLICT DO NOTHING
-      RETURNING id, connection_generation,
-        ${remoteConnectionAuditSql(hosts, "desktop", node ? "connection.node_added" : "connection.created")} AS audit_event_id
+      RETURNING id, connection_generation${nodeAudit}
     `);
     const [row] = await db
       .with(plan, active, inserted)
@@ -650,14 +652,7 @@ const registerInstallation$ = command(
           eq(hosts.hostKind, params.hostKind),
         ),
       )
-      .returning({
-        ...fields,
-        auditEventId: remoteConnectionAuditSql(
-          hosts,
-          "desktop",
-          "connection.updated",
-        ).as("audit_event_id"),
-      });
+      .returning(fields);
     signal.throwIfAborted();
     if (host) {
       return { status: "registered" as const, ...host };
@@ -984,8 +979,6 @@ export const revokeNodeComputerUseHost$ = command(
       )
       .returning({
         auditEventId: remoteConnectionAuditSql(
-          computerUseHosts,
-          "desktop",
           "connection.node_removed",
           eq(computerUseHosts.hostKind, "standalone"),
         ).as("audit_event_id"),
@@ -1020,6 +1013,7 @@ function hostTransport(host: ComputerUseHostRow) {
   const irohTransport = host.irohTransport ?? null;
   return {
     ownerId: host.userId,
+    hostKind: host.hostKind,
     serviceSessions: supportsV3ServiceSessions(
       host.supportedCapabilities,
       host.hostKind,
@@ -1130,6 +1124,7 @@ export const resolveGrantedNodeAccess$ = command(
     | {
         readonly status: "allowed";
         readonly hostId: string;
+        readonly hostKind: ComputerUseHostKind;
         readonly connectionGeneration: number;
         readonly ownerId: string;
         readonly managed: boolean;
@@ -1200,6 +1195,7 @@ export const resolveBrowserNodeAccess$ = command(
     | {
         readonly status: "allowed";
         readonly hostId: string;
+        readonly hostKind: ComputerUseHostKind;
         readonly connectionGeneration: number;
         readonly ownerId: string;
         readonly managed: boolean;
@@ -1334,15 +1330,7 @@ export const stopComputerUseHost$ = command(
         updatedAt: now,
       })
       .where(computerUseHostAuthorityCondition(params))
-      .returning({
-        auditEventId: remoteConnectionAuditSql(
-          computerUseHosts,
-          "desktop",
-          "session.ended",
-        ).as("audit_event_id"),
-        id: computerUseHosts.id,
-        userId: computerUseHosts.userId,
-      });
+      .returning({ id: computerUseHosts.id });
     signal.throwIfAborted();
     if (!stopped) {
       return { status: "invalid_connection" };

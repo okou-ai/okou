@@ -1,14 +1,10 @@
 package ai.okou.android.state
 
-import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -29,8 +25,8 @@ class WorkflowsSavedStateTest {
         restoration.setContent {
             visit = rememberWorkflowConnectorVisit()
             val initial = "rule:bound".takeIf { workflowId == "wf-1" }
-            focusKey = rememberWorkflowEditorReturnFocus(workflowId, initial)
-            confirm = rememberWorkflowDiscardConfirmation(workflowId, editing)
+            focusKey = key(workflowId) { rememberSavedKey(initial) }
+            confirm = key(workflowId, editing) { rememberSavedBoolean() }
         }
 
         compose.runOnIdle {

@@ -55,7 +55,7 @@ import {
 } from "./canonical-chat-event-read.service";
 
 const log = logger("api:chat-title");
-const IMMEDIATE_TITLE_MIN_CHARS = 20;
+const IMMEDIATE_TITLE_MIN_CHARS = 30;
 const TITLE_CONTEXT_CHAR_CAP = 150;
 const TITLE_PRIOR_MESSAGE_CAP = 10;
 const FOLLOWUP_MESSAGE_CAP = 8;

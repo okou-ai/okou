@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
-import ai.okou.android.ConnectorApiFixture
+import ai.okou.android.*
 import ai.okou.android.connectors.ConnectorModel
 import java.io.File
 import java.util.Base64

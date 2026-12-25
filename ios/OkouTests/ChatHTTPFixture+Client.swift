@@ -13,7 +13,7 @@ extension ChatHTTPFixture {
 
   @MainActor
   func workspace(draftsIn directory: CacheTestDirectory? = nil) -> WorkspaceStore {
-    let storage = directory.map { ChatDraftStorage(scope: memberScope, directory: $0.url) }
+    let storage = directory?.drafts(for: self)
     return WorkspaceStore(client: client, webURL: baseURL, draftStorage: storage)
   }
 

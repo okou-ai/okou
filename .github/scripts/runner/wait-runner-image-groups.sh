@@ -53,6 +53,7 @@ runner_dir=""
 rootfs_hash_map="{}"
 snapshot_hash_map="{}"
 runner_sha_map="{}"
+producer_run_map="{}"
 
 while IFS= read -r group; do
   group_id="$(jq -r '.id' <<<"$group")"
@@ -79,6 +80,8 @@ while IFS= read -r group; do
   group_runner_sha="$(output_value runner-sha "$group_output")"
   group_rootfs_hash_map="$(output_value rootfs-hash-map "$group_output")"
   group_snapshot_hash_map="$(output_value snapshot-hash-map "$group_output")"
+  group_producer_run_id="$(output_value producer-run-id "$group_output")"
+  group_producer_run_url="$(output_value producer-run-url "$group_output")"
 
   if [ -z "$group_bin_dir" ] || [ -z "$group_runner_dir" ] || [ -z "$group_runner_sha" ]; then
     echo "error: runner image manifest for $group_id did not emit bin-dir, runner-dir, and runner-sha" >&2
@@ -86,6 +89,10 @@ while IFS= read -r group; do
   fi
   if [[ ! "$group_runner_sha" =~ ^[0-9a-f]{64}$ ]]; then
     echo "error: runner image manifest for $group_id emitted an invalid runner-sha" >&2
+    exit 1
+  fi
+  if [[ ! "$group_producer_run_id" =~ ^[1-9][0-9]*$ ]] || [ -z "$group_producer_run_url" ]; then
+    echo "error: runner image manifest for $group_id did not emit valid producer-run-id and producer-run-url" >&2
     exit 1
   fi
 
@@ -106,6 +113,15 @@ while IFS= read -r group; do
     '. + {($target): $sha}' <<<"$runner_sha_map")"
   rootfs_hash_map="$(merge_json_map "$rootfs_hash_map" "$group_rootfs_hash_map")"
   snapshot_hash_map="$(merge_json_map "$snapshot_hash_map" "$group_snapshot_hash_map")"
+  group_producer_run_map="$(jq -cn \
+    --arg hosts "$hosts" \
+    --arg run_id "$group_producer_run_id" \
+    --arg run_url "$group_producer_run_url" \
+    --arg target "$target" \
+    '$hosts | split(",") | map(gsub("^[[:space:]]+|[[:space:]]+$"; "")) | map(select(length > 0))
+     | map({key: ., value: {runId: $run_id, runUrl: $run_url, target: $target}})
+     | from_entries')"
+  producer_run_map="$(merge_json_map "$producer_run_map" "$group_producer_run_map")"
 done < <(jq -c '.[]' <<<"$groups_json")
 
 emit "bin-dir" "$bin_dir"
@@ -113,3 +129,4 @@ emit "runner-dir" "$runner_dir"
 emit "runner-sha-map" "$runner_sha_map"
 emit "rootfs-hash-map" "$rootfs_hash_map"
 emit "snapshot-hash-map" "$snapshot_hash_map"
+emit "producer-run-map" "$producer_run_map"

@@ -1970,6 +1970,69 @@ describe("Native Computer Use session authentication", () => {
     await api.startComputerUseHost(owner);
   });
 
+  it("records the kind of each host in a member's audit history", async () => {
+    const { owner, oauthHeaders } = standaloneOwner();
+    await purchaseUsagePacks(
+      context,
+      owner,
+      [{ userId: owner.userId, usd: 20 }],
+      { tier: "team" },
+    );
+    const nodeId = await registerShareableNode(oauthHeaders);
+    signInAndroid(owner);
+    const headers = sessionHeaders;
+    const app = setupApp({
+      context,
+      routes: [...remoteDevicesRoutes, ...auditEventsRoutes],
+    });
+    const devices = app(remoteDevicesContract);
+    const desktop = await accept(
+      deviceHost().register({ headers, body: runtimeBody() }),
+      [200],
+    );
+    const phone = await accept(
+      deviceHost().register({ headers, body: androidBody() }),
+      [200],
+    );
+    for (const deviceId of [desktop.body.hostId, phone.body.hostId]) {
+      await accept(
+        devices.setServiceAccess({
+          headers,
+          params: { deviceId },
+          body: { service: "exec", action: "allow", expiresIn: "1h" },
+        }),
+        [204],
+      );
+    }
+    const history = await accept(
+      app(auditEventsContract).list({
+        headers,
+        query: { type: "remote_device" },
+      }),
+      [200],
+    );
+    expect(history.body.events).toMatchObject([
+      {
+        action: "device.access_changed",
+        connectionId: phone.body.hostId,
+        connectionKind: "android",
+        deviceName: "Pixel",
+      },
+      {
+        action: "device.access_changed",
+        connectionId: desktop.body.hostId,
+        connectionKind: "desktop",
+        deviceName: "Session Desktop",
+      },
+      {
+        action: "connection.node_added",
+        connectionId: nodeId,
+        connectionKind: "standalone",
+        deviceName: "Shared Linux",
+      },
+    ]);
+  });
+
   it("resolves an audited Node name only in its owning workspace while linked", async () => {
     const { owner, oauthHeaders } = standaloneOwner();
     const { hostId: connectionId, headers: nodeHeaders } =
@@ -2000,7 +2063,12 @@ describe("Native Computer Use session authentication", () => {
       [404],
     );
     await expect(history()).resolves.toMatchObject([
-      { action: "connection.accessed", outcome: "denied", deviceName: null },
+      {
+        action: "connection.accessed",
+        outcome: "denied",
+        connectionKind: null,
+        deviceName: null,
+      },
     ]);
 
     signInDesktop(owner);
@@ -2015,11 +2083,13 @@ describe("Native Computer Use session authentication", () => {
     await expect(history()).resolves.toMatchObject([
       {
         action: "connection.node_removed",
+        connectionKind: "standalone",
         deviceName: null,
         details: { displayName: "Shared Linux" },
       },
       {
         action: "connection.node_added",
+        connectionKind: "standalone",
         deviceName: null,
         details: { displayName: "Shared Linux" },
       },
@@ -2047,7 +2117,7 @@ describe("Native Computer Use session authentication", () => {
         [200],
       );
       return result.body.events.map((event) => {
-        return [event.action, event.details.displayName];
+        return [event.action, event.connectionKind, event.details.displayName];
       });
     };
     setProviderAuthority(recipient, "sess_" + recipient.userId);
@@ -2069,9 +2139,9 @@ describe("Native Computer Use session authentication", () => {
     signInDesktop(owner);
     await accept(devices.delete({ headers, params, body: undefined }), [204]);
     await expect(history()).resolves.toStrictEqual([
-      ["connection.node_removed", "Shared Linux"],
-      ["connection.node_shared", "Shared Linux"],
-      ["connection.node_added", "Shared Linux"],
+      ["connection.node_removed", "standalone", "Shared Linux"],
+      ["connection.node_shared", "standalone", "Shared Linux"],
+      ["connection.node_added", "standalone", "Shared Linux"],
     ]);
   });
 
@@ -2306,10 +2376,15 @@ describe("Native Computer Use session authentication", () => {
       });
       const first = await registerShareableNode(oauthHeaders);
       const second = await registerShareableNode(oauthHeaders);
+      signInAndroid(owner);
+      const phone = await accept(
+        deviceHost().register({ headers: sessionHeaders, body: androidBody() }),
+        [200],
+      );
       await chat.requestSendEvent(
         owner,
         {
-          prompt: "Check both nodes",
+          prompt: "Check the devices",
           model: null,
           clientEventId: randomUUID(),
         },
@@ -2341,7 +2416,7 @@ describe("Native Computer Use session authentication", () => {
       const request = {
         actionId: randomUUID(),
         threadId: chatThreadId,
-        callbackPrompt: "Check both",
+        callbackPrompt: "Check the devices",
         items: JSON.stringify([
           {
             deviceId: first,
@@ -2349,7 +2424,7 @@ describe("Native Computer Use session authentication", () => {
             operations: ["exec", "fs", "desktop", "resources"],
             reason: "Check build",
           },
-          ...[first, second].map((deviceId) => {
+          ...[first, second, phone.body.hostId].map((deviceId) => {
             return {
               deviceId,
               service: "network",
@@ -2393,6 +2468,28 @@ describe("Native Computer Use session authentication", () => {
         [409],
       );
       await accept(approve(), [204]);
+      const audit = setupApp({ context, routes: auditEventsRoutes })(
+        auditEventsContract,
+      );
+      const history = await accept(
+        audit.list({
+          headers: sessionHeaders,
+          query: { action: "device.access_changed" },
+        }),
+        [200],
+      );
+      expect(history.body.events).toHaveLength(3);
+      expect(
+        history.body.events.map(({ connectionId, connectionKind }) => {
+          return [connectionId, connectionKind];
+        }),
+      ).toStrictEqual(
+        expect.arrayContaining([
+          [first, "standalone"],
+          [second, "standalone"],
+          [phone.body.hostId, "android"],
+        ]),
+      );
       const devices = await read();
       const deadline = devices.find((d) => {
         return d.id === first;
@@ -3074,27 +3171,33 @@ describe("Native Computer Use session authentication", () => {
       expect(event.deviceName).toBeNull();
     }
     expect(
-      history.body.events.map(({ actorUserId, outcome, details }) => {
-        return { actorUserId, outcome, details };
-      }),
+      history.body.events.map(
+        ({ actorUserId, connectionKind, outcome, details }) => {
+          return { actorUserId, connectionKind, outcome, details };
+        },
+      ),
     ).toStrictEqual([
       {
         actorUserId: recipient.userId,
+        connectionKind: "standalone",
         outcome: "success",
         details: { operation: "remote_desktop", status: 200 },
       },
       {
         actorUserId: recipient.userId,
+        connectionKind: "standalone",
         outcome: "success",
         details: { operation: "terminal", status: 200 },
       },
       {
         actorUserId: recipient.userId,
+        connectionKind: null,
         outcome: "denied",
         details: { operation: "remote_desktop", status: 404 },
       },
       {
         actorUserId: recipient.userId,
+        connectionKind: null,
         outcome: "denied",
         details: { operation: "terminal", status: 404 },
       },
@@ -3112,6 +3215,20 @@ describe("Native Computer Use session authentication", () => {
       }),
       [204],
     );
+    const grants = await accept(
+      audit.list({
+        headers,
+        query: { deviceId: connectionId, action: "device.access_changed" },
+      }),
+      [200],
+    );
+    expect(grants.body.events).toMatchObject([
+      {
+        actorUserId: recipient.userId,
+        connectionKind: "standalone",
+        deviceName: null,
+      },
+    ]);
     await expect(list()).resolves.toMatchObject({
       services: [
         { service: "exec", action: "allow" },

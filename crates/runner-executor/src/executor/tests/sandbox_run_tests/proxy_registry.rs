@@ -278,13 +278,58 @@ async fn proxy_registration_accepts_canonical_targets() {
 }
 
 #[tokio::test]
+async fn network_detail_follows_the_current_assignment_on_a_reused_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = test_executor_config(dir.path()).await;
+    let ip = "10.200.0.3";
+    for debug_run in [false, true, false] {
+        let mut context = minimal_context();
+        context.run_id = RunId::new_v4();
+        context.debug_run = debug_run;
+        let mut telemetry = test_telemetry(&config, &context);
+        let session = register_proxy(&config, &context, ip, &mut telemetry)
+            .await
+            .unwrap();
+        let registry: serde_json::Value = serde_json::from_slice(
+            &tokio::fs::read(dir.path().join("proxy-registry.json"))
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        let entry = &registry["sandboxes"][ip];
+        let network = config.log_paths.network_log(context.run_id);
+        let proxy = config.log_paths.proxy_log(context.run_id);
+        assert_eq!(entry["runId"], context.run_id.to_string());
+        if debug_run {
+            assert_eq!(entry["networkLogPath"], network.to_str().unwrap());
+            assert_eq!(entry["proxyLogPath"], proxy.to_str().unwrap());
+        } else {
+            assert_eq!(entry["networkLogPath"], "");
+            assert_eq!(entry["proxyLogPath"], "");
+        }
+        let row = serde_json::json!({"type":"dns", "host":"private.example"});
+        assert_eq!(
+            config.network_log_manager.append_for_ip(ip, row).await,
+            debug_run
+        );
+        let observation = session
+            .close_for_upload(context.run_id, &config.network_log_drain)
+            .await;
+        assert!(!observation.writer_failed());
+        assert_eq!(network.exists(), debug_run);
+        config.registry.unregister_sandbox(ip).await.unwrap();
+    }
+}
+
+#[tokio::test]
 async fn proxy_registration_completes_and_attributes_logs_without_application_reply() {
     use std::os::unix::fs::PermissionsExt;
     use tokio::io::AsyncReadExt;
 
     let dir = tempfile::tempdir().unwrap();
     let config = Arc::new(test_executor_config(dir.path()).await);
-    let context = minimal_context();
+    let mut context = minimal_context();
+    context.debug_run = true;
     let run_id = context.run_id;
     let log_path = config.log_paths.network_log(run_id);
     let control_dir = tempfile::Builder::new()

@@ -1,10 +1,8 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.CreateConversationShareRequest
-import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
+import ai.okou.android.api.generated.*
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonPrimitive
 
 internal const val SHARE_QUESTION = "Which milestones are ready for review?"
 internal const val SHARE_ANSWER = "The roadmap and release checklist are ready."
@@ -30,13 +28,7 @@ internal class ConversationShareApiFixture(
                 val id =
                     if (index == prompts.lastIndex) SHARE_QUESTION_ID
                     else "61385000-0000-4000-8000-${(index + 1).toString().padStart(12, '0')}"
-                historyEventWire(
-                    id,
-                    index.toLong() + 1,
-                    type = "input.prompt",
-                    payload =
-                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":${JsonPrimitive(text)}}]}}""",
-                )
+                promptEventWire(id, index.toLong() + 1, text)
             } +
                 listOf(
                     replyEventWire(SHARE_ANSWER_ID, prompts.size.toLong() + 1, SHARE_ANSWER),

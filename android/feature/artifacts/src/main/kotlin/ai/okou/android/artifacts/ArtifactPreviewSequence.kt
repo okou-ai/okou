@@ -21,11 +21,9 @@ import ai.okou.android.rememberPagerSettlement
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.state.ArtifactPageState
-import ai.okou.android.state.rememberArtifactMediaMuted
-import ai.okou.android.state.rememberArtifactMediaOpened
-import ai.okou.android.state.rememberArtifactMediaPosition
-import ai.okou.android.state.rememberArtifactMediaSpeed
-import ai.okou.android.state.rememberImageViewerExpanded
+import ai.okou.android.state.rememberSavedBoolean
+import ai.okou.android.state.rememberSavedFloat
+import ai.okou.android.state.rememberSavedLong
 import ai.okou.android.web.LocalAuthenticatedWebOpener
 import android.content.Intent
 import android.graphics.Bitmap
@@ -106,7 +104,7 @@ internal fun ArtifactPreviewPages(
         remember(visit, visit.removals) { PagerState(visit.selectedIndex) { visit.entries.size } }
     val settlement = rememberPagerSettlement(pager)
     val currentSettlement by rememberUpdatedState(settlement)
-    val expanded = rememberImageViewerExpanded(overlay?.initiallyExpanded == true)
+    val expanded = rememberSavedBoolean(overlay?.initiallyExpanded == true)
     val settledPage = settlement.settledPage
     val paging = !settlement.isSettled
     // Read the same live entries as pageCount, including appends before recomposition.
@@ -620,10 +618,10 @@ internal fun ArtifactPreviewPages(
                                 } else Modifier
                             val audioMediaState =
                                 if (isStandalone) {
-                                    val mediaOpened = rememberArtifactMediaOpened()
-                                    val mediaPosition = rememberArtifactMediaPosition()
-                                    val mediaSpeed = rememberArtifactMediaSpeed()
-                                    val mediaMuted = rememberArtifactMediaMuted()
+                                    val mediaOpened = rememberSavedBoolean()
+                                    val mediaPosition = rememberSavedLong()
+                                    val mediaSpeed = rememberSavedFloat(1f)
+                                    val mediaMuted = rememberSavedBoolean()
                                     remember(mediaOpened, mediaPosition, mediaSpeed, mediaMuted) {
                                         ArtifactPreviewMediaState(
                                             mediaOpened,

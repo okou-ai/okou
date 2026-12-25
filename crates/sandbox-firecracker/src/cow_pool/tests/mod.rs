@@ -208,17 +208,20 @@ async fn wait_for_snapshot<F>(handle: &CowPoolHandle, predicate: F) -> CowPoolSn
 where
     F: Fn(&CowPoolSnapshot) -> bool,
 {
-    let deadline = StdInstant::now() + Duration::from_secs(1);
-    loop {
-        let snapshot = handle.snapshot().await;
-        if predicate(&snapshot) {
-            return snapshot;
-        }
-        assert!(
-            StdInstant::now() < deadline,
-            "condition not reached; last snapshot: {snapshot:?}"
-        );
-        tokio::task::yield_now().await;
+    let mut snapshots = handle.subscribe_snapshots();
+    let result = tokio::time::timeout(Duration::from_secs(1), snapshots.wait_for(|s| predicate(s)))
+        .await
+        .map(|r| r.map(|snapshot| *snapshot));
+    match result {
+        Ok(Ok(snapshot)) => snapshot,
+        Ok(Err(_)) => panic!(
+            "COW pool actor stopped before condition reached; last snapshot: {:?}",
+            *snapshots.borrow()
+        ),
+        Err(_) => panic!(
+            "condition not reached; last snapshot: {:?}",
+            *snapshots.borrow()
+        ),
     }
 }
 

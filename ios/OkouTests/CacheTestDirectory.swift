@@ -1,6 +1,9 @@
 import ChatData
+import ChatDataTestSupport
 import Foundation
 import XCTest
+
+@testable import Okou
 
 @MainActor
 final class CacheTestDirectory {
@@ -23,5 +26,16 @@ final class CacheTestDirectory {
     let cache = ChatCache(scope: scope, directory: url)
     caches.append(cache)
     return cache
+  }
+
+  func drafts(for fixture: ChatHTTPFixture) -> ChatDraftStorage {
+    ChatDraftStorage(scope: fixture.memberScope, directory: url)
+  }
+
+  func file(_ name: String, contents: Data) throws -> URL {
+    try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    let source = url.appending(path: name)
+    try contents.write(to: source)
+    return source
   }
 }

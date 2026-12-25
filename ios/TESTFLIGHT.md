@@ -5,15 +5,6 @@ PR updates `ios/version.txt`, `Config/Shared.xcconfig`, the release manifest, an
 its changelog. Merging that PR creates `ios-v<VERSION>` and runs
 `publish-ios-testflight` in `.github/workflows/release-please.yml`.
 
-`check-ios-release` starts when release-please identifies an iOS version.
-It checks the release's iOS routes against the production schema for the
-serving API commit. If they differ or the snapshot points to another commit,
-it waits for the release API to serve traffic. Both the callback domain and
-Apple's CDN must serve the release's Apple App Site Association document.
-Unrelated server builds and deployments can proceed in parallel. The check
-waits up to 20 minutes for changes to propagate. If it fails, verify the
-serving revision and domain association before rerunning the failed jobs.
-
 Like Desktop, publication uses GitHub-hosted macOS and the existing `production`
 environment approval. No local Mac, Apple account password, external beta review,
 or App Store release submission is part of routine publication. The release job

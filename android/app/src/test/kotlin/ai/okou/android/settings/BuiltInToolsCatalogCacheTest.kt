@@ -4,11 +4,8 @@ package ai.okou.android.settings
 
 import ai.okou.android.*
 import ai.okou.android.LatchGate
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.HttpRejection
-import ai.okou.android.api.httpError
-import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.auth.WorkspaceSession
+import ai.okou.android.api.*
+import ai.okou.android.auth.*
 import ai.okou.android.completeOnExit
 import ai.okou.android.runChatApiTest
 import ai.okou.android.runStep
@@ -18,10 +15,8 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
 import kotlin.time.TimeSource
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.builtins.SetSerializer
 import kotlinx.serialization.builtins.serializer
@@ -126,12 +121,9 @@ internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture(
             val clock = TestTimeSource()
             var isAuthorized = true
             var nextCatalog = CompletableDeferred(finance)
+            val service = toolsCatalog { nextCatalog.await() }
             val s =
-                builtInTools(
-                    service = toolsCatalog { nextCatalog.await() },
-                    authorized = { isAuthorized },
-                    catalogClock = clock,
-                )
+                builtInTools(service = service, authorized = { isAuthorized }, catalogClock = clock)
             runStep { s.show() }
             assertEquals(finance, s.cat.value)
             s.setForeground(false)
@@ -257,10 +249,8 @@ internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture(
                 .load(identity, "built-in-tools-disabled", SetSerializer(String.serializer()))
                 ?.readAt,
         )
-        assertEquals(
-            fixed,
-            cache.load(identity, "image-generation-model", String.serializer())?.readAt,
-        )
+        val actual = cache.load(identity, "image-generation-model", String.serializer())?.readAt
+        assertEquals(fixed, actual)
     }
 
     @Test
@@ -311,9 +301,7 @@ internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture(
         ) { api, ws, store, auth ->
             store.save(
                 api.identity,
-                DefaultModelRecord(
-                    DefaultModelPreference(null, null, emptyMap()),
-                ),
+                DefaultModelRecord(DefaultModelPreference(null, null, emptyMap())),
             )
             val dm = ws.defaultModel
             dm.openOverview()

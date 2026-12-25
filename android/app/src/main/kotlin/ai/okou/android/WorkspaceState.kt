@@ -79,16 +79,15 @@ import ai.okou.android.state.rememberConversationCodeVisit
 import ai.okou.android.state.rememberConversationFindHost
 import ai.okou.android.state.rememberConversationLinkPosition
 import ai.okou.android.state.rememberConversationLinkReturns
-import ai.okou.android.state.rememberConversationShareFocus
 import ai.okou.android.state.rememberConversationUiState
 import ai.okou.android.state.rememberDirectoryOpeningRow
 import ai.okou.android.state.rememberDirectoryReturnFocus
 import ai.okou.android.state.rememberDismissedComposerOptions
 import ai.okou.android.state.rememberForYouCardPositions
 import ai.okou.android.state.rememberForYouEditorState
-import ai.okou.android.state.rememberForYouEntryReturn
 import ai.okou.android.state.rememberHubArtifactNavigation
 import ai.okou.android.state.rememberRecoveryNewChatOrigin
+import ai.okou.android.state.rememberSavedBoolean
 import ai.okou.android.state.rememberWorkflowChatReturns
 import ai.okou.android.state.rememberWorkflowConnectorVisit
 import ai.okou.android.state.rememberWorkflowsRoute
@@ -762,7 +761,7 @@ internal fun rememberWorkspaceState(
     val navigationState = rememberWorkspaceNavigation(initialTarget = initialTarget)
     val forYouPositions = rememberForYouCardPositions()
     val forYouEditorState = rememberForYouEditorState()
-    val restoreForYouEntryState = rememberForYouEntryReturn()
+    val restoreForYouEntryState = rememberSavedBoolean()
     val linkReturnsState = rememberConversationLinkReturns()
     val recoveryNewChatOriginState = rememberRecoveryNewChatOrigin()
     val linkPositionState = rememberConversationLinkPosition()
@@ -1068,7 +1067,7 @@ internal fun WorkspaceDerivedStateHost(
         remember(models.chats, target) { WorkspaceConversationScopedState() }
     state.chrome.listUndoFocus = remember(models.listOwner, showChatList) { DirectoryReturnFocus() }
     state.chrome.restoreShareFocusState =
-        rememberConversationShareFocus((target as? WorkspaceTarget.Chat)?.id)
+        key((target as? WorkspaceTarget.Chat)?.id) { rememberSavedBoolean() }
 
     val expandedCode = listWidth != null && codeVisit?.expanded == true
     val expandedCodeVisit = codeVisit?.takeIf { expandedCode }

@@ -541,7 +541,8 @@ async function safeMcpError(
   if (
     signal.aborted ||
     Date.now() >= deadline.at ||
-    error instanceof McpDeadlineError
+    error instanceof McpDeadlineError ||
+    (error instanceof SdkError && error.code === SdkErrorCode.RequestTimeout)
   ) {
     return deadline.failure();
   }

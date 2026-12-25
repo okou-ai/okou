@@ -1,13 +1,9 @@
 package ai.okou.android.updates
 
 import ai.okou.android.api.ApiFailure
-import java.io.File
-import java.io.IOException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
+import java.io.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -42,10 +38,8 @@ class AppUpdateRecoveryTest {
             assertNull(owner.ui.selectedRelease)
             assertFalse(owner.ui.canInstall)
             assertEquals(0, service.checks)
-            assertEquals(
-                saved.copy(blocked = true, minimum = latest.version, target = null),
-                store.record,
-            )
+            val expected = saved.copy(blocked = true, minimum = latest.version, target = null)
+            assertEquals(expected, store.record)
 
             createOwner(ControlledUpdates(), MemoryUpdateStore(store.record)).use { restarted ->
                 runCurrent()
@@ -71,9 +65,7 @@ class AppUpdateRecoveryTest {
         val selected = updateRelease()
         val latest = updateRelease("0.14.0")
         val store =
-            MemoryUpdateStore(
-                UpdateRecord("0.12.0", UpdateInfo(null, latest), target = selected),
-            )
+            MemoryUpdateStore(UpdateRecord("0.12.0", UpdateInfo(null, latest), target = selected))
         val (service, verification) =
             pendingVerification {
                 recoverFailure = UpdateProblem.Integrity
@@ -94,12 +86,7 @@ class AppUpdateRecoveryTest {
     fun rejectionDuringLoadMergesTheStrongerFloorAndKeepsAnEligiblePackage() = runTest {
         val selected = updateRelease("0.14.0")
         val optional =
-            UpdateRecord(
-                "0.12.0",
-                UpdateInfo(null, selected),
-                checkedAt = 123,
-                target = selected,
-            )
+            UpdateRecord("0.12.0", UpdateInfo(null, selected), checkedAt = 123, target = selected)
         for (saved in listOf(optional, optional.copy(blocked = true, minimum = selected.version))) {
             val load = CompletableDeferred<Unit>()
             val store = MemoryUpdateStore(saved).apply { heldLoad = load }
@@ -130,13 +117,8 @@ class AppUpdateRecoveryTest {
     @Test
     fun slowRequirementSaveDoesNotRepeatTheVisibleStartupCheck() = runTest {
         val selected = updateRelease()
-        val saved =
-            UpdateRecord(
-                "0.12.0",
-                UpdateInfo(null, selected),
-                checkedAt = 999_000,
-                target = selected,
-            )
+        val info = UpdateInfo(null, selected)
+        val saved = UpdateRecord("0.12.0", info, checkedAt = 999_000, target = selected)
         val save = CompletableDeferred<Unit>()
         val store = MemoryUpdateStore(saved).apply { heldSave = save }
         val (service, verification) =
@@ -152,10 +134,8 @@ class AppUpdateRecoveryTest {
             assertEquals(1, service.checks)
 
             release(save)
-            assertEquals(
-                saved.copy(blocked = true, minimum = "0.14.0", target = null),
-                store.record,
-            )
+            val expected = saved.copy(blocked = true, minimum = "0.14.0", target = null)
+            assertEquals(expected, store.record)
             advanceTimeBy(600_000)
             assertEquals(1, service.checks)
             runCurrent()

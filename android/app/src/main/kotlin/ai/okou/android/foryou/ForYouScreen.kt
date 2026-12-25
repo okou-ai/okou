@@ -36,7 +36,7 @@ import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.state.ForYouFocusReturn
 import ai.okou.android.state.RecentPageState
-import ai.okou.android.state.rememberForYouFocusReturn
+import ai.okou.android.state.rememberSavedNullableEnum
 import android.os.SystemClock
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.AnimatedContent
@@ -383,7 +383,7 @@ internal fun ForYouScreen(
                         cardPositions.Content(front.id) {
                             // Each card keeps its own focus return, so a handled card's return
                             // never lands on the next; the dock sets the front card's.
-                            val focusReturn = rememberForYouFocusReturn()
+                            val focusReturn = rememberSavedNullableEnum<ForYouFocusReturn>()
                             if (selected) SideEffect { dockFocus.focusReturn = focusReturn }
                             val active = selected && LocalDestinationInteractive.current
                             ForYouCardBody(

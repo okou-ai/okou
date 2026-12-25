@@ -130,6 +130,26 @@ import androidx.compose.runtime.saveable.rememberSaveable
             ),
         )
 
+    def test_stale_boundaries_check_reports_missing_and_unused_entries(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            boundaries = sorted(audit.BOUNDARIES)
+            for boundary in boundaries:
+                file = root / boundary
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text("import androidx.compose.runtime.saveable.rememberSaveable\n")
+            self.assertEqual([], audit.violations(root, check_stale_boundaries=True))
+
+            missing = boundaries[0]
+            unused = boundaries[1]
+            (root / missing).unlink()
+            (root / unused).write_text("package ai.okou.android.state\nval pure = 1\n")
+
+            errors = audit.violations(root, check_stale_boundaries=True)
+            self.assertEqual(2, len(errors), errors)
+            self.assertIn(f"{missing}: unused BOUNDARIES entry", errors[0])
+            self.assertIn(f"{unused}: unused BOUNDARIES entry", errors[1])
+
 
 if __name__ == "__main__":
     unittest.main()

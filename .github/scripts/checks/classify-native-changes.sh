@@ -41,6 +41,7 @@ while IFS= read -r -d '' path; do
       crates/okou-node/* | crates/ably-subscriber/* | ios/scripts/build-cache.py | \
       .github/actions/setup-ios-build-cache/publish/* | .github/actions/restore-desktop-cache/* | \
       .github/actions/setup-r2-sccache/* | .github/scripts/report-sccache-stats.sh | \
+      .github/scripts/r2_cache_core.py | \
       .github/scripts/checks/changed-base-ref.sh | .github/scripts/checks/classify-native-changes.sh | \
       .github/scripts/resolve-app-preview-url.sh | .github/scripts/resolve-build-commit-sha.sh | \
       .github/scripts/artifacts/*desktop* | .github/scripts/artifacts/r2-copy.sh | \

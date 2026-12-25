@@ -1,11 +1,8 @@
 package ai.okou.android.state
 
 import ai.okou.android.CommittedSearchInput
-import ai.okou.android.settings.ModelPickerPage
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.text.TextRange
@@ -26,19 +23,6 @@ enum class SettingsDestination {
     OpenSourceLicenses,
     OpenSourceLicenseDetail,
 }
-
-@Composable
-fun rememberModelPickerPage(): MutableState<ModelPickerPage> = rememberSaveable {
-    mutableStateOf(ModelPickerPage.Settings)
-}
-
-@Composable
-fun rememberSettingsReturnFocus(): MutableState<SettingsDestination?> = rememberSaveable {
-    mutableStateOf(null)
-}
-
-@Composable
-fun rememberLicenseDetailId(): MutableState<String?> = rememberSaveable { mutableStateOf(null) }
 
 @Composable
 fun rememberLicenseSearchInput(): CommittedSearchInput =
