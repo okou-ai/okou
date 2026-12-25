@@ -1,9 +1,9 @@
-import { useMemo } from "react";
 import { CapabilityHomePage } from "./capability-home-page.tsx";
 import { useGet, useSet, useLastResolved } from "ccstate-react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { user$ } from "../../signals/auth.ts";
+import { wordSegmenter$ } from "../../signals/locale-formatters.ts";
 
 import {
   chatGreetingShouldAnimate$,
@@ -165,6 +165,7 @@ const OPENING_PUNCTUATION = /^[\p{Ps}\p{Pi}¿¡]+$/u;
 const TRAILING_WHITESPACE = /\s+$/;
 
 interface GreetingToken {
+  readonly start: number;
   readonly word: string;
   readonly trailingWhitespace: string;
 }
@@ -183,15 +184,32 @@ function isCompoundHyphenGap(gap: string): boolean {
   return gap === "-" || gap === "\u2010" || gap === "\u2011";
 }
 
-function splitTrailingWhitespace(slice: string): GreetingToken {
+function splitTrailingWhitespace(slice: string, start: number): GreetingToken {
   const match = TRAILING_WHITESPACE.exec(slice);
   if (!match) {
-    return { word: slice, trailingWhitespace: "" };
+    return { start, word: slice, trailingWhitespace: "" };
   }
   return {
+    start,
     word: slice.slice(0, match.index),
     trailingWhitespace: match[0],
   };
+}
+
+function findSegmentSplit(
+  raw: readonly Intl.SegmentData[],
+  currentIdx: number,
+  nextIdx: number,
+): number {
+  let split = raw[nextIdx].index;
+  for (let g = nextIdx - 1; g > currentIdx; g -= 1) {
+    if (OPENING_PUNCTUATION.test(raw[g].segment)) {
+      split = raw[g].index;
+    } else {
+      break;
+    }
+  }
+  return split;
 }
 
 function segmentGreeting(
@@ -201,7 +219,7 @@ function segmentGreeting(
   if (text.length === 0) {
     return [];
   }
-  const raw = Array.from(segmenter.segment(text));
+  const raw = [...segmenter.segment(text)];
   const wordIndices: number[] = [];
   for (let i = 0; i < raw.length; i += 1) {
     if (raw[i].isWordLike) {
@@ -209,76 +227,45 @@ function segmentGreeting(
     }
   }
   if (wordIndices.length === 0) {
-    return [splitTrailingWhitespace(text)];
+    return [splitTrailingWhitespace(text, 0)];
   }
   const tokens: GreetingToken[] = [];
   let segmentStart = 0;
   for (let w = 0; w < wordIndices.length; w += 1) {
     if (w === wordIndices.length - 1) {
-      tokens.push(splitTrailingWhitespace(text.slice(segmentStart)));
+      tokens.push(
+        splitTrailingWhitespace(text.slice(segmentStart), segmentStart),
+      );
       continue;
     }
-    const current = raw[wordIndices[w]];
+    const currentIdx = wordIndices[w];
     const nextIdx = wordIndices[w + 1];
+    const current = raw[currentIdx];
     const next = raw[nextIdx];
     const gapStart = current.index + current.segment.length;
     if (isCompoundHyphenGap(text.slice(gapStart, next.index))) {
       continue;
     }
-    let split = next.index;
-    for (let g = nextIdx - 1; g > wordIndices[w]; g -= 1) {
-      if (OPENING_PUNCTUATION.test(raw[g].segment)) {
-        split = raw[g].index;
-      } else {
-        break;
-      }
-    }
-    tokens.push(splitTrailingWhitespace(text.slice(segmentStart, split)));
+    const split = findSegmentSplit(raw, currentIdx, nextIdx);
+    tokens.push(
+      splitTrailingWhitespace(text.slice(segmentStart, split), segmentStart),
+    );
     segmentStart = split;
   }
   return tokens;
 }
 
-/**
- * The greeting arrives one word at a time, and nothing is ever cut.
- *
- * Locale-aware word segmentation keeps punctuation attached to its word and
- * omits synthetic spaces for scripts without word spaces (such as Chinese and
- * Japanese). Each word is its own `inline-block` sitting in its final position
- * from the first frame, so the only thing that changes is the word's own ink.
- * Once the entrance settles, the greeting collapses to plain text with no extra
- * spans or animation styles.
- *
- * Any trailing whitespace belongs to the outer span, not to the animated box,
- * so a word's blur cannot smear into its neighbour's gap.
- */
-function GreetingTokens({ text }: { text: string }) {
-  const { i18n } = useTranslation();
-  const animate = useGet(chatGreetingShouldAnimate$);
+function AnimatingGreetingTokens({ text }: { text: string }) {
+  const segmenter = useGet(wordSegmenter$);
   const onAnimationComplete = useSet(finishChatGreetingEntrance$);
-  const locale = i18n.resolvedLanguage ?? i18n.language;
-  const segmenter = useMemo(() => {
-    return animate ? new Intl.Segmenter(locale, { granularity: "word" }) : null;
-  }, [animate, locale]);
-  const tokens = useMemo(() => {
-    return segmenter ? segmentGreeting(text, segmenter) : [];
-  }, [segmenter, text]);
-
-  if (!animate) {
-    return (
-      <span aria-hidden data-slot="chat-tagline-text">
-        {text}
-      </span>
-    );
-  }
-
+  const tokens = segmentGreeting(text, segmenter);
   const stepMs = greetingStepMs(tokens.length);
 
   return (
     <span aria-hidden data-slot="chat-tagline-text" data-greeting-entering>
       {tokens.map((item, index) => {
         return (
-          <span key={`${String(index)}-${item.word}`}>
+          <span key={item.start}>
             <span
               data-slot="chat-tagline-word"
               className="inline-block motion-safe:animate-chat-greeting-token"
@@ -297,6 +284,32 @@ function GreetingTokens({ text }: { text: string }) {
       })}
     </span>
   );
+}
+
+/**
+ * The greeting arrives one word at a time, and nothing is ever cut.
+ *
+ * Locale-aware word segmentation keeps punctuation attached to its word and
+ * omits synthetic spaces for scripts without word spaces (such as Chinese and
+ * Japanese). Each word is its own `inline-block` sitting in its final position
+ * from the first frame, so the only thing that changes is the word's own ink.
+ * Once the entrance settles, the greeting collapses to plain text with no extra
+ * spans or animation styles.
+ *
+ * Any trailing whitespace belongs to the outer span, not to the animated box,
+ * so a word's blur cannot smear into its neighbour's gap.
+ */
+function GreetingTokens({ text }: { text: string }) {
+  const animate = useGet(chatGreetingShouldAnimate$);
+  if (!animate) {
+    return (
+      <span aria-hidden data-slot="chat-tagline-text">
+        {text}
+      </span>
+    );
+  }
+
+  return <AnimatingGreetingTokens text={text} />;
 }
 
 function WorkspaceGreeting() {

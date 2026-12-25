@@ -34,11 +34,11 @@ struct NewChatGreeting: View {
     }
     .onChange(of: canReveal, initial: true) { _, ready in
       guard ready, !revealed else { return }
-      startEntrance()
+      startEntrance(segmentCount: segments.count)
     }
     .onChange(of: text) { _, _ in
       guard revealed, !finished, !reduceMotion else { return }
-      advanceEntrance()
+      advanceEntrance(segmentCount: NewChatGreetingSegments.ranges(in: text).count)
     }
     .onChange(of: reduceMotion) { _, reduced in
       guard reduced, revealed else { return }
@@ -78,19 +78,18 @@ struct NewChatGreeting: View {
     return combined
   }
 
-  private func startEntrance() {
+  private func startEntrance(segmentCount: Int) {
     revealed = true
     if reduceMotion {
       finished = true
       return
     }
-    advanceEntrance()
+    advanceEntrance(segmentCount: segmentCount)
   }
 
-  private func advanceEntrance() {
-    let segments = NewChatGreetingSegments.ranges(in: text)
-    let step = NewChatGreetingSegments.stepDuration(segmentCount: segments.count)
-    let totalDuration = OkouMotion.greetingWordDuration + Double(segments.count) * step
+  private func advanceEntrance(segmentCount: Int) {
+    let step = NewChatGreetingSegments.stepDuration(segmentCount: segmentCount)
+    let totalDuration = OkouMotion.greetingWordDuration + Double(segmentCount) * step
     let remaining = max(0, totalDuration - elapsed)
     guard remaining > 0 else {
       elapsed = totalDuration
@@ -246,17 +245,12 @@ private struct GreetingAvatarEntrance: ViewModifier {
   let reduceMotion: Bool
 
   func body(content: Content) -> some View {
-    if settled {
-      content
-    } else if reduceMotion {
-      content.opacity(revealed ? 1 : 0)
-    } else {
-      content
-        .opacity(revealed ? 1 : 0)
-        .blur(radius: revealed ? 0 : OkouMotion.greetingWordBlur)
-        .offset(y: revealed ? 0 : OkouMotion.greetingWordRise)
-        .animation(OkouMotion.greetingWord, value: revealed)
-    }
+    let staticAppearance = settled || reduceMotion
+    content
+      .opacity(revealed ? 1 : 0)
+      .blur(radius: revealed || staticAppearance ? 0 : OkouMotion.greetingWordBlur)
+      .offset(y: revealed || staticAppearance ? 0 : OkouMotion.greetingWordRise)
+      .animation(staticAppearance ? nil : OkouMotion.greetingWord, value: revealed)
   }
 }
 

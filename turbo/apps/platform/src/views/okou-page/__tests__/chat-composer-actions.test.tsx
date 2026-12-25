@@ -653,9 +653,7 @@ test("chat-mentions-003 revised Home draft retains the selected conversation aft
   expect(location.pathname).toBe("/");
 });
 
-test(
-  "The greeting shows its complete sentence, one box per word, and collapses to plain text after settling",
-  async () => {
+test("The greeting shows its complete sentence, one box per word, and collapses to plain text after settling", async () => {
   // A desktop window whose user asks for reduced motion.
   context.mocks.browser.matchMedia((query) => {
     return [
@@ -696,6 +694,7 @@ test.each(["zh-Hans", "ja-JP", "fr-FR"] as const)(
   "Multilingual greeting in %s segments without orphan punctuation or synthetic spaces",
   async (locale) => {
     context.mocks.browser.cookie(`__Secure-okou-locale=v1.${locale}`);
+    context.mocks.data.userPreferences({ locale, timezone: "UTC" });
     await setupPage({ context, path: "/" });
     await waitFor(() => {
       expect(document.documentElement).toHaveAttribute("lang", locale);

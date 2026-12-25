@@ -206,7 +206,7 @@ internal class NewConversationWelcomeTest {
 
     @Test
     fun cjkGreetingStaggersAcrossSegmentsAndWrapsCenteredAtLargeFontScale() {
-        val text = "今天有什么新想法，Alexander？"
+        val text = "今天有什么新想法，Mia"
         compose.runWithManualClock {
             compose.setOkouContent {
                 val baseConfig = LocalConfiguration.current
@@ -254,13 +254,13 @@ internal class NewConversationWelcomeTest {
                 "Expected narrow 200% fontScale CJK greeting to wrap onto multiple lines",
                 bounds.bottom - bounds.top > 130.dp,
             )
-            val bottomBandStart = (settled.height * 3) / 4
+            val bottomBandStart = (settled.height - 40).coerceAtLeast(0)
             val horizontalMargins = horizontalInkMargins(settled, bottomBandStart, settled.height)
             assertNotNull("Expected visible wrapped text pixels in lower band", horizontalMargins)
             val (leftMargin, rightMargin) = checkNotNull(horizontalMargins)
             assertTrue(
                 "Expected wrapped line to stay centered (left=$leftMargin, right=$rightMargin)",
-                abs(leftMargin - rightMargin) <= 16,
+                leftMargin >= 8 && rightMargin >= 8 && abs(leftMargin - rightMargin) <= 16,
             )
         }
     }

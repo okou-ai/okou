@@ -634,7 +634,7 @@ internal fun segmentGreeting(text: String, locale: Locale): List<GreetingSegment
                     segmentStart,
                     text.length,
                     trimTrailingWhitespace(text, segmentStart, text.length),
-                )
+                ),
             )
         } else {
             val gapStart = wordRanges[index].last + 1
@@ -654,7 +654,7 @@ internal fun segmentGreeting(text: String, locale: Locale): List<GreetingSegment
                     segmentStart,
                     split,
                     trimTrailingWhitespace(text, segmentStart, split),
-                )
+                ),
             )
             segmentStart = split
         }
@@ -703,8 +703,8 @@ private class GreetingLayerPiece(
 /**
  * The new-chat greeting, stacked and centred: Okou's avatar over [text], laid out as one native
  * centered heading paragraph whose locale-segmented words arrive one by one. Reduced motion and
- * settled greetings skip segmentation and layers, drawing [text] directly. TalkBack reads [text]
- * as one sentence.
+ * settled greetings skip segmentation and layers, drawing [text] directly. TalkBack reads [text] as
+ * one sentence.
  */
 @Composable
 internal fun ConversationGreeting(text: String, modifier: Modifier = Modifier) {
@@ -811,12 +811,12 @@ internal fun ConversationGreeting(text: String, modifier: Modifier = Modifier) {
                                     }
                                 if (clipTop < bounds.top) {
                                     clipPath.addRect(
-                                        Rect(bounds.left, clipTop, bounds.right, bounds.top)
+                                        Rect(bounds.left, clipTop, bounds.right, bounds.top),
                                     )
                                 }
                                 if (clipBottom > bounds.bottom) {
                                     clipPath.addRect(
-                                        Rect(bounds.left, bounds.bottom, bounds.right, clipBottom)
+                                        Rect(bounds.left, bounds.bottom, bounds.right, clipBottom),
                                     )
                                 }
                                 val layerLeft = floor(bounds.left) - blurPadPx
@@ -837,7 +837,7 @@ internal fun ConversationGreeting(text: String, modifier: Modifier = Modifier) {
                                         segmentIndex = segmentIndex,
                                         drawX = layerLeft,
                                         drawY = layerTop,
-                                    )
+                                    ),
                                 )
                             }
                         }
