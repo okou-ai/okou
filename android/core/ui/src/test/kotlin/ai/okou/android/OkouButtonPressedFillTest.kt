@@ -101,6 +101,8 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
         var outlineCompositions = 0
         var cardCompositions = 0
         var textCompositions = 0
+        var observedActionRipple = false
+        var actionRipple: RippleConfiguration? = null
         compose.setOkouContent {
             okou = LocalOkouColors.current
             // Suppress platform press ripple, whose fade runs on wall-clock time in Robolectric,
@@ -112,7 +114,12 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
                         modifier = Modifier.testTag("primary_action"),
                         treatment = OkouActionTreatment.Primary,
                     ) {
-                        SideEffect { primaryCompositions++ }
+                        val currentRipple = LocalRippleConfiguration.current
+                        SideEffect {
+                            observedActionRipple = true
+                            actionRipple = currentRipple
+                            primaryCompositions++
+                        }
                         Text("Save")
                     }
                     OkouActionSurface(
@@ -145,6 +152,8 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
             }
         }
         compose.waitForIdle()
+        assertTrue(observedActionRipple)
+        assertNull(actionRipple)
 
         assertEquals(
             "Card action surface keeps 44dp visual height inside 48dp touch target",
