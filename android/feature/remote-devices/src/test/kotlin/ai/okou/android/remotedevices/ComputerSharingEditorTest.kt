@@ -55,20 +55,23 @@ internal class ComputerSharingEditorTest : RemoteDeviceDirectoryFixture() {
         h: Harness,
         editor: ComputerEditor.Sharing,
         mode: SharingAudienceMode,
-    ) = editor.selectMode(mode, currentSharing(h, editor.deviceId), currentVisibleIds(h, editor))
+    ) {
+        editor.selectMode(mode, currentSharing(h, editor.deviceId), currentVisibleIds(h, editor))
+    }
 
     private fun toggleMember(
         h: Harness,
         editor: ComputerEditor.Sharing,
         userId: String,
         checked: Boolean,
-    ) =
+    ) {
         editor.toggleMember(
             userId,
             checked,
             currentSharing(h, editor.deviceId),
             currentVisibleIds(h, editor),
         )
+    }
 
     @Test
     fun returningToSavedAudienceFollowsSubsequentRemoteDirectoryUpdate() = runHarness { h ->
@@ -344,6 +347,24 @@ internal class ComputerSharingEditorTest : RemoteDeviceDirectoryFixture() {
         invalidateDevices(h)
         assertEquals(SharingAudienceMode.Organization, currentForm(h, editor).mode)
         assertFalse(currentForm(h, editor).canSave)
+
+        // Switching modes when only a removed member was confirmed does not keep that removed ID
+        // in the draft if orgMembers later clears on access denial.
+        h.service.listDevicesHandler = {
+            listOf(device.copy(sharing = Members(listOf("u-removed"))))
+        }
+        invalidateDevices(h)
+        selectMode(h, editor, SharingAudienceMode.Organization)
+        h.service.listDevicesHandler = { listOf(device.copy(sharing = Private)) }
+        invalidateDevices(h)
+        selectMode(h, editor, SharingAudienceMode.Members)
+        h.service.orgMembersHandler = { throw httpError(403, message = "Forbidden") }
+        runStep { h.model.loadOrgMembers(force = true) }
+        assertNull(h.ui.orgMembers)
+        val afterModeSwitchAndDenied = currentForm(h, editor)
+        assertEquals(emptySet<String>(), afterModeSwitchAndDenied.selectedIds)
+        assertFalse(afterModeSwitchAndDenied.valid)
+        assertFalse(afterModeSwitchAndDenied.canSave)
     }
 
     @Test

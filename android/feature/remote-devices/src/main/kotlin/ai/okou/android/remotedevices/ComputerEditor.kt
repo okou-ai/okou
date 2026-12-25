@@ -50,8 +50,11 @@ internal sealed class ComputerEditor(val deviceId: String) {
             confirmed: RemoteDeviceSharingAudience,
             visibleMemberIds: Set<String>?,
         ) {
-            val base = draft ?: SharingDraft(confirmed)
-            updateDraft(base.copy(mode = mode), confirmed, visibleMemberIds)
+            updateDraft(
+                SharingDraft(mode, currentSelectedIds(confirmed, visibleMemberIds)),
+                confirmed,
+                visibleMemberIds,
+            )
         }
 
         fun toggleMember(
@@ -60,11 +63,7 @@ internal sealed class ComputerEditor(val deviceId: String) {
             confirmed: RemoteDeviceSharingAudience,
             visibleMemberIds: Set<String>?,
         ) {
-            val current =
-                effectiveSharingMemberIds(
-                    (draft ?: SharingDraft(confirmed)).selectedIds,
-                    visibleMemberIds,
-                )
+            val current = currentSelectedIds(confirmed, visibleMemberIds)
             val next = if (checked) current + userId else current - userId
             updateDraft(
                 SharingDraft(SharingAudienceMode.Members, next),
@@ -82,6 +81,15 @@ internal sealed class ComputerEditor(val deviceId: String) {
                 draft = null
             }
         }
+
+        private fun currentSelectedIds(
+            confirmed: RemoteDeviceSharingAudience,
+            visibleMemberIds: Set<String>?,
+        ): Set<String> =
+            effectiveSharingMemberIds(
+                (draft ?: SharingDraft(confirmed)).selectedIds,
+                visibleMemberIds,
+            )
 
         private fun updateDraft(
             next: SharingDraft,
