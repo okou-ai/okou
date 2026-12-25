@@ -251,6 +251,7 @@ jobs:
         name: Authorize R2 cache downloads
         if: >-
           github.actor != 'dependabot[bot]' &&
+          (github.job != 'staging-cache-seed' || env.STUDY_SEED == 'history') &&
           (github.event_name == 'merge_group' || github.ref == 'refs/heads/main' ||
            (github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]' &&
             github.event.pull_request.head.repo.full_name == github.repository)) &&
@@ -269,7 +270,7 @@ jobs:
           [[ -n "$AWS_ACCESS_KEY_ID" && -n "$AWS_SECRET_ACCESS_KEY" ]]
           [[ "$R2_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ && "$R2_BUCKET_NAME" == *-dev ]]
           case "$GITHUB_JOB" in
-            build-preview) caches=(staging-compilation) ;;
+            build-preview|staging-cache-seed) caches=(staging-compilation) ;;
             test-packages|build-test) caches=(simulator-dependencies simulator-compilation) ;;
             *) exit 1 ;;
           esac
@@ -673,6 +674,141 @@ jobs:
             echo '- Unsigned IPA for BrowserStack re-signing; not directly installable on a personal iPhone.'
             echo '- Uses staging services and Clerk TEST; no TestFlight publication.'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # Draft-only simulation of a new Staging key. Neither arm writes a shared cache.
+  staging-cache-seed:
+    needs: prepare-package-sources
+    if: >-
+      !cancelled() && needs.prepare-package-sources.result == 'success' &&
+      github.event_name == 'pull_request' && github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'perf/ios-staging-cache-cap-1225'
+    runs-on: xcode-27
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [history, capped]
+    env: &staging-study-env
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+      OKOU_STAGING_CLERK_PUBLISHABLE_KEY: ${{ vars.CLERK_PUBLISHABLE_KEY_PREVIEW }}
+      PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      STUDY_SEED: ${{ matrix.seed }}
+    steps:
+      - *authorize-ios-cache
+      - &study-checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: ${{ env.IOS_PR_PATHS }}
+      - &study-sources
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ios-package-sources-${{ github.sha }}
+          path: ${{ runner.temp }}/ios-package-sources
+      - &study-workspace
+        name: Configure an isolated Staging workspace
+        run: |
+          set -euo pipefail
+          echo "IOS_ARCHIVE_DIR=$RUNNER_TEMP/okou-ios-promotion" >> "$GITHUB_ENV"
+          echo "IOS_PACKAGE_SOURCES_DIR=$RUNNER_TEMP/ios-package-sources" >> "$GITHUB_ENV"
+          git config --global --add include.path "$RUNNER_TEMP/okou-ios-promotion/package-sources.gitconfig"
+      - name: Inherit the verified main cache only in the control
+        if: matrix.seed == 'history'
+        id: inherited
+        uses: ./.github/actions/setup-ios-build-cache
+        with:
+          target: staging
+      - name: Validate the comparison and build the same revision in both arms
+        timeout-minutes: 20
+        env:
+          MATCHED: ${{ steps.inherited.outputs.compilation-matched-key }}
+        run: |
+          set -euo pipefail
+          cache="$IOS_ARCHIVE_DIR/DerivedData/CompilationCache.noindex"
+          if [[ "$STUDY_SEED" == history ]]; then
+            test -n "$MATCHED"
+            test -d "$cache"
+            size=$(jq -er '.size' "$RUNNER_TEMP/ios-r2-staging-compilation.json")
+            echo "Inherited $size bytes"
+            # Both replays require a control above the proposed inheritance limit.
+            (( size > 768 * 1024 * 1024 ))
+          else
+            test ! -e "$cache"
+          fi
+          bash ios/scripts/build-preview.sh
+      - name: Pack only the compiler cache using the main writer's format
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/seed"
+          cd "$RUNNER_TEMP/seed"
+          archive=$(command -v gtar || command -v tar)
+          "$archive" --zstd -cf cache.tar.zst -C "$IOS_ARCHIVE_DIR/DerivedData/CompilationCache.noindex" .
+          wc -c cache.tar.zst
+          shasum -a 256 cache.tar.zst > checksum
+      - name: Keep the seed private to this experiment
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: staging-seed-${{ matrix.seed }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/seed
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
+  staging-cache-replay:
+    needs: staging-cache-seed
+    if: "!cancelled() && needs.staging-cache-seed.result == 'success'"
+    runs-on: xcode-27
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        sample: [unchanged, edit-1, edit-2]
+        seed: [history, capped]
+    env: *staging-study-env
+    steps:
+      - *study-checkout
+      - *study-sources
+      - *study-workspace
+      - name: Apply the same one-file change only to disposable edit builds
+        if: matrix.sample != 'unchanged'
+        run: |
+          set -euo pipefail
+          file=ios/Okou/Features/ChatDetail/MessageMarkdownCache.swift
+          grep -Fq 'entryLimit: Int = 256' "$file"
+          sed -i '' 's/entryLimit: Int = 256/entryLimit: Int = 257/' "$file"
+          grep -Fq 'entryLimit: Int = 257' "$file"
+          git diff -- "$file"
+      - name: Download the seed on a fresh Mac
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: staging-seed-${{ matrix.seed }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/seed
+      - name: Verify and unpack the compiler cache
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/seed"
+          wc -c cache.tar.zst
+          shasum -a 256 -c checksum
+          cache="$IOS_ARCHIVE_DIR/DerivedData/CompilationCache.noindex"
+          test ! -e "$cache"
+          mkdir -p "$cache"
+          archive=$(command -v gtar || command -v tar)
+          "$archive" --zstd -xf cache.tar.zst -C "$cache"
+      - name: Build and validate the replayed Staging device IPA
+        timeout-minutes: 20
+        run: bash ios/scripts/build-preview.sh
+      - name: Retain only the unchanged device builds for verification
+        if: matrix.sample == 'unchanged'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: staging-replay-${{ matrix.seed }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ env.IOS_ARCHIVE_DIR }}/preview
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 2
 
   ci-gate-ios:
     needs:
