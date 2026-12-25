@@ -847,8 +847,10 @@ internal fun ConversationGreeting(text: String, modifier: Modifier = Modifier) {
                                 val piece = pieces[i]
                                 val delayMillis = (piece.segmentIndex + 1) * stepMillis
                                 val raw =
-                                    ((now - delayMillis) / OkouMotion.greetingWordMillis)
-                                        .coerceIn(0f, 1f)
+                                    ((now - delayMillis) / OkouMotion.greetingWordMillis).coerceIn(
+                                        0f,
+                                        1f,
+                                    )
                                 val entered = OkouMotion.greetingWordEasing.transform(raw)
                                 if (entered <= 0f) continue
                                 val layer = piece.layer

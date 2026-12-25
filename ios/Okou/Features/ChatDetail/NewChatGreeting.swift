@@ -9,6 +9,7 @@ struct NewChatGreeting: View {
   @State private var elapsed: Double = 0
   @State private var finished = false
   @State private var animationGeneration = 0
+  @State private var entranceStartedAt: ContinuousClock.Instant?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.workspaceChatPresentation) private var presentation
 
@@ -36,9 +37,9 @@ struct NewChatGreeting: View {
       guard ready, !revealed else { return }
       startEntrance(segmentCount: segments.count)
     }
-    .onChange(of: text) { _, _ in
+    .onChange(of: text) { _, newText in
       guard revealed, !finished, !reduceMotion else { return }
-      advanceEntrance(segmentCount: NewChatGreetingSegments.ranges(in: text).count)
+      advanceEntrance(segmentCount: NewChatGreetingSegments.ranges(in: newText).count)
     }
     .onChange(of: reduceMotion) { _, reduced in
       guard reduced, revealed else { return }
@@ -90,7 +91,17 @@ struct NewChatGreeting: View {
   private func advanceEntrance(segmentCount: Int) {
     let step = NewChatGreetingSegments.stepDuration(segmentCount: segmentCount)
     let totalDuration = OkouMotion.greetingWordDuration + Double(segmentCount) * step
-    let remaining = max(0, totalDuration - elapsed)
+    if entranceStartedAt != nil, abs(totalDuration - elapsed) < 0.0001 {
+      return
+    }
+    let now = ContinuousClock.now
+    let startedAt = entranceStartedAt ?? now
+    entranceStartedAt = startedAt
+    let delta = now - startedAt
+    let currentElapsed = max(
+      0,
+      Double(delta.components.seconds) + Double(delta.components.attoseconds) * 1e-18)
+    let remaining = max(0, totalDuration - currentElapsed)
     guard remaining > 0 else {
       elapsed = totalDuration
       finished = true

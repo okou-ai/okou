@@ -21,6 +21,9 @@ import { HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { mockClerkSessionTransitioning } from "../../../__tests__/mock-auth.ts";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
+import frFRCommon from "../../../i18n/locales/fr-FR/common.json";
+import jaJPCommon from "../../../i18n/locales/ja-JP/common.json";
+import zhHansCommon from "../../../i18n/locales/zh-Hans/common.json";
 import { buildMockV2ModelsResponse } from "../../../mocks/handlers/api-models.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { SIDEBAR_DESKTOP_MEDIA_QUERY } from "../sidebar-breakpoint.ts";
@@ -690,12 +693,50 @@ test("The greeting shows its complete sentence, one box per word, and collapses 
   expect(heading.textContent).toBe(sentence);
 });
 
-test.each(["zh-Hans", "ja-JP", "fr-FR"] as const)(
-  "Multilingual greeting in %s segments without orphan punctuation or synthetic spaces",
-  async (locale) => {
+test.each([
+  {
+    locale: "zh-Hans",
+    resource: zhHansCommon,
+    expectedPattern: /[\u4E00-\u9FFF]/u,
+    forbiddenBoxes: ["？", "。"],
+    forbiddenSubstrings: [],
+  },
+  {
+    locale: "ja-JP",
+    resource: jaJPCommon,
+    expectedPattern: /[\u3040-\u30FF]/u,
+    forbiddenBoxes: ["？", "。"],
+    forbiddenSubstrings: ["?", " さん", " が"],
+  },
+  {
+    locale: "fr-FR",
+    resource: frFRCommon,
+    expectedPattern:
+      /Bon retour|Quel est|Content de|À quoi|Une autre|Prêt à|a rejoint|J'ai gardé|Faisons|Le café|Je savais|Qu'est-ce|De nouvelles|Juste à|Sur quoi|Comme d'habitude/u,
+    forbiddenBoxes: ["?"],
+    forbiddenSubstrings: [" ?"],
+  },
+] as const)(
+  "Multilingual greeting in $locale segments without orphan punctuation or synthetic spaces",
+  async ({
+    locale,
+    resource,
+    expectedPattern,
+    forbiddenBoxes,
+    forbiddenSubstrings,
+  }) => {
+    context.mocks.http.get(`*/locales/${locale}/common.json`, () => {
+      return HttpResponse.json(resource);
+    });
     context.mocks.browser.cookie(`__Secure-okou-locale=v1.${locale}`);
-    context.mocks.data.userPreferences({ locale, timezone: "UTC" });
-    await setupPage({ context, path: "/" });
+    await setupPage({
+      context,
+      path: "/",
+      locale,
+      auth: {
+        user: { id: "user_mia", fullName: "Mia Chen", firstName: "Mia" },
+      },
+    });
     await waitFor(() => {
       expect(document.documentElement).toHaveAttribute("lang", locale);
     });
@@ -704,6 +745,8 @@ test.each(["zh-Hans", "ja-JP", "fr-FR"] as const)(
     const heading = within(greeting).getByRole("heading");
     const sentence = heading.getAttribute("aria-label") ?? "";
     expect(sentence.trim()).not.toBe("");
+    expect(sentence).toContain("Mia");
+    expect(sentence).toMatch(expectedPattern);
     expect(heading.textContent).toBe(sentence);
     expect(heading).toHaveAccessibleName(sentence);
 
@@ -715,21 +758,17 @@ test.each(["zh-Hans", "ja-JP", "fr-FR"] as const)(
       return box.textContent ?? "";
     });
     expect(boxes.length).toBeGreaterThanOrEqual(2);
-    if (locale === "zh-Hans") {
-      expect(boxes).not.toContain("？");
-      expect(boxes).not.toContain("。");
-    } else if (locale === "ja-JP") {
-      expect(sentence).not.toContain("?");
-      expect(sentence).not.toContain(" さん");
-      expect(sentence).not.toContain(" が");
-      expect(boxes).not.toContain("？");
-      expect(boxes).not.toContain("。");
-    } else {
-      expect(boxes).not.toContain("?");
-      expect(sentence).not.toContain(" ?");
-      if (sentence.includes("?")) {
-        expect(sentence).toContain("\u00A0?");
-      }
-    }
+    const forbiddenBoxSet = new Set<string>(forbiddenBoxes);
+    expect(
+      boxes.filter((box) => {
+        return forbiddenBoxSet.has(box);
+      }),
+    ).toStrictEqual([]);
+    expect(
+      forbiddenSubstrings.filter((substring) => {
+        return sentence.includes(substring);
+      }),
+    ).toStrictEqual([]);
+    expect(sentence.replaceAll("\u00A0?", "")).not.toContain("?");
   },
 );
