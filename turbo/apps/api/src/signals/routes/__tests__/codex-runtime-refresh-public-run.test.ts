@@ -137,6 +137,16 @@ function activatePersonalAccount(actor: ApiTestUser, accountId: string) {
   );
 }
 
+function createCodexChatActor() {
+  return publicChatActor(context, {
+    stripeTransport: "http",
+    skipPersonalModel: true,
+    clockTime: () => {
+      return now();
+    },
+  });
+}
+
 describe("Codex runtime OAuth refresh", () => {
   it("self-heals on firewall forceRefresh, rotates shared-refresh siblings, and enforces the 2-minute cooldown", async () => {
     mockOptionalEnv("CODEX_OAUTH_CLIENT_ID", "codex-runtime-client-id");
@@ -165,14 +175,8 @@ describe("Codex runtime OAuth refresh", () => {
       jti: `at_rotated_2_${randomUUID()}`,
     });
 
-    const memberA = await publicChatActor(context, {
-      stripeTransport: "http",
-      skipPersonalModel: true,
-    });
-    const memberB = await publicChatActor(context, {
-      stripeTransport: "http",
-      skipPersonalModel: true,
-    });
+    const memberA = await createCodexChatActor();
+    const memberB = await createCodexChatActor();
     const runs = createRunsApi(context);
     const firewall = createFirewallApi(context);
 
@@ -316,10 +320,7 @@ describe("Codex runtime OAuth refresh", () => {
     mockOptionalEnv("CODEX_OAUTH_CLIENT_ID", "codex-runtime-client-id");
     mockNow(BASE_TIME);
 
-    const owner = await publicChatActor(context, {
-      stripeTransport: "http",
-      skipPersonalModel: true,
-    });
+    const owner = await createCodexChatActor();
     const runs = createRunsApi(context);
     const firewall = createFirewallApi(context);
 
@@ -447,18 +448,9 @@ describe("Codex runtime OAuth refresh", () => {
     const revokedRefreshToken = `rt_term_dead_${randomUUID()}`;
     const expFutureSeconds = Math.floor((BASE_TIME + 5 * DAY_MS) / 1000);
 
-    const workingMember = await publicChatActor(context, {
-      stripeTransport: "http",
-      skipPersonalModel: true,
-    });
-    const staleMemberA = await publicChatActor(context, {
-      stripeTransport: "http",
-      skipPersonalModel: true,
-    });
-    const staleMemberB = await publicChatActor(context, {
-      stripeTransport: "http",
-      skipPersonalModel: true,
-    });
+    const workingMember = await createCodexChatActor();
+    const staleMemberA = await createCodexChatActor();
+    const staleMemberB = await createCodexChatActor();
     const runs = createRunsApi(context);
     const firewall = createFirewallApi(context);
 
@@ -509,50 +501,54 @@ describe("Codex runtime OAuth refresh", () => {
     const usageApp = setupApp({ context, routes: settingsRoutes })(
       webhookSubscriptionUsageContract,
     );
+    mockNow(BASE_TIME + 1000);
     const staleRunA = await staleMemberA.sendChatRun(staleMemberA.actor, {
       model: "gpt-6-sol",
       prompt: "Confirm stale binding A before revocation",
     });
     const staleExecA = await staleMemberA.executionInput(staleRunA.runId);
-    await accept(
+    const confirmedA = await accept(
       usageApp.publish({
         headers: { authorization: `Bearer ${staleExecA.firewallToken}` },
         body: {
           accountId: staleIdA,
           endpoint: "codex_usage",
-          observedAtMs: BASE_TIME - HOUR_MS,
+          observedAtMs: now(),
           httpStatus: 200,
-          responseBody: makeChatgptUsageJson(BASE_TIME - HOUR_MS, 20),
+          responseBody: makeChatgptUsageJson(now(), 20),
         },
       }),
       [200],
     );
+    expect(confirmedA.body).toStrictEqual({ status: "published" });
     const staleRunB = await staleMemberB.sendChatRun(staleMemberB.actor, {
       model: "gpt-6-sol",
       prompt: "Confirm stale binding B before revocation",
     });
     const staleExecB = await staleMemberB.executionInput(staleRunB.runId);
-    await accept(
+    const confirmedB = await accept(
       usageApp.publish({
         headers: { authorization: `Bearer ${staleExecB.firewallToken}` },
         body: {
           accountId: staleIdB,
           endpoint: "codex_usage",
-          observedAtMs: BASE_TIME - HOUR_MS,
+          observedAtMs: now(),
           httpStatus: 200,
-          responseBody: makeChatgptUsageJson(BASE_TIME - HOUR_MS, 20),
+          responseBody: makeChatgptUsageJson(now(), 20),
         },
       }),
       [200],
     );
+    expect(confirmedB.body).toStrictEqual({ status: "published" });
 
     // Working member reports fresher shared usage for the same ChatGPT identity.
+    mockNow(BASE_TIME + 2000);
     const workingRun = await workingMember.sendChatRun(workingMember.actor, {
       model: "gpt-6-sol",
       prompt: "Publish fresh shared usage",
     });
     const workingExec = await workingMember.executionInput(workingRun.runId);
-    await accept(
+    const publishedWorking = await accept(
       usageApp.publish({
         headers: { authorization: `Bearer ${workingExec.firewallToken}` },
         body: {
@@ -565,6 +561,7 @@ describe("Codex runtime OAuth refresh", () => {
       }),
       [200],
     );
+    expect(publishedWorking.body).toStrictEqual({ status: "published" });
 
     // Before the stale binding hits 401, both stale bindings show healthy state
     // with the working member's fresh shared usage.
@@ -645,10 +642,7 @@ describe("Codex runtime OAuth refresh", () => {
     mockOptionalEnv("CODEX_OAUTH_CLIENT_ID", "codex-runtime-client-id");
     mockNow(BASE_TIME);
 
-    const owner = await publicChatActor(context, {
-      stripeTransport: "http",
-      skipPersonalModel: true,
-    });
+    const owner = await createCodexChatActor();
     const runs = createRunsApi(context);
     const firewall = createFirewallApi(context);
     const refreshToken = `rt_transient_fw_${randomUUID()}`;
@@ -717,14 +711,8 @@ describe("Codex runtime OAuth refresh", () => {
       jti: `at_race_a_win_${randomUUID()}`,
     });
 
-    const memberA = await publicChatActor(context, {
-      stripeTransport: "http",
-      skipPersonalModel: true,
-    });
-    const memberB = await publicChatActor(context, {
-      stripeTransport: "http",
-      skipPersonalModel: true,
-    });
+    const memberA = await createCodexChatActor();
+    const memberB = await createCodexChatActor();
     const runs = createRunsApi(context);
     const firewall = createFirewallApi(context);
     const authJson = makeCodexAuthJson({
@@ -845,14 +833,8 @@ describe("Codex runtime OAuth refresh", () => {
       jti: `at_race_b_healed_${randomUUID()}`,
     });
 
-    const memberA = await publicChatActor(context, {
-      stripeTransport: "http",
-      skipPersonalModel: true,
-    });
-    const memberB = await publicChatActor(context, {
-      stripeTransport: "http",
-      skipPersonalModel: true,
-    });
+    const memberA = await createCodexChatActor();
+    const memberB = await createCodexChatActor();
     const runs = createRunsApi(context);
     const firewall = createFirewallApi(context);
     const authJson = makeCodexAuthJson({
@@ -979,7 +961,7 @@ describe("Codex runtime OAuth refresh", () => {
     });
   });
 
-  it("reconciles member Codex bindings on webhook:complete invalid_credentials and skips when cooled down or already marked", async () => {
+  it("self-heals member Codex bindings on webhook:complete invalid_credentials and skips during cooldown", async () => {
     mockOptionalEnv("CODEX_OAUTH_CLIENT_ID", "codex-runtime-client-id");
     mockNow(BASE_TIME);
 
@@ -989,7 +971,6 @@ describe("Codex runtime OAuth refresh", () => {
     const expFutureSeconds = Math.floor((BASE_TIME + 5 * DAY_MS) / 1000);
     const healedExpSeconds = Math.floor((BASE_TIME + 10 * DAY_MS) / 1000);
 
-    // Part 1: Self-heal path + cooldown skip on follow-up invalid_credentials.
     const healAccountId = `acct_comp_heal_${randomUUID()}`;
     const healEmail = `comp-heal-${randomUUID()}@example.test`;
     const healRefreshToken = `rt_comp_heal_1_${randomUUID()}`;
@@ -999,14 +980,8 @@ describe("Codex runtime OAuth refresh", () => {
       jti: `at_comp_healed_${randomUUID()}`,
     });
 
-    const memberA = await publicChatActor(context, {
-      stripeTransport: "http",
-      skipPersonalModel: true,
-    });
-    const memberB = await publicChatActor(context, {
-      stripeTransport: "http",
-      skipPersonalModel: true,
-    });
+    const memberA = await createCodexChatActor();
+    const memberB = await createCodexChatActor();
     const healAuthJson = makeCodexAuthJson({
       accountId: healAccountId,
       rawAccountId: healAccountId,
@@ -1026,64 +1001,16 @@ describe("Codex runtime OAuth refresh", () => {
       secrets: { CODEX_AUTH_JSON: healAuthJson },
     });
 
-    // Part 2: Terminal rejection path + skip when already marked needsReconnect.
-    const deadAccountId = `acct_comp_dead_${randomUUID()}`;
-    const deadEmail = `comp-dead-${randomUUID()}@example.test`;
-    const deadRefreshToken = `rt_comp_dead_${randomUUID()}`;
-    const memberC = await publicChatActor(context, {
-      stripeTransport: "http",
-      skipPersonalModel: true,
-    });
-    const memberD = await publicChatActor(context, {
-      stripeTransport: "http",
-      skipPersonalModel: true,
-    });
-    const deadAuthJson = makeCodexAuthJson({
-      accountId: deadAccountId,
-      rawAccountId: deadAccountId,
-      email: deadEmail,
-      refreshToken: deadRefreshToken,
-      accessTokenExpiresAt: expFutureSeconds,
-      idTokenExpiresAt: expFutureSeconds,
-    });
-    const { providerId: deadIdC } = await runs.createPersonalModelProvider(
-      memberC.actor,
-      {
-        type: "codex-oauth-token",
-        authMethod: "auth_json",
-        secrets: { CODEX_AUTH_JSON: deadAuthJson },
-      },
-    );
-    const { providerId: deadIdD } = await runs.createPersonalModelProvider(
-      memberD.actor,
-      {
-        type: "codex-oauth-token",
-        authMethod: "auth_json",
-        secrets: { CODEX_AUTH_JSON: deadAuthJson },
-      },
-    );
-
     const refreshCalls: string[] = [];
     server.use(
       codexRefreshHandler(
-        [healRefreshToken, healRotatedToken, deadRefreshToken],
+        [healRefreshToken, healRotatedToken],
         (refreshToken) => {
           refreshCalls.push(refreshToken);
-          if (refreshToken === healRefreshToken) {
-            return HttpResponse.json({
-              access_token: healAccessToken,
-              refresh_token: healRotatedToken,
-            });
-          }
-          return HttpResponse.json(
-            {
-              error: {
-                code: "refresh_token_expired",
-                message: "Refresh token expired",
-              },
-            },
-            { status: 401 },
-          );
+          return HttpResponse.json({
+            access_token: healAccessToken,
+            refresh_token: healRotatedToken,
+          });
         },
       ),
     );
@@ -1131,8 +1058,62 @@ describe("Codex runtime OAuth refresh", () => {
       [200],
     );
     expect(refreshCalls).toStrictEqual([healRefreshToken]);
+  });
 
-    // Dead refresh token: first invalid_credentials marks both siblings, second skips OpenAI.
+  it("marks member Codex siblings needsReconnect on webhook:complete invalid_credentials and skips when already marked", async () => {
+    mockOptionalEnv("CODEX_OAUTH_CLIENT_ID", "codex-runtime-client-id");
+    mockNow(BASE_TIME);
+
+    const webhooks = createWebhookCallbackApi(context);
+    const runs = createRunsApi(context);
+    const expFutureSeconds = Math.floor((BASE_TIME + 5 * DAY_MS) / 1000);
+
+    const deadAccountId = `acct_comp_dead_${randomUUID()}`;
+    const deadEmail = `comp-dead-${randomUUID()}@example.test`;
+    const deadRefreshToken = `rt_comp_dead_${randomUUID()}`;
+    const memberC = await createCodexChatActor();
+    const memberD = await createCodexChatActor();
+    const deadAuthJson = makeCodexAuthJson({
+      accountId: deadAccountId,
+      rawAccountId: deadAccountId,
+      email: deadEmail,
+      refreshToken: deadRefreshToken,
+      accessTokenExpiresAt: expFutureSeconds,
+      idTokenExpiresAt: expFutureSeconds,
+    });
+    const { providerId: deadIdC } = await runs.createPersonalModelProvider(
+      memberC.actor,
+      {
+        type: "codex-oauth-token",
+        authMethod: "auth_json",
+        secrets: { CODEX_AUTH_JSON: deadAuthJson },
+      },
+    );
+    const { providerId: deadIdD } = await runs.createPersonalModelProvider(
+      memberD.actor,
+      {
+        type: "codex-oauth-token",
+        authMethod: "auth_json",
+        secrets: { CODEX_AUTH_JSON: deadAuthJson },
+      },
+    );
+
+    const refreshCalls: string[] = [];
+    server.use(
+      codexRefreshHandler([deadRefreshToken], (refreshToken) => {
+        refreshCalls.push(refreshToken);
+        return HttpResponse.json(
+          {
+            error: {
+              code: "refresh_token_expired",
+              message: "Refresh token expired",
+            },
+          },
+          { status: 401 },
+        );
+      }),
+    );
+
     const runC = await memberC.sendChatRun(memberC.actor, {
       model: "gpt-6-sol",
       prompt: "Exit with invalid_credentials for terminal mark",
@@ -1153,7 +1134,7 @@ describe("Codex runtime OAuth refresh", () => {
       { authorization: `Bearer ${execC.sandboxToken}` },
       [200],
     );
-    expect(refreshCalls).toStrictEqual([healRefreshToken, deadRefreshToken]);
+    expect(refreshCalls).toStrictEqual([deadRefreshToken]);
 
     const [listedC] = await listPersonalCodex(memberC.actor);
     const [listedD] = await listPersonalCodex(memberD.actor);
@@ -1178,6 +1159,6 @@ describe("Codex runtime OAuth refresh", () => {
       { authorization: `Bearer ${execD.sandboxToken}` },
       [200],
     );
-    expect(refreshCalls).toStrictEqual([healRefreshToken, deadRefreshToken]);
+    expect(refreshCalls).toStrictEqual([deadRefreshToken]);
   });
 });

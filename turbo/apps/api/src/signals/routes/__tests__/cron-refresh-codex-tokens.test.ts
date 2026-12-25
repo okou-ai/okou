@@ -530,6 +530,9 @@ describe("GET /api/cron/refresh-codex-tokens", () => {
     const nullOwner = await publicChatActor(context, {
       stripeTransport: "http",
       skipPersonalModel: true,
+      clockTime: () => {
+        return now();
+      },
     });
     const runs = createRunsApi(context);
     const { providerId: nullAccountId } =
@@ -561,7 +564,7 @@ describe("GET /api/cron/refresh-codex-tokens", () => {
       context,
       routes: webhooksSubscriptionUsageRoutes,
     });
-    await accept(
+    const usageRejected = await accept(
       usageApp(webhookSubscriptionUsageContract).publish({
         headers: { authorization: `Bearer ${execution.firewallToken}` },
         body: {
@@ -573,6 +576,7 @@ describe("GET /api/cron/refresh-codex-tokens", () => {
       }),
       [200],
     );
+    expect(usageRejected.body).toStrictEqual({ status: "auth_rejected" });
 
     const observedOrder: string[] = [];
     server.use(
