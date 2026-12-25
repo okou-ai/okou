@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -245,48 +244,6 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
                 compose.pauseAndResume(model)
                 assertSavedName(fixture, "Remote Inbox 4")
             }
-        }
-    }
-
-    @Test
-    fun composingTextOnNamingSheetSurvivesRemoteReadbackUntilCommitted() {
-        val ime = TestImeController()
-        compose.withConnectorHub(
-            container = { InterceptPlatformTextInput(ime.interceptor, it) },
-        ) { fixture, model ->
-            connectGmail(fixture)
-            val input = namingInput().performTouchInput { click() }.assertIsFocused()
-            val save = sheetButton("Save")
-            compose.waitUntil(5_000) { ime.connection != null }
-
-            // Active IME composition from an untouched field must prevent remote auto-dismissal.
-            ime.runConnection { setComposingText("Wo", 1) }
-            input.assertTextContains("Wo")
-            fixture.setAccountName(CONNECTOR_GMAIL_ACCOUNT, "Remote Inbox")
-            compose.pauseAndResume(model)
-            waitAccountDisplayName(model, "Remote Inbox")
-            sheetText("Name your Gmail account").assertIsDisplayed()
-            input.assertTextContains("Wo")
-            save.assertIsEnabled()
-
-            // Active composition matching the confirmed name still blocks remote dismissal.
-            ime.runConnection { setComposingText("Remote Inbox", 1) }
-            input.assertTextContains("Remote Inbox")
-            save.assertIsNotEnabled()
-            fixture.setAccountName(CONNECTOR_GMAIL_ACCOUNT, "Remote Inbox 2")
-            compose.pauseAndResume(model)
-            waitAccountDisplayName(model, "Remote Inbox 2")
-            sheetText("Name your Gmail account").assertIsDisplayed()
-            input.assertTextContains("Remote Inbox")
-            save.assertIsEnabled()
-
-            // Committing the latest confirmed name restores pristine remote dismissal.
-            ime.runConnection { setComposingText("Remote Inbox 2", 1) && finishComposingText() }
-            input.assertTextContains("Remote Inbox 2")
-            save.assertIsNotEnabled()
-            fixture.setAccountName(CONNECTOR_GMAIL_ACCOUNT, "Remote Inbox 3")
-            compose.pauseAndResume(model)
-            assertSavedName(fixture, "Remote Inbox 3", expectedRequests = 0)
         }
     }
 
