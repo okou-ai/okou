@@ -14,6 +14,21 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1360.0](https://github.com/okou-ai/okou/compare/app-v0.1359.7...app-v0.1360.0) (2026-12-25)
+
+
+### Features
+
+* roll out git panel to everyone and gate local coding agents behind beta switch ([#59636](https://github.com/okou-ai/okou/issues/59636)) ([b12b0d9](https://github.com/okou-ai/okou/commit/b12b0d9e8fb1d2c7e4605b4394b564d9e41385e8))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1034.0
+    * @okouai/ui bumped to 1.35.5
+
 ## [0.1359.7](https://github.com/okou-ai/okou/compare/app-v0.1359.6...app-v0.1359.7) (2026-12-25)
 
 

@@ -11,6 +11,22 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.115.8](https://github.com/okou-ai/okou/compare/api-v3.115.7...api-v3.115.8) (2026-12-25)
+
+
+### Performance Improvements
+
+* **api:** index connector environment name lookups ([#59634](https://github.com/okou-ai/okou/issues/59634)) ([b16980c](https://github.com/okou-ai/okou/commit/b16980c05264c701820dc9f0157e6e74c1769d18))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1034.0
+    * @okouai/db bumped to 3.53.6
+    * @okouai/pi-agent-runtime bumped to 1.59.62
+
 ## [3.115.7](https://github.com/okou-ai/okou/compare/api-v3.115.6...api-v3.115.7) (2026-12-25)
 
 
