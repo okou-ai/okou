@@ -21,6 +21,7 @@ import {
   resetSignal,
   setLoop,
 } from "../utils.ts";
+import { localCodingAgents$ } from "../external/feature-switch.ts";
 import {
   bindLocalAgentWorkspace$,
   createLocalAgentPanel,
@@ -142,9 +143,27 @@ const openStatusReader$ = createDemandReader(
 
 type TunnelPhase = "connecting" | "connected" | "offline" | "unsupported";
 
+async function readPanelStatus(
+  phase: TunnelPhase,
+  tunnel: PanelTunnel | null,
+  statuses: ReturnType<typeof openStatusReader$.write> | null,
+  folder: Folder,
+): Promise<GitStatus | GitStatusError> {
+  if (phase === "connecting") {
+    return await NEVER_RESOLVED_PROMISE;
+  }
+  if (phase === "unsupported") {
+    return "unsupported";
+  }
+  if (phase === "offline" || !tunnel || !statuses) {
+    return "offline";
+  }
+  return await statuses.request({ folder, tunnel });
+}
+
 // SignalsObject factory derived from panelFolder$ via computed: owns one
 // dedicated Control tunnel shared by Git status, file diffs, and svc:local-agent.
-function createLocalPanelSignals(folder: Folder) {
+function createLocalPanelSignals(folder: Folder, localAgentsEnabled: boolean) {
   const { revision$, reload$ } = createRevision();
   const tunnelState$ = state<PanelTunnel | null>(null);
   const tunnelPhase$ = state<TunnelPhase>("connecting");
@@ -169,11 +188,15 @@ function createLocalPanelSignals(folder: Folder) {
         set(tunnelState$, null);
         if (isHostUnsupported(acquired.error)) {
           set(tunnelPhase$, "unsupported");
-          set(localAgent.markUnsupported$);
+          if (localAgentsEnabled) {
+            set(localAgent.markUnsupported$);
+          }
           return true;
         }
         set(tunnelPhase$, "offline");
-        set(localAgent.markOffline$);
+        if (localAgentsEnabled) {
+          set(localAgent.markOffline$);
+        }
         return false;
       }
       const { lease } = acquired;
@@ -185,14 +208,18 @@ function createLocalPanelSignals(folder: Folder) {
       };
       set(tunnelState$, tunnel);
       set(tunnelPhase$, "connected");
-      set(localAgent.streamOnTunnel$, tunnel, lease.signal);
+      if (localAgentsEnabled) {
+        set(localAgent.streamOnTunnel$, tunnel, lease.signal);
+      }
       await waitForSignal(lease.signal, signal).finally(() => {
         lease.release();
       });
       signal.throwIfAborted();
       set(tunnelState$, null);
       set(tunnelPhase$, "offline");
-      set(localAgent.markOffline$);
+      if (localAgentsEnabled) {
+        set(localAgent.markOffline$);
+      }
       return false;
     },
   );
@@ -210,19 +237,12 @@ function createLocalPanelSignals(folder: Folder) {
 
   const firstStatus$ = computed(
     async (get): Promise<GitStatus | GitStatusError> => {
-      const phase = get(tunnelPhase$);
-      if (phase === "connecting") {
-        return await NEVER_RESOLVED_PROMISE;
-      }
-      if (phase === "unsupported") {
-        return "unsupported";
-      }
-      const tunnel = get(tunnelState$);
-      const statuses = get(statusReaderState$);
-      if (phase === "offline" || !tunnel || !statuses) {
-        return "offline";
-      }
-      return await statuses.request({ folder, tunnel });
+      return await readPanelStatus(
+        get(tunnelPhase$),
+        get(tunnelState$),
+        get(statusReaderState$),
+        folder,
+      );
     },
   );
 
@@ -231,22 +251,18 @@ function createLocalPanelSignals(folder: Folder) {
     if (revision === 0) {
       return await get(firstStatus$);
     }
-    const phase = get(tunnelPhase$);
-    if (phase === "connecting") {
-      return await NEVER_RESOLVED_PROMISE;
-    }
-    if (phase === "unsupported") {
-      return "unsupported";
-    }
-    const tunnel = get(tunnelState$);
-    const statuses = get(statusReaderState$);
-    if (phase === "offline" || !tunnel || !statuses) {
-      return "offline";
-    }
-    return await statuses.request({ folder, tunnel });
+    return await readPanelStatus(
+      get(tunnelPhase$),
+      get(tunnelState$),
+      get(statusReaderState$),
+      folder,
+    );
   });
 
   const initialTab$ = computed(async (get): Promise<LocalPanelTab> => {
+    if (!localAgentsEnabled) {
+      return "changes";
+    }
     const status = await get(firstStatus$);
     const clean =
       status === "notRepository" ||
@@ -300,7 +316,9 @@ const scheduled$ = state(false);
 const panelFolder$ = state<Folder | null>(null);
 const panelSignals$ = computed((get) => {
   const folder = get(panelFolder$);
-  return folder ? createLocalPanelSignals(folder) : null;
+  return folder
+    ? createLocalPanelSignals(folder, get(localCodingAgents$))
+    : null;
 });
 export const gitPanelReader$ = computed((get): Reader | null => {
   return get(panelSignals$);
@@ -430,9 +448,11 @@ export const syncVisibleGitFolders$ = command(({ get, set }) => {
       }
       set(
         syncLocalAgentSummaryConnections$,
-        [...wanted.values()].map((folder) => {
-          return folder.connectionId;
-        }),
+        get(localCodingAgents$)
+          ? [...wanted.values()].map((folder) => {
+              return folder.connectionId;
+            })
+          : [],
         signal,
       );
       await Promise.all(reads);

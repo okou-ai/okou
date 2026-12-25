@@ -1021,7 +1021,6 @@ test("opens an independent Git panel connection and reuses it for the patch and 
     },
   });
   await projectEditor(context, [local], {
-    featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: true },
     threads: [thread],
     path: "/chats/" + thread.id,
   });
@@ -1504,7 +1503,7 @@ test("shows sidebar agent badges, pins approvals across tabs, and preserves sele
   });
 
   await projectEditor(context, [local], {
-    featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: true },
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
     threads: [thread],
     path: "/chats/" + thread.id,
   });
@@ -1606,6 +1605,7 @@ test("defaults to Agents tab when repository is clean and agents are active, or 
   });
 
   await projectEditor(context, [local], {
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
     path: "/projects/" + local.id + "?pnl_type=local&pnl_projectId=" + local.id,
   });
 
@@ -1716,6 +1716,7 @@ test("shows standalone CLI hook setup and update guidance for standalone nodes",
   });
 
   await projectEditor(context, [local], {
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
     path:
       "/projects/" +
       local.id +
@@ -1764,7 +1765,7 @@ test("recovers local agent sidebar badge after an initial 409 HOST_OFFLINE respo
   });
 
   await projectEditor(context, [local], {
-    featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: true },
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
     threads: [thread],
     path: "/chats/" + thread.id,
   });
@@ -1892,6 +1893,7 @@ test("preserves deny reason draft and shows an error alert when an approval requ
   });
 
   await projectEditor(context, [local], {
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
     path: "/projects/" + local.id + "?pnl_type=local&pnl_projectId=" + local.id,
   });
 
@@ -1944,6 +1946,7 @@ test("renders failure state instead of hanging when Git status payload fails sch
   });
 
   await projectEditor(context, [local], {
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
     path: "/projects/" + local.id + "?pnl_type=local&pnl_projectId=" + local.id,
   });
 
@@ -1954,4 +1957,71 @@ test("renders failure state instead of hanging when Git status payload fails sch
     "aria-checked",
     "true",
   );
+});
+
+test("shows Git panel by default while hiding local coding agent entry points when localCodingAgents is off", async () => {
+  showProjectRows();
+  installDesktopDevice();
+  const local = {
+    ...project("Website"),
+    connectionId: CONNECTION_ID,
+    path: HOME + "/dev/site",
+  };
+  const thread = chatListThread(940, "Check git panel defaults", {
+    projectId: local.id,
+  });
+  mockChatLifecycle(context, { threadId: thread.id });
+  mockTunnelNode(context, {
+    nodeId: CONNECTION_ID,
+    fs({ path, query }) {
+      if (query.get("path") === local.path) {
+        if (path === "/v1/fs/git/summary") {
+          return {
+            status: 200,
+            body: { branch: "main", oid: "12345678", count: 1 },
+          };
+        }
+        if (path === "/v1/fs/git/status") {
+          return {
+            status: 200,
+            body: {
+              branch: "main",
+              oid: "12345678",
+              files: [{ path: "src/app.ts", xy: ".M" }],
+            },
+          };
+        }
+      }
+      return { status: 404, body: { error: { code: "not_found" } } };
+    },
+    localAgent: {
+      summary() {
+        throw new Error("Unexpected local-agent summary stream");
+      },
+      sessions() {
+        throw new Error("Unexpected local-agent sessions stream");
+      },
+    },
+  });
+
+  await projectEditor(context, [local], {
+    threads: [thread],
+    path:
+      "/chats/" +
+      thread.id +
+      "?pnl_type=local&pnl_projectId=" +
+      local.id +
+      "&pnl_localTab=agents",
+  });
+
+  const summary = await findFastControl(
+    "link",
+    "Open local workspace for Website",
+  );
+  await within(summary).findByText("main");
+  await findFastControl("button", "Website local");
+  await findFastControl("button", /app\.ts/);
+  expect(queryFastControl("radio", /Changes/)).toBeNull();
+  expect(queryFastControl("radio", /Agents/)).toBeNull();
+  expect(screen.queryByTestId("local-agent-approval-slot")).toBeNull();
 });

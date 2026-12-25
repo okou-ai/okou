@@ -1207,7 +1207,10 @@ struct DesktopView: View {
         settingsPermissionRow(
           "Screen Recording", granted: model.permissions["screenRecording"].bool == true,
           screen: true)
-        if let hooks = model.localAgentHooks, hooks.hasDetectedTools {
+        if model.localCodingAgentsAvailable,
+          let hooks = model.localAgentHooks,
+          hooks.hasDetectedTools
+        {
           codingAgentsPermissionRow(hooks)
         }
       } header: {

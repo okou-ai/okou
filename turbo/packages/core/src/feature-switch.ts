@@ -136,11 +136,14 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ethan@okou.ai",
     description:
       "Show Git status under local projects and a shortcut to review changes in the chat header.",
+    enabled: true,
+  },
+  [FeatureSwitchKey.LocalCodingAgents]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Show local coding agent status, approvals, and Desktop hook sync.",
     enabled: false,
-    enabledOrgIdHashes: [
-      ...STAFF_ORG_ID_HASHES,
-      ...EXTERNAL_BETA_BATCH_1_ORG_ID_HASHES,
-    ],
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.ChatMediaGallery]: {
     maintainer: "yuma@okou.ai",

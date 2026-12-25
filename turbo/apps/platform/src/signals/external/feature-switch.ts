@@ -54,6 +54,9 @@ export const smoothMailDraftExpansion$ = computed((get) => {
 export const keepPanelOnNavigation$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.KeepPanelOnNavigation];
 });
+export const localCodingAgents$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.LocalCodingAgents];
+});
 
 export const loadFeatureSwitches$ = command(
   async ({ get, set }, signal: AbortSignal) => {

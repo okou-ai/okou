@@ -53,6 +53,7 @@ public struct DesktopSessionState: Sendable {
   public var antigravityAvailable: Bool { enabledFeatures.contains("_geminiAntigravity") }
   public var chromeAvailable: Bool { enabledFeatures.contains("okouChromeExtension") }
   public var computersAvailable: Bool { enabledFeatures.contains("desktopComputers") }
+  public var localCodingAgentsAvailable: Bool { enabledFeatures.contains("localCodingAgents") }
   public var error: String?
   public var updateRequired = false
   public var minimumSupportedVersion: String?
