@@ -455,16 +455,20 @@ reuse the local Gradle daemon and size the daemon heap to available host/cgroup 
 `OKOU_ANDROID_GRADLE_HEAP` (for example `OKOU_ANDROID_GRADLE_HEAP=3g`) or pass an explicit
 `-Dorg.gradle.jvmargs=...` argument to override it, and run `bash android/scripts/gradle.sh --stop`
 before switching to unrelated heavy toolchains in a small sandbox. CI passes `--no-daemon`
-explicitly, sets a 6 GiB workflow heap with `-Dorg.gradle.parallel=true` and
-`-Dorg.gradle.workers.max=4` via `GRADLE_OPTS` across all Android CI and Release APK builds
+explicitly, sets a 6 GiB default workflow heap with `-Dorg.gradle.parallel=true` and
+`-Dorg.gradle.workers.max=4` via `GRADLE_OPTS` for standard 4-core Android CI and Release APK
+builds, and scales the 8-core critical-path CI jobs (`app-jvm-tests`, `lint`, `release-smoke-apk`,
+and `release-smoke-aab` on `ubuntu-latest-8-cores`) to an 8 GiB heap with
+`-Dorg.gradle.workers.max=8`
 (`:app` sets `lint.checkReleaseBuilds = false` so `assembleRelease` skips redundant fatal-only
 release lint and R8 runs without lint contention, while `check.sh --ci-lint` enforces full Debug
 lint with `warningsAsErrors = true` across every Android module), and also verifies generated
 palettes using the pinned Node and pnpm toolchain. Only the `release-smoke-apk` and `release-smoke-aab`
 validation steps enable Parallel GC in the Gradle JVM that runs R8. Publishing, manual builds
 and local builds keep their default collector. CI runs `check.sh --ci-module-tests`,
-`check.sh --ci-feature-tests`, and `check.sh --ci-lint` on separate runners, each with its own
-four workers and heap, so core tests, feature tests, and Debug lint analysis run in parallel.
+`check.sh --ci-feature-tests`, and `check.sh --ci-lint` on separate runners (`module-tests` and
+`feature-tests` on 4-core runners, `lint` on an 8-core runner), each with its own workers and
+heap, so core tests, feature tests, and Debug lint analysis run in parallel.
 The default local `check.sh` still runs the full suite in one Gradle invocation.
 
 If no Android SDK is installed locally, do not install it just to run local checks: skip
@@ -1032,9 +1036,9 @@ linked docs (`docs/android/`, `docs/docs.md`, `mobile/design/`,
 `scripts/check-mobile-design-docs*`), native JNI crate inputs,
 `android.yml` / `android-node.yml` workflow and APK/launcher scripts, shared
 Geist font assets, and Android version validator fixtures
-(`turbo/packages/api-contracts/src/validators/fixtures/`). Six jobs run the
-Debug JVM suite. Separate Linux/KVM jobs run the
-three Debug device shards and the Release smoke tests. Device shard 2 retains
+(`turbo/packages/api-contracts/src/validators/fixtures/`). Four 8-core jobs run the
+Debug JVM suite (4 parallel forks per shard). Separate Linux/KVM jobs run the
+three Debug device shards (4-core) and the Release smoke tests (8-core). Device shard 2 retains
 the Debug application APK as `okou-android-debug-<revision>` for one day,
 including when device tests fail after packaging. The Release job
 uploads the unsigned APK and compressed R8 map for one day.

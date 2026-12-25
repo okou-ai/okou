@@ -87,15 +87,19 @@ jobs:
   app-jvm-tests:
     needs: detect
     if: needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-latest-8-cores
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5]
+        shard: [0, 1, 2, 3]
     env:
       SHARD_INDEX: ${{ matrix.shard }}
       SHARD_COUNT: ${{ strategy.job-total }}
+      GRADLE_OPTS: &gradle-opts-8-cores >-
+        -Dorg.gradle.jvmargs='-Xmx8g -Dfile.encoding=UTF-8'
+        -Dorg.gradle.parallel=true
+        -Dorg.gradle.workers.max=8
     steps:
       - &android-checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -202,7 +206,7 @@ jobs:
         run: |
           set -euo pipefail
           ./gradlew :app:testDebugUnitTest --no-daemon \
-            -Pokou.debugUnitTestForks=2 \
+            -Pokou.debugUnitTestForks=4 \
             "-Pokou.debugUnitTestShardIndex=$SHARD_INDEX" \
             "-Pokou.debugUnitTestShardCount=$SHARD_COUNT"
       - name: Check JVM test class size
@@ -325,10 +329,11 @@ jobs:
   lint:
     needs: detect
     if: needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-latest-8-cores
     timeout-minutes: 25
     env:
       OKOU_ANDROID_CI_VERSION_CODE: "1"
+      GRADLE_OPTS: *gradle-opts-8-cores
     steps:
       - *android-checkout
       - &android-ci-version
@@ -500,7 +505,7 @@ jobs:
   release-smoke-apk:
     needs: [detect, node]
     if: needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest-8-cores
     timeout-minutes: 25
     env:
       OKOU_ANDROID_CI_VERSION_CODE: "1"
@@ -556,9 +561,9 @@ jobs:
           POSTHOG_KEY: ${{ vars.POSTHOG_KEY }}
           # R8 runs in the Gradle daemon. Use Parallel GC only for the two optimized CI builds.
           GRADLE_OPTS: &r8-gradle-opts >-
-            -Dorg.gradle.jvmargs='-Xmx6g -Dfile.encoding=UTF-8 -XX:+UseParallelGC'
+            -Dorg.gradle.jvmargs='-Xmx8g -Dfile.encoding=UTF-8 -XX:+UseParallelGC'
             -Dorg.gradle.parallel=true
-            -Dorg.gradle.workers.max=4
+            -Dorg.gradle.workers.max=8
             -Dorg.gradle.project.android.experimental.r8.enableR8ConfigurationAnalyzer=false
         run: exec bash android/scripts/test-release.sh --format apk --install-emulator
       - name: Verify the Release APK artifact pair exists
@@ -605,7 +610,7 @@ jobs:
   release-smoke-aab:
     needs: [detect, node]
     if: needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest-8-cores
     timeout-minutes: 25
     env:
       OKOU_ANDROID_CI_VERSION_CODE: "1"
@@ -679,7 +684,7 @@ jobs:
   release-avd:
     needs: [release-smoke-apk, release-smoke-aab]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && (needs.release-smoke-apk.outputs.refresh-avd == 'true' || needs.release-smoke-aab.outputs.refresh-avd == 'true')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest-8-cores
     timeout-minutes: 12
     continue-on-error: true
     steps:
