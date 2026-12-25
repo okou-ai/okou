@@ -574,9 +574,14 @@ function createLiveDraft(
   return { withRealtime, publish$, read$ };
 }
 
+interface DraftSubmission {
+  readonly revision: number;
+  readonly writers: Set<(canSave: boolean) => void>;
+}
+
 /** Each workspace or thread draft owns its own debounce and cancellation state. */
 export function createDraftSync(draft: DraftSignals, threadId: string | null) {
-  const sending$ = state<Set<(canSave: boolean) => void> | null>(null);
+  const sending$ = state<DraftSubmission | null>(null);
   const pendingWrite$ = state<PendingDraftWrite | null>(null);
   const dirty$ = state(false);
   const changes$ = state(0);
@@ -611,7 +616,11 @@ export function createDraftSync(draft: DraftSignals, threadId: string | null) {
         return;
       }
 
-      const changes = get(changes$);
+      // The clear acknowledges the submitted version even if more text was
+      // typed before the server accepted that message. A later edit stays
+      // protected from remote snapshots until its own write is confirmed.
+      const submission = action === "clear" ? get(sending$) : null;
+      const changes = submission?.revision ?? get(changes$);
       let body: ChatThreadDraftRequest;
       if (action === "clear") {
         body = { draftUserMessage: null, draftAttachments: null };
@@ -720,7 +729,7 @@ function scheduleDraftWrites({
   write$: Command<Promise<void>, ["save" | "clear", AbortSignal]>;
   changes$: State<number>;
   dirty$: State<boolean>;
-  sending$: State<Set<(canSave: boolean) => void> | null>;
+  sending$: State<DraftSubmission | null>;
 }) {
   const reset$ = resetSignal();
   const debouncedWrite$ = debounceCommand(write$, 500);
@@ -764,9 +773,9 @@ function scheduleDraftWrites({
               ready.resolve(canSave);
             }
           };
-          sending.add(resume);
+          sending.writers.add(resume);
           const canSave = await ready.promise.finally(() => {
-            sending.delete(resume);
+            sending.writers.delete(resume);
           });
           signal.throwIfAborted();
           if (!canSave) {
@@ -784,17 +793,17 @@ function scheduleDraftWrites({
       set(changes$, (v) => {
         return v + 1;
       });
-      for (const resume of get(sending$) ?? []) {
+      for (const resume of get(sending$)?.writers ?? []) {
         resume(false);
       }
-      set(sending$, new Set());
+      set(sending$, { revision: get(changes$), writers: new Set() });
       set(dirty$, true);
       set(reset$);
     }),
     flushDraftClear$: command(
       async ({ get, set }, sent: Promise<void>, signal: AbortSignal) => {
-        const boundary = get(changes$);
         const sending = get(sending$);
+        const boundary = sending?.revision ?? get(changes$);
         let canSave = false;
         using _sending = {
           [Symbol.dispose]() {
@@ -805,7 +814,7 @@ function scheduleDraftWrites({
             if (signal.aborted || (canSave && get(changes$) === boundary)) {
               set(dirty$, false);
             }
-            for (const resume of sending ?? []) {
+            for (const resume of sending?.writers ?? []) {
               resume(canSave && !signal.aborted);
             }
           },
