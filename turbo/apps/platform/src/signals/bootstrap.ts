@@ -702,17 +702,21 @@ const completeBootstrap$ = command(
     set(initTheme$, signal);
     set(setupPwaNavigation$, signal);
 
-    const [features] = await Promise.allSettled([
-      set(loadFeatureSwitches$, signal),
-    ]);
+    // The entry point must replace the startup screen even when loading
+    // switches fails. Leave the rejection intact for the entrance handler.
+    let view: BootstrapView = "error";
+    const prepareApp = async () => {
+      await set(loadFeatureSwitches$, signal);
+      signal.throwIfAborted();
+      set(setupAuthenticatedRealtime$, signal);
+      view = "app";
+    };
+    await prepareApp().finally(() => {
+      if (!signal.aborted) {
+        render(view);
+      }
+    });
     signal.throwIfAborted();
-    if (features.status === "rejected") {
-      render("error");
-      throw features.reason;
-    }
-
-    set(setupAuthenticatedRealtime$, signal);
-    render("app");
 
     set(handleSlackRedirect$);
     await set(registerFriendReferral$, signal);

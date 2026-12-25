@@ -37,22 +37,13 @@ export interface RequestAuth {
   };
 }
 
-function sessionTokenExpired(
+export function sessionTokenExpired(
   response: Pick<ApiFetcherResponse, "status" | "headers">,
 ) {
   return (
     response.status === 401 &&
     response.headers.get(SESSION_TOKEN_EXPIRED_HEADER) === "1"
   );
-}
-
-/** Inspect only HTTP results. The caller still passes the original promise to
- * accept so transport failures keep their usual presentation and cancellation. */
-export async function readEndedWithExpiredSession(
-  request: Promise<Pick<ApiFetcherResponse, "status" | "headers">>,
-) {
-  const [response] = await Promise.allSettled([request]);
-  return response.status === "fulfilled" && sessionTokenExpired(response.value);
 }
 
 interface AuthedClientOptions {

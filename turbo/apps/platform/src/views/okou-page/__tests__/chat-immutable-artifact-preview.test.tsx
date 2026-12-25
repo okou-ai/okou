@@ -348,6 +348,37 @@ test.each([
   },
 );
 
+test("closing an immutable preview before a failed grant still lets the next open retry", async () => {
+  const started = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  const publication = await setupPublication("message");
+  let attempts = 0;
+  context.mocks.api(webFilesContract.fileUrl, async ({ respond }) => {
+    attempts++;
+    if (attempts === 1) {
+      started.resolve();
+      await release.promise;
+      return respond(503, { error: { message: "Preview grant unavailable" } });
+    }
+    return respond(200, {
+      url: BODY_URL,
+      downloadUrl: new URL("?download=1", BODY_URL).href,
+      expiresAt: "2099-01-01T00:00:00.000Z",
+      publicUrl: null,
+    });
+  });
+  click(await screen.findByLabelText("Open markdown preview for " + FILENAME));
+  await started.promise;
+  try {
+    await closePreview();
+  } finally {
+    await act(() => {
+      release.resolve();
+    });
+  }
+  expect(await publication.open()).toBeInTheDocument();
+});
+
 test("Reopening a failed public catalog preview retries the same immutable file", async () => {
   const publication = await setupPublication(
     "catalog",
