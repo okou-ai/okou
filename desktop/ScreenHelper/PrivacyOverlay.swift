@@ -149,10 +149,13 @@ final class PrivacyOverlay: NSObject {
       },
       1, &type, Unmanaged.passUnretained(self).toOpaque(), &handler)
     guard result == noErr else { return false }
-    let id = EventHotKeyID(signature: 0x4F4B4F55, id: 1)
+    // A shared registration can succeed without delivering events when another
+    // app owns this chord exclusively. Never cover a Mac without a working exit.
+    let id = EventHotKeyID(signature: 0x4F4B_4F55, id: 1)
     guard
       RegisterEventHotKey(
-        UInt32(kVK_ANSI_P), UInt32(controlKey | optionKey), id, target, 0, &hotKey) == noErr
+        UInt32(kVK_ANSI_P), UInt32(controlKey | optionKey), id, target,
+        OptionBits(kEventHotKeyExclusive), &hotKey) == noErr
     else {
       stop()
       return false

@@ -88,6 +88,8 @@ confirmed setting for each computer.
 
 On the covered Mac, press Control-Option-P to lock the Mac and end privacy
 mode for this session. If macOS cannot confirm the lock, the cover stays up.
+If another app has reserved this shortcut, Privacy screen stays off. Free
+the shortcut on the remote Mac and try again in the same connection.
 
 Open **Clipboard** even while viewing. On supported desktops, take control to
 preview and send a new local copy. To receive text or an image, copy it while
