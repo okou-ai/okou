@@ -1,22 +1,13 @@
-/**
- * ESLint rule: no-get-signal
- *
- * Prevents getting AbortSignal from state/computed.
- * AbortSignal should be passed as parameter, not stored in state.
- *
- * Good:
- *   command(async ({ get }, signal: AbortSignal) => {
- *     // use signal directly
- *   })
- *
- * Bad:
- *   const signal$ = state<AbortSignal>(new AbortController().signal);
- *   command(({ get }) => {
- *     const signal = get(signal$); // BAD - getting signal from state
- *   })
- */
-
-import { AST_NODE_TYPES, type TSESTree } from "@typescript-eslint/utils";
+// Use ESLint's resolved references for both local and imported signals. This
+// keeps the check syntax-only and distinguishes shadowed or renamed bindings.
+import { posix as path } from "node:path";
+import {
+  AST_NODE_TYPES,
+  ASTUtils,
+  type TSESLint,
+  type TSESTree,
+} from "@typescript-eslint/utils";
+import { legacyReadKey, legacyReads } from "../no-get-signal/legacy.ts";
 import { createRule } from "../utils.ts";
 
 function typeNodeMentionsAbortSignal(typeNode: TSESTree.TypeNode): boolean {
@@ -62,104 +53,220 @@ function initMentionsAbortController(init: TSESTree.Expression): boolean {
   return false;
 }
 
-// NOTE: This AST-only implementation tracks signal variable names within the
-// current file only. Signals imported from another module (e.g.
-// `import { signal$ } from './other'`) will NOT be detected — this is an
-// intentional trade-off to avoid type-checker overhead. The performance gain
-// (~32% faster lint) outweighs the small false-negative surface in practice,
-// since AbortSignal states are almost always defined co-located with their use.
+function isSignalDeclaration(node: TSESTree.VariableDeclarator): boolean {
+  const call = node.init;
+  if (
+    node.id.type !== AST_NODE_TYPES.Identifier ||
+    call?.type !== AST_NODE_TYPES.CallExpression ||
+    call.callee.type !== AST_NODE_TYPES.Identifier ||
+    (call.callee.name !== "state" && call.callee.name !== "computed")
+  ) {
+    return false;
+  }
+  return (
+    call.typeArguments?.params.some(typeNodeMentionsAbortSignal) ||
+    call.arguments.some(
+      (arg) =>
+        arg.type !== AST_NODE_TYPES.SpreadElement &&
+        initMentionsAbortController(arg),
+    )
+  );
+}
+
+function importedLifetime(filename: string, root: string, source: string) {
+  // Resolve relative imports against the importer. A sibling feature or an
+  // unrelated package can also have a module named page-signal.
+  const resolved = source.startsWith(".")
+    ? path.resolve(path.dirname(filename), source)
+    : source.replace(
+        /^(?:(?:@|~|src|\/src)\/signals|[@#]signals)\//u,
+        `${root}/`,
+      );
+  const module = resolved.replace(/\.[cm]?[jt]s$/u, "");
+  if (module === `${root}/page-signal`) {
+    return "pageSignal$";
+  }
+  if (module === `${root}/root-signal`) {
+    return "rootSignal$";
+  }
+  return null;
+}
+
+function outerExpression(node: TSESTree.Expression): TSESTree.Expression {
+  let current = node;
+  while (
+    current.parent.type === AST_NODE_TYPES.TSAsExpression ||
+    current.parent.type === AST_NODE_TYPES.TSNonNullExpression ||
+    current.parent.type === AST_NODE_TYPES.TSSatisfiesExpression ||
+    current.parent.type === AST_NODE_TYPES.TSTypeAssertion ||
+    current.parent.type === AST_NODE_TYPES.ChainExpression
+  ) {
+    current = current.parent;
+  }
+  return current;
+}
+
+function isGetter(source: TSESLint.SourceCode, callee: TSESTree.Identifier) {
+  if (callee.name === "get") {
+    return true;
+  }
+  // command(({ get: read }) => ...) and computed(read => ...) both occur in
+  // Platform. Resolve the parameter so an inner function can shadow it.
+  const definition = ASTUtils.findVariable(source.getScope(callee), callee)
+    ?.defs[0];
+  if (definition?.type !== "Parameter") {
+    return false;
+  }
+  const callback = definition.node;
+  const owner = callback.parent;
+  if (
+    owner.type !== AST_NODE_TYPES.CallExpression ||
+    owner.callee.type !== AST_NODE_TYPES.Identifier ||
+    owner.arguments[0] !== callback
+  ) {
+    return false;
+  }
+  if (owner.callee.name === "computed") {
+    return callback.params[0] === definition.name;
+  }
+  const property = definition.name.parent;
+  return (
+    owner.callee.name === "command" &&
+    property.type === AST_NODE_TYPES.Property &&
+    property.parent === callback.params[0] &&
+    property.value === definition.name &&
+    ASTUtils.getPropertyName(property) === "get"
+  );
+}
+
+function getRead(
+  source: TSESLint.SourceCode,
+  id: TSESTree.Identifier,
+  namespaceExport?: string,
+) {
+  let arg = outerExpression(id);
+  if (namespaceExport) {
+    const member = arg.parent;
+    if (
+      member.type !== AST_NODE_TYPES.MemberExpression ||
+      member.object !== arg ||
+      ASTUtils.getPropertyName(member, source.getScope(member)) !==
+        namespaceExport
+    ) {
+      return null;
+    }
+    arg = outerExpression(member);
+  }
+  const call = arg.parent;
+  return call.type === AST_NODE_TYPES.CallExpression &&
+    call.arguments[0] === arg &&
+    call.callee.type === AST_NODE_TYPES.Identifier &&
+    isGetter(source, call.callee)
+    ? call
+    : null;
+}
+
 export default createRule({
   name: "no-get-signal",
   defaultOptions: [],
   meta: {
     type: "problem",
     docs: {
-      description:
-        "AbortSignal should not be get by state, use signal parameter instead.",
+      description: "Require callers to pass the owning AbortSignal explicitly",
       recommended: true,
       requiresTypeChecking: false,
     },
     schema: [],
     messages: {
+      stale:
+        "Remove the obsolete '{{key}}' entry from the corresponding ccstate/no-get-signal inventory.",
       noGetSignal:
-        "AbortSignal should not be get by state, use signal parameter instead.",
+        "Pass the owner's AbortSignal as the final argument instead of reading it from state. See docs/app/platform-ccstate.md#asynchronous-ownership.",
     },
   },
   create(context) {
-    const abortSignalSignals = new Set<string>();
+    const filename = path.resolve("/", context.filename.replaceAll("\\", "/"));
+    const signals = /^(.*\/src\/signals)\/(.+)$/u.exec(filename);
 
-    function isStoreGet(node: TSESTree.CallExpression): boolean {
-      if (node.callee.type === AST_NODE_TYPES.MemberExpression) {
-        const object = node.callee.object;
-        const property = node.callee.property;
+    const remaining = new Set(signals ? legacyReads[signals[2]] : undefined);
 
-        return (
-          object.type === AST_NODE_TYPES.Identifier &&
-          object.name === "store" &&
-          property.type === AST_NODE_TYPES.Identifier &&
-          property.name === "get"
-        );
+    function checkReads(
+      declaration: TSESTree.VariableDeclarator | TSESTree.ImportDeclaration,
+      lifetime?: string,
+    ) {
+      for (const variable of context.sourceCode.getDeclaredVariables(
+        declaration,
+      )) {
+        const specifier = variable.defs[0]?.node;
+        const namespace =
+          specifier?.type === AST_NODE_TYPES.ImportNamespaceSpecifier;
+        if (lifetime && !namespace) {
+          if (
+            specifier?.type !== AST_NODE_TYPES.ImportSpecifier ||
+            specifier.importKind === "type"
+          ) {
+            continue;
+          }
+          const imported = specifier.imported;
+          const name =
+            imported.type === AST_NODE_TYPES.Identifier
+              ? imported.name
+              : imported.value;
+          if (name !== lifetime) {
+            continue;
+          }
+        }
+
+        for (const reference of variable.references) {
+          if (
+            reference.identifier.type !== AST_NODE_TYPES.Identifier ||
+            !reference.isValueReference ||
+            !reference.isRead()
+          ) {
+            continue;
+          }
+          const call = getRead(
+            context.sourceCode,
+            reference.identifier,
+            namespace ? lifetime : undefined,
+          );
+          if (!call) {
+            continue;
+          }
+          if (
+            lifetime &&
+            remaining.size > 0 &&
+            remaining.delete(legacyReadKey(context.sourceCode, call, lifetime))
+          ) {
+            continue;
+          }
+          context.report({ node: call, messageId: "noGetSignal" });
+        }
       }
-      return false;
     }
 
     return {
-      VariableDeclarator(node: TSESTree.VariableDeclarator) {
-        if (node.id.type !== AST_NODE_TYPES.Identifier) {
-          return;
-        }
-        if (
-          node.init === null ||
-          node.init === undefined ||
-          node.init.type !== AST_NODE_TYPES.CallExpression
-        ) {
-          return;
-        }
-        const call = node.init;
-        if (
-          call.callee.type !== AST_NODE_TYPES.Identifier ||
-          (call.callee.name !== "state" && call.callee.name !== "computed")
-        ) {
-          return;
-        }
-
-        const hasAbortSignalTypeArg =
-          call.typeArguments !== undefined &&
-          call.typeArguments !== null &&
-          call.typeArguments.params.some(typeNodeMentionsAbortSignal);
-
-        const hasAbortControllerInit = call.arguments.some((arg) => {
-          if (arg.type === AST_NODE_TYPES.SpreadElement) {
-            return false;
-          }
-          return initMentionsAbortController(arg);
-        });
-
-        if (hasAbortSignalTypeArg || hasAbortControllerInit) {
-          abortSignalSignals.add(node.id.name);
+      "Program:exit"(node) {
+        for (const key of remaining) {
+          context.report({ node, messageId: "stale", data: { key } });
         }
       },
-
-      CallExpression(node: TSESTree.CallExpression) {
-        if (isStoreGet(node)) {
+      VariableDeclarator(node) {
+        if (isSignalDeclaration(node)) {
+          checkReads(node);
+        }
+      },
+      ImportDeclaration(node) {
+        if (!signals || node.importKind === "type") {
           return;
         }
-
-        if (
-          node.callee.type === AST_NODE_TYPES.Identifier &&
-          node.callee.name === "get" &&
-          node.arguments.length > 0
-        ) {
-          const firstArg = node.arguments[0];
-          if (
-            firstArg.type === AST_NODE_TYPES.Identifier &&
-            abortSignalSignals.has(firstArg.name)
-          ) {
-            context.report({
-              node,
-              messageId: "noGetSignal",
-            });
-          }
+        const lifetime = importedLifetime(
+          filename,
+          signals[1],
+          node.source.value,
+        );
+        if (lifetime) {
+          checkReads(node, lifetime);
         }
       },
     };

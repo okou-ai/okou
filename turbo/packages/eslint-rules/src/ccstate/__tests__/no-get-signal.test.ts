@@ -7,6 +7,8 @@ RuleTester.describe = describe;
 RuleTester.it = it;
 
 const ruleTester = new RuleTester();
+const signals = "/project/turbo/apps/platform/src/signals";
+const filename = `${signals}/feature/action.ts`;
 
 ruleTester.run("no-get-signal", rule, {
   valid: [
@@ -26,14 +28,131 @@ ruleTester.run("no-get-signal", rule, {
     {
       code: "const count$ = computed<number>(() => 0); command(({ get }) => { get(count$); })",
     },
-    // NOTE: Signals imported from another file are NOT detected — this is an
-    // intentional trade-off of the AST-only approach. Cross-file false negatives
-    // are accepted for the performance gain.
+    // Unrelated imports remain outside the AST-only check.
     {
       code: "import { signal$ } from './other'; command(({ get }) => { get(signal$); })",
     },
+    {
+      filename,
+      code: `import { pageSignal$ } from "../page-signal.ts";
+        command(({ get }, pageSignal$) => get(pageSignal$));`,
+    },
+    {
+      filename,
+      code: `import * as lifetime from "@/signals/root-signal";
+        function read(lifetime) { return get(lifetime.rootSignal$); }`,
+    },
+    {
+      filename,
+      code: `const rootSignal$ = state(0); get(rootSignal$);
+        function run(pageSignal$) { return get(pageSignal$); }`,
+    },
+    {
+      filename,
+      code: `import { pageSignal$ } from "./page-signal.ts";
+        import { rootSignal$ } from "../../other/signals/root-signal";
+        get(pageSignal$); get(rootSignal$);`,
+    },
+    {
+      filename,
+      code: `import { pageSignal$ } from "other/signals/page-signal";
+        import { rootVersion$ as rootSignal$ } from "../root-signal.ts";
+        get(pageSignal$); get(rootSignal$);`,
+    },
+    {
+      filename,
+      code: `import type { pageSignal$ } from "../page-signal.ts";
+        import { type rootSignal$ } from "../root-signal.ts";
+        type Owner = typeof pageSignal$ | typeof rootSignal$;`,
+    },
+    {
+      filename,
+      code: `import * as root from "../root-signal.ts";
+        get(root.rootVersion$); get(root[key]);`,
+    },
+    {
+      filename,
+      code: `import { pageSignal$ } from "../page-signal.ts";
+        command(({ set }, signal: AbortSignal) => set(load$, signal));
+        useGet(pageSignal$); store.get(pageSignal$); pass(pageSignal$);`,
+    },
+    {
+      filename: "/project/turbo/apps/platform/src/views/card.tsx",
+      code: `import { rootSignal$ } from "../signals/root-signal.ts";
+        get(rootSignal$); useGet(rootSignal$);`,
+    },
+    {
+      code: `const signal$ = state<AbortSignal>(controller.signal);
+        function other(signal$) { return get(signal$); }`,
+    },
+    {
+      filename,
+      code: `import { pageSignal$ } from "../page-signal.ts";
+        command(({ get: read }) => {
+          function forward(read) { return read(pageSignal$); }
+          return forward(callback);
+        });`,
+    },
   ],
   invalid: [
+    {
+      filename,
+      code: `import { pageSignal$ as owner } from "../page-signal.ts";
+        command(({ get: read }) => read(owner));
+        computed(read => read(owner));`,
+      errors: [
+        { messageId: "noGetSignal", line: 2 },
+        { messageId: "noGetSignal", line: 3 },
+      ],
+    },
+    {
+      filename,
+      code: `import * as root from "@signals/root-signal.ts";
+        const key = "rootSignal$"; get(root[key]);`,
+      errors: [{ messageId: "noGetSignal" }],
+    },
+    {
+      filename,
+      code: `import { pageSignal$ } from "../page-signal.ts";
+        command(({ get }, signal?: AbortSignal) => signal ?? get(pageSignal$));`,
+      errors: [{ messageId: "noGetSignal", line: 2 }],
+    },
+    {
+      filename: `${signals}/bootstrap.ts`,
+      code: `import { rootSignal$ as owner } from "./root-signal";
+        function shadow(owner) { return get(owner); }
+        command(({ get }) => get(owner));`,
+      errors: [{ messageId: "noGetSignal", line: 3 }],
+    },
+    {
+      filename,
+      code: `import { pageSignal$ as life } from "@/signals/page-signal";
+        import * as root from "~/signals/root-signal.ts";
+        get(life); get(root.rootSignal$); get(root["rootSignal$"]);`,
+      errors: Array.from({ length: 3 }, () => ({
+        messageId: "noGetSignal" as const,
+      })),
+    },
+    {
+      filename,
+      code: `import * as page from "./sub/../../page-signal.js";
+        get(page.pageSignal$!);`,
+      errors: [{ messageId: "noGetSignal" }],
+    },
+    {
+      filename,
+      code: `import { rootSignal$ } from "../root-signal.ts";
+        const refreshSidebarChatThreadLayoutOnRef$ = onRef(
+          command(({ get }) => get(rootSignal$))
+        );`,
+      errors: [{ messageId: "noGetSignal" }],
+    },
+    {
+      filename,
+      code: `command(({ get }) => get(pageSignal$));
+        import { pageSignal$ } from "src/signals/page-signal.ts";`,
+      errors: [{ messageId: "noGetSignal" }],
+    },
     // state<AbortSignal>(...) detected via type argument
     {
       code: "const signal$ = state<AbortSignal>(new AbortController().signal); command(({ get }) => { get(signal$); })",
@@ -63,6 +182,66 @@ ruleTester.run("no-get-signal", rule, {
     {
       code: "const signal$ = state<AbortSignal | null>(null); command(({ get }) => { get(signal$); })",
       errors: [{ messageId: "noGetSignal" }],
+    },
+  ],
+});
+
+// Exercise a real removal follow-up. Even here, only the original statement
+// under the original owner can consume the entry, and only once.
+const layout = `${signals}/chat-page/chat-list-layout.ts`;
+const followUp = `import { rootSignal$ } from "../root-signal.ts";
+  const refreshSidebarChatThreadLayoutOnRef$ = onRef(
+    command(({ get }, element, signal) => {
+      const rootSignal = get(rootSignal$);
+      signal.addEventListener("abort", () => refresh(rootSignal));
+    })
+  );`;
+
+ruleTester.run("no-get-signal legacy sites", rule, {
+  valid: [
+    { filename: layout, code: followUp },
+    {
+      filename: layout,
+      code: followUp.replace(
+        "get(rootSignal$)",
+        "get(\n /* owner */ rootSignal$,\n)",
+      ),
+    },
+  ],
+  invalid: [
+    {
+      filename,
+      code: followUp,
+      errors: [{ messageId: "noGetSignal" }],
+    },
+    {
+      filename: layout,
+      code: followUp.replace(
+        "signal.addEventListener",
+        "{ const rootSignal = get(rootSignal$); } signal.addEventListener",
+      ),
+      errors: [{ messageId: "noGetSignal", line: 5 }],
+    },
+    {
+      filename: layout,
+      code: followUp.replace(
+        "get(rootSignal$)",
+        "fallback ?? get(rootSignal$)",
+      ),
+      errors: [{ messageId: "stale" }, { messageId: "noGetSignal" }],
+    },
+    {
+      filename: layout,
+      code: followUp.replace(
+        "refreshSidebarChatThreadLayoutOnRef$",
+        "otherRef$",
+      ),
+      errors: [{ messageId: "stale" }, { messageId: "noGetSignal" }],
+    },
+    {
+      filename: layout,
+      code: "export const migrated$ = command((ctx, signal: AbortSignal) => refresh(signal));",
+      errors: [{ messageId: "stale" }],
     },
   ],
 });
