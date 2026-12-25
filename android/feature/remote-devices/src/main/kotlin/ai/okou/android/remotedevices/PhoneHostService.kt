@@ -7,15 +7,18 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.ServiceConnection
 import android.os.Binder
 import android.os.IBinder
 import android.os.SystemClock
 import android.text.format.DateFormat
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import java.util.Date
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -105,6 +108,13 @@ class PhoneHostService : Service() {
     override fun onBind(intent: Intent): IBinder = LocalBinder()
 
     private val manager by lazy { checkNotNull(getSystemService(NotificationManager::class.java)) }
+    private val notificationChanges =
+        object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                // Blocking a channel skips deleteIntent. Recheck live settings for stale events.
+                owner?.checkSession()
+            }
+        }
 
     override fun onCreate() {
         super.onCreate()
@@ -114,6 +124,15 @@ class PhoneHostService : Service() {
                 getString(R.string.phone_title),
                 NotificationManager.IMPORTANCE_LOW,
             ),
+        )
+        ContextCompat.registerReceiver(
+            this,
+            notificationChanges,
+            IntentFilter(NotificationManager.ACTION_NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED)
+                .apply {
+                    addAction(NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED)
+                },
+            ContextCompat.RECEIVER_NOT_EXPORTED,
         )
     }
 
@@ -204,6 +223,7 @@ class PhoneHostService : Service() {
     }
 
     override fun onDestroy() {
+        unregisterReceiver(notificationChanges)
         connection?.let(::lost)
         super.onDestroy()
     }

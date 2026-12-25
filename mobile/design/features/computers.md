@@ -62,9 +62,10 @@ gets local controls. The active workspace is implicit.
   revocation controls and explain that file and LAN access are unavailable.
 - Ask for notification permission on activation. Background sessions show
   status, cutoff and **Go offline** in a private notification. Dismissing
-  that notification also ends its session on systems that allow it. The detail
-  only explains that Okou keeps running when switching apps or locking the
-  screen. If the notification cannot be shown, offer an explicit in-app
+  that notification ends its session on systems that allow it. Disabling
+  notifications for Okou or for **This phone** also ends the session. The
+  detail only explains that Okou keeps running when switching apps or locking
+  the screen. If the notification cannot be shown, offer an explicit in-app
   session that ends when the last window leaves the foreground.
 - Going offline needs no confirmation. It retains the link and slot. The
   inline **Unlink** action in the offline slot note opens the same destructive
