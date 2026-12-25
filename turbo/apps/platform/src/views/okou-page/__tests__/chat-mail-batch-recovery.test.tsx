@@ -198,9 +198,9 @@ test("a blocked session store still allows review and honors a denied draft", as
     });
   try {
     await confirmSelection(panel, [1, 2, 3]);
-    await answerReview(1, "Allow and continue");
+    await answerReview(1, "Allow once");
     await answerReview(2, "Deny");
-    await answerReview(3, "Allow and continue");
+    await answerReview(3, "Allow once");
     await findBatchStatus(panel, first, "Sent");
     await findBatchStatus(panel, third, "Sent");
     await within(panel).findByText("2 completed · 0 failed · 1 skipped");
