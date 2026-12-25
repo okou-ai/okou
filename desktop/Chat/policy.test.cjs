@@ -74,3 +74,35 @@ test("preview access stays on the matching API and never follows external redire
   }
   assert.equal(previewAPI(origin, api + "/api/auth/me"), false);
 });
+
+test("the public API must serve the same preview over HTTPS", () => {
+  const app = "https://pr-7-app.omby.ai";
+  const auth = "https://pr-7-api.omby.ai/api/auth/me";
+  assert.equal(previewAPI(app, auth), false);
+  assert.equal(previewAPI(app, auth, true), true);
+  assert.equal(
+    previewAPI("https://pr-7-app-okou-app-preview.vm0.workers.dev", auth, true),
+    true,
+  );
+  assert.equal(
+    previewAPI(
+      app,
+      "https://okou-api-preview-pr-7.vm0.workers.dev/api/auth/me",
+      true,
+    ),
+    true,
+  );
+  assert.equal(previewAPI(origin, auth, true), false);
+  assert.equal(previewAPI("https://staging-app.omby.ai", auth, true), false);
+  for (const target of [
+    "https://pr-7-api.omby.ai/",
+    "https://pr-7-api.omby.ai/api/../other",
+    "https://pr-7-api.omby.ai.evil.example/api/auth/me",
+    "https://pr-7-api.omby.ai:8000/api/auth/me",
+    "https://user@pr-7-api.omby.ai/api/auth/me",
+    "https://pr-8-api.omby.ai/api/auth/me",
+    "http://pr-7-api.omby.ai/api/auth/me",
+  ]) {
+    assert.equal(previewAPI(app, target, true), false);
+  }
+});

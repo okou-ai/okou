@@ -138,6 +138,10 @@ clipboard until you click **Copy to this Mac**.
 For protected PR previews, the development app accepts the test environment's
 `OKOU_PREVIEW_API_BYPASS` at launch. It is used only for API requests to the
 configured preview host. Never bundle the value or pass it in arguments.
+For a preview with an active public API route, set
+`OKOU_PREVIEW_API_GATEWAY_FOR` to the exact App hostname at launch. Okou Dev
+then derives the matching public API for both the native client and chat window.
+Other previews keep the direct Worker URL. The setting cannot specify an upstream.
 
 ## Okou Chrome Extension
 

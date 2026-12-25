@@ -8,9 +8,11 @@ import OkouCore
 @MainActor
 final class DesktopChat {
   private let previewCredential: String?
+  private let usePreviewGateway: Bool
 
-  init(previewCredential: String?) {
+  init(previewCredential: String?, usePreviewGateway: Bool) {
     self.previewCredential = previewCredential
+    self.usePreviewGateway = usePreviewGateway
   }
 
   private var child: Process?
@@ -22,6 +24,7 @@ final class DesktopChat {
 
   private struct Handoff: Encodable {
     let previewCredential: String?
+    let usePreviewGateway: Bool
     let destination: URL
     let transfer: URL
     let userId: String
@@ -114,8 +117,8 @@ final class DesktopChat {
               destination: destination, presentation: .webView)
             guard child === process, stillSignedIn() else { break readEvents }
             let message = Handoff(
-              previewCredential: previewCredential, destination: destination, transfer: transfer.url,
-              userId: identity.userId, orgId: orgId)
+              previewCredential: previewCredential, usePreviewGateway: usePreviewGateway,
+              destination: destination, transfer: transfer.url, userId: identity.userId, orgId: orgId)
             try writer.write(contentsOf: JSONEncoder().encode(message) + Data([10]))
             sent = true
           case "ready" where sent && !ready:

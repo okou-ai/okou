@@ -48,6 +48,7 @@ if (
   });
 
   contextBridge.exposeInMainWorld("okouDesktop", {
+    usePreviewGateway: process.argv.includes("--okou-preview-gateway"),
     verify: (userId, orgId) =>
       ipcRenderer.invoke(
         "chat:verify",

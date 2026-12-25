@@ -9,7 +9,14 @@ struct DesktopConfiguration: Decodable {
   let platformUrl: URL
   let clerkPublishableKey: String
   let product: String
-  var apiURL: URL { ServiceOrigin.api(for: platformUrl) }
+  var isDevelopmentPreview: Bool {
+    Bundle.main.bundleIdentifier == "ai.okou.desktop.dev" && clerkPublishableKey.hasPrefix("pk_test_")
+  }
+  var usePreviewGateway: Bool {
+    guard isDevelopmentPreview, let host = platformUrl.host else { return false }
+    return ProcessInfo.processInfo.environment["OKOU_PREVIEW_API_GATEWAY_FOR"] == host
+  }
+  var apiURL: URL { ServiceOrigin.api(for: platformUrl, usePreviewGateway: usePreviewGateway) }
   static func load() throws -> DesktopConfiguration {
     guard let url = Bundle.main.url(forResource: "desktop-runtime-config", withExtension: "json")
     else {
@@ -176,13 +183,12 @@ final class DesktopModel: ObservableObject {
       appVersion: version)
     chromeNode = node
     var previewCredential: String?
-    if Bundle.main.bundleIdentifier == "ai.okou.desktop.dev",
-      configuration.clerkPublishableKey.hasPrefix("pk_test_")
-    {
+    if configuration.isDevelopmentPreview {
       previewCredential = ProcessInfo.processInfo.environment["OKOU_PREVIEW_API_BYPASS"]
       unsetenv("OKOU_PREVIEW_API_BYPASS")
     }
-    chat = DesktopChat(previewCredential: previewCredential)
+    chat = DesktopChat(
+      previewCredential: previewCredential, usePreviewGateway: configuration.usePreviewGateway)
     api = APIClient(
       baseURL: configuration.apiURL, version: version, previewCredential: previewCredential)
     let installationId = try preferences.installationId

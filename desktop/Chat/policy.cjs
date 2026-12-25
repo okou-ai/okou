@@ -34,17 +34,19 @@ function canNavigate(url, origin, signInOrigin) {
 
 // Mirror ServiceOrigin.authorizePreview. The native owner only supplies a
 // test credential in Okou Dev. Match the exact app/API preview pair as well.
-function previewAPI(origin, url) {
+function previewAPI(origin, url, usePreviewGateway = false) {
   const match =
     /^https:\/\/(staging|pr-[1-9][0-9]*)-app(?:\.omby\.ai|-okou-app-preview\.vm0\.workers\.dev)$/.exec(
       origin,
     );
   return (
     !!match &&
-    internal(
-      url,
-      "https://okou-api-preview-" + match[1] + ".vm0.workers.dev",
-    ) &&
+    ((usePreviewGateway === true &&
+      internal(url, "https://" + match[1] + "-api.omby.ai")) ||
+      internal(
+        url,
+        "https://okou-api-preview-" + match[1] + ".vm0.workers.dev",
+      )) &&
     new URL(url).pathname.startsWith("/api/")
   );
 }

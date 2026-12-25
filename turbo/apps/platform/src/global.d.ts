@@ -48,6 +48,7 @@ declare global {
 
   interface Window {
     readonly okouDesktop?: {
+      readonly usePreviewGateway?: boolean;
       readonly verify: (userId: string, orgId: string) => Promise<boolean>;
       readonly failed: () => void;
       readonly manageAccount: () => void;

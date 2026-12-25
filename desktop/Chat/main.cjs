@@ -214,7 +214,12 @@ async function openChat(config, lines) {
     webPreferences: {
       ...preferences,
       preload: path.join(__dirname, "preload.cjs"),
-      additionalArguments: ["--okou-origin=" + origin],
+      additionalArguments: [
+        "--okou-origin=" + origin,
+        ...(config.usePreviewGateway === true
+          ? ["--okou-preview-gateway"]
+          : []),
+      ],
     },
   });
   const contents = win.webContents;
@@ -235,7 +240,7 @@ async function openChat(config, lines) {
         details.webContentsId === contents.id &&
         details.frame === contents.mainFrame &&
         internal(contents.getURL(), origin) &&
-        previewAPI(origin, details.url)
+        previewAPI(origin, details.url, config.usePreviewGateway)
       ) {
         headers[name] = config.previewCredential;
       }
