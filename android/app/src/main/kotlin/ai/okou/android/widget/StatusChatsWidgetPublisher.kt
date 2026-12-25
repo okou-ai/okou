@@ -24,9 +24,9 @@ private data class SnapshotContentKey(
     val userId: String,
     val sessionId: String,
     val workspaceId: String,
-    val unreadCount: Int,
-    val workingCount: Int,
     val chats: List<WidgetChatRow>,
+    val unreadThreadIds: Set<String>,
+    val workingThreadIds: Set<String>,
 )
 
 private fun StatusChatsWidgetSnapshot.contentKey(): SnapshotContentKey =
@@ -34,9 +34,9 @@ private fun StatusChatsWidgetSnapshot.contentKey(): SnapshotContentKey =
         userId = userId,
         sessionId = sessionId,
         workspaceId = workspaceId,
-        unreadCount = unreadCount,
-        workingCount = workingCount,
         chats = chats,
+        unreadThreadIds = unreadThreadIds,
+        workingThreadIds = workingThreadIds,
     )
 
 internal fun projectStatusChatsWidgetSnapshot(
@@ -64,13 +64,14 @@ internal fun projectStatusChatsWidgetSnapshot(
             )
         }
     return StatusChatsWidgetSnapshot(
+        version = STATUS_CHATS_SNAPSHOT_VERSION,
         userId = identity.userId,
         sessionId = identity.sessionId,
         workspaceId = identity.workspaceId,
-        unreadCount = projection.unreadCount,
-        workingCount = projection.workingCount,
         updatedAtMillis = nowMillis,
         chats = rows,
+        unreadThreadIds = projection.unreadThreadIds,
+        workingThreadIds = projection.workingThreadIds,
     )
 }
 
@@ -131,18 +132,11 @@ internal fun applyPushReceiptToSnapshot(
             }
             .take(MAX_WIDGET_CHATS)
 
-    val nextUnread =
-        if (existing?.state == WidgetChatState.Unread) current.unreadCount
-        else current.unreadCount + 1
-    val nextWorking =
-        if (existing?.state == WidgetChatState.Working) (current.workingCount - 1).coerceAtLeast(0)
-        else current.workingCount
-
     return current.copy(
-        unreadCount = nextUnread,
-        workingCount = nextWorking,
         updatedAtMillis = nowMillis,
         chats = reordered,
+        unreadThreadIds = current.unreadThreadIds + payload.threadId,
+        workingThreadIds = current.workingThreadIds - payload.threadId,
     )
 }
 

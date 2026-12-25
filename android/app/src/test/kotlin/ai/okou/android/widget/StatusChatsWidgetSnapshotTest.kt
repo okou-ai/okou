@@ -76,8 +76,8 @@ class StatusChatsWidgetSnapshotTest {
         projectStatusChatsWidgetSnapshot(identity, state, drafts, { "New chat" }, 5_000L)
 
     private fun widgetSnapshot(
-        unreadCount: Int = 0,
-        workingCount: Int = 0,
+        unreadThreadIds: Set<String> = emptySet(),
+        workingThreadIds: Set<String> = emptySet(),
         updatedAtMillis: Long = 1_000L,
         chats: List<WidgetChatRow> = emptyList(),
         userId: String = "user-a",
@@ -85,14 +85,48 @@ class StatusChatsWidgetSnapshotTest {
         workspaceId: String = "org-a",
     ): StatusChatsWidgetSnapshot =
         StatusChatsWidgetSnapshot(
+            version = STATUS_CHATS_SNAPSHOT_VERSION,
             userId = userId,
             sessionId = sessionId,
             workspaceId = workspaceId,
-            unreadCount = unreadCount,
-            workingCount = workingCount,
             updatedAtMillis = updatedAtMillis,
             chats = chats,
+            unreadThreadIds = unreadThreadIds,
+            workingThreadIds = workingThreadIds,
         )
+
+    private fun confirmedState(
+        unreadCount: Int,
+        workingIds: List<String> = emptyList(),
+    ): ChatListUiState {
+        val threads = buildList {
+            for (i in 1..unreadCount) {
+                val sec = i.toString().padStart(2, '0')
+                add(homeSurfaceChat("unread-$sec", "10:00:$sec", title = "Unread $sec"))
+            }
+            for ((index, id) in workingIds.withIndex()) {
+                val sec = (index + 1).toString().padStart(2, '0')
+                add(homeSurfaceChat(id, "09:00:$sec", title = "Working $sec"))
+            }
+        }
+        val indicatorsMap = buildMap {
+            for (i in 1..unreadCount) {
+                put("unread-${i.toString().padStart(2, '0')}", IndicatorsThreadsValue.UNREAD)
+            }
+            for (id in workingIds) {
+                put(id, IndicatorsThreadsValue.ACTIVE)
+            }
+        }
+        val unreadAtMap =
+            indicatorsMap
+                .filterValues { it == IndicatorsThreadsValue.UNREAD }
+                .mapValues { "2026-12-17T12:00:00Z" }
+        return ChatListUiState(
+            threads = threads,
+            confirmedAt = 1_000L,
+            indicators = Indicators(threads = indicatorsMap, unreadAt = unreadAtMap),
+        )
+    }
 
     private fun confirmedThread() =
         ChatListUiState(
@@ -220,7 +254,7 @@ class StatusChatsWidgetSnapshotTest {
         val refreshed = mutableListOf<StatusChatsWidgetSnapshot?>()
         val publisher = publisher(store, onChanged = { refreshed += it })
         val chats = listOf(widgetRow("t-old", "Private org A chat", 900L, ChatState.Unread))
-        val storedOrgA = widgetSnapshot(unreadCount = 1, chats = chats)
+        val storedOrgA = widgetSnapshot(unreadThreadIds = setOf("t-old"), chats = chats)
         store.write(storedOrgA)
 
         // Matching user + workspace stays intact with no clear or refresh flicker.
@@ -250,7 +284,7 @@ class StatusChatsWidgetSnapshotTest {
         val publisher = publisher(store, onChanged = { lastSnapshot = it }, clock = { clock })
         val initial =
             widgetSnapshot(
-                workingCount = 1,
+                workingThreadIds = setOf("t-running"),
                 updatedAtMillis = 5_000L,
                 chats =
                     listOf(
@@ -296,6 +330,233 @@ class StatusChatsWidgetSnapshotTest {
         val expected = listOf("t-failed", "t-running", "t-pinned-old", "t-recent-new")
         assertEquals(expected, afterFailed.chats.map { it.threadId })
         assertEquals("Nightly check", afterFailed.chats.first().title)
+    }
+
+    @Test
+    fun pushReceiptAfterProjectionHandlesOffScreenWorkingAndEvictedRows() = runTest {
+        for (status in RunStatus.entries) {
+            val localStore = InMemoryWidgetSnapshotStore()
+            var clock = 10_000L
+            val publisher = publisher(localStore, clock = { clock })
+
+            publisher.publish(
+                identity,
+                confirmedState(unreadCount = 12, workingIds = listOf("working-13")),
+            )
+            val before = checkNotNull(localStore.read())
+            assertEquals(12, before.unreadCount)
+            assertEquals(1, before.workingCount)
+            assertEquals(MAX_WIDGET_CHATS, before.chats.size)
+            assertFalse("working-13" in before.chats.map { it.threadId })
+
+            // Off-screen working chat finishes/fails -> 13 unread, 0 working, promoted to top.
+            clock = 20_000L
+            assertTrue(
+                publisher.onRunPushReceived(
+                    payload(threadId = "working-13", status = status, title = "Off-screen done"),
+                ),
+            )
+            val afterWorking = checkNotNull(localStore.read())
+            assertEquals(13, afterWorking.unreadCount)
+            assertEquals(0, afterWorking.workingCount)
+            assertEquals(MAX_WIDGET_CHATS, afterWorking.chats.size)
+            assertEquals("working-13", afterWorking.chats.first().threadId)
+            assertEquals(ChatState.Unread, afterWorking.chats.first().state)
+            assertFalse("unread-01" in afterWorking.chats.map { it.threadId })
+
+            // Delayed push for the evicted unread row must not double-count.
+            clock = 30_000L
+            assertTrue(
+                publisher.onRunPushReceived(
+                    payload(threadId = "unread-01", status = status, title = "Unread 01"),
+                ),
+            )
+            val afterEvictedUnread = checkNotNull(localStore.read())
+            assertEquals(13, afterEvictedUnread.unreadCount)
+            assertEquals(0, afterEvictedUnread.workingCount)
+            assertEquals(MAX_WIDGET_CHATS, afterEvictedUnread.chats.size)
+            assertEquals("unread-01", afterEvictedUnread.chats.first().threadId)
+
+            // Push 12 genuinely new chats so working-13 leaves the visible 12-row set.
+            for (i in 1..MAX_WIDGET_CHATS) {
+                clock += 1_000L
+                val id = "new-${i.toString().padStart(2, '0')}"
+                assertTrue(
+                    publisher.onRunPushReceived(
+                        payload(threadId = id, status = status, title = "New $i"),
+                    ),
+                )
+            }
+            val afterNewPushes = checkNotNull(localStore.read())
+            assertEquals(25, afterNewPushes.unreadCount)
+            assertEquals(0, afterNewPushes.workingCount)
+            assertEquals(MAX_WIDGET_CHATS, afterNewPushes.chats.size)
+            assertFalse("working-13" in afterNewPushes.chats.map { it.threadId })
+
+            // Duplicate push for working-13 after it left the visible set must not double-count.
+            clock += 1_000L
+            assertTrue(
+                publisher.onRunPushReceived(
+                    payload(threadId = "working-13", status = status, title = "Off-screen done"),
+                ),
+            )
+            val afterDuplicate = checkNotNull(localStore.read())
+            assertEquals(25, afterDuplicate.unreadCount)
+            assertEquals(0, afterDuplicate.workingCount)
+            assertEquals(MAX_WIDGET_CHATS, afterDuplicate.chats.size)
+            assertEquals("working-13", afterDuplicate.chats.first().threadId)
+
+            // A visible working row evicted by a new push still decrements workingCount on finish.
+            clock += 1_000L
+            publisher.publish(
+                identity,
+                confirmedState(unreadCount = 11, workingIds = listOf("working-12")),
+            )
+            val visibleWorking = checkNotNull(localStore.read())
+            assertEquals("working-12", visibleWorking.chats.last().threadId)
+            clock += 1_000L
+            assertTrue(
+                publisher.onRunPushReceived(
+                    payload(threadId = "new-top", status = status, title = "New top"),
+                ),
+            )
+            val afterEviction = checkNotNull(localStore.read())
+            assertEquals(12, afterEviction.unreadCount)
+            assertEquals(1, afterEviction.workingCount)
+            assertFalse("working-12" in afterEviction.chats.map { it.threadId })
+
+            clock += 1_000L
+            assertTrue(
+                publisher.onRunPushReceived(
+                    payload(threadId = "working-12", status = status, title = "Working 12"),
+                ),
+            )
+            val afterEvictedWorking = checkNotNull(localStore.read())
+            assertEquals(13, afterEvictedWorking.unreadCount)
+            assertEquals(0, afterEvictedWorking.workingCount)
+            assertEquals(MAX_WIDGET_CHATS, afterEvictedWorking.chats.size)
+            assertEquals("working-12", afterEvictedWorking.chats.first().threadId)
+        }
+    }
+
+    @Test
+    fun pushReceiptAfterConfirmedUpdateDoesNotDoubleCountOffScreenUnreadOrNewChat() = runTest {
+        for (status in RunStatus.entries) {
+            val localStore = InMemoryWidgetSnapshotStore()
+            var clock = 10_000L
+            val publisher = publisher(localStore, clock = { clock })
+
+            publisher.publish(identity, confirmedState(unreadCount = 13))
+            val before = checkNotNull(localStore.read())
+            assertEquals(13, before.unreadCount)
+            assertEquals(0, before.workingCount)
+            assertEquals(MAX_WIDGET_CHATS, before.chats.size)
+            assertFalse("unread-01" in before.chats.map { it.threadId })
+
+            // Delayed push for the off-screen unread chat stays at 13 unread, 0 working.
+            clock = 20_000L
+            assertTrue(
+                publisher.onRunPushReceived(
+                    payload(threadId = "unread-01", status = status, title = "Unread 01"),
+                ),
+            )
+            val afterDelayed = checkNotNull(localStore.read())
+            assertEquals(13, afterDelayed.unreadCount)
+            assertEquals(0, afterDelayed.workingCount)
+            assertEquals(MAX_WIDGET_CHATS, afterDelayed.chats.size)
+            assertEquals("unread-01", afterDelayed.chats.first().threadId)
+            assertEquals("unread-13", afterDelayed.chats[1].threadId)
+
+            // Genuinely new chat contributes once and ignores duplicates after leaving top 12.
+            clock = 30_000L
+            assertTrue(
+                publisher.onRunPushReceived(
+                    payload(threadId = "new-chat", status = status, title = "Brand new"),
+                ),
+            )
+            val afterNew = checkNotNull(localStore.read())
+            assertEquals(14, afterNew.unreadCount)
+            assertEquals(0, afterNew.workingCount)
+            assertEquals("new-chat", afterNew.chats.first().threadId)
+
+            clock = 40_000L
+            assertTrue(
+                publisher.onRunPushReceived(
+                    payload(threadId = "new-chat", status = status, title = "Brand new"),
+                ),
+            )
+            assertEquals(14, checkNotNull(localStore.read()).unreadCount)
+
+            for (i in 2..13) {
+                clock += 1_000L
+                val id = "unread-${i.toString().padStart(2, '0')}"
+                assertTrue(
+                    publisher.onRunPushReceived(
+                        payload(threadId = id, status = status, title = "Unread $i"),
+                    ),
+                )
+            }
+            val afterPushOut = checkNotNull(localStore.read())
+            assertEquals(14, afterPushOut.unreadCount)
+            assertEquals(0, afterPushOut.workingCount)
+            assertFalse("new-chat" in afterPushOut.chats.map { it.threadId })
+
+            clock += 1_000L
+            assertTrue(
+                publisher.onRunPushReceived(
+                    payload(threadId = "new-chat", status = status, title = "Brand new"),
+                ),
+            )
+            val afterLateDuplicate = checkNotNull(localStore.read())
+            assertEquals(14, afterLateDuplicate.unreadCount)
+            assertEquals(0, afterLateDuplicate.workingCount)
+            assertEquals(MAX_WIDGET_CHATS, afterLateDuplicate.chats.size)
+            assertEquals("new-chat", afterLateDuplicate.chats.first().threadId)
+
+            // Mismatched identity remains ignored.
+            assertFalse(
+                publisher.onRunPushReceived(
+                    payload(userId = "user-b", threadId = "other-user-chat", status = status),
+                ),
+            )
+            assertFalse(
+                publisher.onRunPushReceived(
+                    payload(workspaceId = "org-b", threadId = "other-org-chat", status = status),
+                ),
+            )
+            assertEquals(14, checkNotNull(localStore.read()).unreadCount)
+        }
+    }
+
+    @Test
+    fun publisherRepublishesWhenOffScreenWorkingMembershipChangesWithIdenticalRows() = runTest {
+        val localStore = InMemoryWidgetSnapshotStore()
+        var clock = 10_000L
+        val publisher = publisher(localStore, clock = { clock })
+
+        publisher.publish(
+            identity,
+            confirmedState(unreadCount = 12, workingIds = listOf("working-13")),
+        )
+        assertEquals(1, localStore.writeCount)
+
+        clock = 20_000L
+        publisher.publish(
+            identity,
+            confirmedState(unreadCount = 12, workingIds = listOf("working-14")),
+        )
+        assertEquals(2, localStore.writeCount)
+
+        clock = 30_000L
+        assertTrue(
+            publisher.onRunPushReceived(
+                payload(threadId = "working-14", title = "Working 14 done"),
+            ),
+        )
+        val after = checkNotNull(localStore.read())
+        assertEquals(13, after.unreadCount)
+        assertEquals(0, after.workingCount)
+        assertEquals("working-14", after.chats.first().threadId)
     }
 
     @Test
@@ -421,8 +682,8 @@ class StatusChatsWidgetSnapshotTest {
         val file = temp.newFolder().resolve("status-chats-widget.preferences_pb")
         val expected =
             widgetSnapshot(
-                unreadCount = 2,
-                workingCount = 1,
+                unreadThreadIds = setOf("t1", "t-offscreen"),
+                workingThreadIds = setOf("t2"),
                 updatedAtMillis = 123_456L,
                 chats =
                     listOf(

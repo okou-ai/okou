@@ -42,15 +42,21 @@ data class WidgetChatRow(
 
 @Serializable
 data class StatusChatsWidgetSnapshot(
-    val version: Int = STATUS_CHATS_SNAPSHOT_VERSION,
+    val version: Int,
     val userId: String,
     val sessionId: String,
     val workspaceId: String,
-    val unreadCount: Int,
-    val workingCount: Int,
     val updatedAtMillis: Long,
     val chats: List<WidgetChatRow>,
-)
+    val unreadThreadIds: Set<String>,
+    val workingThreadIds: Set<String>,
+) {
+    val unreadCount: Int
+        get() = unreadThreadIds.size
+
+    val workingCount: Int
+        get() = workingThreadIds.size
+}
 
 internal fun AuthenticationState.authorizesWidgetSnapshot(
     snapshot: StatusChatsWidgetSnapshot,

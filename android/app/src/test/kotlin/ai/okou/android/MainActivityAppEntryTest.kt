@@ -407,13 +407,14 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
             WidgetChatRow(THREAD_B, "Stale org secret", WidgetChatState.Unread, false, 900L)
         val staleSnapshot =
             StatusChatsWidgetSnapshot(
+                version = STATUS_CHATS_SNAPSHOT_VERSION,
                 userId = "user-a",
                 sessionId = "session-a",
                 workspaceId = "org-stale",
-                unreadCount = 1,
-                workingCount = 0,
                 updatedAtMillis = 1_000L,
                 chats = listOf(staleRow),
+                unreadThreadIds = setOf(THREAD_B),
+                workingThreadIds = emptySet(),
             )
         val (shortcutStore, widgetStore) =
             installHomeScreenStores(
