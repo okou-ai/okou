@@ -22,7 +22,7 @@ def check_node(apk, analyzer):
     for owner, *signatures in (
         ("ai.okou.android.remotedevices.NodeCall", "complete(J[B)V"),
         ("ai.okou.android.remotedevices.NodeTransport", "initialize(Ljava/lang/Object;)V"),
-        ("ai.okou.android.remotedevices.PhoneFileSession", "request(J)Ljava/lang/Object;"),
+        ("ai.okou.android.remotedevices.PhoneFileSession", "request(JJ)Ljava/lang/Object;"),
         (
             "ai.okou.android.remotedevices.PhoneFileTransfer",
             "begin([B)[B",

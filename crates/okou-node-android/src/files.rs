@@ -5,6 +5,7 @@ mod tests;
 
 use std::{io, sync::Arc};
 
+use crate::bridge::Job;
 use futures_util::future::BoxFuture;
 use hyper::{Method, StatusCode, header};
 use jni::{
@@ -47,6 +48,7 @@ impl Files for JavaObject {
     ) -> BoxFuture<'_, io::Result<()>> {
         Box::pin(async move {
             let expires = access_deadline.unwrap_or(u64::MAX);
+            let job = Job::register();
             // Allocation only. The ContentResolver is never called from an iroh worker.
             let object = self
                 .vm
@@ -55,8 +57,11 @@ impl Files for JavaObject {
                         .call_method(
                             &self.object,
                             jni_str!("request"),
-                            jni_sig!("(J)Ljava/lang/Object;"),
-                            &[JValue::Long(i64::try_from(expires).unwrap_or(i64::MAX))],
+                            jni_sig!("(JJ)Ljava/lang/Object;"),
+                            &[
+                                JValue::Long(i64::try_from(expires).unwrap_or(i64::MAX)),
+                                JValue::Long(job.id),
+                            ],
                         )?
                         .l()?;
                     env.new_global_ref(local)
@@ -67,7 +72,9 @@ impl Files for JavaObject {
                 object,
             });
             let _lifetime = CancelOnDrop(request.clone());
-            http::serve_once(stream, move |req, _| handle(req, request, expires)).await
+            // A local revocation can arrive while the peer sends no body or reads no reply.
+            let serve = http::serve_once(stream, move |req, _| handle(req, request, expires));
+            job.run(serve).await.unwrap_or(Ok(()))
         })
     }
 }

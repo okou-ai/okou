@@ -26,7 +26,10 @@ import kotlinx.serialization.json.put
 internal class PhoneFileSession(val owner: PhoneFolders, @Volatile var deadline: Long) {
     private val transfers = ConcurrentHashMap.newKeySet<PhoneFileTransfer>()
 
-    fun request(expires: Long): Any = PhoneFileTransfer(this, expires).also { transfers.add(it) }
+    fun request(expires: Long, job: Long): Any = newTransfer(expires) { NodeTransport.cancel(job) }
+
+    fun newTransfer(expires: Long, cancelNative: () -> Unit) =
+        PhoneFileTransfer(this, expires, cancelNative).also { transfers.add(it) }
 
     fun release(request: PhoneFileTransfer) {
         if (transfers.remove(request) && request.mount != null) owner.updateActivity(this)
@@ -44,7 +47,7 @@ internal class PhoneFileSession(val owner: PhoneFolders, @Volatile var deadline:
     }
 
     fun stop() {
-        transfers.forEach { it.cancel() }
+        transfers.forEach { it.revoke() }
     }
 }
 
@@ -96,7 +99,11 @@ internal fun phoneRange(value: String, size: Long): LongRange? {
 
 /** Called by one native HTTP request. Only cancellation can race a provider call. */
 @Keep
-internal class PhoneFileTransfer(private val session: PhoneFileSession, private val expires: Long) {
+internal class PhoneFileTransfer(
+    private val session: PhoneFileSession,
+    private val expires: Long,
+    private val cancelNative: () -> Unit,
+) {
     private val owner = session.owner
     private val signal = CancellationSignal()
     private val cancelled = AtomicBoolean()
@@ -116,7 +123,7 @@ internal class PhoneFileTransfer(private val session: PhoneFileSession, private 
     fun checkSelection(next: FolderState) {
         val id = mount ?: return
         val item = next.entries?.find { it.folder.mount == id }
-        if (item == null || !item.visible || (writing && !item.writable)) cancel()
+        if (item == null || !item.visible || (writing && !item.writable)) revoke()
     }
 
     private fun checkSession() {
@@ -294,8 +301,14 @@ internal class PhoneFileTransfer(private val session: PhoneFileSession, private 
             status(error)
         }
 
-    fun cancel() {
+    fun revoke() = close(revoked = true)
+
+    // Normal completion and remote cancellation are signalled by the native request owner.
+    fun cancel() = close(revoked = false)
+
+    private fun close(revoked: Boolean) {
         if (!cancelled.compareAndSet(false, true)) return
+        if (revoked) cancelNative()
         session.release(this)
         // Do not close provider objects on Main or a native QUIC worker.
         Dispatchers.IO.asExecutor().execute {

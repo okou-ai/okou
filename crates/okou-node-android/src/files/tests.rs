@@ -6,6 +6,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 struct Documents {
     request: Mutex<Option<Value>>,
     written: Mutex<Vec<u8>>,
+    received: tokio::sync::Notify,
     committed: Mutex<bool>,
     content: Mutex<Option<Vec<u8>>>,
     denied: bool,
@@ -43,6 +44,7 @@ impl Operation for Documents {
     fn write(&self, data: Option<&[u8]>) -> io::Result<i32> {
         if let Some(data) = data {
             self.written.lock().unwrap().extend_from_slice(data);
+            self.received.notify_one();
             Ok(200)
         } else {
             *self.committed.lock().unwrap() = true;
@@ -120,6 +122,30 @@ async fn range_reads_stream_the_selected_bytes() {
         *docs.request.lock().unwrap(),
         Some(json!({"op":"read","path":"/f1/note","range":"bytes=1-3"}))
     );
+}
+
+#[tokio::test]
+async fn removing_access_interrupts_a_stalled_put_without_waiting_for_another_chunk() {
+    let docs = Arc::new(Documents::default());
+    let files = docs.clone();
+    let (mut peer, stream) = tokio::io::duplex(1024);
+    let job = Job::register();
+    let id = job.id;
+    let serve = http::serve_once(stream, move |req, _| handle(req, files, u64::MAX));
+    let task = tokio::spawn(job.run(serve));
+    peer.write_all(b"PUT /v1/fs/write?path=/f1/note HTTP/1.1\r\nContent-Length: 6\r\n\r\nabc")
+        .await
+        .unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        docs.received.notified().await;
+        crate::bridge::cancel(id);
+        assert!(task.await.unwrap().is_none());
+    })
+    .await
+    .unwrap();
+    assert_eq!(*docs.written.lock().unwrap(), b"abc");
+    assert!(!*docs.committed.lock().unwrap());
+    assert_eq!(peer.read(&mut [0]).await.unwrap(), 0);
 }
 
 #[tokio::test]

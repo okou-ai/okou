@@ -36,7 +36,7 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
             callbacks = [
                 "complete(J[B)V",
                 "initialize(Ljava/lang/Object;)V",
-                "request(J)Ljava/lang/Object;",
+                "request(JJ)Ljava/lang/Object;",
                 "begin([B)[B read()[B write([B)I cancel()V",
                 "verifyCertificateChain(",
             ]

@@ -134,8 +134,7 @@ internal class PhoneFilesTest {
         ShadowContentResolver.registerProviderInternal(authority, provider)
     }
 
-    private fun PhoneFileSession.transfer(expiry: Long = Long.MAX_VALUE) =
-        request(expiry) as PhoneFileTransfer
+    private fun PhoneFileSession.transfer(expiry: Long = Long.MAX_VALUE) = newTransfer(expiry) {}
 
     private fun PhoneFileTransfer.open(op: String, path: String, extra: String = ""): JsonObject {
         val request = """{"op":"$op","path":"$path"$extra}"""
@@ -295,10 +294,14 @@ internal class PhoneFilesTest {
         phone.activate(Long.MAX_VALUE)
         assertThrows(SecurityException::class.java) { paused.read() }
         assertEquals(403, session.transfer().open("list", "~").status)
-        val active = checkNotNull(phone.session).transfer()
+        var cancelled = 0
+        val active = checkNotNull(phone.session).newTransfer(Long.MAX_VALUE) { cancelled++ }
         assertEquals(200, active.open("read", path).status)
         assertEquals(false, phone.activity.value[mount])
         phone.remove(mount)
+        assertEquals(1, cancelled)
+        active.cancel()
+        assertEquals(1, cancelled)
         assertThrows(SecurityException::class.java) { active.read() }
         assertTrue(phone.activity.value.isEmpty())
         phone.deactivate()
