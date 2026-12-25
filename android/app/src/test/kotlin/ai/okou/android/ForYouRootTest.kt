@@ -231,6 +231,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
     fun everyFilterLeadsWithForYouAndEndsWithTheWayBack() {
         application.releaseSummary.countDown()
         val forYou = awaitForYouEntry()
+        awaitText("Personal chat")
         val inboxProject = awaitProjectBounds()
         assertEquals(OkouControl.listRow, forYou.bottom - forYou.top)
         assertEquals(0.dp, inboxProject.top - forYou.bottom)
@@ -259,6 +260,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
     fun theForYouRowGrowsWithLargeTextAndKeepsItsPlaceInAFilter() = withLargeText {
         application.releaseSummary.countDown()
         val forYou = awaitForYouEntry()
+        awaitText("Personal chat")
         val inboxProject = awaitProjectBounds()
         val diagnostic = "Expected a scaled For You row at 2x font scale: $forYou"
         assertTrue(diagnostic, forYou.bottom - forYou.top > OkouControl.listRow)
