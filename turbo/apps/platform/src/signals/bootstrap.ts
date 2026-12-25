@@ -305,7 +305,7 @@ const ROUTE_CONFIG = [
   },
   {
     path: ROUTES.prompt,
-    setup: setupAuthPageWrapper(setupPromptPage$),
+    authenticatedSetupWithHandoff: setupPromptPage$,
   },
   {
     path: ROUTES.ideas,
@@ -547,11 +547,11 @@ const ROUTE_CONFIG = [
   },
   {
     path: ROUTES.onboarding,
-    setup: setupAuthPageWrapper(setupOnboardingEntryPage$),
+    authenticatedSetupWithHandoff: setupOnboardingEntryPage$,
   },
   {
     path: ROUTES.onboardingSources,
-    setup: setupAuthPageWrapper(setupOnboardingSourcesPage$),
+    authenticatedSetupWithHandoff: setupOnboardingSourcesPage$,
   },
   {
     path: ROUTES.onboardingTeam,
@@ -559,23 +559,23 @@ const ROUTE_CONFIG = [
   },
   {
     path: ROUTES.onboardingExperience,
-    setup: setupAuthPageWrapper(setupOnboardingExperiencePage$),
+    authenticatedSetupWithHandoff: setupOnboardingExperiencePage$,
   },
   {
     path: ROUTES.onboardingSkills,
-    setup: setupAuthPageWrapper(setupOnboardingSkillsPage$),
+    authenticatedSetupWithHandoff: setupOnboardingSkillsPage$,
   },
   {
     path: ROUTES.onboardingSlack,
-    setup: setupAuthPageWrapper(setupOnboardingSlackPage$),
+    authenticatedSetupWithHandoff: setupOnboardingSlackPage$,
   },
   {
     path: ROUTES.onboardingCapabilities,
-    setup: setupAuthPageWrapper(setupOnboardingCapabilitiesPage$),
+    authenticatedSetupWithHandoff: setupOnboardingCapabilitiesPage$,
   },
   {
     path: ROUTES.onboardingReady,
-    setup: setupAuthPageWrapper(setupOnboardingReadyPage$),
+    authenticatedSetupWithHandoff: setupOnboardingReadyPage$,
   },
   {
     path: ROUTES.signInToken,
@@ -639,15 +639,30 @@ function prepareRouteSetup(
   });
 }
 
-const PAGE_ROUTES = ROUTE_CONFIG.map((route) => {
-  return {
-    ...route,
-    setup: prepareRouteSetup(route.path, "syncPanel$" in route, route.setup),
-  };
-});
+// Bind the app signal per store. Authentication still uses the page signal.
+function setupAuthPageWithHandoff(
+  setupPage: Command<Promise<void>, [AbortSignal, AbortSignal]>,
+  rootSignal: AbortSignal,
+) {
+  return setupAuthPageWrapper(
+    command(({ set }, pageSignal: AbortSignal) => {
+      return set(setupPage, pageSignal, rootSignal);
+    }),
+  );
+}
 
 const setupRoutes$ = command(async ({ set }, signal: AbortSignal) => {
-  await set(initRoutes$, PAGE_ROUTES, signal);
+  const routes = ROUTE_CONFIG.map((route) => {
+    const setup =
+      "authenticatedSetupWithHandoff" in route
+        ? setupAuthPageWithHandoff(route.authenticatedSetupWithHandoff, signal)
+        : route.setup;
+    return {
+      ...route,
+      setup: prepareRouteSetup(route.path, "syncPanel$" in route, setup),
+    };
+  });
+  await set(initRoutes$, routes, signal);
 });
 
 function notificationChatThreadId(data: unknown): string | null {
