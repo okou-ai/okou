@@ -3,7 +3,6 @@ package ai.okou.android.preferences
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberSystemTimeFormatRevision
 import android.icu.text.TimeZoneNames
-import android.icu.util.BasicTimeZone
 import android.icu.util.TimeZone
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -12,7 +11,11 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import java.text.CollationKey
 import java.text.Collator
+import java.time.DateTimeException
+import java.time.Instant
+import java.time.ZoneId
 import java.time.ZoneOffset
+import java.time.zone.ZoneRules
 import java.util.Locale
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineDispatcher
@@ -24,7 +27,7 @@ import kotlinx.coroutines.withContext
 private const val utcTimezone = "Etc/UTC"
 private const val gmtTimezone = "Etc/GMT"
 
-private class CanonicalTimezone(val id: String, val zone: TimeZone)
+private class CanonicalTimezone(val id: String, val zone: TimeZone, val rules: ZoneRules?)
 
 private val locationTimezones: List<CanonicalTimezone> by lazy {
     val ids =
@@ -36,7 +39,7 @@ private val locationTimezones: List<CanonicalTimezone> by lazy {
             .filter { TimeZone.getRegion(it) != "001" }
             .toMutableSet()
     ids += utcTimezone
-    ids.map { id -> CanonicalTimezone(id, TimeZone.getFrozenTimeZone(id)) }
+    ids.map { id -> CanonicalTimezone(id, TimeZone.getFrozenTimeZone(id), zoneRulesFor(id)) }
 }
 
 data class TimezoneOption(val id: String, val name: String?, val offsetMinutes: Int?)
@@ -197,17 +200,33 @@ fun timezoneOptions(
     return deriveTimezoneSelection(catalog, current, atMillis).options
 }
 
-private fun zoneOffsetWindow(zone: TimeZone, atMillis: Long): TimezoneOffsetWindow {
+private fun zoneRulesFor(id: String): ZoneRules? =
+    try {
+        ZoneId.of(id).rules
+    } catch (_: DateTimeException) {
+        null
+    }
+
+private fun zoneOffsetWindow(
+    zone: TimeZone,
+    rules: ZoneRules?,
+    atMillis: Long,
+    instant: Instant,
+    inclusiveInstant: Instant,
+): TimezoneOffsetWindow {
     if (zone.id == TimeZone.UNKNOWN_ZONE_ID) {
         return TimezoneOffsetWindow(Long.MIN_VALUE, Long.MAX_VALUE)
     }
-    if (zone !is BasicTimeZone) {
+    if (rules == null) {
         return TimezoneOffsetWindow(atMillis, atMillis)
     }
-    val previous = zone.getPreviousTransition(atMillis, true)
-    val next = zone.getNextTransition(atMillis, false)
-    val from = previous?.time ?: Long.MIN_VALUE
-    val untilInclusive = if (next != null) next.time - 1 else Long.MAX_VALUE
+    if (rules.isFixedOffset) {
+        return TimezoneOffsetWindow(Long.MIN_VALUE, Long.MAX_VALUE)
+    }
+    val previous = rules.previousTransition(inclusiveInstant)
+    val next = rules.nextTransition(instant)
+    val from = previous?.instant?.toEpochMilli() ?: Long.MIN_VALUE
+    val untilInclusive = next?.instant?.toEpochMilli()?.let { it - 1 } ?: Long.MAX_VALUE
     return TimezoneOffsetWindow(from, untilInclusive)
 }
 
@@ -221,6 +240,8 @@ internal fun buildCanonicalTimezoneCatalog(
     val zones = locationTimezones
     val names = TimeZoneNames.getInstance(locale)
     val collator = Collator.getInstance(locale)
+    val instant = Instant.ofEpochMilli(atMillis)
+    val inclusiveInstant = instant.plusNanos(1)
     var validFrom = Long.MIN_VALUE
     var validUntilInclusive = Long.MAX_VALUE
     val sortable = ArrayList<SortableTimezoneOption>(zones.size)
@@ -228,7 +249,7 @@ internal fun buildCanonicalTimezoneCatalog(
         checkActive()
         val zone = entry.zone
         val name = if (entry.id == utcTimezone) utcName else names.getExemplarLocationName(entry.id)
-        val window = zoneOffsetWindow(zone, atMillis)
+        val window = zoneOffsetWindow(zone, entry.rules, atMillis, instant, inclusiveInstant)
         if (window.validFromMillis > validFrom) validFrom = window.validFromMillis
         if (window.validUntilInclusiveMillis < validUntilInclusive) {
             validUntilInclusive = window.validUntilInclusiveMillis
@@ -292,7 +313,14 @@ private fun deriveTimezoneSelection(
         }
     }
     result.add(insertAt, currentOption)
-    val window = catalog.window.intersect(zoneOffsetWindow(zone, atMillis))
+    val instant = Instant.ofEpochMilli(atMillis)
+    val rules =
+        if (zone.id == TimeZone.UNKNOWN_ZONE_ID) null
+        else zoneRulesFor(TimeZone.getCanonicalID(current) ?: current) ?: zoneRulesFor(current)
+    val window =
+        catalog.window.intersect(
+            zoneOffsetWindow(zone, rules, atMillis, instant, instant.plusNanos(1)),
+        )
     return PreparedTimezoneSelection(current, window, result)
 }
 
