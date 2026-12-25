@@ -86,6 +86,7 @@ import {
   ChevronDown,
   ListClock,
   Download,
+  Globe,
   Image as ImageIcon,
   Loader2,
   Mic,
@@ -141,9 +142,11 @@ import {
   SubscriptionLinkingComposerMenu,
   useSubscriptionLinkingAvailable,
 } from "./subscription-linking.tsx";
+import { mediaQuoteThumbnailUrl } from "../../lib/media-quote.ts";
 import {
   ATTACHMENT_REMOVE_BADGE_CLASS,
   AttachmentChips,
+  FILE_CHIP_CLASSES,
 } from "./attachment-chips.tsx";
 import { VoiceMessagePlayer } from "./voice-message-player.tsx";
 import { ComposerModelPanel } from "./components/composer-model-panel.tsx";
@@ -3608,6 +3611,68 @@ function ComposerVoiceDraft({ signals }: { signals: ComposerSignals }) {
   );
 }
 
+function ComposerQuotedMedia({ signals }: { signals: ComposerSignals }) {
+  const quotedMedia = useGet(signals.draft.quotedMedia$);
+  const removeQuotedMedia = useSet(signals.draft.removeQuotedMedia$);
+  const { t } = useTranslation();
+
+  if (quotedMedia.length === 0) {
+    return null;
+  }
+  return (
+    <div
+      data-composer-quoted-media=""
+      className="flex flex-wrap gap-2 px-4 pt-4 empty:hidden"
+    >
+      {quotedMedia.map((item) => {
+        const thumb = mediaQuoteThumbnailUrl(item);
+        const Icon = item.kind === "site" ? Globe : ImageIcon;
+        return (
+          <div
+            key={item.url}
+            className="relative inline-flex items-center motion-safe:transition-[opacity,scale] motion-safe:duration-150 motion-safe:ease-out motion-safe:starting:scale-95 motion-safe:starting:opacity-0"
+          >
+            <span className={FILE_CHIP_CLASSES}>
+              <span className="relative flex size-5 shrink-0 items-center justify-center overflow-hidden rounded bg-muted text-muted-foreground">
+                <Icon className="size-3.5" />
+                {thumb ? (
+                  <img
+                    src={thumb}
+                    alt=""
+                    aria-hidden="true"
+                    className="absolute inset-0 h-full w-full object-cover"
+                    onError={(event) => {
+                      event.currentTarget.hidden = true;
+                    }}
+                  />
+                ) : null}
+              </span>
+              <span className="min-w-0 truncate text-xs font-medium text-foreground">
+                {item.label}
+              </span>
+            </span>
+            <IconTooltipButton
+              type="button"
+              onClick={() => {
+                removeQuotedMedia(item.url);
+              }}
+              className={ATTACHMENT_REMOVE_BADGE_CLASS}
+              aria-label={t(
+                ($) => {
+                  return $.artifacts.attachments.remove;
+                },
+                { filename: item.label },
+              )}
+            >
+              <X size={9} />
+            </IconTooltipButton>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function ComposerAttachments({ signals }: { signals: ComposerSignals }) {
   const attachments = useGet(signals.draft.attachments$);
   const removeAttachment = useSet(signals.draft.removeAttachment$);
@@ -3875,6 +3940,7 @@ function ComposerCard({
         >
           <ComposerVoiceDraft signals={signals} />
           <ComposerAttachments signals={signals} />
+          <ComposerQuotedMedia signals={signals} />
           <ComposerInputSlot
             signals={signals}
             actions={actions}

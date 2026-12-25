@@ -196,6 +196,9 @@ interface ComposerDraftSignals extends ReturnType<
   readonly usableAttachments$: DraftSignals["usableAttachments$"];
   readonly uploadAttachment$: Command<Promise<void>, [File, AbortSignal]>;
   readonly restoreAttachments$: DraftSignals["restoreAttachments$"];
+  readonly quotedMedia$: DraftSignals["quotedMedia$"];
+  readonly addQuotedMedia$: DraftSignals["addQuotedMedia$"];
+  readonly removeQuotedMedia$: DraftSignals["removeQuotedMedia$"];
   readonly voiceClipIds$: Computed<readonly string[]>;
   readonly voicePlayer$: Computed<VoicePlayer | null>;
   readonly dragOver$: Computed<boolean>;
@@ -552,6 +555,9 @@ function composerDraftSignals(
     usableAttachments$: draft.usableAttachments$,
     uploadAttachment$: draft.uploadAttachment$,
     restoreAttachments$: draft.restoreAttachments$,
+    quotedMedia$: draft.quotedMedia$,
+    addQuotedMedia$: draft.addQuotedMedia$,
+    removeQuotedMedia$: draft.removeQuotedMedia$,
     ...createComposerDraftActions(draft, editor, options.save$),
     voiceClipIds$: draft.voiceClipIds$,
     voicePlayer$,
@@ -866,7 +872,9 @@ function createComposerPrimaryActionSignals(args: {
     if (needsSuggestionNote) {
       return "missingNote";
     }
-    return get(workflowComposer.hasInput$) ? "withInput" : "withoutInput";
+    return get(workflowComposer.hasInput$) || get(draft.quotedMedia$).length > 0
+      ? "withInput"
+      : "withoutInput";
   });
 
   // Resolve the actions before the next edit so the button and keyboard can
