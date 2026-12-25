@@ -148,7 +148,7 @@ internal abstract class WorkspaceSearchScreenTestFixture : ComposeRuleFixture {
         workflowResults: () -> SearchRead<SearchWorkflowHit>? = { null },
         connectorResults: SearchRead<SearchConnectorHit>? = null,
         computerResults: SearchRead<SearchComputerHit>? = null,
-        recentlyOpened: List<String> = emptyList(),
+        recentlyOpened: () -> List<String> = { emptyList() },
         restoreResultFocus: () -> Boolean = { true },
         onOpenMessage: (SearchMessageHit) -> Unit = {},
         onOpenWorkflow: ((SearchWorkflowHit) -> Unit)? = null,
@@ -177,7 +177,7 @@ internal abstract class WorkspaceSearchScreenTestFixture : ComposeRuleFixture {
                             workflowResults = workflowResults(),
                             connectorResults = connectorResults,
                             computerResults = computerResults,
-                            recentlyOpened = recentlyOpened,
+                            recentlyOpened = recentlyOpened(),
                             restoreResultFocus = restoreResultFocus(),
                             onOpenMessage = onOpenMessage,
                             onOpenWorkflow = onOpenWorkflow,
@@ -439,7 +439,7 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
             ChatSearchState(),
             state = { chatState(chats) },
             focusOnEntry = true,
-            recentlyOpened = listOf("chat"),
+            recentlyOpened = { listOf("chat") },
             onOpenWorkflow = {},
             onOpenArtifact = { _, _ -> },
             onOpenConnector = {},
@@ -1290,5 +1290,135 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         loading.assertDoesNotExist()
         assertEquals(messagesTop, heading("Messages").top)
         text("The Launch note").assertIsDisplayed()
+    }
+
+    @Test
+    fun blankSearchBoundsChatListReadsAndUpdatesRecentsOnRefresh() {
+        val rows =
+            List(18_000) { index ->
+                testConfirmedChat(
+                    id = "chat-$index",
+                    title = "Chat $index",
+                    archived = index % 5 == 0,
+                    hidden = if (index % 11 == 0) true else null,
+                )
+            }
+        var reads = 0
+        fun countingList(source: List<ConfirmedChat>) =
+            object : AbstractList<ConfirmedChat>() {
+                override val size = source.size
+
+                override fun get(index: Int): ConfirmedChat {
+                    reads++
+                    return source[index]
+                }
+            }
+        val search = ChatSearchState()
+        var list by mutableStateOf(chatState(countingList(rows)))
+        var recents by mutableStateOf<List<String>>(emptyList())
+        var remote by mutableStateOf<WorkspaceSearchResults?>(null)
+        val resolved = mutableListOf<Set<String>>()
+        setSearchContent(
+            search,
+            state = { list },
+            remote = { remote },
+            recentlyOpened = { recents },
+            resolveMessageChats = { ids ->
+                resolved += ids
+                ids
+            },
+        )
+
+        // Blank All with no saved IDs stops as soon as eight eligible chats are collected.
+        resultText("Recent chats").assertIsDisplayed()
+        assertDisplayed("Chat 1", "Chat 9")
+        assertMissing("Chat 0", "Chat 5", "Chat 12")
+        compose.runOnIdle { assertEquals(10, reads) }
+
+        // Switching between blank All, Chats, and Messages does not index the full list.
+        compose.runOnIdle { reads = 0 }
+        typeTab("Chats").performClick()
+        assertDisplayed("Chat 1", "Chat 9")
+        compose.runOnIdle { assertEquals(0, reads) }
+        typeTab("Messages").performClick()
+        assertDisplayed("Search messages")
+        compose.runOnIdle { assertEquals(0, reads) }
+        typeTab("All").performClick()
+        assertDisplayed("Chat 1", "Chat 9")
+        compose.runOnIdle { assertEquals(10, reads) }
+
+        // Mixed saved IDs preserve order while excluding hidden, archived, and missing entries.
+        compose.runOnIdle {
+            reads = 0
+            recents = listOf("chat-12", "chat-11", "chat-10", "chat-2", "missing", "chat-7")
+        }
+        assertDisplayed("Chat 12", "Chat 2", "Chat 7")
+        assertMissing("Chat 11", "Chat 10", "Chat 1")
+        assertTrue(clickableText("Chat 12").bounds().bottom <= clickableText("Chat 2").bounds().top)
+        assertTrue(clickableText("Chat 2").bounds().bottom <= clickableText("Chat 7").bounds().top)
+
+        // All-present saved IDs stop once every requested row is found.
+        compose.runOnIdle {
+            reads = 0
+            recents = listOf("chat-12", "chat-11", "chat-10", "chat-2")
+        }
+        assertDisplayed("Chat 12", "Chat 2")
+        assertMissing("Chat 11", "Chat 10", "Chat 7")
+        compose.runOnIdle { assertEquals(13, reads) }
+
+        // Refreshing the list drops revoked and archived saved rows and falls back to eight rows.
+        val refreshed = rows.mapNotNull { chat ->
+            when (chat.id) {
+                "chat-12" -> null
+                "chat-2" -> chat.copy(archived = true)
+                else -> chat
+            }
+        }
+        compose.runOnIdle {
+            reads = 0
+            list = chatState(countingList(refreshed), confirmedAt = 2)
+        }
+        assertDisplayed("Chat 1", "Chat 13")
+        assertMissing("Chat 12", "Chat 2", "Chat 14")
+        compose.runOnIdle { assertEquals(refreshed.size + 13, reads) }
+
+        // Typing a query resolves message hits and counts; clearing returns to blank recents.
+        compose.runOnIdle {
+            search.restoreQuery("Chat 17999")
+            remote =
+                remoteResults(
+                    "Chat 17999",
+                    messages =
+                        readyOf(
+                            messageHit("chat-1", 2L, "Chat 17999 first"),
+                            messageHit("chat-11", 3L, "Hidden chat match"),
+                            messageHit("missing-msg-chat", 4L, "Pending chat match"),
+                        ),
+                )
+        }
+        compose.runOnIdle { assertEquals(listOf(setOf("missing-msg-chat")), resolved) }
+        assertSearchCount("Chats", 1)
+        assertSearchCount("Messages", null)
+        compose.runOnIdle {
+            reads = 0
+            remote =
+                remoteResults(
+                    "Chat 17999",
+                    messages =
+                        readyOf(
+                            messageHit("chat-1", 2L, "Chat 17999 first"),
+                            messageHit("chat-1", 5L, "Chat 17999 second"),
+                            messageHit("chat-11", 3L, "Hidden chat match"),
+                        ),
+                )
+        }
+        assertSearchCount("Chats", 1)
+        assertSearchCount("Messages", 2)
+        resultText("Chat 17999 first").assertIsDisplayed()
+        assertMissing("Hidden chat match")
+        compose.runOnIdle { assertEquals(12, reads) }
+        desc("Clear search").performClick()
+        resultText("Recent chats").assertIsDisplayed()
+        assertDisplayed("Chat 1", "Chat 13")
     }
 }
