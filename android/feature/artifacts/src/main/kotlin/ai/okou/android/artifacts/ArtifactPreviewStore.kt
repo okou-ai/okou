@@ -1982,8 +1982,8 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                 } else if (stage == ReadStage.Unverified) {
                     val inlineSource = target.inlineRevokeSource
                     val site =
-                        (target as? PreviewTarget.MessageLink)?.artifact as?
-                            MessageArtifact.HostedSite
+                        (target as? PreviewTarget.MessageLink)?.artifact
+                            as? MessageArtifact.HostedSite
                     if (inlineSource != null) {
                         inlineImages.revoke(inlineSource, errorType)
                     } else if (site != null) {

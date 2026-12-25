@@ -89,17 +89,17 @@ sealed interface MessageArtifact {
                 is PublishedSite,
                 is HostedSite -> false
             }
-
-    internal val coverSourceKey: String
-        get() =
-            when (this) {
-                is Reference,
-                is AuthenticatedFile,
-                is PublishedFile,
-                is PublishedSite -> identityKey
-                is HostedSite -> canonicalLink
-            }
 }
+
+internal val MessageArtifact.coverSourceKey: String
+    get() =
+        when (this) {
+            is MessageArtifact.Reference,
+            is MessageArtifact.AuthenticatedFile,
+            is MessageArtifact.PublishedFile,
+            is MessageArtifact.PublishedSite -> identityKey
+            is MessageArtifact.HostedSite -> canonicalLink
+        }
 
 private val fileExtensionPattern = Regex("^[A-Za-z0-9]{1,16}$")
 

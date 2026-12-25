@@ -13,10 +13,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
 
@@ -111,54 +110,48 @@ internal constructor(
         entryChanges.map { get(request) }.distinctUntilChanged()
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    fun observe(request: MessageCoverRequest): Flow<MessageArtifactCover> = flow {
+    fun observe(request: MessageCoverRequest): Flow<MessageArtifactCover> {
         val source = canonicalSource(request.link)
-        val slot = slots.getOrPut(request) { MutableStateFlow(null) }
-        try {
-            emitAll(
-                revoked
-                    .map { it[source] }
-                    .distinctUntilChanged()
-                    .flatMapLatest { revokedStatus ->
-                        slot
-                            .onSubscription {
-                                if (revokedStatus != null) {
-                                    if (revoked.value[source] == revokedStatus) {
-                                        val revokedEntry =
-                                            Entry(MessageArtifactCover(revokedStatus))
-                                        if (slot.value != revokedEntry) {
-                                            slot.value = revokedEntry
-                                            entryChanges.value++
-                                        }
-                                    }
-                                    return@onSubscription
-                                }
-                                val entry = slot.value
-                                if (
-                                    entry == null ||
-                                        entry.needsRefresh ||
-                                        render(entry).status == MessageCoverStatus.Loading
-                                ) {
-                                    start(request)
+        return revoked
+            .map { it[source] }
+            .distinctUntilChanged()
+            .flatMapLatest { revokedStatus ->
+                val slot = slots.getOrPut(request) { MutableStateFlow(null) }
+                slot
+                    .onSubscription {
+                        if (revokedStatus != null) {
+                            if (revoked.value[source] == revokedStatus) {
+                                val revokedEntry = Entry(MessageArtifactCover(revokedStatus))
+                                if (slot.value != revokedEntry) {
+                                    slot.value = revokedEntry
+                                    entryChanges.value++
                                 }
                             }
-                            .map { entry ->
-                                revokedStatus?.let(::MessageArtifactCover) ?: render(entry)
-                            }
-                    },
-            )
-        } finally {
-            if (
-                slot.value == null &&
-                    slot.subscriptionCount.value == 0 &&
-                    reads[request]?.isActive != true
-            ) {
-                slots.remove(request, slot)
+                            return@onSubscription
+                        }
+                        val entry = slot.value
+                        if (
+                            entry == null ||
+                                entry.needsRefresh ||
+                                render(entry).status == MessageCoverStatus.Loading
+                        ) {
+                            start(request)
+                        }
+                    }
+                    .map { entry -> revokedStatus?.let(::MessageArtifactCover) ?: render(entry) }
+                    .onCompletion {
+                        if (
+                            slot.value == null &&
+                                slot.subscriptionCount.value == 0 &&
+                                reads[request]?.isActive != true
+                        ) {
+                            slots.remove(request, slot)
+                        }
+                        trim()
+                    }
             }
-            trim()
-        }
+            .distinctUntilChanged()
     }
-        .distinctUntilChanged()
 
     fun retry(request: MessageCoverRequest) {
         if (slots[request]?.value?.cover?.status != MessageCoverStatus.Failed) return
@@ -319,9 +312,7 @@ internal constructor(
                     currentCoroutineContext().ensureActive()
                     if (reads[request] !== current) return@launch
                     reconcileAuthorized(request, source)
-                    parsePreviewTarget(request.link, service::parseArtifact)
-                        .inlineRevokeSource
-                        ?.let(onAuthorized)
+                    inlineRevokeSource(request.link)?.let(onAuthorized)
                     val entry =
                         if (request.hasPicture && authorized.coverUrl != null) {
                             try {
@@ -414,9 +405,7 @@ internal constructor(
             ArtifactProblem.Denied,
             ArtifactProblem.Missing -> {
                 revokeCanonical(source, problem.toCoverRevokeStatus())
-                parsePreviewTarget(request.link, service::parseArtifact)
-                    .inlineRevokeSource
-                    ?.let(onRevoked)
+                inlineRevokeSource(request.link)?.let(onRevoked)
             }
             else -> put(request, transientFailure(previous, authorized = null))
         }
@@ -432,9 +421,7 @@ internal constructor(
         if (error.isWorkspaceSessionFailure()) {
             onFailure(error)
             revokeCanonical(source, MessageCoverStatus.Denied)
-            parsePreviewTarget(request.link, service::parseArtifact)
-                .inlineRevokeSource
-                ?.let(onRevoked)
+            inlineRevokeSource(request.link)?.let(onRevoked)
             return null
         }
         return when (onFailure(error)) {
@@ -509,6 +496,9 @@ internal constructor(
         toRestart.forEach(::start)
         if (changed) entryChanges.value++
     }
+
+    private fun inlineRevokeSource(link: String): String? =
+        parsePreviewTarget(link, service::parseArtifact).inlineRevokeSource
 
     private fun canonicalSource(link: String): String =
         when (val target = parsePreviewTarget(link, service::parseArtifact)) {

@@ -329,8 +329,9 @@ class MessageArtifactCoversTest {
                 images.revoke("/artifacts/$csvRef")
                 images.invalidate(setOf(artifactDocumentImageScope("doc-1")))
 
-                val clearedActive =
-                    observedPdf.first { it.status == MessageCoverStatus.Unavailable }
+                val clearedActive = observedPdf.first {
+                    it.status == MessageCoverStatus.Unavailable
+                }
                 assertNull(clearedActive.bitmap)
                 assertNull(clearedActive.filename)
                 assertNull(clearedActive.contentType)
@@ -696,52 +697,54 @@ class MessageArtifactCoversTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun hostedSitePreviewRevocationClearsCardsAcrossPathsAndChats() = withArtifactCatalogModel {
-        api,
-        model,
-        _ ->
-        val root = "https://lumina.okou.app/"
-        val subpage = "https://lumina.okou.app/page-2#top"
-        val coverUrl = api.server.url("/covers/lumina.png").toString()
-        val coverBytes = pngOf(800, 450, Color.CYAN)
-        val previewDenied = AtomicInteger(0)
+    fun hostedSitePreviewRevocationClearsCardsAcrossPathsAndChats() =
+        withArtifactCatalogModel { api, model, _ ->
+            val root = "https://lumina.okou.app/"
+            val subpage = "https://lumina.okou.app/page-2#top"
+            val coverUrl = api.server.url("/covers/lumina.png").toString()
+            val coverBytes = pngOf(800, 450, Color.CYAN)
+            val previewDenied = AtomicInteger(0)
 
-        api.commandResponse = { req ->
-            when (req.requestUrl?.encodedPath) {
-                "/api/host/sites/lumina/preview" ->
-                    if (previewDenied.get() != 0)
-                        MockResponse().setResponseCode(previewDenied.get())
-                    else sitePreviewResponse(url = root, previewImageUrl = coverUrl)
-                "/covers/lumina.png" -> pngResponse(coverBytes)
-                else -> null
+            api.commandResponse = { req ->
+                when (req.requestUrl?.encodedPath) {
+                    "/api/host/sites/lumina/preview" ->
+                        if (previewDenied.get() != 0)
+                            MockResponse().setResponseCode(previewDenied.get())
+                        else sitePreviewResponse(url = root, previewImageUrl = coverUrl)
+                    "/covers/lumina.png" -> pngResponse(coverBytes)
+                    else -> null
+                }
             }
+
+            val covers = model.inlineImages.covers
+            val reqA = MessageCoverRequest("chat-a", root, maxWidth = 800)
+            val reqB = MessageCoverRequest("chat-b", subpage, maxWidth = 640)
+            val activeA =
+                covers
+                    .observe(reqA)
+                    .stateIn(backgroundScope, SharingStarted.Eagerly, covers.get(reqA))
+            assertNotNull(activeA.first { it.status == MessageCoverStatus.Ready }.bitmap)
+            val readyB = covers.observe(reqB).first { it.status == MessageCoverStatus.Ready }
+            assertNotNull(readyB.bitmap)
+
+            previewDenied.set(403)
+            model.setActive(visible = true, showCatalog = false)
+            model.select(subpage)
+            val preview = model.observePreview(subpage)
+            assertEquals(
+                ArtifactProblem.Denied,
+                preview.first { it?.problem == ArtifactProblem.Denied }?.problem,
+            )
+
+            val revokedA = activeA.first { it.status == MessageCoverStatus.Denied }
+            assertNull(revokedA.bitmap)
+            assertEquals(MessageCoverStatus.Denied, covers.get(reqB).status)
+            assertNull(covers.get(reqB).bitmap)
+
+            previewDenied.set(0)
+            model.inlineImages.revisit("chat-a")
+            assertNotNull(activeA.first { it.status == MessageCoverStatus.Ready }.bitmap)
         }
-
-        val covers = model.inlineImages.covers
-        val reqA = MessageCoverRequest("chat-a", root, maxWidth = 800)
-        val reqB = MessageCoverRequest("chat-b", subpage, maxWidth = 640)
-        val activeA =
-            covers.observe(reqA).stateIn(backgroundScope, SharingStarted.Eagerly, covers.get(reqA))
-        assertNotNull(activeA.first { it.status == MessageCoverStatus.Ready }.bitmap)
-        assertNotNull(covers.observe(reqB).first { it.status == MessageCoverStatus.Ready }.bitmap)
-
-        previewDenied.set(403)
-        model.setActive(visible = true, showCatalog = false)
-        model.select(subpage)
-        assertEquals(
-            ArtifactProblem.Denied,
-            model.observePreview(subpage).first { it?.problem == ArtifactProblem.Denied }?.problem,
-        )
-
-        val revokedA = activeA.first { it.status == MessageCoverStatus.Denied }
-        assertNull(revokedA.bitmap)
-        assertEquals(MessageCoverStatus.Denied, covers.get(reqB).status)
-        assertNull(covers.get(reqB).bitmap)
-
-        previewDenied.set(0)
-        model.inlineImages.revisit("chat-a")
-        assertNotNull(activeA.first { it.status == MessageCoverStatus.Ready }.bitmap)
-    }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
