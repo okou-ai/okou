@@ -127,6 +127,7 @@ internal constructor(
     private var summaryDirty = false
     private var deck: Job? = null
     private var deckDirty = false
+    private var skipUnverifiedSourceId: String? = null
     private var actionJob: Job? = null
     private val read = mutableSetOf<String>()
     private val reading = mutableMapOf<String, Job>()
@@ -145,6 +146,7 @@ internal constructor(
         else {
             summaryDirty = false
             deckDirty = false
+            skipUnverifiedSourceId = null
             summary?.cancel()
             summary = null
             deck?.cancel()
@@ -217,19 +219,18 @@ internal constructor(
     private fun load(skipUnverifiedId: String?) {
         if (!canReadDeck()) return
         if (deck?.isActive == true || mutable.value.busy) {
+            if (skipUnverifiedId == null) skipUnverifiedSourceId = null
             deckDirty = true
             return
         }
+        skipUnverifiedSourceId = skipUnverifiedId
         val job =
             viewModelScope.launch(start = CoroutineStart.LAZY) {
                 val owner = currentCoroutineContext()[Job]
                 var burstStartedAt: TimeMark? = null
-                var skipUnverified = skipUnverifiedId
                 try {
                     do {
                         deckDirty = false
-                        val skip = skipUnverified
-                        skipUnverified = null
                         if (mutable.value.cards == null && burstStartedAt == null) {
                             burstStartedAt = markContentReadStart()
                             mutable.update {
@@ -238,13 +239,16 @@ internal constructor(
                         } else if (mutable.value.readFailed) {
                             mutable.update { it.copy(readFailed = false) }
                         }
-                        readDeck(skip)
+                        readDeck()
                         if (mutable.value.cards != null || mutable.value.readFailed) {
                             burstStartedAt = null
                         }
                     } while (isActive && deck === owner && deckDirty && canReadDeck())
                 } finally {
-                    if (deck === owner) deck = null
+                    if (deck === owner) {
+                        deck = null
+                        skipUnverifiedSourceId = null
+                    }
                     val started = burstStartedAt
                     if (started != null) {
                         mutable.update {
@@ -261,7 +265,7 @@ internal constructor(
 
     private fun canReadDeck(): Boolean = foreground && visible && authorized()
 
-    private suspend fun readDeck(skipUnverifiedId: String?) {
+    private suspend fun readDeck() {
         // Cached inboxes can open this screen before the verified composer is available.
         val responses = responsesReady.await()
         try {
@@ -306,10 +310,12 @@ internal constructor(
             return
         }
         // Destination checks have their own retry budget and cannot invalidate this deck.
+        val skip = skipUnverifiedSourceId
+        skipUnverifiedSourceId = null
         val direction = mutable.value.direction
         val directionChatId =
             direction?.chat?.id?.takeUnless { responses.attempt(direction.cardId).submitted }
-        if (directionChatId != null && directionChatId != skipUnverifiedId) {
+        if (directionChatId != null && directionChatId != skip) {
             checkSource(directionChatId)
         }
     }
@@ -462,6 +468,7 @@ internal constructor(
         deckDirty = deckDirty || deck?.isActive == true
         deck?.cancel()
         deck = null
+        skipUnverifiedSourceId = null
         mutable.value = state.copy(pendingAction = action, feedbackOpen = false, notice = null)
         val job =
             viewModelScope.launch(start = CoroutineStart.LAZY) {
@@ -800,6 +807,7 @@ internal constructor(
         if (!authorized()) return
         summaryDirty = false
         deckDirty = false
+        skipUnverifiedSourceId = null
         val retiringSummary = summary?.takeIf { it !== callerJob }
         summary = null
         val retiringDeck = deck?.takeIf { it !== callerJob }

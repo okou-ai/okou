@@ -244,6 +244,83 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
         }
 
     @Test
+    fun coalescedRefreshDuringPostDenialReloadRetryRechecksDeniedTarget() =
+        check { service, model ->
+            val chatId = "chat-a"
+            val submissions = mutableListOf<Pair<String, String?>>()
+            service.cardsRead = { cards(sharedChatSuggestion("live", chatId), suggestion("other")) }
+            service.sourceRead = { id -> ChatThreadMetadata(id, "Alpha") }
+            seedDeck(service, model, unread = 2L)
+            runStep { model.act("live", Action.OpenDirection) }
+            val verifiedBeforeDenial = checkNotNull(model.state.value.direction)
+
+            // A transient retry of the automatic post-denial reload without a new refresh still
+            // skips the immediate duplicate 403 lookup.
+            service.sourceRead = { throw httpError(403) }
+            service.cardAttempts = 0
+            service.cardsRead = {
+                if (service.cardAttempts == 1) throw httpError(503)
+                cards(sharedChatSuggestion("live", chatId), suggestion("other"))
+            }
+            runStep {
+                model.act(
+                    "live",
+                    Action.SendDirection(verifiedBeforeDenial) { card, threadId ->
+                        submissions += card.id to threadId
+                    },
+                )
+            }
+            assertTrue(submissions.isEmpty())
+            assertEquals(1, service.cardAttempts)
+            assertEquals(2, service.sourceAttempts[chatId])
+            advanceAndRun(6_000)
+            assertEquals(2, service.cardAttempts)
+            assertEquals(2, service.sourceAttempts[chatId])
+            assertEquals(chatId, model.state.value.unverifiedChatId)
+
+            // Restore access and verify that an explicit refresh coalesced while the next
+            // post-denial reload is retrying rechecks the denied destination once the retry
+            // completes.
+            service.sourceRead = { id -> ChatThreadMetadata(id, "Alpha") }
+            load(model)
+            val verifiedAgain = checkNotNull(model.state.value.direction)
+            assertTrue(verifiedAgain.verified)
+            assertEquals(3, service.sourceAttempts[chatId])
+
+            service.sourceRead = { throw httpError(403) }
+            service.cardAttempts = 0
+            service.cardsRead = {
+                if (service.cardAttempts == 1) throw httpError(503)
+                cards(sharedChatSuggestion("live", chatId), suggestion("other"))
+            }
+            runStep {
+                model.act(
+                    "live",
+                    Action.SendDirection(verifiedAgain) { card, threadId ->
+                        submissions += card.id to threadId
+                    },
+                )
+            }
+            assertEquals(1, service.cardAttempts)
+            assertEquals(4, service.sourceAttempts[chatId])
+            assertEquals(chatId, model.state.value.unverifiedChatId)
+
+            service.sourceRead = { id -> ChatThreadMetadata(id, "Restored After Retry") }
+            model.load()
+            advanceAndRun(6_000)
+            val recovered = model.state.value
+            assertEquals(2, service.cardAttempts)
+            assertEquals(5, service.sourceAttempts[chatId])
+            assertTrue(recovered.unavailableSources.isEmpty())
+            assertEquals("Restored After Retry", recovered.sourceTitles[chatId])
+            assertNull(recovered.unverifiedChatId)
+            val current = checkNotNull(recovered.direction)
+            assertTrue(current.verified)
+            assertEquals(ChatThreadMetadata(chatId, "Restored After Retry"), current.chat)
+            assertTrue(submissions.isEmpty())
+        }
+
+    @Test
     fun reconcilesVerifiedRenameReopenDeletionAndKeepsSubmittedTargetFrozen() {
         val sentInputs = mutableListOf<SendRequestVariant1>()
         val releaseSend = CompletableDeferred<AcceptedInput>()
