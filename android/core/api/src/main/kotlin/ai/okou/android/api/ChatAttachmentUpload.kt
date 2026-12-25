@@ -114,10 +114,9 @@ suspend fun uploadChatAttachment(
                 ) {
                     throw ApiFailure.IncompatibleResponse()
                 }
-                val partUrls =
-                    parts.map { part ->
-                        part.uploadUrl.toHttpUrlOrNull() ?: throw ApiFailure.IncompatibleResponse()
-                    }
+                val partUrls = parts.map { part ->
+                    part.uploadUrl.toHttpUrlOrNull() ?: throw ApiFailure.IncompatibleResponse()
+                }
                 val headers = mapOf("Content-Type" to prepared.contentType)
                 val tracker =
                     UploadProgressTracker(size, partCount = parts.size, onProgress = progress)
