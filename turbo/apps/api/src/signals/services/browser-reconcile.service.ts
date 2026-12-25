@@ -31,7 +31,8 @@ import { ZodError } from "zod";
 import { isForeignKeyViolation, safeSqlStateCode } from "../../lib/pg-errors";
 import { pgBooleanDecoder } from "../../lib/db-structured-result";
 import { logger } from "../../lib/log";
-import { nowDate } from "../../lib/time";
+import { mapConcurrent } from "../../lib/map-concurrent";
+import { now, nowDate } from "../../lib/time";
 import {
   authorityStillCurrent,
   type BrowserPublicAuthority,
@@ -62,6 +63,12 @@ import {
 import { publishBrowserRunnerInvalidation$ } from "./remote-runtime-wakeup.service";
 
 const BATCH_SIZE = 20;
+// Workers allows at most 6 simultaneous open outbound connections per
+// invocation (shared across Hyperdrive pg.Pool sockets, fetch, and WebSockets).
+// Cron startup's 3-way joinAll can keep up to 3 idle pg sockets open for 5 s,
+// so capping per-instance probes at 2 keeps peak outbound connections <= 5.
+const INSTANCE_IO_CONCURRENCY = 2;
+const LIVE_HEALTH_SWEEP_BUDGET_MS = 15_000;
 const L = logger("BrowserReconcile");
 type Profile = typeof profiles.$inferSelect;
 type Window = BrowserChatWindow;
@@ -148,7 +155,10 @@ function nativeConnectionFailure(error: unknown) {
 function browserWindowFailure(error: unknown) {
   if (error instanceof BrowserUseWindowHealthError) {
     return {
-      errorKind: error.phase === "validation" ? "validation" : "transport",
+      errorKind:
+        error.phase === "validation"
+          ? ("validation" as const)
+          : ("transport" as const),
       nativePhase: error.phase,
       errorClass: nativeHealthErrorClass(error.cause),
       ...nativeConnectionFailure(error.cause),
@@ -157,19 +167,19 @@ function browserWindowFailure(error: unknown) {
   const connection = nativeConnectionFailure(error);
   if (connection) {
     return {
-      errorKind: "transport",
+      errorKind: "transport" as const,
       errorClass: nativeHealthErrorClass(error),
       ...connection,
     };
   }
   const sqlState = safeSqlStateCode(error);
   if (sqlState) {
-    return { errorKind: "database", errorCode: sqlState };
+    return { errorKind: "database" as const, errorCode: sqlState };
   }
   if (error instanceof BrowserUseProviderError) {
     const { upstreamHttpStatus } = error;
     return {
-      errorKind: "provider",
+      errorKind: "provider" as const,
       mappedHttpStatus: error.status,
       ...(upstreamHttpStatus === undefined ? {} : { upstreamHttpStatus }),
       ...(error instanceof BrowserUseWindowHealthTimeoutError
@@ -182,16 +192,112 @@ function browserWindowFailure(error: unknown) {
   }
   if (error instanceof BrowserUseCdpCommandError) {
     return {
-      errorKind: "cdp",
+      errorKind: "cdp" as const,
       ...(typeof error.code === "number" && Number.isSafeInteger(error.code)
         ? { errorCode: error.code }
         : {}),
     };
   }
   if (error instanceof DOMException && error.name === "TimeoutError") {
-    return { errorKind: "timeout" };
+    return { errorKind: "timeout" as const };
   }
-  return { errorKind: error instanceof Error ? "error" : "unknown" };
+  return {
+    errorKind:
+      error instanceof Error ? ("error" as const) : ("unknown" as const),
+  };
+}
+
+type BrowserWindowFailure = ReturnType<typeof browserWindowFailure>;
+type SharedProbePhase = "find-provider" | "check-native-window";
+interface SharedProbeFailure {
+  readonly phase: SharedProbePhase;
+  readonly primaryWindowId: number;
+  readonly failure: BrowserWindowFailure;
+}
+interface InstanceCandidateGroup {
+  readonly profile: Profile;
+  readonly due: readonly Candidate[];
+  readonly live: readonly Candidate[];
+}
+
+function isSharedProbePhase(
+  phase: RetirementProgress["phase"],
+): phase is SharedProbePhase {
+  return phase === "find-provider" || phase === "check-native-window";
+}
+
+function isTransientBackgroundProbeFailure(
+  failure: BrowserWindowFailure,
+): boolean {
+  if (failure.errorKind === "transport" || failure.errorKind === "timeout") {
+    return true;
+  }
+  if (failure.errorKind !== "provider") {
+    return false;
+  }
+  return (
+    failure.errorCode === "BROWSER_USE_TIMEOUT" ||
+    (failure.upstreamHttpStatus !== undefined &&
+      failure.upstreamHttpStatus >= 500)
+  );
+}
+
+function logSharedProbeFailures(
+  instanceId: string,
+  checkedWindowCount: number,
+  background: boolean,
+  failures: readonly SharedProbeFailure[],
+): void {
+  const grouped = new Map<
+    string,
+    {
+      readonly phase: SharedProbePhase;
+      readonly failure: BrowserWindowFailure;
+      readonly windowIds: number[];
+    }
+  >();
+  for (const entry of failures) {
+    const key = JSON.stringify({ phase: entry.phase, ...entry.failure });
+    const existing = grouped.get(key);
+    if (existing) {
+      existing.windowIds.push(entry.primaryWindowId);
+    } else {
+      grouped.set(key, {
+        phase: entry.phase,
+        failure: entry.failure,
+        windowIds: [entry.primaryWindowId],
+      });
+    }
+  }
+  for (const { phase, failure, windowIds } of grouped.values()) {
+    const fields = {
+      instanceId,
+      ...(windowIds.length === 1 ? { primaryWindowId: windowIds[0] } : {}),
+      affectedWindowCount: windowIds.length,
+      checkedWindowCount,
+      phase,
+      ...failure,
+    };
+    if (background && isTransientBackgroundProbeFailure(failure)) {
+      L.debug("Browser window reconciliation failed", fields);
+    } else {
+      L.warn("Browser window reconciliation failed", fields);
+    }
+  }
+}
+
+async function lookupBrowserProviderSession(
+  profile: Profile,
+  signal: AbortSignal,
+): Promise<ProviderObservation> {
+  const found = await settleIncludingAbort(async () => {
+    if (!profile.providerSessionId) {
+      throw new Error("A shared Browser window has no provider session");
+    }
+    return await findBrowserUseSession(profile.providerSessionId, signal);
+  });
+  signal.throwIfAborted();
+  return found;
 }
 
 function ownerScope(owner: Owner | null) {
@@ -840,140 +946,275 @@ const recoverBrowserCreations$ = command(
   },
 );
 
+type ReconcileBrowserWindowResult =
+  | { readonly outcome: WindowReconciliation }
+  | {
+      readonly outcome: "failed";
+      readonly sharedProbeFailure?: SharedProbeFailure;
+    };
+
 const reconcileBrowserWindow$ = command(
   async (
     { set },
     row: Candidate,
     observation: WindowObservation,
+    deferSharedProbeLog: boolean,
     signal: AbortSignal,
-  ) => {
+  ): Promise<ReconcileBrowserWindowResult> => {
     const progress: RetirementProgress = { phase: "read-window" };
     const result = await settleIncludingAbort(
       set(retireBrowserWindow$, row, observation, progress, signal),
     );
     signal.throwIfAborted();
     if (result.ok) {
-      return result.value;
+      return { outcome: result.value };
     }
-    // Preserve the original failure even if timestamp rotation also fails.
-    L.warn("Browser window reconciliation failed", {
-      instanceId: row.profile.instanceId,
-      primaryWindowId: row.window.primaryWindowId,
-      phase: progress.phase,
-      ...browserWindowFailure(result.error),
-    });
-    await set(writeDb$)
-      .update(windows)
-      .set({ updatedAt: nowDate() })
-      .where(
-        and(
-          browserLifetime(
-            {
-              orgId: row.profile.orgId,
-              userId: row.profile.userId,
-              chatThreadId: row.window.chatThreadId,
-            },
-            row.profile,
-            row.window,
+    const failure = browserWindowFailure(result.error);
+    const sharedProbeFailure =
+      deferSharedProbeLog && isSharedProbePhase(progress.phase)
+        ? {
+            phase: progress.phase,
+            primaryWindowId: row.window.primaryWindowId,
+            failure,
+          }
+        : undefined;
+    if (!sharedProbeFailure) {
+      // Preserve the original failure even if timestamp rotation also fails.
+      L.warn("Browser window reconciliation failed", {
+        instanceId: row.profile.instanceId,
+        primaryWindowId: row.window.primaryWindowId,
+        phase: progress.phase,
+        ...failure,
+      });
+    }
+    const rotated = await settleIncludingAbort(
+      set(writeDb$)
+        .update(windows)
+        .set({ updatedAt: nowDate() })
+        .where(
+          and(
+            browserLifetime(
+              {
+                orgId: row.profile.orgId,
+                userId: row.profile.userId,
+                chatThreadId: row.window.chatThreadId,
+              },
+              row.profile,
+              row.window,
+            ),
+            inArray(windows.state, ["active", "closing"]),
           ),
-          inArray(windows.state, ["active", "closing"]),
         ),
-      );
+    );
     signal.throwIfAborted();
-    return "failed" as const;
+    if (!rotated.ok) {
+      if (sharedProbeFailure) {
+        L.warn("Browser window reconciliation failed", {
+          instanceId: row.profile.instanceId,
+          primaryWindowId: row.window.primaryWindowId,
+          phase: sharedProbeFailure.phase,
+          ...sharedProbeFailure.failure,
+        });
+      }
+      throw rotated.error;
+    }
+    return { outcome: "failed", sharedProbeFailure };
   },
 );
 
-const reconcileBrowserCandidates$ = command(
-  async ({ set }, rows: readonly Candidate[], signal: AbortSignal) => {
-    const closedInstances = new Set<string>();
-    const invalidatedInstances = new Set<string>();
-    let errors = 0;
-    async function reconcile(row: Candidate, observation: WindowObservation) {
-      const outcome = await set(
-        reconcileBrowserWindow$,
-        row,
-        observation,
-        signal,
-      );
+function groupBrowserCandidatesByInstance(
+  rows: readonly Candidate[],
+  observedAt: Date,
+): readonly InstanceCandidateGroup[] {
+  const groupedRows = new Map<string, Candidate[]>();
+  for (const row of rows) {
+    const group = groupedRows.get(row.profile.instanceId) ?? [];
+    group.push(row);
+    groupedRows.set(row.profile.instanceId, group);
+  }
+  const instanceGroups: InstanceCandidateGroup[] = [];
+  for (const group of groupedRows.values()) {
+    const [first] = group;
+    if (!first) {
+      throw new Error("A Browser reconciliation group has no instance");
+    }
+    const due: Candidate[] = [];
+    const live: Candidate[] = [];
+    for (const row of group) {
+      (needsWindowRetirement(row.profile, row.window, row.threadId, observedAt)
+        ? due
+        : live
+      ).push(row);
+    }
+    instanceGroups.push({ profile: first.profile, due, live });
+  }
+  return instanceGroups;
+}
+
+async function probeLiveBrowserInstances(
+  liveGroups: readonly InstanceCandidateGroup[],
+  dueProviderByInstance: ReadonlyMap<string, ProviderObservation>,
+  background: boolean,
+  signal: AbortSignal,
+) {
+  const liveSweepStartedAt = now();
+  const probes = await mapConcurrent(
+    liveGroups,
+    INSTANCE_IO_CONCURRENCY,
+    async (group) => {
+      if (
+        background &&
+        now() - liveSweepStartedAt >= LIVE_HEALTH_SWEEP_BUDGET_MS
+      ) {
+        return null;
+      }
+      const found =
+        dueProviderByInstance.get(group.profile.instanceId) ??
+        (await lookupBrowserProviderSession(group.profile, signal));
       signal.throwIfAborted();
-      if (outcome === "released") {
-        closedInstances.add(row.profile.instanceId);
-      } else if (outcome === "provider-gone") {
-        invalidatedInstances.add(row.profile.instanceId);
-      } else if (outcome === "failed") {
-        errors += 1;
-      }
-    }
-    const groups = new Map<string, Candidate[]>();
-    for (const row of rows) {
-      const group = groups.get(row.profile.instanceId) ?? [];
-      group.push(row);
-      groups.set(row.profile.instanceId, group);
-    }
-    const observations: {
-      readonly live: readonly Candidate[];
-      readonly found: ProviderObservation;
-    }[] = [];
-    for (const group of groups.values()) {
-      const [first] = group;
-      if (!first) {
-        throw new Error("A Browser reconciliation group has no instance");
-      }
-      const found = await settleIncludingAbort(async () => {
-        if (!first.profile.providerSessionId) {
-          throw new Error("A shared Browser window has no provider session");
-        }
-        return await findBrowserUseSession(
-          first.profile.providerSessionId,
-          signal,
-        );
-      });
-      signal.throwIfAborted();
-      const due: Candidate[] = [];
-      const live: Candidate[] = [];
-      const observedAt = nowDate();
-      for (const row of group) {
-        (needsWindowRetirement(
-          row.profile,
-          row.window,
-          row.threadId,
-          observedAt,
-        )
-          ? due
-          : live
-        ).push(row);
-      }
-      // Independent expiry gets its own cleanup before any live health wait.
-      for (const row of due) {
-        await reconcile(row, { provider: found });
-      }
-      observations.push({ live, found });
-    }
-    for (const { live, found } of observations) {
       const provider = found.ok ? found.value : null;
+      if (
+        background &&
+        provider?.status === "active" &&
+        provider.cdpUrl &&
+        now() - liveSweepStartedAt >= LIVE_HEALTH_SWEEP_BUDGET_MS
+      ) {
+        return null;
+      }
       const checks =
         provider?.status === "active" && provider.cdpUrl
           ? await browserUseWindowsExist(
               browserUseNativeConnection(provider),
-              live.map((row) => {
+              group.live.map((row) => {
                 return row.window.primaryWindowId;
               }),
               signal,
             )
           : new Map<number, BrowserUseWindowHealth>();
       signal.throwIfAborted();
-      // The shared health wire has closed before snapshot/retirement IO begins.
-      for (const row of live) {
-        await reconcile(row, {
-          provider: found,
-          health: checks.get(row.window.primaryWindowId),
+      return { group, found, checks };
+    },
+  );
+  signal.throwIfAborted();
+  return probes;
+}
+
+const reconcileBrowserCandidates$ = command(
+  async (
+    { set },
+    rows: readonly Candidate[],
+    background: boolean,
+    signal: AbortSignal,
+  ) => {
+    const closedInstances = new Set<string>();
+    const invalidatedInstances = new Set<string>();
+    let checked = 0;
+    let errors = 0;
+    async function reconcile(
+      row: Candidate,
+      observation: WindowObservation,
+      deferSharedProbeLog: boolean,
+    ): Promise<SharedProbeFailure | undefined> {
+      const result = await set(
+        reconcileBrowserWindow$,
+        row,
+        observation,
+        deferSharedProbeLog,
+        signal,
+      );
+      signal.throwIfAborted();
+      checked += 1;
+      if (result.outcome === "released") {
+        closedInstances.add(row.profile.instanceId);
+      } else if (result.outcome === "provider-gone") {
+        invalidatedInstances.add(row.profile.instanceId);
+      } else if (result.outcome === "failed") {
+        errors += 1;
+        return result.sharedProbeFailure;
+      }
+      return undefined;
+    }
+    const instanceGroups = groupBrowserCandidatesByInstance(rows, nowDate());
+    const dueGroups = instanceGroups.filter((group) => {
+      return group.due.length > 0;
+    });
+    const dueProviderByInstance = new Map<string, ProviderObservation>();
+    if (dueGroups.length > 0) {
+      const dueLookups = await mapConcurrent(
+        dueGroups,
+        INSTANCE_IO_CONCURRENCY,
+        async (group) => {
+          return {
+            instanceId: group.profile.instanceId,
+            found: await lookupBrowserProviderSession(group.profile, signal),
+          };
+        },
+      );
+      signal.throwIfAborted();
+      for (const { instanceId, found } of dueLookups) {
+        dueProviderByInstance.set(instanceId, found);
+      }
+      // Independent expiry gets its own cleanup before any live health wait.
+      for (const group of dueGroups) {
+        const found = dueProviderByInstance.get(group.profile.instanceId);
+        if (!found) {
+          throw new Error("A due Browser reconciliation lookup is missing");
+        }
+        for (const row of group.due) {
+          await reconcile(row, { provider: found }, false);
+        }
+      }
+    }
+    const liveGroups = instanceGroups.filter((group) => {
+      return group.live.length > 0;
+    });
+    if (liveGroups.length > 0) {
+      const liveProbes = await probeLiveBrowserInstances(
+        liveGroups,
+        dueProviderByInstance,
+        background,
+        signal,
+      );
+      signal.throwIfAborted();
+      // The shared health wires have closed before snapshot/retirement IO begins.
+      for (const probe of liveProbes) {
+        if (!probe) {
+          continue;
+        }
+        const sharedProbeFailures: SharedProbeFailure[] = [];
+        const settled = await settleIncludingAbort(async () => {
+          for (const row of probe.group.live) {
+            const sharedFailure = await reconcile(
+              row,
+              {
+                provider: probe.found,
+                health: probe.checks.get(row.window.primaryWindowId),
+              },
+              true,
+            );
+            if (sharedFailure) {
+              sharedProbeFailures.push(sharedFailure);
+            }
+          }
         });
+        signal.throwIfAborted();
+        if (sharedProbeFailures.length > 0) {
+          logSharedProbeFailures(
+            probe.group.profile.instanceId,
+            probe.group.live.length,
+            background,
+            sharedProbeFailures,
+          );
+        }
+        if (!settled.ok) {
+          throw settled.error;
+        }
       }
     }
     return {
       closedInstances: [...closedInstances],
       invalidatedInstances,
+      checked,
       errors,
     };
   },
@@ -1026,6 +1267,7 @@ const reconcileBrowserWindows$ = command(
     const reconciled = await set(
       reconcileBrowserCandidates$,
       candidates,
+      owner === null,
       signal,
     );
     signal.throwIfAborted();
@@ -1095,7 +1337,7 @@ const reconcileBrowserWindows$ = command(
       }
     }
     return {
-      checked: rows.length + empty.length,
+      checked: reconciled.checked + empty.length,
       stopped,
       errors,
     };
