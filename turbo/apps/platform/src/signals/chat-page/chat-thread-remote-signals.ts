@@ -692,9 +692,8 @@ export function createDraftSync(draft: DraftSignals, threadId: string | null) {
           body.suggestionPreset = direction;
         }
         const client = get(apiClient$)(chatThreadByIdContract);
-        const params = { id: threadId };
-        const request = client.patch({ params, body, fetchOptions });
-        await accept(request, [204], signal);
+        const args = { params: { id: threadId }, body, fetchOptions };
+        await accept(client.patch(args), [204], signal);
       }
       signal.throwIfAborted();
       if (changes === get(changes$)) {
