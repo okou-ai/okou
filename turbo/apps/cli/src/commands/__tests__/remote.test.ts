@@ -299,6 +299,7 @@ it("exposes unified exec, upload, download, and pipe subcommands without shell",
     "exec",
     "upload",
     "download",
+    "local-agent",
     "pipe",
   ]);
 });
@@ -1253,5 +1254,380 @@ it("registers the same deduplicated, scoped remote request it links to", async (
     ]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it("runs local-agent ls, read, approve, and deny through the Control daemon", async () => {
+  vi.stubEnv("OKOU_TOKEN", capturedRunToken(["computer-use:shell:write"]));
+  vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
+  server.use(
+    http.get("http://localhost:3000/api/run/remote-devices/directory", () => {
+      return HttpResponse.json({
+        chatThreadId,
+        devices: [
+          {
+            ...devices[0],
+            services: [
+              { service: "exec", action: "allow", expiresAt: null },
+              { service: "fs", action: "allow", expiresAt: null },
+            ],
+          },
+          {
+            ...devices[1],
+            services: [
+              { service: "exec", action: "ask", expiresAt: null },
+              { service: "fs", action: "allow", expiresAt: null },
+            ],
+          },
+        ],
+      });
+    }),
+  );
+
+  const tempDir = mkdtempSync(join(tmpdir(), "okou-remote-local-agent-"));
+  vi.stubEnv("TMPDIR", tempDir);
+  const key = await daemonKey(desktopConnectionId, "control");
+  ensurePrivateDir(connectionDir(key));
+  const sockPath = daemonSocketPath(key);
+
+  const received: Array<{
+    readonly method?: string;
+    readonly path?: string;
+    readonly body?: string;
+    readonly reason?: string;
+  }> = [];
+
+  const sessionSnapshot = {
+    key: "claude:c1",
+    harness: "claude",
+    sessionId: "c1",
+    cwd: "/Users/pw/workspace/coffee-watch",
+    status: "waiting_approval",
+    startedAtMs: 1_700_000_000_000,
+    updatedAtMs: 1_700_000_005_000,
+    activity: "cargo test",
+    canApprove: true,
+    subagents: [],
+  };
+
+  let approvalResolved = false;
+
+  const daemonServer = createServer((socket) => {
+    let buf = "";
+    socket.on("data", (chunk) => {
+      buf += chunk.toString("utf8");
+      const newlineIdx = buf.indexOf("\n");
+      if (newlineIdx === -1) return;
+      const req = JSON.parse(buf.slice(0, newlineIdx)) as {
+        readonly type: string;
+        readonly method?: string;
+        readonly path?: string;
+        readonly body?: string;
+        readonly reason?: string;
+      };
+      if (req.type === "ping") {
+        socket.end(`${JSON.stringify({ ok: true })}\n`);
+        return;
+      }
+      if (req.type !== "local-agent") {
+        socket.end(`${JSON.stringify({ ok: false, error: "unexpected" })}\n`);
+        return;
+      }
+      received.push({
+        method: req.method,
+        path: req.path,
+        body: req.body,
+        reason: req.reason,
+      });
+      if (
+        req.method === "GET" &&
+        req.path === "/v1/local-agent/sessions?path=%2F"
+      ) {
+        socket.end(
+          `${JSON.stringify({
+            ok: true,
+            status: 200,
+            body: {
+              revision: 3,
+              path: "/",
+              hooks: { claude: "ready", codex: "ready", antigravity: "ready" },
+              approvals: [
+                {
+                  id: "apv_123",
+                  harness: "claude",
+                  sessionId: "c1",
+                  toolName: "Bash",
+                  command: "cargo test",
+                  createdAtMs: 1_700_000_001_000,
+                  expiresAtMs: 1_700_000_123_000,
+                },
+              ],
+              sessions: [sessionSnapshot],
+            },
+          })}\n`,
+        );
+        return;
+      }
+      if (
+        req.method === "GET" &&
+        req.path ===
+          "/v1/local-agent/sessions?path=%2FUsers%2Fpw%2Fworkspace%2Fempty"
+      ) {
+        socket.end(
+          `${JSON.stringify({
+            ok: true,
+            status: 200,
+            body: {
+              revision: 3,
+              path: "/Users/pw/workspace/empty",
+              hooks: {
+                claude: "missing",
+                codex: "cli_not_found",
+                antigravity: "missing",
+              },
+              approvals: [],
+              sessions: [],
+            },
+          })}\n`,
+        );
+        return;
+      }
+      if (
+        req.method === "GET" &&
+        req.path === "/v1/local-agent/sessions/claude%3Ac1/messages?limit=5"
+      ) {
+        socket.end(
+          `${JSON.stringify({
+            ok: true,
+            status: 200,
+            body: {
+              session: sessionSnapshot,
+              transcriptAvailable: true,
+              truncated: true,
+              messages: [
+                {
+                  role: "user",
+                  text: "Run tests",
+                  timestamp: "2026-12-25T02:00:00Z",
+                },
+                {
+                  role: "assistant",
+                  text: "All tests passed.",
+                  timestamp: "2026-12-25T02:00:04Z",
+                },
+              ],
+            },
+          })}\n`,
+        );
+        return;
+      }
+      if (
+        req.method === "POST" &&
+        req.path === "/v1/local-agent/approvals/apv_123"
+      ) {
+        if (approvalResolved) {
+          socket.end(
+            `${JSON.stringify({
+              ok: true,
+              status: 409,
+              body: { code: "already_resolved", outcome: "allowed" },
+            })}\n`,
+          );
+          return;
+        }
+        approvalResolved = true;
+        socket.end(
+          `${JSON.stringify({
+            ok: true,
+            status: 200,
+            body: { status: "applied" },
+          })}\n`,
+        );
+        return;
+      }
+      if (
+        req.method === "POST" &&
+        req.path === "/v1/local-agent/approvals/apv_456"
+      ) {
+        socket.end(
+          `${JSON.stringify({
+            ok: true,
+            status: 200,
+            body: { status: "applied" },
+          })}\n`,
+        );
+        return;
+      }
+      socket.end(
+        `${JSON.stringify({
+          ok: true,
+          status: 404,
+          body: { error: { code: "not_found", message: "Session not found" } },
+        })}\n`,
+      );
+    });
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    daemonServer.once("error", reject);
+    daemonServer.listen(sockPath, () => {
+      daemonServer.off("error", reject);
+      resolve();
+    });
+  });
+
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(process, "exit").mockImplementation(() => {
+    throw new Error("process.exit called");
+  });
+
+  try {
+    await createRemoteCommand().parseAsync(
+      [
+        "local-agent",
+        "ls",
+        "--connection-id",
+        desktopConnectionId,
+        "--reason",
+        "Check local agents",
+      ],
+      { from: "user" },
+    );
+    const lsOut = log.mock.calls.flat().join("\n");
+    expect(lsOut).toContain("apv_123");
+    expect(lsOut).toContain("claude:c1");
+    expect(lsOut).toContain("okou remote local-agent approve|deny");
+    expect(lsOut).toContain("okou remote local-agent read");
+
+    log.mockClear();
+    await createRemoteCommand().parseAsync(
+      [
+        "local-agent",
+        "ls",
+        "--connection-id",
+        desktopConnectionId,
+        "--cwd",
+        "/Users/pw/workspace/empty",
+        "--reason",
+        "Check empty folder",
+      ],
+      { from: "user" },
+    );
+    const emptyOut = log.mock.calls.flat().join("\n");
+    expect(emptyOut).toContain("No local agent sessions found");
+    expect(emptyOut).toContain("okou-node doctor --fix");
+
+    log.mockClear();
+    await createRemoteCommand().parseAsync(
+      [
+        "local-agent",
+        "read",
+        "claude:c1",
+        "--connection-id",
+        desktopConnectionId,
+        "--limit",
+        "5",
+        "--reason",
+        "Read transcript",
+      ],
+      { from: "user" },
+    );
+    const readOut = log.mock.calls.flat().join("\n");
+    expect(readOut).toContain("claude:c1 [waiting_approval]");
+    expect(readOut).toContain("[user 2026-12-25T02:00:00Z]");
+    expect(readOut).toContain("Run tests");
+    expect(readOut).toContain("[assistant 2026-12-25T02:00:04Z]");
+    expect(readOut).toContain("All tests passed.");
+
+    log.mockClear();
+    await createRemoteCommand().parseAsync(
+      [
+        "local-agent",
+        "approve",
+        "apv_123",
+        "--connection-id",
+        desktopConnectionId,
+        "--reason",
+        "Allow cargo test",
+        "--json",
+      ],
+      { from: "user" },
+    );
+    expect(JSON.parse(String(log.mock.lastCall?.[0]))).toEqual({
+      approvalId: "apv_123",
+      decision: "allow",
+      status: "applied",
+    });
+
+    await expect(
+      createRemoteCommand().parseAsync(
+        [
+          "local-agent",
+          "approve",
+          "apv_123",
+          "--connection-id",
+          desktopConnectionId,
+          "--reason",
+          "Retry approve",
+        ],
+        { from: "user" },
+      ),
+    ).rejects.toThrow("process.exit called");
+    expect(error.mock.calls.flat().join("\n")).toContain(
+      "already_resolved: allowed",
+    );
+
+    log.mockClear();
+    await createRemoteCommand().parseAsync(
+      [
+        "local-agent",
+        "deny",
+        "apv_456",
+        "--connection-id",
+        desktopConnectionId,
+        "--reason",
+        "Block dangerous rm",
+        "--message",
+        "Use git clean instead",
+      ],
+      { from: "user" },
+    );
+    expect(log.mock.lastCall?.[0]).toBe("Denied apv_456");
+    expect(received.at(-1)).toEqual({
+      method: "POST",
+      path: "/v1/local-agent/approvals/apv_456",
+      body: JSON.stringify({
+        decision: "deny",
+        message: "Use git clean instead",
+      }),
+      reason: "Block dangerous rm",
+    });
+
+    // Requires Control (exec) grant.
+    error.mockClear();
+    await expect(
+      createRemoteCommand().parseAsync(
+        [
+          "local-agent",
+          "ls",
+          "--connection-id",
+          buildConnectionId,
+          "--reason",
+          "Unapproved device",
+        ],
+        { from: "user" },
+      ),
+    ).rejects.toThrow("process.exit called");
+    expect(error.mock.calls.flat().join("\n")).toContain(
+      "okou remote request-access",
+    );
+  } finally {
+    await new Promise<void>((resolve) => {
+      daemonServer.close(() => {
+        resolve();
+      });
+    });
+    rmSync(tempDir, { recursive: true, force: true });
   }
 });

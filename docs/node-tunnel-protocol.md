@@ -388,8 +388,9 @@ base64url(header) "." base64url(payload) "." base64url(signature)
 | --------------------- | ------------- | ----------- | ---------------- |
 | `svc:resources`       | `svc:control` | `resources` | web, cli         |
 | `svc:meta`            | `svc:control` | `meta`      | web, cli         |
-| `svc:fs`              | `svc:control` | `fs`        | web, cli         |
-| `svc:terminal`        | `svc:control` | `terminal`  | web stream grant |
+| `svc:fs`              | `svc:control` | `fs`          | web, cli         |
+| `svc:local-agent`     | `svc:control` | `local-agent` | web, cli         |
+| `svc:terminal`        | `svc:control` | `terminal`    | web stream grant |
 | `svc:screen`          | `svc:control` | `desktop`   | web stream grant |
 | `svc:exec`            | `svc:control` | `exec`      | cli              |
 | `tcp://<host>:<port>` | `svc:network` | `tcp`       | cli              |
@@ -704,6 +705,12 @@ timeout > `126s` relay wait > `122s` daemon hold).
 - `GET /v1/local-agent/sessions?path=` → `{revision, path, hooks, approvals,
 sessions, lastResolution}` filtered to `path` and its descendants. Supports
   HTTP/1.0 SSE with `Accept: text/event-stream` or a single JSON snapshot.
+- `GET /v1/local-agent/sessions/<id>/messages?limit=` → `{session,
+transcriptAvailable, truncated, messages}` reading up to `limit` (1–100, default
+  20) recent user/assistant messages from the trailing 512 KiB of the session's
+  JSONL transcript. `<id>` matches an exact session key (`<harness>:<sessionId>`)
+  or a unique `sessionId`; returns `409 {error: {code: "ambiguous_session"}}`
+  when multiple sessions share an ID, or `404 {error: {code: "not_found"}}`.
 - `POST /v1/local-agent/approvals/<id>` → `{decision: "allow" | "deny",
 message?}` resolves a pending Claude Code or Codex `PermissionRequest` hold.
   Returns `200 {status: "applied"}`, `409 {code: "already_resolved", outcome}`,

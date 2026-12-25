@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -10,9 +10,9 @@ use tokio::sync::{oneshot, watch};
 
 use super::{
     ApprovalDecision, ApprovalResolution, CwdSummary, Harness, HooksHealth,
-    PendingApprovalSnapshot, RelayEnvelope, ResolutionOutcome, SessionSnapshot, SessionStatus,
-    SessionsSnapshot, SubagentSnapshot, SummarySnapshot, canonicalize_dir, now_ms,
-    path_matches_prefix,
+    PendingApprovalSnapshot, RelayEnvelope, ResolutionOutcome, SessionMessagesSnapshot,
+    SessionSnapshot, SessionStatus, SessionsSnapshot, SubagentSnapshot, SummarySnapshot,
+    TranscriptMessage, TranscriptRole, canonicalize_dir, now_ms, path_matches_prefix,
 };
 
 const IDLE_RETENTION_MS: u64 = 10 * 60 * 1_000;
@@ -20,13 +20,27 @@ const RESOLVED_HISTORY_MAX: usize = 128;
 const TRANSCRIPT_RETRY_ATTEMPTS: usize = 5;
 const TRANSCRIPT_RETRY_DELAY_MS: u64 = 50;
 const MAX_ACTIVITY_CHARS: usize = 240;
+const MAX_MESSAGE_CHARS: usize = 16_000;
 const MAX_TRANSCRIPT_TAIL_BYTES: u64 = 256 * 1024;
+const MAX_TRANSCRIPT_READ_BYTES: u64 = 512 * 1024;
 const ROLLOUT_TAIL_BYTES: u64 = 256 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResolveError {
     AlreadyResolved(ResolutionOutcome),
     NotFound,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionLookupError {
+    NotFound,
+    Ambiguous,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionTranscriptTarget {
+    pub session: SessionSnapshot,
+    pub transcript_path: Option<String>,
 }
 
 /// The tool call a permission prompt is about. Subagents run concurrently in one
@@ -541,22 +555,7 @@ impl Hub {
             .sessions
             .values()
             .filter(|s| path_matches_prefix(&s.cwd, &canonical))
-            .map(|s| {
-                let mut subagents: Vec<SubagentSnapshot> = s.subagents.values().cloned().collect();
-                subagents.sort_by_key(|sub| sub.started_at_ms);
-                SessionSnapshot {
-                    key: s.key.clone(),
-                    harness: s.harness,
-                    session_id: s.session_id.clone(),
-                    cwd: s.cwd.clone(),
-                    status: s.status,
-                    started_at_ms: s.started_at_ms,
-                    updated_at_ms: s.updated_at_ms,
-                    activity: s.activity.clone(),
-                    can_approve: s.harness.can_approve_externally(),
-                    subagents,
-                }
-            })
+            .map(snapshot_session)
             .collect();
         sessions.sort_by(|a, b| {
             a.status
@@ -581,6 +580,56 @@ impl Hub {
             sessions,
             last_resolution,
         }
+    }
+
+    /// Resolve a session by exact key (`<harness>:<sessionId>`) or by a unique
+    /// raw `sessionId`.
+    pub fn lookup_session(
+        &self,
+        query: &str,
+    ) -> Result<SessionTranscriptTarget, SessionLookupError> {
+        let trimmed = query.trim();
+        if trimmed.is_empty() {
+            return Err(SessionLookupError::NotFound);
+        }
+        let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(record) = guard.sessions.get(trimmed) {
+            return Ok(SessionTranscriptTarget {
+                session: snapshot_session(record),
+                transcript_path: record.transcript_path.clone(),
+            });
+        }
+        let mut matches = guard
+            .sessions
+            .values()
+            .filter(|record| record.session_id == trimmed);
+        let Some(first) = matches.next() else {
+            return Err(SessionLookupError::NotFound);
+        };
+        if matches.next().is_some() {
+            return Err(SessionLookupError::Ambiguous);
+        }
+        Ok(SessionTranscriptTarget {
+            session: snapshot_session(first),
+            transcript_path: first.transcript_path.clone(),
+        })
+    }
+}
+
+fn snapshot_session(s: &SessionRecord) -> SessionSnapshot {
+    let mut subagents: Vec<SubagentSnapshot> = s.subagents.values().cloned().collect();
+    subagents.sort_by_key(|sub| sub.started_at_ms);
+    SessionSnapshot {
+        key: s.key.clone(),
+        harness: s.harness,
+        session_id: s.session_id.clone(),
+        cwd: s.cwd.clone(),
+        status: s.status,
+        started_at_ms: s.started_at_ms,
+        updated_at_ms: s.updated_at_ms,
+        activity: s.activity.clone(),
+        can_approve: s.harness.can_approve_externally(),
+        subagents,
     }
 }
 
@@ -904,6 +953,11 @@ fn apply_event(
     if env.ppid > 1 {
         record.agent_pid = env.ppid;
     }
+    if let Some(tp) = non_empty_str_field(payload, "transcript_path")
+        .or_else(|| non_empty_str_field(payload, "transcriptPath"))
+    {
+        record.transcript_path = Some(tp.to_string());
+    }
 
     if env.event == "StatusLine" {
         let mut changed = is_new || cwd_changed;
@@ -938,15 +992,10 @@ fn apply_event(
     }
 
     record.updated_at_ms = observed_at_ms;
-    if env.harness == Harness::Codex {
-        for (slot, field) in [
-            (&mut record.turn_id, "turn_id"),
-            (&mut record.transcript_path, "transcript_path"),
-        ] {
-            if let Some(value) = non_empty_str_field(payload, field) {
-                *slot = Some(value.to_string());
-            }
-        }
+    if env.harness == Harness::Codex
+        && let Some(turn_id) = non_empty_str_field(payload, "turn_id")
+    {
+        record.turn_id = Some(turn_id.to_string());
     }
     let from_main_agent = non_empty_str_field(payload, "agent_id").is_none();
     let waiting = held_approval || !record.terminal_prompts.is_empty();
@@ -1268,6 +1317,217 @@ fn truncate_chars(s: &str, max_chars: usize) -> String {
     let mut out: String = trimmed.chars().take(max_chars.saturating_sub(1)).collect();
     out.push('…');
     out
+}
+
+fn truncate_multiline_chars(s: &str, max_chars: usize) -> String {
+    let trimmed = s.trim();
+    if trimmed.chars().count() <= max_chars {
+        return trimmed.to_string();
+    }
+    let mut out: String = trimmed.chars().take(max_chars.saturating_sub(1)).collect();
+    out.push('…');
+    out
+}
+
+fn is_safe_session_segment(raw: &str) -> bool {
+    !raw.is_empty()
+        && raw.len() <= 128
+        && raw
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+}
+
+fn resolve_transcript_path(
+    target: &SessionTranscriptTarget,
+    home_dir: Option<&Path>,
+) -> Option<PathBuf> {
+    if let Some(path) = target.transcript_path.as_deref()
+        && !path.is_empty()
+    {
+        return Some(PathBuf::from(path));
+    }
+    if target.session.harness == Harness::Antigravity
+        && is_safe_session_segment(&target.session.session_id)
+        && let Some(home) = home_dir
+    {
+        return Some(
+            home.join(".gemini")
+                .join("antigravity-cli")
+                .join("brain")
+                .join(&target.session.session_id)
+                .join(".system_generated")
+                .join("logs")
+                .join("transcript.jsonl"),
+        );
+    }
+    None
+}
+
+/// Read the most recent `limit` user/assistant messages from a session's
+/// JSONL transcript file (bounded to the trailing 512 KiB window).
+pub fn read_session_messages(
+    target: &SessionTranscriptTarget,
+    limit: usize,
+    home_dir: Option<&Path>,
+) -> SessionMessagesSnapshot {
+    let Some(path) = resolve_transcript_path(target, home_dir) else {
+        return SessionMessagesSnapshot {
+            session: target.session.clone(),
+            transcript_available: false,
+            truncated: false,
+            messages: Vec::new(),
+        };
+    };
+    let Ok(mut file) = File::open(&path) else {
+        return SessionMessagesSnapshot {
+            session: target.session.clone(),
+            transcript_available: false,
+            truncated: false,
+            messages: Vec::new(),
+        };
+    };
+    let len = file.metadata().ok().map_or(0, |m| m.len());
+    let seeked = len > MAX_TRANSCRIPT_READ_BYTES;
+    if seeked {
+        let _ = file.seek(SeekFrom::Start(len - MAX_TRANSCRIPT_READ_BYTES));
+    }
+    let mut reader = BufReader::new(file);
+    if seeked {
+        let mut discard = String::new();
+        let _ = reader.read_line(&mut discard);
+    }
+    let mut messages = Vec::new();
+    for line in reader.lines().map_while(Result::ok) {
+        let Ok(val) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        if let Some(mut msg) = extract_transcript_message(target.session.harness, &val) {
+            msg.text = truncate_multiline_chars(&msg.text, MAX_MESSAGE_CHARS);
+            if !msg.text.is_empty() {
+                messages.push(msg);
+            }
+        }
+    }
+    let dropped = messages.len() > limit;
+    if dropped {
+        let excess = messages.len() - limit;
+        messages.drain(..excess);
+    }
+    SessionMessagesSnapshot {
+        session: target.session.clone(),
+        transcript_available: true,
+        truncated: seeked || dropped,
+        messages,
+    }
+}
+
+fn extract_content_text(content: &Value, block_types: &[&str]) -> Option<String> {
+    if let Some(text) = content.as_str() {
+        let trimmed = text.trim();
+        return (!trimmed.is_empty()).then(|| trimmed.to_string());
+    }
+    let arr = content.as_array()?;
+    let mut parts = Vec::new();
+    for block in arr {
+        let Some(kind) = block.get("type").and_then(Value::as_str) else {
+            continue;
+        };
+        if block_types.contains(&kind)
+            && let Some(text) = block.get("text").and_then(Value::as_str)
+            && !text.trim().is_empty()
+        {
+            parts.push(text.trim());
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join("\n"))
+}
+
+fn extract_transcript_message(harness: Harness, val: &Value) -> Option<TranscriptMessage> {
+    match harness {
+        Harness::Claude => {
+            if val.get("isSidechain").and_then(Value::as_bool) == Some(true)
+                || val.get("isMeta").and_then(Value::as_bool) == Some(true)
+            {
+                return None;
+            }
+            let role = match val.get("type").and_then(Value::as_str)? {
+                "user" => TranscriptRole::User,
+                "assistant" => TranscriptRole::Assistant,
+                _ => return None,
+            };
+            let content = val.get("message")?.get("content")?;
+            let text = extract_content_text(content, &["text"])?;
+            let timestamp = non_empty_str_field(val, "timestamp").map(str::to_string);
+            Some(TranscriptMessage {
+                role,
+                text,
+                timestamp,
+            })
+        }
+        Harness::Codex => {
+            if val.get("type").and_then(Value::as_str) == Some("response_item") {
+                let payload = val.get("payload")?;
+                if payload.get("type").and_then(Value::as_str) != Some("message") {
+                    return None;
+                }
+                let role = match payload.get("role").and_then(Value::as_str)? {
+                    "user" => TranscriptRole::User,
+                    "assistant" => TranscriptRole::Assistant,
+                    _ => return None,
+                };
+                let content = payload.get("content")?;
+                let text = extract_content_text(content, &["input_text", "output_text", "text"])?;
+                let timestamp = non_empty_str_field(val, "timestamp").map(str::to_string);
+                return Some(TranscriptMessage {
+                    role,
+                    text,
+                    timestamp,
+                });
+            }
+            if let Some(role_str) = val.get("role").and_then(Value::as_str)
+                && let Some(text) = non_empty_str_field(val, "content")
+            {
+                let role = match role_str {
+                    "user" => TranscriptRole::User,
+                    "assistant" => TranscriptRole::Assistant,
+                    _ => return None,
+                };
+                let timestamp = non_empty_str_field(val, "timestamp").map(str::to_string);
+                return Some(TranscriptMessage {
+                    role,
+                    text: text.to_string(),
+                    timestamp,
+                });
+            }
+            if matches!(
+                val.get("type").and_then(Value::as_str),
+                Some("agent_message" | "assistant_message")
+            ) && let Some(text) = non_empty_str_field(val, "text")
+            {
+                let timestamp = non_empty_str_field(val, "timestamp").map(str::to_string);
+                return Some(TranscriptMessage {
+                    role: TranscriptRole::Assistant,
+                    text: text.to_string(),
+                    timestamp,
+                });
+            }
+            None
+        }
+        Harness::Antigravity => {
+            let role = match val.get("type").and_then(Value::as_str)? {
+                "USER_INPUT" => TranscriptRole::User,
+                "PLANNER_RESPONSE" => TranscriptRole::Assistant,
+                _ => return None,
+            };
+            let text = non_empty_str_field(val, "content")?.to_string();
+            let timestamp = non_empty_str_field(val, "created_at").map(str::to_string);
+            Some(TranscriptMessage {
+                role,
+                text,
+                timestamp,
+            })
+        }
+    }
 }
 
 fn read_last_assistant_summary(path: &str) -> Option<String> {
@@ -1980,5 +2240,130 @@ mod tests {
         assert_eq!(only_session(&hub).harness, Harness::Codex);
         assert!(hub.sessions_snapshot("/tmp/proj").approvals.is_empty());
         assert_eq!(rx.await.unwrap().decision, "pass");
+    }
+
+    #[test]
+    fn looks_up_sessions_by_key_or_unique_id_and_reads_transcript_messages() {
+        let dir = tempfile::tempdir().unwrap();
+        let claude_transcript = dir.path().join("claude.jsonl");
+        std::fs::write(
+            &claude_transcript,
+            concat!(
+                r#"{"type":"user","timestamp":"2026-12-25T02:00:00Z","message":{"role":"user","content":"First prompt"}}"#,
+                "\n",
+                r#"{"type":"user","isSidechain":true,"message":{"role":"user","content":"Sidechain prompt"}}"#,
+                "\n",
+                r#"{"type":"assistant","timestamp":"2026-12-25T02:00:02Z","message":{"role":"assistant","content":[{"type":"tool_use","name":"Bash","input":{}},{"type":"text","text":"Running tests"}]}}"#,
+                "\n",
+                r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"ok"}]}}"#,
+                "\n",
+                r#"{"type":"assistant","timestamp":"2026-12-25T02:00:05Z","message":{"role":"assistant","content":[{"type":"text","text":"All green!"}]}}"#,
+                "\n",
+            ),
+        )
+        .unwrap();
+
+        let codex_rollout = dir.path().join("rollout.jsonl");
+        std::fs::write(
+            &codex_rollout,
+            concat!(
+                r#"{"type":"response_item","timestamp":"2026-12-25T02:01:00Z","payload":{"type":"message","role":"developer","content":[{"type":"input_text","text":"sys"}]}}"#,
+                "\n",
+                r#"{"type":"response_item","timestamp":"2026-12-25T02:01:01Z","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Hi Codex"}]}}"#,
+                "\n",
+                r#"{"type":"response_item","timestamp":"2026-12-25T02:01:02Z","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Hey Okou!"}]}}"#,
+                "\n",
+            ),
+        )
+        .unwrap();
+
+        let agy_logs = dir
+            .path()
+            .join(".gemini/antigravity-cli/brain/agy-conv-1/.system_generated/logs");
+        std::fs::create_dir_all(&agy_logs).unwrap();
+        std::fs::write(
+            agy_logs.join("transcript.jsonl"),
+            concat!(
+                r#"{"type":"USER_INPUT","created_at":"2026-12-25T02:02:00Z","content":"Say hi"}"#,
+                "\n",
+                r#"{"type":"SYSTEM_MESSAGE","created_at":"2026-12-25T02:02:00Z","content":"system"}"#,
+                "\n",
+                r#"{"type":"PLANNER_RESPONSE","created_at":"2026-12-25T02:02:01Z","tool_calls":[{"name":"read_file"}]}"#,
+                "\n",
+                r#"{"type":"PLANNER_RESPONSE","created_at":"2026-12-25T02:02:02Z","content":"Hi Okou!"}"#,
+                "\n",
+            ),
+        )
+        .unwrap();
+
+        let hub = Hub::with_liveness_probe(|_| true);
+        hub.ingest_status(&env(
+            Harness::Claude,
+            "UserPromptSubmit",
+            json!({
+                "session_id": "shared-id",
+                "cwd": "/tmp/proj",
+                "transcript_path": claude_transcript,
+                "prompt": "First prompt"
+            }),
+        ));
+        hub.ingest_status(&env(
+            Harness::Codex,
+            "UserPromptSubmit",
+            json!({
+                "session_id": "shared-id",
+                "cwd": "/tmp/proj",
+                "transcript_path": codex_rollout,
+                "prompt": "Hi Codex"
+            }),
+        ));
+        hub.ingest_status(&env(
+            Harness::Antigravity,
+            "StatusLine",
+            json!({
+                "conversation_id": "agy-conv-1",
+                "cwd": "/tmp/proj",
+                "agent_state": "idle"
+            }),
+        ));
+
+        assert_eq!(
+            hub.lookup_session("shared-id"),
+            Err(SessionLookupError::Ambiguous)
+        );
+        assert_eq!(
+            hub.lookup_session("missing"),
+            Err(SessionLookupError::NotFound)
+        );
+
+        let claude_target = hub.lookup_session("claude:shared-id").unwrap();
+        let claude_msgs = read_session_messages(&claude_target, 2, Some(dir.path()));
+        assert!(claude_msgs.transcript_available);
+        assert!(claude_msgs.truncated);
+        assert_eq!(claude_msgs.messages.len(), 2);
+        assert_eq!(claude_msgs.messages[0].role, TranscriptRole::Assistant);
+        assert_eq!(claude_msgs.messages[0].text, "Running tests");
+        assert_eq!(claude_msgs.messages[1].text, "All green!");
+
+        let codex_target = hub.lookup_session("codex:shared-id").unwrap();
+        let codex_msgs = read_session_messages(&codex_target, 10, Some(dir.path()));
+        assert!(codex_msgs.transcript_available);
+        assert!(!codex_msgs.truncated);
+        assert_eq!(codex_msgs.messages.len(), 2);
+        assert_eq!(codex_msgs.messages[0].role, TranscriptRole::User);
+        assert_eq!(codex_msgs.messages[0].text, "Hi Codex");
+        assert_eq!(codex_msgs.messages[1].role, TranscriptRole::Assistant);
+        assert_eq!(codex_msgs.messages[1].text, "Hey Okou!");
+
+        // Antigravity resolves by unique session_id and falls back to its brain transcript path.
+        let agy_target = hub.lookup_session("agy-conv-1").unwrap();
+        let agy_msgs = read_session_messages(&agy_target, 10, Some(dir.path()));
+        assert!(agy_msgs.transcript_available);
+        assert!(!agy_msgs.truncated);
+        assert_eq!(agy_msgs.messages.len(), 2);
+        assert_eq!(agy_msgs.messages[0].role, TranscriptRole::User);
+        assert_eq!(agy_msgs.messages[0].text, "Say hi");
+        assert_eq!(agy_msgs.messages[1].role, TranscriptRole::Assistant);
+        assert_eq!(agy_msgs.messages[1].text, "Hi Okou!");
     }
 }

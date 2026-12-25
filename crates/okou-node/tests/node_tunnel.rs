@@ -1888,6 +1888,100 @@ async fn local_agent_service_streams_sessions_and_resolves_approvals() {
 }
 
 #[tokio::test]
+async fn local_agent_service_reads_transcript_messages_over_cli_control_ticket() {
+    use okou_node::local_agent::{Harness, RelayEnvelope};
+
+    let node = start_node().await;
+    let temp = tempfile::tempdir().unwrap();
+    let repo_str = std::fs::canonicalize(temp.path())
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    let transcript = temp.path().join("claude-session.jsonl");
+    std::fs::write(
+        &transcript,
+        concat!(
+            r#"{"type":"user","timestamp":"2026-12-25T02:10:00Z","message":{"role":"user","content":"Check tests"}}"#,
+            "\n",
+            r#"{"type":"assistant","timestamp":"2026-12-25T02:10:02Z","message":{"role":"assistant","content":[{"type":"text","text":"Tests pass."}]}}"#,
+            "\n",
+        ),
+    )
+    .unwrap();
+
+    node.ctx.local_agent.ingest_status(&RelayEnvelope {
+        v: 1,
+        harness: Harness::Claude,
+        event: "Stop".to_string(),
+        expects_decision: false,
+        pid: std::process::id(),
+        ppid: std::process::id(),
+        observed_at_ms: 1_700_000_001_000,
+        payload: json!({
+            "session_id": "cli-s1",
+            "cwd": repo_str,
+            "transcript_path": transcript,
+            "last_assistant_message": "Tests pass."
+        }),
+    });
+
+    let mut cli = Client::connect(&node).await;
+    let signed = sign_payload(json!({
+        "iss": "okou-api",
+        "aud": NODE_ID,
+        "sub": "org_1:user_1",
+        "scope": ["svc:control"],
+        "operations": ["exec", "local-agent"],
+        "exp": now_unix() + 300,
+        "jti": "la-cli-1",
+    }));
+    cli.hello(&signed, "cli").await;
+
+    let list_resp = cli
+        .http(
+            "svc:local-agent",
+            "GET /v1/local-agent/sessions?path=%2F HTTP/1.1\r\n\r\n".to_owned(),
+        )
+        .await;
+    assert!(list_resp.starts_with("HTTP/1.1 200"), "{list_resp}");
+    let list_json: Value =
+        serde_json::from_str(list_resp.split_once("\r\n\r\n").unwrap().1).unwrap();
+    assert_eq!(list_json["sessions"].as_array().unwrap().len(), 1);
+    assert_eq!(list_json["sessions"][0]["key"], "claude:cli-s1");
+
+    let msg_resp = cli
+        .http(
+            "svc:local-agent",
+            "GET /v1/local-agent/sessions/claude%3Acli-s1/messages?limit=1 HTTP/1.1\r\n\r\n"
+                .to_owned(),
+        )
+        .await;
+    assert!(msg_resp.starts_with("HTTP/1.1 200"), "{msg_resp}");
+    let msg_json: Value = serde_json::from_str(msg_resp.split_once("\r\n\r\n").unwrap().1).unwrap();
+    assert_eq!(msg_json["transcriptAvailable"], true);
+    assert_eq!(msg_json["truncated"], true);
+    assert_eq!(msg_json["messages"].as_array().unwrap().len(), 1);
+    assert_eq!(msg_json["messages"][0]["role"], "assistant");
+    assert_eq!(msg_json["messages"][0]["text"], "Tests pass.");
+
+    let missing = cli
+        .http(
+            "svc:local-agent",
+            "GET /v1/local-agent/sessions/unknown/messages HTTP/1.1\r\n\r\n".to_owned(),
+        )
+        .await;
+    assert!(missing.starts_with("HTTP/1.1 404"), "{missing}");
+
+    let bad_limit = cli
+        .http(
+            "svc:local-agent",
+            "GET /v1/local-agent/sessions/cli-s1/messages?limit=0 HTTP/1.1\r\n\r\n".to_owned(),
+        )
+        .await;
+    assert!(bad_limit.starts_with("HTTP/1.1 400"), "{bad_limit}");
+}
+
+#[tokio::test]
 async fn fs_and_git_endpoints_expand_tilde_paths() {
     let node = start_node().await;
     let mut client = Client::connect(&node).await;
