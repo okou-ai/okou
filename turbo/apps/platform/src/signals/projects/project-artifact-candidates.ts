@@ -185,33 +185,67 @@ function createProjectArtifactEntry(
   };
 }
 
-/** Retain a bounded directory per visited Project, not a second response cache. */
-export const retainProjectArtifactCandidates$ = command(
-  (
-    { get, set },
-    scope: { readonly projectId: string; readonly threadId: string },
-    signal: AbortSignal,
-  ): {
-    readonly entry: ProjectArtifactCandidateEntry;
-    readonly reused: boolean;
-  } => {
+interface CandidateScope {
+  readonly projectId: string;
+  readonly threadId: string;
+}
+
+// The app owns the directory across editor mounts. Keep lookup lazy so that
+// starting the Project event source never fetches a directory by itself.
+function createDirectoryLookup(signal: AbortSignal) {
+  return (
+    entries: readonly ProjectArtifactCandidateEntry[],
+    scope: CandidateScope,
+  ) => {
     signal.throwIfAborted();
-    const index = get(candidateIndex$);
-    const existing = get(index.entries$).find((entry) => {
+    const existing = entries.find((entry) => {
       return entry.projectId === scope.projectId;
     });
     if (existing) {
-      set(index.retain$, existing);
-      return { entry: existing, reused: true };
+      return { entry: existing, reused: true } as const;
     }
     const entry = createProjectArtifactEntry(
       scope.projectId,
       scope.threadId,
       signal,
     );
-    set(entry.initialize$);
-    set(index.retain$, entry);
-    return { entry, reused: false };
+    return { entry, reused: false } as const;
+  };
+}
+
+const directoryLookup$ = state<ReturnType<typeof createDirectoryLookup> | null>(
+  null,
+);
+
+export const setupProjectArtifactCandidates$ = command(
+  ({ set }, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    set(directoryLookup$, () => {
+      return createDirectoryLookup(signal);
+    });
+  },
+);
+
+/** Retain a bounded directory per visited Project, not a second response cache. */
+export const retainProjectArtifactCandidates$ = command(
+  (
+    { get, set },
+    scope: CandidateScope,
+  ): {
+    readonly entry: ProjectArtifactCandidateEntry;
+    readonly reused: boolean;
+  } => {
+    const lookup = get(directoryLookup$);
+    if (!lookup) {
+      throw new Error("Project artifact candidates require project setup");
+    }
+    const index = get(candidateIndex$);
+    const directory = lookup(get(index.entries$), scope);
+    if (!directory.reused) {
+      set(directory.entry.initialize$);
+    }
+    set(index.retain$, directory.entry);
+    return directory;
   },
 );
 

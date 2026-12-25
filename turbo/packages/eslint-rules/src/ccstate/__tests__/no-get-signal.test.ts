@@ -187,22 +187,22 @@ ruleTester.run("no-get-signal", rule, {
 });
 
 // Only one existing read in the same statement and owner consumes an entry.
-const mail = `${signals}/chat-page/thread-mail.ts`;
-const confirmation = `import { rootSignal$ } from "../root-signal.ts";
-  function createMailBulkConfirmCommand() {
-    const confirm$ = command(({ get }) => {
+const account = `${signals}/external/account-reads.ts`;
+const preparation = `import { rootSignal$ } from "../root-signal.ts";
+  function createAccountRead() {
+    const prepare$ = command(({ get }) => {
       const signal = get(rootSignal$);
-      send(signal);
+      load(signal);
     });
-    return confirm$;
+    return prepare$;
   }`;
 
 ruleTester.run("no-get-signal legacy sites", rule, {
   valid: [
-    { filename: mail, code: confirmation },
+    { filename: account, code: preparation },
     {
-      filename: mail,
-      code: confirmation.replace(
+      filename: account,
+      code: preparation.replace(
         "get(rootSignal$)",
         "get(\n /* owner */ rootSignal$,\n)",
       ),
@@ -211,32 +211,32 @@ ruleTester.run("no-get-signal legacy sites", rule, {
   invalid: [
     {
       filename,
-      code: confirmation,
+      code: preparation,
       errors: [{ messageId: "noGetSignal" }],
     },
     {
-      filename: mail,
-      code: confirmation.replace(
-        "send(signal)",
-        "{ const signal = get(rootSignal$); } send(signal)",
+      filename: account,
+      code: preparation.replace(
+        "load(signal)",
+        "{ const signal = get(rootSignal$); } load(signal)",
       ),
       errors: [{ messageId: "noGetSignal", line: 5 }],
     },
     {
-      filename: mail,
-      code: confirmation.replace(
+      filename: account,
+      code: preparation.replace(
         "get(rootSignal$)",
         "fallback ?? get(rootSignal$)",
       ),
       errors: [{ messageId: "stale" }, { messageId: "noGetSignal" }],
     },
     {
-      filename: mail,
-      code: confirmation.replace("confirm$", "otherCommand$"),
+      filename: account,
+      code: preparation.replace("prepare$", "otherCommand$"),
       errors: [{ messageId: "stale" }, { messageId: "noGetSignal" }],
     },
     {
-      filename: mail,
+      filename: account,
       code: "export const migrated$ = command((ctx, signal: AbortSignal) => refresh(signal));",
       errors: [{ messageId: "stale" }],
     },

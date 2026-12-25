@@ -17,7 +17,10 @@ import {
   setupPage,
   queryAllByRoleFast,
 } from "../../../__tests__/page-helper.ts";
-import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  createTestRuntime,
+  testContext,
+} from "../../../signals/__tests__/test-helpers.ts";
 import {
   findFastControl,
   queryFastControl,
@@ -95,6 +98,7 @@ function mailbox() {
   return { drafts, removed, detail };
 }
 async function mount({
+  app = context,
   split = false,
   mobile = false,
   review = false,
@@ -149,7 +153,7 @@ async function mount({
     });
   }
   await setupPage({
-    context,
+    context: app,
     path:
       "/chats/" + left + (split ? "?pnl_type=chat&pnl_threadId=" + right : ""),
     featureSwitches: {
@@ -486,6 +490,41 @@ test("a confirmed multi-draft deletion finishes in order after closing the list"
   await screen.findByRole("complementary", { name: "Emails" });
   await within(list()).findByText("Proposal 3");
   expect(within(list()).queryByText("Proposal 2")).toBeNull();
+});
+
+test("A confirmed send survives leaving the chat but stops when the app closes", async () => {
+  const app = createTestRuntime(context);
+  const started = context.mocks.deferred<AbortSignal>();
+  context.mocks.api(mailContract.sendDrafts, ({ request, never }) => {
+    started.resolve(request.signal);
+    return never();
+  });
+  await mount({ app });
+  await manage();
+  for (const n of [1, 2]) {
+    click(
+      await within(list()).findByRole("checkbox", {
+        name: "Select email: Proposal " + n,
+      }),
+    );
+  }
+  await press("Send", list());
+  const dialog = await screen.findByRole("dialog", {
+    name: "Send selected drafts?",
+  });
+  await press("Send", dialog);
+  const send = await started.promise;
+
+  window.history.back();
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+  click(await findFastControl("link", "Workflows"));
+  await screen.findByRole("heading", { name: "Workflows" });
+  expect(location.pathname).toBe("/workflows");
+  expect(send.aborted).toBeFalsy();
+  app.dispose();
+  expect(send.aborted).toBeTruthy();
 });
 
 test("thread-mail-013 A pending send survives navigation and retry sends only the previously rejected proposal", async () => {
