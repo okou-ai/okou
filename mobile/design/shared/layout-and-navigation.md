@@ -38,11 +38,14 @@ with input controls and navigation transitions.
     available space throughout rotation and resizing. Fit custom headers
     beside the system window controls, including when the leading column
     changes. Compact windows keep the list and conversation on one navigation
-    stack.
-    Regular windows with room for a 320pt list and at least 420pt of chat
-    after safe areas and controls show them side by side. In both layouts,
-    chat titles stay on one line and end with an ellipsis when they overflow.
-    Accessibility text sizes prefer a stack.
+    stack. In regular iPad windows let the system arrange, resize and toggle
+    the two columns. Prefer a 320pt sidebar and reserve 420pt for the detail.
+    Keep the selected chat or For You active across window changes.
+  - On iPhone, regular windows with room for a 320pt list and at least 420pt
+    of chat after safe areas and controls show them side by side. Accessibility
+    text sizes prefer a stack.
+  - In all layouts, chat titles stay on one line and end with an ellipsis
+    when they overflow.
   - A vertical fold separates the list and detail at the system division.
     A horizontal fold keeps the transcript above the fold and editing below.
     Resizing preserves the current selection. Never select an unread row
@@ -321,7 +324,9 @@ and restores focus while active write locks hold the panel open.
     workspace switcher and list menu over live Home, and cancels back to the
     intact query and selection if released early.
 - **iOS:**
-  - Uses native navigation-stack push/pop transitions and a single interactive
+  - On iPad, let the system transition between columns. Changing the selection
+    in an expanded sidebar replaces the detail without pushing a new page.
+  - On iPhone, use native navigation-stack push/pop transitions and a single interactive
     pop pan gesture between Sidebar, For You, and Chat, revealing live retained
     page hosts during the drag (crossfading under Reduce Motion) and reversing
     cleanly on cancel without losing drafts or scroll anchors.

@@ -11,30 +11,35 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
 
   func makeCoordinator() -> Coordinator { Coordinator(sidebar: sidebar) }
 
-  func makeUIViewController(context: Context) -> WorkspaceColumnsController {
+  func makeUIViewController(context: Context) -> UIViewController {
     let coordinator = context.coordinator
-    let container = WorkspaceColumnsController()
     updatePages(coordinator, environment: context.environment)
+    if UIDevice.current.userInterfaceIdiom == .pad {
+      return coordinator.makeSplitView()
+    }
+    let container = WorkspaceColumnsController()
     coordinator.install(on: container)
     return container
   }
 
-  func updateUIViewController(_ container: WorkspaceColumnsController, context: Context) {
-    let navigation = container.navigation
-    container.display = context.environment.workspaceDisplay
-    #if DEBUG || STAGING
-      if container.additionalSafeAreaInsets != container.display.previewInsets {
-        container.additionalSafeAreaInsets = container.display.previewInsets
-      }
-    #endif
+  func updateUIViewController(_ controller: UIViewController, context: Context) {
     let coordinator = context.coordinator
     updatePages(coordinator, environment: context.environment)
+    if let container = controller as? WorkspaceColumnsController {
+      container.display = context.environment.workspaceDisplay
+      #if DEBUG || STAGING
+        if container.additionalSafeAreaInsets != container.display.previewInsets {
+          container.additionalSafeAreaInsets = container.display.previewInsets
+        }
+      #endif
+    }
+    guard let navigation = coordinator.navigation else { return }
     let onDeck = sidebar.path.last == .forYou
     navigation.popPan.requiresLeadingEdge = onDeck && forYouState == .showingCard
-    let atColumnRoot = sidebar.hasListColumn && sidebar.path.count < 2
+    let atColumnRoot = (sidebar.hasListColumn || coordinator.split != nil) && sidebar.path.count < 2
     navigation.popPan.isEnabled = !atColumnRoot && !(onDeck && forYouState == .busy)
     // Reconcile in UIKit's layout lifecycle, outside SwiftUI's update transaction.
-    container.view.setNeedsLayout()
+    controller.view.setNeedsLayout()
   }
 
   private func updatePages(_ coordinator: Coordinator, environment: EnvironmentValues) {
@@ -47,12 +52,12 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
   }
 
   static func dismantleUIViewController(
-    _ container: WorkspaceColumnsController, coordinator: Coordinator
+    _ controller: UIViewController, coordinator: Coordinator
   ) {
-    let navigation = container.navigation
-    container.reconcile = nil
-    navigation.delegate = nil
-    navigation.popPan.isEnabled = false
+    (controller as? WorkspaceColumnsController)?.reconcile = nil
+    coordinator.split?.reconcile = nil
+    coordinator.navigation?.delegate = nil
+    coordinator.navigation?.popPan.isEnabled = false
     coordinator.sidebar.setTransitioning(false)
   }
 
@@ -65,6 +70,8 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
     let presentation: WorkspaceChatPresentation
     let chat: WorkspaceChatHostingController
     private weak var container: WorkspaceColumnsController?
+    weak var split: WorkspaceSplitViewController?
+    var navigation: WorkspaceNavigationController? { split?.detail ?? container?.navigation }
     private var pathAtTransitionStart: [WorkspacePage]?
 
     init(sidebar: SidebarInteraction) {
@@ -80,6 +87,18 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
       list.safeAreaRegions = .container
     }
 
+    func makeSplitView() -> WorkspaceSplitViewController {
+      let split = WorkspaceSplitViewController(
+        sidebar: sidebar, list: list, pages: sidebar.isOpen ? [chat] : pages)
+      self.split = split
+      split.detail.delegate = self
+      split.reconcile = { [weak self] in
+        guard let self, pathAtTransitionStart == nil else { return }
+        self.split?.presentSelection(pages)
+      }
+      return split
+    }
+
     func install(on container: WorkspaceColumnsController) {
       self.container = container
       container.placeList(list, inColumn: false)
@@ -93,7 +112,7 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
       animationControllerFor operation: UINavigationController.Operation,
       from fromVC: UIViewController, to toVC: UIViewController
     ) -> (any UIViewControllerAnimatedTransitioning)? {
-      operation == .pop ? container?.navigation.popPan.transition : nil
+      operation == .pop ? navigation?.popPan.transition : nil
     }
 
     func navigationController(
@@ -144,7 +163,7 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
     ) {
       // Commit a gesture only after UIKit settles. A cancelled swipe keeps the same visit,
       // and a newer notification or deep link still gets its turn in the next layout.
-      if sidebar.path == pathAtTransitionStart {
+      if sidebar.path == pathAtTransitionStart && (split == nil || sidebar.path.count > 1) {
         let stack = navigationController.viewControllers
         let settled: [WorkspacePage] = stack.compactMap { controller in
           if controller === container?.listPage { return nil }
@@ -155,6 +174,7 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
       pathAtTransitionStart = nil
       presentation.finishTransition(showsChat: viewController === chat)
       sidebar.setTransitioning(false)
+      split?.view.setNeedsLayout()
       container?.view.setNeedsLayout()
     }
   }
