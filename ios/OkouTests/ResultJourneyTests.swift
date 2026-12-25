@@ -114,13 +114,31 @@ final class ResultJourneyTests: XCTestCase {
     XCTAssertTrue(session.state.value.withLock { $0.transfers == 0 && $0.references.isEmpty })
   }
 
+  func testPreviewOnlyImageOpensAtFullSizeWithoutOfferingTheOriginal() async throws {
+    let session = try await ArtifactReadFixture.make(owner: self, downloadAllowed: false)
+    let viewer = session.viewer
+    viewer.open(image(1).resource)
+    let page = try XCTUnwrap(viewer.preview)
+    let content = try await page.store.get(page.value).value
+    let file = try XCTUnwrap(content.previewFile)
+    XCTAssertNotNil(UIImage(contentsOfFile: file.url.path))
+    XCTAssertFalse(content.downloadAllowed)
+    XCTAssertNil(content.shareableFile)
+    viewer.downloadForSharing(previewID: page.id)
+    do {
+      _ = try await page.store.get(page.download).value
+      XCTFail("The viewer exported a preview-only image")
+    } catch APIClientError.downloadFailed(let status) { XCTAssertEqual(status, 403) }
+    XCTAssertNil(viewer.sharing)
+  }
+
   func testAFileFromADismissedViewerCannotOpenTheShareSheet() async throws {
     let session = try await ArtifactReadFixture.make(owner: self)
     let viewer = session.viewer
     viewer.open(image(1).resource)
     let page = try XCTUnwrap(viewer.preview)
     let content = try await page.store.get(page.value).value
-    let file = try XCTUnwrap(content.file)
+    let file = try XCTUnwrap(content.shareableFile)
     viewer.dismiss()
     viewer.share(file, previewID: page.id)
     XCTAssertNil(viewer.sharing)
@@ -236,6 +254,7 @@ private struct ArtifactReadFixture {
 
   static func make(
     owner: XCTestCase,
+    downloadAllowed: Bool = true,
     beforeDetail: @escaping @Sendable (String) async -> Void = { _ in },
     beforeResolve: @escaping @Sendable (URLRequest) async -> Void = { _ in },
     didFail: @escaping @MainActor (Error) -> Void = {
@@ -288,6 +307,7 @@ private struct ArtifactReadFixture {
       return ChatHTTPResponse(
         body: """
           {"url":"\(origin)/image","downloadUrl":"\(origin)/image","filename":"\(name)",
+           "downloadAllowed":\(downloadAllowed),
            "contentType":"\(contentType)","expiresAt":"2030-10-21T00:00:00Z",
            "previewImageUrl":"https://\(host)/artifacts/\(id)",
            "target":{"kind":"file","id":"\(target)"}}

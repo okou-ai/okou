@@ -147,22 +147,25 @@ public struct ChatArtifacts: Sendable {
   ) async throws -> (ChatArtifact, ChatAttachmentFile) {
     let (resolved, file) = try await readFile(
       resolution, maximumSize: maximumSize, allowPreviewOnly: false)
+    guard let file else { throw URLError(.dataLengthExceedsMaximum) }
     return (resolved.artifact, file)
   }
 
-  public func previewArchive(_ resolution: ChatArtifactResolution, maximumSize: Int) async throws
-    -> (ChatArtifactResolution, ChatAttachmentFile)
+  /// A refreshed signature can change the grant. The viewer must use the returned permission.
+  /// A nil file means the preview exceeded its size limit, even after a signature refresh.
+  public func previewFile(_ resolution: ChatArtifactResolution, maximumSize: Int) async throws
+    -> (ChatArtifactResolution, ChatAttachmentFile?)
   {
     try await readFile(resolution, maximumSize: maximumSize, allowPreviewOnly: true)
   }
 
   private func readFile(
     _ resolution: ChatArtifactResolution, maximumSize: Int, allowPreviewOnly: Bool
-  ) async throws -> (ChatArtifactResolution, ChatAttachmentFile) {
+  ) async throws -> (ChatArtifactResolution, ChatAttachmentFile?) {
     var resolved = resolution
     for attempt in 0...1 {
       try Task.checkCancellation()
-      guard resolved.downloadAllowed || (allowPreviewOnly && resolved.artifact.kind == .zip) else {
+      guard resolved.downloadAllowed || allowPreviewOnly else {
         throw APIClientError.downloadFailed(status: 403)
       }
       let key: ChatArtifact.Source?
@@ -170,11 +173,11 @@ public struct ChatArtifacts: Sendable {
       case .hostedSite: key = nil  // A website can be republished at the same address.
       default: key = resolved.fileID.map(ChatArtifact.Source.file) ?? resolved.artifact.id
       }
-      if resolved.downloadAllowed, let key, let cached = files.file(for: key) {
-        try checkSize(cached, maximumSize: maximumSize)
-        return (resolved, cached)
-      }
       do {
+        if resolved.downloadAllowed, let key, let cached = files.file(for: key) {
+          try checkSize(cached, maximumSize: maximumSize)
+          return (resolved, cached)
+        }
         // A preview grant never populates the workspace's shareable file cache.
         if !resolved.downloadAllowed {
           let file = try await download(
@@ -187,6 +190,8 @@ public struct ChatArtifacts: Sendable {
         try Task.checkCancellation()
         if let key { files.insert(file, for: key) }
         return (resolved, file)
+      } catch let error as URLError where error.code == .dataLengthExceedsMaximum {
+        return (resolved, nil)
       } catch let error as APIClientError {
         guard case .downloadFailed(let status) = error,
           attempt == 0, [401, 403].contains(status), resolved.artifact.source.requiresAuthorization
@@ -242,7 +247,7 @@ public struct ChatArtifacts: Sendable {
       try Task.checkCancellation()
       let artifact = resolved.artifact
       let key = resolved.fileID.map(ChatArtifact.Source.file) ?? artifact.id
-      if let cached = files.file(for: key), artifact.kind == .image {
+      if resolved.downloadAllowed, artifact.kind == .image, let cached = files.file(for: key) {
         return (artifact, cached)
       }
       let url: URL
@@ -272,7 +277,8 @@ public struct ChatArtifacts: Sendable {
           url, contentType: cover == nil ? artifact.contentType : nil,
           webURL: webURL, size: size)
         // A transformed response must never satisfy a later request for the original.
-        let isOriginal = cover == nil && artifact.kind == .image && previewURL == url
+        let isOriginal =
+          resolved.downloadAllowed && cover == nil && artifact.kind == .image && previewURL == url
         let file = try await download(
           previewURL, filename: isOriginal ? artifact.filename : "thumbnail",
           maximumSize: 20 * 1024 * 1024, attachmentID: isOriginal ? resolved.fileID : nil)

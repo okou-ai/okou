@@ -29,8 +29,8 @@ shared selectable conversation Markdown reader
     scrollable view using the shared conversation Markdown renderer, with
     toolbar `Copy content` copying the Markdown source.
   - Single-level Markdown overlay chaining and `256 KiB` partial-prefix
-    truncation are currently Android-only; files over `2 MiB` report
-    `"This result is too large to read in the app. Download it to share or save to Files."`.
+    truncation are currently Android-only. Oversized Markdown follows the
+    same size and export rules as plain text.
 
 ## Structured text, code, and configuration documents
 
@@ -87,9 +87,11 @@ text preview so hosted/static sites retain their own viewer boundary.
     `.log`, `.xml`, `.yaml`, `.yml`, `.tsv`, `.json`, and `.csv` in the in-app
     text/table reader. Source code files, Office documents, PDFs, and other
     system-supported formats open in native **Quick Look** before falling back
-    to `"Preview unavailable"` (`"Share this file or save it to Files to open it in another app."`).
+    to `"Preview unavailable"`. Suggest opening in another app only when
+    the file can be exported.
   - **Hard size ceiling:** Enforces a `2 MiB` hard cap for in-app text reading
-    instead of prefix truncation; oversized files show
+    instead of prefix truncation. Oversized preview-only files show
+    `"Preview unavailable"` with the system size error. Exportable files show
     `"This result is too large to read in the app. Download it to share or save to Files."`
     while keeping download/share available in the toolbar.
   - **JSON & plain text presentation:** Pretty-prints valid JSON with sorted
@@ -141,8 +143,7 @@ semibold header row, selectable cell text, and alternating row shading.
 - **iOS:**
   - Renders `.csv` files only (`.tsv` files render as plain monospace text)
     within a `10,000`-row × `256`-column parsing cap and the `2 MiB` file cap
-    (reporting `"This result is too large to read in the app. Download it to share or save to Files."`
-    when exceeded).
+    using the same permission-aware size error as plain text.
   - Uses a 2D scrollable table with fixed `180pt` column widths, semibold
     subheadline header cells, selectable subheadline cells, and alternating
     `state-hover` / transparent row shading.
@@ -341,7 +342,7 @@ queries during overview discovery.
 - On iOS:
   - Verify native Quick Look fallback for Office documents, PDFs, and source
     code files, and `"Preview unavailable"` for non-previewable formats.
-  - Verify the `2 MiB` hard text cap (`"This result is too large to read in the app. Download it to share or save to Files."`),
+  - Verify the `2 MiB` hard text cap with and without permission to download,
     sorted-key plain monospace JSON, `.csv` (`180pt` fixed columns,
     `10,000 × 256` cap) vs. `.tsv` plain text, and `.zip` `Files (N)` flat
     alphabetical search list (`"Search files and folders"`), silent

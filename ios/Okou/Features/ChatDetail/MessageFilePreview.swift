@@ -12,6 +12,7 @@ struct MessageFilePreview: View {
   let error: String?
   let canRetry: Bool
   let retry: () -> Void
+  var downloadAllowed = true
 
   var body: some View {
     if let error {
@@ -23,15 +24,13 @@ struct MessageFilePreview: View {
       }
     } else if let file {
       if kind == .image {
-        MessageImagePreview(file: file, thumbnail: thumbnail)
+        MessageImagePreview(file: file, thumbnail: thumbnail, downloadAllowed: downloadAllowed)
       } else if kind == .video || kind == .audio {
         MessageMediaPlayer(url: file.url, autoplays: kind == .video, retry: retry)
       } else if QLPreviewController.canPreview(file.url as NSURL) {
         MessageFileQuickLook(file: file)
       } else {
-        OkouEmptyState(
-          "Preview unavailable", icon: symbol,
-          description: Text("Share this file or save it to Files to open it in another app."))
+        MessagePreviewUnavailable(symbol: symbol, downloadAllowed: downloadAllowed)
       }
     } else if let thumbnail {
       Image(uiImage: thumbnail).resizable().scaledToFit()
@@ -45,5 +44,17 @@ struct MessageFilePreview: View {
       OkouLoadingRow("Loading result…").fixedSize()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
+  }
+}
+
+struct MessagePreviewUnavailable: View {
+  let symbol: String
+  let downloadAllowed: Bool
+
+  var body: some View {
+    OkouEmptyState(
+      "Preview unavailable", icon: symbol,
+      description: downloadAllowed
+        ? Text("Share this file or save it to Files to open it in another app.") : nil)
   }
 }
