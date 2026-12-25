@@ -450,7 +450,7 @@ fun ComputerDetailHost(
                                 verticalArrangement = Arrangement.spacedBy(OkouSpace.md),
                             ) {
                                 ComputerIdentityHeader(device, presence, dates, localState)
-                                if (phone != null && localState != null && model != null) {
+                                if (phone != null && localState != null) {
                                     PhoneActions(
                                         phone,
                                         localState,
@@ -482,7 +482,7 @@ fun ComputerDetailHost(
                                 localState,
                                 actionsEnabled && !mutating,
                                 onUnlink = { deleteDialogOpen = true },
-                                onRetryUnlink = { model?.unlinkPhone { onDeleted(selectedId) } },
+                                onRetryUnlink = { model.unlinkPhone { onDeleted(selectedId) } },
                             )
                         }
                         val help = computerConnectionHelp(device, presence)
@@ -658,7 +658,7 @@ fun ComputerDetailHost(
                             onDismiss = { deleteDialogOpen = false },
                             onConfirm = {
                                 deleteDialogOpen = false
-                                model?.unlinkPhone { onDeleted(selectedId) }
+                                model.unlinkPhone { onDeleted(selectedId) }
                             },
                         ) {
                             Text(stringResource(R.string.phone_unlink_body))

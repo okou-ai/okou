@@ -208,7 +208,11 @@ class RemoteDeviceDirectoryModel(
     private var directoryInvalidationVersion = 0L
     private var invalidationVersionAtReadStart = 0L
     private var foreground = true
-    private var selectedDeviceId: String? = null
+    private var selectedRoute: String? = null
+    private val selectedDeviceId: String?
+        get() =
+            if (selectedRoute == ThisPhoneId) phone?.state?.value?.hostId ?: ThisPhoneId
+            else selectedRoute
 
     private val directoryRead =
         CoalescedRead<List<RemoteDeviceItem>>(
@@ -502,8 +506,8 @@ class RemoteDeviceDirectoryModel(
     }
 
     fun select(deviceId: String?) {
-        val changed = selectedDeviceId != deviceId
-        selectedDeviceId = deviceId
+        val changed = selectedRoute != deviceId
+        selectedRoute = deviceId
         if (changed) {
             editor = null
             mutableState.update { state ->

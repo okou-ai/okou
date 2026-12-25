@@ -61,6 +61,9 @@ internal class ComputerToolsUiTest {
             )
         val phone = ThisPhone(host, true)
         val service = RemoteDeviceDirectoryFixture.FakeService()
+        service.listDevicesHandler = {
+            listOfNotNull(phone.state.value.hostId?.let { phoneEntry("Pixel").copy(id = it) })
+        }
         val model =
             RemoteDeviceDirectoryModel(
                 service,
@@ -71,11 +74,14 @@ internal class ComputerToolsUiTest {
         val announcements = PaneReadAnnouncements()
         var deleted: String? = null
         try {
-            compose.runOnUiThread { phone.prepare() }
+            compose.runOnUiThread {
+                model.setOpen(true, catalogOpen = false)
+                model.select(ThisPhoneId)
+            }
             compose.setOkouContent {
                 ComputerDetailHost(
                     model,
-                    RemoteDeviceDirectoryUiState(devices = emptyList()),
+                    model.uiState.collectAsState().value,
                     ThisPhoneId,
                     "owner",
                     false,
@@ -99,6 +105,10 @@ internal class ComputerToolsUiTest {
             compose.onNodeWithText("Pause").performClick()
             compose.onNodeWithText("Paused").assertExists()
             compose.onNodeWithText("Go offline").performClick()
+            compose.onNodeWithTag("computer-manage").performClick()
+            compose.onNodeWithText("Rename computer").performClick()
+            compose.onNodeWithTag("computer-rename-input").assertExists()
+            compose.onNodeWithText("Cancel").performClick()
             compose
                 .onNodeWithText("This device still uses 1 slot.", substring = true)
                 .performScrollTo()
