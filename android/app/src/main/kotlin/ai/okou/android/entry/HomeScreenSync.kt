@@ -178,45 +178,43 @@ class HomeScreenSync(
         if (shortcutPublisher == null && snapshotPublisher == null) return
         val projectionLimit =
             if (snapshotPublisher != null) MAX_WIDGET_CHATS else MAX_DYNAMIC_SHORTCUTS
-        val projectionFlow =
-            flow {
-                    var cachedInput: HomeScreenChatInput? = null
-                    var cachedProjection: PriorityChatProjection? = null
-                    chats.uiState
-                        .mapNotNull { chatState ->
-                            val confirmedAt = chatState.confirmedAt ?: return@mapNotNull null
-                            confirmedAt to
-                                HomeScreenChatInput(
-                                    threads = chatState.threads,
-                                    projects = chatState.projects,
-                                    indicators = chatState.indicators?.threads.orEmpty(),
-                                    unreadChatIds = chatState.projectUnreadChatIds(),
-                                )
-                        }
-                        .distinctUntilChanged()
-                        .collect { (confirmedAt, input) ->
-                            val existing = cachedProjection
-                            val projection =
-                                if (existing != null && input == cachedInput) {
-                                    existing
-                                } else {
-                                    projectPriorityChats(
-                                            threads = input.threads,
-                                            projects = input.projects,
-                                            indicators = input.indicators,
-                                            unreadChatIds = input.unreadChatIds,
-                                            limit = projectionLimit,
-                                        )
-                                        .also {
-                                            cachedInput = input
-                                            cachedProjection = it
-                                        }
-                                }
-                            emit(HomeScreenProjectionUpdate(confirmedAt, projection))
-                        }
+        val rawProjections = flow {
+            var cachedInput: HomeScreenChatInput? = null
+            var cachedProjection: PriorityChatProjection? = null
+            chats.uiState
+                .mapNotNull { chatState ->
+                    val confirmedAt = chatState.confirmedAt ?: return@mapNotNull null
+                    confirmedAt to
+                        HomeScreenChatInput(
+                            threads = chatState.threads,
+                            projects = chatState.projects,
+                            indicators = chatState.indicators?.threads.orEmpty(),
+                            unreadChatIds = chatState.projectUnreadChatIds(),
+                        )
                 }
                 .distinctUntilChanged()
-                .flowOn(projectionDispatcher)
+                .collect { (confirmedAt, input) ->
+                    val existing = cachedProjection
+                    val projection =
+                        if (existing != null && input == cachedInput) {
+                            existing
+                        } else {
+                            projectPriorityChats(
+                                    threads = input.threads,
+                                    projects = input.projects,
+                                    indicators = input.indicators,
+                                    unreadChatIds = input.unreadChatIds,
+                                    limit = projectionLimit,
+                                )
+                                .also {
+                                    cachedInput = input
+                                    cachedProjection = it
+                                }
+                        }
+                    emit(HomeScreenProjectionUpdate(confirmedAt, projection))
+                }
+        }
+        val projectionFlow = rawProjections.distinctUntilChanged().flowOn(projectionDispatcher)
         if (snapshotPublisher == null) {
             combine(projectionFlow, foregroundGeneration) { update, foreground ->
                     ShortcutPublishTrigger(update.confirmedAt, update.projection, foreground)

@@ -233,24 +233,21 @@ class AppEntryActionTest {
                 chatEventWire("a0000000-0000-4000-8000-000000000002", 2L, THREAD_B, title = "B"),
                 chatEventWire("a0000000-0000-4000-8000-000000000003", 3L, THREAD_C, title = "C"),
             )
-        val listService =
-            FakeChatListService().apply {
-                statusRead = { EmptyIndicators }
-                eventsRead = { since ->
-                    val floor = since ?: 0L
-                    val slice =
-                        allEvents.filterIndexed { index, _ ->
-                            val seq = (index + 1).toLong()
-                            seq > floor && seq <= maxSeq
-                        }
-                    if (slice.isEmpty()) {
-                        EmptyChatEvents
-                    } else {
-                        val payload = """{"events":[${slice.joinToString(",")}],"hasMore":false}"""
-                        TestJson.decodeFromString(payload)
-                    }
-                }
+        val listService = FakeChatListService()
+        listService.statusRead = { EmptyIndicators }
+        listService.eventsRead = { since ->
+            val floor = since ?: 0L
+            val slice = allEvents.filterIndexed { index, _ ->
+                val seq = (index + 1).toLong()
+                seq > floor && seq <= maxSeq
             }
+            if (slice.isEmpty()) {
+                EmptyChatEvents
+            } else {
+                val payload = """{"events":[${slice.joinToString(",")}],"hasMore":false}"""
+                TestJson.decodeFromString(payload)
+            }
+        }
         val shortcutStore =
             object : DynamicShortcutStore {
                 val calls = CopyOnWriteArrayList<List<DynamicChatShortcut>>()
@@ -271,10 +268,7 @@ class AppEntryActionTest {
 
                 override fun clearIfMismatch(userId: String, workspaceId: String): Boolean = false
             }
-        val shortcutPublisher =
-            OkouDynamicShortcutPublisher(store = shortcutStore, ioDispatcher = dispatcher) {
-                "New chat"
-            }
+        val publisher = OkouDynamicShortcutPublisher(shortcutStore, dispatcher) { "New chat" }
         val widgetStore = InMemoryWidgetSnapshotStore()
         val widgetPublisher =
             StatusChatsWidgetPublisher(
@@ -287,7 +281,7 @@ class AppEntryActionTest {
         val sync =
             HomeScreenSync(
                 scope = syncScope,
-                dynamicShortcuts = { shortcutPublisher },
+                dynamicShortcuts = { publisher },
                 widgetSnapshot = { widgetPublisher },
                 projectionDispatcher = dispatcher,
             )
