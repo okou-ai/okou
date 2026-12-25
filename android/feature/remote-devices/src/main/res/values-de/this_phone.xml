@@ -27,6 +27,7 @@
     <string name="phone_unlink_title">Verknüpfung mit „%1$s“ aufheben?</string>
     <string name="phone_unlink_body">Der Fernzugriff endet und das Smartphone wird aus der Computerliste entfernt. Nach Bestätigung wird der Platz frei.</string>
     <string name="phone_unlink_failed">Entfernung konnte nicht bestätigt werden. Prüfe die Verbindung und versuche es erneut.</string>
+    <string name="phone_cleanup_failed">Die gespeicherte Verknüpfung auf diesem Smartphone konnte nicht gelöscht werden. Versuche es erneut.</string>
     <string name="phone_no_background">Für den Hintergrundbetrieb muss eine Benachrichtigung sichtbar sein. Erlaube Benachrichtigungen in den Einstellungen oder bleibe in der App.</string>
     <string name="phone_foreground">Nur in der App online bleiben</string>
     <string name="phone_visible_only">Beim Verlassen der App oder Sperren des Bildschirms geht das Smartphone offline.</string>

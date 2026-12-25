@@ -27,6 +27,7 @@
     <string name="phone_unlink_title">Dissocier %1$s ?</string>
     <string name="phone_unlink_body">L’accès à distance sera interrompu et ce téléphone sera retiré de la liste des ordinateurs. L’emplacement sera libéré après confirmation du retrait.</string>
     <string name="phone_unlink_failed">Impossible de confirmer le retrait. Vérifiez votre connexion et réessayez.</string>
+    <string name="phone_cleanup_failed">Impossible d’effacer l’association enregistrée sur ce téléphone. Réessayez.</string>
     <string name="phone_no_background">Une notification doit être visible pour fonctionner en arrière-plan. Autorisez les notifications dans les paramètres ou restez dans l’application.</string>
     <string name="phone_foreground">Connecter uniquement dans l’application</string>
     <string name="phone_visible_only">Le téléphone se déconnectera si vous quittez l’application ou verrouillez l’écran.</string>

@@ -70,8 +70,10 @@ gets local controls. The active workspace is implicit.
 - Going offline needs no confirmation. It retains the link and slot. The
   inline **Unlink** action in the offline slot note opens the same destructive
   confirmation as the overflow menu. Keep a failed removal retryable. Remove
-  the entry only after confirmed deletion. Switching workspaces, signing out
-  and expiry end the session. Opening the page never restarts it.
+  the entry only after confirmed deletion. If the phone then fails to clear
+  its saved link, keep the detail open and retry only local cleanup.
+  Switching workspaces, signing out and expiry end the session. Opening the
+  page never restarts it.
 
 ### Platform differences (Catalog)
 

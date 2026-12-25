@@ -27,6 +27,7 @@
     <string name="phone_unlink_title">%1$s 연결을 해제할까요?</string>
     <string name="phone_unlink_body">원격 접근을 중단하고 컴퓨터 목록에서 이 휴대전화를 삭제합니다. 삭제가 확인되면 슬롯이 비워집니다.</string>
     <string name="phone_unlink_failed">삭제를 확인할 수 없습니다. 네트워크를 확인하고 다시 시도하세요.</string>
+    <string name="phone_cleanup_failed">이 휴대전화에 저장된 연결 정보를 삭제하지 못했습니다. 다시 시도하세요.</string>
     <string name="phone_no_background">백그라운드 실행에는 알림 표시가 필요합니다. 설정에서 알림을 허용하거나 앱을 계속 열어 두세요.</string>
     <string name="phone_foreground">앱에서만 온라인 유지</string>
     <string name="phone_visible_only">앱을 나가거나 화면을 잠그면 오프라인으로 전환됩니다.</string>

@@ -429,7 +429,9 @@ fun ComputersCatalogBody(
                             sessions = null,
                             now = now,
                             dates = dates,
-                            selected = selectedId == ThisPhoneId,
+                            selected =
+                                selectedId == ThisPhoneId ||
+                                    (selectedId != null && selectedId == localState?.removedHostId),
                             rowModifier = focusableRowModifier(key) { true },
                             onOpen = { onSelectDevice(entry) },
                             modifier =

@@ -27,6 +27,7 @@
     <string name="phone_unlink_title">Dissociare %1$s?</string>
     <string name="phone_unlink_body">L’accesso remoto verrà interrotto e il telefono verrà rimosso dall’elenco dei computer. Il posto si libererà alla conferma della rimozione.</string>
     <string name="phone_unlink_failed">Impossibile confermare la rimozione. Controlla la connessione e riprova.</string>
+    <string name="phone_cleanup_failed">Impossibile cancellare il collegamento salvato su questo telefono. Riprova.</string>
     <string name="phone_no_background">Per l’uso in background è necessaria una notifica visibile. Consenti le notifiche nelle impostazioni o rimani nell’app.</string>
     <string name="phone_foreground">Connetti solo nell’app</string>
     <string name="phone_visible_only">Il telefono si disconnetterà quando esci dall’app o blocchi lo schermo.</string>

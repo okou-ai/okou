@@ -35,8 +35,13 @@ class ThisPhone(
     internal val available: Boolean
         get() =
             (prepared && (activationEnabled || state.value.hostId != null)) ||
+                state.value.error is AndroidNodeHostError.LocalCleanup ||
                 notice == PhoneNotice.Storage ||
                 notice == PhoneNotice.Corrupt
+
+    internal val unlinkFailed: Boolean
+        get() =
+            notice == PhoneNotice.Unlink || state.value.error is AndroidNodeHostError.LocalCleanup
 
     internal var prepared by mutableStateOf(false)
         private set
@@ -133,7 +138,7 @@ class ThisPhone(
 
     internal fun start(background: PhoneNotification?) {
         if (!activationEnabled || !prepared || promoting || expireIfDue()) return
-        if (notice == PhoneNotice.Unlink || notice == PhoneNotice.Corrupt) return
+        if (unlinkFailed || notice == PhoneNotice.Corrupt) return
         if (
             state.value.status !in
                 listOf(
@@ -215,8 +220,13 @@ class ThisPhone(
         notice = null
         host.launchControl {
             host.unlink()
-            if (state.value.status == AndroidNodeHostStatus.Idle) onRemoved(id)
-            else notice = PhoneNotice.Unlink
+            val result = state.value
+            if (
+                result.status == AndroidNodeHostStatus.Idle ||
+                    result.error is AndroidNodeHostError.LocalCleanup
+            ) {
+                onRemoved(id)
+            } else notice = PhoneNotice.Unlink
         }
     }
 

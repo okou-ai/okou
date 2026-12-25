@@ -27,6 +27,7 @@
     <string name="phone_unlink_title">Lepas tautan %1$s?</string>
     <string name="phone_unlink_body">Akses jarak jauh akan dihentikan dan ponsel dihapus dari daftar komputer. Slot kosong setelah penghapusan dikonfirmasi.</string>
     <string name="phone_unlink_failed">Penghapusan belum terkonfirmasi. Periksa koneksi dan coba lagi.</string>
+    <string name="phone_cleanup_failed">Tautan yang tersimpan di ponsel ini tidak dapat dihapus. Coba lagi.</string>
     <string name="phone_no_background">Notifikasi harus terlihat agar dapat berjalan di latar belakang. Izinkan notifikasi di Setelan atau tetap di aplikasi.</string>
     <string name="phone_foreground">Online hanya di aplikasi</string>
     <string name="phone_visible_only">Ponsel akan offline saat Anda keluar dari aplikasi atau mengunci layar.</string>

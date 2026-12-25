@@ -21,6 +21,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.viewModelScope
+import java.io.IOException
 import kotlin.time.Instant
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.runTest
@@ -53,16 +54,19 @@ internal class ComputerToolsUiTest {
     private fun testPhone(
         api: AndroidNodeHostControllerTest.FakeHostApi,
         engine: AndroidNodeHostControllerTest.FakeHostEngine,
+        store: AndroidHostIdentityStore =
+            FileAndroidHostIdentityStore({ compose.activity.cacheDir }, "test-phone"),
+        activationEnabled: Boolean = true,
     ): ThisPhone {
         val host =
             AndroidNodeHostController(
                 api,
                 engine,
-                FileAndroidHostIdentityStore({ compose.activity.cacheDir }, "test-phone"),
+                store,
                 { AndroidHostDeviceInfo("Pixel", "1.0.0", "Android 15") },
                 dispatcher = Dispatchers.Unconfined,
             )
-        return ThisPhone(host, true)
+        return ThisPhone(host, activationEnabled)
     }
 
     private fun phoneRow(id: String) =
@@ -189,6 +193,86 @@ internal class ComputerToolsUiTest {
                 assertEquals(listOf("host-1"), api.deleteCalls)
                 assertTrue(service.deleteCalls.isEmpty())
                 assertEquals(ThisPhoneId, deleted)
+            }
+        } finally {
+            compose.runOnUiThread {
+                phone.close()
+                model.viewModelScope.cancel()
+            }
+        }
+    }
+
+    @Test
+    fun removedPhoneRetainsOnlyLocalCleanupOnItsOriginalDetailRoute() {
+        val api = AndroidNodeHostControllerTest.FakeHostApi()
+        val file = FileAndroidHostIdentityStore({ compose.activity.cacheDir }, "cleanup")
+        val id = "host-1"
+        file.updateHostId(file.getOrCreateInstallationId().installationId, id)
+        val store =
+            object : AndroidHostIdentityStore by file {
+                var readOnly = true
+
+                override fun clear() {
+                    if (readOnly) throw IOException("read-only storage")
+                    file.clear()
+                }
+            }
+        val phone =
+            testPhone(
+                api,
+                AndroidNodeHostControllerTest.FakeHostEngine(),
+                store,
+                activationEnabled = false,
+            )
+        val service = RemoteDeviceDirectoryFixture.FakeService()
+        service.listDevicesHandler = { listOf(phoneRow(id)) }
+        val model =
+            RemoteDeviceDirectoryModel(
+                service,
+                { true },
+                phone = phone,
+                onSessionFailure = { throw it },
+            )
+        val announcements = PaneReadAnnouncements()
+        var deleted: String? = null
+        try {
+            compose.runOnUiThread {
+                model.setOpen(true, catalogOpen = false)
+                model.select(id)
+            }
+            compose.setOkouContent {
+                ComputerDetailHost(
+                    model,
+                    model.uiState.collectAsState().value,
+                    id,
+                    "owner",
+                    false,
+                    announcements,
+                    {},
+                    { deleted = it },
+                )
+            }
+            compose.onNodeWithTag("computer-manage").performClick()
+            compose.onNodeWithText("Unlink").performClick()
+            compose.onNodeWithText("Unlink").performClick()
+            compose
+                .onNodeWithText("Couldn’t clear the saved link on this phone. Try again.")
+                .assertExists()
+            compose.onNodeWithTag("computer-manage").assertDoesNotExist()
+            compose.onNodeWithTag("computer-agent-access-row").assertDoesNotExist()
+            compose.runOnIdle {
+                assertNull(model.uiState.value.deviceById(id))
+                assertNull(deleted)
+                assertEquals(id, file.read()?.hostId)
+                store.readOnly = false
+            }
+            compose.onNodeWithText("Try again").performScrollTo().performClick()
+            compose.runOnIdle {
+                assertEquals(listOf(id), api.deleteCalls)
+                assertTrue(service.deleteCalls.isEmpty())
+                assertNull(file.read())
+                assertEquals(id, deleted)
+                assertFalse(phone.available)
             }
         } finally {
             compose.runOnUiThread {

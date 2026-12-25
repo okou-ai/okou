@@ -27,6 +27,7 @@
     <string name="phone_unlink_title">解除與「%1$s」的連結？</string>
     <string name="phone_unlink_body">將停止遠端存取，並從電腦清單移除這支手機。確認移除後會釋出名額。</string>
     <string name="phone_unlink_failed">無法確認是否已移除。請檢查網路後再試一次。</string>
+    <string name="phone_cleanup_failed">無法清除這支手機上的連結記錄，請再試一次。</string>
     <string name="phone_no_background">背景執行需要顯示通知。請在系統設定中允許通知，或僅在應用程式內保持上線。</string>
     <string name="phone_foreground">僅在應用程式內上線</string>
     <string name="phone_visible_only">離開應用程式或鎖定螢幕後，這支手機會下線。</string>

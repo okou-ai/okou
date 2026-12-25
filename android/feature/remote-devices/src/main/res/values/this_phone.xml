@@ -27,6 +27,7 @@
     <string name="phone_unlink_title">Unlink %1$s?</string>
     <string name="phone_unlink_body">This will stop remote access and remove the phone from Computers. The slot is freed once removal is confirmed.</string>
     <string name="phone_unlink_failed">Couldn’t confirm removal. Check your connection and try again.</string>
+    <string name="phone_cleanup_failed">Couldn’t clear the saved link on this phone. Try again.</string>
     <string name="phone_no_background">Background access requires a visible notification. Allow notifications in Settings or stay in the app.</string>
     <string name="phone_foreground">Stay online only in the app</string>
     <string name="phone_visible_only">Leaving the app or locking the screen will take this phone offline.</string>

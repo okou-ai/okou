@@ -170,9 +170,7 @@ internal fun PhoneActions(
                 Modifier.fillMaxWidth(),
                 enabled,
             )
-        phone.notice != PhoneNotice.Unlink &&
-            phone.notice != PhoneNotice.Corrupt &&
-            phone.activationEnabled ->
+        !phone.unlinkFailed && phone.notice != PhoneNotice.Corrupt && phone.activationEnabled ->
             OkouActionButton(
                 stringResource(R.string.phone_start),
                 { if (state.hostId == null) confirm = true else start() },
@@ -253,6 +251,7 @@ private fun phoneMessage(phone: ThisPhone, state: AndroidNodeHostState): Int? =
                 AndroidNodeHostError.Authentication -> R.string.phone_sign_in
                 AndroidNodeHostError.PermissionDenied -> R.string.phone_denied
                 AndroidNodeHostError.Network -> R.string.phone_network
+                is AndroidNodeHostError.LocalCleanup -> R.string.phone_cleanup_failed
                 AndroidNodeHostError.ConnectionInvalid,
                 AndroidNodeHostError.InvalidTransport,
                 AndroidNodeHostError.Unavailable -> R.string.phone_failed
@@ -319,7 +318,7 @@ internal fun PhoneConnection(
         ) {
             phoneMessage(phone, state)?.let { PhoneNote(it) }
             when {
-                phone.notice == PhoneNotice.Unlink ->
+                phone.unlinkFailed && state.status != AndroidNodeHostStatus.Stopping ->
                     OkouActionButton(
                         stringResource(UiR.string.okou_retry),
                         onRetryUnlink,

@@ -742,7 +742,7 @@ class RemoteDeviceDirectoryModel(
         phone?.unlink { id ->
             if (authorized()) {
                 if (id != null) removeConfirmedDevice(id)
-                onUnlinked()
+                if (phone.state.value.status == AndroidNodeHostStatus.Idle) onUnlinked()
             }
         }
     }

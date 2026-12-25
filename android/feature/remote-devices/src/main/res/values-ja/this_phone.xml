@@ -27,6 +27,7 @@
     <string name="phone_unlink_title">「%1$s」のリンクを解除しますか？</string>
     <string name="phone_unlink_body">リモートアクセスが停止し、コンピューターの一覧からこの端末が削除されます。削除が確認されると枠が空きます。</string>
     <string name="phone_unlink_failed">削除を確認できません。接続を確認して再試行してください。</string>
+    <string name="phone_cleanup_failed">このスマートフォンに保存された連携情報を削除できませんでした。もう一度お試しください。</string>
     <string name="phone_no_background">バックグラウンド動作には通知の表示が必要です。設定で通知を許可するか、アプリ内でのみ接続してください。</string>
     <string name="phone_foreground">アプリ内でのみ接続</string>
     <string name="phone_visible_only">アプリを離れるか画面をロックするとオフラインになります。</string>

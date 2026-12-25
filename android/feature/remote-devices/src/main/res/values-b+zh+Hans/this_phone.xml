@@ -27,6 +27,7 @@
     <string name="phone_unlink_title">解除与“%1$s”的关联？</string>
     <string name="phone_unlink_body">将停止远程访问，并从电脑列表中移除这台手机。确认移除后释放名额。</string>
     <string name="phone_unlink_failed">暂时无法确认是否已移除。请检查网络后重试。</string>
+    <string name="phone_cleanup_failed">无法清除这台手机上的关联记录，请重试。</string>
     <string name="phone_no_background">后台运行需要显示通知。请在系统设置中允许通知，或仅在应用内保持在线。</string>
     <string name="phone_foreground">仅在应用内上线</string>
     <string name="phone_visible_only">离开应用或锁屏后，这台手机会下线。</string>

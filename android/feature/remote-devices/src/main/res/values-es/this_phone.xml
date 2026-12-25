@@ -27,6 +27,7 @@
     <string name="phone_unlink_title">¿Desvincular %1$s?</string>
     <string name="phone_unlink_body">Se detendrá el acceso remoto y el teléfono se quitará de la lista de ordenadores. La plaza se liberará al confirmar la eliminación.</string>
     <string name="phone_unlink_failed">No se pudo confirmar la eliminación. Comprueba la conexión e inténtalo de nuevo.</string>
+    <string name="phone_cleanup_failed">No se pudo borrar el vínculo guardado en este teléfono. Inténtalo de nuevo.</string>
     <string name="phone_no_background">Para seguir en segundo plano debe mostrarse una notificación. Permite las notificaciones en Ajustes o permanece en la app.</string>
     <string name="phone_foreground">Conectar solo en la app</string>
     <string name="phone_visible_only">Al salir de la app o bloquear la pantalla, el teléfono se desconectará.</string>

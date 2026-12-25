@@ -168,7 +168,9 @@ fun ComputerDetailHost(
         val linked = displayedState.deviceById(localId)
         val phone = host?.takeIf {
             it.available &&
-                (selectedId == ThisPhoneId || selectedId == localId) &&
+                (selectedId == ThisPhoneId ||
+                    selectedId == localId ||
+                    selectedId == local?.removedHostId) &&
                 (linked == null || linked.isThisPhone(localId))
         }
         val device =

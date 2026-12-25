@@ -56,6 +56,8 @@ sealed interface AndroidNodeHostError {
 
     data object Network : AndroidNodeHostError
 
+    data class LocalCleanup(val removedHostId: String?) : AndroidNodeHostError
+
     data object Unavailable : AndroidNodeHostError
 }
 
@@ -64,7 +66,11 @@ data class AndroidNodeHostState(
     val hostId: String? = null,
     val activeSessions: Int = 0,
     val error: AndroidNodeHostError? = null,
-)
+) {
+    // Keep the open detail route during cleanup without treating a removed host as linked.
+    internal val removedHostId: String?
+        get() = (error as? AndroidNodeHostError.LocalCleanup)?.removedHostId
+}
 
 data class EmbeddedHostIdentityResult(
     val handle: Long,
@@ -336,6 +342,7 @@ class AndroidNodeHostController(
 
     suspend fun unlink() {
         lifecycleMutex.withLock {
+            val cleanup = mutableState.value.error as? AndroidNodeHostError.LocalCleanup
             val stoppingHostId = activeHost.get()?.hostId ?: lastKnownHostId
             val retired =
                 synchronized(stateLock) {
@@ -346,10 +353,14 @@ class AndroidNodeHostController(
                             status = AndroidNodeHostStatus.Stopping,
                             hostId = stoppingHostId,
                             activeSessions = 0,
-                            error = null,
+                            error = cleanup,
                         )
                     generation
                 }
+            if (cleanup != null) {
+                clearLink(retired, cleanup.removedHostId)
+                return
+            }
             val job = detachSessionJobLocked()
             val prevHost = detachActiveHost()
             val prevIdentity = takePendingIdentity()
@@ -420,29 +431,8 @@ class AndroidNodeHostController(
                     }
                 }
                 if (!isCurrent(retired)) return
-                withContext(NonCancellable + dispatcher) {
-                    lastKnownHostId = null
-                    try {
-                        identityStore.clear()
-                    } catch (error: IOException) {
-                        publishStateIfCurrent(
-                            retired,
-                            AndroidNodeHostState(
-                                status = AndroidNodeHostStatus.Error,
-                                hostId = null,
-                                activeSessions = 0,
-                                error = mapError(error),
-                            ),
-                        )
-                        finalized = true
-                        return@withContext
-                    }
-                    publishStateIfCurrent(
-                        retired,
-                        AndroidNodeHostState(status = AndroidNodeHostStatus.Idle),
-                    )
-                    finalized = true
-                }
+                clearLink(retired, hostId)
+                finalized = true
             } finally {
                 if (!finalized) {
                     publishStateIfCurrent(
@@ -456,6 +446,23 @@ class AndroidNodeHostController(
                     )
                 }
             }
+        }
+    }
+
+    private suspend fun clearLink(retired: Long, removedHostId: String?) {
+        withContext(NonCancellable + dispatcher) {
+            lastKnownHostId = null
+            val next =
+                try {
+                    identityStore.clear()
+                    AndroidNodeHostState()
+                } catch (_: IOException) {
+                    AndroidNodeHostState(
+                        status = AndroidNodeHostStatus.Error,
+                        error = AndroidNodeHostError.LocalCleanup(removedHostId),
+                    )
+                }
+            publishStateIfCurrent(retired, next)
         }
     }
 

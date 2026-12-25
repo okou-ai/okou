@@ -27,6 +27,7 @@
     <string name="phone_unlink_title">Desvincular %1$s?</string>
     <string name="phone_unlink_body">O acesso remoto será interrompido e o celular será removido da lista de computadores. A vaga será liberada após a confirmação da remoção.</string>
     <string name="phone_unlink_failed">Não foi possível confirmar a remoção. Verifique a conexão e tente novamente.</string>
+    <string name="phone_cleanup_failed">Não foi possível apagar o vínculo salvo neste celular. Tente novamente.</string>
     <string name="phone_no_background">Para funcionar em segundo plano, é necessário exibir uma notificação. Permita notificações nas configurações ou permaneça no app.</string>
     <string name="phone_foreground">Conectar apenas no app</string>
     <string name="phone_visible_only">Ao sair do app ou bloquear a tela, o celular ficará offline.</string>

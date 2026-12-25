@@ -956,8 +956,17 @@ class AndroidNodeHostControllerTest {
         settleAfter { clearFailController.unlink() }
         assertEquals(listOf("host-clear-fail"), clearFailApi.deleteCalls)
         assertEquals(AndroidNodeHostStatus.Error, clearFailController.state.value.status)
-        assertEquals(HostError.Network, clearFailController.state.value.error)
+        assertEquals(
+            HostError.LocalCleanup("host-clear-fail"),
+            clearFailController.state.value.error,
+        )
         assertNull(clearFailController.state.value.hostId)
+        settleAfter { clearFailController.unlink() }
+        assertEquals(listOf("host-clear-fail"), clearFailApi.deleteCalls)
+        assertEquals(
+            HostError.LocalCleanup("host-clear-fail"),
+            clearFailController.state.value.error,
+        )
         clearFailController.close()
 
         // 5. Invalid workspace storage keys are rejected up front.

@@ -27,6 +27,7 @@
     <string name="phone_unlink_title">%1$s का लिंक हटाएँ?</string>
     <string name="phone_unlink_body">रिमोट ऐक्सेस बंद हो जाएगा और फ़ोन कंप्यूटर की सूची से हट जाएगा। हटाने की पुष्टि होने पर स्लॉट खाली हो जाएगा।</string>
     <string name="phone_unlink_failed">हटाने की पुष्टि नहीं हो सकी। कनेक्शन जाँचें और फिर कोशिश करें।</string>
+    <string name="phone_cleanup_failed">इस फ़ोन पर सेव किया गया लिंक मिटाया नहीं जा सका। फिर से कोशिश करें।</string>
     <string name="phone_no_background">बैकग्राउंड में चलने के लिए सूचना दिखाना ज़रूरी है। सेटिंग में सूचनाओं की अनुमति दें या ऐप में रहें।</string>
     <string name="phone_foreground">सिर्फ़ ऐप में ऑनलाइन रहें</string>
     <string name="phone_visible_only">ऐप छोड़ने या स्क्रीन लॉक करने पर फ़ोन ऑफ़लाइन हो जाएगा।</string>
