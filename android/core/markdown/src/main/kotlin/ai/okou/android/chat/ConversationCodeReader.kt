@@ -141,7 +141,7 @@ fun ConversationCodeCard(
     val language = source.language?.let(::codeLanguageName)
     val copyConfirmation = rememberCopyConfirmation()
     val copy: (() -> Unit)? = reader?.let {
-        val action = copyConversationCode(source.text, it.feedback, copyConfirmation::confirm)
+        val action = copyConversationCode(source.text, copyConfirmation::confirm, it.feedback)
         ({ if (latestInteractive) action() })
     }
     val inputMode = LocalInputModeManager.current
@@ -643,8 +643,8 @@ private fun CodeText(
 @Composable
 private fun copyConversationCode(
     source: String,
-    feedback: (CopyFeedbackNotice) -> Unit,
     onCopied: () -> Unit = {},
+    feedback: (CopyFeedbackNotice) -> Unit,
 ): () -> Unit {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
