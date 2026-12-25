@@ -14,6 +14,13 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1359.5](https://github.com/okou-ai/okou/compare/app-v0.1359.4...app-v0.1359.5) (2026-12-25)
+
+
+### Bug Fixes
+
+* **app:** surface image model save failures and capture gallery thumbnail loads ([#59589](https://github.com/okou-ai/okou/issues/59589)) ([3ecff20](https://github.com/okou-ai/okou/commit/3ecff2081df7c8da0aee2ff4f71220ed5a1f38ff))
+
 ## [0.1359.4](https://github.com/okou-ai/okou/compare/app-v0.1359.3...app-v0.1359.4) (2026-12-25)
 
 
