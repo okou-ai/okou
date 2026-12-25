@@ -867,3 +867,26 @@ internal abstract class OkouNavDisplayFixture {
         const val CONTAINER_TAG = "nav-container"
     }
 }
+
+class OkouNavRouteMetadataTest {
+    @Test
+    fun okouNavRouteChecksRuntimeTypeAndReturnsNullOnMismatch() {
+        val matching =
+            NavEntry(
+                key = "detail",
+                contentKey = "detail",
+                metadata = mapOf(OkouNavRouteMetadataKey to "detail"),
+            ) {}
+        val mismatched =
+            NavEntry(
+                key = "detail",
+                contentKey = "detail",
+                metadata = mapOf(OkouNavRouteMetadataKey to 42),
+            ) {}
+        val missing = NavEntry(key = "detail", contentKey = "detail") {}
+
+        assertEquals("detail", matching.okouNavRoute())
+        assertNull(mismatched.okouNavRoute())
+        assertNull(missing.okouNavRoute())
+    }
+}
