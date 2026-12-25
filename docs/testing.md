@@ -92,7 +92,10 @@ gone or invent private state to preserve it.
   Follow the matching surface guide for clock controls and timing rules.
 - In TypeScript packages that enable it, `ccstate/no-test-delay` detects real
   timer imports (including renamed Node timer imports), Vitest fake-timer calls,
-  and elapsed wall-clock assertions.
+  elapsed wall-clock assertions, and loops that spin on a clock. Give `mockNow`
+  and `mockMonotonicNow` a value or a reader controlled by the test. The rule
+  rejects callbacks that read `Date.now()` or `performance.now()`, even when
+  the callback scales the result.
   A deliberate exception must name one exact test file, the affected pattern
   kinds, and a reason in that package's ESLint configuration. Keep exceptions
   narrower than a whole test directory and remove them with the owning test.

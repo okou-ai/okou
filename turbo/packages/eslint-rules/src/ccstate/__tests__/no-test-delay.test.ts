@@ -28,6 +28,31 @@ ruleTester.run("no-test-delay", rule, {
     },
     // The application clock is controlled without replacing timer scheduling.
     { code: `mockNow(boundary, context.signal);` },
+    { code: `mockNow(() => now, context.signal);` },
+    { code: `mockMonotonicNow(() => { return current; }, context.signal);` },
+    { code: `mockMonotonicNow(elapsed, context.signal);` },
+    { code: `const start = Date.now(); mockNow(() => start, signal);` },
+    {
+      code: `function setup(performance) { mockNow(() => performance.now(), signal); }`,
+    },
+    {
+      code: `mockNow(() => { const log = () => Date.now(); return current; }, signal);`,
+    },
+    // Reading a clock need not control the loop.
+    { code: `for (let i = 0; i < count; i++) { record(performance.now()); }` },
+    {
+      code: `while (jobs.length) { schedule(jobs.pop(), () => Date.now() >= deadline); }`,
+    },
+    {
+      code: `while (items.length) { if (Date.now() >= items[0].expiresAt) break; items.shift(); }`,
+    },
+    {
+      code: `for (let i = 0; i < items.length; i++) { if (Date.now() > items[i].expiresAt) continue; use(items[i]); }`,
+    },
+    {
+      code: `const start = Date.now(); while (remaining > start) remaining--;`,
+    },
+    { code: `do { elapsed += 100; } while (elapsed < deadline);` },
     { code: `const elapsed = performance.now() - started; record(elapsed);` },
     { code: `expect(now() - started).toBe(3000);` },
     { code: `expect(Date.now()).toBe(boundary);` },
@@ -136,5 +161,33 @@ ruleTester.run("no-test-delay", rule, {
       code: `const elapsed = performance.now() - started; expect(elapsed).toBeLessThan(3000);`,
       errors: [{ messageId: "noElapsedTime" }],
     },
+    ...[
+      `while (performance.now() - start < 10) {}`,
+      `for (; Date.now() < deadline;) {}`,
+      `do {} while (monotonicNow() < deadline);`,
+      `while (true) { if (Date.now() >= deadline) break; }`,
+      `function wait() { for (;;) { if (monotonicNow() - start >= 10) return; } }`,
+      `do { if (performance.now() < deadline) continue; break; } while (true);`,
+      `for (;;) { performance.now(); }`,
+      `while (true) { const sample = performance.now(); }`,
+      `while (!done) { const elapsed = performance.now() - start; if (elapsed >= 20) break; }`,
+      `let sample = 0; do { sample = Date.now(); } while (sample < deadline);`,
+    ].map((code) => ({
+      code,
+      errors: [{ messageId: "noBusyWait" as const }],
+    })),
+    ...[
+      `mockNow(() => Date.now(), context.signal);`,
+      `mockNow(Date.now, signal);`,
+      `const sample = () => globalThis.Date.now(); time.mockNow(sample, signal);`,
+      `function read() { const t = performance.now(); return t * 10; } mockMonotonicNow(read, signal);`,
+      `mockMonotonicNow(() => performance.now(), context.signal);`,
+      `mockNow(function () { return Date.now() * speed; }, context.signal);`,
+      `mockMonotonicNow(() => { return performance.now() * 10; }, context.signal);`,
+      `mockMonotonicNow(() => { return base + (performance.now() - start) * speed; }, context.signal);`,
+    ].map((code) => ({
+      code,
+      errors: [{ messageId: "noRealClockMock" as const }],
+    })),
   ],
 });
