@@ -60,7 +60,7 @@ private class ApkPresentation(val state: UpdateUiState, @StringRes installProgre
         (transfer as? UpdateTransfer.Ready)?.release?.takeIf { canInstall && !installFailed }
 
     private val identityRejected =
-        state.problem == UpdateProblem.Identity || state.isCandidateRejected
+        state.problem == UpdateProblem.Identity || state.candidateRejected
 
     // Rechecking a rejected package can fail independently of the verification.
     val showCheckError = identityRejected && checkFailed
@@ -75,6 +75,7 @@ private class ApkPresentation(val state: UpdateUiState, @StringRes installProgre
             UpdateProblem.Install -> R.string.updates_error_install
             null ->
                 when {
+                    state.candidateRejected -> R.string.updates_error_identity
                     checkFailed && transfer !is UpdateTransfer.Downloading ->
                         UiR.string.updates_error_check
                     !requiresNewerAndroid &&

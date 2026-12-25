@@ -571,14 +571,22 @@ class AppUpdateRecoveryTest {
             assertTrue(owner.download(release))
             runCurrent()
             assertEquals(UpdateTransfer.Ready(release), owner.ui.transfer)
-            // Keep UpdateInstallation active so cancellation of install work cannot drop the save.
+            // Cancelling the install caller while persistence is in flight must not drop the save.
             owner.installation.install(release)
             runCurrent()
+            val heldSave = CompletableDeferred<Unit>()
+            installStore.heldSave = heldSave
             installService.recoverFailure = UpdateProblem.Identity
-            assertNull(owner.installationFile(release))
+            val caller = launch { assertNull(owner.installationFile(release)) }
             runCurrent()
             assertEquals(UpdateTransfer.Failed, owner.ui.transfer)
             assertEquals(UpdateProblem.Identity, owner.ui.problem)
+            assertNull(owner.installation.attempt)
+            caller.cancel()
+            runCurrent()
+            assertNull(installStore.record?.rejected)
+            installStore.heldSave = null
+            release(heldSave)
             assertNull(installStore.record?.target)
             assertEquals(rejection, installStore.record?.rejected)
         }

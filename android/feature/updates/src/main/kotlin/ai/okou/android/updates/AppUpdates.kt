@@ -137,8 +137,18 @@ data class UpdateUiState(
 
     fun isRejected(release: UpdateRelease): Boolean = rejected?.matches(release) == true
 
-    internal val isCandidateRejected
-        get() = candidate?.let { isEligible(it) && isRejected(it) } == true
+    internal val candidateRejected
+        get() =
+            when (transfer) {
+                UpdateTransfer.Idle,
+                UpdateTransfer.Failed,
+                UpdateTransfer.Interrupted ->
+                    candidate?.let { isEligible(it) && isRejected(it) } == true
+                is UpdateTransfer.Recovering,
+                is UpdateTransfer.Downloading,
+                is UpdateTransfer.Waiting,
+                is UpdateTransfer.Ready -> false
+            }
 
     private fun canUse(release: UpdateRelease) = isEligible(release) && !isRejected(release)
 
@@ -179,18 +189,8 @@ private fun UpdateUiState.canRetryPackage(release: UpdateRelease?): Boolean {
 }
 
 private fun UpdateUiState.withRejectedCandidate(): UpdateUiState =
-    when (transfer) {
-        UpdateTransfer.Idle,
-        UpdateTransfer.Failed,
-        UpdateTransfer.Interrupted ->
-            if (isCandidateRejected)
-                copy(transfer = UpdateTransfer.Failed, problem = UpdateProblem.Identity)
-            else this
-        is UpdateTransfer.Recovering,
-        is UpdateTransfer.Downloading,
-        is UpdateTransfer.Waiting,
-        is UpdateTransfer.Ready -> this
-    }
+    if (candidateRejected) copy(transfer = UpdateTransfer.Failed, problem = UpdateProblem.Identity)
+    else this
 
 private fun UpdateUiState.withoutObsoleteFailure(previous: UpdateRelease?): UpdateUiState {
     val cleared =
