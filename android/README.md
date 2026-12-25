@@ -8,11 +8,13 @@ The [Mobile design specification](../mobile/design/README.md) defines intended p
 behavior, native components, and acceptance scenarios. This README describes
 the current implementation and how to build, test, and release it.
 
-Signed-out launches open the native Clerk login page. A restored active session
-with a selected workspace opens the native conversation list while access is
-checked. The toolbar uses the bundled workspace logo and shows filter and
-Settings as soon as the selected workspace is identified. The tool shortcuts
-stay in place. A dot on Settings indicates a known optional update.
+Signed-out launches open the native sign-in flow backed by the Clerk Android API
+(falling back to Clerk's `AuthView` only for additional verification or password
+help). A restored active session with a selected workspace opens the native
+conversation list while access is checked. The toolbar uses the bundled
+workspace logo and shows filter and Settings as soon as the selected workspace
+is identified. The tool shortcuts stay in place. A dot on Settings indicates a
+known optional update.
 A restored active session with known permissions for its selected workspace can
 show matching cached conversations and Projects while Clerk verifies access.
 Local filters and Settings are usable during verification. Online confirmation
