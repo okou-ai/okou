@@ -65,10 +65,13 @@ export const resolveDiagram$ = command(
           return undefined;
         },
       );
-      const file =
-        code &&
-        (await renderMermaidDiagramFile(code, await get(mermaidRuntime$)));
-      signal.throwIfAborted();
+      let file: File | null = null;
+      if (code) {
+        const mermaid = await get(mermaidRuntime$);
+        signal.throwIfAborted();
+        file = await renderMermaidDiagramFile(code, mermaid);
+        signal.throwIfAborted();
+      }
       if (file) {
         return {
           url: createObjectUrlResource(file, signal).url,

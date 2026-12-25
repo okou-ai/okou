@@ -3,10 +3,7 @@ import type { Element, Root } from "hast";
 import { visit } from "unist-util-visit";
 
 import { createDeferredPromise } from "../../signals/utils.ts";
-import {
-  loadMermaidRuntime,
-  renderMermaidDiagramFile,
-} from "../mermaid-renderer.ts";
+import { renderMermaidDiagramFile } from "../mermaid-renderer.ts";
 import { prepareSvgImage } from "./svg.ts";
 import type { PdfAssets, PdfRasterImage } from "./types.ts";
 import { imageResourceUrl, readPdfResource } from "./urls.ts";
@@ -138,7 +135,10 @@ export async function preparePdfAssets(
     } else if (node.data?.mermaid) {
       const code = node.data.mermaid.code;
       if (!assets.diagrams.has(code)) {
-        const mermaid = await (mermaidRuntime ?? loadMermaidRuntime());
+        if (!mermaidRuntime) {
+          throw new Error("Mermaid runtime is required for PDF diagrams");
+        }
+        const mermaid = await mermaidRuntime;
         signal.throwIfAborted();
         const file = await renderMermaidDiagramFile(code, mermaid);
         signal.throwIfAborted();
