@@ -431,47 +431,54 @@ const provisionBrowserInstance$ = command(
     if (!currentProfile.browserExtensionId) {
       throw new Error("A new shared Browser has no extension upload identity");
     }
-    const creation = await settleIncludingAbort(
-      createBrowserUseSession(
-        {
-          profileId: currentProfile.providerProfileId,
-          extensionId: currentProfile.browserExtensionId,
-          timeoutMinutes: BROWSER_PROVIDER_TIMEOUT_MINUTES,
-          instanceId: currentProfile.instanceId,
-          initialDisplay: args.initialDisplay,
-        },
-        signal,
-      ),
-    );
-    if (signal.aborted) {
-      if (creation.ok) {
-        await set(settleBrowserInstancePublication$, {
+    const extensionId = currentProfile.browserExtensionId;
+    return await runProviderResult(
+      { operation: "open", instanceId: currentProfile.instanceId },
+      signal,
+      async () => {
+        const creation = await settleIncludingAbort(
+          createBrowserUseSession(
+            {
+              profileId: currentProfile.providerProfileId,
+              extensionId,
+              timeoutMinutes: BROWSER_PROVIDER_TIMEOUT_MINUTES,
+              instanceId: currentProfile.instanceId,
+              initialDisplay: args.initialDisplay,
+            },
+            signal,
+          ),
+        );
+        if (signal.aborted) {
+          if (creation.ok) {
+            await set(settleBrowserInstancePublication$, {
+              owner: args.owner,
+              profile: currentProfile,
+              session: creation.value,
+            });
+          }
+          signal.throwIfAborted();
+        }
+        if (!creation.ok) {
+          throw creation.error;
+        }
+        const published = await set(settleBrowserInstancePublication$, {
           owner: args.owner,
           profile: currentProfile,
           session: creation.value,
         });
-      }
-      signal.throwIfAborted();
-    }
-    if (!creation.ok) {
-      throw creation.error;
-    }
-    const published = await set(settleBrowserInstancePublication$, {
-      owner: args.owner,
-      profile: currentProfile,
-      session: creation.value,
-    });
-    signal.throwIfAborted();
-    return published.kind === "error"
-      ? published
-      : {
-          kind: "ok",
-          value: {
-            profile: published.value,
-            created: true,
-            session: creation.value,
-          },
-        };
+        signal.throwIfAborted();
+        return published.kind === "error"
+          ? published
+          : {
+              kind: "ok",
+              value: {
+                profile: published.value,
+                created: true,
+                session: creation.value,
+              },
+            };
+      },
+    );
   },
 );
 
@@ -1014,7 +1021,10 @@ function browserOpen(
       signal.throwIfAborted();
       const view = await get(reconciledView$);
       signal.throwIfAborted();
-      let activeInstanceId = view?.profile.instanceId;
+      let activeInstanceId =
+        view && view.profile.status !== "stopped"
+          ? view.profile.instanceId
+          : undefined;
       const opened = await settleIncludingAbort(async () => {
         const provisioned = await set(
           provisionBrowserInstance$,
