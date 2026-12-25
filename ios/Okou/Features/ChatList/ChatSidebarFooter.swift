@@ -65,8 +65,8 @@ struct ChatSidebarFooter: View {
     .padding(.horizontal, rowInset)
     .padding(.top, OkouSpace.sm)
     .background {
-      // In a column, keep titles out of the gaps between the controls above the keyboard.
-      if column { OkouColor.sidebar }
+      // A footer that follows the keyboard keeps titles out of the gaps between controls.
+      if store.sidebarInteraction.followsChatKeyboard { OkouColor.sidebar }
     }
   }
 }
