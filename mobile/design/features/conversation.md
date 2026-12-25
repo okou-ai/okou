@@ -715,7 +715,7 @@ built-in default/preset model aliases under `Okou`.
 
 - **Android:** Uses `16dp` `coins` icon + tabular `labelMedium` count. On a cold
   read, reserves a blank non-interactive `72dp`-wide slot (no skeleton) and
-  fades the total in over `150ms` decelerating when loaded, releasing width
+  fades the total in over `150ms` (`press` ease-out) when loaded, releasing width
   silently on empty or failed reads without shifting row height or sibling icons
   (dropping the row if no other actions remain). Reuses cached totals
   immediately from [process memory](../shared/state-and-feedback.md#data-patterns)

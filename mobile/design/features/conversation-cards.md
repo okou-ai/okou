@@ -255,7 +255,7 @@ foreground return and realtime updates.
   the state: `Live · Open viewer`, `Stopped`, `Authorization required`,
   `Loading browser details…`, or `Couldn’t load browser details.` (no manual
   retry button). Fades newly loaded
-  screenshots in over `150ms` decelerating (immediate at reduced motion)
+  screenshots in over `150ms` (`press` ease-out; immediate at reduced motion)
   without animating frame size; a missing or failed screenshot does not change
   session status. Refreshes mounted cards on foreground return (including from
   the authenticated in-app WebView), session updates, and realtime resync

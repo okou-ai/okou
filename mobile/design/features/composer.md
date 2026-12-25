@@ -31,7 +31,9 @@ and pane widths.
 - **Outer insets & rows above the composer:** Use `24`-unit horizontal page
   insets on standard screens. Status banners, quota notices, voice drafts, and
   attachment chips sit above the composer frame with an `8`-unit gap, never
-  inside the text box. Reserve amber (`PrimaryAction`) for `Send`.
+  inside the text box. Reserve amber (`PrimaryAction`) for `Send` (plus
+  Android's built-in Okou model mark in the toolbar per
+  [Foundations](../shared/foundations.md#theme-and-color)).
 - **Touch feedback:** Send, stop, suggestion accept, record start, model
   changes, and errors play short platform haptic feedback respecting system
   settings.
@@ -753,23 +755,24 @@ syncs.
 
 ### First-send confirmation
 
-Locks the destination across `Outside projects`, existing Projects, and (on
-Android) pending new Projects until settled. On definitive rejection, restore
-the New Chat editor with the submitted draft, attachments, destination, and any
-follow-up edits.
-
-- **Android:** Applies the same in-memory
+- **Android:** Locks the destination across `Outside projects`, existing
+  Projects, and pending new Projects until settled, applying the same in-memory
   [shared ongoing backoff](../shared/state-and-feedback.md#automatic-retries)
-  retry lifecycle. On definitive rejection, shows one Snackbar `8dp` above
-  `Send to`: `Couldn’t send. Your draft is kept.` or `This Project is
-  unavailable. Choose another destination.` and reverses the `Send to` chip
-  dismissal.
-- **iOS:** Persists the first-send attempt before submission and checks status
-  passively on startup without ongoing backoff. While unconfirmed, disables the
-  New Chat composer and displays `Delivery not confirmed` with `Keep editing`
-  (guarded by a duplicate-chat confirmation alert: `"Sending again may create a
-  duplicate chat."`) and `Check and retry` (or `Check status` on conflict-only
-  recovery).
+  retry lifecycle. On definitive rejection, restores the New Chat editor with
+  the submitted draft, attachments, destination, and any follow-up edits, shows
+  one Snackbar `8dp` above `Send to` (`Couldn’t send. Your draft is kept.` or
+  `This Project is unavailable. Choose another destination.`), and reverses the
+  `Send to` chip dismissal.
+- **iOS:** For `Outside projects`, locks the destination, persists the
+  first-send attempt before submission, and checks status passively on startup
+  without ongoing backoff; while unconfirmed, disables the New Chat composer
+  and displays `Delivery not confirmed` with `Keep editing` (guarded by a
+  duplicate-chat confirmation alert: `"Sending again may create a duplicate
+  chat."`) and `Check and retry` (or `Check status` when the attempt can no
+  longer be replayed, such as after a conflict or replay-window expiry). For
+  existing Projects, iOS creates the chat first and then submits through the
+  existing-chat pending-send path above (reporting creation failure in place
+  while keeping the draft intact).
 
 ### Queue and Stop
 

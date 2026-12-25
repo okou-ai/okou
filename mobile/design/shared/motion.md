@@ -15,7 +15,7 @@ motion.
 
 | Token        | Timing                              | Standard use                                                                          |
 | ------------ | ----------------------------------- | ------------------------------------------------------------------------------------- |
-| `press`      | `150ms` ease-out                    | Presses, tints, fades, badges, share chrome, tabs, search categories, composer popups |
+| `press`      | `150ms` ease-out                    | Presses, tints, fades, badges, tabs, search categories, composer popups               |
 | `transition` | `250ms` ease-in-out                 | Content that moves or changes, the jump to the latest message, grouped-page grounds   |
 | `disclosure` | Spring, `0.35s` response, no bounce | Unfolding: Projects, cards, inline details, and any height that follows its content   |
 | `composer`   | `220ms` ease-in-out                 | The composer opening and folding                                                      |
@@ -62,7 +62,7 @@ parallel animations with the same duration still drift apart.
   holds static; on Android, skeletons hold still as static blocks with no
   travelling shimmer or opacity pulse (on iOS they stop travelling and breathe
   between `100%` and `70%` opacity over `2s`); elapsed-time loading thresholds
-  (`250ms`) still run normally.
+  (`250ms` on Android; `100ms` for iOS chat first loads) still run normally.
 
 ### Platform differences (Timing and chrome)
 
