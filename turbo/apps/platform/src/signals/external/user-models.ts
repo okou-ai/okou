@@ -60,9 +60,12 @@ const loadUserModels$ = command(async ({ get }, signal: AbortSignal) => {
   return result.body;
 });
 
-const { prepare$: prepareUserModels$, data$: requestedUserModels$ } =
-  createAccountRead(loadUserModels$);
-export { prepareUserModels$ };
+const {
+  setup$: setupUserModels$,
+  invalidate$: invalidateRequestedUserModels$,
+  data$: requestedUserModels$,
+} = createAccountRead(loadUserModels$);
+export { setupUserModels$ };
 
 /**
  * Unified user models, narrowed capabilities, and saved preferences from
@@ -106,7 +109,7 @@ const refreshUserModelsOnPush$ = command(
 );
 
 export const invalidateUserModels$ = command(({ set }) => {
-  set(prepareUserModels$);
+  set(invalidateRequestedUserModels$);
   set(internalReloadUserModels$, (value) => {
     return value + 1;
   });

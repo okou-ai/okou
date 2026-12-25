@@ -19,9 +19,9 @@ import {
 } from "./authenticated-daemons.ts";
 import { initTheme$, syncThemePreferences$ } from "./theme.ts";
 import { initLocale$, syncLocalePreference$ } from "./locale.ts";
-import { prepareUserModels$ } from "./external/user-models.ts";
-import { refreshBuiltinTemplateCatalog$ } from "./external/builtin-template-catalog.ts";
-import { prepareBillingStatus$ } from "./okou-page/billing.ts";
+import { setupUserModels$ } from "./external/user-models.ts";
+import { setupBuiltinTemplateCatalog$ } from "./external/builtin-template-catalog.ts";
+import { setupBillingStatus$ } from "./okou-page/billing.ts";
 import { setupComposerWorkflows$ } from "./okou-page/composer-workflows.ts";
 import { setupChatThreadIndicators$ } from "./chat-page/chat-thread-indicators.ts";
 import { setupMailReads$ } from "./chat-page/mail-draft.ts";
@@ -30,6 +30,7 @@ import { setRootSignal$ } from "./root-signal.ts";
 import { setupChatDatabase$ } from "./chat-database/signals.ts";
 import {
   captureArtifactReferral$,
+  createRouter,
   initRoutes$,
   detachedNavigateTo$,
   setupPageWrapper,
@@ -651,7 +652,7 @@ function prepareRouteSetup(
 // Authentication and preparation use the page. Only an accepted handoff
 // (for example the first message in a new thread) can outlive that page.
 export function createPageRoutes(rootSignal: AbortSignal) {
-  return ROUTE_CONFIG.map((route) => {
+  const routes = ROUTE_CONFIG.map((route) => {
     if ("authenticatedSetupWithHandoff" in route) {
       const setup = setupAuthPageWrapper(
         command(({ set }, pageSignal: AbortSignal) => {
@@ -672,6 +673,7 @@ export function createPageRoutes(rootSignal: AbortSignal) {
       setup: prepareRouteSetup(route.path, "syncPanel$" in route, route.setup),
     };
   });
+  return createRouter(routes, rootSignal);
 }
 
 type PageRoutes = ReturnType<typeof createPageRoutes>;
@@ -801,9 +803,9 @@ export const bootstrap$ = command(
     // Claims `clerkUser$` in this synchronous pass. The daemons and route
     // setups below read it, and without an owner it never settles.
     const clerkIdentitySetup = set(setupClerkUser$, signal);
-    set(prepareBillingStatus$);
-    set(prepareUserModels$);
-    set(refreshBuiltinTemplateCatalog$);
+    set(setupBillingStatus$, signal);
+    set(setupUserModels$, signal);
+    set(setupBuiltinTemplateCatalog$, signal);
     set(setupChatThreadIndicators$, signal);
     set(setupComposerWorkflows$, signal);
     set(setupMailReads$, signal);

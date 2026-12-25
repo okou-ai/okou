@@ -379,8 +379,12 @@ const loadBillingStatus$ = command(async ({ get }, signal: AbortSignal) => {
   return result.body;
 });
 
-export const { prepare$: prepareBillingStatus$, data$: billingStatusAsync$ } =
-  createAccountRead(loadBillingStatus$);
+const {
+  setup$: setupBillingStatus$,
+  invalidate$: invalidateBillingStatus$,
+  data$: billingStatusAsync$,
+} = createAccountRead(loadBillingStatus$);
+export { setupBillingStatus$, billingStatusAsync$ };
 
 export const isFreeBillingPlan$ = computed(async (get) => {
   if (!get(authenticatedSessionKey$)) {
@@ -446,7 +450,7 @@ export const usagePackMigrationAsync$ = computed(
 // ---------------------------------------------------------------------------
 
 const bumpBillingReload$ = command(({ set }) => {
-  set(prepareBillingStatus$);
+  set(invalidateBillingStatus$);
   set(billingReload$, (x) => {
     return x + 1;
   });
@@ -465,7 +469,7 @@ export const reloadAccountMenuCreditBalances$ = command(
     const isAdmin = await get(isOrgAdmin$);
     signal.throwIfAborted();
     if (isAdmin) {
-      set(prepareBillingStatus$);
+      set(invalidateBillingStatus$);
     }
     set(accountMenuUsagePackCreditsReload$, (value) => {
       return value + 1;

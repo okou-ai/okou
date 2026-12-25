@@ -102,6 +102,7 @@ const loadBuiltinTemplateCatalog$ = command(
 
 /** The first reader after bootstrap, a session change or Retry starts the shared request. */
 export const {
-  prepare$: refreshBuiltinTemplateCatalog$,
+  setup$: setupBuiltinTemplateCatalog$,
+  invalidate$: refreshBuiltinTemplateCatalog$,
   data$: builtinTemplateCatalog$,
 } = createAccountRead(loadBuiltinTemplateCatalog$);

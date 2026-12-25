@@ -91,6 +91,7 @@ import { artifactFavoritesEnabled$ } from "../../signals/artifact-favorites.ts";
 import { workspacePanelWidth$ } from "../../signals/chat-page/workspace-panel-layout.ts";
 import { ArtifactDeleteMoreMenu } from "../okou-page/artifact-deletion.tsx";
 import { ArtifactFavoriteMenuItem } from "../okou-page/artifact-favorite-menu-item.tsx";
+import { useClosePanel } from "../okou-page/use-panel-actions.ts";
 import {
   displayCalendarDayFormat$,
   displayExactDateTimeFormat$,
@@ -619,6 +620,7 @@ function ArtifactLibrarySort({
   const { t } = useTranslation();
   const direction = useGet(artifactCatalogDirection$);
   const setDirection = useSet(setArtifactCatalogDirection$);
+  const signal = useGet(pageSignal$);
   const Icon = direction === "asc" ? ArrowUp : ArrowDown;
   // The workflow list's toolbar trigger: icon first, label from 520px.
   const content = (
@@ -642,7 +644,7 @@ function ArtifactLibrarySort({
     </>
   );
   const toggle = () => {
-    setDirection(direction === "asc" ? "desc" : "asc");
+    setDirection(direction === "asc" ? "desc" : "asc", signal);
   };
   return (
     <Button
@@ -703,6 +705,7 @@ function ArtifactLibraryCollectionToggle() {
   const enabled = useLoadable(artifactFavoritesEnabled$);
   const collection = useGet(artifactLibraryCollection$);
   const setCollection = useSet(setArtifactLibraryCollection$);
+  const signal = useGet(pageSignal$);
   if (enabled.state !== "hasData" || !enabled.data) {
     return null;
   }
@@ -720,7 +723,7 @@ function ArtifactLibraryCollectionToggle() {
       aria-label={label}
       aria-pressed={collection === "favorites"}
       onClick={() => {
-        setCollection(collection === "favorites" ? "all" : "favorites");
+        setCollection(collection === "favorites" ? "all" : "favorites", signal);
       }}
     >
       <Star aria-hidden="true" />
@@ -815,6 +818,7 @@ function ArtifactLibraryToolbar({ view }: { readonly view: LibraryView }) {
   const legacyKind = useGet(selectedArtifactCatalogKind$);
   const collection = useGet(artifactLibraryCollection$);
   const setCategory = useSet(setArtifactCatalogCategory$);
+  const signal = useGet(pageSignal$);
   return (
     // The header and toolbar stand above the scroll region instead of being
     // pinned inside it, so they paint no fill over the workspace canvas. Both
@@ -875,7 +879,7 @@ function ArtifactLibraryToolbar({ view }: { readonly view: LibraryView }) {
                         onClick={() => {
                           // All also clears a kind filter retained by an older link.
                           if (option.value === "all" && legacyKind) {
-                            setCategory(null);
+                            setCategory(null, signal);
                           }
                         }}
                       >
@@ -1360,6 +1364,7 @@ function ArtifactLibraryContent({
   const { t } = useTranslation();
   const content = useLastLoadable(artifactCatalogContent$);
   const reload = useSet(reloadArtifactCatalog$);
+  const signal = useGet(pageSignal$);
   if (content.state === "loading") {
     return <ArtifactLibraryLoading view={view} />;
   }
@@ -1384,7 +1389,7 @@ function ArtifactLibraryContent({
           size="sm"
           className="mt-4"
           onClick={() => {
-            reload();
+            reload(signal);
           }}
         >
           {t(($) => {
@@ -1509,6 +1514,7 @@ function ArtifactLibraryTabs({
 }) {
   const category = useGet(selectedArtifactCatalogCategory$) ?? "all";
   const setCategory = useSet(setArtifactCatalogCategory$);
+  const signal = useGet(pageSignal$);
   const options = useCategoryOptions();
   return (
     <Tabs
@@ -1518,7 +1524,7 @@ function ArtifactLibraryTabs({
           return item.value === value;
         });
         if (option) {
-          setCategory(option.value === "all" ? null : option.value);
+          setCategory(option.value === "all" ? null : option.value, signal);
         }
       }}
       className="flex min-h-0 flex-1 flex-col"
@@ -1538,7 +1544,7 @@ export function ArtifactLibraryPage({
 }) {
   const open = useGet(artifactCatalogSidebar.open$);
   const view = useLastResolved(artifactLibraryView$) ?? "grid";
-  const closePreview = useSet(closeArtifactCatalogPreview$);
+  const closePreview = useClosePanel(closeArtifactCatalogPreview$);
   return (
     <main
       className="@container flex min-h-0 flex-1 flex-col"
