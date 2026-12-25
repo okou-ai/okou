@@ -192,10 +192,9 @@ async fn final_traffic_is_independent_of_raw_files_batches_and_receipts() {
         assert!(
             network
                 .iter()
-                .all(|r| r
-                    .starts_with("POST /v1/datasets/vm0-sandbox-telemetry-network-dev/ingest "))
+                .all(|r| r.starts_with("POST /v1/ingest/vm0-sandbox-telemetry-network-dev "))
         );
-        assert!(operations.starts_with("POST /v1/datasets/vm0-sandbox-op-log-dev/ingest "));
+        assert!(operations.starts_with("POST /v1/ingest/vm0-sandbox-op-log-dev "));
         let [summary]: [Value; 1] =
             serde_json::from_str(operations.split_once("\r\n\r\n").unwrap().1).unwrap();
         assert_eq!(summary["op_type"], "sandbox_network_summary");

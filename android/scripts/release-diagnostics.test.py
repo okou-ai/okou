@@ -10,6 +10,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -132,16 +133,21 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
             mapping = root / "mapping.txt"
             mapping.write_text("\n".join(mapping_lines) + "\n", encoding="utf-8")
             inspected = []
+            lock = threading.Lock()
+            barrier = threading.Barrier(4)
 
             def fake_analyzer(argv, text):
                 self.assertTrue(text)
-                inspected.append(argv[4])
+                with lock:
+                    inspected.append(argv[4])
+                if argv[4] in ("a.a", "a.b", "a.c", "a.d"):
+                    barrier.wait(timeout=5)
                 return suspend
 
             with mock.patch.dict(os.environ, ANDROID_HOME=str(root)), \
                  mock.patch.object(subprocess, "check_output", side_effect=fake_analyzer):
                 main(str(root / "app.apk"), str(mapping))
-            self.assertEqual(inspected, ["a.a", "a.b", "a.c", "a.d", "a.e", "a.f", "a.g", "a.h", "a.i", "a.j"])
+            self.assertEqual(sorted(inspected), ["a.a", "a.b", "a.c", "a.d", "a.e", "a.f", "a.g", "a.h", "a.i", "a.j"])
 
             # Fail closed when a generated service has an erased response type.
             def erased_artifacts(argv, text):
@@ -195,18 +201,21 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                 archive.writestr("base/dex/classes2.dex", b"dex-2")
             inspected = []
             seen_dex = []
+            lock = threading.Lock()
 
             def fake_analyzer(argv, text):
                 self.assertTrue(text)
-                inspected.append(argv[4])
                 with zipfile.ZipFile(argv[5]) as temp_apk:
-                    seen_dex.append(sorted(temp_apk.namelist()))
+                    entries = sorted(temp_apk.namelist())
+                with lock:
+                    inspected.append(argv[4])
+                    seen_dex.append(entries)
                 return suspend
 
             with mock.patch.dict(os.environ, ANDROID_HOME=str(root)), \
                  mock.patch.object(subprocess, "check_output", side_effect=fake_analyzer):
                 main(str(aab), str(mapping), channel="play")
-            self.assertEqual(inspected, [f"p.{letter}" for letter in "abcdefghi"])
+            self.assertEqual(sorted(inspected), [f"p.{letter}" for letter in "abcdefghi"])
             self.assertEqual(seen_dex[0], ["classes.dex", "classes2.dex"])
 
             # Fail closed if BankingApi leaks into the Play mapping.

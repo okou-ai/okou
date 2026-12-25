@@ -114,9 +114,7 @@ struct WorkspaceApprovalAction {
     case ("ALLOW_RESOURCE_ALWAYS", "Always allow for this conversation") where gmail:
       return String(localized: "Always allow for this conversation", table: "ElicitationFeedback")
     case ("ALLOW_TOOL_ALWAYS", "Always allow this tool"):
-      if let sendReview, sendReview.persistent.count == 1,
-        gmailHeading(prompt: sendReview.title) != nil
-      {
+      if name == "get_draft", sendReview?.persistent.count == 1 {
         return String(localized: "Always allow", table: "ElicitationFeedback")
       }
       return persistentLabel

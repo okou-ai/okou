@@ -27,7 +27,7 @@ import ai.okou.android.settings.ModelPickerPage
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.ComposerOptionsPage
 import ai.okou.android.state.ComposerOptionsPresentation
-import ai.okou.android.state.rememberSettingsChoiceFocus
+import ai.okou.android.state.rememberSavedKey
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -206,7 +206,7 @@ internal fun ChatConnectorOptionsButton(
         chromeProfileResult(composer, target, editorBlockId, optionsInput, it)
     }
     val optionsScroll = rememberScrollState()
-    val focusedModel = rememberSettingsChoiceFocus()
+    val focusedModel = rememberSavedKey()
     val showingModels = page == ComposerOptionsPage.ModelList && modelPicker != null
     val showingModel = showingModels || page == ComposerOptionsPage.Model && modelPicker != null
     val showingVisualization =

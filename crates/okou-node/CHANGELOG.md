@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.46.2](https://github.com/okou-ai/okou/compare/okou-node-v1.46.1...okou-node-v1.46.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **platform:** refine local panel agent lifecycle, subscriptions, and ui primitives ([#59468](https://github.com/okou-ai/okou/issues/59468)) ([8c43267](https://github.com/okou-ai/okou/commit/8c4326756c2ae5c5e90367e6c1c9c13aad624254))
+
+## [1.46.1](https://github.com/okou-ai/okou/compare/okou-node-v1.46.0...okou-node-v1.46.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **local-agent:** fix claude, codex and antigravity hooks, status and approvals ([#59512](https://github.com/okou-ai/okou/issues/59512)) ([ec40150](https://github.com/okou-ai/okou/commit/ec4015036d21f2ecf7d1dba4dec064411f671c6e))
+
 ## [1.46.0](https://github.com/okou-ai/okou/compare/okou-node-v1.45.0...okou-node-v1.46.0) (2026-12-24)
 
 

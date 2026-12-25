@@ -66,7 +66,7 @@ import ai.okou.android.foryou.forYouGround
 import ai.okou.android.foryou.rememberForYouScene
 import ai.okou.android.state.WorkflowTab
 import ai.okou.android.state.WorkspaceTarget
-import ai.okou.android.state.rememberConversationQueueFlag
+import ai.okou.android.state.rememberSavedBoolean
 import ai.okou.android.workflows.ChatAutomationsPage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -270,7 +270,7 @@ internal fun rememberWorkspaceQueueState(
     // A resource visit owns its list position while its workflow is open.
     val canOpenQueue = session.controlThreadId != null && state.navigation.chatResourcesId == null
     val openState =
-        if (canOpenQueue) rememberConversationQueueFlag(session.controlThreadId) else null
+        if (canOpenQueue) key(session.controlThreadId) { rememberSavedBoolean() } else null
     val open = openState?.value == true
     // The queue can move a notice between windows without restarting its accessible timeout.
     WorkspaceFeedbackTimeout(session.conversationSnackbar)
@@ -278,7 +278,7 @@ internal fun rememberWorkspaceQueueState(
     val trigger = remember(session.controlThreadId) { FocusRequester() }
     val triggerFocusedState = remember(session.controlThreadId) { mutableStateOf(false) }
     val restoreTriggerState =
-        if (canOpenQueue) rememberConversationQueueFlag(session.controlThreadId) else null
+        if (canOpenQueue) key(session.controlThreadId) { rememberSavedBoolean() } else null
     val countState =
         if (
             session.runControlModel != null &&

@@ -13,6 +13,7 @@ import {
   invalidateUserModels$,
   reconcileConfirmedImageModel$,
 } from "../external/user-models.ts";
+import { createDeferredPromise, throttleCommand } from "../utils.ts";
 import { composerTools$ } from "./composer-tools.ts";
 import { disabledPaidTools$ } from "./paid-tools.ts";
 
@@ -22,9 +23,8 @@ export const imageGenerationEnabled$ = computed(async (get) => {
 
 const imageModelChoice$ = state<{
   readonly sessionKey: string;
-  readonly model: ImageModel;
-  readonly save: Promise<void> | null;
-  readonly saved: boolean;
+  readonly draft?: ImageModel;
+  readonly toolReady?: Promise<void>;
 } | null>(null);
 
 const currentImageModelChoice$ = computed((get) => {
@@ -32,50 +32,34 @@ const currentImageModelChoice$ = computed((get) => {
   return choice?.sessionKey === get(authenticatedSessionKey$) ? choice : null;
 });
 
-export const composerImageModelSelection$ = computed((get) => {
-  const choice = get(currentImageModelChoice$);
-  return choice && !choice.saved ? choice.model : get(effectiveImageModel$);
-});
-
-const imageToolChange$ = state<{
-  readonly sessionKey: string;
-  readonly save: Promise<void>;
-} | null>(null);
-
-export const currentImageToolChange$ = computed((get) => {
-  const change = get(imageToolChange$);
-  return change?.sessionKey === get(authenticatedSessionKey$)
-    ? change.save
-    : undefined;
+export const composerImageModelDraft$ = computed((get) => {
+  return get(currentImageModelChoice$)?.draft;
 });
 
 export const composerImageModelForRun$ = computed(async (get) => {
-  // A send immediately after switching the tool must see the confirmed state.
-  const change = get(currentImageToolChange$);
-  if (change) {
-    await Promise.allSettled([change]);
+  // Sends wait for tool switches, but can use a model draft immediately.
+  const ready = get(currentImageModelChoice$)?.toolReady;
+  if (ready) {
+    await ready;
   }
   if (!get(currentImageModelChoice$) || !(await get(imageGenerationEnabled$))) {
     return undefined;
   }
-  return await get(composerImageModelSelection$);
+  return get(composerImageModelDraft$) ?? (await get(effectiveImageModel$));
 });
 
 const saveImageModel$ = command(
   async (
     { get, set },
+    sessionKey: string,
     model: ImageModel,
-    previous: Promise<void> | null,
-    enabling: boolean,
     signal: AbortSignal,
   ) => {
+    if (get(authenticatedSessionKey$) !== sessionKey) {
+      throw new DOMException("Authenticated session changed", "AbortError");
+    }
     const assertCurrent = await get(authenticatedSessionGuard$);
     signal.throwIfAborted();
-    // Serialize the writes so a slower request cannot overwrite a later selection.
-    if (previous) {
-      await Promise.allSettled([previous]);
-      signal.throwIfAborted();
-    }
     assertCurrent();
     const client = get(apiClient$)(userModelPreferenceContract, {
       apiBase: "api",
@@ -91,7 +75,6 @@ const saveImageModel$ = command(
       }),
       [200],
       signal,
-      { showErrorToast: enabling },
     );
     signal.throwIfAborted();
     assertCurrent();
@@ -100,6 +83,11 @@ const saveImageModel$ = command(
     await set(reconcileConfirmedImageModel$, signal);
   },
 );
+
+// Serialize writes per session, retaining the latest choice behind an active save.
+const persistImageModel$ = throttleCommand(saveImageModel$, 0, (sessionKey) => {
+  return sessionKey;
+});
 
 const changeImageTool$ = command(
   async ({ get, set }, model: ImageModel | "off", signal: AbortSignal) => {
@@ -111,26 +99,12 @@ const changeImageTool$ = command(
     tools.assertCurrent();
     if (model !== "off") {
       // Keep generation off if the chosen default cannot be persisted.
-      await set(
-        saveImageModel$,
-        model,
-        get(currentImageModelChoice$)?.save ?? null,
-        true,
-        signal,
-      );
+      await set(persistImageModel$, tools.key, model, signal);
       signal.throwIfAborted();
       tools.assertCurrent();
-      set(imageModelChoice$, {
-        sessionKey: tools.key,
-        model,
-        save: null,
-        saved: true,
-      });
     }
     await set(tools.imageGeneration.update$, model !== "off", signal);
-    if (model === "off") {
-      set(imageModelChoice$, null);
-    }
+    set(imageModelChoice$, model === "off" ? null : { sessionKey: tools.key });
   },
 );
 
@@ -143,27 +117,30 @@ export const selectComposerImageModel$ = command(
   ) => {
     signal.throwIfAborted();
     const sessionKey = get(authenticatedSessionKey$);
-    if (!sessionKey) {
+    const previous = get(currentImageModelChoice$);
+    if (!sessionKey || previous?.toolReady) {
       return;
     }
     if (model === "off" || wasOff) {
-      const save = set(changeImageTool$, model, signal);
-      set(imageToolChange$, { sessionKey, save });
-      return save;
-    }
-    const previous = get(currentImageModelChoice$)?.save ?? null;
-    const save = set(saveImageModel$, model, previous, false, signal);
-    const pending = { sessionKey, model, save, saved: false };
-    set(imageModelChoice$, pending);
-    const [result] = await Promise.allSettled([save]);
-    signal.throwIfAborted();
-    if (get(imageModelChoice$) === pending) {
-      set(imageModelChoice$, {
-        sessionKey,
-        model,
-        save: null,
-        saved: result.status === "fulfilled",
+      const ready = createDeferredPromise<void>(signal);
+      const choice = { sessionKey, toolReady: ready.promise };
+      set(imageModelChoice$, choice);
+      return await set(changeImageTool$, model, signal).finally(() => {
+        if (get(imageModelChoice$) === choice) {
+          set(imageModelChoice$, previous ? { sessionKey } : null);
+        }
+        if (!ready.settled()) {
+          ready.resolve();
+        }
       });
     }
+    const choice = { sessionKey, draft: model };
+    set(imageModelChoice$, choice);
+    await set(persistImageModel$, sessionKey, model, signal).finally(() => {
+      // Only the latest draft yields to the confirmed preference on success or failure.
+      if (get(imageModelChoice$) === choice) {
+        set(imageModelChoice$, { sessionKey });
+      }
+    });
   },
 );

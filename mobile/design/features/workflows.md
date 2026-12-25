@@ -1,17 +1,29 @@
 # Workflows and automation
 
+Full workflow management (catalog with `Only me` / `Workspace shared` grouping,
+workflow detail with `Instructions` and `Automations` tabs, sharing and
+deletion, supporting files, workflow metadata/instruction editor, personal
+automations, and the schedule editor) is currently shipped on **Android**. On
+**iOS**, users invoke workflows from the
+[composer `/` menu](composer.md#slash-workflow-suggestions) and the
+[Workspace search](workspace-search.md) `Workflows` scope (which starts a new
+chat draft prefilled with `/name `), follow external Web links from automation
+message annotations, and act on paused-automation cards in
+[For You](for-you.md).
+
 ## Catalog and detail
 
-Host the workflow catalog inside the `Workflows` category of [Workspace
-search](workspace-search.md) using the shared search bar (matching name,
-purpose, or command), [segmented directory
-rows](../../../mobile/design/shared/components.md#tool-directories-and-actions), and [ten-minute
-catalog memory cache](../../../mobile/design/shared/state-and-feedback.md#catalog-memory-cache).
+Currently implemented on Android for full directory browsing and detail
+management. Host the workflow catalog inside the `Workflows` category of
+[Workspace search](workspace-search.md) using the shared search bar (matching
+name, purpose, or command), catalog cards ([Catalog
+cards](connectors.md#catalog-cards)), and the
+[ten-minute catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache).
 Expose scope filtering (`All`, `Only me`, `Workspace shared`) in the trailing
-`list-filter` [secondary-filter
-menu](../../../mobile/design/shared/components.md#search-bars-and-filters).
+`list-filter`
+[secondary-filter menu](../shared/components.md#search-bars-and-filters).
 
-Search, detail and chat share one command list per authorized workspace.
+Search, detail, and chat share one command list per authorized workspace.
 Search loads the full catalog. Chat reuses that request and can show cached
 commands while it waits. When a send is accepted during a search, wait for
 that search before recording recent use, even if chat started loading first.
@@ -22,14 +34,15 @@ If that read fails, keep the displayed choices and skip recording that send.
 Only command fields and confirmed recent IDs are cached on disk.
 
 When a chat creates a workflow, refresh the open catalog and that chat's
-active command suggestions. Preserve the [current query and visible order](composer.md#slash-workflow-suggestions).
+active command suggestions. Preserve the
+[current query and visible order](composer.md#slash-workflow-suggestions).
 Rule changes refresh the open directory and selected detail. Connection and
 account access changes recheck connector availability and refresh rules
 that carry account settings or reconnection warnings. On reconnect, refresh
 all active views. Keep edits in place and wait for pending saves before
 refreshing the affected workflow.
 
-A command refresh updates known names, titles and purposes by ID, including
+A command refresh updates known names, titles, and purposes by ID, including
 chat automation headings. It cannot change permissions, remove a shared row
 or its personal rules, or extend their cache lifetimes. A newer command read
 wins over an older detail for command fields even if the detail finishes last.
@@ -48,23 +61,24 @@ visible and manageable with its existing permissions.
 
 - **Grouping:** In `All` scope (blank or searching), split matching workflows
   into two groups—`Only me` above `Workspace shared`—omitting empty groups. Each
-  workflow is its own card, the connector catalog's ([Catalog
-  cards](connectors.md#catalog-cards)): `8dp` apart, `44dp` logo tile, name,
-  supporting lines, `16dp` chevron; skeletons are the same card. Show purpose,
-  visibility, and trigger per row (single-trigger icons: schedule/calendar
-  `event`, chat `message-square`, Gmail `mail`, other events `bolt`, loop `update`;
-  generic `workflow` for manual or mixed triggers, listing mixed types in the
-  supporting line). A row's status uses a `6dp` dot `6dp`
-  before a `bodySmall` `OnSurfaceVariant` label that names the state, the dot in
-  status green (`Success`) for enabled automations and `QuietMark`
-  while paused. `Needs connection` uses the shared attention label
-  (an orange `warning` glyph before words in the text colour). Amber is never a
-  status colour; it stays for a primary commit.
+  workflow is its own card, the connector catalog's
+  ([Catalog cards](connectors.md#catalog-cards)): `8dp` apart, `44dp` logo tile,
+  name, supporting lines, `16dp` chevron; skeletons are the same card. Show
+  purpose, visibility, and trigger per row (single-trigger icons:
+  schedule/calendar `calendar`, chat `message-square`, Gmail `mail`, other
+  events `zap`; generic `workflow` for manual or mixed triggers, listing mixed
+  types in the supporting line). A row's status uses a
+  `6dp` dot `6dp` before a `bodySmall` `OnSurfaceVariant` label that names the
+  state, the dot in status green (`Success`) for enabled automations and
+  `QuietMark` while paused. `Needs connection` uses the shared attention label
+  (an orange `triangle-alert` glyph before words in the text color). Amber is
+  never a
+  status color; it stays for a primary commit.
 - **Fixed catalog actions:** Place a `>= 48dp` header row at the top of the
   `Workflows` body (`Only me`, `Workspace shared`, or `Workflows` while
   loading) with trailing `Import skills` and `+ New` text buttons. The last
   action's words end at the `16dp` page edge. Wrap at narrow widths or large
-  text sizes. Keep both actions across loading, empty, failure and content
+  text sizes. Keep both actions across loading, empty, failure, and content
   states, disabled until ready. With no keyword matches, replace the header and
   rows with the search empty state and clear-query action.
 - **Import skills:** Open a scrollable dialog with Claude Code and Codex
@@ -79,24 +93,24 @@ visible and manageable with its existing permissions.
   because a private import can override a shared name. After expiry keep
   showing results and offer a new copy. A failed copy leaves the
   previous results intact. Retry a failed result read without copying again.
-  Changing providers, closing or leaving the workspace forgets the selection
+  Changing providers, closing, or leaving the workspace forgets the selection
   and credential. Reopening starts fresh.
 - **Detail layout:** Tapping any workflow row opens workflow detail directly
-  (full screen on phone, detail pane on wide screens; [250ms
-  slide-over](../../../mobile/design/shared/motion.md#page-transitions-and-predictive-back) for
-  direct entries, `Use in chat`, and editor transitions). Show name in Title
-  3 (`20sp` SemiBold), purpose in `bodyLarge` `OnSurfaceVariant`, read-only
-  command badge (`OnSurface` on the neutral `SurfaceContainerHigh` fill, small
-  `8dp` shape, `bodySmall`, `4 × 8dp` padding per [color
-  exceptions](../../../mobile/design/shared/foundations.md#color-exceptions)), and sharing scope
-  above pinned equal `PrimaryTabRow` tabs (`Instructions` rendered as text, and
-  `Automations`, each preserving scroll position with [150ms tab body
-  fade](../../../mobile/design/shared/motion.md#in-place-transitions)). The tab row keeps Material's
-  tabs, drawn in ink: selected label and indicator `OnSurface`, unselected
-  labels `OnSurfaceVariant` (never amber, which is kept for a commit). Section
-  headings inside a tab (`Instructions`, `Automations`) use the shared section
-  header (`titleSmall`, `15sp` Medium `OnSurface`), with their tonal action at
-  the trailing edge.
+  (full screen on phone, detail pane on wide screens;
+  [360ms slide-over](../shared/motion.md#page-transitions-and-predictive-back)
+  for direct entries, `Use in chat`, and editor transitions). Show name in
+  Title 3 (`20sp` SemiBold), purpose in `bodyLarge` `OnSurfaceVariant`,
+  read-only command badge (`OnSurface` on the neutral `SurfaceContainerHigh`
+  fill, small `8dp` shape, `bodySmall`, `4 × 8dp` padding per
+  [color exceptions](../shared/foundations.md#color-exceptions)), and sharing
+  scope above pinned equal `PrimaryTabRow` tabs (`Instructions` rendered as
+  text, and `Automations`, each preserving scroll position with
+  [150ms tab body fade](../shared/motion.md#in-place-transitions)). The tab row
+  keeps Material's tabs, drawn in ink: selected label and indicator
+  `OnSurface`, unselected labels `OnSurfaceVariant` (never amber, which is kept
+  for a commit). Section headings inside a tab (`Instructions`, `Automations`)
+  use the shared section header (`titleSmall`, `15sp` Medium `OnSurface`), with
+  their tonal action at the trailing edge.
 - **`Use in chat`:** Pinned filled bottom `Button` inserting an editable
   command into the new-chat draft (never auto-sending; surviving rotation while
   in flight, cancelling if leaving the workflow, restoring the prior tab on
@@ -105,21 +119,37 @@ visible and manageable with its existing permissions.
   is available. If the command disappears or another ID takes it over, disable
   the button and explain why. Keep the accessible detail and unsaved edits.
 
+### Platform differences (Catalog and detail)
+
+- **Android:** Ships the full `Workflows` directory inside Workspace Search
+  (with scope filter, `Only me` / `Workspace shared` grouping, `Import skills`,
+  and `+ New`), workflow detail (`Instructions` and `Automations` tabs),
+  sharing, deletion, supporting files, metadata/instruction editing, personal
+  automations, and the schedule editor described below.
+- **iOS:** Does not yet ship a workflow detail screen, workflow editor,
+  supporting-file editor, `Import skills`, or automation/schedule management UI.
+  Users invoke workflows via the composer `/` suggestion menu (combined with
+  project/personal skills when inside a project) or the `Workflows` scope in
+  [Workspace search](workspace-search.md) (selecting a workflow opens a new chat
+  draft prefilled with `/name `), open external Web links from automation
+  annotations on chat messages, and act on paused-automation cards in
+  [For You](for-you.md).
+
 ## Sharing and workflow deletion
 
-The owner opens the detail overflow and selects `Sharing`. Present one
-choice among `Only me`, workspace viewers and workspace editors. Explain
-that unsharing removes other members’ access. Keep the selection when the
-role refreshes and disable Save until the current role is known and the
-selection differs. If the save response is lost, keep the choice and wait for
-a fresh confirmation before allowing another change. The previous visibility
-alone cannot confirm that the workflow is still private.
+Currently implemented on Android. The owner opens the detail overflow and
+selects `Sharing`. Present one choice among `Only me`, workspace viewers, and
+workspace editors. Explain that unsharing removes other members’ access. Keep
+the selection when the role refreshes and disable Save until the current role is
+known and the selection differs. If the save response is lost, keep the choice
+and wait for a fresh confirmation before allowing another change. The previous
+visibility alone cannot confirm that the workflow is still private.
 Confirmed sharing updates the detail and catalog together.
 A successful role read keeps the workflow visible if an earlier catalog
 omitted it. It cannot restore an absent chat command or overwrite a newer
-title, command or purpose.
+title, command, or purpose.
 
-Viewers may read instructions and files, run the workflow and maintain their
+Viewers may read instructions and files, run the workflow, and maintain their
 own automations. Editors may also change workflow content. Confirm this
 permission on shared detail, including when the catalog first reveals
 sharing. Closing a detail releases file contents and the shared role. Opening
@@ -133,24 +163,25 @@ role. If the workflow is still visible, retain unsaved changes in the editor
 and explain why editing is unavailable. Resume when access returns or allow
 discard. Remove inaccessible content when the workflow is no longer visible.
 If the detail read before saving or deleting a file is denied, immediately
-remove the workflow, its draft and its command without waiting for a retry.
+remove the workflow, its draft, and its command without waiting for a retry.
 
 Only the owner sees `Delete workflow`. Name the workflow and explain that
 deleting it permanently removes its files and every member’s automations.
 Keep chats and started runs. Disable actions during submission. After
-confirmation, remove the workflow from the catalog, command suggestions and
+confirmation, remove the workflow from the catalog, command suggestions, and
 rules, then return to the originating catalog or chat. Keep the historical
 trigger readable without a link. A rejected deletion keeps the workflow
 available and shows an error.
 
 ## Supporting files
 
-List relative paths under `Instructions`. Open a file to read or edit its
-text. `Add file` offers a blank document or the system file picker. Only
-new files and imports have a path field. Match the single-line field when
-checking and saving a new name. Ignore carriage returns, treat line feeds
-as spaces and trim surrounding whitespace. Preserve an existing file’s
-exact path when a refresh requires confirmation or the original disappears.
+Currently implemented on Android. List relative paths under `Instructions`. Open
+a file to read or edit its text. `Add file` offers a blank document or the
+system file picker. Only new files and imports have a path field. Match the
+single-line field when checking and saving a new name. Ignore carriage returns,
+treat line feeds as spaces, and trim surrounding whitespace. Preserve an
+existing file’s exact path when a refresh requires confirmation or the original
+disappears.
 
 Accept UTF-8 text and relative paths of 1–256 characters. Keep Save disabled if a
 path or file contains a NUL or an incomplete Unicode character. Encoding it
@@ -183,21 +214,23 @@ Only the open detail retains text in memory.
 
 ## Workflow editor
 
-`New` starts a chat where the user describes repeated work and confirms saving
-a private workflow. Editable workflows expose metadata editing (keeping display
-name separate from command): verbatim display name (`<= 256` chars), optional
-purpose (`<= 1,024` chars), and optional raw-text instructions in a multiline
-`OutlinedTextField` (including Markdown image syntax). Follow
-[shared editing and discard rules](../../../mobile/design/shared/state-and-feedback.md#editing-and-saving),
+Currently implemented on Android. `New` starts a chat where the user describes
+repeated work and confirms saving a private workflow. Editable workflows expose
+metadata editing (keeping display name separate from command): verbatim display
+name (`<= 256` chars), optional purpose (`<= 1,024` chars), and optional
+raw-text instructions in a multiline `OutlinedTextField` (including Markdown
+image syntax). Follow
+[shared editing and discard rules](../shared/state-and-feedback.md#editing-and-saving),
 showing field errors on blur or keyboard confirm and keeping `Save` disabled
 while invalid.
 
 ## Automations
 
-List the signed-in member's own automations under `Your automations` (any member
-who can run a workflow, including shared ones, can create personal ones;
-system-managed ones stay read-only). Interface copy says "automation", never
-"rule". They stand in one card with `16dp`-inset hairlines between them.
+Currently implemented on Android. List the signed-in member's own automations
+under `Your automations` (any member who can run a workflow, including shared
+ones, can create personal ones; system-managed ones stay read-only). Interface
+copy says "automation", never "rule". They stand in one card with `16dp`-inset
+hairlines between them.
 
 A chat's own `Automations` page is a grouped page: `GroupedBackground` through
 the top bar, white cards, no line under the bar.
@@ -205,7 +238,7 @@ the top bar, white cards, no line under the bar.
 - **Row layout:** `16dp` sideways and `12dp` vertical padding; event heading
   (`titleMedium`), wrapping watched source and matching conditions, live status
   (`Enabled` / `Paused` / `Needs connection`, with the catalog row's status dot
-  colours), optional recovery guidance on its own line, and wrapping tonal
+  colors), optional recovery guidance on its own line, and wrapping tonal
   actions (`8dp` gaps). Wrap long names, IDs, and patterns in full.
   - _Schedules:_ Frequency, local time, and zone label (e.g. `Shanghai (UTC+8)`),
     plus the next run when the server supplies one. Use the offset at that
@@ -225,16 +258,18 @@ the top bar, white cards, no line under the bar.
     private).
 - **Creation & connections:** New rules start paused; after saving/closing an
   editor, scroll to and focus the saved rule. Gmail message rules can match
-  the sender, recipients, Cc, subject, body and exact thread ID. Require all
-  conditions. Each text field supports contains, contains any, excludes and
+  the sender, recipients, Cc, subject, body, and exact thread ID. Require all
+  conditions. Each text field supports contains, contains any, excludes, and
   excludes any. Show each alternative as a separate input. Clearing the last
   condition disables Save until the member chooses to match all incoming
   mail or adds a filter. Show an unrestricted rule explicitly in the list.
   Calendar rules require a trimmed Calendar ID. Both require
   a healthy connection before saving—keeping `View connections` beside `Save`
-  (returning from Connectors with edits intact, the `Connect … to save` status
-  in warning orange) and showing `Needs connection` + `View connections` on
-  existing rules while keeping already enabled rules pauseable. The editor's
+  (returning from Connectors with edits intact, with the `A <service> connection
+  is required to save this automation.` attention label showing a warning
+  `triangle-alert` glyph before ink text) and showing `Needs connection` + `View
+  connections` on existing rules while keeping already enabled rules pauseable.
+  The editor's
   heading uses the same Title 3 as the detail. Unknown creation results show
   `Couldn’t confirm creation. Close the editor and check your automations before trying again.`
   inside the editor.
@@ -246,20 +281,20 @@ the top bar, white cards, no line under the bar.
 - **Delete automation:** The personal rule’s overflow menu opens a separate
   destructive confirmation. Identify the schedule or event and explain that
   pending triggers are canceled. Keep the row while saving. On confirmation,
-  remove only that rule from the directory, detail and chat. On rejection,
+  remove only that rule from the directory, detail, and chat. On rejection,
   keep the row and show the error. Keep the workflow, sibling rules, existing
-  chats and runs that have started.
+  chats, and runs that have started.
 
 ## Schedule editor
 
-On the Add/Edit Automation page, choosing `Schedule` presents frequency
-(`Weekdays`, `Daily`, `Weekly`, `Monthly`, `Custom cron`,
-`Interval`, `Once`), optional weekday or day-of-month
-picker (`16dp` field gaps, animated height change), a Material 3 time picker
-(dial, or typed fields in a narrow or short window and
-at large text; ink selection, 12/24-hour from the system), and
-shared [time zone picker](../../../mobile/design/features/settings.md#time-zone) (preserving numeric clock time
-when changing zones; server scheduling owns DST and next run).
+Currently implemented on Android. On the Add/Edit Automation page, choosing
+`Schedule` presents frequency (`Weekdays`, `Daily`, `Weekly`, `Monthly`,
+`Custom cron`, `Interval`, `Once`), optional weekday or day-of-month picker
+(`16dp` field gaps, animated height change), a Material 3 time picker (dial, or
+typed fields in a narrow or short window and at large text; ink selection,
+12/24-hour from the system), and the shared
+[time zone picker](settings.md#time-zone) (preserving numeric clock time when
+changing zones; server scheduling owns DST and next run).
 
 | Frequency            | Controls                                                                                                                                  | Validation & semantics                                                                          |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
@@ -269,12 +304,12 @@ when changing zones; server scheduling owns DST and next run).
 
 - **Custom cron** accepts an expression of up to 100 characters and a time
   zone. The server checks the expression and computes the next occurrence.
-- **Interval** accepts a positive whole number of seconds, minutes or hours
+- **Interval** accepts a positive whole number of seconds, minutes, or hours
   that fits in 1–2,147,483,647 seconds. The first run can start immediately.
   The interval starts after completion.
-- **Once** uses a Material date picker, time and zone. Show an error for
+- **Once** uses a Material date picker, time, and zone. Show an error for
   nonexistent local times. For repeated times, offer both UTC offsets and
-  require a choice after a date, time or zone change. Disable Save when the
+  require a choice after a date, time, or zone change. Disable Save when the
   selected instant passes, including on return. Use the selected occurrence
   for zone labels in both the field and picker. Restore seconds and fractional
   seconds when returning to the confirmed occurrence. A different occurrence
@@ -282,7 +317,7 @@ when changing zones; server scheduling owns DST and next run).
 
 Start each frequency with the previous wall time and zone. Retain its own
 inputs across switches. An unedited schedule follows a confirmed change of
-frequency. Merge time, zone, weekday set, month day and cron expression
+frequency. Merge time, zone, weekday set, month day, and cron expression
 independently against each frequency’s latest baseline. Keep a duration
 and its unit together, and treat a one-time occurrence as one instant.
 Distinguish locations even when their offsets match. Preserve the confirmed
@@ -294,37 +329,46 @@ the member’s enabled state on edits.
 
 ## Action bars
 
-`Use in chat` on the detail and `Cancel` / `Save` in the editor stand at the
-trailing edge at their natural width, `8dp` apart and `8dp` from the bar's top
-and bottom, with no line above them.
+Currently implemented on Android. `Use in chat` on the detail and `Cancel` /
+`Save` in the editor stand at the trailing edge at their natural width, `8dp`
+apart and `8dp` from the bar's top and bottom, with no line above them.
 
 ## Verification
 
-- Change sharing among all three roles. Downgrade and restore an editor
-  with unsaved changes. Verify owner actions stay unavailable to non-owners.
-- Open files as viewer and editor. Check narrow screens and large text,
-  picker cancellation, invalid text, reserved paths, byte limits, same-size
-  changes and incomplete reads. Confirm that editing instructions leaves
-  files intact and editing one file preserves newly edited siblings.
-- Reject and confirm owner deletion from the catalog and a chat trigger.
-  Check the original chat, command list and personal rules after navigation.
-
-- Verify `Only me` above `Workspace shared` grouping, fixed `New` slot across
-  loading/empty/search states, command badge contrast, and `Use in chat`
-  handoff + return.
-- Rename a private workflow that overrides a shared one. Verify both names,
-  the private rules and the recent workflow after sending, including when
-  the shared detail opens before search finishes. Verify that a removed
-  workflow stays unavailable after an older refresh completes.
-- Verify all automation source displays (including duplicate-title Notion/Form
-  disambiguation, webhook IDs, and Gmail/Calendar `View connections` round-trip).
-- Verify weekly chip wrapping, monthly `1–31` selection, canonical dirty-state
-  checking, custom expression preservation, and `320dp` / `200%` font layout.
-- Edit a time while changing weekdays elsewhere, and a Gmail sender while
-  adding a body exclusion elsewhere. Verify the combined requests, consent
-  for all mail and connection recovery. Check both occurrences in a repeated
+- On Android: change sharing among all three roles. Downgrade and restore an
+  editor with unsaved changes. Verify owner actions stay unavailable to
+  non-owners.
+- On Android: open files as viewer and editor. Check narrow screens and large
+  text, picker cancellation, invalid text, reserved paths, byte limits,
+  same-size changes, and incomplete reads. Confirm that editing instructions
+  leaves files intact and editing one file preserves newly edited siblings.
+- On Android: reject and confirm owner deletion from the catalog and a chat
+  trigger. Check the original chat, command list, and personal rules after
+  navigation.
+- On Android: verify `Only me` above `Workspace shared` grouping, fixed `New`
+  and `Import skills` slot across loading/empty/search states, command badge
+  contrast, and `Use in chat` handoff + return.
+- On Android: rename a private workflow that overrides a shared one. Verify
+  both names, the private rules, and the recent workflow after sending,
+  including when the shared detail opens before search finishes. Verify that a
+  removed workflow stays unavailable after an older refresh completes.
+- On Android: verify all automation source displays (including duplicate-title
+  Notion/Form disambiguation, webhook IDs, and Gmail/Calendar `View connections`
+  round-trip).
+- On Android: verify weekly chip wrapping, monthly `1–31` selection, canonical
+  dirty-state checking, custom expression preservation, and `320dp` / `200%`
+  font layout.
+- On Android: edit a time while changing weekdays elsewhere, and a Gmail sender
+  while adding a body exclusion elsewhere. Verify the combined requests, consent
+  for all mail, and connection recovery. Check both occurrences in a repeated
   hour and the missing hour in spring.
-- Cancel, reject and confirm deletion with sibling rules present. Check the
-  detail, directory and chat after each outcome and after a lost response.
-- Verify no amber outside `Use in chat` and `Save`: ink tabs, green / orange /
-  quiet status dots that always carry a label, in light and dark themes.
+- On Android: cancel, reject, and confirm deletion with sibling rules present.
+  Check the detail, directory, and chat after each outcome and after a lost
+  response.
+- On Android: verify no amber outside `Use in chat` and `Save`: ink tabs,
+  green / quiet status dots that always carry a label, and the warning
+  `triangle-alert` attention label (with ink text), in light and dark themes.
+- On iOS: verify workflow invocation from the composer `/` menu and Workspace
+  Search `Workflows` scope (opening a new chat draft prefilled with `/name `),
+  external Web link handoff from automation message annotations, and
+  paused-automation card actions in [For You](for-you.md).

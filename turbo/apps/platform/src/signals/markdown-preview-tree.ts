@@ -12,6 +12,8 @@ import { featureSwitches$ } from "./external/feature-switch.ts";
 import {
   createMermaidDiagramRegistry,
   embedMermaidSignals,
+  hasMermaidNodes,
+  mermaidRuntime$,
   type MermaidDiagramPreviewCommand,
 } from "./mermaid-diagram.ts";
 import {
@@ -65,9 +67,16 @@ export function createMarkdownPreviewTree(
     const diagrams = createMermaidDiagramRegistry(openDiagram$, {
       showSource: true,
     });
+    const mermaidRuntime = hasMermaidNodes(tree)
+      ? get(mermaidRuntime$)
+      : undefined;
     const patches = createPatchPreviewRegistry();
     await Promise.all([
-      embedMermaidSignals(tree, diagrams.prepare),
+      mermaidRuntime
+        ? embedMermaidSignals(tree, (code) => {
+            return diagrams.prepare(code, mermaidRuntime);
+          })
+        : undefined,
       embedPatchPreviews(tree, patches.prepare),
     ]);
     const images = new Map<string, AttachmentPreviewSignals>();

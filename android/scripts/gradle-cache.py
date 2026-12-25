@@ -13,8 +13,7 @@ android-gradle-dependencies/:
   instrumentation shard 0).
 - unit-test-v1/<os>-<arch>/<wrapper>.tar.zst: files-2.1 delta for JVM unit-test,
   checks, spotless, and lint dependencies, restored in parallel on
-  app-jvm-tests, module-tests, lint, and release-smoke-aab (published on main
-  module-tests).
+  app-jvm-tests, module-tests, and lint (published on main module-tests).
 - robolectric-v1/<os>-<arch>/<robolectric-version>.tar.zst: preinstrumented
   Robolectric Android SDK JARs unpacked into ~/.m2/repository, restored in
   parallel on app-jvm-tests and module-tests (published on main module-tests).
@@ -61,7 +60,7 @@ INPUTS_PATTERN = re.compile(r"[A-Za-z0-9._-]{1,128}")
 ROBOLECTRIC_VERSION_PATTERN = re.compile(r"[A-Za-z0-9._+-]{1,64}")
 MAVEN_SEGMENT_PATTERN = re.compile(r"[A-Za-z0-9._+-]{1,255}")
 HELPER_MS_PATTERN = re.compile(r"[0-9]{1,7}")
-UNIT_TEST_SEED_JOBS = frozenset({"app-jvm-tests", "module-tests", "lint", "release-smoke-aab"})
+UNIT_TEST_SEED_JOBS = frozenset({"app-jvm-tests", "module-tests", "lint"})
 ROBOLECTRIC_SEED_JOBS = frozenset({"app-jvm-tests", "module-tests"})
 BASE_FILES_MANIFEST = "android-gradle-base-files.json"
 ROBOLECTRIC_MANIFEST = "android-robolectric-restored.json"

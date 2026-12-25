@@ -64,7 +64,7 @@ async fn non_debug_assignment_stamps_identity_and_routes_only_known_fields() {
     let metrics = server
         .mock_async(|when, then| {
             when.method(POST)
-                .path("/v1/datasets/vm0-sandbox-telemetry-metrics-dev/ingest")
+                .path("/v1/ingest/vm0-sandbox-telemetry-metrics-dev")
                 .header("authorization", "Bearer host-token")
                 .json_body(json!([{
                     "_time":time, "cpu":2.5, "mem_used":101, "mem_total":1024,
@@ -75,7 +75,7 @@ async fn non_debug_assignment_stamps_identity_and_routes_only_known_fields() {
         })
         .await;
     let operations = server.mock_async(|when, then| {
-        when.method(POST).path("/v1/datasets/vm0-sandbox-op-log-dev/ingest")
+        when.method(POST).path("/v1/ingest/vm0-sandbox-op-log-dev")
             .json_body(json!([{
                 "_time":time, "source":"sandbox", "sandbox_type":"runner", "framework":"pi",
                 "user_id":"assigned-user", "run_id":h.run_id, "subscription_provider_type":"codex-oauth-token",
@@ -168,7 +168,7 @@ async fn partial_receipt_does_not_acknowledge_system_logs() {
     let logs = server
         .mock_async(|when, then| {
             when.method(POST)
-                .path("/v1/datasets/vm0-sandbox-telemetry-system-dev/ingest")
+                .path("/v1/ingest/vm0-sandbox-telemetry-system-dev")
                 .body_includes("hello");
             then.status(200).json_body(json!({"ingested":0,"failed":1}));
         })
@@ -195,7 +195,7 @@ async fn oom_evidence_requires_an_ack_for_snapshot_and_incident() {
     let ingest = server
         .mock_async(|when, then| {
             when.method(POST)
-                .path("/v1/datasets/vm0-sandbox-telemetry-metrics-dev/ingest")
+                .path("/v1/ingest/vm0-sandbox-telemetry-metrics-dev")
                 .body_includes("guest_memory_snapshot")
                 .body_includes("guest_oom_incident")
                 .body_includes("assigned-sandbox")

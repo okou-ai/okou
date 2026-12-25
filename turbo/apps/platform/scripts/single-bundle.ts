@@ -13,14 +13,21 @@ const ROLLDOWN_RUNTIME_FILE_PATTERN = /^assets\/rolldown-runtime-[^/]+\.js$/u;
 const MERMAID_LITE_MODULE_PATH =
   "/packages/mermaid-lite/dist/mermaid.esm.min.mjs";
 
-const LAZY_PACKAGES = ["katex", "ghostty-web", "@pierre/diffs"] as const;
+const LAZY_PACKAGES = [
+  "katex",
+  "ghostty-web",
+  "@pierre/diffs",
+  "@okouai/mermaid-lite",
+] as const;
 
 function belongsToPackage(normalizedId: string, name: string): boolean {
+  if (name === "@okouai/mermaid-lite") {
+    return normalizedId.endsWith(MERMAID_LITE_MODULE_PATH);
+  }
   return normalizedId.includes(`/node_modules/${name}/`);
 }
 
-const VENDOR_MODULE_PATTERN =
-  /(?:[\\/]node_modules[\\/]|[\\/]packages[\\/]mermaid-lite[\\/]dist[\\/]mermaid\.esm\.min\.mjs$)/u;
+const VENDOR_MODULE_PATTERN = /[\\/]node_modules[\\/]/u;
 
 export function isVendorModule(moduleId: string): boolean {
   const normalized = normalizeModuleId(moduleId);
@@ -105,10 +112,6 @@ function normalizeModuleId(moduleId: string): string {
 
 function isNodeModule(moduleId: string): boolean {
   return normalizeModuleId(moduleId).includes("/node_modules/");
-}
-
-function isMermaidLiteModule(moduleId: string): boolean {
-  return normalizeModuleId(moduleId).endsWith(MERMAID_LITE_MODULE_PATH);
 }
 
 function isVirtualModule(moduleId: string): boolean {
@@ -262,20 +265,10 @@ function chunkViolations(
   return violations;
 }
 
-function mermaidLiteVendorViolations(
-  appChunk: GeneratedChunk,
+function vendorChunkViolations(
   vendorChunks: readonly GeneratedChunk[],
-  runtimeChunk: GeneratedChunk,
 ): string[] {
   const violations: string[] = [];
-  const mermaidLiteModules = vendorChunks.flatMap((chunk) => {
-    return (chunk.moduleIds ?? []).filter(isMermaidLiteModule);
-  });
-  if (mermaidLiteModules.length !== 1) {
-    violations.push(
-      `Vendor chunks: expected exactly one ${MERMAID_LITE_MODULE_PATH} module, found ${mermaidLiteModules.length}`,
-    );
-  }
   for (const vendorChunk of vendorChunks) {
     if (!(vendorChunk.moduleIds ?? []).some(isVendorModule)) {
       violations.push(
@@ -284,26 +277,12 @@ function mermaidLiteVendorViolations(
     }
     const unrelatedVendorModules = (vendorChunk.moduleIds ?? []).filter(
       (moduleId) => {
-        return (
-          !isNodeModule(moduleId) &&
-          !isMermaidLiteModule(moduleId) &&
-          !isVirtualModule(moduleId)
-        );
+        return !isNodeModule(moduleId) && !isVirtualModule(moduleId);
       },
     );
     if (unrelatedVendorModules.length > 0) {
       violations.push(
-        `${vendorChunk.fileName}: only node_modules and ${MERMAID_LITE_MODULE_PATH} may be emitted in the vendor chunk: ${unrelatedVendorModules.join(", ")}`,
-      );
-    }
-  }
-  for (const chunk of [appChunk, runtimeChunk]) {
-    const misplacedMermaidLiteModules = (chunk.moduleIds ?? []).filter(
-      isMermaidLiteModule,
-    );
-    if (misplacedMermaidLiteModules.length > 0) {
-      violations.push(
-        `${chunk.fileName}: ${MERMAID_LITE_MODULE_PATH} must be emitted only in the vendor chunk: ${misplacedMermaidLiteModules.join(", ")}`,
+        `${vendorChunk.fileName}: only node_modules may be emitted in the vendor chunk: ${unrelatedVendorModules.join(", ")}`,
       );
     }
   }
@@ -467,9 +446,7 @@ function eagerApplicationBundleViolations(
       );
     }
   }
-  violations.push(
-    ...mermaidLiteVendorViolations(appChunk, vendorChunks, runtimeChunk),
-  );
+  violations.push(...vendorChunkViolations(vendorChunks));
 
   return violations;
 }

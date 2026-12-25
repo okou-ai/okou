@@ -17,7 +17,7 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.ChatCardSummary
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouIconSize
-import ai.okou.android.state.rememberCatalogFlag
+import ai.okou.android.state.rememberSavedBoolean
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -39,7 +39,7 @@ import androidx.compose.ui.res.painterResource
  */
 @Composable
 internal fun CatalogChatCards() {
-    var showsSheet by rememberCatalogFlag()
+    var showsSheet by rememberSavedBoolean()
     OkouCatalogPage(CatalogPage.ChatCards) {
         OkouCatalogSection("Action cards", source = "Okou") {
             ConversationActionCard(

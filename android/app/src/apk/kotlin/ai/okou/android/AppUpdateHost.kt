@@ -1,7 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.feature.updates.R as UpdatesR
-import ai.okou.android.state.rememberUpdateDetailsOpen
+import ai.okou.android.state.rememberSavedBoolean
 import ai.okou.android.updates.AndroidUpdateClient
 import ai.okou.android.updates.AppUpdateSettings
 import ai.okou.android.updates.AppUpdates
@@ -76,7 +76,7 @@ internal class AppUpdateHost(private val activity: MainActivity) {
     ) {
         val lifecycle = activity.lifecycle
         val lifecycleState by lifecycle.currentStateAsState()
-        val updateDetails = rememberUpdateDetailsOpen()
+        val updateDetails = rememberSavedBoolean()
         val attempt = updateInstall.attempt
         val installProgress = updateInstall.progressLabel(updateState)
         LaunchedEffect(

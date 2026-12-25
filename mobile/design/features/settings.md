@@ -4,12 +4,12 @@ Model selection, model accounts, and subscription token usage live in
 [Models](models.md). Read-only credit balance and credit usage live in
 [Credits](credits.md). Notifications live in [Notifications](notifications.md),
 and debug-only diagnostics live in
-[Developer options](../../../android/design/features/developer-options.md).
+[Developer options](developer-options.md).
 
 ## Settings layout
 
 Open Settings from the account avatar at the leading end of the
-[Inbox bottom bar](../../../android/design/features/inbox.md#bottom-bar).
+[Inbox bottom bar](inbox.md#bottom-bar).
 Leaving Settings restores the prior scroll position and focus while preserving
 the active chat, draft, or list.
 
@@ -31,7 +31,7 @@ with destructive `Sign out` last.
 - **Support:** `Contact support` (`contact@okou.ai` trailing value, opens
   `mailto:contact@okou.ai`), `Security & privacy` (opens the browser), and the
   app `Version` with its build number.
-- **Account:** Destructive [`Sign out`](../../../android/design/features/workspace.md#sign-out-and-reauthenticate)
+- **Account:** Destructive [`Sign out`](workspace.md#sign-out-and-reauthenticate)
   in `Error` / destructive red behind the `"Sign out of Okou?"`
   [confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs)
   with destructive `Sign out` and `Cancel`, applying only to the current
@@ -56,13 +56,13 @@ with destructive `Sign out` last.
     | Tools          | Built-in tools (including image generation model). Omit this group when Built-in tools is unavailable.                                                                                                                                                                                                              |
     | My Okou        | [Personal instructions](#personal-instructions) and Proactive services.                                                                                                                                                                                                                                             |
     | Preferences    | `Appearance`, `Color theme`, `Language`, and `Time zone` in one card.                                                                                                                                                                                                                                               |
-    | On this device | [Notifications](notifications.md), [App updates](../../../android/design/features/app-updates.md), and [Developer options](../../../android/design/features/developer-options.md) (when debug access is enabled).                                                                                                    |
+    | On this device | [Notifications](notifications.md), [App updates](../platform/android/app-updates.md), and [Developer options](developer-options.md) (when debug access is enabled).                                                                                                    |
     | Support        | `Contact support` (`contact@okou.ai` trailing value, opens a mail app), `Security & privacy` (opens the browser), and app `Version` with build number.                                                                                                                                                              |
     | About          | [Open source licenses](#open-source-licenses) (always available, including during cold start or after workspace read failure).                                                                                                                                                                                      |
-    | Account        | [Account and security](#account-and-security) with current email, [Email updates](#email-updates), and [`Sign out`](../../../android/design/features/workspace.md#sign-out-and-reauthenticate) in `Error` behind the shared confirmation dialog.                                                                       |
+    | Account        | [Account and security](#account-and-security) with current email, [Email updates](#email-updates), and [`Sign out`](workspace.md#sign-out-and-reauthenticate) in `Error` behind the shared confirmation dialog.                                                                       |
 
   - Connectors and computers live in
-    [Workspace search](../../../android/design/features/workspace-search.md)
+    [Workspace search](workspace-search.md)
     rather than inside Settings.
   - **Geometry:** Full pushed pages capped at `720dp` max width (`16dp` side
     insets on phones, `24dp` in wide windows), small Material 3 `TopAppBar`
@@ -165,12 +165,12 @@ and foreground return.
   local choice with `Couldn’t sync appearance. Applied it to this device.`.
 - **Proactive / For You source rows (Android):** Read on entry and foreground
   return once workspace scope is available. With no cache, show per-row `250ms`
-  static skeletons, falling back to `Couldn’t load this setting.` on terminal
+  skeletons, falling back to `Couldn’t load this setting.` on terminal
   read failure (or keeping switches usable with supporting text `Couldn’t
   refresh. Showing the last loaded setting.` when cached). Save each source
   switch independently with optimistic coalescing (`Couldn’t confirm the change
   to Offers.` on failure) and refresh
-  [For You](../../../android/design/features/for-you.md) on confirmation.
+  [For You](for-you.md) on confirmation.
 
 ## Personal instructions
 
@@ -178,7 +178,7 @@ Currently implemented on Android; opens in the
 [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
 backed by the [ten-minute memory cache](../shared/state-and-feedback.md#catalog-memory-cache).
 While the instructions load, the editor's frame is a shared skeleton block at
-the field's `8dp` corner. Uses a multiline `OutlinedTextField`
+the field's `14dp` corner. Uses a multiline `OutlinedTextField`
 (`>= max(112dp, 2 lines + padding)`) with live visual styling for Markdown
 headings (`titleLarge` bold H1, `titleMedium` bold H2–H6), emphasis, quotes,
 strikethrough, underlined links, and monospace code/task markers (`[x] `,
@@ -249,11 +249,12 @@ up after reconnecting. Keep a pending choice visible until its save settles.
 - **Android:** Show the signed-in user's primary email below `Account and
   security` when available. Tapping the row or the email help action opens the
   same page immediately. During
-  [workspace preparation](../../../android/design/features/workspace.md#cold-start-entry-and-readiness),
+  [workspace preparation](workspace.md#cold-start-entry-and-readiness),
   show the shared delayed skeleton, or the shared read failure if preparation
   fails. Keep that loading or error state through access verification and
-  preference loading. Show Clerk's native profile in place once the workspace is
-  ready for edits and account switching. Clerk owns its toolbar, account details
+  preference loading. Show the sign-in SDK's native profile in place once the
+  workspace is ready for edits and account switching. The sign-in SDK owns its
+  toolbar, account details
   and security controls. Use the Settings page background behind the toolbar,
   avatar, actions and footer in both light and dark mode. Separate profile and
   session actions by a small gap (`16dp`). Leave extra room below the actions on
@@ -263,10 +264,10 @@ up after reconnecting. Keep a pending choice visible until its save settles.
   and provider configuration. Back navigates within the profile first. Closing
   the profile returns to Settings and restores focus to the initiating row for
   keyboard users.
-- **iOS:** Account deletion and security links open Clerk's hosted account
-  security page from the `Delete account` footer link under `Account`.
+- **iOS:** Account deletion and security links open the sign-in SDK's hosted
+  account security page from the `Delete account` footer link under `Account`.
 - On both platforms, confirmed
-  [`Sign out`](../../../android/design/features/workspace.md#sign-out-and-reauthenticate)
+  [`Sign out`](workspace.md#sign-out-and-reauthenticate)
   applies only to the current account on this device. On sign-out failure,
   Android shows the inline failure below the Account card, while iOS dismisses
   Settings and presents the error in an `"Unable to update account"` alert.

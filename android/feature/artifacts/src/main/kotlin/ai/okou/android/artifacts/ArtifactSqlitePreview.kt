@@ -27,7 +27,7 @@ import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackResult
-import ai.okou.android.state.rememberImageViewerExpanded
+import ai.okou.android.state.rememberSavedBoolean
 import android.content.Context
 import android.text.format.Formatter
 import androidx.annotation.DrawableRes
@@ -372,7 +372,7 @@ internal fun SqliteTableDetailScreen(
         SqliteDatabaseReader.readTablePage(file, schemaObject)
     },
 ) {
-    var expanded by rememberImageViewerExpanded(overlay.initiallyExpanded)
+    var expanded by rememberSavedBoolean(overlay.initiallyExpanded)
     ImageViewerSurface(
         wide = wide,
         expanded = expanded,

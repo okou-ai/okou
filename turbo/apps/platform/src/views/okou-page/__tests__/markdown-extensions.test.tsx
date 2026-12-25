@@ -91,6 +91,32 @@ test("A failed Mermaid layout leaves its source readable and other diagrams usab
   ).resolves.toBeInTheDocument();
 });
 
+test("Plain replies do not initialize Mermaid", async () => {
+  const initialize = vi.spyOn(mermaid, "initialize");
+  installCapabilityChat({
+    events: completedConversation("Plain status update without diagrams."),
+  });
+  await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
+  await screen.findByText("Plain status update without diagrams.");
+  expect(initialize).not.toHaveBeenCalled();
+});
+
+test("Concurrent diagrams initialize Mermaid once", async () => {
+  const initialize = vi.spyOn(mermaid, "initialize");
+  installCapabilityChat({
+    events: completedConversation(
+      ["```mermaid", FAILING, "```", "", "```mermaid", SURVIVING, "```"].join(
+        "\n",
+      ),
+    ),
+  });
+  await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
+  await waitFor(() => {
+    expect(expandActions()).toHaveLength(2);
+  });
+  expect(initialize).toHaveBeenCalledTimes(1);
+});
+
 const MATH_FILENAME = "subshell-closure.md";
 const MATH_DOCUMENT = [
   "# Subshell closure",

@@ -15,9 +15,8 @@ into four areas:
    exceptions linked back to `shared/`, with brief platform callouts only where
    Android and iOS intentionally differ.
 4. **Platform-only specifications (`platform/android/`, `platform/ios/`)** —
-   Capabilities that exist natively on only one platform (such as Android App
-   Shortcuts, Quick Settings Tiles, home-screen widgets, and self-update panels,
-   or iOS Liquid Glass and scroll-edge blur).
+   Capabilities that exist natively on only one platform (such as Android in-app
+   self-updates, or future single-platform capabilities).
 
 For engineering architecture, design-system code mapping, token/icon sync
 pipelines, local storage, state ownership, security boundaries, and testing
@@ -30,55 +29,56 @@ conventions, see:
 
 ## Specification index
 
-Chapters marked **Pending unification** currently live in `android/design/`
-and remain authoritative for Android until unified across Android and iOS in
-`mobile/design/`. Each chapter exists in one tree only.
-
 ### 1. Design principles
 
-| Chapter                            | Status  | Scope                                                                                      |
-| ---------------------------------- | ------- | ------------------------------------------------------------------------------------------ |
-| [Design principles](principles.md) | Unified | Brand visual identity and five core principles governing hierarchy, parity, context, and states |
+| Chapter                            | Scope                                                                                      |
+| ---------------------------------- | ------------------------------------------------------------------------------------------ |
+| [Design principles](principles.md) | Brand visual identity and five core principles governing hierarchy, parity, context, and states |
 
 ### 2. Shared design specifications
 
-| Chapter                                                                       | Status              | Scope                                                                                      |
-| ----------------------------------------------------------------------------- | ------------------- | ------------------------------------------------------------------------------------------ |
-| [Foundations](shared/foundations.md)                  | Unified | Value sources, typography, spacing, accessibility, color roles & exceptions, core icons    |
-| [Layout and navigation](shared/layout-and-navigation.md) | Unified | Panes, insets, app bars, full-screen entry screens, external/in-app links, Back, stability |
-| [Components](shared/components.md)                    | Unified | Platform component selections and Okou overrides for lists, search, forms, and panels      |
-| [Motion](shared/motion.md)                            | Unified | Timing curves, page slide-over, predictive Back, in-place transitions, and reduced motion  |
-| [State and feedback](shared/state-and-feedback.md)    | Unified | Data patterns, caches, retries, loading/empty/error states, saving, feedback, and copy     |
+| Chapter                                                  | Scope                                                                                      |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| [Foundations](shared/foundations.md)                     | Value sources, typography, spacing, accessibility, color roles & exceptions, core icons    |
+| [Layout and navigation](shared/layout-and-navigation.md) | Panes, insets, app bars, full-screen entry screens, external/in-app links, Back, stability |
+| [Components](shared/components.md)                       | Platform component selections and Okou overrides for lists, search, forms, and panels      |
+| [Motion](shared/motion.md)                               | Timing curves, page slide-over, predictive Back, in-place transitions, and reduced motion  |
+| [State and feedback](shared/state-and-feedback.md)       | Data patterns, caches, retries, loading/empty/error states, saving, feedback, and copy     |
 
 ### 3. Feature specifications
 
-| Chapter                                                                       | Status              | Scope                                                                                     |
-| ----------------------------------------------------------------------------- | ------------------- | ----------------------------------------------------------------------------------------- |
-| [Workspace](../../android/design/features/workspace.md)                       | Pending unification | Sign-in, cold start, workspace selection/switching, sensitive actions, and sign-out       |
-| [Inbox](../../android/design/features/inbox.md)                               | Pending unification | Header, bottom bar, filters, chat & Project rows, working spinner, gestures, Undo         |
-| [Workspace search](../../android/design/features/workspace-search.md)         | Pending unification | Unified omnibox hub, Home-to-Search transition, blank search, and results                 |
-| [For You](../../android/design/features/for-you.md)                           | Pending unification | Inbox entry, unread dot, card deck and dock, custom directions, dismissal, reminders      |
-| [Conversation](../../android/design/features/conversation.md)                 | Pending unification | Transcript, app bar, triggers, reading/auto-read, runs, recovery, Find, Resources, rules  |
-| [Conversation content](../../android/design/features/conversation-content.md) | Pending unification | Markdown/GFM, inline HTML, math, tables, inline media, code, diagrams, HTML preview       |
-| [Conversation cards](../../android/design/features/conversation-cards.md)     | Pending unification | Trusted links, resource & action cards, Browser, Device, Connector, Banking, MCP, Options |
-| [Mail review](../../android/design/features/mail-review.md)                   | Pending unification | Single-draft and batch mail review, bounce breakdown, selection, and bulk actions         |
-| [Composer](../../android/design/features/composer.md)                         | Pending unification | Input layout, short windows, voice input, quotes, drafts, attachments, send & queue       |
-| [Workflows](../../android/design/features/workflows.md)                       | Pending unification | Workflow catalog, detail, editor, automations, and schedule editor                        |
-| [Connectors](../../android/design/features/connectors.md)                     | Pending unification | Connector catalog, service detail, accounts, access policy, firewall, authorization       |
-| [Custom connectors](../../android/design/features/custom-connectors.md)       | Pending unification | Custom HTTP and MCP connector creation, editing, sharing, deletion, and presentation      |
-| [Computers](../../android/design/features/computers.md)                       | Pending unification | Okou Cloud Computers concurrency, device catalog, setup, presence, access, and sharing    |
-| [Remote sessions](../../android/design/features/remote-sessions.md)           | Pending unification | Full-window remote desktop, desktop tools, remote terminal, and session recovery          |
-| [Artifacts](../../android/design/features/artifacts.md)                       | Pending unification | Artifact catalog, preview framing, continuous browsing, unified Find, and quoting         |
-| [Document viewers](../../android/design/features/document-viewers.md)         | Pending unification | Markdown, text/code/JSON, structure views, tabular CSV/TSV & SQLite, diffs, archives      |
-| [Media viewers](../../android/design/features/media-viewers.md)               | Pending unification | Image viewer & details, video/audio playback, PDF viewer, and hosted presentations        |
-| [Sharing](../../android/design/features/sharing.md)                           | Pending unification | Shared link-visibility contract, conversation snapshots, artifact export & access         |
-| [Settings](features/settings.md)                                              | Unified             | Overview, preferences & sync, Personal instructions, time zone, tools, licenses           |
-| [Models](features/models.md)                                                  | Unified             | Model picker, subscriptions & limits, and subscription token usage                        |
-| [Credits](features/credits.md)                                                | Unified             | Read-only credit balance, member balances, and credit usage                               |
-| [Notifications](features/notifications.md)                                    | Unified             | Notification setting, permission timing, tray appearance, tap routing, and sync           |
-| [Developer options](../../android/design/features/developer-options.md)       | Pending unification | Build commit, feature switches, run debug logs, push diagnostics and recent push records  |
-| [Home screen](../../android/design/features/home-screen.md)                   | Pending unification | Quick-entry routing, App Shortcuts, Quick Settings Tiles, and home-screen widgets         |
-| [App updates](../../android/design/features/app-updates.md)                   | Pending unification | Check timing, Settings indicator and entry, downloads, and required updates               |
+| Chapter                                                   | Scope                                                                                     |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| [Workspace](features/workspace.md)                        | Sign-in, cold start, workspace selection/switching, sensitive actions, and sign-out       |
+| [Inbox](features/inbox.md)                                | Header, bottom bar, filters, chat & Project rows, working spinner, gestures, Undo         |
+| [Workspace search](features/workspace-search.md)          | Unified omnibox hub, Home-to-Search transition, blank search, and results                 |
+| [For You](features/for-you.md)                            | Inbox entry, unread dot, card deck and dock, custom directions, dismissal, reminders      |
+| [Conversation](features/conversation.md)                  | Transcript, app bar, triggers, reading/auto-read, runs, recovery, Find, Resources, rules  |
+| [Conversation content](features/conversation-content.md)  | Markdown/GFM, inline HTML, math, tables, inline media, code, diagrams, HTML preview       |
+| [Conversation cards](features/conversation-cards.md)      | Trusted links, resource & action cards, Browser, Device, Connector, Banking, MCP, Options |
+| [Mail review](features/mail-review.md)                    | Single-draft and batch mail review, bounce breakdown, selection, and bulk actions         |
+| [Composer](features/composer.md)                          | Input layout, short windows, voice input, quotes, drafts, attachments, send & queue       |
+| [Workflows](features/workflows.md)                        | Workflow catalog, detail, editor, automations, and schedule editor                        |
+| [Connectors](features/connectors.md)                      | Connector catalog, service detail, accounts, access policy, firewall, authorization       |
+| [Custom connectors](features/custom-connectors.md)        | Custom HTTP and MCP connector creation, editing, sharing, deletion, and presentation      |
+| [Computers](features/computers.md)                        | Okou Cloud Computers concurrency, device catalog, setup, presence, access, and sharing    |
+| [Remote sessions](features/remote-sessions.md)            | Full-window remote desktop, desktop tools, remote terminal, and session recovery          |
+| [Artifacts](features/artifacts.md)                        | Artifact catalog, preview framing, continuous browsing, unified Find, and quoting         |
+| [Document viewers](features/document-viewers.md)          | Markdown, text/code/JSON, structure views, tabular CSV/TSV & SQLite, diffs, archives      |
+| [Media viewers](features/media-viewers.md)                | Image viewer & details, video/audio playback, PDF viewer, and hosted presentations        |
+| [Sharing](features/sharing.md)                            | Shared link-visibility contract, conversation snapshots, artifact export & access         |
+| [Settings](features/settings.md)                          | Overview, preferences & sync, Personal instructions, time zone, tools, licenses           |
+| [Models](features/models.md)                              | Model picker, subscriptions & limits, and subscription token usage                        |
+| [Credits](features/credits.md)                            | Read-only credit balance, member balances, and credit usage                               |
+| [Notifications](features/notifications.md)                | Notification setting, permission timing, tray appearance, tap routing, and sync           |
+| [Developer options](features/developer-options.md)        | Build commit, feature switches, run debug logs, push diagnostics, and iOS Debug catalog   |
+| [Home screen](features/home-screen.md)                    | Quick-entry routing, App Shortcuts, Control Center / QS Tiles, and home/lock widgets      |
+
+### 4. Platform-only specifications
+
+| Platform | Chapter                                            | Scope                                                                  |
+| -------- | -------------------------------------------------- | ---------------------------------------------------------------------- |
+| Android  | [App updates](platform/android/app-updates.md)     | Check timing, Settings indicator and entry, Play/APK downloads, and required updates |
 
 ## What belongs in `mobile/design/`
 
@@ -122,8 +122,6 @@ against the spec. Design and implementation may share one PR.
   - Keep Android-only or iOS-only capabilities in `platform/android/` or
     `platform/ios/` (or in brief `### Android` / `### iOS` callouts inside a
     shared feature chapter when the divergence is small).
-  - Never keep two copies of the same chapter across `mobile/design/` and
-    `android/design/`.
 - **Describe behavior, not plumbing:**
   - Name standard platform components where they define the design (such as
     Material 3 `TopAppBar`, `ListItem`, `FilterChip`, `OutlinedTextField`,

@@ -44,7 +44,7 @@ import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.state.ConnectorDirectoryScope
-import ai.okou.android.state.rememberConnectorPermissionsOpen
+import ai.okou.android.state.rememberSavedBoolean
 import ai.okou.android.visibleSearchRows
 import ai.okou.android.workspaceHubListBottomPadding
 import ai.okou.android.workspaceSearchEmptyBottomPadding
@@ -329,7 +329,7 @@ fun ConnectorDetailHost(
                                 ?: state.visibleConnected?.get(selected)?.entry
                     }
                 }
-            var permissionsOpen by rememberConnectorPermissionsOpen(selected.wireKey)
+            var permissionsOpen by key(selected.wireKey) { rememberSavedBoolean() }
             val supportsPermissions = selected is ConnectorTarget.Builtin
             val current = matchingState ?: ConnectorUiState()
             val now =

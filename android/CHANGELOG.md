@@ -1,5 +1,44 @@
 # Changelog
 
+## [0.214.4](https://github.com/okou-ai/okou/compare/android-v0.214.3...android-v0.214.4) (2026-12-25)
+
+
+### Documentation
+
+* **mobile:** finish mobile/design unification, shared ci, and ios reconnect copy ([#59471](https://github.com/okou-ai/okou/issues/59471)) ([5ee3899](https://github.com/okou-ai/okou/commit/5ee3899cf73a925797f72a29eac235d24bf331b5))
+
+
+### Refactoring
+
+* **android:** replace scalar saved-state wrappers with bounded primitives ([#59568](https://github.com/okou-ai/okou/issues/59568)) ([e182a5b](https://github.com/okou-ai/okou/commit/e182a5b4767d3b4cc6cf47405f30e2df26465828))
+
+## [0.214.3](https://github.com/okou-ai/okou/compare/android-v0.214.2...android-v0.214.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* **platform:** refine local panel agent lifecycle, subscriptions, and ui primitives ([#59468](https://github.com/okou-ai/okou/issues/59468)) ([8c43267](https://github.com/okou-ai/okou/commit/8c4326756c2ae5c5e90367e6c1c9c13aad624254))
+
+
+### Performance Improvements
+
+* **android:** defer button pressed fill animation to draw phase ([#59534](https://github.com/okou-ai/okou/issues/59534)) ([7240482](https://github.com/okou-ai/okou/commit/7240482d6f1477e2a83a46efa333913f812a9e92))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
+## [0.214.2](https://github.com/okou-ai/okou/compare/android-v0.214.1...android-v0.214.2) (2026-12-25)
+
+
+### Performance Improvements
+
+* **android:** defer workspace search ground animation to draw phase and sync with transition ([#59530](https://github.com/okou-ai/okou/issues/59530)) ([9376c7b](https://github.com/okou-ai/okou/commit/9376c7bcd2723889a85872eebab33c5a8a40a808))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.214.1](https://github.com/okou-ai/okou/compare/android-v0.214.0...android-v0.214.1) (2026-12-24)
 
 

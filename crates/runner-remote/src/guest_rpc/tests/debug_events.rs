@@ -133,7 +133,7 @@ async fn debug_events_reach_axiom_with_host_run_id_and_valid_sequences_after_rpc
     let ingest = server
         .mock_async(|when, then| {
             when.method(POST)
-                .path("/v1/datasets/vm0-agent-run-events-dev/ingest")
+                .path("/v1/ingest/vm0-agent-run-events-dev")
                 .header("authorization", "Bearer example-axiom-token")
                 .json_body(json!([{
                     "_time": host_time,
@@ -149,7 +149,7 @@ async fn debug_events_reach_axiom_with_host_run_id_and_valid_sequences_after_rpc
         })
         .await;
     let (sink, guard) = crate::debug_events::Sink::start_with_clock(
-        server.url("/v1/datasets/vm0-agent-run-events-dev/ingest"),
+        server.url("/v1/ingest/vm0-agent-run-events-dev"),
         "example-axiom-token".into(),
         clock.reader(),
     )

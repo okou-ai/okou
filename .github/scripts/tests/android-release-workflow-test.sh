@@ -517,6 +517,29 @@ assert '!name.startsWith("lintAnalyze")' in root_build_gradle
 assert '!(name.startsWith("minify") && name.endsWith("WithR8"))' in root_build_gradle
 assert 'outputs.doNotCacheIf(' in root_build_gradle
 
+# All Android validation jobs share cone-mode sparse-checkout covering Gradle, scripts, and lint inputs.
+expected_android_sparse_paths = [
+    '.github/scripts',
+    'android',
+    'crates/okou-node-android',
+    'docs/android',
+    'docs/ios',
+    'ios/Okou/Resources/Fonts',
+    'mobile/design',
+    'scripts',
+    'turbo/packages/api-contracts/src/validators/fixtures',
+    'turbo/packages/core/src',
+]
+for sparse_job_name in (*validation_jobs, 'instrumentation-avd'):
+    checkout_step, = (
+        s for s in android[sparse_job_name]['steps'] if s.get('uses', '').startswith('actions/checkout@')
+    )
+    assert checkout_step['with'].get('sparse-checkout-cone-mode', True) is True, sparse_job_name
+    assert checkout_step['with'].get('sparse-checkout', '').splitlines() == expected_android_sparse_paths, (
+        sparse_job_name,
+        checkout_step['with'].get('sparse-checkout'),
+    )
+
 # Only Debug lint and the two R8 validation checkouts use a fixed version name and code.
 ci_version, = (s for s in android['lint']['steps'] if s.get('name') == 'Set stable Android CI version')
 assert 'if' not in ci_version and not ci_version.get('continue-on-error', False)
@@ -1976,6 +1999,35 @@ assert [(step['with']['artifact-ids'], step['with']['path']) for step in retrace
     ('${{ needs.release-smoke-apk.outputs.retrace-artifact-id }}', 'release-evidence/apk'),
     ('${{ needs.release-smoke-aab.outputs.retrace-artifact-id }}', 'release-evidence/aab'),
 ]
+for smoke_job_name, fmt in (('release-smoke-apk', 'apk'), ('release-smoke-aab', 'aab')):
+    steps = android[smoke_job_name]['steps']
+    verify_step, = (s for s in steps if s.get('id') == 'release-artifacts')
+    evidence_step, = (s for s in steps if s.get('id') == 'smoke-evidence')
+    assert verify_step['env']['SMOKE_OUTCOME'] == '${{ steps.release-smoke.outcome }}'
+    evidence_paths = evidence_step['with']['path'].splitlines()
+    assert evidence_paths == [
+        'android/build/reports/release/',
+        f'!android/build/reports/release/**/okou-android-*-unsigned.{fmt}',
+    ], (smoke_job_name, evidence_paths)
+    # Verify tested-app.<fmt> is removed on success and preserved on failure for retrace-failure.
+    for outcome, expect_tested in (('success', False), ('failure', True)):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            repo_dir = Path(tmp_dir)
+            (repo_dir / 'android').mkdir()
+            (repo_dir / 'android/version.txt').write_text('0.0.1\n')
+            rel_dir = repo_dir / 'android/build/reports/release/run.fixture'
+            rel_dir.mkdir(parents=True)
+            (rel_dir / f'okou-android-0.0.1-unsigned.{fmt}').write_bytes(b'unsigned')
+            (rel_dir / 'okou-android-0.0.1-mapping.txt.gz').write_bytes(b'mapping')
+            tested_pkg = rel_dir / f'tested-app.{fmt}'
+            tested_pkg.write_bytes(b'signed')
+            subprocess.run(
+                ['bash', '-ec', verify_step['run']],
+                cwd=repo_dir,
+                env=dict(os.environ, RELEASE_ARTIFACTS=str(rel_dir), SMOKE_OUTCOME=outcome),
+                check=True,
+            )
+            assert tested_pkg.exists() is expect_tested, (smoke_job_name, outcome)
 
 # Both release and instrumentation run Gradle concurrently with SDK staging.
 # Neither tool can finish until both have started. A surviving child would keep the pipe open.
@@ -2096,6 +2148,141 @@ for step in (smoke_apk, device_step):
 for failure, expected in (('gradlew', 41), ('sdkmanager', 42), ('cancel', 143), ('cancel-restore', 143)):
     check_parallel_build(smoke_aab, failure, expected)
 check_parallel_build(device_step, 'emulator-always', 1)
+
+# Exercise test-release.sh post-Gradle parallel signing/verification + emulator smoke overlap.
+def check_post_build_overlap(fmt, scenario, expected_rc):
+    with tempfile.TemporaryDirectory() as temp:
+        work = Path(temp)
+        android_dir = work / 'android'
+        scripts_dir = android_dir / 'scripts'
+        artifacts_scripts = work / '.github/scripts/artifacts'
+        scripts_dir.mkdir(parents=True)
+        artifacts_scripts.mkdir(parents=True)
+        shutil.copyfile(root / 'android/scripts/test-release.sh', scripts_dir / 'test-release.sh')
+        (android_dir / 'version.txt').write_text('0.0.1\n')
+        keytool = work / 'keytool'
+        keytool.write_text('''#!/usr/bin/env bash
+set -eu
+while [[ $# -gt 0 ]]; do
+  if [[ $1 == -keystore ]]; then
+    printf 'fake-keystore' > "$2"
+    exit 0
+  fi
+  shift
+done
+exit 1
+''')
+        keytool.chmod(0o755)
+        bundletool = work / 'bundletool.jar'
+        bundletool.write_bytes(b'bundletool')
+        if fmt == 'apk':
+            (android_dir / 'app/build/outputs/mapping/release').mkdir(parents=True)
+            (android_dir / 'app/build/outputs/mapping/release/mapping.txt').write_text('map\n')
+            build_script = artifacts_scripts / 'build-okou-android-apk.sh'
+            build_script.write_text('''#!/usr/bin/env bash
+set -eu
+mkdir -p "$2"
+echo unsigned > "$2/okou-android-$1-unsigned.apk"
+echo mapping > "$2/okou-android-$1-mapping.txt.gz"
+''')
+            sign_script = artifacts_scripts / 'sign-okou-android-apk.sh'
+            sign_script.write_text('''#!/usr/bin/env bash
+set -eu
+cp "$2" "$3"
+''')
+        else:
+            (android_dir / 'app/build/outputs/bundle/play').mkdir(parents=True)
+            (android_dir / 'app/build/outputs/bundle/play/app-play.aab').write_bytes(b'unsigned-aab')
+            (android_dir / 'app/build/outputs/mapping/play').mkdir(parents=True)
+            (android_dir / 'app/build/outputs/mapping/play/mapping.txt').write_text('map\n')
+            build_script = artifacts_scripts / 'build-okou-android-aab.sh'
+            build_script.write_text('#!/usr/bin/env bash\nexit 0\n')
+            sign_script = artifacts_scripts / 'sign-okou-android-aab.sh'
+            sign_script.write_text('''#!/usr/bin/env bash
+set -eu
+trap 'echo sign-term > "$FIXTURE/sign.term"; exit 143' TERM
+touch "$FIXTURE/sign.started"
+if [[ $SCENARIO == smoke-fails-early ]]; then
+  until [[ -e $FIXTURE/smoke.exiting ]]; do sleep 0.01; done
+  sleep 0.1
+fi
+if [[ $SCENARIO == verifier-fails ]]; then
+  until [[ -e $FIXTURE/smoke.started ]]; do sleep 0.01; done
+  exit 37
+fi
+cp "$1" "$2"
+touch "$FIXTURE/sign.done"
+''')
+        for script in (build_script, sign_script):
+            script.chmod(0o755)
+        (scripts_dir / 'verify-release-pair.py').write_text('''import os, pathlib, sys, time
+fixture = pathlib.Path(os.environ["FIXTURE"])
+(fixture / "verify.started").touch()
+if os.environ["SCENARIO"] == "verifier-fails":
+    deadline = time.monotonic() + 5
+    while not (fixture / "smoke.started").exists() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert (fixture / "smoke.started").exists()
+    sys.exit(37)
+pathlib.Path(sys.argv[5]).write_text("ok\\n")
+''')
+        (scripts_dir / 'check-release-api.py').write_text('''import os, pathlib
+(pathlib.Path(os.environ["FIXTURE"]) / "api.done").touch()
+''')
+        (scripts_dir / 'release-smoke.py').write_text('''import os, pathlib, signal, sys, time
+fixture = pathlib.Path(os.environ["FIXTURE"])
+scenario = os.environ["SCENARIO"]
+def on_term(_sig, _frame):
+    (fixture / "smoke.term").touch()
+    sys.exit(143)
+signal.signal(signal.SIGTERM, on_term)
+(fixture / "smoke.args").write_text("\\n".join(sys.argv[1:]) + "\\n")
+(fixture / "smoke.started").touch()
+if scenario == "smoke-fails-early":
+    (fixture / "smoke.exiting").touch()
+    sys.exit(29)
+if scenario == "verifier-fails":
+    time.sleep(30)
+if scenario == "both-pass":
+    deadline = time.monotonic() + 5
+    while not (fixture / "api.done").exists() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert (fixture / "api.done").exists(), "verifier did not run concurrently with smoke"
+''')
+        env = dict(
+            os.environ,
+            PATH=f"{work}:{os.environ['PATH']}",
+            FIXTURE=str(work),
+            SCENARIO=scenario,
+            OKOU_BUNDLETOOL_JAR=str(bundletool),
+            GITHUB_OUTPUT=str(work / 'github-output'),
+        )
+        result = subprocess.run(
+            ['bash', str(scripts_dir / 'test-release.sh'), '--format', fmt],
+            cwd=work, env=env, text=True, capture_output=True, timeout=10,
+        )
+        assert result.returncode == expected_rc, (fmt, scenario, result.returncode, result.stdout, result.stderr)
+        rel_dir = Path((work / 'github-output').read_text().strip().split('=', 1)[1])
+        smoke_args = (work / 'smoke.args').read_text().splitlines()
+        if fmt == 'apk':
+            assert str(rel_dir / 'tested-app.apk') in smoke_args, smoke_args
+        else:
+            assert str(rel_dir / 'okou-android-0.0.1-unsigned.aab') in smoke_args, smoke_args
+            assert str(rel_dir / 'tested-app.aab') not in smoke_args, smoke_args
+        if scenario == 'both-pass':
+            assert (rel_dir / f'tested-app.{fmt}').is_file()
+            assert (rel_dir / 'pair-identity.json').is_file()
+            assert (work / 'api.done').is_file()
+        elif scenario == 'verifier-fails':
+            assert (work / 'smoke.term').is_file(), (fmt, 'smoke was not terminated gracefully')
+        elif scenario == 'smoke-fails-early':
+            assert (rel_dir / f'tested-app.{fmt}').is_file(), (fmt, 'tested-app missing for retrace-failure')
+            assert not (work / 'sign.term').exists(), (fmt, 'signing should finish cleanly when smoke fails')
+
+for fmt in ('apk', 'aab'):
+    check_post_build_overlap(fmt, 'both-pass', 0)
+    check_post_build_overlap(fmt, 'verifier-fails', 37)
+    check_post_build_overlap(fmt, 'smoke-fails-early', 29)
 
 def device_args(shard):
     return [
@@ -2372,7 +2559,7 @@ fi
         'scripts/check-saved-state.test.py',
         'scripts/check-compose-effects.test.py',
         'scripts/check-resources.test.py',
-        'scripts/check-design-docs.test.py',
+        '../scripts/check-mobile-design-docs.test.py',
         'scripts/check-module-layers.test.py',
         'scripts/check-jvm-test-counts.test.py',
         'scripts/generate-open-source-licenses.test.py',
@@ -2380,7 +2567,7 @@ fi
         'scripts/check-saved-state.py',
         'scripts/check-compose-effects.py',
         'scripts/check-resources.py',
-        'scripts/check-design-docs.py',
+        '../scripts/check-mobile-design-docs.py',
         'scripts/check-module-layers.py',
         '../.github/scripts/checks/android_launcher.py ..',
     }, invoked

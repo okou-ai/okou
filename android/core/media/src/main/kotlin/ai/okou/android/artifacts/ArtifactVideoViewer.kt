@@ -6,10 +6,9 @@ import ai.okou.android.pageBottomInset
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.rememberSystemAnimationScale
-import ai.okou.android.state.rememberArtifactMediaMuted
-import ai.okou.android.state.rememberArtifactMediaOpened
-import ai.okou.android.state.rememberArtifactMediaPosition
-import ai.okou.android.state.rememberArtifactMediaSpeed
+import ai.okou.android.state.rememberSavedBoolean
+import ai.okou.android.state.rememberSavedFloat
+import ai.okou.android.state.rememberSavedLong
 import androidx.annotation.OptIn
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
@@ -74,10 +73,10 @@ fun VideoViewerPage(
     animationScale: Float = rememberSystemAnimationScale(),
     pagingFocus: ViewerPagingFocus = ViewerPagingFocus(),
     chrome: ViewerPageChrome = ViewerPageChrome(),
-    playerOpened: MutableState<Boolean> = rememberArtifactMediaOpened(),
-    playbackPosition: MutableLongState = rememberArtifactMediaPosition(),
-    playbackSpeed: MutableFloatState = rememberArtifactMediaSpeed(),
-    muted: MutableState<Boolean> = rememberArtifactMediaMuted(),
+    playerOpened: MutableState<Boolean> = rememberSavedBoolean(),
+    playbackPosition: MutableLongState = rememberSavedLong(),
+    playbackSpeed: MutableFloatState = rememberSavedFloat(1f),
+    muted: MutableState<Boolean> = rememberSavedBoolean(),
 ) {
     val thumbnail = source.thumbnail
     val localFileState = source.localFileState

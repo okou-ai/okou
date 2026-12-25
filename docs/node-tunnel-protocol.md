@@ -680,9 +680,19 @@ relative to that directory, even for a project inside a larger repository.
   Renames appear as delete/add pairs. Submodules are ignored.
 - `GET /v1/fs/git/diff?path=&file=&kind=` → `{text}` containing a unified
   patch for one staged, unstaged or untracked file.
+- `GET /v1/fs/git/file?path=&file=` → `{text}` for one UTF-8 working copy file.
 
-Desktop and standalone nodes also expose local coding agent status and approval
-handling under `svc:local-agent` (mapped to the Control `fs` permission).
+Reads time out after 10 seconds and reject output above 512 KiB or 1,000
+status entries. A 422 includes a reason such as `not_repository` or `too_large`.
+Older nodes can return 404 or 405. The client can keep showing the folder basename.
+
+Directory archives are intentionally not part of `svc:fs`; directory transfer
+uses rsync over `svc:exec`.
+
+### `svc:local-agent`
+
+Desktop and standalone nodes expose local coding agent status and approval
+handling under `svc:local-agent` (mapped to the Control `exec` permission).
 External Claude Code, Codex CLI, and Antigravity (`agy`) hooks forward events
 over a same-UID Unix domain socket via `okou-node hook-relay`, keeping project
 directories untouched and failing open on disconnect or timeout (`130s` hook
@@ -700,14 +710,6 @@ message?}` resolves a pending Claude Code or Codex `PermissionRequest` hold.
   or `404 {code: "not_found"}`.
 - `GET /v1/local-agent/hooks` → `{claude, codex, antigravity}` install/health
   statuses (`ready`, `missing`, `outdated`, `untrusted`, `cli_not_found`).
-- `GET /v1/fs/git/file?path=&file=` → `{text}` for one UTF-8 working copy file.
-
-Reads time out after 10 seconds and reject output above 512 KiB or 1,000
-status entries. A 422 includes a reason such as `not_repository` or `too_large`.
-Older nodes can return 404 or 405. The client can keep showing the folder basename.
-
-Directory archives are intentionally not part of `svc:fs`; directory transfer
-uses rsync over `svc:exec`.
 
 ### `svc:terminal`
 

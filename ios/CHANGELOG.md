@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.131.3](https://github.com/okou-ai/okou/compare/ios-v0.131.2...ios-v0.131.3) (2026-12-25)
+
+
+### Documentation
+
+* **mobile:** finish mobile/design unification, shared ci, and ios reconnect copy ([#59471](https://github.com/okou-ai/okou/issues/59471)) ([5ee3899](https://github.com/okou-ai/okou/commit/5ee3899cf73a925797f72a29eac235d24bf331b5))
+
 ## [0.131.2](https://github.com/okou-ai/okou/compare/ios-v0.131.1...ios-v0.131.2) (2026-12-25)
 
 

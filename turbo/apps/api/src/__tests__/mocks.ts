@@ -56,7 +56,6 @@ type SignalTimerDelayMock = Mock<
 type SyncMock = Mock<(...args: unknown[]) => void>;
 type UnknownMock = Mock<(...args: unknown[]) => unknown>;
 type AxiomSdkConstructor = typeof import("@axiomhq/js").Axiom;
-type AxiomTelemetryMode = (dataset?: string) => false | "sdk-stub" | "http";
 type AxiomSdkClient = InstanceType<AxiomSdkConstructor>;
 type AxiomSdkConstructorArguments = ConstructorParameters<AxiomSdkConstructor>;
 type ResendConstructorArguments = ConstructorParameters<
@@ -131,7 +130,7 @@ export interface ApiTestMocks {
   };
   readonly clerkRetryJitter: (value: number) => () => void;
   readonly axiom: {
-    readonly useRealTelemetry: Mock<AxiomTelemetryMode>;
+    readonly useRealTelemetry: Mock<() => boolean>;
     readonly clientError: Mock<(error: Error) => void>;
     readonly clients: AxiomSdkClientMock[];
     readonly flush: AsyncMock;
@@ -369,7 +368,7 @@ type AxiomJSTransportMock = Readonly<Record<string, never>>;
 
 const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
   const axiom = {
-    useRealTelemetry: vi.fn<AxiomTelemetryMode>(),
+    useRealTelemetry: vi.fn<() => boolean>(),
     clientError: vi.fn<(error: Error) => void>(),
     clients: [],
     flush: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
@@ -1550,7 +1549,7 @@ vi.mock("../signals/external/axiom", async () => {
       dataset: string,
       events: readonly Record<string, unknown>[],
     ) => {
-      return apiTestMocks.axiom.useRealTelemetry(dataset)
+      return apiTestMocks.axiom.useRealTelemetry()
         ? actual.ingestToAxiom(dataset, events)
         : apiTestMocks.axiom.ingest(dataset, events);
     },
@@ -1571,10 +1570,7 @@ async function createAxiomSdkMock() {
         ...args: AxiomSdkConstructorArguments
       ) => AxiomSdkClientMock | AxiomSdkClient
     >(function (options) {
-      if (
-        apiTestMocks.axiom.useRealTelemetry() === "http" ||
-        apiTestMocks.axiomLogging.useRealTransport()
-      ) {
+      if (apiTestMocks.axiomLogging.useRealTransport()) {
         return new actual.Axiom(options);
       }
       apiTestMocks.axiom.clientError.mockImplementation((error: Error) => {
@@ -1653,14 +1649,7 @@ export async function withRealAxiomLoggingForTest(
 }
 
 export function useAxiomTelemetrySdkStub(): void {
-  apiTestMocks.axiom.useRealTelemetry.mockReturnValue("sdk-stub");
-}
-
-export function useAxiomTelemetryHttp(onlyDataset: string): void {
-  // Scope buffered writes while keeping dataset naming and flushing real.
-  apiTestMocks.axiom.useRealTelemetry.mockImplementation((dataset) => {
-    return dataset === undefined || dataset === onlyDataset ? "http" : false;
-  });
+  apiTestMocks.axiom.useRealTelemetry.mockReturnValue(true);
 }
 
 export function getApiTestMocks(): ApiTestMocks {

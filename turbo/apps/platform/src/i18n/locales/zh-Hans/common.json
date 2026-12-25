@@ -5241,6 +5241,7 @@
     "agentsUnsupported": "更新 Okou Node 以查看本地 Agent",
     "agentsWaiting": "{{n}} 个待审批",
     "allow": "允许",
+    "approvalActionFailed": "未能发送审批结果，请重试或直接在终端中响应。",
     "cancel": "取消",
     "clean": "无改动",
     "cleanHint": "这个文件夹里的改动会显示在这里。",

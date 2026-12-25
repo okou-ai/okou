@@ -13,6 +13,7 @@ import { requiredAttachmentSource$ } from "../attachment-download-source.ts";
 import { eventBodyPlan } from "./parse-body-blocks.ts";
 import { onRef } from "../utils.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
+import { hasMermaidNodes, mermaidRuntime$ } from "../mermaid-diagram.ts";
 
 /** Pass the committed DOM owner's lifetime directly to the click action. */
 export class GenerateMessagePdfEvent extends Event {
@@ -108,12 +109,16 @@ const generatePdfContent$ = command(
     });
     const features = await get(featureSwitches$);
     signal.throwIfAborted();
+    const mermaidRuntime = input.trees.some(hasMermaidNodes)
+      ? get(mermaidRuntime$)
+      : undefined;
     return await generateMessagePdfBlob(
       sources,
       {
         imageUrls,
         fileCards,
         htmlPreview: features[FeatureSwitchKey.MarkdownHtmlPreview] && "chat",
+        mermaidRuntime,
       },
       signal,
     );

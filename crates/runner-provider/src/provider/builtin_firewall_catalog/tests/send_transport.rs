@@ -215,7 +215,7 @@ async fn assert_send_failure_recovers_unchanged_cache_without_axiom_warning(
     let ingest = axiom
         .mock_async(|when, then| {
             when.method(httpmock::Method::POST)
-                .path("/v1/datasets/vm0-web-logs-test/ingest");
+                .path("/v1/ingest/vm0-web-logs-test");
             then.status(200);
         })
         .await;
@@ -308,7 +308,7 @@ async fn send_failures_share_degradation_with_body_reads_and_preserve_genuine_wa
     let ingest = axiom
         .mock_async(move |when, then| {
             when.method(httpmock::Method::POST)
-                .path("/v1/datasets/vm0-web-logs-test/ingest");
+                .path("/v1/ingest/vm0-web-logs-test");
             then.respond_with(move |request: &HttpMockRequest| {
                 let events: Vec<Value> = serde_json::from_slice(request.body_ref()).unwrap();
                 sink.lock().unwrap().extend(events);

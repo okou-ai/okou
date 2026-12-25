@@ -43,15 +43,3 @@ fun rememberWorkflowConnectorVisit(): MutableState<WorkflowConnectorVisit?> =
     ) {
         mutableStateOf(null)
     }
-
-@Composable
-internal fun rememberWorkflowEditorReturnFocus(
-    workflowId: String?,
-    initialFocus: String?,
-): MutableState<String?> = rememberSaveable(workflowId) { mutableStateOf(initialFocus) }
-
-@Composable
-internal fun rememberWorkflowDiscardConfirmation(
-    workflowId: String?,
-    editing: Boolean,
-): MutableState<Boolean> = rememberSaveable(workflowId, editing) { mutableStateOf(false) }

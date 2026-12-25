@@ -2,6 +2,7 @@
 
 use std::sync::Mutex;
 
+use runner_network::axiom_ingest::edge_ingest_url;
 use serde_json::{Map, Value};
 use tokio::sync::mpsc;
 use tracing::field::{Field, Visit};
@@ -39,10 +40,7 @@ pub(crate) fn init_with_base_url(
     let (tx, mut rx) = mpsc::unbounded_channel();
     let guard_tx = tx.clone();
     let client = reqwest::Client::new();
-    let url = format!(
-        "{}/v1/datasets/vm0-web-logs-{suffix}/ingest",
-        base_url.trim_end_matches('/')
-    );
+    let url = edge_ingest_url(base_url, &format!("vm0-web-logs-{suffix}"));
     let token = token.to_owned();
     let task = tokio::spawn(async move {
         while let Some(message) = rx.recv().await {

@@ -67,8 +67,7 @@ not precedent for adding another one.
 - `docs/app/`: browser application behavior, React/ccstate, styling,
   and application testing.
 - `mobile/design/`: unified iOS and Android product design specification
-  (principles, shared UX rules, feature contracts, and platform-only specs;
-  remaining Android chapters in `android/design/` migrate here incrementally).
+  (principles, shared UX rules, feature contracts, and platform-only specs).
 - `docs/ios/`: native iOS development, ccstate, design, testing, and verification.
 - `docs/android/`: native Android development, state ownership, and testing.
 - `docs/desktop/`: native Desktop application behavior, testing, and release contracts.
@@ -191,8 +190,7 @@ What to check, what to accept, and a link to the owning guide.
   concurrency, shared design sources, and service/release boundaries.
 - [Mobile design specification](../mobile/design/README.md): unified mobile
   product design principles, UX flows, copy, and verification contracts shared
-  across iOS and Android (remaining unmigrated Android chapters live under
-  `android/design/` and are indexed in `mobile/design/README.md`).
+  across iOS and Android.
 - [Android Design System](android/android-design-system.md): Android engineering
   design-system guide: shared mobile design/copy parity on Material 3 mechanics, Web
   color roles, tokens, Lucide assets, composable index, platform boundaries, and catalog.

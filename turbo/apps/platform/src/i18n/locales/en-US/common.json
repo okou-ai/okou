@@ -5266,6 +5266,7 @@
     "agentsUnsupported": "Update Okou Node to view local agents",
     "agentsWaiting": "{{n}} waiting for approval",
     "allow": "Allow",
+    "approvalActionFailed": "Could not send decision. Try again or respond in the terminal.",
     "cancel": "Cancel",
     "clean": "No changes",
     "cleanHint": "Edits in this folder will appear here.",

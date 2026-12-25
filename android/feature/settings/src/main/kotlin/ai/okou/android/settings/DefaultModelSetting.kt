@@ -27,8 +27,8 @@ import ai.okou.android.feature.settings.R
 import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberOkouHaptics
-import ai.okou.android.state.rememberModelPickerPage
-import ai.okou.android.state.rememberSettingsChoiceFocus
+import ai.okou.android.state.rememberSavedEnum
+import ai.okou.android.state.rememberSavedKey
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -209,9 +209,9 @@ fun ModelPickerSheet(
     catalogReadStartedAt: TimeMark? = null,
     snackbar: SnackbarHostState? = null,
 ) {
-    val focusedModel = rememberSettingsChoiceFocus()
+    val focusedModel = rememberSavedKey()
     val backFocus = remember { FocusRequester() }
-    var page by rememberModelPickerPage()
+    var page by rememberSavedEnum(ModelPickerPage.Settings)
     SettingsSheet(
         page = page,
         pageDepth = { it.ordinal },

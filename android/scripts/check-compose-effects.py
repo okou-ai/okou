@@ -92,7 +92,6 @@ OUTLINED_TEXT_FIELD_ALLOWED = frozenset(
 # The selection field and compact, inline actions own their button layout.
 BUTTON_ALLOWED = frozenset(
     {
-        Path("core/ui/src/main/kotlin/ai/okou/android/designsystem/components/actions/OkouButton.kt"),
         Path("core/ui/src/main/kotlin/ai/okou/android/designsystem/components/actions/OkouProviderButton.kt"),
         Path("core/ui/src/main/kotlin/ai/okou/android/OkouFormControls.kt"),
         Path("core/ui/src/main/kotlin/ai/okou/android/WorkspaceFeedbackHost.kt"),

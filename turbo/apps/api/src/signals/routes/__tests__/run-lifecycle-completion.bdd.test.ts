@@ -34,6 +34,7 @@ import { runnersStartupRoutes } from "../runners-startup";
 import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
 import { webhooksAgentHealthUsageRoutes } from "../webhooks-agent-health-usage";
 import { webhooksAgentStorageRoutes } from "../webhooks-agent-storage";
+import { captureAblyPublications } from "./helpers/ably-publications";
 import { storageTextFile } from "./helpers/api-bdd-storage-files";
 import { readProjectedChatEvents } from "./helpers/chat-event-test-reader";
 import { memoryArchive } from "./helpers/public-runner-memory";
@@ -47,7 +48,6 @@ const {
   runnersHeartbeatApi,
   runsCancelApi,
   webhooksAgentCompleteApi,
-  captureRunContextIngest,
   userPreferencesApi,
   setDebugSwitch,
   enableDebugRun,
@@ -466,10 +466,14 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
     async () => {
       const setup = await setupNativeRunMember();
       await enableDebugRun(setup.actor);
-      const ingest = captureRunContextIngest();
       const first = await setup.launchChatRun({
         prompt: "Initialized run that later times out",
         model: CLAUDE_MODEL,
+      });
+      expect(first.execution).toMatchObject({
+        cliAgentType: "claude-code",
+        modelUsageProvider: CLAUDE_MODEL,
+        debugRun: true,
       });
 
       const cliSessionId = `init-session-${first.runId}`;
@@ -509,6 +513,10 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       expect(failedRun.status).toBe("failed");
       expect(failedRun.failureReason).toBe("unknown");
 
+      const terminal = await setup.terminalEvents(first);
+      expect(terminal).toMatchObject([
+        { eventType: "run.failed", failureReason: "unknown" },
+      ]);
       const lateRecovery = await accept(
         webhooksAgentCompleteApi.complete({
           headers: sandboxHeaders(first.execution.sandboxToken),
@@ -520,26 +528,14 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         }),
         [200],
       );
-      expect(ingest.completions(first.runId)).toMatchObject([
-        {
-          status: "failed",
-          orgId: setup.actor.orgId,
-          chatThreadId: first.threadId,
-          failureReason: "unknown",
-          framework: "claude-code",
-          triggerSource: "web",
-          runnerHostname: setup.registeredRunner.hostname,
-          runnerId: setup.registeredRunner.runnerId,
-          runnerHeartbeatGeneration: setup.registeredRunner.heartbeatGeneration,
-          sandboxStartupPath: null,
-          startedAt: expect.any(String),
-        },
-      ]);
       expect(lateRecovery.body).toStrictEqual({
         success: true,
         status: "failed",
       });
 
+      await expect(setup.terminalEvents(first)).resolves.toStrictEqual(
+        terminal,
+      );
       const continued = await setup.launchChatRun({
         prompt: "Continue initialized timed-out conversation",
         threadId: first.threadId,
@@ -603,12 +599,11 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
   );
 
   it(
-    "run-lifecycle-completion.bdd-001 cancels a running Run despite an Axiom rejection and treats repeat cancellation as settled",
+    "run-lifecycle-completion.bdd-001 publishes a cooperative cancellation and settles repeat requests with one terminal event",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
       await enableDebugRun(setup.actor);
-      const ingest = captureRunContextIngest({ rejectCompletion: true });
       const launched = await setup.launchChatRun({
         prompt: "Long task to cancel",
         model: CLAUDE_MODEL,
@@ -636,8 +631,12 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         (await setup.readRunOutcome(launched.threadId, launched.runId)).status,
       ).toBe("running");
 
-      context.mocks.ably.publish.mockClear();
-      context.mocks.ably.channelGet.mockClear();
+      expect(launched.execution).toMatchObject({
+        cliAgentType: "claude-code",
+        modelUsageProvider: CLAUDE_MODEL,
+        debugRun: true,
+      });
+      const publications = captureAblyPublications(context);
 
       const firstCancel = await setup.cancelRun(launched.runId);
       expect(firstCancel.status).toBe("cancelled");
@@ -645,14 +644,13 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         (await setup.readRunOutcome(launched.threadId, launched.runId)).status,
       ).toBe("cancelled");
 
-      expect(context.mocks.ably.channelGet).toHaveBeenCalledWith(
-        `runner-group:${setup.group}`,
-      );
-      expect(context.mocks.ably.publish).toHaveBeenCalledWith("cancel", {
-        runId: launched.runId,
-        mode: "cooperative",
+      expect(publications).toContainEqual({
+        channel: `runner-group:${setup.group}`,
+        name: "cancel",
+        data: { runId: launched.runId, mode: "cooperative" },
       });
-
+      const terminal = await setup.terminalEvents(launched);
+      expect(terminal).toMatchObject([{ eventType: "run.cancelled" }]);
       signIn(setup.actor);
       const repeatCancel = await accept(
         runsCancelApi.cancel({
@@ -663,34 +661,19 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       );
       expect(repeatCancel.status).toBe(200);
       expect(repeatCancel.body.status).toBe("cancelled");
-      expect(ingest.completions(launched.runId)).toMatchObject([
-        {
-          status: "cancelled",
-          orgId: setup.actor.orgId,
-          chatThreadId: launched.threadId,
-          failureReason: null,
-          framework: "claude-code",
-          triggerSource: "web",
-          selectedModel: CLAUDE_MODEL,
-          runnerHostname: setup.registeredRunner.hostname,
-          runnerId: setup.registeredRunner.runnerId,
-          runnerHeartbeatGeneration: setup.registeredRunner.heartbeatGeneration,
-          sandboxStartupPath: null,
-          startedAt: expect.any(String),
-        },
-      ]);
-      expect(ingest.context(launched.runId)).toHaveLength(1);
+      await expect(setup.terminalEvents(launched)).resolves.toStrictEqual(
+        terminal,
+      );
     },
   );
 
   it(
-    "run-lifecycle-completion.bdd-008 (1/2) preserves one completion snapshot across storage output replays and late failure",
+    "run-lifecycle-completion.bdd-008 (1/2) preserves one completion event across storage output replays and late failure",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
       const objects = installInMemoryStorageObjects();
       await enableDebugRun(setup.actor);
-      const ingest = captureRunContextIngest();
 
       const launched = await setup.launchChatRun({
         prompt: "Write memory",
@@ -786,8 +769,13 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         launched.runId,
       );
       expect(runAfterComplete.status).toBe("completed");
-      expect(launched.execution.cliAgentType).toBe("claude-code");
-
+      expect(launched.execution).toMatchObject({
+        cliAgentType: "claude-code",
+        modelUsageProvider: CLAUDE_MODEL,
+        debugRun: true,
+      });
+      const terminal = await setup.terminalEvents(launched);
+      expect(terminal).toMatchObject([{ eventType: "run.completed" }]);
       const replays = [
         output,
         { ...output, version: memory.versionId },
@@ -825,26 +813,9 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         success: true,
         status: "completed",
       });
-      expect(ingest.completions(launched.runId)).toMatchObject([
-        {
-          status: "completed",
-          orgId: setup.actor.orgId,
-          chatThreadId: launched.threadId,
-          failureReason: null,
-          framework: "claude-code",
-          triggerSource: "web",
-          modelProvider: "claude-code-oauth-token",
-          modelRuntimeProvider: "claude-code-oauth-token",
-          modelRuntimeModel: CLAUDE_MODEL,
-          selectedModel: CLAUDE_MODEL,
-          runnerHostname: setup.registeredRunner.hostname,
-          runnerId: setup.registeredRunner.runnerId,
-          runnerHeartbeatGeneration: setup.registeredRunner.heartbeatGeneration,
-          sandboxStartupPath: "home",
-          startedAt: expect.any(String),
-        },
-      ]);
-      expect(ingest.context(launched.runId)).toHaveLength(1);
+      await expect(setup.terminalEvents(launched)).resolves.toStrictEqual(
+        terminal,
+      );
       const runAfterLateFailure = await setup.readRunOutcome(
         launched.threadId,
         launched.runId,
@@ -854,7 +825,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
     },
   );
 
-  it("leaves diagnostics off when Debug is visible without a logging window", async () => {
+  it("keeps the initial Runner dispatch outside a later debug window", async () => {
     const setup = await setupNativeRunMember();
     await accept(
       userPreferencesApi.update({
@@ -864,7 +835,6 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       [400],
     );
     await setDebugSwitch(setup.actor, true);
-    const ingest = captureRunContextIngest();
     const launched = await setup.launchChatRun({ prompt: "Check diagnostics" });
     expect(launched.execution.debugRun).toBeFalsy();
     await accept(
@@ -883,11 +853,12 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
     );
     launched.trackedEntry.done = true;
     expect(completed.body.status).toBe("completed");
-    expect(ingest.context(launched.runId)).toStrictEqual([]);
-    expect(ingest.completions(launched.runId)).toStrictEqual([]);
+    await expect(setup.terminalEvents(launched)).resolves.toMatchObject([
+      { eventType: "run.completed" },
+    ]);
   });
 
-  it("stops logging at the exact deadline even when Debug stays visible", async () => {
+  it("dispatches without debug mode at the exact deadline even when Debug stays visible", async () => {
     const setup = await setupNativeRunMember();
     await setDebugSwitch(setup.actor, true);
     const start = now();
@@ -903,14 +874,14 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
     expect(saved.body.debugRunUntil).toBe(
       new Date(start + 60_000).toISOString(),
     );
-    const ingest = captureRunContextIngest();
     const launched = await withMockNowForTest(start + 60_000, () => {
       return setup.launchChatRun({ prompt: "Check expiry" });
     });
     expect(launched.execution.debugRun).toBeFalsy();
     expect((await setup.cancelRun(launched.runId)).status).toBe("cancelled");
-    expect(ingest.context(launched.runId)).toStrictEqual([]);
-    expect(ingest.completions(launched.runId)).toStrictEqual([]);
+    await expect(setup.terminalEvents(launched)).resolves.toMatchObject([
+      { eventType: "run.cancelled" },
+    ]);
   });
 
   it(

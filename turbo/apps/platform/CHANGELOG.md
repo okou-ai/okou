@@ -14,6 +14,49 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1359.4](https://github.com/okou-ai/okou/compare/app-v0.1359.3...app-v0.1359.4) (2026-12-25)
+
+
+### Performance Improvements
+
+* **platform:** lazy load mermaid-lite on first diagram render ([#59566](https://github.com/okou-ai/okou/issues/59566)) ([2eee7b0](https://github.com/okou-ai/okou/commit/2eee7b0f00360c96fcda286172929f00527729cb))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.110.2
+    * @okouai/core bumped to 8.1033.4
+    * @okouai/ui bumped to 1.35.3
+
+## [0.1359.3](https://github.com/okou-ai/okou/compare/app-v0.1359.2...app-v0.1359.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* **platform:** refine local panel agent lifecycle, subscriptions, and ui primitives ([#59468](https://github.com/okou-ai/okou/issues/59468)) ([8c43267](https://github.com/okou-ai/okou/commit/8c4326756c2ae5c5e90367e6c1c9c13aad624254))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1033.3
+    * @okouai/ui bumped to 1.35.2
+
+## [0.1359.2](https://github.com/okou-ai/okou/compare/app-v0.1359.1...app-v0.1359.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **local-agent:** fix claude, codex and antigravity hooks, status and approvals ([#59512](https://github.com/okou-ai/okou/issues/59512)) ([ec40150](https://github.com/okou-ai/okou/commit/ec4015036d21f2ecf7d1dba4dec064411f671c6e))
+
+
+### Performance Improvements
+
+* **app:** rebalance test-app shards with weighted lpt and file balance ([#59517](https://github.com/okou-ai/okou/issues/59517)) ([6bfd298](https://github.com/okou-ai/okou/commit/6bfd298c05e914b63ea1fac99075e046d912200c))
+
 ## [0.1359.1](https://github.com/okou-ai/okou/compare/app-v0.1359.0...app-v0.1359.1) (2026-12-25)
 
 

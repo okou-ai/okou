@@ -9,7 +9,7 @@ import ai.okou.android.rememberPagerSettlement
 import ai.okou.android.rememberSystemAnimationScale
 import ai.okou.android.state.ArtifactImageViewerState
 import ai.okou.android.state.rememberArtifactImageViewerState
-import ai.okou.android.state.rememberImageViewerExpanded
+import ai.okou.android.state.rememberSavedBoolean
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -63,7 +63,7 @@ fun ImageViewerGroup(
     settlement: PagerSettlement = rememberPagerSettlement(pager),
     activeKey: Any = settlement.settledPage,
     itemKey: ((Int) -> Any)? = null,
-    expandedState: MutableState<Boolean> = rememberImageViewerExpanded(),
+    expandedState: MutableState<Boolean> = rememberSavedBoolean(),
     toolbar: @Composable (Boolean, () -> Unit) -> Unit,
     content:
         @Composable

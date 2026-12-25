@@ -157,7 +157,7 @@ dots, the Unread filter and counts on collapsed Projects. A confirmed empty
 snapshot is valid. Without a snapshot, the Unread filter waits for a result
 before showing an empty state. A successful indicators read replaces the snapshot.
 Running indicators and run controls still require live responses. See the
-[Inbox read rules](design/features/inbox.md#reads-and-local-state).
+[Inbox read rules](../mobile/design/features/inbox.md#reads-and-local-state).
 
 Signed archive URLs are confined to a snapshot fetch, and credentials belong to
 the authentication owner. Personal Instructions saves use the separate intent
@@ -301,11 +301,11 @@ reply stays visible.
 The CommonMark reader renders replies as selectable native text and code with
 horizontally scrolling tables. It renders safe inline HTML such as `<br>` and
 `<strong>…</strong>` as line breaks and bold text. Unknown, unsafe or malformed
-tags stay literal. See [Markdown formatting](design/features/conversation-content.md#markdown-formatting).
+tags stay literal. See [Markdown formatting](../mobile/design/features/conversation-content.md#markdown-formatting).
 
 Thumbnails can load while reading. Links and viewers open on user action.
 Tap an attachment to open it and page through that message's attachments.
-Tap a rendered [Mermaid diagram](design/features/conversation-content.md#code-and-diagrams)
+Tap a rendered [Mermaid diagram](../mobile/design/features/conversation-content.md#code-and-diagrams)
 to pan and zoom in a single-image viewer. The viewer shows the preview while
 it renders a larger image and keeps the preview if rendering fails. Back
 returns to the conversation from either viewer.
@@ -593,38 +593,38 @@ ambiguity with local declarations. `By`, `BySelector` and `UiObject2`, including
 
 Reviewed `ai.okou.android.state` boundary files own first-party Bundle metadata and both
 journal-backed editor adapters: `app/src/main/kotlin/ai/okou/android/state/SavedUiState.kt` for
-app-shell/feature metadata, `core/media/src/main/kotlin/ai/okou/android/state/MediaSavedState.kt`
-for shared media viewer restoration metadata (`rememberArtifactBrowserFocusReturn`,
-`rememberArtifactMediaOpened`, `rememberArtifactMediaPosition`, `rememberImageViewerExpanded`,
-`rememberArtifactImageViewerState`, `rememberArtifactWebScroll`),
+app-shell/feature metadata, `app/src/debug/kotlin/ai/okou/android/state/CatalogSavedState.kt` for
+debug-only catalog page history (`rememberCatalogPages`),
+`core/media/src/main/kotlin/ai/okou/android/state/MediaSavedState.kt`
+for shared media viewer restoration metadata (`ArtifactImageViewpoint`,
+`ArtifactImageViewerState`, `rememberArtifactImageViewerState`),
 `core/ui/src/main/kotlin/ai/okou/android/state/CoreUiSavedState.kt`
-for shared UI controls (`rememberSettingsFlag`, `rememberSettingsChoiceFocus`,
-`rememberMermaidSourceExpansion`, `rememberDirectoryOpeningRow`, `rememberDirectoryReturnFocus`),
+for shared bounded scalar/enum/key primitives (`rememberSavedBoolean`,
+`rememberSavedNullableBoolean`, `rememberSavedInt`, `rememberSavedLong`, `rememberSavedFloat`,
+`rememberSavedEnum`, `rememberSavedNullableEnum`, `rememberSavedKey`, `rememberPageStateHolder`)
+and directory return focus (`rememberDirectoryOpeningRow`, `rememberDirectoryReturnFocus`),
 `feature/artifacts/src/main/kotlin/ai/okou/android/state/ArtifactsSavedState.kt` for artifacts
 catalog and preview metadata (`ArtifactCatalogOpening`, `ArtifactPageState`,
 `rememberArtifactPageState`, `rememberArtifactPageHolder`, `ArtifactPreviewPageHistory`,
 `restoreArtifactPreviewMode`),
 `feature/connectors/src/main/kotlin/ai/okou/android/state/ConnectorsSavedState.kt` for
-connectors UI metadata (`ConnectorDirectoryState`, `rememberConnectorDirectory`,
-`rememberConnectorPermissionsOpen`),
+connectors UI metadata (`ConnectorDirectoryState`, `rememberConnectorDirectory`),
 `feature/remote-devices/src/main/kotlin/ai/okou/android/state/RemoteDevicesSavedState.kt` for
 Computers directory metadata (`ComputersDirectoryScope`, `ComputersDirectoryState`,
 `rememberComputersDirectory`),
 `feature/settings/src/main/kotlin/ai/okou/android/state/SettingsSavedState.kt` for settings
 destinations, open-source license metadata, and the Personal Instructions journal text-field
-adapter (`SettingsDestination`, `rememberLicenseDetailId`, `rememberLicenseSearchInput`,
-`rememberJournalTextField`),
-`feature/updates/src/main/kotlin/ai/okou/android/state/UpdatesSavedState.kt` for update host
-workspace/details state (`rememberUpdateWorkspaceState`), and
+adapter (`SettingsDestination`, `rememberLicenseSearchInput`, `rememberJournalTextField`), and
 `feature/workflows/src/main/kotlin/ai/okou/android/state/WorkflowsSavedState.kt` for workflows
 UI metadata (`WorkflowTab`, `WorkflowScope`, `WorkflowDraftAction`, `WorkflowDraftReturn`,
-`WorkflowConnectorVisit`, `rememberWorkflowConnectorVisit`, `rememberWorkflowEditorReturnFocus`,
-`rememberWorkflowDiscardConfirmation`). Text stays in its existing private
+`WorkflowConnectorVisit`, `rememberWorkflowConnectorVisit`). Text stays in its existing private
 journal; native selection is restored only after that body is available. Raw saveable APIs and
-provider writes outside the explicit reviewed per-module `BOUNDARIES` allowlist fail
+provider writes outside the explicit reviewed per-module `BOUNDARIES` allowlist—as well as stale
+`BOUNDARIES` entries that no longer exist or no longer reference restricted APIs—fail
 `scripts/check-saved-state.py`, including handle creation factories, aliases and qualified
-references. Future `:feature:*` modules that introduce saved UI metadata add their own single
-reviewed `<Feature>SavedState.kt` path to `BOUNDARIES` in code review. This source-policy check
+references. Future `:feature:*` modules that need custom `Saver`s add their own single
+reviewed `<Feature>SavedState.kt` path to `BOUNDARIES` in code review; simple scalar, enum, and
+capped-key UI flags reuse the bounded primitives in `CoreUiSavedState.kt`. This source-policy check
 does not infer arbitrary Kotlin data flow or inspect dependencies' internal providers.
 
 `MainActivity` checks the entire app-owned saved Bundle after its superclass
@@ -901,12 +901,14 @@ bash scripts/test-release.sh --format aab
 
 The emulator requires read/write access to `/dev/kvm` and port 5580. CI retains
 the `android-release-smoke-apk-api35-<revision>` and
-`android-release-smoke-aab-api35-<revision>` artifacts for one day. If the
-signature check fails, the emulator has not started yet. To repeat the check
-without an emulator, extract `tested-app.apk` (or `tested-app.aab`) and the
-matching `*-mapping.txt.gz` from the same run, decompress the mapping as
-`mapping.txt` and run `python3 scripts/check-release-api.py tested-app.apk mapping.txt`
-(or `--channel play` for AAB) from `android/`. The artifact also contains the
+`android-release-smoke-aab-api35-<revision>` artifacts for one day, omitting the
+duplicate unsigned package unconditionally and pruning `tested-app.apk` (or
+`tested-app.aab`) when smoke passes (the unsigned package and R8 mapping remain
+in `okou-android-release-<revision>` / `okou-android-play-<revision>`). On
+failure, the smoke artifact retains `tested-app.apk` (or `tested-app.aab`) and
+the matching `*-mapping.txt.gz` for `retrace-failure` and offline signature
+checks (`python3 scripts/check-release-api.py tested-app.apk mapping.txt`, or
+`--channel play` for AAB, from `android/`). The artifact also contains the
 payload verification receipt, `art-verify.txt`, `installed-splits.json` (for AAB),
 and any UI hierarchy and emulator diagnostics captured during the run.
 
@@ -999,7 +1001,8 @@ run. Fork and Dependabot PRs, as well as reusable capture callers that omit R2
 secrets, build from source without R2 credentials.
 
 Ordinary change selection (`scripts/ci-changed.sh`) includes Android sources and
-linked docs (`docs/android/`, `docs/docs.md`), native JNI crate inputs,
+linked docs (`docs/android/`, `docs/docs.md`, `mobile/design/`,
+`scripts/check-mobile-design-docs*`), native JNI crate inputs,
 `android.yml` / `android-node.yml` workflow and APK/launcher scripts, shared
 Geist font assets, and Android version validator fixtures
 (`turbo/packages/api-contracts/src/validators/fixtures/`). Six jobs run the
@@ -1063,7 +1066,7 @@ published solely by `module-tests` on a successful main push (`publish-test`):
 - `android-gradle-dependencies/unit-test-v1/<os>-<arch>/<wrapper-hash>.tar.zst`:
   `caches/modules-2/files-2.1` delta for JVM unit-test, `:checks`, Spotless, and
   lint dependencies, restored in parallel on `app-jvm-tests`, `module-tests`,
-  `lint`, and `release-smoke-aab` via non-overwriting merge. On a main refresh
+  and `lint` via non-overwriting merge. On a main refresh
   `module-tests` skips unpacking the stale overlay so obsolete versions do not
   accumulate, and only publishes when `dependencies-v2` was restored and
   recorded its baseline file manifest.
@@ -1252,7 +1255,7 @@ downloads and immediate required updates. The store listing remains available
 when an in-app flow is unavailable. Debug and the website APK use
 `:feature:updates` for discovery, verification, installation and both package
 installation permissions. Both show the installed version, progress and recovery
-actions in the [native update panel](design/features/app-updates.md).
+actions in the [native update panel](../mobile/design/platform/android/app-updates.md).
 The bundle check does not verify availability on a Play track. Confirm rollout
 availability separately before raising the shared Android minimum version.
 
@@ -1614,7 +1617,7 @@ an attached run, Computers, artifacts, workspace files and directories, skills
 and templates. Before saving the complete draft to the server, Android checks
 that every attachment has an upload reference and that the local journal has
 persisted the current draft.
-See [Draft persistence](design/features/composer.md#draft-persistence).
+See [Draft persistence](../mobile/design/features/composer.md#draft-persistence).
 
 Android preserves unsynced local edits during reads. Sending frees the editor
 without recording a deletion. Only acceptance queues a reset of the submitted

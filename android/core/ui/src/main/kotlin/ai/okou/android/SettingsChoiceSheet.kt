@@ -2,7 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.designsystem.components.listsandrows.OkouGroupedItem
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
-import ai.okou.android.state.rememberSettingsChoiceFocus
+import ai.okou.android.state.rememberSavedKey
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -166,7 +166,7 @@ fun settingsChoicePanelContent(
     selectionPending: Boolean = false,
     content: @Composable ((String) -> Modifier) -> Unit,
 ): @Composable () -> Unit {
-    val focusedKey = rememberSettingsChoiceFocus()
+    val focusedKey = rememberSavedKey()
     val inputMode = LocalInputModeManager.current
     val topPadding = if (isShortWindowHeight()) 8.dp else 0.dp
     return {

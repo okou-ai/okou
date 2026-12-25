@@ -99,6 +99,18 @@ jobs:
     steps:
       - &android-checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            .github/scripts
+            android
+            crates/okou-node-android
+            docs/android
+            docs/ios
+            ios/Okou/Resources/Fonts
+            mobile/design
+            scripts
+            turbo/packages/api-contracts/src/validators/fixtures
+            turbo/packages/core/src
       - &android-java
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -350,7 +362,7 @@ jobs:
       SHARD_INDEX: ${{ matrix.shard }}
       SHARD_COUNT: ${{ strategy.job-total }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *android-checkout
       - name: Fetch complete history for versioned builds
         run: >-
           git -c protocol.version=2 fetch --no-tags --no-recurse-submodules
@@ -522,6 +534,7 @@ jobs:
         if: ${{ !cancelled() && (steps.release-smoke.outcome == 'success' || steps.release-smoke.outputs.release-directory != '') }}
         env:
           RELEASE_ARTIFACTS: ${{ steps.release-smoke.outputs.release-directory }}
+          SMOKE_OUTCOME: ${{ steps.release-smoke.outcome }}
         run: |
           version=$(cat android/version.txt)
           if [[ -z "$RELEASE_ARTIFACTS" ||
@@ -529,6 +542,9 @@ jobs:
                 ! -s "$RELEASE_ARTIFACTS/okou-android-$version-mapping.txt.gz" ]]; then
             echo '::error::Missing unsigned Android Release APK or R8 mapping'
             exit 1
+          fi
+          if [[ "$SMOKE_OUTCOME" == success ]]; then
+            rm -f "$RELEASE_ARTIFACTS/tested-app.apk"
           fi
       - name: Retain the unsigned Release APK and R8 mapping
         if: ${{ !cancelled() && steps.release-artifacts.outcome == 'success' }}
@@ -547,7 +563,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-release-smoke-apk-api35-${{ github.sha }}${{ github.run_attempt != '1' && format('-attempt-{0}', github.run_attempt) || '' }}
-          path: android/build/reports/release/
+          path: |
+            android/build/reports/release/
+            !android/build/reports/release/**/okou-android-*-unsigned.apk
           if-no-files-found: warn
           retention-days: 1
       - *report-r2-gradle-cache
@@ -587,6 +605,7 @@ jobs:
         if: ${{ !cancelled() && (steps.release-smoke.outcome == 'success' || steps.release-smoke.outputs.release-directory != '') }}
         env:
           RELEASE_ARTIFACTS: ${{ steps.release-smoke.outputs.release-directory }}
+          SMOKE_OUTCOME: ${{ steps.release-smoke.outcome }}
         run: |
           version=$(cat android/version.txt)
           if [[ -z "$RELEASE_ARTIFACTS" ||
@@ -594,6 +613,9 @@ jobs:
                 ! -s "$RELEASE_ARTIFACTS/okou-android-$version-mapping.txt.gz" ]]; then
             echo '::error::Missing unsigned Android Play AAB or R8 mapping'
             exit 1
+          fi
+          if [[ "$SMOKE_OUTCOME" == success ]]; then
+            rm -f "$RELEASE_ARTIFACTS/tested-app.aab"
           fi
       - name: Retain the unsigned Play AAB and R8 mapping
         if: ${{ !cancelled() && steps.release-artifacts.outcome == 'success' }}
@@ -612,7 +634,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-release-smoke-aab-api35-${{ github.sha }}${{ github.run_attempt != '1' && format('-attempt-{0}', github.run_attempt) || '' }}
-          path: android/build/reports/release/
+          path: |
+            android/build/reports/release/
+            !android/build/reports/release/**/okou-android-*-unsigned.aab
           if-no-files-found: warn
           retention-days: 1
       - *report-r2-gradle-cache
@@ -891,4 +915,4 @@ jobs:
         run: |
           set -euo pipefail
           prefix="native-results/android-native-results-${GITHUB_SHA}-shard-"
-          python3 android/scripts/check-native-results.py "${prefix}0" 26 "${prefix}1" "${prefix}2"
+          python3 android/scripts/check-native-results.py "${prefix}0" 25 "${prefix}1" "${prefix}2"

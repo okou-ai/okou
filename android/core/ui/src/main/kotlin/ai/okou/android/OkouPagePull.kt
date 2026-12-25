@@ -1,7 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.designsystem.foundations.OkouMotion
-import ai.okou.android.state.rememberPreviewWindowOpened
+import ai.okou.android.state.rememberSavedBoolean
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
@@ -91,7 +91,7 @@ fun OkouPreviewWindowPage(
     content: @Composable (dismiss: () -> Unit) -> Unit,
 ) {
     // A recreated window is already open; only the first one rises.
-    var opened by rememberPreviewWindowOpened()
+    var opened by rememberSavedBoolean()
     val scope = rememberCoroutineScope()
     val latestDismissed by rememberUpdatedState(onDismissed)
     val pull = remember { WindowPagePull(scope, opened) { latestDismissed() } }

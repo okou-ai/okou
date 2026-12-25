@@ -25,6 +25,8 @@ import {
 import {
   createMermaidDiagramRegistry,
   embedMermaidSignals,
+  hasMermaidNodes,
+  mermaidRuntime$,
 } from "../mermaid-diagram.ts";
 import {
   createPatchPreviewRegistry,
@@ -117,8 +119,15 @@ export function createSharedThreadRichContentSignals(
       if (preview) {
         embedMarkdownHtmlPreviews(tree, location.href);
       }
+      const mermaidRuntime = hasMermaidNodes(tree)
+        ? get(mermaidRuntime$)
+        : undefined;
       await Promise.all([
-        embedMermaidSignals(tree, diagrams.prepare),
+        mermaidRuntime
+          ? embedMermaidSignals(tree, (code) => {
+              return diagrams.prepare(code, mermaidRuntime);
+            })
+          : undefined,
         embedPatchPreviews(tree, patches.prepare),
       ]);
       embedHostedSiteCards(tree);

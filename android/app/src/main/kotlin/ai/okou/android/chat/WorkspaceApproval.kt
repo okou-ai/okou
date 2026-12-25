@@ -222,14 +222,7 @@ private fun GmailApprovalLogo() {
                 .value
         } else null
     OkouLogoTile(OkouSpace.section) {
-        val size = OkouIconSize.partnerLogo
-        val icon = (mark as? ConnectorMailProviderMark)?.icon
-        if (icon == null)
-            Icon(painterResource(UiR.drawable.okou_ic_mail), null, Modifier.size(size))
-        else
-            ConnectorMark(icon, size) {
-                Icon(painterResource(UiR.drawable.okou_ic_mail), null, Modifier.size(size))
-            }
+        ConnectorMark((mark as? ConnectorMailProviderMark)?.icon, OkouIconSize.partnerLogo)
     }
 }
 

@@ -11,6 +11,34 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.115.5](https://github.com/okou-ai/okou/compare/api-v3.115.4...api-v3.115.5) (2026-12-25)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.110.2
+    * @okouai/core bumped to 8.1033.4
+    * @okouai/db bumped to 3.53.4
+    * @okouai/pi-agent-runtime bumped to 1.59.60
+
+## [3.115.4](https://github.com/okou-ai/okou/compare/api-v3.115.3...api-v3.115.4) (2026-12-25)
+
+
+### Bug Fixes
+
+* **platform:** refine local panel agent lifecycle, subscriptions, and ui primitives ([#59468](https://github.com/okou-ai/okou/issues/59468)) ([8c43267](https://github.com/okou-ai/okou/commit/8c4326756c2ae5c5e90367e6c1c9c13aad624254))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1033.3
+    * @okouai/db bumped to 3.53.3
+    * @okouai/pi-agent-runtime bumped to 1.59.59
+
 ## [3.115.3](https://github.com/okou-ai/okou/compare/api-v3.115.2...api-v3.115.3) (2026-12-25)
 
 

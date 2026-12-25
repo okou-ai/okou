@@ -129,7 +129,7 @@ private struct PersonalSubscriptionsContent: View {
     Section {
       if account.needsReconnect && !hasIdentityOrMetadata {
         HStack(spacing: OkouSpace.md) {
-          Text("Sign-in expired").foregroundStyle(OkouColor.destructive)
+          Text("Reconnect required").foregroundStyle(OkouColor.destructive)
           Spacer(minLength: OkouSpace.sm)
           if type.supportsDeviceAuth {
             Button("Reconnect") {
@@ -147,7 +147,7 @@ private struct PersonalSubscriptionsContent: View {
         if account.needsReconnect {
           // Without a valid sign-in there is no usage to show; one row says what to do.
           HStack(spacing: OkouSpace.md) {
-            Text("Sign-in expired").foregroundStyle(OkouColor.destructive)
+            Text("Reconnect required").foregroundStyle(OkouColor.destructive)
             if type.supportsDeviceAuth {
               Spacer(minLength: OkouSpace.sm)
               Button("Reconnect") {

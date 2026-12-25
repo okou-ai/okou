@@ -91,9 +91,12 @@ import {
 import { locale$ } from "../locale.ts";
 import { monthDayTimeFormat$ } from "../locale-formatters.ts";
 import { logger } from "../log.ts";
+import type { MermaidLiteApi } from "@okouai/mermaid-lite";
 import {
   createMermaidDiagramRegistry,
   embedMermaidSignals,
+  hasMermaidNodes,
+  mermaidRuntime$,
   type MermaidDiagramRegistry,
 } from "../mermaid-diagram.ts";
 import {
@@ -1318,23 +1321,26 @@ function collectPendingRichEmbeds(
     EventTreeRegistries,
     "chatActionContext" | "mermaidDiagrams" | "patchPreviews"
   >,
+  mermaidRuntime: Promise<MermaidLiteApi> | undefined,
 ): Promise<void>[] {
   const { chatActionContext, mermaidDiagrams, patchPreviews } = registries;
   const pendingEmbeds: Promise<void>[] = [];
   for (const { plan, tree } of prepared) {
-    const mermaidEmbed = embedMermaidSignals(tree, async (code, index) => {
-      const diagram = await mermaidDiagrams.prepare(code);
-      return plan.body.streaming
-        ? diagram
-        : {
-            ...diagram,
-            openPreview$: diagramPreview(
-              chatActionContext.threadId,
-              plan.eventId,
-              index,
-            ),
-          };
-    });
+    const mermaidEmbed = mermaidRuntime
+      ? embedMermaidSignals(tree, async (code, index) => {
+          const diagram = await mermaidDiagrams.prepare(code, mermaidRuntime);
+          return plan.body.streaming
+            ? diagram
+            : {
+                ...diagram,
+                openPreview$: diagramPreview(
+                  chatActionContext.threadId,
+                  plan.eventId,
+                  index,
+                ),
+              };
+        })
+      : undefined;
     if (mermaidEmbed !== undefined) {
       pendingEmbeds.push(mermaidEmbed);
     }
@@ -1390,7 +1396,16 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       if (prepared.length === 0) {
         return;
       }
-      const pendingEmbeds = collectPendingRichEmbeds(prepared, registries);
+      const mermaidRuntime = prepared.some(({ tree }) => {
+        return hasMermaidNodes(tree);
+      })
+        ? get(mermaidRuntime$)
+        : undefined;
+      const pendingEmbeds = collectPendingRichEmbeds(
+        prepared,
+        registries,
+        mermaidRuntime,
+      );
       if (pendingEmbeds.length > 0) {
         await Promise.all(pendingEmbeds);
         signal.throwIfAborted();

@@ -5316,6 +5316,7 @@
     "agentsUnsupported": "Actualiza Okou Node para ver los agentes locales",
     "agentsWaiting": "{{n}} pendientes de aprobación",
     "allow": "Permitir",
+    "approvalActionFailed": "No se pudo enviar la decisión. Inténtalo de nuevo o responde en la terminal.",
     "cancel": "Cancelar",
     "clean": "Sin cambios",
     "cleanHint": "Los cambios en esta carpeta aparecerán aquí.",

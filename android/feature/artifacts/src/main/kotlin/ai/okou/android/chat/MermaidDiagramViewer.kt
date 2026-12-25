@@ -14,7 +14,7 @@ import ai.okou.android.artifacts.openDocumentOutputStream
 import ai.okou.android.artifacts.rememberLocalPreviewExport
 import ai.okou.android.artifacts.shareOriginalFile
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.state.rememberImageViewerExpanded
+import ai.okou.android.state.rememberSavedBoolean
 import android.graphics.Bitmap
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
@@ -110,7 +110,7 @@ fun ChatDiagramViewer(
         rememberPagerState { 1 },
         wide,
         activeUnavailable = false,
-        expandedState = rememberImageViewerExpanded(initiallyExpanded),
+        expandedState = rememberSavedBoolean(initiallyExpanded),
         toolbar = { expanded, toggle ->
             ImageViewerToolbar(
                 UiR.string.okou_back,
