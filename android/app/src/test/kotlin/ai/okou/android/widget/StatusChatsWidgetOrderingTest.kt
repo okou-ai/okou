@@ -10,6 +10,7 @@ import ai.okou.android.completeOnExit
 import ai.okou.android.entry.HomeScreenSync
 import ai.okou.android.entry.homeSurfaceChat
 import ai.okou.android.entry.homeSurfaceIdentity
+import ai.okou.android.joinFixtureJobs
 import ai.okou.android.widget.WidgetChatState as ChatState
 import android.appwidget.AppWidgetManager
 import android.os.Looper
@@ -17,14 +18,15 @@ import android.view.View
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -243,23 +245,6 @@ class StatusChatsWidgetOrderingTest {
         backing.write(privateSnapshot())
         assertTrue(backing.hasCachedValue)
 
-        val readGate = SuspendGate()
-        val readOnMainThread = AtomicBoolean(true)
-        val gatedStore =
-            FirstReadGatedStore(backing) {
-                readOnMainThread.set(Looper.myLooper() == Looper.getMainLooper())
-                readGate.hold()
-            }
-        val publisher =
-            StatusChatsWidgetPublisher(
-                store = gatedStore,
-                untitledLabel = { "New chat" },
-                onChanged = { snapshot -> StatusChatsWidgetProvider.refreshAll(app, snapshot) },
-                ioDispatcher = Dispatchers.IO,
-            )
-        app.widgetSnapshotStoreOverride = gatedStore
-        app.widgetSnapshotPublisherOverride = publisher
-
         val manager = AppWidgetManager.getInstance(app)
         val shadowManager = shadowOf(manager)
         val widgetId =
@@ -268,32 +253,56 @@ class StatusChatsWidgetOrderingTest {
                 R.layout.widget_status_chats_signed_out,
             )
         val finished = AtomicBoolean(false)
-        val updateJob =
-            checkNotNull(
-                StatusChatsWidgetProvider()
-                    .dispatchUpdate(
-                        context = app,
-                        appWidgetManager = manager,
-                        appWidgetIds = intArrayOf(widgetId),
-                        beginAsync = { { finished.set(true) } },
-                    ),
-            )
-        var clearJob: Job? = null
-        completeOnExit(readGate.release) {
-            readGate.started.await()
-            assertFalse(readOnMainThread.get())
-            assertFalse(finished.get())
-
-            val clearEntered = CompletableDeferred<Unit>()
-            clearJob =
-                launch(Dispatchers.IO) {
-                    clearEntered.complete(Unit)
-                    publisher.clear()
+        val executor = Executors.newSingleThreadExecutor()
+        executor.asCoroutineDispatcher().use { ioDispatcher ->
+            val readGate = SuspendGate()
+            val readOnMainThread = AtomicBoolean(true)
+            val gatedStore =
+                FirstReadGatedStore(backing) {
+                    readOnMainThread.set(Looper.myLooper() == Looper.getMainLooper())
+                    readGate.hold()
                 }
-            clearEntered.await()
+            val publisher =
+                StatusChatsWidgetPublisher(
+                    store = gatedStore,
+                    untitledLabel = { "New chat" },
+                    onChanged = { StatusChatsWidgetProvider.refreshAll(app, it) },
+                    ioDispatcher = ioDispatcher,
+                )
+            app.widgetSnapshotStoreOverride = gatedStore
+            app.widgetSnapshotPublisherOverride = publisher
+
+            val updateJob =
+                checkNotNull(
+                    StatusChatsWidgetProvider()
+                        .dispatchUpdate(
+                            context = app,
+                            appWidgetManager = manager,
+                            appWidgetIds = intArrayOf(widgetId),
+                            beginAsync = { { finished.set(true) } },
+                        ),
+                )
+            val jobs = mutableListOf(updateJob)
+            try {
+                completeOnExit(readGate.release) {
+                    readGate.started.await()
+                    assertFalse(readOnMainThread.get())
+                    assertFalse(finished.get())
+
+                    val clearJob = launch(ioDispatcher) { publisher.clear() }
+                    jobs += clearJob
+                    // Drain the single-thread IO executor so publisher.clear() is guaranteed to
+                    // enter access.withLock before the held update is released.
+                    executor.submit(Runnable {}).get(5, TimeUnit.SECONDS)
+                    assertTrue(clearJob.isActive)
+                    assertEquals(0, backing.clearCount)
+                    assertNotNull(backing.peekCached())
+                }
+            } finally {
+                readGate.release.complete(Unit)
+                joinFixtureJobs(jobs)
+            }
         }
-        updateJob.join()
-        checkNotNull(clearJob).join()
 
         assertTrue(finished.get())
         val finalView = shadowManager.getViewFor(widgetId)

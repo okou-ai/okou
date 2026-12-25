@@ -10,7 +10,10 @@ import ai.okou.android.push.AndroidPushRunStatus as RunStatus
 import ai.okou.android.widget.WidgetChatState as ChatState
 import java.io.File
 import java.util.Collections
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
 import org.junit.*
@@ -427,8 +430,9 @@ class StatusChatsWidgetSnapshotTest {
         withStore(corruptFile) { recovered -> assertNull(recovered.read()) }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun renderCurrentSerializesPastReadWithClearAndReleasesLockOnFailure() = runBlocking {
+    fun renderCurrentSerializesPastReadWithClearAndReleasesLockOnFailure() = runTest {
         val privateA =
             widgetSnapshot(
                 unreadCount = 1,
@@ -436,42 +440,52 @@ class StatusChatsWidgetSnapshotTest {
             )
         store.write(privateA)
         val rendered = Collections.synchronizedList(mutableListOf<StatusChatsWidgetSnapshot?>())
-        val publisher =
-            publisher(store, onChanged = { rendered += it }, ioDispatcher = Dispatchers.Default)
+        val testDispatcher = StandardTestDispatcher(testScheduler)
         val renderGate = LatchGate()
-
-        val renderJob =
-            launch(Dispatchers.Default) {
-                publisher.renderCurrent { snapshot ->
-                    renderGate.hold(5)
-                    rendered += snapshot
+        val publisher =
+            Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { renderDispatcher ->
+                val activeDispatcher = AtomicReference<CoroutineDispatcher>(renderDispatcher)
+                val dispatcher =
+                    object : CoroutineDispatcher() {
+                        override fun dispatch(context: CoroutineContext, block: Runnable) {
+                            activeDispatcher.get().dispatch(context, block)
+                        }
+                    }
+                val subject =
+                    publisher(store, onChanged = { rendered += it }, ioDispatcher = dispatcher)
+                val renderJob =
+                    launch(renderDispatcher) {
+                        subject.renderCurrent { snapshot ->
+                            renderGate.hold(5)
+                            rendered += snapshot
+                        }
+                    }
+                val jobs = mutableListOf(renderJob)
+                try {
+                    assertTrue(renderGate.started.await(5, TimeUnit.SECONDS))
+                    activeDispatcher.set(testDispatcher)
+                    val clearJob = launch(testDispatcher) { subject.clear() }
+                    jobs += clearJob
+                    runCurrent()
+                    assertTrue(clearJob.isActive)
+                    assertEquals(0, store.clearCount)
+                    assertTrue(rendered.isEmpty())
+                } finally {
+                    renderGate.release.countDown()
+                    withContext(NonCancellable) { renderJob.join() }
+                    runCurrent()
+                    withContext(NonCancellable) { jobs.joinAll() }
                 }
+                subject
             }
-        var clearJob: Job? = null
-        try {
-            assertTrue(renderGate.started.await(5, TimeUnit.SECONDS))
-            val clearEntered = CompletableDeferred<Unit>()
-            clearJob =
-                launch(Dispatchers.Default) {
-                    clearEntered.complete(Unit)
-                    publisher.clear()
-                }
-            clearEntered.await()
-            assertTrue(rendered.isEmpty())
-        } finally {
-            renderGate.release.countDown()
-        }
-        renderJob.join()
-        clearJob.join()
 
         assertEquals(listOf(privateA, null), rendered.toList())
         assertNull(store.read())
 
-        val failure = runCatching {
+        val result = runCatching {
             publisher.renderCurrent { throw IllegalStateException("ipc failed") }
         }
-            .exceptionOrNull()
-        assertTrue(failure is IllegalStateException)
+        assertTrue(result.exceptionOrNull() is IllegalStateException)
         publisher.publish(identity, confirmedThread())
         assertEquals(listOf("t1"), store.read()?.chats?.map { it.threadId })
     }
