@@ -141,7 +141,7 @@ final class ConversationCollectionController<Content: View>: UIViewController,
     view.addSubview(collection)
     dataSource = content.makeDataSource(in: collection)
     source.anchor.isPresentedMarker = { [weak self] marker in
-      self?.isPresentedMarker(marker) ?? false
+      self?.content.isPresentedMarker(marker) ?? false
     }
     loading.install(in: self)
     registerForTraitChanges([
@@ -149,7 +149,7 @@ final class ConversationCollectionController<Content: View>: UIViewController,
       UITraitLegibilityWeight.self, UITraitDisplayScale.self,
       UITraitUserInterfaceStyle.self, UITraitHorizontalSizeClass.self
     ]) { (controller: ConversationCollectionController<Content>, _: UITraitCollection) in
-      controller.publishViewportChange()
+      controller.scrolling.publishViewportChange()
       controller.prepareRowsIfNeeded()
     }
     // Insets can synchronously lay out and commit cached rows. Finish installing the
@@ -181,7 +181,7 @@ final class ConversationCollectionController<Content: View>: UIViewController,
     loading.layout(in: view, topInset: collection.adjustedContentInset.top)
     if collection.bounds.size != lastViewportSize {
       lastViewportSize = collection.bounds.size
-      publishViewportChange()
+      scrolling.publishViewportChange()
     }
     prepareRowsIfNeeded()
     source.sendTransition?.layoutDidChange()
@@ -190,13 +190,9 @@ final class ConversationCollectionController<Content: View>: UIViewController,
 
   override func viewSafeAreaInsetsDidChange() {
     super.viewSafeAreaInsetsDidChange()
-    publishViewportChange()
+    scrolling.publishViewportChange()
     source.sendTransition?.layoutDidChange()
     publishMetrics()
-  }
-
-  private func publishViewportChange() {
-    scrolling.publishViewportChange()
   }
 
   func update(_ source: ConversationCollectionView<Content>) {
@@ -217,7 +213,7 @@ final class ConversationCollectionController<Content: View>: UIViewController,
     collection.contentInset = insets
     collection.verticalScrollIndicatorInsets = insets
     source.sendTransition?.layoutDidChange()
-    publishViewportChange()
+    scrolling.publishViewportChange()
     publishMetrics()
   }
 
@@ -239,12 +235,10 @@ final class ConversationCollectionController<Content: View>: UIViewController,
     collection?.delegate = nil
   }
 
-  private func isPresentedMarker(_ marker: ConversationRowMarker) -> Bool {
-    content.isPresentedMarker(marker)
-  }
-
   private func prepareRowsIfNeeded() {
     defer { loading.update() }
+    // The composer reports its inset after the first SwiftUI layout.
+    guard collection.bounds.height > 0, source.contentInsets.bottom > 0 else { return }
     guard !stopped, collection.bounds.width > 0 else { return }
     let width = collection.conversationRowWidth
     let category = traitCollection.preferredContentSizeCategory
@@ -334,13 +328,18 @@ final class ConversationCollectionController<Content: View>: UIViewController,
     preparedRows = nil
     appliesRows = true
     let rows = prepared.rows
+    // A cached batch can draw at the top before its completion restores the viewport.
+    let opening =
+      !displayedRows.values.contains(where: \.isMessageContent)
+      && rows.contains(where: \.isMessageContent)
+    if opening { collection.alpha = 0 }
     let ids = Set(rows.map(\.id))
     // Work summaries and follow-ups disappear in selection mode. An anchor for
     // one of those removed rows cannot override a surviving message's position.
     let preserved = source.anchor.preservedPosition.flatMap {
       ids.contains($0.messageID) ? $0 : nil
     }
-    var position = preserved ?? captureReadingPosition(retaining: ids)
+    var position = preserved ?? scrolling.captureReadingPosition(retaining: ids)
     if let current = position,
       let previous = displayedRows[current.messageID],
       let next = rows.first(where: { $0.id == current.messageID }),
@@ -382,7 +381,7 @@ final class ConversationCollectionController<Content: View>: UIViewController,
       displayedRows = displayedRows.filter { ids.contains($0.key) }
       measurements = measurements.filter { ids.contains($0.key) }
       if scrolling.sharingTrailingSpace > 0, !rows.contains(where: \.isShareSelection) {
-        setSharingTrailingSpace(0)
+        scrolling.setSharingTrailingSpace(0)
       }
       collection.layoutIfNeeded()
       // A newer source may still be measuring. Confirm only the applied snapshot.
@@ -395,31 +394,15 @@ final class ConversationCollectionController<Content: View>: UIViewController,
         measurer.prepareEarlierMarkdown()
         content.prefetchNearbyContent()
       }
-      if isScrolling {
+      let scrollingDuringUpdate = isScrolling
+      if !scrollingDuringUpdate { positionSnapshot(ids: ids, reading: position) }
+      if opening {
+        collection.layoutIfNeeded()
+        collection.alpha = 1
+      }
+      if scrollingDuringUpdate {
         publishMetrics()
         return
-      }
-      if source.sendTransition?.isActive == true {
-        let messageID = source.sendTransition?.messageID
-        let indexPath = messageID.flatMap { dataSource.indexPath(for: $0) }
-        let cell = indexPath.flatMap { collection.cellForItem(at: $0) }
-        var messageFrame = indexPath.flatMap { collection.layoutAttributesForItem(at: $0)?.frame }
-        if let id = messageID, let spacing = displayedRows[id]?.readingContentTopSpacing {
-          messageFrame?.origin.y += spacing
-          messageFrame?.size.height -= spacing
-        }
-        source.sendTransition?.presentIfReady(
-          in: ids, arrivingView: cell, messageFrame: messageFrame)
-      } else if let pendingScroll = scrolling.pendingScroll {
-        self.scrolling.pendingScroll = nil
-        scrollTo(pendingScroll.id, anchor: pendingScroll.anchor, animated: pendingScroll.animated)
-      } else if source.followsBottom {
-        source.anchor.followBottom()
-        scrollTo("conversation-bottom", anchor: .bottom, animated: false)
-      } else if let position, ids.contains(position.messageID) {
-        // Compensate before the next frame, even when SwiftUI row markers are not mounted yet.
-        restoreReadingPosition(position)
-        source.anchor.restore(position)
       }
       source.anchor.layoutDidChange()
       publishMetrics()
@@ -428,20 +411,33 @@ final class ConversationCollectionController<Content: View>: UIViewController,
     }
   }
 
+  private func positionSnapshot(ids: Set<String>, reading position: ConversationReadingPosition?) {
+    if source.sendTransition?.isActive == true {
+      let messageID = source.sendTransition?.messageID
+      let indexPath = messageID.flatMap { dataSource.indexPath(for: $0) }
+      let cell = indexPath.flatMap { collection.cellForItem(at: $0) }
+      var messageFrame = indexPath.flatMap { collection.layoutAttributesForItem(at: $0)?.frame }
+      if let id = messageID, let spacing = displayedRows[id]?.readingContentTopSpacing {
+        messageFrame?.origin.y += spacing
+        messageFrame?.size.height -= spacing
+      }
+      source.sendTransition?.presentIfReady(
+        in: ids, arrivingView: cell, messageFrame: messageFrame)
+    } else if let pendingScroll = scrolling.pendingScroll {
+      scrolling.pendingScroll = nil
+      scrollTo(pendingScroll.id, anchor: pendingScroll.anchor, animated: pendingScroll.animated)
+    } else if source.followsBottom {
+      source.anchor.followBottom()
+      scrollTo("conversation-bottom", anchor: .bottom, animated: false)
+    } else if let position, ids.contains(position.messageID) {
+      // Compensate before the next frame, even when SwiftUI row markers are not mounted yet.
+      scrolling.restoreReadingPosition(position)
+      source.anchor.restore(position)
+    }
+  }
+
   func captureReadingPosition() -> ConversationReadingPosition? {
     return scrolling.captureReadingPosition(retaining: nil)
-  }
-
-  private func captureReadingPosition(retaining ids: Set<String>?) -> ConversationReadingPosition? {
-    return scrolling.captureReadingPosition(retaining: ids)
-  }
-
-  private func restoreReadingPosition(_ position: ConversationReadingPosition) {
-    scrolling.restoreReadingPosition(position)
-  }
-
-  private func setSharingTrailingSpace(_ height: CGFloat) {
-    scrolling.setSharingTrailingSpace(height)
   }
 
   func scrollTo(_ id: String, anchor: UnitPoint, animated: Bool) {
@@ -544,7 +540,7 @@ final class ConversationCollectionController<Content: View>: UIViewController,
       } else if atBottom {
         source.anchor.followBottom()
       } else if let position {
-        restoreReadingPosition(position)
+        scrolling.restoreReadingPosition(position)
         source.anchor.restore(position)
       }
       publishMetrics()
