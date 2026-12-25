@@ -1974,11 +1974,6 @@
       "wrongMailbox": "Choose the Gmail account shown here and try again."
     },
     "holidayTemplates": {
-      "aurora": {
-        "description": "Turn the mirrors to light every lantern.",
-        "sample": "Make a mirror puzzle for kids. Reveal a different animal as each lantern lights up.",
-        "title": "Aurora mirrors"
-      },
       "booth": {
         "description": "Turn four shots into a vintage photo strip.",
         "sample": "Make a wedding photo booth. Let guests leave a note for the newlyweds and save a photo strip with the wedding date.",
@@ -2019,6 +2014,11 @@
       "reference": "Create a website based on {{title}} ({{url}}).",
       "request": "Your request",
       "summary": "Holiday cards & sites",
+      "tinsel": {
+        "description": "Turn the mirrors to light every lantern.",
+        "sample": "Make a mirror puzzle for kids. Reveal a different animal as each lantern lights up.",
+        "title": "Tinsel mirrors"
+      },
       "title": "Christmas Studio",
       "together": {
         "description": "Write in the snow and light the tree with a friend.",

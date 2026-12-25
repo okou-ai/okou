@@ -62,7 +62,13 @@ test("the studio shows its featured sites and opens a single card editor without
   ).toBeNull();
   await findAction("button", "Christmas photo booth", page);
   await findAction("button", "Snow together", page);
-  await findAction("button", "Aurora mirrors", page);
+  const mirrors = await findAction("button", "Tinsel mirrors", page);
+  expect(mirrors.querySelector("img")).toHaveAttribute(
+    "src",
+    expect.stringContaining(
+      "/christmas-tinsel-mirrors-cc79cc769dcb/tinsel.webp",
+    ),
+  );
   await findAction("button", "Starlit tree", page);
   await findAction("button", "Wish fireworks", page);
   const gallery = within(page).getByRole("region", { name: "Make a card" });

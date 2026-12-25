@@ -1969,11 +1969,6 @@
       "wrongMailbox": "Pilih akun Gmail yang tertera dan coba lagi."
     },
     "holidayTemplates": {
-      "aurora": {
-        "description": "Putar cermin untuk menyalakan semua lentera.",
-        "sample": "Buat teka-teki cermin untuk anak-anak. Tampilkan hewan berbeda setiap kali lentera menyala.",
-        "title": "Cermin aurora"
-      },
       "booth": {
         "description": "Ubah empat foto menjadi setrip foto retro.",
         "sample": "Buat bilik foto pernikahan agar tamu bisa menulis pesan untuk pengantin dan mengunduh setrip foto bertanggal.",
@@ -2014,6 +2009,11 @@
       "reference": "Buat situs berdasarkan {{title}} ({{url}}).",
       "request": "Permintaan Anda",
       "summary": "Kartu & situs liburan",
+      "tinsel": {
+        "description": "Putar cermin untuk menyalakan semua lentera.",
+        "sample": "Buat teka-teki cermin untuk anak-anak. Tampilkan hewan berbeda setiap kali lentera menyala.",
+        "title": "Cermin tinsel"
+      },
       "title": "Studio Natal",
       "together": {
         "description": "Tulis di salju dan nyalakan pohon bersama teman.",

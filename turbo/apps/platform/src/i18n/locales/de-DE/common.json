@@ -1974,11 +1974,6 @@
       "wrongMailbox": "Wähle das angezeigte Gmail-Konto und versuche es erneut."
     },
     "holidayTemplates": {
-      "aurora": {
-        "description": "Drehe die Spiegel, bis alle Laternen leuchten.",
-        "sample": "Erstelle ein Spiegelrätsel für Kinder. Mit jeder leuchtenden Laterne soll ein anderes Tier erscheinen.",
-        "title": "Polarlichtspiegel"
-      },
       "booth": {
         "description": "Erstelle einen Fotostreifen aus vier Bildern.",
         "sample": "Erstelle eine Hochzeitsfotobox mit Grüßen an das Brautpaar und Fotostreifen mit Hochzeitsdatum.",
@@ -2019,6 +2014,11 @@
       "reference": "Erstelle eine Website nach dem Vorbild von {{title}} ({{url}}).",
       "request": "Deine Wünsche",
       "summary": "Festtagskarten & Websites",
+      "tinsel": {
+        "description": "Drehe die Spiegel, bis alle Laternen leuchten.",
+        "sample": "Erstelle ein Spiegelrätsel für Kinder. Mit jeder leuchtenden Laterne soll ein anderes Tier erscheinen.",
+        "title": "Lamettaspiegel"
+      },
       "title": "Weihnachtswerkstatt",
       "together": {
         "description": "Schreibt in den Schnee und lasst den Baum leuchten.",
