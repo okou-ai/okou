@@ -59,10 +59,7 @@ import {
 import { detach, Reason } from "../../signals/utils.ts";
 import { numberFormat$ } from "../../signals/locale-formatters.ts";
 import { openAgentPhoneConnection$ } from "../../signals/okou-page/agentphone.ts";
-import {
-  loadFriendReferral$,
-  setFriendReferralOpen$,
-} from "../../signals/friend-referrals.ts";
+import { openFriendReferral$ } from "../../signals/friend-referrals.ts";
 import { AgentPhoneConnectDialog } from "./agentphone-connect-dialog.tsx";
 import { FriendReferralDialog } from "./friend-referral-dialog.tsx";
 import { GetStartedCheckinDialog } from "./get-started-checkin-dialog.tsx";
@@ -875,23 +872,18 @@ function ProgressCount({ counter }: { counter: GetStartedProgress }) {
 function QuestMenu({ counter }: { counter: GetStartedProgress }) {
   const menuOpen = useGet(getStartedMenuOpen$);
   const setMenuOpen = useSet(setGetStartedMenuOpen$);
-  const setFriendReferralOpen = useSet(setFriendReferralOpen$);
   // The phone dialog outlives the dropdown that opened it, so its connection
   // code stays with this shared owner.
   const [connectionCodeLoadable, createConnectionCode] = useLoadableSet(
     openAgentPhoneConnection$,
   );
-  const [referral, loadReferral] = useLoadableSet(loadFriendReferral$);
+  const [referral, openReferral] = useLoadableSet(openFriendReferral$);
   const pageSignal = useGet(pageSignal$);
   const requestConnectionCode = () => {
     detach(createConnectionCode(pageSignal), Reason.DomCallback);
   };
-  const reloadReferral = () => {
-    detach(loadReferral(pageSignal), Reason.DomCallback);
-  };
   const openFriendReferral = () => {
-    setFriendReferralOpen(true);
-    reloadReferral();
+    detach(openReferral(pageSignal), Reason.DomCallback);
   };
   const handoffs = useQuestHandoffs(requestConnectionCode);
 
@@ -935,7 +927,7 @@ function QuestMenu({ counter }: { counter: GetStartedProgress }) {
         data={referral.state === "hasData" ? referral.data : null}
         loading={referral.state === "loading"}
         failed={referral.state === "hasError"}
-        onRetry={reloadReferral}
+        onRetry={openFriendReferral}
       />
     </>
   );

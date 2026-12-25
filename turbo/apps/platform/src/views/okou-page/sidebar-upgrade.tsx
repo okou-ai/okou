@@ -99,9 +99,10 @@ function SidebarChristmasOfferBadge() {
   return (
     <ChristmasOfferDialog
       trigger={
+        // Positioned later sibling stays clickable above the stretched card button inside the isolated card.
         <button
           type="button"
-          className="relative z-10 inline-flex shrink-0 items-center rounded-md bg-sky-100/80 px-1.5 py-0.5 text-[11.5px] leading-3.5 font-semibold tabular-nums text-emerald-950 transition-colors hover:bg-sky-100 dark:bg-sky-950/70 dark:text-sky-100 dark:hover:bg-sky-950"
+          className="relative inline-flex shrink-0 items-center rounded-md bg-sky-100/80 px-1.5 py-0.5 text-[11.5px] leading-3.5 font-semibold tabular-nums text-emerald-950 transition-colors hover:bg-sky-100 dark:bg-sky-950/70 dark:text-sky-100 dark:hover:bg-sky-950"
         >
           {t(($) => {
             return $.billing.christmasOffer.badge;
@@ -134,12 +135,12 @@ function SidebarUpgradeCardSurface({
           ? surfaceVariants({
               interactive: true,
               className:
-                "relative flex w-full items-center gap-3 px-4 py-3 text-left",
+                "relative isolate flex w-full items-center gap-3 px-4 py-3 text-left",
             })
           : surfaceVariants({
               radius: "compact",
               className:
-                "relative flex w-full items-center gap-3 p-2.5 text-left",
+                "relative isolate flex w-full items-center gap-3 p-2.5 text-left",
             })
       }
     >

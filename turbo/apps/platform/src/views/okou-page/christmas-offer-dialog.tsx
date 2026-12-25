@@ -72,12 +72,7 @@ function ChristmasOfferCodeRow() {
   );
 }
 
-/** Modal presenting the CHRISTMAS20 holiday promo code and billing handoff. */
-export function ChristmasOfferDialog({
-  trigger,
-}: {
-  readonly trigger: ReactElement;
-}) {
+function ChristmasOfferDialogBody() {
   const { t, i18n } = useTranslation();
   const pageSignal = useGet(pageSignal$);
   const orgLoadable = useLastLoadable(org$);
@@ -91,6 +86,96 @@ export function ChristmasOfferDialog({
   };
 
   return (
+    <>
+      <div
+        aria-hidden="true"
+        className="-mx-6 -mt-6 flex h-44 items-center justify-center bg-illustration-canvas max-[360px]:-mx-5 max-[360px]:-mt-5"
+      >
+        <img
+          src={christmasOfferHeroImg}
+          alt=""
+          width={960}
+          height={640}
+          decoding="async"
+          className="h-44 w-64 max-w-full object-contain"
+        />
+      </div>
+      <DialogHeader className="min-w-0 gap-1.5 text-left">
+        <p className="text-xs font-medium text-muted-foreground">
+          {t(($) => {
+            return $.billing.christmasOffer.eyebrow;
+          })}
+        </p>
+        <DialogTitle className="break-words text-xl leading-7 font-semibold tracking-tight">
+          {t(($) => {
+            return $.billing.christmasOffer.title;
+          })}
+        </DialogTitle>
+        <DialogDescription className="text-[13.5px] leading-5 text-muted-foreground">
+          {t(($) => {
+            return $.billing.christmasOffer.description;
+          })}
+        </DialogDescription>
+      </DialogHeader>
+      <ChristmasOfferCodeRow />
+      {isAdmin && (
+        <DialogClose
+          render={
+            <Button
+              type="button"
+              size="lg"
+              className="h-auto min-h-10 w-full whitespace-normal break-words py-2 text-center"
+            />
+          }
+          onClick={handleOpenBilling}
+        >
+          {t(($) => {
+            return $.billing.christmasOffer.openBilling;
+          })}
+        </DialogClose>
+      )}
+      <div className="grid min-w-0 gap-2.5 border-t border-divider pt-4">
+        <p className="text-xs leading-5 text-muted-foreground">
+          {t(($) => {
+            return $.billing.christmasOffer.terms;
+          })}
+        </p>
+        <a
+          href={offerUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex w-fit items-center gap-1 text-xs font-medium text-foreground transition-colors hover:text-brand-text"
+        >
+          {t(($) => {
+            return $.billing.christmasOffer.exploreMusicBox;
+          })}
+          <ArrowRight aria-hidden="true" className="size-3.5" />
+        </a>
+      </div>
+      <DialogClose
+        render={
+          <IconButton
+            type="button"
+            aria-label={t(($) => {
+              return $.actions.close;
+            })}
+            className="absolute top-4 right-4 text-brand-dark-gray hover:bg-brand-charcoal/5 hover:text-brand-charcoal"
+          />
+        }
+      >
+        <X aria-hidden="true" size={18} />
+      </DialogClose>
+    </>
+  );
+}
+
+/** Modal presenting the CHRISTMAS20 holiday promo code and billing handoff. */
+export function ChristmasOfferDialog({
+  trigger,
+}: {
+  readonly trigger: ReactElement;
+}) {
+  return (
     <Dialog>
       <DialogTrigger render={trigger} />
       <DialogContent
@@ -98,84 +183,7 @@ export function ChristmasOfferDialog({
         contentClassName="gap-5 max-[360px]:p-5"
         showCloseButton={false}
       >
-        <div
-          aria-hidden="true"
-          className="-mx-6 -mt-6 flex h-44 items-center justify-center bg-illustration-canvas max-[360px]:-mx-5 max-[360px]:-mt-5"
-        >
-          <img
-            src={christmasOfferHeroImg}
-            alt=""
-            width={960}
-            height={640}
-            decoding="async"
-            className="h-44 w-64 max-w-full object-contain"
-          />
-        </div>
-        <DialogHeader className="min-w-0 gap-1.5 text-left">
-          <p className="text-xs font-medium text-muted-foreground">
-            {t(($) => {
-              return $.billing.christmasOffer.eyebrow;
-            })}
-          </p>
-          <DialogTitle className="break-words text-xl leading-7 font-semibold tracking-tight">
-            {t(($) => {
-              return $.billing.christmasOffer.title;
-            })}
-          </DialogTitle>
-          <DialogDescription className="text-[13.5px] leading-5 text-muted-foreground">
-            {t(($) => {
-              return $.billing.christmasOffer.description;
-            })}
-          </DialogDescription>
-        </DialogHeader>
-        <ChristmasOfferCodeRow />
-        {isAdmin && (
-          <DialogClose
-            render={
-              <Button
-                type="button"
-                size="lg"
-                className="h-auto min-h-10 w-full whitespace-normal break-words py-2 text-center"
-              />
-            }
-            onClick={handleOpenBilling}
-          >
-            {t(($) => {
-              return $.billing.christmasOffer.openBilling;
-            })}
-          </DialogClose>
-        )}
-        <div className="grid min-w-0 gap-2.5 border-t border-divider pt-4">
-          <p className="text-xs leading-5 text-muted-foreground">
-            {t(($) => {
-              return $.billing.christmasOffer.terms;
-            })}
-          </p>
-          <a
-            href={offerUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex w-fit items-center gap-1 text-xs font-medium text-foreground transition-colors hover:text-brand-text"
-          >
-            {t(($) => {
-              return $.billing.christmasOffer.exploreMusicBox;
-            })}
-            <ArrowRight aria-hidden="true" className="size-3.5" />
-          </a>
-        </div>
-        <DialogClose
-          render={
-            <IconButton
-              type="button"
-              aria-label={t(($) => {
-                return $.actions.close;
-              })}
-              className="absolute top-4 right-4 text-brand-dark-gray hover:bg-brand-charcoal/5 hover:text-brand-charcoal"
-            />
-          }
-        >
-          <X aria-hidden="true" size={18} />
-        </DialogClose>
+        <ChristmasOfferDialogBody />
       </DialogContent>
     </Dialog>
   );
