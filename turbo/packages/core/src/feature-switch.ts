@@ -165,6 +165,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.ImagePreviewMode]: {
+    maintainer: "ming@okou.ai",
+    description:
+      "Switch between an image dialog and the sidebar and remember the last view.",
+    enabled: false,
+    enabledUserHashes: ["3723789b"],
+  },
   [FeatureSwitchKey.ChatRunActivity]: {
     maintainer: "ethan@okou.ai",
     description:

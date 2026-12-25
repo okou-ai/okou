@@ -70,8 +70,11 @@ function twoImageChat(id = crypto.randomUUID()) {
   });
 }
 
-async function openFirstPhoto() {
+async function openFirstPhoto(
+  featureSwitches?: Parameters<typeof setupPage>[0]["featureSwitches"],
+) {
   await setupPage({
+    featureSwitches,
     context,
     path: "/chats/" + ATTACHMENT_THREAD_ID,
   });
@@ -878,7 +881,8 @@ async function gallery() {
 
 test("an uploaded photo and a library image share the dialog choice across page reloads", async () => {
   twoImageChat();
-  const photo = await openFirstPhoto();
+  const featureSwitches = { [FeatureSwitchKey.ImagePreviewMode]: true };
+  const photo = await openFirstPhoto(featureSwitches);
   click(await findNamedButton("Open in dialog", photo));
   const dialog = await screen.findByRole("dialog", {
     name: "quay.png preview",
@@ -890,9 +894,11 @@ test("an uploaded photo and a library image share the dialog choice across page 
   cleanup();
 
   privateArtwork().reply.resolve();
+  const path = "/artifacts?pnl_type=artifact&pnl_artifactId=" + artifactId;
   await setupPage({
     context: createTestRuntime(context),
-    path: "/artifacts?pnl_type=artifact&pnl_artifactId=" + artifactId,
+    featureSwitches,
+    path,
   });
   const image = await screen.findByRole("dialog", {
     name: filename + " preview",
@@ -900,11 +906,28 @@ test("an uploaded photo and a library image share the dialog choice across page 
   await expect(
     findNamedButton("Open in split view", image),
   ).resolves.toBeEnabled();
+  cleanup();
+
+  await setupPage({
+    context: createTestRuntime(context),
+    featureSwitches: { [FeatureSwitchKey.ImagePreviewMode]: false },
+    path,
+  });
+  const sidebar = await screen.findByTestId("artifact-sidebar");
+  await expect(
+    findNamedButton("Enter fullscreen", sidebar),
+  ).resolves.toBeEnabled();
+  expect(queryNamedButton("Open in dialog", sidebar)).toBeNull();
+  expect(queryNamedButton("Open in split view", sidebar)).toBeNull();
+  expect(
+    screen.queryByRole("dialog", { name: filename + " preview" }),
+  ).toBeNull();
 });
 
 test("image previews remember the dialog and returning to the sidebar across openings", async () => {
   const first = artifactFile("first.png", { contentType: "image/png" });
   await openMessageFile(context, first, {
+    featureSwitches: { [FeatureSwitchKey.ImagePreviewMode]: true },
     relatedFiles: [
       artifactFile("report.pdf", { contentType: "application/pdf" }),
       artifactFile("second.png", { contentType: "image/png" }),

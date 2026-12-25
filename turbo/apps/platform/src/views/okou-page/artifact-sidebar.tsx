@@ -1,5 +1,5 @@
 import {
-  imagePreviewDialog$,
+  imagePreviewMode$,
   toggleImagePreviewMode$,
 } from "../../signals/image-preview-mode.ts";
 import { usePanelLayoutAction } from "./use-panel-actions.ts";
@@ -369,8 +369,12 @@ function ArtifactSidebarHeader({
 
 function ImagePreviewModeButton() {
   const { t } = useTranslation();
-  const dialog = useGet(imagePreviewDialog$);
+  const mode = useGet(imagePreviewMode$);
   const toggle = usePanelLayoutAction(toggleImagePreviewMode$);
+  if (!mode) {
+    return null;
+  }
+  const dialog = mode === "dialog";
   const label = dialog
     ? t(($) => {
         return $.artifacts.actions.openSplitView;

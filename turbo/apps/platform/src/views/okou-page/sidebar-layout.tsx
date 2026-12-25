@@ -1,4 +1,4 @@
-import { imagePreviewDialog$ } from "../../signals/image-preview-mode.ts";
+import { imagePreviewMode$ } from "../../signals/image-preview-mode.ts";
 import { artifactDetailPreview } from "../../signals/artifacts-page/artifact-catalog-preview.ts";
 import { closeArtifactCatalogPreview$ } from "../../signals/artifacts-page/artifact-catalog-signals.ts";
 import type { ZoomableImageCanvasSignals } from "../../signals/zoomable-image-canvas.ts";
@@ -438,8 +438,7 @@ function imageDialogPanel(
   };
 }
 
-function useGalleryPanel() {
-  const dialog = useGet(imagePreviewDialog$);
+function useGalleryPanel(dialog: boolean) {
   const image = useGet(imagePanel$);
   const close = useClosePanel(closeWorkspacePanel$);
   if (image) {
@@ -457,12 +456,14 @@ function useGalleryPanel() {
   return undefined;
 }
 
-function usePanelImageFilename() {
+function usePanelImageFilename(dialog: boolean) {
   const tools = useGet(toolPanel$);
   const target = useGet(tools?.panel.target$ ?? emptyTarget$);
   const detail = useLoadable(
-    tools?.panel.artifactCatalog.selectedArtifactDetail$ ??
-      artifactCatalogSidebar.detail$,
+    dialog
+      ? (tools?.panel.artifactCatalog.selectedArtifactDetail$ ??
+          artifactCatalogSidebar.detail$)
+      : emptyTarget$,
   );
   const ref =
     target?.type === "artifact" && target.source.kind === "attachment"
@@ -474,10 +475,10 @@ function usePanelImageFilename() {
 }
 
 function useImageDialogPanel(panel: WorkspacePanel | undefined) {
-  const gallery = useGalleryPanel();
-  const dialog = useGet(imagePreviewDialog$);
+  const dialog = useGet(imagePreviewMode$) === "dialog";
+  const gallery = useGalleryPanel(dialog);
   const tools = useGet(toolPanel$);
-  const filename = usePanelImageFilename();
+  const filename = usePanelImageFilename(dialog);
   const library = useGet(artifactCatalogSidebar.open$);
   const libraryFullscreen = useGet(artifactCatalogSidebar.fullscreen$);
   const closeArtifact = useClosePanel(

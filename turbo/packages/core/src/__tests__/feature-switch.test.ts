@@ -94,6 +94,18 @@ describe("isFeatureEnabled", () => {
     }
   });
 
+  it("keeps image preview modes off by default for other users, including staff", () => {
+    const key = FeatureSwitchKey.ImagePreviewMode;
+    for (const identity of [
+      {},
+      { userId: "external-user", orgId: "external-org" },
+      { userId: "staff-colleague", orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" },
+    ]) {
+      expect(isFeatureEnabled(key, identity)).toBe(false);
+      expect(getAllFeatureStates(identity)[key]).toBe(false);
+    }
+  });
+
   it("should return true for globally enabled switch", () => {
     expect(isFeatureEnabled(FeatureSwitchKey.Dummy, {})).toBe(true);
   });
