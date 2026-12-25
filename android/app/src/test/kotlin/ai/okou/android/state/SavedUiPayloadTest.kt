@@ -165,14 +165,13 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
             )
         val expected = nav.copy(chatArtifactLink = RetainedExternalImagePreview)
         val src = LinkSource("message", ConversationAnchor("anchor", 17.5f))
-        val draftReturn = WorkflowDraftReturn(WorkflowDraftAction.Use, true)
         val route =
             WorkflowsRoute(
                 WorkflowsMode.Directory,
                 "workflow",
                 WorkflowTab.Automations,
                 WorkflowScope.Shared,
-                draftReturn,
+                WorkflowDraftReturn(WorkflowDraftAction.Use, true),
                 "workflow:row",
                 src,
             )
@@ -264,10 +263,8 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                 assertEquals(3, links.value.size)
                 assertEquals(validReturn, links.value[0])
                 assertNull(links.value[1].documentOrigin)
-                assertEquals(
-                    ArtifactDocumentChatOrigin(artifactId = "art-keep"),
-                    links.value[2].documentOrigin,
-                )
+                val expectedValue = ArtifactDocumentChatOrigin(artifactId = "art-keep")
+                assertEquals(expectedValue, links.value[2].documentOrigin)
             }
         }
     }
@@ -354,22 +351,21 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                 assertEquals(6, t.bodyIndex)
                 assertEquals("image", t.markdownImage)
                 assertTrue(t.positioned)
+                val conversationFindTarget =
+                    ConversationFindTarget(
+                        "run",
+                        "block",
+                        markdownImage = "x".repeat(600),
+                        initiallyPositioned = true,
+                    )
                 host.visit =
-                    findVisit(
-                            ConversationFindTarget(
-                                "run",
-                                "block",
-                                markdownImage = "x".repeat(600),
-                                initiallyPositioned = true,
-                            ),
+                    findVisit(conversationFindTarget).also {
+                        it.returnFocus.returningFrom(
+                            "touch-return",
+                            InputMode.Touch,
+                            keyboardOnly = false,
                         )
-                        .also {
-                            it.returnFocus.returningFrom(
-                                "touch-return",
-                                InputMode.Touch,
-                                keyboardOnly = false,
-                            )
-                        }
+                    }
             }
             restore { (host, _) ->
                 val find = checkNotNull(host.visit)
@@ -408,10 +404,9 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
         ) {
             for (unsafeId in nonRestorableIds) {
                 mutate { (nav, host) ->
-                    nav.value =
-                        WorkspaceNavigation(
-                            artifacts = ArtifactsDestination("source", searchResultId = unsafeId),
-                        )
+                    val artifactsDestination =
+                        ArtifactsDestination("source", searchResultId = unsafeId)
+                    nav.value = WorkspaceNavigation(artifacts = artifactsDestination)
                     host.visit = findVisit()
                 }
                 restore { (nav, _) ->
@@ -434,9 +429,7 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                 "isRun",
                 "markdownImage",
                 "positioned",
-            )) {
-            assertFalse("Expected $omitted to be omitted", omitted in fields)
-        }
+            )) assertFalse("Expected $omitted to be omitted", omitted in fields)
     }
 
     @Test
@@ -670,12 +663,11 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
         compose.setContent {
             val state = rememberHubArtifactNavigation { null }
             SideEffect { navigation = state }
-            if (mounted) {
+            if (mounted)
                 state.active.previews.Content("art-1", retain = { retained }) {
                     var count by rememberSaveable { mutableIntStateOf(0) }
                     Button(onClick = { count++ }) { Text("Preview $count") }
                 }
-            }
         }
         text("Preview 0").performClick()
         assertDisplayed("Preview 1")
@@ -730,18 +722,17 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                                 triggerSource =
                                     LinkSource(oversizedLinkKey, ConversationAnchor("event-1", 8f)),
                             )
-                        returns =
-                            listOf(
-                                ConversationLinkReturn(
-                                    navigation = WorkspaceNavigation(WorkspaceTarget.Chat("c-1")),
-                                    threadId = "c-1",
-                                    source =
-                                        LinkSource(
-                                            oversizedLinkKey,
-                                            ConversationAnchor("event-2", 4f),
-                                        ),
-                                ),
+                        val conversationLinkReturn =
+                            ConversationLinkReturn(
+                                navigation = WorkspaceNavigation(WorkspaceTarget.Chat("c-1")),
+                                threadId = "c-1",
+                                source =
+                                    LinkSource(
+                                        oversizedLinkKey,
+                                        ConversationAnchor("event-2", 4f),
+                                    ),
                             )
+                        returns = listOf(conversationLinkReturn)
                     },
                 ) {
                     Text("Save oversized keys")

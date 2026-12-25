@@ -53,10 +53,8 @@ internal class TerminalSessionTest {
             push(json("""{"type":"list","ids":["second","new"]}"""))
             session.state.first { it.shells?.lastOrNull()?.id == "new" }
             session.attach("new")
-            assertEquals(
-                json("""{"type":"attach","id":"new"}"""),
-                WireFixture(outgoing.receive()).readFrame(),
-            )
+            val expected = json("""{"type":"attach","id":"new"}""")
+            assertEquals(expected, WireFixture(outgoing.receive()).readFrame())
         } finally {
             job.cancelAndJoin()
             Dispatchers.resetMain()
@@ -241,11 +239,10 @@ internal class TerminalSessionTest {
         session.receive(control)
         val data = "\u0001".repeat(8191) + "😀\r"
         session.input(checkNotNull(session.state.value.screen), data)
-        assertEquals(
-            data,
+        val actual =
             checkNotNull(session.next()).string("data") +
-                checkNotNull(session.next()).string("data"),
-        )
+                checkNotNull(session.next()).string("data")
+        assertEquals(data, actual)
         assertTrue(
             runCatching { session.receive(json("""{"type":"size","cols":400,"rows":161}""")) }
                 .isFailure,

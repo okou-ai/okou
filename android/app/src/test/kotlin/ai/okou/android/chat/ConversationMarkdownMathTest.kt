@@ -21,12 +21,11 @@ class ConversationMarkdownMathTest {
         val expectedList = List(4) { formula.substring(2, formula.length - 2) }
         assertEquals(expectedList, formulas.map { it.formula.source })
         assertTrue(formulas.all { it.firstChild == null })
-        assertEquals(
-            4,
+        val actual =
             Regex(Regex.escape(formula))
                 .findAll(conversationMarkdownForCopy(source, "Image"))
-                .count(),
-        )
+                .count()
+        assertEquals(4, actual)
     }
 
     @Test
@@ -65,14 +64,13 @@ class ConversationMarkdownMathTest {
                 parseWorkspaceSearchMarkdownDocument(source),
                 parseConversationMarkdownWithLinks(source),
             )) {
-            assertEquals(
-                expected,
+            val actual =
                 document
                     .descendants()
                     .filterIsInstance<MarkdownMathBlock>()
                     .map { it.formula.source }
-                    .toList(),
-            )
+                    .toList()
+            assertEquals(expected, actual)
         }
     }
 
@@ -114,8 +112,7 @@ class ConversationMarkdownMathTest {
     fun mathFencePreservesCopyAndFindWithoutExposingAFullCodeCard() {
         val formula = "\\sqrt{x_1}"
         val closed = "```MaTh\n$formula\n```"
-        val open = "```math\n$formula"
-        for (source in listOf(closed, open)) {
+        for (source in listOf(closed, "```math\n$formula")) {
             assertEquals(formula, conversationMarkdownForCopy(source, "Image"))
             assertEquals(
                 formula,

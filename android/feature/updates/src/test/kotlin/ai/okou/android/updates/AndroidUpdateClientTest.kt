@@ -93,11 +93,11 @@ class AndroidUpdateClientTest {
 
     @Test
     fun disconnectedApkStreamReportsDownloadFailure() = runBlocking {
-        assertDownloadFailure(
+        val response =
             MockResponse()
                 .setBody("partial download")
-                .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY),
-        )
+                .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
+        assertDownloadFailure(response)
     }
 
     private suspend fun assertDownloadFailure(response: MockResponse): Unit =
@@ -264,18 +264,13 @@ class AndroidUpdateClientTest {
         Shadow.extract<UpdateSessionInfoShadow>(info).submitted = true
 
         val release = updateRelease()
-        AndroidUpdateClient(
-                context,
-                "https://api.okou.ai/".toHttpUrl(),
-                "0.12.0",
-                files.newFolder(),
-            )
-            .use { updater ->
-                updater.initialize(release)
-                assertNull(updater.recover(release))
-                val expected = setOf(submitted, unrelated)
-                assertEquals(expected, installer.mySessions.map { it.sessionId }.toSet())
-            }
+        val url = "https://api.okou.ai/".toHttpUrl()
+        AndroidUpdateClient(context, url, "0.12.0", files.newFolder()).use { updater ->
+            updater.initialize(release)
+            assertNull(updater.recover(release))
+            val expected = setOf(submitted, unrelated)
+            assertEquals(expected, installer.mySessions.map { it.sessionId }.toSet())
+        }
     }
 
     @Test
@@ -389,7 +384,7 @@ class AndroidUpdateClientTest {
         directory: File,
         useServerArtifacts: Boolean = false,
     ) =
-        if (useServerArtifacts) {
+        if (useServerArtifacts)
             AndroidUpdateClient(
                 ApplicationProvider.getApplicationContext(),
                 server.url("/"),
@@ -398,7 +393,7 @@ class AndroidUpdateClientTest {
                 artifactOrigin = server.url("/"),
                 allowLoopbackCleartext = true,
             )
-        } else {
+        else
             AndroidUpdateClient(
                 ApplicationProvider.getApplicationContext(),
                 server.url("/"),
@@ -406,7 +401,6 @@ class AndroidUpdateClientTest {
                 directory,
                 allowLoopbackCleartext = true,
             )
-        }
 
     private fun releaseOn(server: MockWebServer) =
         updateRelease()

@@ -1,7 +1,6 @@
 package ai.okou.android
 
-import ai.okou.android.designsystem.components.statusandfeedback.OkouShimmerBrushCache
-import ai.okou.android.designsystem.components.statusandfeedback.okouShimmer
+import ai.okou.android.designsystem.components.statusandfeedback.*
 import ai.okou.android.designsystem.foundations.*
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.*
@@ -199,10 +198,9 @@ internal class OkouShimmerTest {
             assertTrue("Right block did not shimmer: $rightShades", rightShades.toSet().size > 1)
             val leftPeak = leftShades.indices.maxBy { luminance(leftShades[it]) }
             val rightPeak = rightShades.indices.maxBy { luminance(rightShades[it]) }
-            assertTrue(
-                "Expected left block (step $leftPeak) to peak before right block (step $rightPeak)",
-                rightPeak > leftPeak,
-            )
+            val message =
+                "Expected left block (step $leftPeak) to peak before right block (step $rightPeak)"
+            assertTrue(message, rightPeak > leftPeak)
 
             stepSnapshot { platformScale.floatValue = 0f }
         }
@@ -311,11 +309,10 @@ internal class OkouShimmerTest {
             assertTrue(message, scrolledShades.toSet().size > 1)
             val stationaryPeak = stationaryShades.indices.maxBy { luminance(stationaryShades[it]) }
             val scrolledPeak = scrolledShades.indices.maxBy { luminance(scrolledShades[it]) }
-            assertTrue(
+            val reason =
                 "Expected scrolled block (step $scrolledPeak) to stay in phase with stationary " +
-                    "block (step $stationaryPeak)",
-                abs(scrolledPeak - stationaryPeak) <= 1,
-            )
+                    "block (step $stationaryPeak)"
+            assertTrue(reason, abs(scrolledPeak - stationaryPeak) <= 1)
 
             stepSnapshot { platformScale.floatValue = 0f }
         }

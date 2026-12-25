@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.R
+import ai.okou.android.chat.ComposerMentionTarget as MentionTarget
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.hasText
 import java.util.Locale
@@ -57,9 +58,9 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
                         currentProject = { null },
                     )
 
-                override fun containsProject(target: ComposerMentionTarget.Project) = false
+                override fun containsProject(target: MentionTarget.Project) = false
 
-                override fun containsChat(target: ComposerMentionTarget.Chat) = false
+                override fun containsChat(target: MentionTarget.Chat) = false
             }
         return ComposerMentions(
             directory = emptyDirectory,
@@ -77,12 +78,12 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
         secondSaved: List<ComputerChromeProfile>? = null,
         deviceId: String = MentionDeviceId,
     ): EditableComposerDraft {
-        val first = ComposerMentionTarget.Computer(deviceId, "Mac", saved)
+        val first = MentionTarget.Computer(deviceId, "Mac", saved)
         return if (secondSaved == null) {
             val mentions = listOf(ComposerInlineMention(0, 4, first))
             EditableComposerDraft(text = "@Mac", dirty = true, mentions = mentions)
         } else {
-            val second = ComposerMentionTarget.Computer(deviceId, "Mac", secondSaved)
+            val second = MentionTarget.Computer(deviceId, "Mac", secondSaved)
             EditableComposerDraft(
                 text = "@Mac @Mac",
                 dirty = true,
@@ -111,7 +112,7 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
             waitMainIdle { chrome.ensureCalls == 1 }
             text(str(R.string.composer_chrome_profiles)).assertDoesNotExist()
             assertTrue(chrome.observedDevices.isEmpty())
-            val expected = ComposerMentionTarget.Computer(MentionDeviceId, "Mac")
+            val expected = MentionTarget.Computer(MentionDeviceId, "Mac")
             assertEquals(expected, model.uiState.value.mentions(target).single().target)
         }
     }
@@ -138,10 +139,7 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
 
             compose.runOnIdle {
                 chrome.activeObservations.single().value =
-                    ComposerChromeProfileRead.Available(
-                        profiles = listOf(work, personal),
-                        isCurrent = { true },
-                    )
+                    ComposerChromeProfileRead.Available(listOf(work, personal), { true })
             }
             waitExists(hasText("112233"))
             node(hasText("Unavailable", substring = true) and isToggleable()).assertIsOn()
@@ -150,14 +148,11 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
 
             waitMainIdle {
                 val updated =
-                    model.uiState.value.mentions(target).last().target
-                        as ComposerMentionTarget.Computer
+                    model.uiState.value.mentions(target).last().target as MentionTarget.Computer
                 updated.chromeProfiles == listOf(missing, personal)
             }
             val mentions =
-                model.uiState.value.mentions(target).map {
-                    it.target as ComposerMentionTarget.Computer
-                }
+                model.uiState.value.mentions(target).map { it.target as MentionTarget.Computer }
             assertEquals(listOf(work), mentions.first().chromeProfiles)
             assertEquals(listOf(missing, personal), mentions.last().chromeProfiles)
             assertEquals(listOf(MentionDeviceId), chrome.observedDevices)
@@ -197,15 +192,12 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
             compose.waitForIdle()
             assertEquals(
                 listOf(work),
-                (model.uiState.value.mentions(target).single().target
-                        as ComposerMentionTarget.Computer)
+                (model.uiState.value.mentions(target).single().target as MentionTarget.Computer)
                     .chromeProfiles,
             )
 
             // Transitioning the active read to Unavailable shows retry without altering the draft.
-            onIdle {
-                chrome.activeObservations[0].value = ComposerChromeProfileRead.Unavailable
-            }
+            onIdle { chrome.activeObservations[0].value = ComposerChromeProfileRead.Unavailable }
             waitExists(hasText(str(R.string.composer_chrome_unavailable)))
             text("Try again").performClick()
             waitMainIdle { chrome.activeObservations.size == 2 }
@@ -319,13 +311,11 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
             apply.performClick()
             waitMainIdle {
                 val updated =
-                    model.uiState.value.mentions(target).single().target
-                        as ComposerMentionTarget.Computer
+                    model.uiState.value.mentions(target).single().target as MentionTarget.Computer
                 updated.chromeProfiles == listOf(missing, sameName)
             }
             val updated =
-                model.uiState.value.mentions(target).single().target
-                    as ComposerMentionTarget.Computer
+                model.uiState.value.mentions(target).single().target as MentionTarget.Computer
             assertEquals(upperDeviceId, updated.deviceId)
             assertEquals(listOf(missing, sameName), updated.chromeProfiles)
         }
@@ -372,13 +362,11 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
             apply.assertIsEnabled().performClick()
             waitMainIdle {
                 val updated =
-                    model.uiState.value.mentions(target).single().target
-                        as ComposerMentionTarget.Computer
+                    model.uiState.value.mentions(target).single().target as MentionTarget.Computer
                 updated.chromeProfiles == listOf(upperA)
             }
             val updated =
-                model.uiState.value.mentions(target).single().target
-                    as ComposerMentionTarget.Computer
+                model.uiState.value.mentions(target).single().target as MentionTarget.Computer
             assertEquals(listOf(upperA), updated.chromeProfiles)
         }
     }

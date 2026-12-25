@@ -38,9 +38,9 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
     ) {
         val form =
             connectorAccountNamingForm(
-                input = input,
-                confirmedDisplayName = confirmedDisplayName,
-                enabled = enabled,
+                input,
+                confirmedDisplayName,
+                enabled,
                 maxLength = CONNECTOR_ACCOUNT_NAME_LIMIT,
             )
         if (expectedName != null) assertEquals(expectedName, form.name)
@@ -134,9 +134,7 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
                         id = NAMING_CUSTOM_HTTP_ID,
                         slug = "_billing_api",
                         displayName = "Billing API",
-                        kind = "http",
                         prefixTemplates = listOf("https://billing.internal/v1"),
-                        authMode = "manual",
                         fields = listOf(FixtureCustomField("api_key", "API Key")),
                     ),
                 )

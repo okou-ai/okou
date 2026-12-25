@@ -412,20 +412,18 @@ internal class ComposerChromeProfileAdapterTest {
             val earlyJob = launch {
                 adapter.observeProfiles(MentionDeviceId).collect { read ->
                     earlyStates += read
-                    if (read == ComposerChromeProfileRead.Loading) {
+                    if (read == ComposerChromeProfileRead.Loading)
                         assertTrue(invalidations.tryEmit(ChatChanges(remoteDevices = true)))
-                    }
                 }
             }
             try {
                 runCurrent()
-                assertEquals(
+                val expected =
                     listOf(
                         ComposerChromeProfileRead.Loading,
                         ComposerChromeProfileRead.Unavailable,
-                    ),
-                    earlyStates,
-                )
+                    )
+                assertEquals(expected, earlyStates)
                 assertTrue(earlyJob.isCompleted)
                 assertEquals(0, discoveryCalls.get())
             } finally {
@@ -471,10 +469,9 @@ internal class ComposerChromeProfileAdapterTest {
             throwUnexpectedCancellation = true
             val cancelledStates = mutableListOf<ComposerChromeProfileRead>()
             adapter.observeProfiles(MentionDeviceId).collect(cancelledStates::add)
-            assertEquals(
-                listOf(ComposerChromeProfileRead.Loading, ComposerChromeProfileRead.Unavailable),
-                cancelledStates,
-            )
+            val expectedValue =
+                listOf(ComposerChromeProfileRead.Loading, ComposerChromeProfileRead.Unavailable)
+            assertEquals(expectedValue, cancelledStates)
             assertEquals(1, discoveryCalls.get())
         }
     }

@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.generated.*
+import ai.okou.android.chat.ComposerInlineContent as InlineContent
 import ai.okou.android.chat.EditableComposerDraft as Draft
 import ai.okou.android.parseJsonObject
 import androidx.compose.ui.text.TextRange
@@ -63,15 +64,13 @@ internal class ComposerResourceDraftTest {
         assertEquals(expected, saved)
         val actual = Json.encodeToJsonElement(Json.decodeFromJsonElement<SaveWorkspaceDraft>(saved))
         assertEquals(expected, actual)
-        assertEquals(
-            expected,
-            Json.encodeToJsonElement(Json.decodeFromJsonElement<SaveThreadDraft>(saved)),
-        )
+        val actualValue =
+            Json.encodeToJsonElement(Json.decodeFromJsonElement<SaveThreadDraft>(saved))
+        assertEquals(expected, actualValue)
         assertSentMessage(expected, draft)
-        assertEquals(
-            "看看 Report🚀 @src/main.kt @docs/设计 notes /review Select Style presentation template",
-            composerPromptText(draft.text, draft.mentions),
-        )
+        val expectedValue =
+            "看看 Report🚀 @src/main.kt @docs/设计 notes /review Select Style presentation template"
+        assertEquals(expectedValue, composerPromptText(draft.text, draft.mentions))
     }
 
     @Test
@@ -99,13 +98,12 @@ internal class ComposerResourceDraftTest {
         assertEquals(original, draft.draftDocument())
         assertSentMessage(original, draft)
         val removed = block.noteMentions[2]
-        val edited =
-            checkNotNull(
-                draft.withEditedBlock(
-                    block.id,
-                    block.note.replaceRange(removed.start, removed.end, ""),
-                ),
+        val editedOrNull =
+            draft.withEditedBlock(
+                block.id,
+                block.note.replaceRange(removed.start, removed.end, ""),
             )
+        val edited = checkNotNull(editedOrNull)
         assertEquals(withNote("$artifact,$directory,$deck"), edited.draftDocument())
     }
 
@@ -139,10 +137,7 @@ internal class ComposerResourceDraftTest {
             val expected = document("$context,$ref")
             assertEquals(expected, edited.draftDocument())
             assertSentMessage(expected, edited)
-            assertEquals(
-                document(context),
-                edited.editedText(ComposerInlineContent(" ")).draftDocument(),
-            )
+            assertEquals(document(context), edited.editedText(InlineContent(" ")).draftDocument())
         }
     }
 
@@ -193,7 +188,7 @@ internal class ComposerResourceDraftTest {
         assertEquals(document(other), edited.draftDocument())
         assertEquals(
             document("""{"type":"text","text":"Report🚀"}"""),
-            edited.editedText(ComposerInlineContent(edited.text)).draftDocument(),
+            edited.editedText(InlineContent(edited.text)).draftDocument(),
         )
     }
 
@@ -287,18 +282,14 @@ internal class ComposerResourceDraftTest {
 
     @Test
     fun retiredSelectionsDisappearFromTheBodyAndNotesWithoutDroppingNeighbors() {
-        val video =
-            template(
-                "video",
-                """{"stylePresetId":"avatar","voiceId":"old:1","avatarOptions":{"voiceId":"new-2","previewUrl":"https://example.org/设计 1"}}""",
-            )
+        val jsonText =
+            """{"stylePresetId":"avatar","voiceId":"old:1","avatarOptions":{"voiceId":"new-2","previewUrl":"https://example.org/设计 1"}}"""
+        val video = template("video", jsonText)
         val intro = template("intro-video", "{}")
         val original =
             document("""$video,$artifact,{"type":"feedback","quote":"Q","note":[$intro,$deck]}""")
-        assertEquals(
-            document("""$artifact,{"type":"feedback","quote":"Q","note":[$deck]}"""),
-            original.restore().draftDocument(),
-        )
+        val expected = document("""$artifact,{"type":"feedback","quote":"Q","note":[$deck]}""")
+        assertEquals(expected, original.restore().draftDocument())
     }
 
     @Test
@@ -449,16 +440,15 @@ internal class ComposerResourceDraftTest {
             put("text", "Suggested action source context: $source")
         }
         val expected = document("$context,$lead,${textDraftPart("\n\n")},$artifact,$fork")
-        val updated =
-            checkNotNull(
-                DraftSyncSession()
-                    .read(
-                        Draft(),
-                        document("$artifact,$fork"),
-                        pendingEventId = null,
-                        suggestion = document("$source,$lead"),
-                    ),
-            )
+        val draftSyncSession =
+            DraftSyncSession()
+                .read(
+                    Draft(),
+                    document("$artifact,$fork"),
+                    pendingEventId = null,
+                    suggestion = document("$source,$lead"),
+                )
+        val updated = checkNotNull(draftSyncSession)
         assertEquals(expected, updated.draftDocument())
         assertSentMessage(expected, updated)
     }

@@ -5,8 +5,7 @@ import ai.okou.android.R
 import ai.okou.android.auth.WorkspaceChatModels
 import ai.okou.android.httpStatusResponse
 import ai.okou.android.settings.*
-import android.os.Build
-import android.os.TransactionTooLargeException
+import android.os.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -261,11 +260,9 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         waitTag("conversation_jump")
         showFeedback(model, feedback, "Could not archive chat")
         assertEquals(anchorBounds, anchor.bounds())
-        assertEquals(
-            8f,
-            (tagBounds("conversation_feedback").top - tagBounds("conversation_jump").bottom).value,
-            1f,
-        )
+        val actual =
+            (tagBounds("conversation_feedback").top - tagBounds("conversation_jump").bottom).value
+        assertEquals(8f, actual, 1f)
         assertFadeAtBottom()
         dismissFeedback(feedback)
         assertEquals(anchorBounds, anchor.bounds())
@@ -331,10 +328,9 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         assertNoReadingFade()
         showFeedback(model, feedback, "Could not stop the task")
         val feedbackBounds = tag("conversation_feedback").bounds()
-        assertTrue(
-            feedbackBounds.top < activityBefore.bottom &&
-                feedbackBounds.bottom > activityBefore.top,
-        )
+        val overlap =
+            feedbackBounds.top < activityBefore.bottom && feedbackBounds.bottom > activityBefore.top
+        assertTrue(overlap)
         assertEquals(activityBefore, activityNode.bounds())
         assertEquals(promptBefore, lastPrompt.bounds())
         assertNoReadingFade()
@@ -386,10 +382,9 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         }
         partialText("Gemini 4 Carbon").assertDoesNotExist()
         assertEquals(prompt, text("Input 1").bounds())
-        assertEquals(
-            "Input 1",
-            model.history.uiState.value.transcript?.messages?.first()?.blocks?.first()?.text,
-        )
+        val actual =
+            model.history.uiState.value.transcript?.messages?.first()?.blocks?.first()?.text
+        assertEquals("Input 1", actual)
     }
 
     @Test
@@ -421,9 +416,9 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
 
     private fun openNoticeRoute(fontScale: Float = 1f) =
         openOkouRoute(waitForIdle = true) { model, list ->
-            CompositionLocalProvider(
-                LocalDensity provides Density(LocalDensity.current.density, fontScale),
-            ) {
+            val densityOverride =
+                LocalDensity provides Density(LocalDensity.current.density, fontScale)
+            CompositionLocalProvider(densityOverride) {
                 Column(Modifier.fillMaxSize()) {
                     Button({
                         model.list.saveConversationModel(

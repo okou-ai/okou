@@ -137,19 +137,17 @@ class MailDraftModelTest {
             listOf(
                 "MAIL_RATE_LIMITED" to MailError.RateLimited,
                 "MAIL_SEND_TEMPORARILY_REJECTED" to MailError.SendTemporarilyRejected,
-            )) {
-            withMailScope {
-                activate(firstMailId)
-                val reviewed = fixture[firstMailId]
-                fixture.onSend = { throw httpError(400, code) }
-                idle { model.send(firstMailId, reviewed) }
-                assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
-                assertEquals(listOf(firstMailId), fixture.sends)
-                val result = entryOf(firstMailId)
-                assertEquals(expected, result.error)
-                assertEquals(reviewed, result.draft)
-                assertTrue(result.canSend)
-            }
+            )) withMailScope {
+            activate(firstMailId)
+            val reviewed = fixture[firstMailId]
+            fixture.onSend = { throw httpError(400, code) }
+            idle { model.send(firstMailId, reviewed) }
+            assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
+            assertEquals(listOf(firstMailId), fixture.sends)
+            val result = entryOf(firstMailId)
+            assertEquals(expected, result.error)
+            assertEquals(reviewed, result.draft)
+            assertTrue(result.canSend)
         }
     }
 
@@ -183,21 +181,19 @@ class MailDraftModelTest {
                                 listOf(MailDraftAttachment("notes.txt", "text/plain", 16, "1")),
                         ) to { d: MailDraft -> d.copy(gmailMessageId = "replacement-message") },
                 )
-            for ((initial, mutate) in cases) {
-                withMailScope {
-                    fixture[firstMailId] = initial
-                    activate(firstMailId)
-                    val reviewed = fixture[firstMailId]
-                    val changed = mutate(reviewed)
-                    fixture[firstMailId] = changed
-                    idle { model.send(firstMailId, reviewed) }
-                    assertTrue(fixture.sends.isEmpty())
-                    assertEquals(changed, entryOf(firstMailId).draft)
-                    assertEquals(MailError.ReviewChanged, errorOf(firstMailId))
-                    idle { model.send(firstMailId, changed) }
-                    assertEquals(listOf(firstMailId), fixture.sends)
-                    assertEquals(Status.SENT, statusOf(firstMailId))
-                }
+            for ((initial, mutate) in cases) withMailScope {
+                fixture[firstMailId] = initial
+                activate(firstMailId)
+                val reviewed = fixture[firstMailId]
+                val changed = mutate(reviewed)
+                fixture[firstMailId] = changed
+                idle { model.send(firstMailId, reviewed) }
+                assertTrue(fixture.sends.isEmpty())
+                assertEquals(changed, entryOf(firstMailId).draft)
+                assertEquals(MailError.ReviewChanged, errorOf(firstMailId))
+                idle { model.send(firstMailId, changed) }
+                assertEquals(listOf(firstMailId), fixture.sends)
+                assertEquals(Status.SENT, statusOf(firstMailId))
             }
         }
 
@@ -834,17 +830,14 @@ class MailDraftBulkModelTest {
     ) = mailTest {
         val requestGate = SuspendGate()
         completeOnExit(requestGate.release) {
-            setup {
-                requestGate.hold()
-            }
+            setup { requestGate.hold() }
             activateWithBatch(firstMailId, secondMailId, reviewingBatch = true)
             val drafts = listOf(firstMailId to fixture[firstMailId].toReviewDraft())
             model.openBatchConfirmation(mailBatchId, MailDraftModel.Write.Send, drafts)
             step { model.confirmAndSendBatch(mailBatchId) }
             requestGate.started.await()
-            if (expectChecking) {
+            if (expectChecking)
                 assertTrue(model.batchReviews.value[mailBatchId]?.checkingGmailReview == true)
-            }
             model.deactivateBatch(mailBatchId)
             step { deactivate(firstMailId, secondMailId) }
             assertTrue(mailBatchId in model.batches.value)
@@ -852,9 +845,8 @@ class MailDraftBulkModelTest {
             idle { requestGate.release.complete(Unit) }
             assertEquals(listOf(listOf(firstMailId)), fixture.batchSends)
             assertEquals(1, batchResult().sent)
-            if (expectChecking) {
+            if (expectChecking)
                 assertEquals(false, model.batchReviews.value[mailBatchId]?.checkingGmailReview)
-            }
             assertNull(model.batchReviews.value[mailBatchId]?.confirmation)
         }
     }
@@ -1464,9 +1456,8 @@ private fun BatchResult.assertFields(
     if (discarded != null) assertEquals("discarded", discarded, this.discarded)
     if (deleted != null) assertEquals("deleted", deleted, this.deleted)
     if (failed != null) assertEquals("failed", failed, this.failed)
-    if (awaitingConfirmation != null) {
+    if (awaitingConfirmation != null)
         assertEquals("awaitingConfirmation", awaitingConfirmation, this.awaitingConfirmation)
-    }
     if (notStarted != null) assertEquals("notStarted", notStarted, this.notStarted)
     if (skipped != null) assertEquals("skipped", skipped, this.skipped)
     if (rateLimited != null) assertEquals("rateLimited", rateLimited, this.rateLimited)
@@ -1502,9 +1493,7 @@ private fun gatePair(
     assign: (suspend () -> Unit) -> Unit,
 ): Pair<CompletableDeferred<Unit>, CompletableDeferred<Unit>> {
     val requestGate = SuspendGate()
-    assign {
-        requestGate.hold()
-    }
+    assign { requestGate.hold() }
     return requestGate.started to requestGate.release
 }
 

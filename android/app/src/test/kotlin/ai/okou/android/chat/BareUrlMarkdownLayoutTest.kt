@@ -232,12 +232,8 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
         val url = "https://a.okou.io/j0cekeay38.png"
         val opened = mutableListOf<ConversationLink>()
         var draft by mutableStateOf("($url")
-        setMarkdown(
-            "stream-wrap",
-            { draft },
-            links = testLinkActions { link, _ -> opened += link },
-            requireUrlTerminator = { true },
-        )
+        val links = testLinkActions { link, _ -> opened += link }
+        setMarkdown("stream-wrap", { draft }, links = links, requireUrlTerminator = { true })
         assertNoCard("j0cekeay38.png")
         draft = "($url)"
         waitForCard("j0cekeay38.png")
@@ -391,9 +387,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                 "ItalicTail",
                 "Host emphasis link: $hostEmphasisUrl HostNote",
                 ". Next",
-            )) {
-            partialText(snippet).scrollAndAssertDisplayed()
-        }
+            )) partialText(snippet).scrollAndAssertDisplayed()
         assertNoText(
             "**",
             "*ItalicTail*",
@@ -414,9 +408,9 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                 storedBatchUrl to storedBatchUrl,
                 walletDotUnderscore to walletDotUnderscore,
             )
-        for ((linkText, _) in inlineTargets) {
-            partialText(linkText).performScrollTo().performFirstLinkClick()
-        }
+        for ((linkText, _) in inlineTargets) partialText(linkText)
+            .performScrollTo()
+            .performFirstLinkClick()
         assertEquals(inlineTargets.map { it.second }, inlineOpened.webUrls())
     }
 
@@ -518,9 +512,8 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
         compose.onAllNodes(hasText("spec.pdf") and isButtonCard).assertCountEquals(1)
         // Duplicate artifact identities stay inline links instead of promoting extra block cards
         compose.onAllNodes(isButtonCard).assertCountEquals(2)
-        for (target in listOf(uploadedBare, pageTwo, "Open spec again")) {
-            text(target).performFirstLinkClick()
-        }
+        for (target in listOf(uploadedBare, pageTwo, "Open spec again")) text(target)
+            .performFirstLinkClick()
         assertEquals(3, inlineOpened.size)
         assertTrue(inlineOpened.all { it is ConversationLink.Web })
         val copyCases =
@@ -581,12 +574,9 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
         assertTrue(actionCards[1].bounds().top > actionCards[0].bounds().bottom)
         assertNoText("Standalone label")
         // An action and a pending bare link must not move focus away from the intervening card.
-        val mixedMessage =
-            assistantMessage(
-                "msg-mixed",
-                "[Approve GitHub]($retired) and $precedingImage and https://a.okou.io/bbbbbbbbbb.png",
-                streaming = true,
-            )
+        val linkSource =
+            "[Approve GitHub]($retired) and $precedingImage and https://a.okou.io/bbbbbbbbbb.png"
+        val mixedMessage = assistantMessage("msg-mixed", linkSource, streaming = true)
         val streamingPages =
             ReplyMarkdown(
                     mixedMessage.blocks,
@@ -650,12 +640,8 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
             | --- |
             | X \| Y $tailPipeUrl"""
                 .trimIndent()
-        setMarkdown(
-            "table-pipe",
-            { source },
-            artifacts = null,
-            links = testLinkActions { link, _ -> opened += link },
-        )
+        val links = testLinkActions { link, _ -> opened += link }
+        setMarkdown("table-pipe", { source }, artifacts = null, links = links)
         text("A | B $url").assertIsDisplayed().performFirstLinkClick()
         partialText(quotedUrl).performFirstLinkClick()
         text("X | Y $tailPipeUrl").assertIsDisplayed().performFirstLinkClick()
@@ -682,11 +668,8 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
             $invalidPermission
             """
                 .trimIndent()
-        setMarkdown(
-            "welcome-and-lt",
-            { source },
-            links = testLinkActions { link, _ -> inlineOpened += link },
-        )
+        val links = testLinkActions { link, _ -> inlineOpened += link }
+        setMarkdown("welcome-and-lt", { source }, links = links)
         compose.onNode(result("j0cekeay38.png") and isButtonCard).assertIsDisplayed()
         compose.onNode(hasText("sproutpop-launch-deck") and isButtonCard).assertIsDisplayed()
         assertUnavailableCards(1)
@@ -734,9 +717,8 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
             waitExists(hasText("Updated reply without inline links."), 5_000)
             compose.waitForIdle()
             assertNull(linkRestoreKey)
-            if (keyboardMode) {
+            if (keyboardMode)
                 unmergedNode(isFocused() and inTag("message_$messageId")).assertIsFocused()
-            }
         }
         if (keyboardMode) compose.withKeyboardInput(block = run) else run()
     }
@@ -771,10 +753,9 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                 val multiple = anchor()
                 assertEquals(single.top + 64.dp, multiple.top)
                 val page = SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected)
-                assertEquals(
-                    frame,
-                    node(hasContentDescription("First") and page).getUnclippedBoundsInRoot(),
-                )
+                val actual =
+                    node(hasContentDescription("First") and page).getUnclippedBoundsInRoot()
+                assertEquals(frame, actual)
                 val first = node(hasContentDescription("First") and isSelected())
                 first.assertWidthIsEqualTo(56.dp).assertHeightIsEqualTo(56.dp)
                 val tile = first.getUnclippedBoundsInRoot()
@@ -787,10 +768,9 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                 assertEquals(multiple, anchor())
                 desc("Third").assertDisplayedAndClick()
                 waitDesc("Media thumbnails, 3 of 3")
-                assertEquals(
-                    frame,
-                    node(hasContentDescription("Third") and page).getUnclippedBoundsInRoot(),
-                )
+                val actualValue =
+                    node(hasContentDescription("Third") and page).getUnclippedBoundsInRoot()
+                assertEquals(frame, actualValue)
                 assertEquals(multiple, anchor())
                 text("3/3").assertDoesNotExist()
             }
@@ -858,9 +838,8 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                 api.interceptCommand { request ->
                     when (request.requestUrl?.encodedPath) {
                         "/api/artifact-references/01937f5e1a2b7c3d8e4f5a6b7c8d9e0f.png" ->
-                            jsonResponse(
-                                """{"url":"$imgUrl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$imgUrl","downloadAllowed":true,"filename":"banner.png","contentType":"image/png","previewImageUrl":"$imgUrl","target":{"kind":"file","id":"file-banner"}}""",
-                            )
+                            """{"url":"$imgUrl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$imgUrl","downloadAllowed":true,"filename":"banner.png","contentType":"image/png","previewImageUrl":"$imgUrl","target":{"kind":"file","id":"file-banner"}}"""
+                                .toJsonResponse()
                         "/files/banner.png" ->
                             MockResponse()
                                 .setHeader("Content-Type", "image/png")

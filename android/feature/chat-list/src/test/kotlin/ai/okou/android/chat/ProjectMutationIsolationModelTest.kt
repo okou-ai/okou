@@ -606,13 +606,8 @@ internal class ProjectMutationIsolationModelTest : ChatListTestFixture() {
         modelEditTest { service, model ->
             runStep { model.selectModel("first-model") }
             assertEquals("first-model", model.confirmedChat.selectedModel)
-            service.snapshot =
-                ChatSnapshotVariant1(
-                    "https://example.test/chat-archive",
-                    60L,
-                    UUID.randomUUID().toString(),
-                    30L,
-                )
+            val url = "https://example.test/chat-archive"
+            service.snapshot = ChatSnapshotVariant1(url, 60L, UUID.randomUUID().toString(), 30L)
             service.archive =
                 ChatArchive(listOf(model.confirmedChat.copy(selectedModel = "from-snapshot")))
             service.listRead = { page(emptyList()) }

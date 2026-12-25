@@ -7,12 +7,9 @@ import ai.okou.android.instructions.*
 import android.app.Instrumentation
 import android.content.Context
 import android.os.Build
-import android.view.KeyEvent
-import android.view.View
-import android.view.ViewGroup
+import android.view.*
 import android.view.accessibility.AccessibilityWindowInfo
-import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InputConnection
+import android.view.inputmethod.*
 import android.view.inspector.WindowInspector
 import androidx.annotation.RequiresApi
 import androidx.core.view.children
@@ -38,9 +35,7 @@ class NativeInstructionsTest {
             onCleanup { runBlocking { drafts.close() } }
             val requestGate = LatchGate()
             val refreshGate = LatchGate()
-            fixture.beforeRead = {
-                requestGate.hold()
-            }
+            fixture.beforeRead = { requestGate.hold() }
             replace(app::instructionsService, fixture.service)
             replace(app::instructionsStore, drafts)
             authentication.state.value = testAuthenticationState()
@@ -107,14 +102,10 @@ class NativeInstructionsTest {
             device.pressBackKey()
             awaitIme(false)
             click(UiR.string.instructions_save)
-            device.assertEventually {
-                fixture.saved.content.contains("Native **instructions** 👋")
-            }
+            device.assertEventually { fixture.saved.content.contains("Native **instructions** 👋") }
             assertTrue(fixture.saved.content.contains("Native **instructions** 👋"))
             reveal(SettingsR.string.appearance)
-            fixture.beforeRead = {
-                refreshGate.hold()
-            }
+            fixture.beforeRead = { refreshGate.hold() }
             click(SettingsR.string.instructions_title)
             assertTrue(refreshGate.started.await(10, TimeUnit.SECONDS))
             assertTrue(editor().text.contains("Native **instructions** 👋"))
@@ -151,10 +142,9 @@ class NativeInstructionsTest {
             assertEquals(beforeRefresh, editor(requireFocus = true).text)
             if (composition != null) {
                 instrumentation.runOnMainSync {
-                    assertTrue(
-                        "Markdown styling and the readback preserve the platform connection",
-                        composition.setComposingText("中文", 1),
-                    )
+                    val message =
+                        "Markdown styling and the readback preserve the platform connection"
+                    assertTrue(message, composition.setComposingText("中文", 1))
                     assertTrue(composition.finishComposingText())
                 }
                 editor(requireFocus = true, expectedText = "中文")
@@ -202,9 +192,7 @@ internal fun UiDevice.confirmInstructionsDiscard(context: Context) {
                     // The heading also uses this label. Compose may expose button text
                     // as a child of the actionable node.
                     generateSequence(node) { it.parent }
-                        .firstOrNull {
-                            it.isEnabled && it.isClickable
-                        }
+                        .firstOrNull { it.isEnabled && it.isClickable }
                 }
             },
         ) {

@@ -122,11 +122,9 @@ internal class ProactiveSettingsPageTest : MainActivityFixture() {
             openProactive()
             waitForNode(switchMatcher("Morning Brief")).assertIsNotEnabled().assertIsOff()
             val trigger = text("Time zone").assertIsDisplayed().focusAndEnter()
-            val heading =
-                node(
-                    hasText("Time zone") and
-                        SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading),
-                )
+            val matcher =
+                hasText("Time zone") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
+            val heading = node(matcher)
             val headingBounds = heading.displayedBounds()
             timezoneChoice("Shanghai (UTC+8)")
                 .assertIsDisplayed()
@@ -249,9 +247,7 @@ internal class ProactiveSettingsPageTest : MainActivityFixture() {
         text(title).scrollAndClick()
         waitForNode(enabledMorning)
         node(notice).assertDoesNotExist()
-        compose.runOnIdle {
-            assertTrue(app.snapshotApiPreferences().values.any { it.timezone == kathmandu })
-        }
+        onIdle { assertTrue(app.snapshotApiPreferences().values.any { it.timezone == kathmandu }) }
     }
 
     @Test
@@ -299,9 +295,7 @@ internal class ProactiveSettingsPageTest : MainActivityFixture() {
     fun returningToSettingsOverviewDisplaysInFlightToggleFailureSnackbar() {
         val requestGate = LatchGate()
         app.proactive.morningWriteStatus = 400
-        app.proactive.beforeMorningWrite = {
-            requestGate.hold(10)
-        }
+        app.proactive.beforeMorningWrite = { requestGate.hold(10) }
         releaseLatches(requestGate.release) {
             openProactive()
             waitForNode(switchMatcher("Morning Brief", enabled = true)).performClick().assertIsOn()

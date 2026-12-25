@@ -2,6 +2,7 @@ package ai.okou.android.settings
 
 import ai.okou.android.*
 import ai.okou.android.auth.WorkspaceSession
+import ai.okou.android.settings.ModelUsageRange as Range
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
 import kotlinx.coroutines.*
@@ -18,11 +19,7 @@ class ModelUsageSettingsTest {
         onSessionFailure: (Exception) -> Unit = { throw it },
         onSwitchDisabled: () -> Unit = {},
         intercept:
-            (suspend (
-                ModelUsageRange,
-                String,
-                suspend () -> ModelUsageSnapshot,
-            ) -> ModelUsageSnapshot)? =
+            (suspend (Range, String, suspend () -> ModelUsageSnapshot) -> ModelUsageSnapshot)? =
             null,
         block: suspend (SettingsApiFixture, ModelUsageSettings, TestTimeSource) -> Unit,
     ) =
@@ -34,7 +31,7 @@ class ModelUsageSettingsTest {
                 else
                     object : WorkspaceSession by api.service {
                         override suspend fun subscriptionTokenUsage(
-                            range: ModelUsageRange,
+                            range: Range,
                             timezone: String,
                         ): ModelUsageSnapshot =
                             intercept(range, timezone) {
@@ -61,7 +58,7 @@ class ModelUsageSettingsTest {
         pageSize: Int = 2,
         interceptRecord:
             (suspend (
-                ModelUsageRange,
+                Range,
                 String,
                 Int,
                 suspend () -> CreditUsageRecordPage,
@@ -77,7 +74,7 @@ class ModelUsageSettingsTest {
                 else
                     object : WorkspaceSession by api.service {
                         override suspend fun usageRecord(
-                            range: ModelUsageRange,
+                            range: Range,
                             timezone: String,
                             page: Int,
                             pageSize: Int,
@@ -174,20 +171,20 @@ class ModelUsageSettingsTest {
         withModelUsage(
             todayGate.release,
             intercept = { range, _, proceed ->
-                if (range == ModelUsageRange.Today) todayGate.hold()
+                if (range == Range.Today) todayGate.hold()
                 proceed()
             },
         ) { fixture, model, _ ->
             model.show("America/Los_Angeles")
             todayGate.started.await()
 
-            model.selectRange(ModelUsageRange.Last7Days)
+            model.selectRange(Range.Last7Days)
             val sevenDay = model.state.first { it.data.value != null }
-            assertEquals(ModelUsageRange.Last7Days, sevenDay.selectedRange)
+            assertEquals(Range.Last7Days, sevenDay.selectedRange)
             assertEquals("Dec 11", sevenDay.data.value!!.buckets.first().label)
 
             runStep { todayGate.release.complete(Unit) }
-            assertEquals(ModelUsageRange.Last7Days, model.state.value.selectedRange)
+            assertEquals(Range.Last7Days, model.state.value.selectedRange)
             assertEquals("Dec 11", model.state.value.data.value!!.buckets.first().label)
             assertEquals(listOf("7d" to "America/Los_Angeles"), fixture.modelUsageReads.toList())
         }
@@ -255,11 +252,11 @@ class ModelUsageSettingsTest {
             model.state.first { it.data.value != null }
 
             fixture.modelUsageStatus = 404
-            model.selectRange(ModelUsageRange.Yesterday)
+            model.selectRange(Range.Yesterday)
             model.state.first { disabledCount == 1 }
             assertEquals(1, disabledCount)
             assertNull(model.state.value.data.value)
-            assertEquals(ModelUsageRange.Today, model.state.value.selectedRange)
+            assertEquals(Range.Today, model.state.value.selectedRange)
         }
     }
 
@@ -268,17 +265,15 @@ class ModelUsageSettingsTest {
         withModelUsage { _, model, _ ->
             model.show("Asia/Tokyo")
             model.state.first { it.data.value != null }
-            model.selectRange(ModelUsageRange.Last7Days)
-            model.state.first {
-                it.selectedRange == ModelUsageRange.Last7Days && it.data.value != null
-            }
+            model.selectRange(Range.Last7Days)
+            model.state.first { it.selectedRange == Range.Last7Days && it.data.value != null }
 
             model.leaveSettings()
-            assertEquals(ModelUsageRange.Today, model.state.value.selectedRange)
+            assertEquals(Range.Today, model.state.value.selectedRange)
             assertNull(model.state.value.data.value)
 
             model.show("Asia/Tokyo", foreground = false)
-            assertEquals(ModelUsageRange.Today, model.state.value.selectedRange)
+            assertEquals(Range.Today, model.state.value.selectedRange)
             assertNotNull(model.state.value.data.value)
         }
     }
@@ -313,22 +308,20 @@ class ModelUsageSettingsTest {
         withModelUsage(onSessionFailure = {}) { fixture, model, _ ->
             model.show("UTC")
             model.state.first { it.data.value != null }
-            model.selectRange(ModelUsageRange.Last7Days)
-            model.state.first {
-                it.selectedRange == ModelUsageRange.Last7Days && it.data.value != null
-            }
+            model.selectRange(Range.Last7Days)
+            model.state.first { it.selectedRange == Range.Last7Days && it.data.value != null }
 
             fixture.modelUsageStatus = 403
             model.setForeground(false)
             model.setForeground(true)
             val denied = model.state.first { it.data.unavailable && !it.data.refreshing }
-            assertEquals(ModelUsageRange.Last7Days, denied.selectedRange)
+            assertEquals(Range.Last7Days, denied.selectedRange)
             assertNull(denied.data.value)
             assertTrue(denied.data.initialFailure)
             assertNull(denied.data.refreshFailure)
 
             fixture.modelUsageStatus = 400
-            model.selectRange(ModelUsageRange.Today)
+            model.selectRange(Range.Today)
             assertNull(model.state.value.data.value)
             val todayFailed = model.state.first { it.data.unavailable && !it.data.refreshing }
             assertNull(todayFailed.data.value)
@@ -368,8 +361,8 @@ class ModelUsageSettingsTest {
             model.show(timezone = "Asia/Shanghai", isAdmin = true)
             val mine = model.state.first { it.myData.value != null }
             assertEquals(CreditUsageTab.Mine, mine.selectedTab)
-            assertEquals(ModelUsageRange.Today, mine.myRange)
-            assertEquals(ModelUsageRange.BillingPeriod, mine.teamRange)
+            assertEquals(Range.Today, mine.myRange)
+            assertEquals(Range.BillingPeriod, mine.teamRange)
             val expected = listOf(Triple("today", "Asia/Shanghai", 1))
             assertEquals(expected, fixture.creditUsageRecordReads)
 
@@ -377,7 +370,7 @@ class ModelUsageSettingsTest {
             model.selectTab(CreditUsageTab.Team)
             val team = model.state.first { it.teamData.value != null }
             assertEquals(CreditUsageTab.Team, team.selectedTab)
-            assertEquals(ModelUsageRange.BillingPeriod, team.selectedRange)
+            assertEquals(Range.BillingPeriod, team.selectedRange)
             val expectedList = listOf("billingPeriod" to "Asia/Shanghai")
             assertEquals(expectedList, fixture.creditUsageMembersReads)
 
@@ -397,8 +390,8 @@ class ModelUsageSettingsTest {
             // Leaving Settings resets tab and ranges back to defaults.
             model.leaveSettings()
             assertEquals(CreditUsageTab.Mine, model.state.value.selectedTab)
-            assertEquals(ModelUsageRange.Today, model.state.value.myRange)
-            assertEquals(ModelUsageRange.BillingPeriod, model.state.value.teamRange)
+            assertEquals(Range.Today, model.state.value.myRange)
+            assertEquals(Range.BillingPeriod, model.state.value.teamRange)
         }
     }
 
@@ -447,10 +440,8 @@ class ModelUsageSettingsTest {
                 if (page == 1) creditPage(row1, page = 1, totalCredits = 20)
                 else error("unreachable")
             }
-            model.selectRange(ModelUsageRange.Last7Days)
-            model.state.first {
-                it.myData.value?.rows?.size == 1 && it.myRange == ModelUsageRange.Last7Days
-            }
+            model.selectRange(Range.Last7Days)
+            model.state.first { it.myData.value?.rows?.size == 1 && it.myRange == Range.Last7Days }
             fixture.creditUsageRecordStatus = 400
             model.loadMore()
             val tailFailed = model.state.first { it.loadMoreFailed }
@@ -478,10 +469,10 @@ class ModelUsageSettingsTest {
 
             model.loadMore()
             page2Gate.started.await()
-            model.selectRange(ModelUsageRange.Yesterday)
+            model.selectRange(Range.Yesterday)
             val switched =
                 model.state.first {
-                    it.myRange == ModelUsageRange.Yesterday &&
+                    it.myRange == Range.Yesterday &&
                         it.myData.value?.rows?.singleOrNull()?.threadId == "yesterday-1"
                 }
             runStep { page2Gate.release.complete(Unit) }

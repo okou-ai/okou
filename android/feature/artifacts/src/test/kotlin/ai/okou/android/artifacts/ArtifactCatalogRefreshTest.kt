@@ -39,9 +39,7 @@ class ArtifactCatalogRefreshTest {
                 catalog
                     .map { it.refreshFailure?.order }
                     .distinctUntilChanged()
-                    .collect { order ->
-                        if (order != null) failures.add(order)
-                    }
+                    .collect { if (it != null) failures.add(it) }
             }
 
             val attempts = AtomicInteger()
@@ -59,7 +57,7 @@ class ArtifactCatalogRefreshTest {
                     following.complete(Unit)
                     check(releaseFollowUp.await(8, TimeUnit.SECONDS))
                 }
-                if (recover && attempt == 4) jsonResponse(singleArtifactCatalogJson("new"))
+                if (recover && attempt == 4) singleArtifactCatalogJson("new").toJsonResponse()
                 else MockResponse().setResponseCode(503)
             }
             releaseLatches(releaseFirst, releaseFollowUp) {
@@ -108,8 +106,8 @@ class ArtifactCatalogRefreshTest {
                     requests.incrementAndGet()
                     started.complete(Unit)
                     check(release.await(8, TimeUnit.SECONDS))
-                    jsonResponse(singleArtifactCatalogJson("obsolete"))
-                } else jsonResponse(singleArtifactCatalogJson("other"))
+                    singleArtifactCatalogJson("obsolete").toJsonResponse()
+                } else singleArtifactCatalogJson("other").toJsonResponse()
             }
             releaseLatches(release) {
                 changes.emit(change)
@@ -265,10 +263,9 @@ class ArtifactCatalogRefreshTest {
         }
 
     private fun firstPage(cursor: String) =
-        jsonResponse(
-            singleArtifactCatalogJson("confirmed")
-                .replace(""""nextCursor":null""", """"nextCursor":"$cursor""""),
-        )
+        singleArtifactCatalogJson("confirmed")
+            .replace(""""nextCursor":null""", """"nextCursor":"$cursor"""")
+            .toJsonResponse()
 
     private fun withConfirmedCatalog(
         query: ArtifactQuery,

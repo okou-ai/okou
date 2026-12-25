@@ -8,9 +8,8 @@ import ai.okou.android.state.ConnectorDirectoryScope
 import androidx.lifecycle.viewModelScope
 import java.util.concurrent.*
 import kotlin.coroutines.CoroutineContext
+import kotlin.time.*
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TestTimeSource
-import kotlin.time.TimeSource
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
@@ -326,11 +325,9 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 else fixture.accountsReplyGate = releaseSecondReply
                 authorization.setOpen(true, loadBrowse = false)
                 authorization.select(calendarTarget)
-                if (accountsFirst) {
+                if (accountsFirst)
                     assertNull(authorization.await { it.accounts.data != null }.detail.data)
-                } else {
-                    assertNull(authorization.await { it.detail.data != null }.accounts.data)
-                }
+                else assertNull(authorization.await { it.detail.data != null }.accounts.data)
                 releaseSecondReply.countDown()
                 authorization.await { it.detail.data != null && it.accounts.data != null }
                 authorization.startAuthorization(CONNECTOR_CALENDAR_SECONDARY, "oauth", emptyMap())
@@ -463,13 +460,13 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 withTimeout(10.seconds) {
                     model.memberPolicies.state.first { key !in it.pendingPolicies }
                 }
-                assertNull(
+                val actual =
                     model.uiState.value.connected.data
                         ?.get(calendarTarget)
                         ?.accounts
                         ?.single { it.id == id }
-                        ?.policy,
-                )
+                        ?.policy
+                assertNull(actual)
                 fixture.losePolicyReply = false
                 assertTrue(model.uiState.value.action?.busy == true)
             } finally {
@@ -496,11 +493,9 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
             assertNull(
                 model.uiState.value.account(CONNECTOR_CALENDAR, CONNECTOR_CALENDAR_PRIMARY).policy,
             )
-            assertNotNull(
-                model.uiState.value
-                    .account(CONNECTOR_CALENDAR, CONNECTOR_CALENDAR_SECONDARY)
-                    .policy,
-            )
+            val actual =
+                model.uiState.value.account(CONNECTOR_CALENDAR, CONNECTOR_CALENDAR_SECONDARY).policy
+            assertNotNull(actual)
             assertNull(model.uiState.value.accounts.confirmedAt)
 
             // Hold slack detail and account reads in flight while a policy write returns 403:

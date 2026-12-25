@@ -99,9 +99,8 @@ internal class SendMotionRootTest : ChatComposerRootTestFixture() {
             else {
                 val since = checkNotNull(url.queryParameter("sinceSeqId")).toInt()
                 val last = parseJsonObject(rows.last()).getValue("id")
-                jsonResponse(
-                    """{"rows":[${rows.drop(since).joinToString(",")}],"cursor":{"lastEventId":$last,"lastSeqId":${rows.size}},"hasMore":false}""",
-                )
+                """{"rows":[${rows.drop(since).joinToString(",")}],"cursor":{"lastEventId":$last,"lastSeqId":${rows.size}},"hasMore":false}"""
+                    .toJsonResponse()
             }
         }
         app.contextGate.countDown()

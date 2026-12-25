@@ -75,11 +75,9 @@ internal class ComputerToolsTest {
         val state = RemoteDeviceDirectoryUiState()
         assertNull(state.resourceHost(device))
         assertEquals("host", state.resourceHost(device.copy(sharedWithMe = true)))
-        val online =
-            state.copy(
-                presenceByHostId =
-                    mapOf("host" to RemoteDeviceHostPresence(RemoteDeviceHostLiveState.Online)),
-            )
+        val newPresenceByHostId =
+            mapOf("host" to RemoteDeviceHostPresence(RemoteDeviceHostLiveState.Online))
+        val online = state.copy(presenceByHostId = newPresenceByHostId)
         assertNull(online.resourceHost(device.copy(supportsResources = false)))
         assertNull(online.resourceHost(device.copy(supportsTunnelV3 = false)))
         assertEquals("host", online.resourceHost(device))
@@ -87,10 +85,8 @@ internal class ComputerToolsTest {
         wire.writeFrame(json("""{"type":"opened"}"""))
         val stream = WireFixture(wire.sent)
         stream.openResources()
-        assertEquals(
-            json("""{"target":"svc:control","operation":"resources"}"""),
-            WireFixture(stream.sent).readFrame(),
-        )
+        val expected = json("""{"target":"svc:control","operation":"resources"}""")
+        assertEquals(expected, WireFixture(stream.sent).readFrame())
     }
 
     @Test
@@ -111,10 +107,8 @@ internal class ComputerToolsTest {
         assertTrue(result.exceptionOrNull() is SessionException)
         val expected = ComputerUsage(34.0, Capacity(80, 100), null, 55, 0)
         assertEquals(listOf(expected, expected), samples)
-        assertEquals(
-            Capacity(0, 100),
-            json("""{"diskTotal":100,"diskAvailable":100}""").usage().disk,
-        )
+        val expectedValue = Capacity(0, 100)
+        assertEquals(expectedValue, json("""{"diskTotal":100,"diskAvailable":100}""").usage().disk)
     }
 
     @Test

@@ -3,8 +3,7 @@ package ai.okou.android
 import ai.okou.android.artifacts.*
 import ai.okou.android.core.media.R as MediaR
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -197,9 +196,7 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
         desc(sliderLabel).assertIsEnabled()
         compose.runOnIdle { paging.value = true }
         assertMissing(desc(sliderLabel), tag("artifact_media_mute"))
-        unmergedTag("artifact_media_mute").assertIsEnabled().performTouchInput {
-            click()
-        }
+        unmergedTag("artifact_media_mute").assertIsEnabled().performTouchInput { click() }
         desc(sliderLabel, useUnmergedTree = true).performTouchInput { click() }
         compose.runOnIdle {
             assertEquals(3_750L, player.currentPosition)
@@ -287,7 +284,7 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
         setMediaContent {
             val pager = rememberPagerState(initialPage = 0, pageCount = { 2 })
             HorizontalPager(state = pager, modifier = Modifier.size(360.dp, 640.dp)) { page ->
-                if (page == 0) {
+                if (page == 0)
                     VideoViewerPage(
                         source = videoSource,
                         description = "Clip",
@@ -300,7 +297,7 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
                         playbackSpeed = videoState.speed,
                         muted = videoState.muted,
                     )
-                } else {
+                else
                     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
                         AudioArtifactPreview(
                             source = audioSource,
@@ -314,7 +311,6 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
                         )
                         Box(Modifier.weight(1f).fillMaxWidth().testTag("test_audio_swipe_area"))
                     }
-                }
             }
         }
 
@@ -333,9 +329,7 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
 
         // Swipe back to video: a recreated ExoPlayer restores 1.25x, muted, and saved position.
         tag("test_audio_swipe_area").performTouchInput { swipeRight() }
-        compose.waitUntil(5_000) {
-            players.current != null && players.current !== firstVideoPlayer
-        }
+        compose.waitUntil(5_000) { players.current != null && players.current !== firstVideoPlayer }
         val restoredVideoPlayer = checkNotNull(players.current)
         compose.runOnIdle {
             assertEquals(1.25f, restoredVideoPlayer.playbackParameters.speed, 0f)
@@ -420,10 +414,9 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
         val muteLandscape = tag("artifact_media_mute").bounds()
         val message = "Expected single-row slider >= 160dp in short landscape, got $sliderLandscape"
         assertTrue(message, sliderLandscape.width >= 160.dp)
-        assertTrue(
-            "Expected play and slider on same horizontal row ($playLandscape vs $sliderLandscape)",
-            abs((playLandscape.top - sliderLandscape.top).value) <= 12f,
-        )
+        val reason =
+            "Expected play and slider on same horizontal row ($playLandscape vs $sliderLandscape)"
+        assertTrue(reason, abs((playLandscape.top - sliderLandscape.top).value) <= 12f)
         val diagnostic = "Expected mute on same horizontal row ($muteLandscape vs $sliderLandscape)"
         assertTrue(diagnostic, abs((muteLandscape.top - sliderLandscape.top).value) <= 12f)
 
@@ -532,12 +525,11 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
             val baseDensity = LocalDensity.current
             val providers = buildList {
                 add(LocalLifecycleOwner provides lifecycle)
-                if (fontScale != null) {
+                if (fontScale != null)
                     add(
                         LocalDensity provides
                             Density(baseDensity.density, fontScale = fontScale.value),
                     )
-                }
                 if (inputMode != null) add(LocalInputModeManager provides inputMode)
             }
             CompositionLocalProvider(*providers.toTypedArray()) {
@@ -548,7 +540,7 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
                             viewportHeight?.value ?: 640.dp,
                         )
                     Box(container) {
-                        if (showAudio?.value == true && audioSource != null) {
+                        if (showAudio?.value == true && audioSource != null)
                             Column(container.padding(horizontal = 20.dp)) {
                                 AudioArtifactPreview(
                                     source = audioSource,
@@ -558,7 +550,7 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
                                     onPlaybackFailure = {},
                                 )
                             }
-                        } else {
+                        else
                             VideoViewerPage(
                                 source = source,
                                 description = description,
@@ -571,7 +563,6 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
                                 playbackSpeed = mediaState.speed,
                                 muted = mediaState.muted,
                             )
-                        }
                     }
                 }
             }

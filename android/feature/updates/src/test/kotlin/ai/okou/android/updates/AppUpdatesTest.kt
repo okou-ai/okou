@@ -226,11 +226,9 @@ class AppUpdatesTest {
                 heldRecovery = CompletableDeferred()
                 recoverFailure = UpdateProblem.Integrity
             }
-        val store =
-            MemoryUpdateStore(
-                UpdateRecord("0.12.0", UpdateInfo(null, latest), true, "0.13.0", target = selected),
-            )
-        withUpdates(recovery, store) { owner ->
+        val updateRecord =
+            UpdateRecord("0.12.0", UpdateInfo(null, latest), true, "0.13.0", target = selected)
+        withUpdates(recovery, MemoryUpdateStore(updateRecord)) { owner ->
             runCurrent()
             assertTrue(owner.ui.preparing)
             assertTrue(owner.ui.required)

@@ -1,8 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.WorkspaceFallbackBackStep as FallbackStep
-import ai.okou.android.artifacts.ArtifactPreviewEntry
-import ai.okou.android.artifacts.ArtifactPreviewVisit
+import ai.okou.android.artifacts.*
 import ai.okou.android.chat.*
 import ai.okou.android.connectors.*
 import ai.okou.android.remotedevices.*
@@ -186,10 +185,8 @@ internal class WorkspaceBackStackTransitionsTest {
     @Test
     fun resolveContextualBackPagesAndBuildDetailBackStack() {
         val origin = Navigation(Target.Chat("chat-origin"))
-        assertEquals(
-            emptyList<WorkspaceDetailPage>(),
-            contextualBack(linked = true, recovery = origin, forYou = true),
-        )
+        val expectedValue = emptyList<WorkspaceDetailPage>()
+        assertEquals(expectedValue, contextualBack(linked = true, recovery = origin, forYou = true))
         val expectedList = listOf(mainPage(Target.Chat("chat-origin")))
         assertEquals(expectedList, contextualBack(recovery = origin, forYou = true))
         assertEquals(
@@ -327,9 +324,7 @@ internal class WorkspaceBackStackTransitionsTest {
         assertFalse(searchPredictiveBack(wide = false, find = true))
         // Search's own exit follows the gesture only from its first page.
         val guards = WorkspaceWorkflowGuards(editing = true, writing = false, dirty = false)
-        assertFalse(
-            searchPredictiveBack(wide = true, find = true, guards = guards, all = false),
-        )
+        assertFalse(searchPredictiveBack(wide = true, find = true, guards = guards, all = false))
         assertFalse(
             searchPredictiveBack(wide = true, find = false, guards = editing.copy(dirty = true)),
         )
@@ -355,32 +350,30 @@ internal class WorkspaceBackStackTransitionsTest {
 
     @Test
     fun selectedAndActiveHubDetailResolveComputers() {
-        assertEquals(
-            HubDetailKind.Computer,
+        val actual =
             resolveSelectedHubDetail(
                 hubSelectedWorkflowId = null,
                 hubSelectedConnectorTarget = null,
                 hubSelectedArtifactId = null,
                 hubSelectedComputerId = "dev-1",
-            ),
-        )
-        assertEquals(
-            HubDetailKind.Computer,
+            )
+        assertEquals(HubDetailKind.Computer, actual)
+        val actualValue =
             resolveActiveHubDetailKind(
                 selectedHubDetail = null,
                 workspaceSearchOpen = true,
                 wide = true,
                 searchType = WorkspaceSearchType.Computers,
-            ),
-        )
-        assertNull(
+            )
+        assertEquals(HubDetailKind.Computer, actualValue)
+        val detailKind =
             resolveActiveHubDetailKind(
                 selectedHubDetail = null,
                 workspaceSearchOpen = true,
                 wide = false,
                 searchType = WorkspaceSearchType.Computers,
-            ),
-        )
+            )
+        assertNull(detailKind)
     }
 
     @Test
@@ -454,16 +447,14 @@ internal class WorkspaceBackStackTransitionsTest {
     fun computerSearchCatalogReportsLoadingFailedAndAccessLost() {
         val actual = RemoteDeviceDirectoryUiState(directoryRefreshing = true).searchCatalog("mac")
         assertEquals(SearchRead.Loading, actual)
-        assertEquals(
-            SearchRead.Failed,
+        val actualValue =
             RemoteDeviceDirectoryUiState(directoryFailure = RemoteDeviceReadFailure.Transient)
-                .searchCatalog("mac"),
-        )
-        assertEquals(
-            SearchRead.AccessLost,
+                .searchCatalog("mac")
+        assertEquals(SearchRead.Failed, actualValue)
+        val observed =
             RemoteDeviceDirectoryUiState(directoryFailure = RemoteDeviceReadFailure.Unavailable)
-                .searchCatalog("mac"),
-        )
+                .searchCatalog("mac")
+        assertEquals(SearchRead.AccessLost, observed)
     }
 
     private fun hubVisibility(

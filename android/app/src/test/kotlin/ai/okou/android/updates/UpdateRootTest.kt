@@ -6,20 +6,17 @@ import ai.okou.android.api.*
 import ai.okou.android.auth.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.updates.R as UpdatesR
-import android.app.Activity
-import android.app.LocaleManager
-import android.content.Intent
-import android.content.IntentSender
+import android.app.*
+import android.content.*
 import android.content.pm.PackageInstaller
-import android.os.Build
-import android.os.LocaleList
-import android.os.Looper
+import android.os.*
 import android.provider.Settings
 import android.text.format.Formatter
 import androidx.annotation.StringRes
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.SemanticsNodeInteraction as Node
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -127,17 +124,13 @@ internal class UpdateInstallLifetimeTest : EmptyComposeFixture() {
                     compose.waitUntil(10_000) { updates.state.value.canDownload }
                     text("Download update").performClick()
                     app.fixture.transfer.complete(
-                        File(app.cacheDir, "verified.apk").apply {
-                            writeText("verified package")
-                        },
+                        File(app.cacheDir, "verified.apk").apply { writeText("verified package") },
                     )
                     waitIdle { app.installs.isNotEmpty() }
                     app.installs.remove()
                 }
             submitted.sendInstallerStatus(app, PackageInstaller.STATUS_FAILURE_STORAGE)
-            waitMainIdle {
-                updates.state.value.problem == UpdateProblem.Install
-            }
+            waitMainIdle { updates.state.value.problem == UpdateProblem.Install }
             assertTrue(updates.state.value.canInstall)
         }
     }
@@ -204,20 +197,15 @@ internal abstract class UpdateRootTestFixture : MainActivityFixture() {
         }
     }
 
-    protected fun SemanticsNodeInteraction.clickAction() =
-        performSemanticsAction(SemanticsActions.OnClick)
+    protected fun Node.clickAction() = performSemanticsAction(SemanticsActions.OnClick)
 
-    protected fun SemanticsNodeInteraction.focusAndEnter(verifyFocused: Boolean = true) {
+    protected fun Node.focusAndEnter(verifyFocused: Boolean = true) {
         focus(assertSuccess = false)
         if (verifyFocused) assertIsFocused()
         press(Key.Enter)
     }
 
-    protected fun SemanticsNodeInteraction.pageScroll(
-        key: Key,
-        scroll: ScrollAxisRange,
-        settled: (Float) -> Boolean,
-    ) {
+    protected fun Node.pageScroll(key: Key, scroll: ScrollAxisRange, settled: (Float) -> Boolean) {
         press(key)
         compose.waitUntil(5_000) { settled(scroll.value()) }
     }
@@ -289,13 +277,13 @@ internal abstract class UpdateRootTestFixture : MainActivityFixture() {
 
     protected fun returnFrom(requestCode: Int) {
         compose.activityRule.scenario.onActivity {
-            assertTrue(
+            val handled =
                 it.activityResultRegistry.dispatchResult(
                     requestCode,
                     Activity.RESULT_CANCELED,
                     null,
-                ),
-            )
+                )
+            assertTrue(handled)
         }
     }
 
@@ -308,9 +296,7 @@ internal abstract class UpdateRootTestFixture : MainActivityFixture() {
         val previous = compose.runOnUiThread { checkNotNull(installation.attempt) }
         deliver()
         // Both staging and confirmation cross the IO dispatcher before the owner sees them.
-        waitMainIdle {
-            compose.runOnUiThread { installation.attempt !== previous }
-        }
+        waitMainIdle { compose.runOnUiThread { installation.attempt !== previous } }
         advanceFrame()
         assertNoPlatformLaunch(whilePaused = true)
         compose.runOnUiThread {
@@ -450,10 +436,9 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
             compose.waitUntil(10_000) { app.fixture.progress != null }
             app.fixture.progress!!(617)
             val info = ProgressBarRangeInfo(0.5f, 0f..1f)
-            val progress =
-                node(
-                    SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, info),
-                )
+            val matcher =
+                SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, info)
+            val progress = node(matcher)
             assertEquals(actionBounds, progress.displayedBounds())
             assertEquals(titleBounds, title.bounds())
 
@@ -630,9 +615,7 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
             waiting.assertIsDisplayed().assertIsNotEnabled().assertHasNoClickAction()
             assertEquals(actionBounds, waiting.bounds())
             fun actionFill(label: String) =
-                text(label).pixels().let { pixels ->
-                    pixels[pixels.width / 8, pixels.height / 2]
-                }
+                text(label).pixels().let { pixels -> pixels[pixels.width / 8, pixels.height / 2] }
             val waitingFill = actionFill("Waiting to install")
             assertNoPlatformLaunch()
             recreate()

@@ -10,8 +10,7 @@ import ai.okou.android.chat.BrowserUserActionState as ActionState
 import android.os.Looper
 import android.provider.Settings
 import android.view.WindowManager
-import androidx.activity.ComponentActivity
-import androidx.activity.ComponentDialog
+import androidx.activity.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.ColorScheme
@@ -65,9 +64,7 @@ class BrowserUserActionCardTest {
                 ),
             )
         val visible = mutableStateOf(true)
-        render(api) { model ->
-            if (visible.value) BrowserUserActionCard(browserInputRequest, model)
-        }
+        render(api) { if (visible.value) BrowserUserActionCard(browserInputRequest, it) }
         openSheet("Site password (required)")
         compose.runOnIdle {
             val dialog = checkNotNull(ShadowDialog.getLatestDialog())
@@ -94,9 +91,7 @@ class BrowserUserActionCardTest {
     fun applyRevealsInvalidFieldsAndSubmitsOnlyAfterCorrection() = withApi { api ->
         api.response =
             browserInputResponse(
-                browserInputField("name", label = "Display name") {
-                    it.copy(minLength = 3)
-                },
+                browserInputField("name", label = "Display name") { it.copy(minLength = 3) },
                 *optionalNotes(0 until 7, "extra"),
                 checkboxField("agreement", "I agree"),
             )
@@ -545,9 +540,7 @@ class BrowserUserActionCardTest {
     }
 
     private fun <T : Closeable> T.useForCard(block: CardScope.(T) -> Unit): Unit = use { api ->
-        CardScope().use { owner ->
-            compose.activityRule.scenario.use { owner.block(api) }
-        }
+        CardScope().use { owner -> compose.activityRule.scenario.use { owner.block(api) } }
     }
 
     private fun withApi(block: CardScope.(BrowserUserActionTestFixture) -> Unit) =
@@ -563,10 +556,7 @@ class BrowserUserActionCardTest {
         api: BrowserUserActionTestFixture,
         changes: Flow<ChatChanges> = emptyFlow(),
         showOverlay: () -> Boolean = { true },
-    ) =
-        render(api, changes, showOverlay) { model ->
-            BrowserUserActionCard(browserInputRequest, model)
-        }
+    ) = render(api, changes, showOverlay) { BrowserUserActionCard(browserInputRequest, it) }
 
     private fun openSheet(readyText: String) {
         openCard()
@@ -732,15 +722,12 @@ class BrowserUserActionCardTest {
         val approvals = AtomicInteger()
         val approved = AtomicBoolean()
         val attempts = AtomicInteger()
-        val continuation =
-            FakeBrowserContinuation(
-                onSend = {
-                    if (attempts.incrementAndGet() == 1) {
-                        throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0)
-                    }
-                    FollowupDelivery.Sent
-                },
-            )
+        val continuation = FakeBrowserContinuation {
+            if (attempts.incrementAndGet() == 1) {
+                throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0)
+            }
+            FollowupDelivery.Sent
+        }
         withAuthCard(
             continuation = continuation,
             respond = { request ->
@@ -751,7 +738,7 @@ class BrowserUserActionCardTest {
                         assertEquals("{}", request.body.readUtf8())
                         approvals.incrementAndGet()
                         approved.set(true)
-                        jsonResponse("""{"ok":true,"cloudBrowserEnabled":true}""")
+                        """{"ok":true,"cloudBrowserEnabled":true}""".toJsonResponse()
                     }
                     else -> null
                 }
@@ -944,9 +931,8 @@ class BrowserUserActionCardTest {
 
     private fun browserRequest(chatId: String, approved: Boolean): MockResponse {
         val completion = if (approved) "\"2026-12-08T00:00:00Z\"" else "null"
-        return jsonResponse(
-            """{"id":"$authorizationId","chatThreadId":"$chatId","expiresAt":"2026-12-08T01:00:00Z","completedAt":$completion,"cloudBrowserEnabled":$approved}""",
-        )
+        return """{"id":"$authorizationId","chatThreadId":"$chatId","expiresAt":"2026-12-08T01:00:00Z","completedAt":$completion,"cloudBrowserEnabled":$approved}"""
+            .toJsonResponse()
     }
 
     @Test

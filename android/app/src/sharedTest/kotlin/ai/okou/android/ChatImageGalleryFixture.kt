@@ -2,11 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.*
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Path
+import android.graphics.*
 import java.io.ByteArrayOutputStream
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
@@ -78,9 +74,8 @@ internal class ChatImageGalleryFixture(
                     when {
                         url.queryParameter("file_id") == notesId -> {
                             val file = api.server.url("/chat-gallery/notes")
-                            jsonResponse(
-                                """{"url":"$file","downloadUrl":"$file","previewImageUrl":null,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""",
-                            )
+                            """{"url":"$file","downloadUrl":"$file","previewImageUrl":null,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}"""
+                                .toJsonResponse()
                         }
                         image == null -> null
                         image.filename == denied -> MockResponse().setResponseCode(404)
@@ -88,9 +83,8 @@ internal class ChatImageGalleryFixture(
                             val original = api.server.url("/chat-gallery/${image.id}/original")
                             val thumb = api.server.url("/chat-gallery/${image.id}/thumbnail")
                             val download = api.server.url("/chat-gallery/${image.id}/download")
-                            jsonResponse(
-                                """{"url":"$original","downloadUrl":"$download","previewImageUrl":"$thumb","expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""",
-                            )
+                            """{"url":"$original","downloadUrl":"$download","previewImageUrl":"$thumb","expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}"""
+                                .toJsonResponse()
                         }
                     }
                 }

@@ -6,9 +6,7 @@ import ai.okou.android.chat.PendingComposerEntryKind as EntryKind
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.entry.AppEntryAction as Action
 import android.app.PendingIntent
-import android.content.ComponentName
-import android.content.Context
-import android.content.Intent
+import android.content.*
 import android.os.Build
 import android.service.quicksettings.Tile
 import androidx.core.content.pm.ShortcutManagerCompat
@@ -51,9 +49,7 @@ class AppEntryActionTest {
     fun extractRejectsHistoryReplayMalformedIdsAndUnknownActions() {
         val validNewChat = buildAppEntryIntent(context, Action.NewChat)
         val intent = Intent(validNewChat).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
-        assertNull(
-            extractAppEntryRequest(intent),
-        )
+        assertNull(extractAppEntryRequest(intent))
         assertNull(extractAppEntryRequest(Intent(context, MainActivity::class.java)))
         assertNull(extractAppEntryRequest(Intent("ai.okou.android.action.UNKNOWN")))
 
@@ -149,9 +145,9 @@ class AppEntryActionTest {
             assertTrue(store.clearIfMismatch("user-a", "org-b"))
             assertTrue(ShortcutManagerCompat.getDynamicShortcuts(context).isEmpty())
 
-            store.setDynamicShortcuts(
-                listOf(DynamicChatShortcut("user-a", "org-a", VALID_THREAD_ID, "Alpha")),
-            )
+            val dynamicChatShortcuts =
+                listOf(DynamicChatShortcut("user-a", "org-a", VALID_THREAD_ID, "Alpha"))
+            store.setDynamicShortcuts(dynamicChatShortcuts)
             assertTrue(store.clearIfMismatch("user-b", "org-a"))
             assertTrue(ShortcutManagerCompat.getDynamicShortcuts(context).isEmpty())
         } finally {
@@ -181,9 +177,8 @@ class AppEntryActionTest {
             val tile = checkNotNull(service.qsTile)
             assertEquals(Tile.STATE_INACTIVE, tile.state)
             assertEquals(service.getString(labelRes), tile.label)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
                 assertEquals(service.getString(subtitleRes), tile.subtitle)
-            }
             service.onStopListening()
         }
     }
@@ -207,11 +202,9 @@ class AppEntryActionTest {
             service.onClick()
 
             val intent =
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
                     shadowOf(checkNotNull(launchedPending)).savedIntent
-                } else {
-                    launchedLegacy
-                }
+                else launchedLegacy
             assertEquals(expectedAction, intent?.action)
             assertEquals(ComponentName(service, MainActivity::class.java), intent?.component)
         }

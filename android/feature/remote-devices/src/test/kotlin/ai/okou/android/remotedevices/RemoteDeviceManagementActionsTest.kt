@@ -1,6 +1,7 @@
 package ai.okou.android.remotedevices
 
 import ai.okou.android.api.*
+import ai.okou.android.remotedevices.RemoteDeviceDetailFeedback as DetailFeedback
 import ai.okou.android.remotedevices.RemoteDeviceFeedbackKind.DeleteFailed
 import ai.okou.android.remotedevices.RemoteDeviceFeedbackKind.RenameFailed
 import ai.okou.android.remotedevices.RemoteDeviceFeedbackKind.RevocationPending
@@ -209,15 +210,13 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
 
     @Test
     fun requestRemoteUpdateLocksUntilDeviceReregistersOnNewVersion() = runHarness { h ->
-        val v1 =
-            ownedDevice(
-                software =
-                    RemoteDeviceSoftwareInfo(
-                        RemoteDeviceSoftwareProduct.DESKTOP,
-                        version = "1.2.0",
-                        supportsRemoteUpdate = true,
-                    ),
+        val remoteDeviceSoftwareInfo =
+            RemoteDeviceSoftwareInfo(
+                RemoteDeviceSoftwareProduct.DESKTOP,
+                version = "1.2.0",
+                supportsRemoteUpdate = true,
             )
+        val v1 = ownedDevice(software = remoteDeviceSoftwareInfo)
         h.service.releasesHandler = { RemoteDeviceReleasesInfo(desktop = "1.3.0") }
         openWith(h, v1)
         assertTrue(h.ui.hasAvailableUpdate(v1))
@@ -244,34 +243,22 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
         runStep { h.model.requestRemoteUpdate(device.id) }
         assertEquals(2, h.service.listCalls)
         val first = h.ui.detailFeedback.single()
-        val expected = RemoteDeviceDetailFeedback(device.id, RemoteDeviceFeedbackKind.UpdateOffline)
-        assertEquals(expected, first.value)
+        assertEquals(DetailFeedback(device.id, RemoteDeviceFeedbackKind.UpdateOffline), first.value)
         h.model.dismissFeedback(first)
 
         h.service.updateHandler = { _, _ -> throw httpError(503, message = "Unconfirmed") }
         runStep { h.model.requestRemoteUpdate(device.id) }
         assertEquals(3, h.service.listCalls)
-        assertEquals(
-            listOf(
-                RemoteDeviceDetailFeedback(device.id, RemoteDeviceFeedbackKind.UpdateUnconfirmed),
-            ),
-            h.ui.detailFeedback.map { it.value },
-        )
+        val expectedValue =
+            listOf(DetailFeedback(device.id, RemoteDeviceFeedbackKind.UpdateUnconfirmed))
+        assertEquals(expectedValue, h.ui.detailFeedback.map { it.value })
     }
 
     @Test
     fun loadOrgMembersCachesSuccessAndRecoversAfterFailure() = runHarness { h ->
-        val members =
-            listOf(
-                WorkspaceMemberSummary(
-                    userId = "u-1",
-                    email = "alice@okou.ai",
-                    firstName = "Alice",
-                    lastName = "Chen",
-                    imageUrl = "",
-                    isAdmin = true,
-                ),
-            )
+        val workspaceMemberSummary =
+            WorkspaceMemberSummary("u-1", "alice@okou.ai", "Alice", "Chen", "", isAdmin = true)
+        val members = listOf(workspaceMemberSummary)
         h.service.orgMembersHandler = { throw IOException("offline") }
         loadMembers(h)
         assertTrue(h.ui.orgMembersFailed)
@@ -290,14 +277,7 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
         // Forced reload refreshes cached members and clears cache on access loss
         val refreshed =
             members +
-                WorkspaceMemberSummary(
-                    userId = "u-2",
-                    email = "bob@okou.ai",
-                    firstName = "Bob",
-                    lastName = "Lin",
-                    imageUrl = "",
-                    isAdmin = false,
-                )
+                WorkspaceMemberSummary("u-2", "bob@okou.ai", "Bob", "Lin", "", isAdmin = false)
         h.service.orgMembersHandler = { refreshed }
         runStep { h.model.loadOrgMembers(force = true) }
         assertEquals(callsAfterLoad + 1, h.service.orgMemberCalls)
@@ -444,10 +424,8 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
             h.model.select(devA.id)
             h.service.updateHandler = { _, _ -> throw httpError(409, message = "Offline") }
             runStep { h.model.requestRemoteUpdate(devA.id) }
-            assertEquals(
-                listOf(RemoteDeviceDetailFeedback(devA.id, RemoteDeviceFeedbackKind.UpdateOffline)),
-                h.ui.detailFeedback.map { it.value },
-            )
+            val expected = listOf(DetailFeedback(devA.id, RemoteDeviceFeedbackKind.UpdateOffline))
+            assertEquals(expected, h.ui.detailFeedback.map { it.value })
             h.model.select(devB.id)
             assertTrue(h.ui.detailFeedback.isEmpty())
 

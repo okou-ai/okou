@@ -4,15 +4,12 @@ import android.app.Dialog
 import android.graphics.Insets
 import android.view.Window
 import android.view.WindowInsets
-import androidx.activity.ComponentActivity
-import androidx.activity.ComponentDialog
+import androidx.activity.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.AndroidComposeTestRule
-import androidx.compose.ui.test.junit4.ComposeContentTestRule
-import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.junit4.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.window.DialogWindowProvider

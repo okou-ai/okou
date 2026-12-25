@@ -56,8 +56,7 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
         val owner = LocalLifecycleOwner.current
         val lifecycleState by owner.lifecycle.currentStateAsState()
         val interactive = LocalDestinationInteractive.current
-        val destinationResumed = rememberDestinationResumed()
-        firstCompositionResumed.putIfAbsent(page, destinationResumed)
+        firstCompositionResumed.putIfAbsent(page, rememberDestinationResumed())
         firstCompositionLifecycle.putIfAbsent(page, lifecycleState)
         interactiveByPage[page] = interactive
         ObservePageLifecycle(page, lifecycles)
@@ -408,11 +407,10 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
             compose.mainClock.advanceTimeBy(32)
             val rewindContainerLeft = unclippedPageBounds("nav-container").left.value
             val rewindPage0Left = pageUnclipped(0, unmerged = true).left.value
-            assertTrue(
+            val message =
                 "Expected rewinding underlay to remain parallaxed left of $rewindContainerLeft " +
-                    "within 25%, saw $rewindPage0Left",
-                (rewindContainerLeft - rewindPage0Left) in 1f..75.5f,
-            )
+                    "within 25%, saw $rewindPage0Left"
+            assertTrue(message, (rewindContainerLeft - rewindPage0Left) in 1f..75.5f)
             // Non-predictive Push mid-rewind must clear drag-tracking state even before settling.
             applyStack(0, 1, 2)
             compose.mainClock.advanceTimeBy(MidSlideMillis)
@@ -442,17 +440,15 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
             pageNode(0).assertIsDisplayed()
             pageNode(1, unmerged = true).assertExists()
             val page1Left = assertLeftMatchesBounds(1, unmerged = true)
-            assertTrue(
+            val reason =
                 "Expected standard slide-over pop to accelerate past 25% width, " +
-                    "saw ${page1Left - containerLeft}",
-                (page1Left - containerLeft) > containerWidth * 0.25f,
-            )
+                    "saw ${page1Left - containerLeft}"
+            assertTrue(reason, (page1Left - containerLeft) > containerWidth * 0.25f)
             val page0Left = pageUnclipped(0).left
-            assertTrue(
+            val failureMessage =
                 "Expected returning underlay page 0 to parallax from left of $containerLeft, " +
-                    "saw $page0Left",
-                page0Left < containerLeft,
-            )
+                    "saw $page0Left"
+            assertTrue(failureMessage, page0Left < containerLeft)
             val frame = capturePixels()
             val bottomCenter = frame.sample(0.5f, 0.99f)
             assertTrue(
@@ -534,15 +530,13 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
                         currentLeft > draggedLeft + 5.dp &&
                             currentLeft < initial.right - 5.dp &&
                             capturePixels().sample(0.95f) == Color.Blue
-                    ) {
+                    )
                         sawIntermediateSlide = true
-                    }
                 }
             }
-            assertTrue(
-                "Expected predictive-back commit to continue sliding smoothly from release",
-                sawIntermediateSlide,
-            )
+            val message =
+                "Expected predictive-back commit to continue sliding smoothly from release"
+            assertTrue(message, sawIntermediateSlide)
             compose.mainClock.advanceTimeBy(200)
             compose.waitForIdle()
             assertEquals(initial, pageUnclipped(0))
@@ -560,17 +554,15 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
         val rightSlide = pageUnclipped(1)
         assertTrue(rightSlide.left > initial.left)
         assertTrue(rightSlide.right > initial.right)
-        assertTrue(
-            "Expected right slide to stay clipped inside $containerBounds, saw ${pageBounds("nav-page-1")}",
-            pageBounds("nav-page-1").right <= containerBounds.right + 0.5f,
-        )
+        val message =
+            "Expected right slide to stay clipped inside $containerBounds, saw ${pageBounds("nav-page-1")}"
+        assertTrue(message, pageBounds("nav-page-1").right <= containerBounds.right + 0.5f)
         cancelBack()
         drag(progress = 0.8f, edge = NavigationEvent.EDGE_RIGHT)
         assertTrue(pageUnclipped(1).left < initial.left)
-        assertTrue(
-            "Expected left slide to stay clipped inside $containerBounds, saw ${pageBounds("nav-page-1")}",
-            pageBounds("nav-page-1").left >= containerBounds.left - 0.5f,
-        )
+        val reason =
+            "Expected left slide to stay clipped inside $containerBounds, saw ${pageBounds("nav-page-1")}"
+        assertTrue(reason, pageBounds("nav-page-1").left >= containerBounds.left - 0.5f)
         cancelBack()
     }
 
@@ -789,9 +781,8 @@ internal abstract class OkouNavDisplayFixture {
         compose.setContent {
             MaterialTheme(colorScheme = lightColorScheme(background = Color.White)) { content() }
         }
-        if (registerBackInput) {
+        if (registerBackInput)
             compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(backInput) }
-        }
     }
 
     protected fun renderOnPage1() {

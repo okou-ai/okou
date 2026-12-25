@@ -72,11 +72,10 @@ internal class ComposerFeedbackDraftTest {
         assertEquals(ComposerFeedbackRange(10, 30), first.range)
         assertEquals(quote2.source, hydrated.feedbackBlocks[1].source)
         assertEquals(draft, draft.refreshed(hydrated.copy(attachments = listOf(voice, file)), null))
-        assertEquals(
-            document,
+        val actual =
             Draft(feedbackBlocks = hydrated.feedbackBlocks, textGaps = hydrated.textGaps)
-                .draftDocument(hydrated.attachments),
-        )
+                .draftDocument(hydrated.attachments)
+        assertEquals(document, actual)
     }
 
     @Test
@@ -110,10 +109,9 @@ internal class ComposerFeedbackDraftTest {
         assertEquals(listOf("text", "chat_thread"), firstNote.map { it.stringField("type") })
         assertEquals("Tighten ", firstNote[0].stringField("text"))
         assertTrue(parts[2]["note"]!!.jsonArray.isEmpty())
-        assertEquals(
-            "Lead in\nFirst quote\nTighten [Topic](/chats/$CHAT_PERSONAL)\nSecond quote\nWrap up",
-            draft.sendPromptText("Voice", "Attachment", hasVoice = false),
-        )
+        val expectedValue =
+            "Lead in\nFirst quote\nTighten [Topic](/chats/$CHAT_PERSONAL)\nSecond quote\nWrap up"
+        assertEquals(expectedValue, draft.sendPromptText("Voice", "Attachment", hasVoice = false))
     }
 
     @Test
@@ -164,10 +162,9 @@ internal class ComposerFeedbackDraftTest {
             )) {
             val part = parseJsonObject(raw)
             assertNull("Expected null for $part", parseFeedbackPart(part))
-            val doc =
-                parseJsonObject(
-                    """{"draftUserMessage":{"version":1,"parts":[$raw]},"draftAttachments":null}""",
-                )
+            val jsonText =
+                """{"draftUserMessage":{"version":1,"parts":[$raw]},"draftAttachments":null}"""
+            val doc = parseJsonObject(jsonText)
             assertNull("Expected unsupported draft for $part", doc.editableContent())
             assertNull("Expected unsupported handoff for $part", doc.structuredContent())
         }
@@ -205,13 +202,12 @@ internal class ComposerFeedbackDraftTest {
         assertEquals(listOf(introMention), withFirst.textGaps[0].mentions)
 
         val midMention = mentionAt(4, project)
-        val withMid =
-            checkNotNull(
-                withFirst.withEditedBlock(
-                    withFirst.textGaps[1].id,
-                    ComposerInlineContent("Mid ${project.displayToken()}", listOf(midMention)),
-                ),
+        val withMidOrNull =
+            withFirst.withEditedBlock(
+                withFirst.textGaps[1].id,
+                ComposerInlineContent("Mid ${project.displayToken()}", listOf(midMention)),
             )
+        val withMid = checkNotNull(withMidOrNull)
         val (withSecond, secondId) = withMid.withAppendedFeedback(sel("Quote two"))
         val (afterFirstRemoved, nextFocus) =
             checkNotNull(withSecond.withRemovedFeedback(firstId, firstId))
@@ -234,14 +230,9 @@ internal class ComposerFeedbackDraftTest {
 
     @Test
     fun refreshingQuotesKeepsEditorIdsAndAppliesRemoteChanges() {
+        val range = ComposerFeedbackRange(0, 5)
         val block =
-            ComposerFeedbackBlock(
-                "local-1",
-                "Quote",
-                "Note",
-                eventId = CHAT_EVENT,
-                range = ComposerFeedbackRange(0, 5),
-            )
+            ComposerFeedbackBlock("local-1", "Quote", "Note", eventId = CHAT_EVENT, range = range)
         val draft =
             Draft(
                 feedbackBlocks = listOf(block),
@@ -262,13 +253,12 @@ internal class ComposerFeedbackDraftTest {
                 feedbackBlocks = listOf(block.copy(id = "remote-1", noteText = "Diff")),
                 textGaps = listOf(gap("rg-0", "A"), gap("rg-1", "C")),
             )
-        assertEquals(
+        val expected =
             draft.copy(
                 feedbackBlocks = listOf(block.copy(noteText = "Diff")),
                 textGaps = listOf(gap("lg-0", "A"), gap("lg-1", "C")),
-            ),
-            draft.refreshed(changes, null),
-        )
+            )
+        assertEquals(expected, draft.refreshed(changes, null))
         val replacement = block.copy(id = "remote-2", eventId = CHAT_PERSONAL)
         val replaced = draft.refreshed(remoteSame.copy(feedbackBlocks = listOf(replacement)), null)
         assertNull(replaced.blockContent(block.id))

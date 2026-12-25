@@ -26,10 +26,10 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
         refreshError: String? = null,
     ): String =
         subscriptionJson(
-            id = id,
-            isActive = isActive,
-            email = email,
-            resetAt = resetAt,
+            id,
+            isActive,
+            email,
+            resetAt,
             needsReconnect = needsReconnect,
             refreshError = refreshError,
         )
@@ -37,9 +37,8 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
     private fun countRecoveryReads(api: ChatListApiFixture, counter: AtomicInteger) =
         api.interceptCommand { request ->
             val path = request.requestUrl?.encodedPath.orEmpty()
-            if (path == "/api/v2/models" || path == "/api/me/3rd-party-subscriptions") {
+            if (path == "/api/v2/models" || path == "/api/me/3rd-party-subscriptions")
                 counter.incrementAndGet()
-            }
             null
         }
 
@@ -57,16 +56,14 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
     fun returningToConversationRefreshesUsageLimitAccountInPlaceWithoutClearingDisplayedData() {
         val resetA = "2026-11-18T00:00:00.000Z"
         val resetB = "2026-11-19T12:00:00.000Z"
-        recoveryTest(
-            before = { _, remote, _ ->
-                remote.provider = "antigravity"
-                remote.subscriptions =
-                    subscriptionsBody(
-                        antigravitySubscription("google-a", resetAt = resetA),
-                        antigravitySubscription("google-b", resetAt = resetB, isActive = false),
-                    )
-            },
-        ) { f ->
+        recoveryTest({ _, remote, _ ->
+            remote.provider = "antigravity"
+            remote.subscriptions =
+                subscriptionsBody(
+                    antigravitySubscription("google-a", resetAt = resetA),
+                    antigravitySubscription("google-b", resetAt = resetB, isActive = false),
+                )
+        }) { f ->
             val actualAccountEmail = f.recovery.uiState.value.data?.account?.accountEmail
             assertEquals("google-a@example.test", actualAccountEmail)
             assertEquals(listOf(resetA), f.recovery.uiState.value.data?.resetTimes)
@@ -107,8 +104,8 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                     subscriptionsBody(
                         antigravitySubscription(
                             "google-a",
-                            email = email,
-                            resetAt = resetAt,
+                            email,
+                            resetAt,
                             needsReconnect = true,
                             refreshError = "TOKEN_REFRESH_FAILED",
                         ),
@@ -119,9 +116,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
 
             runStep { foreground.value = false }
             f.remote.subscriptions =
-                subscriptionsBody(
-                    antigravitySubscription("google-a", email = email, resetAt = resetAt),
-                )
+                subscriptionsBody(antigravitySubscription("google-a", email, resetAt))
             foreground.value = true
             val reconnected = f.recovery.uiState.first { it.data?.account?.accountEmail == email }
             assertEquals(listOf(resetAt), reconnected.data?.resetTimes)
@@ -142,14 +137,12 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
 
     @Test
     fun returningToConversationRechecksReplacementModelEligibilityInPlace() =
-        recoveryTest(
-            before = { _, remote, _ ->
-                remote.set(
-                    RecoveryApi.input(selectedModel = "previous-model"),
-                    RecoveryApi.failure("provider_model_restricted"),
-                )
-            },
-        ) { f ->
+        recoveryTest({ _, remote, _ ->
+            remote.set(
+                RecoveryApi.input(selectedModel = "previous-model"),
+                RecoveryApi.failure("provider_model_restricted"),
+            )
+        }) { f ->
             val displayed = f.recovery.uiState.value
             assertTrue(checkNotNull(displayed.data).canSend)
             runStep { f.recovery.showConversation(false) }
@@ -159,9 +152,8 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                     f.api.interceptCommandPath("/api/v2/models") {
                         entered.complete(Unit)
                         check(release.await(10, TimeUnit.SECONDS))
-                        jsonResponse(
-                            """{"preference":{"selectedModel":null,"serviceTier":null,"modelSettings":{}},"models":[{"id":"gpt-recovery","name":"Recovery model","shortName":"Recovery model","provider":"codex","availability":"reconnect_required"}]}""",
-                        )
+                        """{"preference":{"selectedModel":null,"serviceTier":null,"modelSettings":{}},"models":[{"id":"gpt-recovery","name":"Recovery model","shortName":"Recovery model","provider":"codex","availability":"reconnect_required"}]}"""
+                            .toJsonResponse()
                     }
                 },
             ) { entered, release ->
@@ -215,9 +207,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
             f.remote.credits = 1
             revisitConversation(f.recovery)
             val refreshedMidRecover =
-                f.recovery.uiState.first {
-                    it.data?.account?.subscriptionResetCredits == 1L
-                }
+                f.recovery.uiState.first { it.data?.account?.subscriptionResetCredits == 1L }
             assertEquals(ChatReadPhase.Ready, refreshedMidRecover.phase)
             assertEquals(initialGeneration, f.recovery.generation)
 
@@ -250,7 +240,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
             val retryableRun = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
             f.remote.set(
                 RecoveryApi.input(1),
-                RecoveryApi.failure("reconnect_required", seq = 2),
+                RecoveryApi.failure("reconnect_required"),
                 RecoveryApi.input(3, run = retryableRun),
                 RecoveryApi.failure(
                     "provider_server_error",
@@ -297,7 +287,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
             val secondRun = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
             f.remote.set(
                 RecoveryApi.input(1),
-                RecoveryApi.failure("usage_limit", seq = 2),
+                RecoveryApi.failure("usage_limit"),
                 RecoveryApi.input(3, run = secondRun),
                 RecoveryApi.failure(
                     "usage_limit",
@@ -383,15 +373,13 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
 
     @Test
     fun confirmedResetSkipsContinuationWhenAQueuedAutomationExists() =
-        recoveryTest(
-            before = { _, remote, _ ->
-                remote.set(
-                    RecoveryApi.input(),
-                    RecoveryApi.failure(),
-                    RecoveryApi.queuedAutomation(),
-                )
-            },
-        ) { f ->
+        recoveryTest({ _, remote, _ ->
+            remote.set(
+                RecoveryApi.input(),
+                RecoveryApi.failure(),
+                RecoveryApi.queuedAutomation(),
+            )
+        }) { f ->
             val selection = checkNotNull(f.recovery.selection())
             assertTrue(checkNotNull(f.recovery.uiState.value.data).hasQueuedMessage)
             f.composer.recover(target, RecoveryApi.FAILURE, true)
@@ -424,20 +412,18 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
     fun assistantRecoveryValidateRetriesTransientFailure() {
         val failBillingOnce = AtomicBoolean(false)
         val billingAttempts = AtomicInteger()
-        recoveryTest(
-            before = { api, remote, _ ->
-                remote.set(
-                    RecoveryApi.input(),
-                    RecoveryApi.failure(reason = "insufficient_credits"),
-                )
-                api.interceptCommandPath("/api/billing/status") {
-                    billingAttempts.incrementAndGet()
-                    if (failBillingOnce.compareAndSet(true, false)) {
-                        errorResponse("UNAVAILABLE", "Unavailable", 503)
-                    } else null
-                }
-            },
-        ) { f ->
+        recoveryTest({ api, remote, _ ->
+            remote.set(
+                RecoveryApi.input(),
+                RecoveryApi.failure(reason = "insufficient_credits"),
+            )
+            api.interceptCommandPath("/api/billing/status") {
+                billingAttempts.incrementAndGet()
+                if (failBillingOnce.compareAndSet(true, false)) {
+                    errorResponse("UNAVAILABLE", "Unavailable", 503)
+                } else null
+            }
+        }) { f ->
             val selection = checkNotNull(f.recovery.selection())
             assertEquals(ChatReadPhase.Ready, f.recovery.uiState.value.phase)
 
@@ -474,19 +460,17 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
     @Test
     fun realtimeBillingAndRunModelsRefreshActiveRecoveryThroughActionCards() {
         val billingReads = AtomicInteger()
-        recoveryTest(
-            before = { api, remote, _ ->
-                remote.set(
-                    RecoveryApi.input(),
-                    RecoveryApi.failure(reason = "insufficient_credits"),
-                )
-                api.interceptCommandPath("/api/billing/status") {
-                    if (billingReads.incrementAndGet() >= 2) {
-                        jsonResponse(RecoveryApi.billing.replace("\"credits\":0", "\"credits\":42"))
-                    } else null
-                }
-            },
-        ) { f ->
+        recoveryTest({ api, remote, _ ->
+            remote.set(
+                RecoveryApi.input(),
+                RecoveryApi.failure(reason = "insufficient_credits"),
+            )
+            api.interceptCommandPath("/api/billing/status") {
+                if (billingReads.incrementAndGet() >= 2) {
+                    RecoveryApi.billing.replace("\"credits\":0", "\"credits\":42").toJsonResponse()
+                } else null
+            }
+        }) { f ->
             assertEquals(ChatReadPhase.Ready, f.recovery.uiState.value.phase)
             assertEquals(1, billingReads.get())
 
@@ -509,9 +493,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                 f.remote.credits = 1
                 cards.onChatChanges(ChatChanges(runModels = true))
                 val refreshed =
-                    f.recovery.uiState.first {
-                        it.data?.account?.subscriptionResetCredits == 1L
-                    }
+                    f.recovery.uiState.first { it.data?.account?.subscriptionResetCredits == 1L }
                 assertEquals(ChatReadPhase.Ready, refreshed.phase)
             }
         }
@@ -540,7 +522,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                 api.historyDetail = {
                     val count = detailReads.incrementAndGet()
                     val second = count.toString().padStart(2, '0')
-                    jsonResponse("""{"lastReadAt":"2026-11-18T00:00:$second.000Z"}""")
+                    """{"lastReadAt":"2026-11-18T00:00:$second.000Z"}""".toJsonResponse()
                 }
             },
         ) { f ->
@@ -618,9 +600,8 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                 }
             }
             f.api.historySnapshot = {
-                jsonResponse(
-                    """{"url":"${f.api.server.url("/history-archive")}","expiresInSeconds":60,"lastEventId":"$tailId","lastSeqId":3}""",
-                )
+                """{"url":"${f.api.server.url("/history-archive")}","expiresInSeconds":60,"lastEventId":"$tailId","lastSeqId":3}"""
+                    .toJsonResponse()
             }
             f.api.historyArchive = { MockResponse().setBody(snapshotBody.get()) }
 

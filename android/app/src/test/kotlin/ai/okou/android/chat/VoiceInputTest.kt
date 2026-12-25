@@ -6,6 +6,7 @@ import ai.okou.android.api.*
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1UserMessage
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.chat.ChatAttachmentReference as AttachmentRef
 import ai.okou.android.chat.ComposerInlineMention as Mention
 import ai.okou.android.chat.ComposerTextController as TextController
 import ai.okou.android.state.JournalEditor
@@ -25,7 +26,7 @@ internal abstract class VoiceInputTestFixture : ChatComposerModelTestFixture() {
     protected val wave = encodeVoiceWav(ShortArray(3200), 3200)
     protected val sampleClip = voiceReference("12345678-1234-4234-8234-123456789abc")
     protected val notesFile =
-        ChatAttachmentReference(
+        AttachmentRef(
             "22222222-2222-4222-8222-222222222222",
             "Notes.txt",
             "text/plain",
@@ -159,8 +160,7 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
     fun suggestionPreservesRepeatedClipsAndAnOrdinaryFileWithTheSameId() =
         check { service, _, create ->
             val intro = voiceReference("22222222-2222-4222-8222-222222222222")
-            val file =
-                ChatAttachmentReference(sampleClip.id, "audio.wav", "audio/wav", 512, "/audio")
+            val file = AttachmentRef(sampleClip.id, "audio.wav", "audio/wav", 512, "/audio")
             service.drafts[existingRemote] =
                 plainDraftDocument("Old", listOf(file, sampleClip, sampleClip))
             val model = openIdle(create)
@@ -179,10 +179,9 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
             assertEquals(listOf(intro, sampleClip, sampleClip), clips.map { it.reference })
             assertEquals(before, clips.drop(1))
             assertEquals(4, rows.map { it.key }.toSet().size)
-            assertEquals(
-                plainDraftDocument("New\n\nOld", listOf(file, intro, sampleClip, sampleClip)),
-                service.drafts[existingRemote],
-            )
+            val expectedValue =
+                plainDraftDocument("New\n\nOld", listOf(file, intro, sampleClip, sampleClip))
+            assertEquals(expectedValue, service.drafts[existingRemote])
 
             settleAfter { model.removeAttachment(clips[1].key) }
             val expected = plainDraftDocument("New\n\nOld", listOf(file, intro, sampleClip))
@@ -278,13 +277,10 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
         val editor = JournalEditor(TextFieldState("@re", TextRange(3)))
         var reads = 0
         val speech =
-            Speech(
-                transcript = { "!" },
-                clip = {
-                    reads++
-                    wave
-                },
-            )
+            Speech(transcript = { "!" }) {
+                reads++
+                wave
+            }
         val voice = voiceInput(model, editor = editor, speech = speech)
 
         settleAfter { voice.convert(recording) }
@@ -440,8 +436,7 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
         check { service, _, create ->
             var reject = false
             service.enableAttachments { check(!reject) }
-            val file =
-                ChatAttachmentReference(sampleClip.id, "notes.txt", "text/plain", 4, "/notes.txt")
+            val file = AttachmentRef(sampleClip.id, "notes.txt", "text/plain", 4, "/notes.txt")
             service.drafts[existingRemote] = plainDraftDocument("Notes", listOf(file))
             val model = openModel(create)
             suspend fun addClip(fail: Boolean): String {
@@ -466,10 +461,9 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
             assertEquals(state.attachments(existing), model.attachments())
             settleAfter { model.send(existing, null, skip) }
             val clips = listOf(voiceReference(first), voiceReference(last))
-            assertEquals(
-                wireMessage(listOf(voicePart(clips), textDraftPart("Notes"), file.draftPart())),
-                service.requests.single().userMessage,
-            )
+            val expected =
+                wireMessage(listOf(voicePart(clips), textDraftPart("Notes"), file.draftPart()))
+            assertEquals(expected, service.requests.single().userMessage)
             assertTrue(model.attachments().isEmpty())
         }
 
@@ -569,12 +563,8 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
                 val model = openModel(create, replace = index > 0)
                 val beforeKeys = model.attachments().map { it.key }.toSet()
                 assertEquals(label, index, beforeKeys.size)
-                val voice =
-                    voiceInput(
-                        model,
-                        speech = Speech(transcript = { throw failure }),
-                        record = waveRecord(),
-                    )
+                val speech = Speech(transcript = { throw failure })
+                val voice = voiceInput(model, speech = speech, record = waveRecord())
                 voice.start(holding = false)
                 val state =
                     model.uiState.first { current ->
@@ -614,11 +604,8 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
                 assertTrue(label, failures.isEmpty())
             }
 
-            val voice =
-                voiceInput(
-                    model,
-                    speech = Speech(clip = { throw SignedTransferHttpException(401, null) }),
-                )
+            val speech = Speech(clip = { throw SignedTransferHttpException(401, null) })
+            val voice = voiceInput(model, speech = speech)
             settleAfter { voice.convert(recording) }
             assertFalse(voice.converting)
             assertEquals(R.string.voice_dictation_failed, voice.error)
@@ -702,12 +689,10 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
     fun aProjectDeletedDuringVoiceUploadKeepsTheClipWithoutSendingOutside() =
         check { service, _, create ->
             val upload = service.gate()
-            service.setAttachmentService(
-                upload = { _, clip ->
-                    upload.await()
-                    voiceReference(clip.key)
-                },
-            )
+            service.setAttachmentService({ _, clip ->
+                upload.await()
+                voiceReference(clip.key)
+            })
             val model = openIdle(create, project)
             val editor = JournalEditor(TextFieldState())
             val voice = voiceInput(model, project, editor, record = waveRecord(VoiceAction.Send))
@@ -845,9 +830,7 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
                 false to Receipt.DuringHold,
                 false to Receipt.BeforeHold,
                 true to Receipt.AfterRelease,
-            )) {
-            checkDictationHandoff(rebind, timing)
-        }
+            )) checkDictationHandoff(rebind, timing)
     }
 
     private enum class Receipt {

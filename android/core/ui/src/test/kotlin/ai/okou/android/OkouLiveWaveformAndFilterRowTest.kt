@@ -1,7 +1,6 @@
 package ai.okou.android
 
-import ai.okou.android.designsystem.components.statusandfeedback.OkouLiveWaveform
-import ai.okou.android.designsystem.components.statusandfeedback.OkouLoadingMark
+import ai.okou.android.designsystem.components.statusandfeedback.*
 import ai.okou.android.designsystem.foundations.OkouLightColors
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -60,10 +59,9 @@ class OkouLiveWaveformAndFilterRowTest : CoreUiActivityFixture() {
         val faintDist = colorDistance(faintBar, WAVEFORM_HOST_COLOR)
         val midDist = colorDistance(midFadeBar, WAVEFORM_HOST_COLOR)
         val fullDist = colorDistance(fullBar, WAVEFORM_HOST_COLOR)
-        assertTrue(
-            "Expected monotonic leading fade: faint=$faintDist mid=$midDist full=$fullDist",
-            faintDist > 0.05f && faintDist < midDist && midDist < fullDist,
-        )
+        val message =
+            "Expected monotonic leading fade: faint=$faintDist mid=$midDist full=$fullDist"
+        assertTrue(message, faintDist > 0.05f && faintDist < midDist && midDist < fullDist)
     }
 
     @Test
@@ -85,17 +83,15 @@ class OkouLiveWaveformAndFilterRowTest : CoreUiActivityFixture() {
         compose.waitForIdle()
 
         compose.runOnIdle { zeroSize = false }
-        val idlePixels = capturePixels("waveform-host")
         assertColorNear(
-            idlePixels[207, 4],
+            capturePixels("waveform-host")[207, 4],
             WAVEFORM_HOST_COLOR,
             "Idle baseline dots should leave upper waveform area unpainted",
         )
 
         compose.runOnIdle { levels = List(40) { 1f } }
-        val activePixels = capturePixels("waveform-host")
         assertColorNear(
-            activePixels[207, 4],
+            capturePixels("waveform-host")[207, 4],
             OkouLightColors.tokens.foreground,
             "Updating levels must redraw active bars without invalidating size",
         )

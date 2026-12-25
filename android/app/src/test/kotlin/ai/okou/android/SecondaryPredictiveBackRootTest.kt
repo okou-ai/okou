@@ -2,6 +2,7 @@ package ai.okou.android
 
 import android.view.View
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.SemanticsNodeInteraction as Node
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.unit.*
 import androidx.navigationevent.*
@@ -106,10 +107,9 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
                     1f..(expanded.width.value * 0.255f),
             )
             val exitingCode = unmergedTag("conversation_full_code").bounds()
-            assertTrue(
-                "Expected exiting code viewer to keep sliding right past $expanded, saw $exitingCode",
-                exitingCode.left > expanded.left,
-            )
+            val message =
+                "Expected exiting code viewer to keep sliding right past $expanded, saw $exitingCode"
+            assertTrue(message, exitingCode.left > expanded.left)
             val finishing = listRow.pixels()
             advance(250)
             assertEquals(listBounds, list.bounds())
@@ -173,11 +173,10 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         assertNull(websiteView())
         val back = PredictiveBackGesture(compose)
         back.assertSlides(settings)
-        val presentation =
-            unmergedNode(
-                hasTestTag("artifact_preview_surface") and
-                    hasAnyAncestor(hasContentDescription(fixture.slides.title)),
-            )
+        val matcher =
+            hasTestTag("artifact_preview_surface") and
+                hasAnyAncestor(hasContentDescription(fixture.slides.title))
+        val presentation = unmergedNode(matcher)
         presentation.assertExists()
         assertNull(websiteView())
         back.cancel()
@@ -192,10 +191,8 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         val web = checkNotNull(websiteView())
         back.start()
         compose.runOnIdle {
-            assertEquals(
-                View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS,
-                web.importantForAccessibility,
-            )
+            val expected = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            assertEquals(expected, web.importantForAccessibility)
         }
         back.cancel()
         assertTrue(web === websiteView())
@@ -217,9 +214,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         entry.performClick()
         search.performTextReplacement("personal")
         val findQuery = openFindMessages("checklist")
-        waitMainIdle(10_000) {
-            hasAny(hasFindMatchCount(1))
-        }
+        waitMainIdle(10_000) { hasAny(hasFindMatchCount(1)) }
         val findBounds = find.bounds()
         val searchBounds = search.bounds()
         back.assertContracts(search)
@@ -429,7 +424,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         return fixture to body
     }
 
-    private fun openFindMessages(query: String): SemanticsNodeInteraction {
+    private fun openFindMessages(query: String): Node {
         clickThrough(desc("Chat actions"), text("Find messages"))
         return tag("conversation_find_query").apply { performTextReplacement(query) }
     }
@@ -439,7 +434,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         clickAfter(title)
     }
 
-    private fun openFullCode(): SemanticsNodeInteraction {
+    private fun openFullCode(): Node {
         app.fixture.historyReply =
             "```kt\n${(1..16).joinToString("\n") { "val item$it = $it" }}\n```"
         openChat()
@@ -461,11 +456,7 @@ internal class PredictiveBackGesture(private val compose: AndroidComposeTestRule
             input.backProgressed(NavigationEvent(swipeEdge = edge, progress = progress))
         }
 
-    fun assertSlides(
-        page: SemanticsNodeInteraction,
-        edge: Int = NavigationEvent.EDGE_LEFT,
-        progress: Float = 0.8f,
-    ) {
+    fun assertSlides(page: Node, edge: Int = NavigationEvent.EDGE_LEFT, progress: Float = 0.8f) {
         val initial = page.bounds()
         start(edge, progress)
         val dragged = page.bounds()
@@ -479,7 +470,7 @@ internal class PredictiveBackGesture(private val compose: AndroidComposeTestRule
         assertEquals(initial.width.value, dragged.width.value, 0.5f)
     }
 
-    fun assertContracts(page: SemanticsNodeInteraction, edge: Int = NavigationEvent.EDGE_LEFT) {
+    fun assertContracts(page: Node, edge: Int = NavigationEvent.EDGE_LEFT) {
         val initial = page.fetchSemanticsNode().boundsInRoot
         start(edge)
         val dragged = page.fetchSemanticsNode().boundsInRoot

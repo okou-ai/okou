@@ -22,8 +22,8 @@ internal class ConversationStopNoticeTest : ConversationRouteTestFixture() {
         fixture.commandResponse = { request ->
             if (request.requestUrl?.encodedPath == "/api/chat/events") {
                 stops.incrementAndGet()
-                jsonResponse("""{"error":{"code":"UNAVAILABLE","message":"Unknown after write"}}""")
-                    .setResponseCode(503)
+                """{"error":{"code":"UNAVAILABLE","message":"Unknown after write"}}"""
+                    .toJsonResponse(503)
             } else null
         }
         val shown = mutableStateOf<RunControlsModel?>(null)

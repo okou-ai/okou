@@ -3,9 +3,9 @@ package ai.okou.android.state
 import ai.okou.android.*
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.chat.*
+import ai.okou.android.chat.WorkspaceSearchResults as Results
 import android.os.Bundle
-import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InputConnection
+import android.view.inputmethod.*
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -84,7 +84,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
                 search = search,
                 ime = ime,
                 remote =
-                    WorkspaceSearchResults(
+                    Results(
                         keyword = "Release",
                         messages = SearchRead.Ready(emptyList()),
                         artifacts = SearchRead.Ready(hits),
@@ -110,7 +110,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
     fun searchDistinguishesWorkspacePreparationFromEmptyMessageResults() {
         val search = ChatSearchState("Release", type = WorkspaceSearchType.Messages)
         var preparation by mutableStateOf<SearchRead<Nothing>?>(SearchRead.Loading)
-        var remote by mutableStateOf<WorkspaceSearchResults?>(null)
+        var remote by mutableStateOf<Results?>(null)
         compose.setContent {
             TestSearchScreen(
                 state = ChatListUiState(),
@@ -126,9 +126,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         text("Searching messages…").assertIsDisplayed()
         idle { preparation = SearchRead.Failed }
         assertDisplayedWithout(unavailable, noMatches)
-        idle {
-            remote = WorkspaceSearchResults("Release", messages = SearchRead.Ready(emptyList()))
-        }
+        idle { remote = Results("Release", messages = SearchRead.Ready(emptyList())) }
         unavailable.assertDoesNotExist()
         noMatches.assertIsDisplayed()
     }
@@ -138,21 +136,14 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
     fun searchKeepsItsScrollOffsetAcrossMovingHeadingsAndPrepends() {
         val search = ChatSearchState("Release")
         val artifacts =
-            List(4) { index ->
-                SearchArtifactHit("file-$index", "Release file $index", ArtifactKind.File)
-            }
+            List(4) { SearchArtifactHit("file-$it", "Release file $it", ArtifactKind.File) }
         var artifactRead by mutableStateOf(SearchRead.Ready(artifacts.take(3)))
         var chats by mutableStateOf(emptyList<ConfirmedChat>())
         compose.setContent {
             TestSearchScreen(
                 state = readyChats(chats),
                 search = search,
-                remote =
-                    WorkspaceSearchResults(
-                        keyword = "Release",
-                        messages = SearchRead.Ready(emptyList()),
-                        artifacts = artifactRead,
-                    ),
+                remote = Results("Release", SearchRead.Ready(emptyList()), artifactRead),
                 openArtifact = true,
             )
         }
@@ -195,10 +186,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
                     resolved.await()
                 },
                 remote =
-                    WorkspaceSearchResults(
-                        "Release",
-                        messages = SearchRead.Ready(listOf(message, otherMessage)),
-                    ),
+                    Results("Release", messages = SearchRead.Ready(listOf(message, otherMessage))),
             )
         }
         val row = text(knownChat.title!!)
@@ -239,11 +227,8 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
                 state = list,
                 search = search,
                 ime = ime,
-                resolveMessageChats = { ids ->
-                    if (firstRead.isCompleted) ids else firstRead.await()
-                },
-                remote =
-                    WorkspaceSearchResults("Release", messages = SearchRead.Ready(listOf(hit))),
+                resolveMessageChats = { if (firstRead.isCompleted) it else firstRead.await() },
+                remote = Results("Release", messages = SearchRead.Ready(listOf(hit))),
             )
         }
         val progress = node(searchProgress)
@@ -274,7 +259,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         val readClock = TestTimeSource()
         val startedAt = readClock.markNow()
         val remote =
-            WorkspaceSearchResults(
+            Results(
                 keyword = "Release",
                 messages = SearchRead.Retrying,
                 messagesReadStartedAt = startedAt,
@@ -310,14 +295,13 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         val message = SearchMessageHit(chat.id, 1, "Release reply", listOf(0..6))
         val workflow = SearchWorkflowHit("workflow", "release", "Release workflow", null, true)
         val messages = SearchRead.Ready(listOf(message))
-        val loaded = WorkspaceSearchResults(keyword = "Release", messages = messages)
+        val loaded = Results(keyword = "Release", messages = messages)
         var remote by mutableStateOf(loaded)
         var detailsOpen by mutableStateOf(false)
         restoration.setContent {
             val search = rememberChatSearchHost().visit
-            if (detailsOpen) {
-                OkouTheme(false) { Text("Workflow detail") }
-            } else {
+            if (detailsOpen) OkouTheme(false) { Text("Workflow detail") }
+            else
                 TestSearchScreen(
                     state = readyChats(listOf(chat)),
                     search = search,
@@ -325,7 +309,6 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
                     workflowResults = SearchRead.Ready(listOf(workflow)),
                     onOpenWorkflow = { detailsOpen = true },
                 )
-            }
         }
         val query = tag("chat_search_query")
         val result = text(workflow.title)
@@ -389,9 +372,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
             field.assert(hasText(query))
             assertEquals(originalTop, target.fetchSemanticsNode().boundsInRoot.top)
             if (replacementTitle != null) {
-                val restoredIndex = onIdle {
-                    currentSearch.position.firstVisibleItemIndex
-                }
+                val restoredIndex = onIdle { currentSearch.position.firstVisibleItemIndex }
                 idle {
                     dropTarget = true
                     currentSearch.position.requestScrollToItem(restoredIndex, 12)
@@ -415,7 +396,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         search: ChatSearchState,
         state: ChatListUiState = readyChats(),
         ime: TestImeController? = null,
-        remote: WorkspaceSearchResults? = null,
+        remote: Results? = null,
         workspacePreparation: SearchRead<Nothing>? = null,
         workflowResults: SearchRead<SearchWorkflowHit>? = null,
         resolveMessageChats: suspend (Set<String>) -> Set<String> = { it },
@@ -446,8 +427,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
     }
 
     private fun searchResult(id: String, title: String): ConfirmedChat {
-        val date = "2026-11-13T00:00:00Z"
-        return testConfirmedChat(id, title, sortAt = date, muted = null)
+        return testConfirmedChat(id, title, sortAt = "2026-11-13T00:00:00Z", muted = null)
     }
 
     private fun idle(block: () -> Unit) = compose.runOnIdle(block)
@@ -550,26 +530,22 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         var displayedPages by mutableStateOf(0 until 600)
         var showPreview by mutableStateOf(true)
         compose.setContent {
-            if (showPreview) {
+            if (showPreview)
                 history.Content { holder ->
-                    for (page in displayedPages) {
-                        key(page) {
-                            holder.SaveableStateProvider(page) {
-                                rememberScrollState()
-                                var restoreBrowserFocus by rememberSavedBoolean()
-                                if (page == 0) {
-                                    Button(onClick = { restoreBrowserFocus = true }) {
-                                        Text(
-                                            if (restoreBrowserFocus) "Restore browser focus"
-                                            else "Open browser",
-                                        )
-                                    }
+                    for (page in displayedPages) key(page) {
+                        holder.SaveableStateProvider(page) {
+                            rememberScrollState()
+                            var restoreBrowserFocus by rememberSavedBoolean()
+                            if (page == 0)
+                                Button(onClick = { restoreBrowserFocus = true }) {
+                                    Text(
+                                        if (restoreBrowserFocus) "Restore browser focus"
+                                        else "Open browser",
+                                    )
                                 }
-                            }
                         }
                     }
                 }
-            }
         }
         text("Open browser").performClick()
         idle { displayedPages = 599..599 }

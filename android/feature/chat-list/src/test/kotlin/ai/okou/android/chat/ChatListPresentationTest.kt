@@ -142,12 +142,7 @@ internal class ChatListPresentationTest : ChatListTestFixture() {
                         event(1, "created", thread = CHAT_IN_PROJECT, extra = projectMember),
                         event(2, "created", thread = ordinary, extra = projectMember),
                         event(3, "created"),
-                        event(
-                            4,
-                            "pinned",
-                            thread = CHAT_IN_PROJECT,
-                            extra = ",\"pinOrder\":\"a1\"",
-                        ),
+                        event(4, "pinned", CHAT_IN_PROJECT, extra = ",\"pinOrder\":\"a1\""),
                     ),
                 projectList = ProjectListUiState(rows = listOf(project)),
                 indicators =
@@ -201,11 +196,8 @@ internal class ChatListPresentationTest : ChatListTestFixture() {
 
         val mutedMember = member.copy(muted = true)
         val mutedPeer = hidden.copy(id = "muted-peer", hidden = false, muted = true)
-        val mutedState =
-            state.copy(
-                threads = listOf(mutedMember, hidden, archived, mutedPeer, outside),
-                filter = Filter.Muted,
-            )
+        val newThreads = listOf(mutedMember, hidden, archived, mutedPeer, outside)
+        val mutedState = state.copy(threads = newThreads, filter = Filter.Muted)
         val mutedGroup = chatListGroups(mutedState).single { it.projectId == CHAT_PROJECT }
         assertEquals(listOf(mutedMember, mutedPeer), mutedGroup.threads)
         val expected = listOf(mutedMember, hidden, archived, mutedPeer)
@@ -232,10 +224,8 @@ internal class ChatListPresentationTest : ChatListTestFixture() {
         val unreadIds = setOf(running.id, unread.id)
         val actual = chatRowStatus(indicators[running.id], running.muted == true, unread = false)
         assertEquals(ChatRowStatus.Muted, actual)
-        assertEquals(
-            ChatRowStatus.Muted,
-            chatRowStatus(indicators[unread.id], muted = true, unread = true),
-        )
+        val expected = ChatRowStatus.Muted
+        assertEquals(expected, chatRowStatus(indicators[unread.id], muted = true, unread = true))
         fun activity(first: ConfirmedChat, second: ConfirmedChat) =
             collapsedProjectActivity(listOf(first, second), indicators, unreadIds)
 
@@ -262,10 +252,9 @@ internal class ChatListPresentationTest : ChatListTestFixture() {
                 event(4, "pinned", thread = CHAT_IN_PROJECT, extra = ",\"pinOrder\":\"a1\""),
             )
         val project = researchProject()
-        val groups =
-            chatListGroups(
-                ChatListUiState(threads, projectList = ProjectListUiState(rows = listOf(project))),
-            )
+        val chatListUiState =
+            ChatListUiState(threads, projectList = ProjectListUiState(rows = listOf(project)))
+        val groups = chatListGroups(chatListUiState)
         val provisional =
             mapOf<String?, List<ProvisionalChat>>(
                 project.id to listOf(ProvisionalChat("pending", project.id)),
@@ -304,14 +293,10 @@ internal class ChatListPresentationTest : ChatListTestFixture() {
             )
         val request = SetThreadModelRequest("gpt-model", SetThreadModelRequestReasoningEffort.HIGH)
         val effort = ConversationModelEdit(request, expectedModel = "gpt-model")
-        val clear =
-            ConversationModelEdit(
-                SetThreadModelRequest(
-                    "gpt-model",
-                    codexServiceTier = CanonicalOptional.Present(null),
-                ),
-                expectedModel = "gpt-model",
-            )
+        val codexServiceTier = CanonicalOptional.Present(null)
+        val setThreadModelRequest =
+            SetThreadModelRequest("gpt-model", codexServiceTier = codexServiceTier)
+        val clear = ConversationModelEdit(setThreadModelRequest, expectedModel = "gpt-model")
         val adjusted = chat.withModelEdits(ConversationModelEdits(listOf(effort)))
         assertEquals("HIGH", adjusted.modelSettings?.get("gpt-model")?.effort?.name)
         assertEquals(chat.serviceTier, adjusted.serviceTier)
@@ -334,19 +319,19 @@ internal class ChatListPresentationTest : ChatListTestFixture() {
             )
         assertEquals(project, state.skillWorkspaceProject(CHAT_IN_PROJECT, null))
         assertEquals(project, state.skillWorkspaceProject(null, CHAT_PROJECT))
-        assertNull(
+        val actual =
             state
                 .copy(inFlightProjectMoves = mapOf(CHAT_IN_PROJECT to setOf(CHAT_PROJECT)))
-                .skillWorkspaceProject(CHAT_IN_PROJECT, null),
-        )
-        assertNull(
+                .skillWorkspaceProject(CHAT_IN_PROJECT, null)
+        assertNull(actual)
+        val result =
             state
                 .copy(
                     projectList =
                         state.projectList.copy(pendingDeletes = mapOf(CHAT_PROJECT to "op-1")),
                 )
-                .skillWorkspaceProject(CHAT_IN_PROJECT, null),
-        )
+                .skillWorkspaceProject(CHAT_IN_PROJECT, null)
+        assertNull(result)
         val archivedState = state.copy(projectList = ProjectListUiState(rows = listOf(archived)))
         assertEquals(archived, archivedState.skillWorkspaceProject(CHAT_IN_PROJECT, null))
         assertNull(archivedState.skillWorkspaceProject(null, CHAT_PROJECT))
@@ -363,11 +348,11 @@ internal class ChatListPresentationTest : ChatListTestFixture() {
             )
         assertFalse(networkReady.isDeletedForDraft(CHAT_PROJECT))
         assertTrue(networkReady.isDeletedForDraft("missing-project"))
-        assertTrue(
+        val deleted =
             networkReady
                 .copy(pendingDeletes = mapOf(CHAT_PROJECT to "op-1"))
-                .isDeletedForDraft(CHAT_PROJECT),
-        )
+                .isDeletedForDraft(CHAT_PROJECT)
+        assertTrue(deleted)
         val creating =
             networkReady.copy(
                 rows = emptyList(),
@@ -380,28 +365,22 @@ internal class ChatListPresentationTest : ChatListTestFixture() {
                     ),
             )
         assertFalse(creating.isDeletedForDraft("new-project"))
-        val unconfirmed =
-            creating.copy(
-                creation =
-                    ProjectCreation(
-                        id = "new-project",
-                        name = "Draft",
-                        phase = ProjectCreatePhase.Unconfirmed,
-                        fromThreadId = null,
-                    ),
+        val projectCreation =
+            ProjectCreation(
+                id = "new-project",
+                name = "Draft",
+                phase = ProjectCreatePhase.Unconfirmed,
+                fromThreadId = null,
             )
-        assertFalse(unconfirmed.isDeletedForDraft("new-project"))
-        val rejected =
-            creating.copy(
-                creation =
-                    ProjectCreation(
-                        id = "new-project",
-                        name = "Draft",
-                        phase = ProjectCreatePhase.Rejected,
-                        fromThreadId = null,
-                    ),
+        assertFalse(creating.copy(creation = projectCreation).isDeletedForDraft("new-project"))
+        val newCreation =
+            ProjectCreation(
+                id = "new-project",
+                name = "Draft",
+                phase = ProjectCreatePhase.Rejected,
+                fromThreadId = null,
             )
-        assertTrue(rejected.isDeletedForDraft("new-project"))
+        assertTrue(creating.copy(creation = newCreation).isDeletedForDraft("new-project"))
         assertFalse(ProjectListUiState(source = ChatListSource.Cache).isDeletedForDraft("missing"))
     }
 
@@ -428,14 +407,12 @@ internal class ChatListPresentationTest : ChatListTestFixture() {
         val effortOnly = ConversationModelEdit(request, expectedModel = "gpt-model")
         val modelSwitch =
             ConversationModelEdit(SetThreadModelRequest("next-model"), expectedModel = null)
-        val state =
-            ChatListUiState(
-                conversationModelEdits =
-                    mapOf(
-                        CHAT_PERSONAL to ConversationModelEdits(listOf(effortOnly)),
-                        CHAT_IN_PROJECT to ConversationModelEdits(listOf(modelSwitch)),
-                    ),
+        val rows =
+            mapOf(
+                CHAT_PERSONAL to ConversationModelEdits(listOf(effortOnly)),
+                CHAT_IN_PROJECT to ConversationModelEdits(listOf(modelSwitch)),
             )
+        val state = ChatListUiState(conversationModelEdits = rows)
         assertFalse(state.hasPendingModelSwitch(CHAT_PERSONAL))
         assertTrue(state.hasPendingModelSwitch(CHAT_IN_PROJECT))
         assertFalse(state.hasPendingModelSwitch("unknown"))
@@ -476,12 +453,12 @@ internal class ChatListPresentationTest : ChatListTestFixture() {
             unreadAt = newerUnread
             refreshIndicators(model, settle = true)
             assertTrue(model.isUnread(CHAT_PERSONAL))
-            assertFalse(
+            val acknowledged =
                 model.acknowledgeDisplayedRead(
                     CHAT_PERSONAL,
                     HistoryReadBoundary(CHAT_EVENT, 1L, CHAT_DATE),
-                ),
-            )
+                )
+            assertFalse(acknowledged)
             assertTrue(model.isUnread(CHAT_PERSONAL))
             assertTrue(
                 model.acknowledgeDisplayedRead(

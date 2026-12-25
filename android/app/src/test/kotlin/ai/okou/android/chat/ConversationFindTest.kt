@@ -79,13 +79,9 @@ class ConversationFindTest {
     fun changingTimeFormatReindexesTheCurrentFindQuery() = runTest {
         val event = testHistoryEvent(seq = 1)
         val timeFormats = MutableStateFlow(MarkdownTimeFormat(Locale.US, "UTC", "HH:mm"))
+        val replyText = "At <time datetime=\"2026-02-02T18:30:00Z\">fallback</time>."
         val visit =
-            startVisit(
-                event,
-                query = "18:30",
-                replyText = "At <time datetime=\"2026-02-02T18:30:00Z\">fallback</time>.",
-                timeFormats = timeFormats,
-            )
+            startVisit(event, query = "18:30", replyText = replyText, timeFormats = timeFormats)
         assertEquals(event.id, visit.results?.single()?.id)
 
         timeFormats.value = MarkdownTimeFormat(Locale.US, "America/Los_Angeles", "HH:mm")
@@ -149,8 +145,7 @@ class ConversationFindTest {
             """
                 .trimIndent()
         val reply = textMessage(preview, "Before\n```html-preview\n$html\n```\nAfter")
-        val example = textMessage(code, "```html\n$html\n```")
-        val messages = listOf(reply, example)
+        val messages = listOf(reply, textMessage(code, "```html\n$html\n```"))
         val expected = "Before\n\nSales & Tax\n\nAfter\n\n$html"
         assertEquals(expected, messages.copyText("Image", null, null, htmlPreviewEnabled = true))
         suspend fun find(keyword: String) =
@@ -232,11 +227,9 @@ class ConversationFindTest {
     @Test
     fun inlineOptionsCopyAndFindKeepLinkLabelsAndVisibleUrls() = runTest {
         val row = testHistoryEvent(seq = 1)
-        val fence =
-            PlanOptionsFence.replace(
-                "First **preview**",
-                "[Read more](https://example.org/hidden-target) or https://example.org/visible",
-            )
+        val linkSource =
+            "[Read more](https://example.org/hidden-target) or https://example.org/visible"
+        val fence = PlanOptionsFence.replace("First **preview**", linkSource)
         val messages = listOf(textMessage(row, fence))
         val options = OptionsText(row.threadId)
         val visible = "Read more or https://example.org/visible"
@@ -319,9 +312,7 @@ class ConversationFindTest {
 
         selection = OptionsText(row.threadId)
         visit.returnToResults(InputMode.Touch)
-        backgroundScope.launch(dispatcher) {
-            visit.search(dispatcher = dispatcher) { selection }
-        }
+        backgroundScope.launch(dispatcher) { visit.search(dispatcher = dispatcher) { selection } }
         runCurrent()
         assertEquals(emptyList<FindResult>(), visit.results)
         commitAndRun(visit, "First preview")

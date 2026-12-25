@@ -2,6 +2,7 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.*
 import ai.okou.android.R
+import ai.okou.android.artifacts.ArtifactCatalogModel as CatalogModel
 import ai.okou.android.artifacts.ArtifactPreviewState as PreviewState
 import ai.okou.android.chat.*
 import ai.okou.android.core.markdown.R as MarkdownR
@@ -60,7 +61,7 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
 
     private fun withArtifactCatalog(
         customize: (ChatListApiFixture) -> Unit = {},
-        block: (ArtifactApiFixture, ArtifactCatalogModel) -> Unit,
+        block: (ArtifactApiFixture, CatalogModel) -> Unit,
     ): Unit =
         ChatListApiFixture().use { api ->
             val fixture = ArtifactApiFixture(api)
@@ -70,11 +71,9 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
                 ViewModelProvider(
                     compose.activity,
                     viewModelFactory {
-                        initializer {
-                            ArtifactCatalogModel(api.service.artifacts, sessionFailure = {})
-                        }
+                        initializer { CatalogModel(api.service.artifacts, sessionFailure = {}) }
                     },
-                )[ArtifactCatalogModel::class.java]
+                )[CatalogModel::class.java]
             }
             block(fixture, model)
         }
@@ -86,9 +85,7 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
     ) = compose.setOkouContent {
         val lifecycle =
             if (withLifecycle) remember { TestLifecycleOwner(Lifecycle.State.RESUMED) } else null
-        val density = fontScale?.let {
-            Density(LocalDensity.current.density, fontScale = it)
-        }
+        val density = fontScale?.let { Density(LocalDensity.current.density, fontScale = it) }
         val providers = buildList {
             add(LocalDestinationInteractive provides true)
             if (lifecycle != null) add(LocalLifecycleOwner provides lifecycle)
@@ -166,13 +163,8 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
         compose.withKeyboardInput {
             withMediaPlayers(FakeMediaPlayerRegistry(autoReady = false), manualClock = true) {
                 players ->
-                val source =
-                    mediaArtifactSource(
-                        "aud-1",
-                        "Briefing",
-                        "https://cdn.example.test/briefing.mp3",
-                        video = false,
-                    )
+                val url = "https://cdn.example.test/briefing.mp3"
+                val source = mediaArtifactSource("aud-1", "Briefing", url, video = false)
                 setInteractiveContent(withLifecycle = true) {
                     Column(Modifier.padding(horizontal = 16.dp)) {
                         AudioArtifactPreview(
@@ -218,13 +210,8 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
     @Test
     fun videoEdgeOverlayRendersAboveControlsBarWithoutOverlapAt200PercentFontScale() =
         withMediaPlayers(FakeMediaPlayerRegistry(defaultDurationMs = 3_723_000L)) { _ ->
-            val source =
-                mediaArtifactSource(
-                    "vid-edge",
-                    "Long clip",
-                    "https://cdn.example.test/clip.mp4",
-                    video = true,
-                )
+            val url = "https://cdn.example.test/clip.mp4"
+            val source = mediaArtifactSource("vid-edge", "Long clip", url, video = true)
             renderVideoPage(
                 "Long clip",
                 { source },
@@ -233,12 +220,12 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
                 chrome =
                     ViewerPageChrome(
                         edgeOverlay = {
-                            Box(
+                            val modifier =
                                 Modifier.align(Alignment.BottomEnd)
                                     .padding(16.dp)
                                     .size(32.dp)
-                                    .testTag("video_edge_probe"),
-                            )
+                                    .testTag("video_edge_probe")
+                            Box(modifier)
                         },
                     ),
             )
@@ -437,13 +424,8 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
     fun videoBufferingShowsPoliteBufferingRingOnControlsDuringInitialAndMidPlaybackRebuffering() =
         withMediaPlayers(FakeMediaPlayerRegistry(autoReady = false), manualClock = true) { players
             ->
-            val source =
-                mediaArtifactSource(
-                    "vid-buf",
-                    "Stream clip",
-                    "https://cdn.example.test/stream.mp4",
-                    video = true,
-                )
+            val url = "https://cdn.example.test/stream.mp4"
+            val source = mediaArtifactSource("vid-buf", "Stream clip", url, video = true)
             val pauseLabel = string(MediaR.string.artifact_pause)
             renderVideoPage("Stream clip", { source })
             advanceFrameAndIdle()
@@ -587,7 +569,7 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
                                 else ""
                             val body =
                                 """{"id":"${stub.id}","title":"${stub.title}","kind":"${stub.kind}","createdAt":"2026-01-01T10:20:00.000Z","updatedAt":"2026-01-01T10:20:00.000Z","thumbnail":null,"sourceChatThreadId":"$CHAT_PERSONAL","file":{"id":"${stub.id}","filename":"${stub.filename}","contentType":"${stub.contentType}","size":40,"url":"/artifacts/${stub.reference}","previewImageUrl":null}$extra}"""
-                            jsonResponse(body)
+                            body.toJsonResponse()
                         }
                         path in forbiddenPaths -> MockResponse().setResponseCode(403)
                         path in missingPaths -> MockResponse().setResponseCode(404)

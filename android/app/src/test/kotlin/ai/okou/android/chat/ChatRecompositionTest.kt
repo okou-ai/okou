@@ -5,8 +5,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.*
 import ai.okou.android.api.generated.IndicatorsThreadsValue as IndicatorValue
 import ai.okou.android.designsystem.foundations.OkouSpace
-import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
-import ai.okou.android.remotedevices.RemoteDeviceReadFailure
+import ai.okou.android.remotedevices.*
 import android.os.Looper
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
@@ -187,10 +186,9 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
         val card = projectEvents(recapEvent(1)).messages.single()
         val live = testReply("Draft", runId = HISTORY_RUN, streaming = true)
         val output = mutableStateOf(RunOutputState(CHAT_PERSONAL, listOf(live)))
-        val history =
-            mutableStateOf(
-                HistoryTranscript(listOf(prompt, card), HistoryExecution.Running, 0, HISTORY_RUN),
-            )
+        val historyTranscript =
+            HistoryTranscript(listOf(prompt, card), HistoryExecution.Running, 0, HISTORY_RUN)
+        val history = mutableStateOf(historyTranscript)
         lateinit var shown: ConversationContent
         compose.setContent {
             val content = rememberConversationContent(history.value, output.value, CHAT_PERSONAL)
@@ -235,9 +233,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                     persistedIds = setOf(saved.id),
                 )
         }
-        onIdle {
-            assertEquals(saved, shown.messages.last().turnActions?.reply?.forkMessage)
-        }
+        onIdle { assertEquals(saved, shown.messages.last().turnActions?.reply?.forkMessage) }
     }
 
     @Test
@@ -316,19 +312,15 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
             )
         assertTrue(after { composer.value = saved }.isEmpty())
         val addition = SavedDraftMarker(hasContent = true)
-        assertEquals(
-            both,
-            after {
-                listReadOrder.longValue = clear.order
-                composer.value =
-                    saved.copy(
-                        draftFlags =
-                            ThreadDraftFlags(
-                                saved = mapOf(marked.id to clear, chat.id to addition),
-                            ),
-                    )
-            },
-        )
+        val actual = after {
+            listReadOrder.longValue = clear.order
+            val threadDraftFlags =
+                ThreadDraftFlags(
+                    saved = mapOf(marked.id to clear, chat.id to addition),
+                )
+            composer.value = saved.copy(draftFlags = threadDraftFlags)
+        }
+        assertEquals(both, actual)
         assertEquals(confirmed, after { listReadOrder.longValue = addition.order })
         assertEquals(confirmed, after { composer.value = ComposerState() })
 
@@ -359,9 +351,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
         }
         assertDisplayed("Local draft")
         val before = compose.runOnIdle { compositions }
-        onIdle {
-            composer.value = composer.value.copy(attachmentProgress = mapOf(file.key to 70))
-        }
+        onIdle { composer.value = composer.value.copy(attachmentProgress = mapOf(file.key to 70)) }
         compose.runOnIdle {
             assertEquals(before, compositions)
             composer.value =
@@ -401,8 +391,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
         val composer = mutableStateOf(ComposerState(journal = journal))
         var compositions = 0
         compose.setContent {
-            val selection = rememberDraftModelSelection(composer, target).value
-            Text(selection?.model ?: "Default")
+            Text(rememberDraftModelSelection(composer, target).value?.model ?: "Default")
             SideEffect { compositions++ }
         }
         assertDisplayed("Default")
@@ -462,8 +451,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                     return rows[index]
                 }
             }
-        val list =
-            mutableStateOf(ChatListUiState(threads = threads, listPhase = ChatReadPhase.Ready))
+        val list = mutableStateOf(ChatListUiState(threads, listPhase = ChatReadPhase.Ready))
         compose.setContent {
             val navigation = rememberWorkspaceChatNavigation(list, selected.value).value
             val row = rememberConversationRow(list, selected.value).value
@@ -550,10 +538,37 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
             list.value = list.value.withUpdates(threads = listOf(chat.copy(title = "New name")))
         }
         assertDisplayed("New name")
-        onIdle {
-            list.value = list.value.withUpdates(threads = listOf(chat.copy(hidden = true)))
-        }
+        onIdle { list.value = list.value.withUpdates(threads = listOf(chat.copy(hidden = true))) }
         assertDisplayed("Missing")
+    }
+
+    private fun withStaticHistory(
+        events: List<HistoryEvent>,
+        runUsageService: ConversationRunUsageService? = null,
+        block: (ConversationHistoryModel) -> Unit,
+    ) {
+        val ownerJob = SupervisorJob()
+        val scope = CoroutineScope(ownerJob + Dispatchers.Main.immediate)
+        val model =
+            ConversationHistoryModel(
+                service = StaticConversationHistoryService(events),
+                cache = InMemoryConversationHistoryCache(),
+                parentScope = scope,
+                authorized = { true },
+                onFailure = {},
+                onRead = {},
+                dispatcher = Dispatchers.Main.immediate,
+                runUsageService = runUsageService,
+            )
+        try {
+            block(model)
+        } finally {
+            compose.runOnUiThread {
+                model.close()
+                ownerJob.cancel()
+            }
+            shadowOf(Looper.getMainLooper()).idle()
+        }
     }
 
     @Test
@@ -575,27 +590,14 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
             )
         val usageRequested = CompletableDeferred<List<String>>()
         val usageResponse = CompletableDeferred<Map<String, SettledRunUsage>>()
-        val ownerJob = SupervisorJob()
-        val scope = CoroutineScope(ownerJob + Dispatchers.Main.immediate)
         val runUsageService = ConversationRunUsageService { _, runIds ->
             usageRequested.complete(runIds)
             usageResponse.await()
         }
-        val model =
-            ConversationHistoryModel(
-                service = StaticConversationHistoryService(events),
-                cache = InMemoryConversationHistoryCache(),
-                parentScope = scope,
-                authorized = { true },
-                onFailure = {},
-                onRead = {},
-                dispatcher = Dispatchers.Main.immediate,
-                runUsageService = runUsageService,
-            )
         val find = CountingMarkdownFind()
         val codeReading = ConversationCodeReading(mutableStateOf(null))
         lateinit var interaction: ConversationInteraction
-        try {
+        withStaticHistory(events, runUsageService) { model ->
             compose.runOnUiThread { model.open(chat) }
             compose.setOkouContent {
                 val list = remember { mutableStateOf(ChatListUiState()) }
@@ -606,7 +608,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                     LocalPlatformAnimationScale provides remember { mutableFloatStateOf(0f) },
                 ) {
                     ConversationRoute(
-                        model = model,
+                        model,
                         threadId = CHAT_PERSONAL,
                         listState = list,
                         codeReading = codeReading,
@@ -617,54 +619,40 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                     )
                 }
             }
-            compose.waitUntil(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
+            waitMainIdle(5_000) {
                 hasAny(hasText("Bare prompt")) &&
                     hasAny(hasText("First settled answer")) &&
                     hasAny(hasText("Second settled answer")) &&
                     usageRequested.isCompleted &&
                     nodeCount(hasTestTag("conversation_reply_actions")) == 3
             }
-            val bareGapBefore =
+            fun bareGap() =
                 tag("message_${eventId(3)}").bounds().top -
                     tag("message_${eventId(1)}").bounds().bottom
-            assertTrue(bareGapBefore > OkouSpace.xxl)
-            val firstBefore = compose.runOnIdle { find.counts.getValue("First settled answer") }
-            val secondBefore = compose.runOnIdle { find.counts.getValue("Second settled answer") }
+            assertTrue(bareGap() > OkouSpace.xxl)
+            val firstBefore = onIdle { find.counts.getValue("First settled answer") }
+            val secondBefore = onIdle { find.counts.getValue("Second settled answer") }
+            fun assertUnchanged() {
+                assertEquals(firstBefore, find.counts["First settled answer"])
+                assertEquals(secondBefore, find.counts["Second settled answer"])
+            }
             val usage = SettledRunUsage(CanonicalInteger1, 12, CHAT_DATE, emptyList())
-            compose.runOnIdle { usageResponse.complete(mapOf(runOne to usage)) }
-            compose.waitUntil(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
+            onIdle { usageResponse.complete(mapOf(runOne to usage)) }
+            waitMainIdle(5_000) {
                 hasAny(hasText("12")) && nodeCount(hasTestTag("conversation_reply_actions")) == 2
             }
             assertDisplayed("12")
-            val bareGapAfter =
-                tag("message_${eventId(3)}").bounds().top -
-                    tag("message_${eventId(1)}").bounds().bottom
-            assertEquals(OkouSpace.sm.value, bareGapAfter.value, 1f)
-            compose.runOnIdle {
-                assertEquals(firstBefore, find.counts["First settled answer"])
-                assertEquals(secondBefore, find.counts["Second settled answer"])
+            assertEquals(OkouSpace.sm.value, bareGap().value, 1f)
+            onIdle {
+                assertUnchanged()
                 interaction.usageRunId = runOne
             }
-            compose.waitUntil(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
-                hasAny(hasText("Credit usage"))
-            }
-            compose.runOnIdle {
-                assertEquals(firstBefore, find.counts["First settled answer"])
-                assertEquals(secondBefore, find.counts["Second settled answer"])
-            }
+            waitMainIdle(5_000) { hasAny(hasText("Credit usage")) }
+            onIdle { assertUnchanged() }
             val bareUsage = ResolvedTurnActions(usageRunId = runTwo)
             assertFalse(bareUsage.hasNonUsageActions)
             assertTrue(bareUsage.isVisible)
             assertFalse(bareUsage.withUsage(RunUsageResult(0L, null)).isVisible)
-        } finally {
-            compose.runOnUiThread {
-                model.close()
-                ownerJob.cancel()
-            }
-            shadowOf(Looper.getMainLooper()).idle()
         }
     }
 
@@ -675,34 +663,22 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
             for (turn in 1..8) {
                 val runId = "22222222-2222-4222-8222-${turn.toString().padStart(12, '0')}"
                 add(promptEvent(seq++, runId, "Prompt $turn"))
-                add(
+                val event =
                     replyEvent(
                         seq++,
                         runId,
                         "Settled reply $turn\n\nParagraph A $turn\n\nParagraph B $turn",
-                    ),
-                )
+                    )
+                add(event)
                 add(completedEvent(seq++, runId))
             }
         }
-        val ownerJob = SupervisorJob()
-        val scope = CoroutineScope(ownerJob + Dispatchers.Main.immediate)
-        val model =
-            ConversationHistoryModel(
-                service = StaticConversationHistoryService(events),
-                cache = InMemoryConversationHistoryCache(),
-                parentScope = scope,
-                authorized = { true },
-                onFailure = {},
-                onRead = {},
-                dispatcher = Dispatchers.Main.immediate,
-            )
         val find = CountingMarkdownFind()
         val workflowOpen = mutableStateOf(false)
         val animationScale = mutableFloatStateOf(1f)
         val codeReading = ConversationCodeReading(mutableStateOf(null))
         val replySeven = "Settled reply 7"
-        try {
+        withStaticHistory(events) { model ->
             compose.runWithManualClock {
                 compose.runOnUiThread { model.open(chat) }
                 compose.setOkouContent {
@@ -713,7 +689,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                     ) {
                         Box(Modifier.size(width = 360.dp, height = 520.dp)) {
                             ConversationRoute(
-                                model = model,
+                                model,
                                 threadId = CHAT_PERSONAL,
                                 listState = list,
                                 workflowOpen = workflowOpen.value,
@@ -725,46 +701,38 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                         }
                     }
                 }
-                compose.waitUntil(5_000) {
-                    shadowOf(Looper.getMainLooper()).idle()
-                    compose.mainClock.advanceTimeByFrame()
+                waitMainIdle(5_000) {
+                    advanceFrame()
                     hasAny(hasText(replySeven)) &&
                         compose.runOnUiThread {
                             model.uiState.value.phase == HistoryPhase.Ready &&
                                 model.readSessionFor(CHAT_PERSONAL) != null
                         }
                 }
-                repeat(3) { compose.mainClock.advanceTimeByFrame() }
+                repeat(3) { advanceFrame() }
                 val before = compose.runOnUiThread { find.counts.getValue(replySeven) }
                 compose.runOnUiThread { workflowOpen.value = true }
                 shadowOf(Looper.getMainLooper()).idle()
-                repeat(2) { compose.mainClock.advanceTimeByFrame() }
+                repeat(2) { advanceFrame() }
                 compose.runOnUiThread { workflowOpen.value = false }
                 shadowOf(Looper.getMainLooper()).idle()
-                repeat(2) { compose.mainClock.advanceTimeByFrame() }
+                repeat(2) { advanceFrame() }
                 assertEquals(before, compose.runOnUiThread { find.counts[replySeven] })
 
+                fun awaitJump(visible: Boolean) =
+                    waitMainIdle(5_000) {
+                        advanceFrame()
+                        hasAny(hasTestTag("conversation_jump")) == visible
+                    }
                 tag("conversation").performScrollToIndex(3)
-                compose.waitUntil(5_000) {
-                    shadowOf(Looper.getMainLooper()).idle()
-                    compose.mainClock.advanceTimeByFrame()
-                    hasAny(hasTestTag("conversation_jump"))
-                }
+                awaitJump(visible = true)
                 assertTrue(hasAny(hasText(replySeven)))
                 assertEquals(before, compose.runOnUiThread { find.counts[replySeven] })
 
                 compose.runOnUiThread { workflowOpen.value = true }
-                compose.waitUntil(5_000) {
-                    shadowOf(Looper.getMainLooper()).idle()
-                    compose.mainClock.advanceTimeByFrame()
-                    !hasAny(hasTestTag("conversation_jump"))
-                }
+                awaitJump(visible = false)
                 compose.runOnUiThread { workflowOpen.value = false }
-                compose.waitUntil(5_000) {
-                    shadowOf(Looper.getMainLooper()).idle()
-                    compose.mainClock.advanceTimeByFrame()
-                    hasAny(hasTestTag("conversation_jump"))
-                }
+                awaitJump(visible = true)
                 assertEquals(before, compose.runOnUiThread { find.counts[replySeven] })
 
                 val messageA = HistoryMessage("a", HISTORY_RUN, HistoryRole.Assistant, blocks("A"))
@@ -773,34 +741,22 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 val rowB = ConversationMessage(messageB)
                 val arrivalA = ConversationRowArrival(ConversationEntrance.Row, "a")
                 val arrivals = ConversationArrivals(mapOf(rowA.key to arrivalA))
-                val active =
-                    ConversationMotion(
-                        listOf(
-                            ConversationArrivalAnimation(arrivals, null),
-                        ),
-                        null,
-                    )
+                val animation = ConversationArrivalAnimation(arrivals, null)
+                val active = ConversationMotion(listOf(animation), null)
                 assertSame(active, active.forRow(rowA))
                 assertSame(ConversationMotion.Immediate, active.forRow(rowB))
                 compose.runOnUiThread { animationScale.floatValue = 0f }
                 shadowOf(Looper.getMainLooper()).idle()
-                compose.mainClock.advanceTimeByFrame()
+                advanceFrame()
             }
-        } finally {
-            compose.runOnUiThread {
-                model.close()
-                ownerJob.cancel()
-            }
-            shadowOf(Looper.getMainLooper()).idle()
         }
     }
 
     @Test
     fun collapsedWorkDisclosureStaysUnmountedUntilExpandedAndAnimatesCleanly() {
-        val earlier =
-            listOf(
-                HistoryMessage("earlier-1", HISTORY_RUN, HistoryRole.Assistant, blocks("Step one")),
-            )
+        val historyMessage =
+            HistoryMessage("earlier-1", HISTORY_RUN, HistoryRole.Assistant, blocks("Step one"))
+        val earlier = listOf(historyMessage)
         val latest =
             HistoryMessage("latest", HISTORY_RUN, HistoryRole.Assistant, blocks("Final answer"))
         val entry =
@@ -820,7 +776,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                     LocalPlatformAnimationScale provides scale,
                 ) {
                     ConversationMessageRow(
-                        entry = entry,
+                        entry,
                         findHighlight = findHighlight.value,
                         beforeEarlierRepliesResize = { resizeCalls++ },
                     )
@@ -873,27 +829,20 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
             compose.mainClock.advanceTimeByFrame()
             val beforeReducedExpand = resizeCalls
             tag("conversation_reply_summary").performClick()
-            repeat(3) {
-                nextFrameAndSettle()
-            }
+            repeat(3) { nextFrameAndSettle() }
             tag("message_earlier-1").assertExists()
             assertEquals(beforeReducedExpand + 1, resizeCalls)
 
             tag("conversation_reply_summary").performClick()
-            repeat(3) {
-                nextFrameAndSettle()
-            }
+            repeat(3) { nextFrameAndSettle() }
             tag("message_earlier-1").assertDoesNotExist()
 
             // Find opens collapsed earlier work immediately without starting the disclosure spring.
             val beforeFindExpand = resizeCalls
             compose.runOnIdle {
                 scale.floatValue = 1f
-                findHighlight.value =
-                    ConversationFindHighlight(
-                        ConversationFindTarget("earlier-1", null),
-                        reveal = {},
-                    )
+                val conversationFindTarget = ConversationFindTarget("earlier-1", null)
+                findHighlight.value = ConversationFindHighlight(conversationFindTarget, reveal = {})
             }
             repeat(4) {
                 compose.waitForIdle()
@@ -907,10 +856,9 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
 
     @Test
     fun userMessageLinksSkipEmptyCandidatesAndStayReactiveToDirectoryLoads() {
-        val plainEntry =
-            ConversationMessage(
-                HistoryMessage("plain-user", HISTORY_RUN, HistoryRole.User, blocks("Just text")),
-            )
+        val historyMessage =
+            HistoryMessage("plain-user", HISTORY_RUN, HistoryRole.User, blocks("Just text"))
+        val plainEntry = ConversationMessage(historyMessage)
         val deviceJson =
             """{"version":1,"parts":[{"type":"remote_device",""" +
                 """"deviceId":"$CHAT_PROJECT","nameSnapshot":"Mac Studio"}]}"""
@@ -951,12 +899,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
             val canOpenReference by rememberUpdatedState(checkReference)
             val userActions =
                 remember(context, links) {
-                    UserMessageActions(
-                        context = context,
-                        links = links,
-                        artifacts = null,
-                        canOpenReference = { canOpenReference(it) },
-                    )
+                    UserMessageActions(context, links, artifacts = null) { canOpenReference(it) }
                 }
             val entry = if (showDevice.value) deviceEntry else plainEntry
             ConversationMessageRow(entry = entry, userActions = userActions)
@@ -992,7 +935,6 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
         testHistoryEvent(
             eventId(seq),
             seq,
-            type = "output.message",
             payload = """{"content":${Json.encodeToString(text)}}""",
             run = runId,
         )

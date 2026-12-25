@@ -104,14 +104,13 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
             failRead = false
             switches.read()
             val populated = settings.uiState.first { it.conversationOptions.value != null }
-            assertEquals(
+            val expectedValue =
                 ConversationSwitches(
                     debug = true,
                     usageSubscriptionTokens = false,
                     markdownHtmlPreview = true,
-                ),
-                populated.conversationOptions.value,
-            )
+                )
+            assertEquals(expectedValue, populated.conversationOptions.value)
             runStep { switches.applyEffective(mapOf("_geminiAntigravity" to true)) }
             val expected = checkNotNull(populated.conversationOptions.value).copy(googleAi = true)
             assertEquals(expected, settings.uiState.value.conversationOptions.value)

@@ -1,9 +1,7 @@
 package ai.okou.android
 
-import android.content.ComponentName
-import android.content.Intent
-import android.content.pm.ActivityInfo
-import android.content.pm.PackageManager
+import android.content.*
+import android.content.pm.*
 import android.view.ViewGroup
 import androidx.core.net.toUri
 import androidx.test.core.app.ApplicationProvider
@@ -137,8 +135,7 @@ class MainActivityLaunchTest {
             controller.setup()
             val activity = controller.get()
             val initialSession = activity.sessionModel()
-            val relaunch = launcherIntent()
-            controller.newIntent(relaunch)
+            controller.newIntent(launcherIntent())
             assertFalse(activity.isFinishing)
             assertEquals(Intent.ACTION_MAIN, activity.intent.action)
             assertTrue(activity.intent.hasCategory(Intent.CATEGORY_LAUNCHER))

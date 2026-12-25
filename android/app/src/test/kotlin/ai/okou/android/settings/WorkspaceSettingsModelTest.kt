@@ -7,6 +7,7 @@ import ai.okou.android.SettingsApiFixture.Companion as Acct
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.httpError
 import ai.okou.android.auth.*
+import ai.okou.android.settings.ModelAccountActivation as Activation
 import ai.okou.android.settings.ModelAccountType as SubType
 import ai.okou.android.settings.QuotaPeriod as Period
 import ai.okou.android.settings.SettingsNotice as Notice
@@ -317,9 +318,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                     return api.service.recoverySubscriptions()
                 }
 
-                override suspend fun activateModelAccount(
-                    accountId: String,
-                ): ModelAccountActivation {
+                override suspend fun activateModelAccount(accountId: String): Activation {
                     activationGate.hold()
                     return api.service.activateModelAccount(accountId)
                 }
@@ -769,9 +768,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                         }
                     }
 
-                    override suspend fun activateModelAccount(
-                        accountId: String,
-                    ): ModelAccountActivation {
+                    override suspend fun activateModelAccount(accountId: String): Activation {
                         activateGate.hold()
                         return api.service.activateModelAccount(accountId)
                     }

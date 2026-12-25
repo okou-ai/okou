@@ -137,9 +137,8 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
                 val label = "dark=$isDark $name"
                 compose.runOnIdle { expiry.value = value }
                 val layout = partialText("Expires").textLayoutResult()
-                if (expectToday != null) {
+                if (expectToday != null)
                     assertEquals(label, expectToday, layout.layoutInput.text.text.contains("today"))
-                }
                 assertEquals(
                     label,
                     if (imminent) colors.error else colors.onSurfaceVariant,
@@ -350,7 +349,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
     @Test
     fun settingsFeedbackShowsNoticesForNothingToResetNoCreditAndFailure() =
         withSettingsModelEnv(
-            key = "settings",
+            "settings",
             admin = false,
             configure = { it.resetCreditsByAccount[SettingsApiFixture.primaryAccount] = 2L },
         ) { fixture, model ->
@@ -362,9 +361,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
                     .subscriptionResetCredits
             fun triggerReset(label: String, notice: String, outcome: String) {
                 compose.runOnIdle { model.reset(SettingsApiFixture.primaryAccount) }
-                waitMainIdle(label) {
-                    nodeCount(hasText(notice)) == 1
-                }
+                waitMainIdle(label) { nodeCount(hasText(notice)) == 1 }
                 observedOutcomes += outcome
             }
             fun awaitSettled(label: String, extra: () -> Boolean = { true }) {
@@ -469,9 +466,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
         compose.runOnIdle { state.value = accountsState(chatGpt, googleAi) }
         assertTrue(text("Google AI").bounds().top >= text("Claude").bounds().bottom)
         text("google@example.test").assertExists()
-        onIdle {
-            state.value = state.value.copy(accounts = SettingsRead(listOf(chatGpt)))
-        }
+        onIdle { state.value = state.value.copy(accounts = SettingsRead(listOf(chatGpt))) }
         assertMissing("Google AI")
         assertExists(desc("Connect account · ChatGPT"), desc("Connect account · Claude"))
         compose.runOnIdle {
@@ -503,15 +498,14 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
                 SettingsGroup {
                     SettingsRow("Language", leading = {}, value = "English")
                     SettingsDetailRow("Purchased credits", "1,234,567.89")
-                    AppUpdateSettings(
+                    val updateUiState =
                         UpdateUiState(
                             installedVersion = "1.0.0",
                             check = UpdateCheck.Checked,
                             transfer = UpdateTransfer.Idle,
                             sdk = 35,
-                        ),
-                        open = {},
-                    )
+                        )
+                    AppUpdateSettings(updateUiState, open = {})
                     SettingsRow("Inline override", {}, value = "Inline", valueBelowTitle = false)
                     SettingsRow("Stacked override", {}, value = "Below", valueBelowTitle = true)
                 }
@@ -531,7 +525,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
     @Test
     fun animatedExitStopsReadsImmediatelyRetainsCreditAndModelUsageThenResetsAfterUnmount() =
         withSettingsNavHarness(
-            key = "animated-exit",
+            "animated-exit",
             configure = { it.enabledFeatureSwitches = listOf("usageSubscriptionTokens") },
         ) { fixture, model, activeDestination, mountedCount ->
             fun creditState() = model.creditUsage.state.value
@@ -712,17 +706,15 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
 
         val shaLayout = unmergedText(sampleSha).assertIsDisplayed().textLayoutResult()
         assertEquals(sampleSha, shaLayout.layoutInput.text.text)
-        assertTrue(
+        val message =
             "Expected 40-char commit SHA to wrap across multiple lines at 320dp / 200% font scale " +
-                "(lines=${shaLayout.lineCount})",
-            shaLayout.lineCount > 1,
-        )
-        assertFalse(
+                "(lines=${shaLayout.lineCount})"
+        assertTrue(message, shaLayout.lineCount > 1)
+        val reason =
             "Commit SHA should wrap rather than clip or ellipsize at 320dp / 200% font scale " +
                 "(lines=${shaLayout.lineCount}, size=${shaLayout.size}, " +
-                "overflowW=${shaLayout.didOverflowWidth}, overflowH=${shaLayout.didOverflowHeight})",
-            shaLayout.hasVisualOverflow,
-        )
+                "overflowW=${shaLayout.didOverflowWidth}, overflowH=${shaLayout.didOverflowHeight})"
+        assertFalse(reason, shaLayout.hasVisualOverflow)
         text("1min").scrollAndAssertDisplayed()
         assertTrue(text("1min").bounds().bottom <= text("7d").bounds().top)
         for (label in listOf("1min", "5min", "1h", "24h", "7d")) {
@@ -733,10 +725,8 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
             assertFalse(label, layout.didOverflowHeight || layout.isLineEllipsized(0))
             // String semantics can rebuild a wider paragraph. Check the visible line itself.
             val visible = node.fetchSemanticsNode().boundsInRoot
-            assertTrue(
-                label,
-                layout.getLineLeft(0) >= -1f && layout.getLineRight(0) <= visible.width + 1f,
-            )
+            val fits = layout.getLineLeft(0) >= -1f && layout.getLineRight(0) <= visible.width + 1f
+            assertTrue(label, fits)
             assertEquals(label, layout.size.height.toFloat(), visible.height, 1f)
         }
     }
@@ -868,9 +858,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
             val store = ViewModelStore()
             val dataScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
             try {
-                block(fixture) { key, admin ->
-                    newSettingsModel(api, store, dataScope, key, admin)
-                }
+                block(fixture) { key, admin -> newSettingsModel(api, store, dataScope, key, admin) }
             } finally {
                 compose.mainClock.autoAdvance = true
                 store.clear()
@@ -909,15 +897,12 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
                 val settingsMounted = remember { { mountedSettingsScenes > 0 } }
                 val destination = activeDestination.value
                 val backStack =
-                    if (destination != null) {
+                    if (destination != null)
                         listOf(HostRoute.Workspace, HostRoute.Settings(destination))
-                    } else {
-                        listOf(HostRoute.Workspace)
-                    }
+                    else listOf(HostRoute.Workspace)
                 OkouTheme(dark = false) {
                     WorkspaceSettingsVisibility(model, destination, settingsMounted)
-                    OkouNavDisplay(backStack = backStack, modifier = Modifier.fillMaxSize()) { route
-                        ->
+                    OkouNavDisplay(backStack, modifier = Modifier.fillMaxSize()) { route ->
                         when (route) {
                             HostRoute.Workspace -> Box(Modifier.fillMaxSize()) { Text("Home") }
                             is HostRoute.Settings -> {

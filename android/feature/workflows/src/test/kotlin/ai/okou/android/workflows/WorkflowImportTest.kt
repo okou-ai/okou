@@ -221,27 +221,25 @@ internal class WorkflowImportTest : WorkflowModelTestFixture() {
 
     @Test
     fun privateImportOverridesACachedSharedCommandInAnyChat() {
-        for (pickerOpen in listOf(false, true)) {
-            workflowTest {
-                val imported = catalogList.single().command
-                service.commandRead = { listOf(imported.copy(id = "shared")) }
-                val visit = scope.launch { model.repository.showSuggestions("one") }
-                try {
-                    runCurrent()
-                    if (!pickerOpen) visit.cancelAndJoin()
-                    service.commandRead = { listOf(imported) }
-                    model.realtimeChanged(skillImport = true)
-                    runCurrent()
-                    if (pickerOpen) assertEquals(listOf(imported), commands)
-                    else assertEquals(1, service.commandReads)
-                    model.repository.recordUse(setOf(imported.name))
-                    runCurrent()
-                    assertEquals(listOf(listOf(imported.id)), service.usageWrites)
-                    assertEquals(2, service.commandReads)
-                    assertEquals(0, service.catalogReads)
-                } finally {
-                    visit.cancelAndJoin()
-                }
+        for (pickerOpen in listOf(false, true)) workflowTest {
+            val imported = catalogList.single().command
+            service.commandRead = { listOf(imported.copy(id = "shared")) }
+            val visit = scope.launch { model.repository.showSuggestions("one") }
+            try {
+                runCurrent()
+                if (!pickerOpen) visit.cancelAndJoin()
+                service.commandRead = { listOf(imported) }
+                model.realtimeChanged(skillImport = true)
+                runCurrent()
+                if (pickerOpen) assertEquals(listOf(imported), commands)
+                else assertEquals(1, service.commandReads)
+                model.repository.recordUse(setOf(imported.name))
+                runCurrent()
+                assertEquals(listOf(listOf(imported.id)), service.usageWrites)
+                assertEquals(2, service.commandReads)
+                assertEquals(0, service.catalogReads)
+            } finally {
+                visit.cancelAndJoin()
             }
         }
     }

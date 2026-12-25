@@ -500,10 +500,9 @@ class ArtifactLinkAccessTest {
                         fileId = "file-auth-1",
                     ),
             )
-        assertEquals(
-            ArtifactQuoteMetadata(fileId = "file-auth-1", filenameSnapshot = "report.json"),
-            authFilePreview.resolveQuoteMetadata(),
-        )
+        val expectedValue =
+            ArtifactQuoteMetadata(fileId = "file-auth-1", filenameSnapshot = "report.json")
+        assertEquals(expectedValue, authFilePreview.resolveQuoteMetadata())
     }
 
     private fun artifactId(suffix: Int) =

@@ -100,8 +100,7 @@ internal class ComputerViewerStateTest {
         viewer.toggleFullscreen()
         assertEquals(ViewerFailure.Disconnected, (viewer.page.value as ViewerState.Recovery).reason)
         viewer.connect(first) { error("failed attempt restarted") }
-        val retry = open(ComputerMode.Desktop)
-        viewer.connect(retry) { acquired ->
+        viewer.connect(open(ComputerMode.Desktop)) { acquired ->
             acquired("screen")
             assertFalse((viewer.page.value as ViewerState.Active).fullscreen)
             throw SessionException(ViewerFailure.Unsupported)

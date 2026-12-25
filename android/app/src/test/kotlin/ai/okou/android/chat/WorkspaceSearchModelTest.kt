@@ -8,6 +8,7 @@ import ai.okou.android.chat.SearchMessageHit as MessageHit
 import ai.okou.android.chat.WorkspaceSearchModel as SearchModel
 import ai.okou.android.connectors.*
 import ai.okou.android.connectors.ConnectorEntry as Entry
+import ai.okou.android.connectors.ConnectorMatches as Matches
 import ai.okou.android.connectors.ConnectorTarget as Target
 import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.state.ConnectorDirectoryScope as Scope
@@ -15,9 +16,7 @@ import ai.okou.android.workflows.*
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.ViewModelStore
 import java.io.File
-import kotlin.coroutines.Continuation
-import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
+import kotlin.coroutines.*
 import kotlin.time.TimeSource
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -290,16 +289,13 @@ class WorkspaceSearchModelTest {
             store.record(identity.copy(workspaceId = "other"), "other-chat")
         }
         withStore(file) { store ->
-            assertEquals(
-                listOf("chat2", "chat9", "chat8", "chat7", "chat6", "chat5", "chat4", "chat3"),
-                store.observe(identity.copy(sessionId = "renewed")).first(),
-            )
+            val expected =
+                listOf("chat2", "chat9", "chat8", "chat7", "chat6", "chat5", "chat4", "chat3")
+            assertEquals(expected, store.observe(identity.copy(sessionId = "renewed")).first())
             val expectedList = listOf("other-chat")
             assertEquals(expectedList, store.observe(identity.copy(workspaceId = "other")).first())
-            assertEquals(
-                emptyList<String>(),
-                store.observe(identity.copy(userId = "other")).first(),
-            )
+            val expectedValue = emptyList<String>()
+            assertEquals(expectedValue, store.observe(identity.copy(userId = "other")).first())
         }
     }
 
@@ -353,8 +349,7 @@ class WorkspaceSearchModelTest {
         assertEquals(reading, pending.searchConnectors("slack", includePartial = true))
         val failed =
             state.copy(customConnectors = ConnectorRead(failure = ConnectorReadFailure.Network))
-        val stale = ready.copy(refresh = SearchRefresh.Failed)
-        assertEquals(stale, failed.searchConnectors("slack"))
+        assertEquals(ready.copy(refresh = SearchRefresh.Failed), failed.searchConnectors("slack"))
         val connected = failed.searchConnectors("ops@example.com", Scope.Connected, filter = null)
         assertEquals(ready, connected)
         val category = checkNotNull(ConnectorBrowseFilter.of("slack", "chat"))
@@ -410,10 +405,7 @@ class WorkspaceSearchModelTest {
             connectorState(category, entry to account, emptyList())
                 .copy(
                     matches =
-                        ConnectorMatches(
-                            category,
-                            ConnectorRead(failure = ConnectorReadFailure.Network),
-                        ),
+                        Matches(category, ConnectorRead(failure = ConnectorReadFailure.Network)),
                 )
                 .searchConnectors("ops", Scope.Connected, category)
 
@@ -454,16 +446,11 @@ class WorkspaceSearchModelTest {
             ConnectorUiState(
                 connected = ConnectorRead(emptyMap()),
                 customConnectors = ConnectorRead(listOf(visibleCustom, managedFeishu)),
-                matches =
-                    ConnectorMatches(
-                        filter,
-                        ConnectorRead(ConnectorBrowse(emptyList(), emptySet())),
-                    ),
+                matches = Matches(filter, ConnectorRead(ConnectorBrowse(emptyList(), emptySet()))),
             )
 
         val searchHits = state.searchConnectors("billing") as SearchRead.Ready
-        val expectedList = listOf(Target.Custom("custom-billing"))
-        assertEquals(expectedList, searchHits.rows.map { it.target })
+        assertEquals(listOf(Target.Custom("custom-billing")), searchHits.rows.map { it.target })
 
         val customScope = checkNotNull(state.connectorCatalog(Scope.Custom, null, "").sections)
         val expected = listOf(Target.Custom("custom-billing"))
@@ -548,15 +535,12 @@ class WorkspaceSearchModelTest {
         assertEquals(SearchRead.Loading, WorkflowState().searchCatalog("release"))
         val actualWorkflowState = WorkflowState(catalogStartedAt = started).searchCatalog("release")
         assertEquals(SearchRead.Loading, actualWorkflowState)
-        assertEquals(
-            SearchRead.Failed,
-            WorkflowState(catalogFailure = WorkflowReadFailure.Failed(1)).searchCatalog("release"),
-        )
-        assertEquals(
-            SearchRead.AccessLost,
-            WorkflowState(catalogFailure = WorkflowReadFailure.Unavailable)
-                .searchCatalog("release"),
-        )
+        val actual =
+            WorkflowState(catalogFailure = WorkflowReadFailure.Failed(1)).searchCatalog("release")
+        assertEquals(SearchRead.Failed, actual)
+        val actualValue =
+            WorkflowState(catalogFailure = WorkflowReadFailure.Unavailable).searchCatalog("release")
+        assertEquals(SearchRead.AccessLost, actualValue)
 
         val refreshing =
             WorkflowState(catalog = rows, catalogStartedAt = started).searchCatalog("release")
@@ -605,11 +589,9 @@ class WorkspaceSearchModelTest {
             }
         withTestMain(StandardTestDispatcher(testScheduler)) {
             val store = ViewModelStore()
-            val model =
-                store.own(
-                    "search",
-                    SearchModel(service, identity, recents, { true }, onFailure, onCatalogDenied),
-                )
+            val searchModel =
+                SearchModel(service, identity, recents, { true }, onFailure, onCatalogDenied)
+            val model = store.own("search", searchModel)
             try {
                 block(model)
             } finally {
@@ -651,7 +633,7 @@ class WorkspaceSearchModelTest {
                     ),
                 ),
             customConnectors = ConnectorRead(emptyList()),
-            matches = ConnectorMatches(filter, ConnectorRead(ConnectorBrowse(matches, emptySet()))),
+            matches = Matches(filter, ConnectorRead(ConnectorBrowse(matches, emptySet()))),
         )
 
     private fun workflowSummary(
@@ -674,9 +656,7 @@ class WorkspaceSearchModelTest {
             val scope = CoroutineScope(coroutineContext + job)
             val store =
                 SearchRecentChatsStore(
-                    PreferenceDataStoreFactory.create(scope = scope) {
-                        file
-                    },
+                    PreferenceDataStoreFactory.create(scope = scope) { file },
                 )
             try {
                 run(store)

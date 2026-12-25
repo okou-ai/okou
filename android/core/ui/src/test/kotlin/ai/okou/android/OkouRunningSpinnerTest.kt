@@ -43,13 +43,11 @@ internal class OkouRunningSpinnerTest {
                     Column {
                         repeat(count) { index ->
                             SideEffect { spinnerCompositions++ }
-                            if (index == 0) {
+                            if (index == 0)
                                 OkouActivityBadge(OkouBadgeKind.Running) {
                                     Box(Modifier.size(20.dp))
                                 }
-                            } else {
-                                OkouRunningSpinner(Modifier.testTag("spinner_$index"))
-                            }
+                            else OkouRunningSpinner(Modifier.testTag("spinner_$index"))
                         }
                     }
                 }
@@ -126,12 +124,11 @@ internal class OkouRunningSpinnerTest {
             CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
                 OkouTheme(dark = true) {
                     innerClock = LocalOkouAnimationClock.current
-                    if (active) {
+                    if (active)
                         Column {
                             OkouRunningSpinner()
                             OkouSkeletonBlock(Modifier.size(120.dp, 16.dp))
                         }
-                    }
                 }
             }
         }

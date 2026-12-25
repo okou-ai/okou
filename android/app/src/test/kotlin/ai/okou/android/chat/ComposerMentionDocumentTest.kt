@@ -55,13 +55,11 @@ internal class ComposerMentionDocumentTest {
         }
         fun draft(part: JsonObject): ComposerDraft = buildJsonObject {
             put("draftAttachments", kotlinx.serialization.json.JsonNull)
-            put(
-                "draftUserMessage",
-                buildJsonObject {
-                    put("version", 1)
-                    put("parts", JsonArray(listOf(part, textDraftPart(" review"))))
-                },
-            )
+            val jsonObject = buildJsonObject {
+                put("version", 1)
+                put("parts", JsonArray(listOf(part, textDraftPart(" review"))))
+            }
+            put("draftUserMessage", jsonObject)
         }
         val content = checkNotNull(draft(span).editableContent())
         assertEquals("@Work Mac review", content.text)
@@ -74,7 +72,7 @@ internal class ComposerMentionDocumentTest {
         assertEquals(HistoryBlockKind.Reference, blocks.first().kind)
         assertTrue(blocks.first().isInlineUserContent())
         assertTrue(content.mentions.afterTextEdit(1, 2, 0).isEmpty())
-        assertNull(
+        val actual =
             draft(
                     buildJsonObject {
                         put("type", "text")
@@ -82,8 +80,8 @@ internal class ComposerMentionDocumentTest {
                         put("remoteDeviceId", CHAT_PERSONAL)
                     },
                 )
-                .editableContent(),
-        )
+                .editableContent()
+        assertNull(actual)
     }
 
     @Test
@@ -120,11 +118,9 @@ internal class ComposerMentionDocumentTest {
                     ]},"draftAttachments":null}""",
             )
 
-        val draft =
-            checkNotNull(
-                DraftSyncSession()
-                    .read(EditableComposerDraft(), document(span), pendingEventId = null),
-            )
+        val draftSyncSession =
+            DraftSyncSession().read(EditableComposerDraft(), document(span), pendingEventId = null)
+        val draft = checkNotNull(draftSyncSession)
         val gap = draft.textGaps.first()
         val boundary = "@$name".length
         assertEquals(boundary, gap.mentions.first().end)
@@ -276,10 +272,9 @@ internal class ComposerMentionDocumentTest {
         val editable = checkNotNull(document.editableContent())
         assertEquals(spans, editable.mentions)
         assertEquals(text, editable.text)
-        assertEquals(
-            document,
-            plainDraftDocument(editable.text, editable.attachments, mentions = editable.mentions),
-        )
+        val actual =
+            plainDraftDocument(editable.text, editable.attachments, mentions = editable.mentions)
+        assertEquals(document, actual)
     }
 
     @Test
@@ -313,9 +308,8 @@ internal class ComposerMentionDocumentTest {
                 Mention(7, 7 + chat.displayToken().length, chat),
                 Mention(text.length - project.displayToken().length, text.length, project),
             )
-        assertEquals(
-            """@plain [\[A\\B\]](/chats/$CHAT_PERSONAL) [Research](/projects/$CHAT_PROJECT)""",
-            composerPromptText(text, spans),
-        )
+        val expected =
+            """@plain [\[A\\B\]](/chats/$CHAT_PERSONAL) [Research](/projects/$CHAT_PROJECT)"""
+        assertEquals(expected, composerPromptText(text, spans))
     }
 }

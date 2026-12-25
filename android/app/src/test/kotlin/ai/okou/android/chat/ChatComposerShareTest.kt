@@ -5,8 +5,7 @@ import ai.okou.android.api.MaxChatAttachmentBytes
 import ai.okou.android.api.generated.*
 import ai.okou.android.chat.ComposerTarget as Target
 import android.content.*
-import android.content.pm.ApplicationInfo
-import android.content.pm.ProviderInfo
+import android.content.pm.*
 import android.net.Uri
 import android.os.Process
 import androidx.lifecycle.ViewModelStore
@@ -52,9 +51,7 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
             composer.selectDestination(Target(), DraftSendDestination(projectId = "proj-1"))
             composer.edit(Target(), "Existing note")
             composer.addAttachments("new:", "new:", listOf(first))
-            composer.uiState.first {
-                it.attachments(Target()).singleOrNull()?.reference != null
-            }
+            composer.uiState.first { it.attachments(Target()).singleOrNull()?.reference != null }
 
             composer.receiveShare("Shared context", listOf(second))
             val state =
@@ -148,15 +145,15 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
                 val sendGate = service.gate()
                 service.firstWrite = { request ->
                     sendGate.await()
-                    checkNotNull(
+                    val created =
                         service.create(
                             CreateThreadRequest(
                                 clientThreadId = request.clientThreadId,
                                 eventId = request.chatThreadEventId,
                                 projectId = target.projectId,
                             ),
-                        ),
-                    )
+                        )
+                    checkNotNull(created)
                     AcceptedInput(request.clientThreadId)
                 }
                 val composer = openIdle(model, target)
@@ -392,8 +389,7 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
         registerTypedProvider(authority, mapOf("payload" to "image/*"))
 
         assertEquals("image/webp", singleHint(clip("image/webp", ClipData.Item(uri))))
-        assertEquals(
-            "image/png",
+        val actual =
             singleHint(
                 clip(
                     "mixed",
@@ -401,13 +397,13 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
                     ClipData.Item("Caption"),
                     ClipData.Item(uri),
                 ),
-            ),
-        )
-        assertNull(
+            )
+        assertEquals("image/png", actual)
+        val hint =
             singleHint(
                 clip("conflict", arrayOf("image/png", "application/pdf"), ClipData.Item(uri)),
-            ),
-        )
+            )
+        assertNull(hint)
         assertNull(singleHint(clip("image/*", ClipData.Item(uri))))
     }
 
@@ -518,6 +514,28 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
 @OptIn(ExperimentalCoroutinesApi::class)
 @Config(qualifiers = "en-rUS")
 internal class ChatComposerReceiveContentProbeReuseTest : ChatComposerModelTestFixture() {
+    private fun AttachmentMetadataProvider.assertReads(types: Int, streams: Int, queries: Int) {
+        assertEquals("getType", types, getTypeCalls.get())
+        assertEquals("getStreamTypes", streams, getStreamTypesCalls.get())
+        assertEquals("query", queries, queryCalls.get())
+    }
+
+    private fun mixedAttachments(
+        uris: List<Uri>,
+        label: String,
+        text: String,
+        mime: String,
+    ): List<IncomingAttachmentSource> {
+        val items = listOf(ClipData.Item(text)) + uris.map { ClipData.Item(it) }
+        val clip = clip(label, arrayOf("text/plain", mime), *items.toTypedArray())
+        val retainer = Any()
+        val partition = partitionReceivedClipData(app, clip, retainer)
+        assertEquals(uris, partition.attachments.map { it.uri })
+        assertEquals((1..8).toSet(), partition.consumedItemIndices)
+        assertTrue(partition.attachments.all { it.permissionRetainer === retainer })
+        return partition.attachments
+    }
+
     @Test
     fun singlePngClipReusesProviderTypeProbeThroughMetadata() = check { _, store, _ ->
         val authority = "com.external.receive.reuse.single"
@@ -528,9 +546,7 @@ internal class ChatComposerReceiveContentProbeReuseTest : ChatComposerModelTestF
 
         val partition =
             partitionReceivedClipData(app, clip("image/png", ClipData.Item(uri)), retainer)
-        assertEquals(1, provider.getTypeCalls.get())
-        assertEquals(0, provider.getStreamTypesCalls.get())
-        assertEquals(0, provider.queryCalls.get())
+        provider.assertReads(types = 1, streams = 0, queries = 0)
         val source = partition.attachments.single()
         assertSame(retainer, source.permissionRetainer)
         assertEquals(ProviderMimeProbe("image/png"), source.providerMimeProbe)
@@ -542,9 +558,7 @@ internal class ChatComposerReceiveContentProbeReuseTest : ChatComposerModelTestF
         assertEquals("photo.png", resolved.attachment.filename)
         assertEquals(64L, resolved.attachment.size)
         assertFalse(resolved.sniffStagedImage)
-        assertEquals(1, provider.getTypeCalls.get())
-        assertEquals(0, provider.getStreamTypesCalls.get())
-        assertEquals(1, provider.queryCalls.get())
+        provider.assertReads(types = 1, streams = 0, queries = 1)
     }
 
     @Test
@@ -554,34 +568,16 @@ internal class ChatComposerReceiveContentProbeReuseTest : ChatComposerModelTestF
             val provider = AttachmentMetadataProvider("image/png", null, 64L)
             registerStubProvider(authority, provider)
             val uris = (0 until 8).map { Uri.parse("content://$authority/photo-$it.png") }
-            val items =
-                (listOf(ClipData.Item("Review these files")) + uris.map { ClipData.Item(it) })
-                    .toTypedArray()
-            val retainer = Any()
-
-            val partition =
-                partitionReceivedClipData(
-                    app,
-                    clip("mixed", arrayOf("text/plain", "image/png"), *items),
-                    retainer,
-                )
-            assertEquals(uris, partition.attachments.map { it.uri })
-            assertEquals((1..8).toSet(), partition.consumedItemIndices)
-            assertTrue(partition.attachments.all { it.clipMimeHint == null })
-            assertTrue(partition.attachments.all { it.permissionRetainer === retainer })
+            val attachments = mixedAttachments(uris, "mixed", "Review these files", "image/png")
+            assertTrue(attachments.all { it.clipMimeHint == null })
             assertEquals(8, provider.getTypeCalls.get())
             assertEquals(0, provider.getStreamTypesCalls.get())
 
-            val resolved = store.readAttachmentMetadataSources(partition.attachments)
-            assertEquals(8, resolved.size)
+            val resolved = store.readAttachmentMetadataSources(attachments)
             assertTrue(resolved.all { it.second.attachment.contentType == "image/png" })
-            assertEquals(
-                (0 until 8).map { "photo-$it.png" },
-                resolved.map { it.second.attachment.filename },
-            )
-            assertEquals(8, provider.getTypeCalls.get())
-            assertEquals(0, provider.getStreamTypesCalls.get())
-            assertEquals(8, provider.queryCalls.get())
+            val expected = (0 until 8).map { "photo-$it.png" }
+            assertEquals(expected, resolved.map { it.second.attachment.filename })
+            provider.assertReads(types = 8, streams = 0, queries = 8)
         }
 
     @Test
@@ -606,9 +602,7 @@ internal class ChatComposerReceiveContentProbeReuseTest : ChatComposerModelTestF
         val singleMeta = singleResolved.attachment
         assertEquals("image/jpeg", singleMeta.contentType)
         assertTrue(singleMeta.filename == "42.jpg" || singleMeta.filename == "42.jpeg")
-        assertEquals(1, singleProvider.getTypeCalls.get())
-        assertEquals(1, singleProvider.getStreamTypesCalls.get())
-        assertEquals(1, singleProvider.queryCalls.get())
+        singleProvider.assertReads(types = 1, streams = 1, queries = 1)
 
         val mixedAuthority = "com.external.receive.reuse.cursor.mixed"
         val mixedProvider =
@@ -620,27 +614,13 @@ internal class ChatComposerReceiveContentProbeReuseTest : ChatComposerModelTestF
             )
         registerStubProvider(mixedAuthority, mixedProvider)
         val uris = (0 until 8).map { Uri.parse("content://$mixedAuthority/item-$it") }
-        val items =
-            (listOf(ClipData.Item("Cursor notes")) + uris.map { ClipData.Item(it) }).toTypedArray()
-        val retainer = Any()
-
-        val mixedPartition =
-            partitionReceivedClipData(
-                app,
-                clip("mixed-cursor", arrayOf("text/plain", "*/*"), *items),
-                retainer,
-            )
-        assertEquals(uris, mixedPartition.attachments.map { it.uri })
-        assertEquals((1..8).toSet(), mixedPartition.consumedItemIndices)
-        assertTrue(mixedPartition.attachments.all { it.permissionRetainer === retainer })
+        val mixed = mixedAttachments(uris, "mixed-cursor", "Cursor notes", "*/*")
         assertEquals(8, mixedProvider.getTypeCalls.get())
         assertEquals(8, mixedProvider.getStreamTypesCalls.get())
 
-        val mixedResolved = store.readAttachmentMetadataSources(mixedPartition.attachments)
+        val mixedResolved = store.readAttachmentMetadataSources(mixed)
         assertTrue(mixedResolved.all { it.second.attachment.contentType == "image/png" })
-        assertEquals(8, mixedProvider.getTypeCalls.get())
-        assertEquals(8, mixedProvider.getStreamTypesCalls.get())
-        assertEquals(8, mixedProvider.queryCalls.get())
+        mixedProvider.assertReads(types = 8, streams = 8, queries = 8)
 
         val binaryAuthority = "com.external.receive.reuse.cursor.binary"
         val binaryUri = Uri.parse("content://$binaryAuthority/payload")
@@ -658,9 +638,7 @@ internal class ChatComposerReceiveContentProbeReuseTest : ChatComposerModelTestF
             store.readAttachmentMetadataSources(binaryPartition.attachments).single().second
         assertEquals("application/octet-stream", binaryResolved.attachment.contentType)
         assertTrue(binaryResolved.sniffStagedImage)
-        assertEquals(1, binaryProvider.getTypeCalls.get())
-        assertEquals(1, binaryProvider.getStreamTypesCalls.get())
-        assertEquals(1, binaryProvider.queryCalls.get())
+        binaryProvider.assertReads(types = 1, streams = 1, queries = 1)
     }
 
     @Test
@@ -677,9 +655,7 @@ internal class ChatComposerReceiveContentProbeReuseTest : ChatComposerModelTestF
             assertEquals("image/webp", compatResolved.attachment.contentType)
             assertEquals("sticker.webp", compatResolved.attachment.filename)
             assertFalse(compatResolved.sniffStagedImage)
-            assertEquals(1, compatProvider.getTypeCalls.get())
-            assertEquals(1, compatProvider.getStreamTypesCalls.get())
-            assertEquals(1, compatProvider.queryCalls.get())
+            compatProvider.assertReads(types = 1, streams = 1, queries = 1)
 
             val mismatchAuthority = "com.external.receive.reuse.wildcard.mismatch"
             val mismatchUri = Uri.parse("content://$mismatchAuthority/capture.pdf")
@@ -692,9 +668,7 @@ internal class ChatComposerReceiveContentProbeReuseTest : ChatComposerModelTestF
             assertEquals("application/octet-stream", mismatchResolved.attachment.contentType)
             assertEquals("capture.pdf", mismatchResolved.attachment.filename)
             assertTrue(mismatchResolved.sniffStagedImage)
-            assertEquals(1, mismatchProvider.getTypeCalls.get())
-            assertEquals(1, mismatchProvider.getStreamTypesCalls.get())
-            assertEquals(1, mismatchProvider.queryCalls.get())
+            mismatchProvider.assertReads(types = 1, streams = 1, queries = 1)
 
             val nullAuthority = "com.external.receive.reuse.nulltype"
             val nullUri = Uri.parse("content://$nullAuthority/raw")
@@ -705,9 +679,7 @@ internal class ChatComposerReceiveContentProbeReuseTest : ChatComposerModelTestF
                 store.readAttachmentMetadataSources(nullPartition.attachments).single().second
             assertEquals("application/octet-stream", nullResolved.attachment.contentType)
             assertTrue(nullResolved.sniffStagedImage)
-            assertEquals(1, nullProvider.getTypeCalls.get())
-            assertEquals(1, nullProvider.getStreamTypesCalls.get())
-            assertEquals(1, nullProvider.queryCalls.get())
+            nullProvider.assertReads(types = 1, streams = 1, queries = 1)
         }
 
     @Test
@@ -725,9 +697,7 @@ internal class ChatComposerReceiveContentProbeReuseTest : ChatComposerModelTestF
         val resolved = store.readAttachmentMetadataSources(partition.attachments).single().second
         assertEquals("image/png", resolved.attachment.contentType)
         assertEquals("photo.jpg.png", resolved.attachment.filename)
-        assertEquals(1, provider.getTypeCalls.get())
-        assertEquals(0, provider.getStreamTypesCalls.get())
-        assertEquals(1, provider.queryCalls.get())
+        provider.assertReads(types = 1, streams = 0, queries = 1)
     }
 
     @Test
@@ -748,19 +718,14 @@ internal class ChatComposerReceiveContentProbeReuseTest : ChatComposerModelTestF
             )
         registerStubProvider(cursorAuthority, cursorProvider)
 
-        val resolved =
-            store.readAttachmentMetadataSources(
-                listOf(IncomingAttachmentSource(pngUri), IncomingAttachmentSource(cursorUri)),
-            )
+        val incomingAttachmentSources =
+            listOf(IncomingAttachmentSource(pngUri), IncomingAttachmentSource(cursorUri))
+        val resolved = store.readAttachmentMetadataSources(incomingAttachmentSources)
         assertEquals("image/png", resolved[0].second.attachment.contentType)
-        assertEquals(1, pngProvider.getTypeCalls.get())
-        assertEquals(0, pngProvider.getStreamTypesCalls.get())
-        assertEquals(1, pngProvider.queryCalls.get())
+        pngProvider.assertReads(types = 1, streams = 0, queries = 1)
 
         assertEquals("image/jpeg", resolved[1].second.attachment.contentType)
-        assertEquals(1, cursorProvider.getTypeCalls.get())
-        assertEquals(1, cursorProvider.getStreamTypesCalls.get())
-        assertEquals(1, cursorProvider.queryCalls.get())
+        cursorProvider.assertReads(types = 1, streams = 1, queries = 1)
     }
 
     @Test
@@ -787,9 +752,7 @@ internal class ChatComposerReceiveContentProbeReuseTest : ChatComposerModelTestF
             assertEquals(AttachmentFailure.SourceUnavailable, attachment.failure)
             assertFalse(attachment.staged)
             assertNull(attachment.reference)
-            assertEquals(1, provider.getTypeCalls.get())
-            assertEquals(0, provider.getStreamTypesCalls.get())
-            assertEquals(1, provider.queryCalls.get())
+            provider.assertReads(types = 1, streams = 0, queries = 1)
         }
 }
 

@@ -473,9 +473,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
                 id = NAMING_UI_CUSTOM_ID,
                 slug = "_billing_api",
                 displayName = "Billing API",
-                kind = "http",
                 prefixTemplates = listOf("https://billing.internal/v1"),
-                authMode = "manual",
                 fields = listOf(FixtureCustomField("api_key", "API Key")),
             ),
         )
@@ -507,12 +505,11 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
         waitAndClick("Connect", scroll = true)
         val input = hasTestTag(NAMING_UI_INPUT_TAG) and hasSetTextAction()
         awaitAnyMatch(input).performTextReplacement("secret-key")
-        node(
-                hasText("Connect account") and
-                    hasClickAction() and
-                    inTag("connector-authorization-actions"),
-            )
-            .assertEnabledAndClick()
+        val matcher =
+            hasText("Connect account") and
+                hasClickAction() and
+                inTag("connector-authorization-actions")
+        node(matcher).assertEnabledAndClick()
         compose.waitText("Name your Billing API account")
     }
 

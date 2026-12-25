@@ -3,8 +3,7 @@ package ai.okou.android
 import ai.okou.android.WorkspacePageDirection as Direction
 import ai.okou.android.artifacts.artifactPreviewTransition
 import ai.okou.android.chat.*
-import ai.okou.android.state.ChatSearchState
-import ai.okou.android.state.rememberWorkspacePageState
+import ai.okou.android.state.*
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.*
@@ -91,8 +90,8 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
                         childDetail.value,
                         modifier = Modifier.fillMaxSize(),
                         onTransition = { innerTransitions++ },
-                    ) { entryInner ->
-                        Text(if (entryInner) "Child B" else "Child A")
+                    ) {
+                        Text(if (it) "Child B" else "Child A")
                     }
                 } else {
                     Text("Outer Detail")
@@ -129,12 +128,11 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
                     page.value = !showing
                 }
                 BooleanNavDisplay(showing, modifier = Modifier.fillMaxSize()) { entryShowing ->
-                    if (entryShowing) {
+                    if (entryShowing)
                         saved.Content("detail", retain = { keepSaved.value || page.value }) {
                             var value by rememberSaveable { mutableIntStateOf(0) }
                             Text("Count $value", Modifier.clickable { value++ })
                         }
-                    }
                 }
             }
         }
@@ -220,10 +218,9 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
                 }
             }
             val moving = checkNotNull(sample) { "No intermediate frame for pop exiting detail" }
-            assertTrue(
-                "Expected pop opaque exiting detail right of ${settled.center}, saw $moving",
-                moving.center > settled.center && moving.strength > 0.98f,
-            )
+            val message =
+                "Expected pop opaque exiting detail right of ${settled.center}, saw $moving"
+            assertTrue(message, moving.center > settled.center && moving.strength > 0.98f)
             advance(480)
             assertSettled(isDetail = false)
         }
@@ -320,9 +317,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
                                 ->
                                 measurements++
                                 val placeable = child.measure(constraints)
-                                layout(placeable.width, placeable.height) {
-                                    placeable.place(0, 0)
-                                }
+                                layout(placeable.width, placeable.height) { placeable.place(0, 0) }
                             },
                         ) {}
                     },
@@ -404,10 +399,8 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             advanceAndSettle(600)
             nextFrameAndSettle()
             val reversed = bitmap("bar")
-            assertTrue(
-                "Expected reversed top bar pixels to match settled",
-                settled.sameAs(reversed),
-            )
+            val message = "Expected reversed top bar pixels to match settled"
+            assertTrue(message, settled.sameAs(reversed))
             compose.runOnIdle {
                 motion.scaleFactor = 0f
                 title.value = "Final title"
@@ -510,10 +503,9 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             val settledTop = tag(rowTagA).bounds().top
             val message = "Expected row A to shift down: $initialTop -> $settledTop"
             assertTrue(message, settledTop > initialTop)
-            assertTrue(
-                "Expected animated placement between $initialTop and $settledTop: $sampledTops",
-                sampledTops.any { it > initialTop && it < settledTop },
-            )
+            val reason =
+                "Expected animated placement between $initialTop and $settledTop: $sampledTops"
+            assertTrue(reason, sampledTops.any { it > initialTop && it < settledTop })
         }
     }
 
@@ -583,10 +575,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
     private fun PageToggle(tag: String, onClick: () -> Unit) =
         Box(Modifier.size(48.dp).testTag(tag).clickable(onClick = onClick))
 
-    private fun pumpFrames(count: Int) =
-        repeat(count) {
-            nextFrameAndSettle()
-        }
+    private fun pumpFrames(count: Int) = repeat(count) { nextFrameAndSettle() }
 
     private data class Marker(val center: Float, val strength: Float)
 

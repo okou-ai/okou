@@ -40,10 +40,9 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         val note = "Fix this with Option A"
         val context =
             """{"suggestionId":"$suggestionId","draftId":"$suggestionId","optionId":"custom","titleSnapshot":${JsonPrimitive(title)},"rationaleSnapshot":${JsonPrimitive(rationale)},"contextVersion":"v1","attachmentIds":[]}"""
-        setMessage(
-            """{"type":"additional_info","text":${JsonPrimitive("Okou suggestion context v1:\n$context")}}""",
-            feedbackPart(rawQuote, note),
-        )
+        val jsonText =
+            """{"type":"additional_info","text":${JsonPrimitive("Okou suggestion context v1:\n$context")}}"""
+        setMessage(jsonText, feedbackPart(rawQuote, note))
         val heading = rawText("Suggestion").assertIsDisplayed()
         val summary = rawText("$title\n$rationale").assertIsDisplayed().assertHasNoClickAction()
         val userNote = rawText(note).assertIsDisplayed()
@@ -91,10 +90,8 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
     fun bubbleWrapsOnlySelectedLabelsAndLeavesPrivateContextOut() {
         val context =
             "Internal note\n\n# Visualization Selection\n- User-selected output format: report\n- User-selected chart types: line, stacked-bar, private"
-        setMessage(
-            """{"type":"additional_info","text":${JsonPrimitive(context)}}""",
-            textPart("季度 Q4"),
-        )
+        val jsonText = """{"type":"additional_info","text":${JsonPrimitive(context)}}"""
+        setMessage(jsonText, textPart("季度 Q4"))
         assertDisplayedTexts("季度 Q4", "Report · Line chart · Stacked bar chart")
         rawText("Internal note", substring = true).assertDoesNotExist()
         rawText("private", substring = true).assertDoesNotExist()
@@ -207,9 +204,9 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         compose.setOkouContent {
             Column {
                 ConversationMessageRow(compact)
-                ConversationMessageRow(
-                    ConversationMessage(withWiderText.message.copy(id = "wider-bubble")),
-                )
+                val conversationMessage =
+                    ConversationMessage(withWiderText.message.copy(id = "wider-bubble"))
+                ConversationMessageRow(conversationMessage)
             }
         }
         val compactWidth = tag("message_body_${compact.message.id}").bounds().width
@@ -231,15 +228,13 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
                         """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Hello"}]},"error":"insufficient_credits"}""",
                 ),
             )
-        val transcript =
-            projectHistory(
-                HistoryCheckpoint(
-                    CHAT_PERSONAL,
-                    listOf(event),
-                    HistoryCursor(event.id, event.seqId),
-                ),
+        val historyCheckpoint =
+            HistoryCheckpoint(
+                CHAT_PERSONAL,
+                listOf(event),
+                HistoryCursor(event.id, event.seqId),
             )
-        val entry = ConversationMessage(transcript.messages.single())
+        val entry = ConversationMessage(projectHistory(historyCheckpoint).messages.single())
         compose.setSystemThemedContent { ConversationMessageRow(entry) }
         unmergedText("Hello").assertIsDisplayed()
         compose
@@ -286,12 +281,11 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         }
         val displayed = rawText("Literal \u2060 Project 周报").textLayoutResult().layoutInput.text
         assertEquals("Literal \u2060 周报", displayed.withoutReferenceDecorations())
-        assertEquals(
-            "周报",
+        val actualValue =
             displayed
                 .subSequence(displayed.text.indexOf("Project") + 1, displayed.length)
-                .withoutReferenceDecorations(),
-        )
+                .withoutReferenceDecorations()
+        assertEquals("周报", actualValue)
     }
 
     @Test
@@ -334,10 +328,8 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         val line = projectLayout.getLineForOffset(icon)
         assertEquals(line, projectLayout.getLineForOffset(displayed.indexOf('项')))
         assertEquals(line, projectLayout.getLineForOffset(displayed.indexOf('报')))
-        assertEquals(
-            projectLayout.getLineForOffset(displayed.indexOf('里')),
-            projectLayout.getLineForOffset(displayed.indexOf('。')),
-        )
+        val expectedValue = projectLayout.getLineForOffset(displayed.indexOf('里'))
+        assertEquals(expectedValue, projectLayout.getLineForOffset(displayed.indexOf('。')))
     }
 
     @Test
@@ -416,11 +408,7 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
     @Test
     fun shortReferenceMovesItsIconAndNameToTheSameFreshLine() {
         val message = entry(textPart("Please review "), artifactPart("周报"))
-        compose.setOkouContent {
-            Box(Modifier.width(264.dp)) {
-                ConversationMessageRow(message)
-            }
-        }
+        compose.setOkouContent { Box(Modifier.width(264.dp)) { ConversationMessageRow(message) } }
         val layout = rawText("Please review Artifact 周报").textLayoutResult()
         val reference = layout.layoutInput.text.spanStyles.single()
         // The soft break can land on the previous line. Locate the space reserved for
@@ -442,10 +430,7 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         val entry =
             entry(attachment, feedbackPart("Quoted passage", noteParts = artifactPart(noteTitle)))
         val context = ConversationActionContext(CHAT_PERSONAL)
-        val actions =
-            UserMessageActions(context, triggerLinks({ true }), artifacts = null) {
-                true
-            }
+        val actions = UserMessageActions(context, triggerLinks({ true }), artifacts = null) { true }
         compose.setOkouContent { ConversationMessageRow(entry, userActions = actions) }
         for (label in listOf("Artifact $title", "Quoted passage", "Artifact $noteTitle")) {
             val text =
@@ -470,13 +455,11 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         compose.setSystemThemedContent {
             LazyColumn(Modifier.width(412.dp), contentPadding = PaddingValues(horizontal = 24.dp)) {
                 item {
-                    ConversationMessageRow(
-                        entry,
-                        links =
-                            testLinkActions(canOpenTrigger = { available.value }) { link, _ ->
-                                opened = link
-                            },
-                    )
+                    val linkActions =
+                        testLinkActions(canOpenTrigger = { available.value }) { link, _ ->
+                            opened = link
+                        }
+                    ConversationMessageRow(entry, links = linkActions)
                 }
             }
         }
@@ -601,8 +584,7 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         val sourceBounds = source.bounds()
         val bubbleBounds = bubble.bounds()
         assertEquals(bubbleBounds.left - 8.dp, sourceBounds.left)
-        val label = "Scheduled trigger · $title"
-        val labelBounds = rawText(label).bounds()
+        val labelBounds = rawText("Scheduled trigger · $title").bounds()
         assertEquals(36.dp, sourceBounds.right - labelBounds.right)
         assertEquals(28.dp, labelBounds.left - bubbleBounds.left)
         compose.runOnIdle { available.value = false }
@@ -719,9 +701,7 @@ internal class TemplateMessageLayoutTest : ActivityComposeFixture() {
     @Test
     fun multiwordTemplateMovesTogetherWhenItFitsOnAFreshLine() {
         val message = entry(textPart("Use this "), weeklyReview)
-        compose.setOkouContent {
-            Box(Modifier.width(328.dp)) { ConversationMessageRow(message) }
-        }
+        compose.setOkouContent { Box(Modifier.width(328.dp)) { ConversationMessageRow(message) } }
         val layout = rawText("Use this Template Weekly Review").textLayoutResult()
         val rendered = layout.layoutInput.text
         val reference = rendered.spanStyles.single()

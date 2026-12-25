@@ -35,8 +35,7 @@ internal object GmailTriggerFixture {
     val card = requireNotNull(GmailTriggerRequest.parse(thread, event, link))
 
     fun rejection(status: Int, code: String) =
-        jsonResponse("""{"error":{"code":"$code","message":"Request rejected"}}""")
-            .setResponseCode(status)
+        """{"error":{"code":"$code","message":"Request rejected"}}""".toJsonResponse(status)
 
     fun review(
         accounts: String = """{"id":"$inbox","email":"work@example.org","action":"use"}""",
@@ -45,9 +44,8 @@ internal object GmailTriggerFixture {
         config: String =
             """{"provider":"gmail","event":"new_message","match":{"subject":{"contains":"Invoice"}}}""",
     ) =
-        jsonResponse(
-            """{"sourceUrl":"$source","workflowName":"Track invoices","eventConfig":$config,"mailboxes":[$accounts],"created":$created}""",
-        )
+        """{"sourceUrl":"$source","workflowName":"Track invoices","eventConfig":$config,"mailboxes":[$accounts],"created":$created}"""
+            .toJsonResponse()
 }
 
 internal class GmailTriggerModelTest {
@@ -85,7 +83,7 @@ internal class GmailTriggerModelTest {
                         """{"id":"$connection","email":"home@example.org","action":"use"},{"id":"$inbox","email":"work@example.org","action":"use"}""",
                     ),
                 )
-                server.enqueue(jsonResponse("""{"id":"$id"}""").setResponseCode(201))
+                server.enqueue("""{"id":"$id"}""".toJsonResponse(201))
                 val initial = model.load()
                 assertNull(initial.selected)
                 model.approve(card, initial, prompt)
@@ -161,7 +159,7 @@ internal class GmailTriggerModelTest {
                 server.enqueue(
                     review("""{"id":"$inbox","email":"work@example.org","action":"add"}"""),
                 )
-                server.enqueue(jsonResponse("""{"id":"$id"}""").setResponseCode(201))
+                server.enqueue("""{"id":"$id"}""".toJsonResponse(201))
                 composer.send = { throw ApiFailure.IncompatibleResponse() }
                 model.approve(card, model.load(), prompt)
                 model.awaitCreated(FollowupState.Failed)
@@ -200,7 +198,7 @@ internal class GmailTriggerModelTest {
                 assertEquals(Unavailable.WrongMailbox, model.awaitFailure())
                 assertEquals(2, server.requestCount)
                 server.enqueue(review())
-                server.enqueue(jsonResponse("""{"id":"$event"}""").setResponseCode(201))
+                server.enqueue("""{"id":"$event"}""".toJsonResponse(201))
                 model.approve(card, model.load(), prompt)
                 assertEquals(Unavailable.Unconfirmed, model.awaitFailure())
                 assertTrue(composer.writes.isEmpty())
@@ -292,8 +290,7 @@ internal class GmailTriggerModelTest {
                 val model = model(transport)
                 model.approve(card, model.load(), prompt)
                 assertEquals("GET", server.requireRequest().method)
-                val post = withContext(Dispatchers.IO) { server.requireRequest() }
-                assertEquals("POST", post.method)
+                assertEquals("POST", withContext(Dispatchers.IO) { server.requireRequest() }.method)
                 history.value = historyWithInput(thread, id)
                 model.awaitCreated(FollowupState.Sent)
                 model.continueChat(card, prompt)

@@ -1,6 +1,10 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.*
+import ai.okou.android.ChatListApiFixture as ChatApi
+import ai.okou.android.artifacts.ArtifactCatalogModel as CatalogModel
+import ai.okou.android.artifacts.ArtifactDocumentOverlay as DocumentOverlay
+import ai.okou.android.artifacts.ArtifactProblem as Problem
 import ai.okou.android.chat.*
 import ai.okou.android.core.markdown.R as MarkdownR
 import ai.okou.android.core.ui.R as UiR
@@ -86,22 +90,22 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
         tagNodes("conversation_html_placeholder").assertCountEquals(0)
     }
 
-    private fun withCatalogApi(block: (ChatListApiFixture, ComposeTestModels) -> Unit): Unit =
-        ChatListApiFixture().use { api ->
+    private fun withCatalogApi(block: (ChatApi, ComposeTestModels) -> Unit): Unit =
+        ChatApi().use { api ->
             compose.withViewModels("artifact catalog") { owners -> block(api, owners) }
         }
 
     private fun newCatalogModel(
-        api: ChatListApiFixture,
+        api: ChatApi,
         owners: ComposeTestModels,
         key: String = "artifactCatalog",
         unavailableThreads: MutableStateFlow<Set<String>> = MutableStateFlow(emptySet()),
         sessionFailure: (Exception) -> Unit = {
             throw AssertionError("Unexpected session failure", it)
         },
-    ): ArtifactCatalogModel =
+    ): CatalogModel =
         owners.create(key) {
-            ArtifactCatalogModel(
+            CatalogModel(
                 api.service.artifacts,
                 unavailableThreads = unavailableThreads,
                 sessionFailure = sessionFailure,
@@ -109,15 +113,9 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
         }
 
     private fun withSummaryPreview(
-        summaryBody: (ChatListApiFixture, ArtifactApiFixture) -> String,
-        configure: (ChatListApiFixture, ArtifactApiFixture) -> Unit = { _, _ -> },
-        block:
-            (
-                ChatListApiFixture,
-                ArtifactApiFixture,
-                ArtifactCatalogModel,
-                ArtifactMarkdownContent,
-            ) -> Unit,
+        summaryBody: (ChatApi, ArtifactApiFixture) -> String,
+        configure: (ChatApi, ArtifactApiFixture) -> Unit = { _, _ -> },
+        block: (ChatApi, ArtifactApiFixture, CatalogModel, ArtifactMarkdownContent) -> Unit,
     ) = withCatalogApi { api, owners ->
         val fixture = ArtifactApiFixture(api).apply { install() }
         configure(api, fixture)
@@ -157,7 +155,7 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
 
     @Composable
     private fun SummarySelectionPreview(
-        model: ArtifactCatalogModel,
+        model: CatalogModel,
         page: ArtifactPageState,
         selectedId: String,
     ) {
@@ -354,11 +352,10 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
                 }
             },
         ) {
-            if (shown.value) {
+            if (shown.value)
                 Box(Modifier.width(width.value).height(320.dp)) {
                     TestArtifactPreview(current.value)
                 }
-            }
         }
         val slot = tag("conversation_html_placeholder")
         slot.assertHeightIsEqualTo(132.dp)
@@ -455,9 +452,7 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
             // Linked Markdown artifacts opened in the single-level overlay also render
             // html-preview.
             text("Checklist").performFirstLinkClick()
-            waitMainIdle(5_000) {
-                model.previewStore.documentOverlay is ArtifactDocumentOverlay.Visit
-            }
+            waitMainIdle(5_000) { model.previewStore.documentOverlay is DocumentOverlay.Visit }
             waitMainIdle(5_000) {
                 tagNodes("conversation_html_preview").fetchSemanticsNodes().size == 1 &&
                     tagNodes("conversation_code_card").fetchSemanticsNodes().isEmpty()
@@ -658,9 +653,7 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
             }
             waitTag("conversation_code_card", 5_000)
             text(viewCodeLabel).performClick()
-            waitMainIdle(5_000) {
-                model.previewStore.documentOverlay is ArtifactDocumentOverlay.FullCode
-            }
+            waitMainIdle(5_000) { model.previewStore.documentOverlay is DocumentOverlay.FullCode }
             compose.runOnUiThread { model.previewStore.closeDocumentOverlay() }
             waitIdle(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
@@ -727,10 +720,8 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
             // Workspace-wide catalog denial also revokes the remaining preview cleanly.
             compose.runOnIdle { model.evictDeniedCatalogs() }
             waitIdle {
-                model.observePreview(fixture.checklist.id).value?.problem ==
-                    ArtifactProblem.Denied &&
-                    model.observePreview(fixture.summary.id).value?.problem ==
-                        ArtifactProblem.Denied
+                model.observePreview(fixture.checklist.id).value?.problem == Problem.Denied &&
+                    model.observePreview(fixture.summary.id).value?.problem == Problem.Denied
             }
         }
 
@@ -824,7 +815,7 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
         }
         skeleton.assertExists()
         compose.runOnIdle {
-            preview = ArtifactPreviewState("pdf-1", item = null, problem = ArtifactProblem.Denied)
+            preview = ArtifactPreviewState("pdf-1", item = null, problem = Problem.Denied)
         }
         skeleton.assertDoesNotExist()
     }

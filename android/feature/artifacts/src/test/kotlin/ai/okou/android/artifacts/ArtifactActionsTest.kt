@@ -2,7 +2,9 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.artifacts.ArtifactCatalogModel as CatalogModel
 import ai.okou.android.artifacts.ArtifactContent as Content
+import ai.okou.android.artifacts.ArtifactLinkSource as LinkSource
 import java.util.concurrent.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -35,7 +37,8 @@ class ArtifactActionsTest {
 
     private fun favoritesPage(vararg entries: String, next: String? = null): MockResponse {
         val cursor = next?.let { "\"$it\"" } ?: "null"
-        return jsonResponse("""{"favorites":[${entries.joinToString(",")}],"nextCursor":$cursor}""")
+        return """{"favorites":[${entries.joinToString(",")}],"nextCursor":$cursor}"""
+            .toJsonResponse()
     }
 
     private fun ArtifactsTestApi.serveFavorites(vararg entries: String): Unit =
@@ -48,9 +51,8 @@ class ArtifactActionsTest {
 
     private fun ArtifactsTestApi.siteAddress(address: String = siteRoot): Unit =
         onPath("/api/host/sites/fixture/url") {
-            jsonResponse(
-                """{"siteId":"$siteId","artifactId":"$id","publicSlug":"fixture","url":"$address","isActive":true}""",
-            )
+            """{"siteId":"$siteId","artifactId":"$id","publicSlug":"fixture","url":"$address","isActive":true}"""
+                .toJsonResponse()
         }
 
     private suspend fun <T> ArtifactsTestApi.delayResolution(
@@ -63,7 +65,7 @@ class ArtifactActionsTest {
         onPath("/api/artifact-favorites/resolve") {
             requested.complete(Unit)
             check(release.await(5, TimeUnit.SECONDS))
-            jsonResponse("""{"artifactId":"$artifactId","favorited":true}""")
+            """{"artifactId":"$artifactId","favorited":true}""".toJsonResponse()
         }
         val result = async { resolve() }
         releaseLatches(release) {
@@ -73,11 +75,8 @@ class ArtifactActionsTest {
         result.await()
     }
 
-    private fun ArtifactsTestApi.directory(
-        chat: ArtifactCatalogModel,
-        owners: ArtifactCatalogOwners,
-    ) =
-        ArtifactCatalogModel(
+    private fun ArtifactsTestApi.directory(chat: CatalogModel, owners: ArtifactCatalogOwners) =
+        CatalogModel(
                 artifacts,
                 sharedLinkEditors = chat.linkEditors,
                 sharedActions = chat.actions,
@@ -86,15 +85,14 @@ class ArtifactActionsTest {
             }
             .also { owners.put("directory", it) }
 
-    private suspend fun ArtifactCatalogModel.openSite(link: String): ArtifactPreviewState {
+    private suspend fun CatalogModel.openSite(link: String): ArtifactPreviewState {
         select(link)
         return checkNotNull(observePreview(link).first { it?.content is Content.WebsiteCover })
     }
 
     private fun hostedFavorite(kind: String, owner: Boolean) =
-        jsonResponse(
-            """{"id":"$id","title":"Launch","kind":"$kind","createdAt":"$generated","updatedAt":"$generated","thumbnail":null,"isOwner":$owner,"site":{"id":"$siteId","slug":"launch","publicSlug":"fixture","url":"$previewUrl","deploymentVersion":2,"entrypoint":"index.html","spaFallback":false}}""",
-        )
+        """{"id":"$id","title":"Launch","kind":"$kind","createdAt":"$generated","updatedAt":"$generated","thumbnail":null,"isOwner":$owner,"site":{"id":"$siteId","slug":"launch","publicSlug":"fixture","url":"$previewUrl","deploymentVersion":2,"entrypoint":"index.html","spaFallback":false}}"""
+            .toJsonResponse()
 
     @Test
     fun viewerOpensSavedPresentationWithTheAuthorizedPreviewAddress() =
@@ -253,12 +251,11 @@ class ArtifactActionsTest {
             val link = "https://okou.ai/artifacts/checklist1.md"
             api.onPath("/api/artifact-favorites/resolve") { request ->
                 assertEquals(link, request.requestUrl?.queryParameter("url"))
-                jsonResponse("""{"artifactId":"$id","favorited":false}""")
+                """{"artifactId":"$id","favorited":false}""".toJsonResponse()
             }
             api.onPath("/api/artifact-favorites/$id") {
-                jsonResponse(
-                    """{"id":"$id","title":"Shared notes","createdAt":"$generated","updatedAt":"$generated","thumbnail":null,"isOwner":false,"kind":"file","file":{"id":"$id","filename":"notes.md","contentType":"text/markdown","size":12,"url":"/artifacts/checklist1.md","previewImageUrl":null}}""",
-                )
+                """{"id":"$id","title":"Shared notes","createdAt":"$generated","updatedAt":"$generated","thumbnail":null,"isOwner":false,"kind":"file","file":{"id":"$id","filename":"notes.md","contentType":"text/markdown","size":12,"url":"/artifacts/checklist1.md","previewImageUrl":null}}"""
+                    .toJsonResponse()
             }
             api.onPath("/api/artifact-favorites") { request ->
                 assertEquals("POST", request.method)
@@ -284,7 +281,7 @@ class ArtifactActionsTest {
             api.serveFavorites(relation)
             api.onPath("/api/artifact-favorites/$id") { request ->
                 if (request.method == "DELETE")
-                    jsonResponse("""{"artifactId":"$id","favorited":false}""")
+                    """{"artifactId":"$id","favorited":false}""".toJsonResponse()
                 else MockResponse().setResponseCode(404)
             }
             model.setActive(true, favorites)
@@ -308,23 +305,22 @@ class ArtifactActionsTest {
             val url = api.server.url("/bytes/notes.txt")
             fun grant(inCatalog: Boolean): MockResponse {
                 val identity = if (inCatalog) ""","artifactId":"$id"""" else ""
-                return jsonResponse(
-                    """{"url":"$url","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$url","filename":"notes.txt","contentType":"text/plain","target":{"kind":"file","id":"$fileId"}$identity}""",
-                )
+                return """{"url":"$url","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$url","filename":"notes.txt","contentType":"text/plain","target":{"kind":"file","id":"$fileId"}$identity}"""
+                    .toJsonResponse()
             }
             api.onPath("/api/artifact-references/$reference") { grant(inCatalog = true) }
             api.onPath("/bytes/notes.txt") { MockResponse().setBody("My notes") }
             api.onPath("/api/artifacts/catalog") {
-                jsonResponse("""{"artifacts":[$summary],"nextCursor":null}""")
+                """{"artifacts":[$summary],"nextCursor":null}""".toJsonResponse()
             }
             api.onPath("/api/artifacts/catalog/$id") {
-                jsonResponse("""{"deleted":true}""")
+                """{"deleted":true}""".toJsonResponse()
             }
             chat.setActive(true, showCatalog = false)
             chat.select(link)
             val preview = chat.observePreview(link)
             val initial = preview.first { it?.content is Content.Text }
-            assertEquals(ArtifactLinkSource.File(id), initial?.linkSource)
+            assertEquals(LinkSource.File(id), initial?.linkSource)
             chat.select(null)
             assertTrue(preview.value?.content is Content.Text)
 
@@ -353,11 +349,11 @@ class ArtifactActionsTest {
             api.onPath("/api/host/sites/fixture/url") { MockResponse().setResponseCode(404) }
             api.onPath("/api/artifact-favorites/resolve") { request ->
                 assertEquals(siteRoot, request.requestUrl?.queryParameter("url"))
-                jsonResponse("""{"artifactId":"$id","favorited":true}""")
+                """{"artifactId":"$id","favorited":true}""".toJsonResponse()
             }
             api.onPath("/api/artifact-favorites/$id") { request ->
                 if (request.method == "DELETE")
-                    jsonResponse("""{"artifactId":"$id","favorited":false}""")
+                    """{"artifactId":"$id","favorited":false}""".toJsonResponse()
                 else hostedFavorite("hosted-site", owner = false)
             }
             api.serveFavorites(revokedRelation)
@@ -394,7 +390,7 @@ class ArtifactActionsTest {
             val link = "${siteRoot}report"
             api.sitePreview()
             api.onPath("/api/artifact-favorites/resolve") {
-                jsonResponse("""{"artifactId":"$id","favorited":false}""")
+                """{"artifactId":"$id","favorited":false}""".toJsonResponse()
             }
             api.onPath("/api/artifact-favorites/$id") { MockResponse().setResponseCode(403) }
             model.setActive(true, showCatalog = false)
@@ -462,9 +458,7 @@ class ArtifactActionsTest {
     fun revocationClearsThePreviewIdentifiedByAReadOnlySiteLink() =
         withArtifactCatalogModel(webOrigin = "https://app.vm7.io") { api, model, _ ->
             val link = "https://fixture.sites.vm7.io/"
-            api.onPath("/api/host/sites/fixture/preview") {
-                sitePreviewResponse(link)
-            }
+            api.onPath("/api/host/sites/fixture/preview") { sitePreviewResponse(link) }
             api.siteAddress(link)
             api.serveFavorites(revokedRelation)
             model.setActive(true, showCatalog = false)
@@ -504,9 +498,7 @@ class ArtifactActionsTest {
             model.select(null)
             assertTrue(preview.value?.content is Content.WebsiteCover)
             if (evictEditor) {
-                repeat(MaxCachedLinkEditors) {
-                    model.linkEditor(ArtifactLinkSource.File("other-$it"))
-                }
+                repeat(MaxCachedLinkEditors) { model.linkEditor(LinkSource.File("other-$it")) }
                 assertNotSame(editor, model.linkEditor(source))
             }
 
@@ -555,11 +547,11 @@ class ArtifactActionsTest {
         withArtifactCatalogModel { api, model, _ ->
             api.serveFavorites(relation)
             api.onPath("/api/artifacts/catalog") {
-                jsonResponse("""{"artifacts":[$summary],"nextCursor":null}""")
+                """{"artifacts":[$summary],"nextCursor":null}""".toJsonResponse()
             }
             api.onPath("/api/artifacts/catalog/$id") { request ->
                 assertEquals("DELETE", request.method)
-                jsonResponse("""{"deleted":true}""")
+                """{"deleted":true}""".toJsonResponse()
             }
             model.setActive(true, favorites)
             val savedPage = model.observeCatalog(favorites)

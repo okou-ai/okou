@@ -47,7 +47,7 @@ internal class GmailAttachmentCardTest : ActivityComposeFixture() {
                 }
                 CompositionLocalProvider(LocalConversationActionCards provides cards) {
                     OkouTheme(dark = false) {
-                        if (visible.value) {
+                        if (visible.value)
                             ActionCardMarkdown(
                                 source = "[Review attachments]($url)",
                                 actionContext =
@@ -57,7 +57,6 @@ internal class GmailAttachmentCardTest : ActivityComposeFixture() {
                                     ),
                                 messageId = event,
                             )
-                        }
                     }
                 }
             }
@@ -85,9 +84,7 @@ internal class GmailAttachmentCardTest : ActivityComposeFixture() {
             compose.reenterForeground()
             assertDisplayedWithout(text(submitted), text(approve))
 
-            onIdle {
-                history.value = historyWithInput(thread, input, FollowupDelivery.Revoked)
-            }
+            onIdle { history.value = historyWithInput(thread, input, FollowupDelivery.Revoked) }
             compose.waitForCardText("This request is closed.")
             text(approve).assertDoesNotExist()
             assertEquals(1, server.requestCount)

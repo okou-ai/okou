@@ -79,13 +79,12 @@ class MailDraftBodyTest {
                 rendered.text.text.substring(link.start, link.end) to
                     (link.item as LinkAnnotation.Url).url
             }
-        assertEquals(
+        val expected =
             listOf(
                 "Email" to "mailto:team%2Bwork@example.org?subject=Release%20notes",
                 "Phone" to "tel:+1-202-555-0123;ext=4",
-            ),
-            links,
-        )
+            )
+        assertEquals(expected, links)
         for (label in
             listOf("Email credentials", "Phone authority", "Service code", "Unsafe scheme")) {
             assertTrue(rendered.text.text.contains(label))
@@ -299,12 +298,9 @@ class MailDraftBodyReviewTest : MailReviewPanelFixture() {
             image.assertIsDisplayed()
             onIdle {
                 assertEquals(listOf("figure"), fixture.partReads)
-                fixture.replaceFirstDraft(
-                    draft.copy(
-                        inlineImages =
-                            listOf(MailDraftImage("diagram", "new-figure", "Updated diagram")),
-                    ),
-                )
+                val mailDraftImages =
+                    listOf(MailDraftImage("diagram", "new-figure", "Updated diagram"))
+                fixture.replaceFirstDraft(draft.copy(inlineImages = mailDraftImages))
             }
             waitNode(hasContentDescription("Updated diagram"))
             onIdle { assertEquals(listOf("figure", "new-figure"), fixture.partReads) }

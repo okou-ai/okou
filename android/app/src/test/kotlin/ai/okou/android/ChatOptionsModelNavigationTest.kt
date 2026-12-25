@@ -47,8 +47,7 @@ class CachedAutoModelApplication : DraftModelRootApplication() {
         val previous = fixture.chats.commandResponse
         fixture.chats.commandResponse = { request ->
             if (failModels && request.requestUrl?.encodedPath == "/api/v2/models")
-                jsonResponse("""{"code":"BAD_REQUEST","message":"Unavailable"}""")
-                    .setResponseCode(400)
+                """{"code":"BAD_REQUEST","message":"Unavailable"}""".toJsonResponse(400)
             else previous(request)
         }
     }
@@ -190,8 +189,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
                         request.requestUrl?.encodedPath ==
                             "/api/chat-threads/$CHAT_PERSONAL/model-selection"
                     )
-                        jsonResponse("""{"code":"BAD_REQUEST","message":"Unavailable"}""")
-                            .setResponseCode(400)
+                        """{"code":"BAD_REQUEST","message":"Unavailable"}""".toJsonResponse(400)
                     else previous(request)
                 }
             }

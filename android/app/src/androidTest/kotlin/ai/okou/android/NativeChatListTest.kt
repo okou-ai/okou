@@ -3,8 +3,7 @@ package ai.okou.android
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.feature.settings.R as SettingsR
-import android.graphics.Bitmap
-import android.graphics.Color
+import android.graphics.*
 import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
@@ -28,8 +27,8 @@ class NativeChatListTest {
             val auth = preserveAuth()
             preserveAppState()
             val fixture = autoClose(ChatListApiFixture())
-            fixture.events = { jsonResponse("""{"events":[],"hasMore":false}""") }
-            fixture.indicators = { jsonResponse("""{"threads":{},"unreadAt":{}}""") }
+            fixture.events = { """{"events":[],"hasMore":false}""".toJsonResponse() }
+            fixture.indicators = { """{"threads":{},"unreadAt":{}}""".toJsonResponse() }
             replace(app::chatService, fixture.service)
             auth.state.value = testAuthenticationState(user = "empty-list-${UUID.randomUUID()}")
             launchMainAndTrackReadyJobs()
@@ -54,9 +53,8 @@ class NativeChatListTest {
                 text(filter).click()
                 text(title)
                 assertFalse(device.hasObject(app.pkgText(projectName)))
-                if (filter == ChatListR.string.chat_archived) {
+                if (filter == ChatListR.string.chat_archived)
                     takeScreenshot().writeToTestStorage("android-list-empty-archived")
-                }
                 text(ChatListR.string.chat_show_all).click()
                 text(projectName)
             }
@@ -94,7 +92,7 @@ class NativeChatListTest {
                 requested.countDown()
                 release.await()
                 if (fail.get()) MockResponse().setResponseCode(503)
-                else jsonResponse("""{"threads":{},"unreadAt":{}}""")
+                else """{"threads":{},"unreadAt":{}}""".toJsonResponse()
             }
             val launchedAt = SystemClock.elapsedRealtime()
             launch()
@@ -179,9 +177,8 @@ class NativeChatListTest {
                         path == "/api/workflows" ||
                         path?.startsWith("/api/connectors/") == true ||
                         path?.startsWith("/api/custom-connectors") == true
-                ) {
+                )
                     searchRequests.add(checkNotNull(path))
-                }
                 when (path) {
                     "/api/chat-threads/$CHAT_PERSONAL/archive" -> {
                         rowEvents.add(24L to request.rowEvent(24, CHAT_PERSONAL, "archived"))

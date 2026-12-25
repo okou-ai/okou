@@ -330,10 +330,7 @@ internal class NotificationOnboardingAndSettingsTest : ComposeRuleFixture {
         val explanation = app.getString(SettingsR.string.settings_notifications_unavailable_detail)
         var playServicesAvailable = true
         val registrar =
-            installPushRegistrar(
-                available = { playServicesAvailable },
-                denyPostNotifications = true,
-            )
+            installPushRegistrar({ playServicesAvailable }, denyPostNotifications = true)
         withMainActivity { scenario ->
             openSettingsNotifications()
             text("Notifications").assertIsDisplayed()
@@ -370,14 +367,13 @@ class NotificationSettingStatusTest {
                     NotificationSettingStatus.Off,
             )
         for ((input, expected) in cases) {
-            assertEquals(
-                expected,
+            val actual =
                 resolveNotificationSettingStatus(
                     pushAvailable = input.first,
                     registrationState = input.second,
                     notificationsEnabled = input.third,
-                ),
-            )
+                )
+            assertEquals(expected, actual)
         }
     }
 }

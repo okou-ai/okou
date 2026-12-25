@@ -4,6 +4,7 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.*
 import ai.okou.android.chat.ComposerInlineMention as Mention
 import ai.okou.android.chat.ComposerMentionTarget as MentionTarget
+import ai.okou.android.chat.ComposerTarget as Target
 import ai.okou.android.state.JournalEditor
 import android.content.*
 import android.content.Context
@@ -22,8 +23,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
-import androidx.core.view.inputmethod.EditorInfoCompat
-import androidx.core.view.inputmethod.InputConnectionCompat
+import androidx.core.view.inputmethod.*
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import java.util.concurrent.CopyOnWriteArrayList
@@ -103,25 +103,23 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
     @Test
     fun imeCommitContentAttachesExternalImageAndRejectsUnsafeUri() {
         val validUri = registerExternalFile("com.external.ui.ime", "sticker.png")
-        val unsafeUri =
-            Uri.parse(
-                "content://${compose.activity.application.packageName}.chat-attachments/secret.png",
-            )
+        val uriText =
+            "content://${compose.activity.application.packageName}.chat-attachments/secret.png"
+        val unsafeUri = Uri.parse(uriText)
         openFocusedInput()
         val connection = compose.runOnIdle { focusedInputConnection(compose.activity) }
-        assertTrue(
-            compose.runOnIdle {
-                connection.commitImage(
-                    validUri,
-                    "sticker",
-                    InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION,
-                )
-            },
-        )
+        val committed = compose.runOnIdle {
+            connection.commitImage(
+                validUri,
+                "sticker",
+                InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION,
+            )
+        }
+        assertTrue(committed)
         assertFalse(compose.runOnIdle { connection.commitImage(unsafeUri, "unsafe") })
         awaitUploadedAttachment("sticker.png")
         assertProviderCalls(validUri, typeCalls = 1, streamCalls = 0)
-        assertEquals(1, checkNotNull(editor).uiState.value.attachments(ComposerTarget()).size)
+        assertEquals(1, checkNotNull(editor).uiState.value.attachments(Target()).size)
     }
 
     @Test
@@ -158,8 +156,7 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
                 bytes = testPngBytes(),
                 contentResolver = compose.activity.contentResolver,
             )
-        val input = openFocusedInput()
-        pasteClip(input, ClipData.newRawUri("photo", uri))
+        pasteClip(openFocusedInput(), ClipData.newRawUri("photo", uri))
         val attachment = awaitUploadedAttachment("photo.png")
         assertEquals("photo.png", attachment.filename)
         assertEquals("image/png", attachment.contentType)
@@ -245,17 +242,14 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
             editor
                 ?.uiState
                 ?.value
-                ?.attachments(ComposerTarget())
+                ?.attachments(Target())
                 ?.firstOrNull { it.filename == filename }
                 ?.reference != null
         }
-        checkNotNull(editor).uiState.value.attachments(ComposerTarget()).single {
-            it.filename == filename
-        }
+        checkNotNull(editor).uiState.value.attachments(Target()).single { it.filename == filename }
     }
 
-    private fun draftText(): String =
-        checkNotNull(editor).uiState.value.entry(ComposerTarget()).text
+    private fun draftText(): String = checkNotNull(editor).uiState.value.entry(Target()).text
 
     private fun assertProviderCalls(uri: Uri, typeCalls: Int, streamCalls: Int) {
         val provider = providers.getValue(uri)
@@ -290,17 +284,13 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
 internal class ChatComposerReceiveContentLockTest : ActivityFileFixture() {
     @Test
     fun lockedComposerLeavesDroppedRichContentUntouchedAndAddsNoAttachment() {
-        val target = ComposerTarget()
+        val target = Target()
         val uri =
             registerFile("com.external.ui.locked", "locked.pdf", "application/pdf", "pdfbytes")
         withComposer { model ->
-            compose.setOkouContent {
-                ChatComposerField(model = model, target = target, editAvailable = false)
-            }
+            compose.setOkouContent { ChatComposerField(model, target, editAvailable = false) }
             val node = tag("message_input").assertIsNotEnabled().fetchSemanticsNode()
-            compose.runOnIdle {
-                assertFalse(dropPdf(compose.activity, node, ClipData.Item(uri)))
-            }
+            compose.runOnIdle { assertFalse(dropPdf(compose.activity, node, ClipData.Item(uri))) }
             compose.runOnIdle {
                 assertTrue(model.uiState.value.attachments(target).isEmpty())
                 assertEquals("", model.uiState.value.entry(target).text)
@@ -310,21 +300,17 @@ internal class ChatComposerReceiveContentLockTest : ActivityFileFixture() {
 
     @Test
     fun unlockingComposerReenablesReceiveContent() {
-        val target = ComposerTarget()
+        val target = Target()
         val uri = registerFile("com.external.ui.unlock", "unlocked.png", "image/png", "pngbytes")
         var editable by mutableStateOf(false)
         withComposer { model ->
-            compose.setOkouContent {
-                ChatComposerField(model = model, target = target, editAvailable = editable)
-            }
+            compose.setOkouContent { ChatComposerField(model, target, editAvailable = editable) }
             waitMainIdle(5_000) { model.uiState.value.journal != null }
             tag("message_input").assertIsNotEnabled()
             compose.runOnIdle { editable = true }
             tag("message_input").assertDisplayedAndClick()
             val editorInfo = EditorInfo()
-            val connection = onIdle {
-                focusedInputConnection(compose.activity, editorInfo)
-            }
+            val connection = onIdle { focusedInputConnection(compose.activity, editorInfo) }
             assertTrue(EditorInfoCompat.getContentMimeTypes(editorInfo).isNotEmpty())
             assertTrue(compose.runOnIdle { connection.commitImage(uri) })
             waitMainIdle(5_000) {
@@ -336,7 +322,7 @@ internal class ChatComposerReceiveContentLockTest : ActivityFileFixture() {
 
     @Test
     fun takePhotoPendingEntrySkipsCameraUnavailableWhenLockedOrPickerMissing() {
-        val target = ComposerTarget()
+        val target = Target()
         val snackbar = SnackbarHostState()
         val handled = mutableListOf<String>()
         var editable by mutableStateOf(false)
@@ -405,41 +391,33 @@ internal class ChatComposerReceiveContentLockTest : ActivityFileFixture() {
 
     @Test
     fun composerWithoutAttachmentCapabilityLeavesIncomingUriUntouched() {
-        val target = ComposerTarget()
+        val target = Target()
         val uri = Uri.parse("content://com.external.ui.noattach/file.png")
         shadowOf(compose.activity.contentResolver)
             .registerInputStream(uri, "pngbytes".byteInputStream())
         withComposer(withAttachments = false) { model ->
-            compose.setOkouContent { ChatComposerField(model = model, target = target) }
+            compose.setOkouContent { ChatComposerField(model, target) }
             val input = tag("message_input").assertIsDisplayed()
             input.performClick()
             val editorInfo = EditorInfo()
-            val connection = onIdle {
-                focusedInputConnection(compose.activity, editorInfo)
-            }
+            val connection = onIdle { focusedInputConnection(compose.activity, editorInfo) }
             assertTrue(EditorInfoCompat.getContentMimeTypes(editorInfo).isEmpty())
             assertFalse(compose.runOnIdle { connection.commitImage(uri) })
             val node = input.fetchSemanticsNode()
-            compose.runOnIdle {
-                assertFalse(dropPdf(compose.activity, node, ClipData.Item(uri)))
-            }
-            onIdle {
-                assertTrue(model.uiState.value.attachments(target).isEmpty())
-            }
+            compose.runOnIdle { assertFalse(dropPdf(compose.activity, node, ClipData.Item(uri))) }
+            onIdle { assertTrue(model.uiState.value.attachments(target).isEmpty()) }
         }
     }
 
     @Test
     fun switchingTargetsInsideSharedEditorKeyAdoptsNewDraftCleanly() {
-        val firstTarget = ComposerTarget()
-        val secondTarget = ComposerTarget(threadId = "thread-2")
+        val firstTarget = Target()
+        val secondTarget = Target(threadId = "thread-2")
         var activeTarget by mutableStateOf(firstTarget)
         var mounted by mutableStateOf(true)
         withComposer { model ->
             compose.setOkouContent {
-                if (mounted) {
-                    ChatComposerField(model = model, target = activeTarget, editorKey = Unit)
-                }
+                if (mounted) ChatComposerField(model, target = activeTarget, editorKey = Unit)
             }
             compose.waitUntil(5_000) { model.uiState.value.journal != null }
             val input = tag("message_input").assertIsDisplayed()
@@ -462,9 +440,7 @@ internal class ChatComposerReceiveContentLockTest : ActivityFileFixture() {
                 assertTrue(secondConnection.commitText("Draft B", 1))
                 mounted = false
             }
-            onIdle {
-                assertEquals("Draft B", model.uiState.value.entry(secondTarget).text)
-            }
+            onIdle { assertEquals("Draft B", model.uiState.value.entry(secondTarget).text) }
         }
     }
 
@@ -510,7 +486,7 @@ internal class ComposerTextControllerTest : AppFilesFixture() {
 
     @Test
     fun externalDraftReplacementBeforeSynchronizeDoesNotClobberRemoteMentions() {
-        val target = ComposerTarget()
+        val target = Target()
         val localMention = Mention(0, 6, MentionTarget.Chat("chat-local", "Local"))
         val remoteMention = Mention(0, 9, MentionTarget.Project("proj-1", "Research"))
         withOpenedComposer(target) { model ->
@@ -520,9 +496,7 @@ internal class ComposerTextControllerTest : AppFilesFixture() {
             val controller = ComposerTextController(editor, model, target)
             val transform = controller.inputTransformationFor(branchShortWindow = false)
 
-            editor.applyInput(transform) {
-                append("!")
-            }
+            editor.applyInput(transform) { append("!") }
             assertEquals(listOf(localMention), controller.liveMentions(listOf(localMention)))
             // Simulate external draft replacement arriving before synchronize() runs.
             model.edit(target, ComposerInlineContent("@Research remote", listOf(remoteMention)))
@@ -532,9 +506,7 @@ internal class ComposerTextControllerTest : AppFilesFixture() {
             assertEquals("@Research remote", model.uiState.value.entry(target).text)
             assertEquals(listOf(remoteMention), model.uiState.value.mentions(target))
             // A subsequent user edit must base mentions on the externally adopted draft.
-            editor.applyInput(transform) {
-                append("!")
-            }
+            editor.applyInput(transform) { append("!") }
             controller.synchronize()
             assertEquals("@Research remote!", model.uiState.value.entry(target).text)
             assertEquals(listOf(remoteMention), model.uiState.value.mentions(target))
@@ -543,7 +515,7 @@ internal class ComposerTextControllerTest : AppFilesFixture() {
 
     @Test
     fun editsToTheOldTextCannotOverwriteARefreshBeforeTheEditorAdoptsIt() {
-        val target = ComposerTarget()
+        val target = Target()
         val report = MentionTarget.Artifact(CHAT_EVENT, "Report")
         val remote = ComposerInlineContent("Report", listOf(Mention(0, 6, report)))
         withOpenedComposer(target) { model ->
@@ -553,16 +525,12 @@ internal class ComposerTextControllerTest : AppFilesFixture() {
             val controller = ComposerTextController(editor, model, target)
             val transform = controller.inputTransformationFor(false)
 
-            editor.applyInput(transform) {
-                append("s")
-            }
+            editor.applyInput(transform) { append("s") }
             model.edit(target, remote)
             controller.synchronize()
             assertEquals(remote, model.uiState.value.inlineContent(target))
 
-            editor.applyInput(transform) {
-                append("!")
-            }
+            editor.applyInput(transform) { append("!") }
             controller.synchronize()
             assertEquals(remote, model.uiState.value.inlineContent(target))
             editor.adoptExternal(remote.text, TextRange(6))
@@ -572,7 +540,7 @@ internal class ComposerTextControllerTest : AppFilesFixture() {
 
     @Test
     fun pendingEditsKeepTheRefreshedSkillEvenWhenTheSameLabelOccursTwice() {
-        val target = ComposerTarget()
+        val target = Target()
         val label = "/plan"
         val text = label + label
         val skill = MentionTarget.WorkspaceSkill(CHAT_EVENT, "plan", "plan/SKILL.md", "personal")
@@ -590,9 +558,7 @@ internal class ComposerTextControllerTest : AppFilesFixture() {
                 replace(4, 5, "")
                 selection = TextRange(4)
             }
-            editor.applyInput(transform) {
-                append("!")
-            }
+            editor.applyInput(transform) { append("!") }
             model.edit(target, bound(refreshed))
             editor.adoptExternal(text, TextRange(10))
             controller.synchronize()
@@ -603,7 +569,7 @@ internal class ComposerTextControllerTest : AppFilesFixture() {
 
     @Test
     fun liveMentionsStayCurrentAcrossSynchronizeAndProgrammaticEditBeforeRecomposition() {
-        val target = ComposerTarget()
+        val target = Target()
         val topic = MentionTarget.Chat("chat-topic", "Topic")
         val initialMention = Mention(0, 6, topic)
         val shiftedMention = Mention(1, 7, topic)
@@ -638,10 +604,10 @@ internal class ComposerTextControllerTest : AppFilesFixture() {
             assertEquals(emptyList<Mention>(), controller.liveMentions(listOf(initialMention)))
             // Programmatic mention insertion updates liveMentions immediately before
             // recomposition.
-            controller.applyEdit(
+            val composerInlineContent =
                 ComposerInlineContent(editor.text)
-                    .insertMention(MentionToken(TextRange(0, 6), "Topic"), topic),
-            )
+                    .insertMention(MentionToken(TextRange(0, 6), "Topic"), topic)
+            controller.applyEdit(composerInlineContent)
             assertEquals("@Topic ", editor.text)
             assertEquals(TextRange(7), editor.selection)
             assertEquals(listOf(initialMention), controller.liveMentions(emptyList()))
@@ -650,7 +616,7 @@ internal class ComposerTextControllerTest : AppFilesFixture() {
 
     @Test
     fun selectingAndRetypingTheSameLabelChangesOnlyItsBinding() {
-        val target = ComposerTarget()
+        val target = Target()
         val text = "@Topic "
         val topic = MentionTarget.Chat("chat-topic", "Topic")
         withOpenedComposer(target) { model ->
@@ -672,33 +638,32 @@ internal class ComposerTextControllerTest : AppFilesFixture() {
         }
     }
 
-    private fun withOpenedComposer(target: ComposerTarget, test: (ChatComposerModel) -> Unit) =
-        runTest {
-            val dispatcher = StandardTestDispatcher(testScheduler)
-            val store =
-                ComposerJournalStore(
-                    ApplicationProvider.getApplicationContext(),
-                    temporary.newFolder(),
-                    dispatcher,
-                )
-            val owners = ViewModelStore()
-            withTestMain(dispatcher) {
+    private fun withOpenedComposer(target: Target, test: (ChatComposerModel) -> Unit) = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val store =
+            ComposerJournalStore(
+                ApplicationProvider.getApplicationContext(),
+                temporary.newFolder(),
+                dispatcher,
+            )
+        val owners = ViewModelStore()
+        withTestMain(dispatcher) {
+            try {
+                val model = createComposerModel(owners, store, withAttachments = true)
+                model.open(target)
+                advanceUntilIdle()
+                assertNotNull(model.uiState.value.journal)
+                test(model)
+            } finally {
                 try {
-                    val model = createComposerModel(owners, store, withAttachments = true)
-                    model.open(target)
-                    advanceUntilIdle()
-                    assertNotNull(model.uiState.value.journal)
-                    test(model)
+                    owners.clear()
+                    runCurrent()
                 } finally {
-                    try {
-                        owners.clear()
-                        runCurrent()
-                    } finally {
-                        withContext(NonCancellable) { store.close() }
-                    }
+                    withContext(NonCancellable) { store.close() }
                 }
             }
         }
+    }
 }
 
 private fun createComposerModel(
@@ -840,12 +805,12 @@ internal fun registerTestContentProvider(
     contentResolver: ContentResolver = context.contentResolver,
 ): Uri =
     registerCountingContentProvider(
-            context = context,
-            authority = authority,
-            path = path,
-            displayName = displayName,
-            mimeType = mimeType,
-            bytes = bytes,
+            context,
+            authority,
+            path,
+            displayName,
+            mimeType,
+            bytes,
             contentResolver = contentResolver,
         )
         .first

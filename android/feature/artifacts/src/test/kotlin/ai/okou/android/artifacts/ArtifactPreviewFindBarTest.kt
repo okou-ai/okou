@@ -42,9 +42,8 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
         compose.setContent {
             val baseDensity = LocalDensity.current
             val locals = buildList {
-                if (fontScale != null) {
+                if (fontScale != null)
                     add(LocalDensity provides Density(baseDensity.density, fontScale = fontScale))
-                }
                 if (rtl) add(LocalLayoutDirection provides LayoutDirection.Rtl)
             }
             CompositionLocalProvider(*locals.toTypedArray()) {
@@ -59,11 +58,9 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
                             toolbar = toolbar,
                         )
                         val scroll = scrollState ?: if (scrollable) rememberScrollState() else null
-                        if (scroll != null) {
+                        if (scroll != null)
                             Column(Modifier.weight(1f).verticalScroll(scroll)) { body(controller) }
-                        } else {
-                            body(controller)
-                        }
+                        else body(controller)
                     }
                 }
             }
@@ -116,12 +113,7 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
     private fun findNext() = compose.tag("artifact_find_next")
 
     private fun kotlinCode(source: String) =
-        ArtifactStructuredText.Code(
-            language = "kotlin",
-            label = "Kotlin",
-            displayText = source,
-            copyText = source,
-        )
+        ArtifactStructuredText.Code("kotlin", "Kotlin", source, source)
 
     @Composable
     private fun TestViewerToolbar(
@@ -197,13 +189,12 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
 
     private fun zipEntry(index: Int, path: String, size: Long, mime: String): ZipArchiveEntry {
         val dir = path.substringBeforeLast('/', "")
-        val name = path.substringAfterLast('/')
         return ZipArchiveEntry(
             index,
             path,
             path,
             dir,
-            name,
+            path.substringAfterLast('/'),
             size,
             size,
             false,
@@ -221,11 +212,8 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
         compose.setContent {
             OkouTheme(dark = false) {
                 controller = rememberPreviewFindController(pageKey = "code-1")
-                BindPreviewFindMode(
-                    controller,
-                    enabled = true,
-                    mode = PreviewFindMode.NavigateMatches,
-                )
+                val mode = PreviewFindMode.NavigateMatches
+                BindPreviewFindMode(controller, enabled = true, mode = mode)
                 ImageViewerSurface(
                     wide = true,
                     expanded = expanded,
@@ -285,11 +273,10 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
     @Config(qualifiers = "en-rUS-w480dp-h892dp-mdpi")
     fun singleRowAt480dp100PercentAndPrevNextNavigationControls() {
         val controller =
-            renderTextFindPreview(
-                pageKey = "plain-1",
-                text = "alpha one alpha two alpha",
-                toolbar = { onFind -> TestViewerToolbar(onFind = onFind) },
-            )
+            renderTextFindPreview(pageKey = "plain-1", text = "alpha one alpha two alpha") { onFind
+                ->
+                TestViewerToolbar(onFind = onFind)
+            }
         openFindAndType(controller, barTag = "artifact_find_bar_single_row")
         findPrev().assertIsNotEnabled()
         findNext().assertIsNotEnabled()
@@ -516,11 +503,10 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
         val highlighted = codeNode.textLayout().layoutInput.text.spanStyles
         val message = "Expected syntax spans to remain alongside Find highlights"
         assertPreservesSpans(syntaxSpansOnHeader, highlighted, message)
-        assertTrue(
-            highlighted.any {
-                it.item.background == okou.primaryAction && it.item.color == okou.onPrimaryAction
-            },
-        )
+        val highlightedMatch = highlighted.any {
+            it.item.background == okou.primaryAction && it.item.color == okou.onPrimaryAction
+        }
+        assertTrue(highlightedMatch)
         assertTrue(
             highlighted.any {
                 it.item.background == colors.secondaryContainer &&
@@ -624,13 +610,13 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
             NumberFormat.getIntegerInstance(Locale.FRANCE).format(MAX_PREVIEW_TEXT_MATCHES)
         val cappedMax = compose.str(R.string.artifact_find_count_capped, maxFormatted, maxFormatted)
         compose.runOnIdle {
-            controller.updateStatus(
+            val matches =
                 PreviewFindStatus.Matches(
                     activeIndex = MAX_PREVIEW_TEXT_MATCHES - 1,
                     count = MAX_PREVIEW_TEXT_MATCHES,
                     hasMore = true,
-                ),
-            )
+                )
+            controller.updateStatus(matches)
         }
         compose.awaitText(cappedMax)
         assertFindCountFits()

@@ -8,10 +8,8 @@ import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
-import coil3.BitmapImage
-import coil3.imageLoader
-import coil3.request.ImageRequest
-import coil3.request.SuccessResult
+import coil3.*
+import coil3.request.*
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
@@ -163,12 +161,7 @@ class OkouApplicationTest : AppFilesFixture() {
         cache: File = temporary.newFolder("$prefix-cache"),
         noBackup: File = temporary.newFolder("$prefix-no-backup"),
     ): RecordingOkouApplication =
-        RecordingOkouApplication(
-                isolated = isolated,
-                testCacheDir = cache,
-                testNoBackupDir = noBackup,
-                dispatcher = StandardTestDispatcher(testScheduler),
-            )
+        RecordingOkouApplication(isolated, cache, noBackup, StandardTestDispatcher(testScheduler))
             .apply { attach(ApplicationProvider.getApplicationContext()) }
 
     private fun TestScope.verifyStartup(prefix: String, isolated: Boolean) {

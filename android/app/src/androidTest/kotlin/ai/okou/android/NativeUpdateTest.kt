@@ -14,8 +14,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.*
 import androidx.test.core.graphics.writeToTestStorage
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
-import androidx.test.runner.lifecycle.Stage
+import androidx.test.runner.lifecycle.*
 import androidx.test.uiautomator.*
 import java.io.*
 import java.util.concurrent.atomic.*
@@ -326,8 +325,7 @@ class NativeUpdateTest {
                 if (detailsOpen) awaitFocusedWindowShowing(updateTitle, without = back)
             }
             device.awaitChatList(app)
-            val searchLabel = app.getString(R.string.chat_search_short)
-            val search = app.pkgDesc(searchLabel)
+            val search = app.pkgDesc(app.getString(R.string.chat_search_short))
             val searchBounds = button(search).visibleBounds
             val density = app.resources.displayMetrics.density
             fun assertGap(expectedDp: Int, actualPx: Int) {
@@ -382,14 +380,13 @@ class NativeUpdateTest {
             val settingsUpdateBounds = initialSettingsUpdate.bounds
             fun assertSettingsRowSize() {
                 device.waitForIdle()
+                val currentOrNull = device.waitFor {
+                    readSettingsUpdateRow()
+                        ?.takeIf { it.enabled }
+                        ?.let { SettingsRowMeasurement(it.bounds, it.viewport) }
+                }
                 val current =
-                    checkNotNull(
-                        device.waitFor {
-                            readSettingsUpdateRow()
-                                ?.takeIf { it.enabled }
-                                ?.let { SettingsRowMeasurement(it.bounds, it.viewport) }
-                        },
-                    ) {
+                    checkNotNull(currentOrNull) {
                         "Expected enabled Settings update control while checking row size"
                     }
                 val bounds = current.bounds
@@ -420,8 +417,7 @@ class NativeUpdateTest {
                 captureState("settings-unchecked-large-text")
 
                 initialization.complete(Unit)
-                val statusBounds = checkNotNull(text(checking)).visibleBounds
-                assertTrue(statusBounds.top >= titleBounds.bottom)
+                assertTrue(checkNotNull(text(checking)).visibleBounds.top >= titleBounds.bottom)
                 device.enabledUpdateControl(updateTitle, expectedBounds = rowBounds)
                 assertEquals(titleBounds, checkNotNull(find(updateTitle)).visibleBounds)
                 captureState("settings-checking-large-text")
@@ -663,21 +659,18 @@ class NativeUpdateTest {
                 pageTo("the download error") { device.hasObject(downloadError) }
                 // Insets and large text leave too little space for a body line and a pinned footer.
                 // They stack at this size, so each one is reached in turn.
-                for (label in listOf(close, retry)) {
-                    pageTo("$label with a usable touch target") {
-                        generateSequence(device.findObject(label)) { it.parent }
-                            .any {
-                                it.isClickable &&
-                                    it.isEnabled &&
-                                    it.visibleBounds.height() >= minimumHeight
-                            }
-                    }
+                for (label in listOf(close, retry)) pageTo("$label with a usable touch target") {
+                    generateSequence(device.findObject(label)) { it.parent }
+                        .any {
+                            it.isClickable &&
+                                it.isEnabled &&
+                                it.visibleBounds.height() >= minimumHeight
+                        }
                 }
-                assertEquals(
-                    headerBounds,
+                val actualValue =
                     checkNotNull(awaitFocusedWindowShowing(retry).findObject(updateTitle))
-                        .visibleBounds,
-                )
+                        .visibleBounds
+                assertEquals(headerBounds, actualValue)
                 captureState("details-extreme-short-recovery")
             }
             click(UiR.string.updates_retry_download)
@@ -829,9 +822,7 @@ private fun NativeCaseScope.readSettingsUpdateRow(label: BySelector? = null): Se
         if (bounds.isEmpty) return null
         val labelVisible =
             label == null ||
-                row.findObject(label)?.visibleBounds?.let {
-                    viewport.strictlyContains(it)
-                } == true
+                row.findObject(label)?.visibleBounds?.let { viewport.strictlyContains(it) } == true
         SettingsRowSnapshot(bounds, viewport, row.isEnabled, labelVisible)
     } catch (_: StaleObjectException) {
         null
@@ -920,9 +911,8 @@ private fun NativeCaseScope.revealSettingsUpdate(label: String): SettingsRowMeas
                             else -> null
                         }
                     }
-                if (direction != null) {
+                if (direction != null)
                     scrolled = scroll.swipe(settings, direction, if (nudge != null) 0.4f else 0.75f)
-                }
             }
         } catch (_: StaleObjectException) {
             // Retry with a fresh Settings container snapshot.
