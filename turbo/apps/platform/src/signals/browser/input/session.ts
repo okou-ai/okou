@@ -8,7 +8,6 @@ import {
 } from "ccstate";
 import type { Protocol } from "devtools-protocol";
 import { detach, Reason, resetSignal } from "../../utils.ts";
-import { recoverCdpFault } from "../cdp/native.ts";
 import type { CdpClient, CdpEvent } from "../cdp/client.ts";
 import { CdpFault, isRecord, requestDetails } from "../cdp/errors.ts";
 import type { NavigationAction, NavigationReceipt } from "../viewer/types.ts";
@@ -243,11 +242,20 @@ function createCaretObservation(
       job: InputJob,
       signal: AbortSignal,
     ): Promise<{ caret: Point; editing: EditingContext } | null> => {
-      const result = await set(queue.caret$, job, {
-        expression: caretPosition,
-        returnByValue: true,
-      });
+      const result = await set(
+        queue.caret$,
+        job,
+        {
+          expression: caretPosition,
+          returnByValue: true,
+        },
+        signal,
+      );
       signal.throwIfAborted();
+      if (result instanceof CdpFault) {
+        // A rejected caret probe invalidates both keyboard hints.
+        return null;
+      }
       const value: unknown = result.result.value;
       if (
         result.exceptionDetails ||
@@ -313,17 +321,7 @@ function createCaretObservation(
       const job = get(caretJob$)!;
       const version = get(caretVersion$);
       set(caretJob$, null);
-      const observation = await recoverCdpFault(
-        set(readCaret$, job, signal),
-        (fault) => {
-          if (fault.request?.phase !== "caret") {
-            throw fault;
-          }
-          // Lost isolated-world observations invalidate both keyboard hints.
-          return null;
-        },
-        signal,
-      );
+      const observation = await set(readCaret$, job, signal);
       signal.throwIfAborted();
       if (version === get(caretVersion$) && set(lifecycle.owns$, job.owner)) {
         set(internalCaret$, observation?.caret ?? null);
@@ -860,7 +858,7 @@ function createSessionPointer(graph: SessionObservations) {
 }
 
 // Metadata is optional; native input follows remote focus under the current owner.
-function createSessionComposition(graph: SessionObservations) {
+function createSessionComposition(graph: SessionActions) {
   const {
     accepting$,
     cancelComposition$,
@@ -912,20 +910,18 @@ function createSessionComposition(graph: SessionObservations) {
           }
         },
       };
-      await recoverCdpFault(
-        set(queue.write$, job, {
-          method: "Input.imeSetComposition",
-          params: value,
-        }),
-        (fault) => {
-          if (fault.code !== -32_601) {
-            throw fault;
-          }
-          set(preeditSupported$, false);
-        },
-        signal,
-      );
+      const fault = await set(queue.write$, job, {
+        method: "Input.imeSetComposition",
+        params: value,
+      });
       signal.throwIfAborted();
+      if (fault) {
+        if (fault.code !== -32_601) {
+          set(graph.failed$, fault);
+          return;
+        }
+        set(preeditSupported$, false);
+      }
       if (!value.text || !get(preeditSupported$)) {
         set(lifecycle.finishComposition$, job.owner, token);
       }
@@ -964,11 +960,15 @@ function createSessionComposition(graph: SessionObservations) {
       if (!token) {
         return;
       }
-      await set(queue.write$, job, {
+      const fault = await set(queue.write$, job, {
         method: "Input.imeSetComposition",
         params: { text: "", selectionStart: 0, selectionEnd: 0 },
       });
       signal.throwIfAborted();
+      if (fault) {
+        set(graph.failed$, fault);
+        return;
+      }
       set(lifecycle.finishComposition$, job.owner, token);
     },
   );
@@ -1171,6 +1171,9 @@ function createSessionNavigation(graph: SessionActions) {
       // Document events caused by this navigation replace the input owner, not
       // this protocol receipt. Authority/scope revocation still cancels it.
       set(checkNavigation$, gate, lifetime);
+      if (result instanceof CdpFault) {
+        throw result;
+      }
       if (isRecord(result) && result.errorText) {
         throw new NativeNavigationFault(result.errorText);
       }
@@ -1277,7 +1280,7 @@ export function createInputSession(
     ...readiness,
     ...createSessionEvents(actions),
     ...createSessionPointer(observed),
-    ...createSessionComposition(observed),
+    ...createSessionComposition(actions),
     ...createSessionKeyboard(observed),
     ...createSessionNavigation(actions),
   };

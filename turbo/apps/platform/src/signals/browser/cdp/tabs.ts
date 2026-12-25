@@ -1,13 +1,13 @@
 import { command, type Computed } from "ccstate";
 import { logger } from "../../log.ts";
-import type {
-  OkouBrowserClient,
-  NativeTab,
-  NativeEvent,
+import {
+  BrowserBridgeError,
+  type OkouBrowserClient,
+  type NativeTab,
+  type NativeEvent,
 } from "@okouai/browser-extension-client";
-import { createDeferredPromise } from "../../utils.ts";
+import { createDeferredPromise, throwIfAbort } from "../../utils.ts";
 import type { CdpClient, CdpEvent } from "./client.ts";
-import { recoverCdpFault } from "./native.ts";
 import { CdpFault, isRecord } from "./errors.ts";
 import type { TargetDirectory } from "./targets.ts";
 
@@ -480,17 +480,21 @@ export function createTabCreation(
             // Genuine cleanup belongs to the unchanged original native lifetime,
             // not this finite observer's potentially cancelled admission.
             if (attempt.receipt && !native.signal.aborted) {
-              await recoverCdpFault(
+              const [cleanup] = await Promise.allSettled([
                 set(cleanup$, attempt, native.signal),
-                (fault) => {
-                  // Preserve the primary creation fault. Retrying an unconfirmed
-                  // close could affect a tab that has since moved or navigated.
-                  logger("Browser").warn(
-                    "New tab cleanup unconfirmed",
-                    fault.request,
-                  );
-                },
-              );
+              ]);
+              if (cleanup.status === "rejected") {
+                throwIfAbort(cleanup.reason);
+                if (!(cleanup.reason instanceof BrowserBridgeError)) {
+                  throw cleanup.reason;
+                }
+                // The extension owns an unconfirmed close. Never retry it after
+                // the tab could have moved. Retain the original creation failure.
+                logger("Browser").warn(
+                  "New tab cleanup unconfirmed",
+                  cleanup.reason.diagnostics.request,
+                );
+              }
             }
           }
         },

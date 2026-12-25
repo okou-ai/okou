@@ -594,6 +594,9 @@ function createSessionRefreshGraph(nodes: SessionRefreshNodes) {
         signal,
       );
       signal.throwIfAborted();
+      if (boundary instanceof CdpFault) {
+        throw boundary;
+      }
       if (boundary === null || !get(alive$)) {
         throw cancelled();
       }

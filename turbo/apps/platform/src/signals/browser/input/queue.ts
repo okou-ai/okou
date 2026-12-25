@@ -13,9 +13,8 @@ import {
   Reason,
   type DeferredPromise,
 } from "../../utils.ts";
-import { recoverCdpFault } from "../cdp/native.ts";
 import type { CdpClient } from "../cdp/client.ts";
-import { isRecord } from "../cdp/errors.ts";
+import { CdpFault, isRecord } from "../cdp/errors.ts";
 import { releaseRuntimeObjects } from "../cdp/runtime-objects.ts";
 import {
   isNeutralHover,
@@ -196,12 +195,12 @@ function createQueueProtocol(
       job: InputJob,
       operation: InputOperation<WriteMethod>,
       signal: AbortSignal,
-    ): Promise<unknown> => {
+    ): Promise<CdpFault | undefined> => {
       set(check$, job);
       const result = await set(effects.request$, operation);
       signal.throwIfAborted();
       set(check$, job);
-      return result;
+      return result instanceof CdpFault ? result : undefined;
     },
   );
   const write$ = command(
@@ -209,13 +208,13 @@ function createQueueProtocol(
       { set },
       job: InputJob,
       operation: InputOperation<WriteMethod>,
-    ): Promise<unknown> => {
+    ): Promise<CdpFault | undefined> => {
       return set(awaitWrite$, job, operation, graph.client.signal);
     },
   );
   function requestFor<M extends PreparationMethod>(
     method: M,
-    phase?: "caret" | "selection",
+    phase?: "selection",
   ) {
     const request$ = command(
       async (
@@ -269,7 +268,32 @@ function createQueueProtocol(
     return set(layoutRequest$, job, undefined);
   });
   const createWorld$ = requestFor("Page.createIsolatedWorld");
-  const caret$ = requestFor("Runtime.evaluate", "caret");
+  const caret$ = command(
+    async (
+      { set },
+      job: InputJob,
+      params: Protocol.Runtime.EvaluateRequest,
+      signal: AbortSignal,
+    ) => {
+      set(check$, job);
+      const release = (reply: unknown) => {
+        return releaseRuntimeObjects(client, job.owner.sessionId, reply);
+      };
+      const reply = await client.exchange(
+        "Runtime.evaluate",
+        params,
+        job.owner.sessionId,
+        { late: release, phase: "caret" },
+        signal,
+      );
+      if (!(reply instanceof CdpFault)) {
+        release(reply);
+      }
+      signal.throwIfAborted();
+      set(check$, job);
+      return reply;
+    },
+  );
   const selection$ = requestFor("Runtime.evaluate", "selection");
   const callFunction$ = requestFor("Runtime.callFunctionOn");
 
@@ -322,17 +346,14 @@ function createQueueReceipts(graph: QueueGraph) {
           set(wake$);
         },
       };
-      await recoverCdpFault(
-        set(write$, job, operation),
-        (fault) => {
-          if (set(owns$, job.owner)) {
-            set(failed$, fault);
-          }
-        },
-        signal,
-      );
+      const fault = await set(write$, job, operation);
       signal.throwIfAborted();
-      // A failure revokes the original input owner before acknowledgement.
+      if (fault) {
+        if (set(owns$, job.owner)) {
+          set(failed$, fault);
+        }
+        return;
+      }
       if (receipt && set(owns$, job.owner)) {
         set(acknowledge$, job, receipt);
       }
@@ -444,15 +465,27 @@ function createQueueRunner(graph: QueueGraph) {
         return;
       }
       set(active$, { entry, started: true, cancelled: false });
-      const value = await set(entry.run, entry.input, signal);
-      signal.throwIfAborted();
-      if (entry.result && !entry.result.settled()) {
-        if (set(canRun$, entry)) {
-          entry.result.resolve(value);
-        } else {
-          set(cancel$, entry);
-        }
+      if (!entry.result) {
+        await set(entry.run, entry.input, signal);
+        signal.throwIfAborted();
+        return;
       }
+      // Forward the actual read to its caller. The lane still waits for it
+      // before admitting the next write, even when the caller leaves.
+      const read = async () => {
+        const value = await set(entry.run, entry.input, signal);
+        signal.throwIfAborted();
+        if (!set(canRun$, entry)) {
+          throw new DOMException("Input cancelled", "AbortError");
+        }
+        return value;
+      };
+      const reply = read();
+      if (!entry.result.settled()) {
+        entry.result.resolve(reply);
+      }
+      await reply;
+      signal.throwIfAborted();
     },
   );
   return { canRun$, runJob$ };
@@ -497,17 +530,7 @@ function createQueueLane(
             set(active$, null);
           },
         };
-        await recoverCdpFault(
-          set(runner.runJob$, entry, signal),
-          (fault) => {
-            if (entry.result && !entry.result.settled()) {
-              entry.result.reject(fault);
-            } else if (!entry.result && set(owns$, entry.input.owner)) {
-              set(failed$, fault);
-            }
-          },
-          signal,
-        );
+        await set(runner.runJob$, entry, signal);
         signal.throwIfAborted();
       }
     },

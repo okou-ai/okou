@@ -6,7 +6,6 @@ import {
   Reason,
   type DeferredPromise,
 } from "../../utils.ts";
-import { recoverCdpFault } from "../cdp/native.ts";
 import type { CdpClient } from "../cdp/client.ts";
 import { CdpFault, requestDetails } from "../cdp/errors.ts";
 
@@ -127,56 +126,46 @@ function createEffectReceipts(graph: EffectState) {
           set(receipts$, remaining);
         },
       };
-      const result = await recoverCdpFault(
-        client.request(
-          operation.method,
-          operation.params,
-          sessionId,
-          undefined,
-          signal,
-        ),
-        (fault) => {
-          if (
-            operation.method === "Input.imeSetComposition" &&
-            fault.code === -32_601
-          ) {
-            set(
-              imeUnsupported$,
-              get(imeUnsupported$) ??
-                receiptFault(operation.method, phase, fault),
-            );
-          } else {
-            const rejectedNavigation =
-              (operation.method === "Page.navigate" ||
-                operation.method === "Page.reload" ||
-                operation.method === "Page.navigateToHistoryEntry") &&
-              fault.code !== undefined;
-            // Neither a rejected navigation nor a lost neutral hover leaves
-            // held input. Every earlier failed release remains sticky.
-            if (
-              !rejectedNavigation &&
-              !isUnconfirmedNeutralHover(operation, phase, fault)
-            ) {
-              set(
-                failed$,
-                get(failed$) ?? receiptFault(operation.method, phase, fault),
-              );
-            }
-          }
-          // Fire-and-forget releases are accounted for by completion$.
-          // A foreground request always rejects with the original CDP fault.
-          if (phase === "input") {
-            throw fault;
-          }
-          return undefined;
-        },
+      const result = await client.exchange(
+        operation.method,
+        operation.params,
+        sessionId,
+        undefined,
         signal,
       );
       signal.throwIfAborted();
-      if (
-        operation.method === "Input.imeSetComposition" &&
-        result !== undefined
-      ) {
+      if (result instanceof CdpFault) {
+        const fault = result;
+        if (
+          operation.method === "Input.imeSetComposition" &&
+          fault.code === -32_601
+        ) {
+          set(
+            imeUnsupported$,
+            get(imeUnsupported$) ??
+              receiptFault(operation.method, phase, fault),
+          );
+        } else {
+          const rejectedNavigation =
+            (operation.method === "Page.navigate" ||
+              operation.method === "Page.reload" ||
+              operation.method === "Page.navigateToHistoryEntry") &&
+            fault.code !== undefined;
+          // Neither a rejected navigation nor a lost neutral hover leaves
+          // held input. Every earlier failed release remains sticky.
+          if (
+            !rejectedNavigation &&
+            !isUnconfirmedNeutralHover(operation, phase, fault)
+          ) {
+            set(
+              failed$,
+              get(failed$) ?? receiptFault(operation.method, phase, fault),
+            );
+          }
+        }
+        return fault;
+      }
+      if (operation.method === "Input.imeSetComposition") {
         set(imeSupported$, true);
       }
       return result;

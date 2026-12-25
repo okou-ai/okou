@@ -7,6 +7,7 @@ import {
   type DeferredPromise,
 } from "../../utils.ts";
 import { writeToClipboard } from "../../okou-page/clipboard.ts";
+import { CdpFault } from "../cdp/errors.ts";
 import { clipboardTextLimit } from "./selection.ts";
 import type { InputBinding, InputIngress } from "./ingress.ts";
 import type { NativeInputPort } from "./port.ts";
@@ -254,6 +255,9 @@ function createClipboardTransfer(observation: ClipboardObservation) {
       signal.throwIfAborted();
       if (read.status === "rejected") {
         throwIfAbort(read.reason);
+        if (!(read.reason instanceof CdpFault)) {
+          throw read.reason;
+        }
         if (set(currentAttempt$, data)) {
           set(attempt$, null);
           set(

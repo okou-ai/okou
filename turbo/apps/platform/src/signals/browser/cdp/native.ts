@@ -43,33 +43,6 @@ export function nativeReadFault(error: unknown): CdpFault {
   return nativeFault(error);
 }
 
-/**
- * A native operation may have a CDP-specific recovery (e.g. renewing an
- * isolated world). Only faults from the two browser transports enter it.
- * Cancellation, programming errors and failures of recovery itself escape.
- * Recovery must honor the original return contract, never fabricate a receipt.
- */
-export async function recoverCdpFault<T>(
-  operation: Promise<T>,
-  recover: (fault: CdpFault) => NoInfer<T> | Promise<NoInfer<T>>,
-  signal?: AbortSignal,
-): Promise<T> {
-  // eslint-disable-next-line no-restricted-syntax -- Dispatch only typed CDP and extension faults to the owning native protocol.
-  try {
-    return await operation;
-  } catch (error) {
-    throwIfAbort(error);
-    signal?.throwIfAborted();
-    if (error instanceof BrowserBridgeError) {
-      return recover(nativeFault(error));
-    }
-    if (error instanceof CdpFault) {
-      return recover(error);
-    }
-    throw error;
-  }
-}
-
 /** Native membership invalidations have no authority over CDP page identities. */
 export function changesMembership(
   event: NativeEvent,
@@ -96,7 +69,7 @@ export async function connectNative(
   signal: AbortSignal,
 ): Promise<OkouBrowserClient> {
   signal.throwIfAborted();
-  const native = await recoverCdpFault(
+  const [result] = await Promise.allSettled([
     OkouBrowserClient.connect({
       runtimeId,
       signal,
@@ -135,14 +108,18 @@ export async function connectNative(
         },
       },
     }),
-    (fault) => {
-      throw fault.kind === "extension" ? fault : nativeFault(fault);
-    },
-    signal,
-  );
+  ]);
+  if (result.status === "rejected") {
+    throwIfAbort(result.reason);
+    signal.throwIfAborted();
+    if (!(result.reason instanceof BrowserBridgeError)) {
+      throw result.reason;
+    }
+    throw nativeFault(result.reason);
+  }
   if (signal.aborted) {
-    await native.close();
+    await result.value.close();
     signal.throwIfAborted();
   }
-  return native;
+  return result.value;
 }

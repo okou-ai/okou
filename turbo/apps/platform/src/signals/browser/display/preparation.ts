@@ -6,7 +6,6 @@ import {
   type State,
 } from "ccstate";
 import type { Protocol } from "devtools-protocol";
-import { recoverCdpFault } from "../cdp/native.ts";
 import type { CdpClient } from "../cdp/client.ts";
 import { CdpFault, isRecord } from "../cdp/errors.ts";
 import { releaseRuntimeObjects } from "../cdp/runtime-objects.ts";
@@ -40,9 +39,12 @@ export interface DisplaySnapshot {
 }
 
 export interface DisplayPreparation {
-  readonly acquire$: Command<Promise<DisplaySnapshot | null>, [AbortSignal]>;
+  readonly acquire$: Command<
+    Promise<DisplaySnapshot | CdpFault | null>,
+    [AbortSignal]
+  >;
   readonly confirm$: Command<
-    Promise<Protocol.Browser.GetWindowForTargetResponse>,
+    Promise<Protocol.Browser.GetWindowForTargetResponse | CdpFault>,
     [number, AbortSignal]
   >;
   readonly currentSnapshot$: Command<boolean, [DisplaySnapshot]>;
@@ -92,9 +94,9 @@ class WindowStateFault extends CdpFault {
 function observeWindow(
   window: Protocol.Browser.GetWindowForTargetResponse,
   windowId: number,
-): ObservedWindow {
+): ObservedWindow | CdpFault {
   if (!Number.isSafeInteger(window.windowId) || window.windowId !== windowId) {
-    throw new CdpFault("scope", "The page is outside this viewer's window.");
+    return new CdpFault("scope", "The page is outside this viewer's window.");
   }
   const windowState: unknown = window.bounds.windowState;
   if (
@@ -102,17 +104,17 @@ function observeWindow(
     windowState === "maximized" ||
     windowState === "fullscreen"
   ) {
-    throw new WindowStateFault(window.windowId, windowState);
+    return new WindowStateFault(window.windowId, windowState);
   }
   if (windowState !== undefined && windowState !== "normal") {
-    throw new CdpFault(
+    return new CdpFault(
       "display",
       "The browser window state is unavailable for display synchronization.",
     );
   }
   const { width, height } = window.bounds;
   if (!positive(width) || !positive(height)) {
-    throw new CdpFault("display", "The browser window size is unavailable.");
+    return new CdpFault("display", "The browser window size is unavailable.");
   }
   return { windowId: window.windowId, bounds: { width, height } };
 }
@@ -122,7 +124,7 @@ async function readMetrics(client: CdpClient, sessionId: string) {
   const release = (result: unknown) => {
     return releaseRuntimeObjects(client, sessionId, result);
   };
-  const remote = await client.request(
+  const remote = await client.exchange(
     "Runtime.evaluate",
     {
       expression:
@@ -132,7 +134,9 @@ async function readMetrics(client: CdpClient, sessionId: string) {
     sessionId,
     { late: release, phase: "display-metrics" },
   );
-  release(remote);
+  if (!(remote instanceof CdpFault)) {
+    release(remote);
+  }
   return remote;
 }
 
@@ -141,7 +145,7 @@ interface PreparationContext {
   readonly target: DisplayTarget;
   readonly windowId: number;
   readonly refreshNative$: Command<
-    Promise<NativeCapture | null>,
+    Promise<NativeCapture | CdpFault | null>,
     [AbortSignal]
   >;
   readonly calibration$: State<Calibration>;
@@ -158,11 +162,14 @@ function createCalibrationConfirmation(context: PreparationContext) {
       window: Protocol.Browser.GetWindowForTargetResponse,
       snapshot: NativeSnapshot,
       signal: AbortSignal,
-    ): CalibratedWindow | null => {
+    ): CalibratedWindow | CdpFault | null => {
       if (signal.aborted || !set(current$) || attempt !== get(calibration$)) {
         return null;
       }
       const observed = observeWindow(window, windowId);
+      if (observed instanceof CdpFault) {
+        return observed;
+      }
       if (
         attempt.kind === "captured"
           ? observed.windowId !== attempt.window.windowId ||
@@ -203,20 +210,25 @@ function createCalibrationConfirmation(context: PreparationContext) {
       attempt: CalibrationAttempt,
       snapshot: NativeSnapshot,
       signal: AbortSignal,
-    ): Promise<CalibratedWindow | null> => {
-      const window = await client.request("Browser.getWindowForTarget", {
+    ): Promise<CalibratedWindow | CdpFault | null> => {
+      const window = await client.exchange("Browser.getWindowForTarget", {
         targetId: target.targetId,
       });
       signal.throwIfAborted();
-      return set(confirmCalibration$, attempt, window, snapshot, signal);
+      return window instanceof CdpFault
+        ? window
+        : set(confirmCalibration$, attempt, window, snapshot, signal);
     },
   );
   return { readCalibration$ };
 }
 
 function remoteDisplaySize(
-  metrics: Protocol.Runtime.EvaluateResponse,
-): DisplaySize {
+  metrics: Protocol.Runtime.EvaluateResponse | CdpFault,
+): DisplaySize | CdpFault {
+  if (metrics instanceof CdpFault) {
+    return metrics;
+  }
   const value: unknown = metrics.result.value;
   if (
     metrics.exceptionDetails ||
@@ -225,7 +237,7 @@ function remoteDisplaySize(
     !positive(value.height) ||
     !positive(value.dpr)
   ) {
-    throw new CdpFault("display", "The page display metrics are unavailable.");
+    return new CdpFault("display", "The page display metrics are unavailable.");
   }
   return { width: value.width, height: value.height, dpr: value.dpr };
 }
@@ -250,7 +262,7 @@ function createSnapshotAcquisition(
     windowId,
   } = context;
   const observeCalibration$ = command(
-    async ({ get, set }, signal: AbortSignal): Promise<boolean> => {
+    async ({ get, set }, signal: AbortSignal): Promise<boolean | CdpFault> => {
       if (signal.aborted || !set(current$)) {
         return false;
       }
@@ -258,16 +270,22 @@ function createSnapshotAcquisition(
       if (calibration.kind === "verified") {
         return true;
       }
-      const window = await client.request("Browser.getWindowForTarget", {
+      const window = await client.exchange("Browser.getWindowForTarget", {
         targetId: target.targetId,
       });
       signal.throwIfAborted();
       if (!set(current$)) {
         return false;
       }
+      if (window instanceof CdpFault) {
+        return window;
+      }
       // An unfinished calibration may outlive a native state change. Re-read
       // before capture so a minimized window cannot strand a later attempt.
       const observed = observeWindow(window, windowId);
+      if (observed instanceof CdpFault) {
+        return observed;
+      }
       if (calibration.kind === "unbound") {
         await set(target.geometry.waitForNativeFrame$, signal);
         if (signal.aborted || !set(current$)) {
@@ -282,13 +300,22 @@ function createSnapshotAcquisition(
     async (
       { get, set },
       signal: AbortSignal,
-    ): Promise<DisplaySnapshot | null> => {
-      if (!(await set(observeCalibration$, signal))) {
+    ): Promise<DisplaySnapshot | CdpFault | null> => {
+      const calibration = await set(observeCalibration$, signal);
+      signal.throwIfAborted();
+      if (calibration instanceof CdpFault) {
+        return calibration;
+      }
+      if (!calibration) {
         return null;
       }
       const observed = get(calibration$);
       if (observed.kind === "observed") {
         const capture = await set(refreshNative$, signal);
+        signal.throwIfAborted();
+        if (capture instanceof CdpFault) {
+          return capture;
+        }
         if (
           !capture ||
           signal.aborted ||
@@ -317,18 +344,26 @@ function createSnapshotAcquisition(
       const [native, metrics, layout] = await Promise.all([
         set(readCalibration$, attempt, nativeSnapshot, signal),
         readMetrics(client, target.sessionId),
-        client.request("Page.getLayoutMetrics", undefined, target.sessionId),
+        client.exchange("Page.getLayoutMetrics", undefined, target.sessionId),
       ]);
       signal.throwIfAborted();
+      if (native instanceof CdpFault) {
+        return native;
+      }
       if (
         !native ||
-        signal.aborted ||
         !set(current$) ||
         !set(target.geometry.nativeCurrent$, nativeSnapshot)
       ) {
         return null;
       }
+      if (layout instanceof CdpFault) {
+        return layout;
+      }
       const remote = remoteDisplaySize(metrics);
+      if (remote instanceof CdpFault) {
+        return remote;
+      }
       return Object.freeze({
         window: native.window,
         native: native.geometry,
@@ -347,58 +382,69 @@ function createSnapshotRecovery(
 ) {
   const { acquireSnapshot$, calibration$, current$, client, target } = context;
   const acquirePrepared$ = command(
-    ({ set }, signal: AbortSignal): Promise<DisplaySnapshot | null> => {
-      return recoverCdpFault(
-        set(acquireSnapshot$, signal),
-        async (error) => {
-          if (!(error instanceof WindowStateFault)) {
-            throw error;
-          }
-          if (!set(current$)) {
-            return null;
-          }
-          set(calibration$, { kind: "unbound" });
-          set(target.geometry.uncertain$);
-          await client.request(
-            "Browser.setWindowBounds",
-            { windowId: error.windowId, bounds: { windowState: "normal" } },
-            undefined,
-            undefined,
-            signal,
-          );
-          signal.throwIfAborted();
-          if (!set(current$)) {
-            return null;
-          }
-          const window = await client.request(
-            "Browser.getWindowForTarget",
-            { targetId: target.targetId },
-            undefined,
-            undefined,
-            signal,
-          );
-          signal.throwIfAborted();
-          if (!set(current$)) {
-            return null;
-          }
-          const observed = observeWindow(window, error.windowId);
-          await client.request(
-            "Emulation.clearDeviceMetricsOverride",
-            undefined,
-            target.sessionId,
-            undefined,
-            signal,
-          );
-          signal.throwIfAborted();
-          if (!set(current$)) {
-            return null;
-          }
-          set(calibration$, { kind: "observed", window: observed });
-          // Reuse the fresh native capture fence; never reuse pre-restoration geometry.
-          return set(acquireSnapshot$, signal);
-        },
+    async (
+      { set },
+      signal: AbortSignal,
+    ): Promise<DisplaySnapshot | CdpFault | null> => {
+      const error = await set(acquireSnapshot$, signal);
+      signal.throwIfAborted();
+      if (!(error instanceof WindowStateFault)) {
+        return error;
+      }
+      if (!set(current$)) {
+        return null;
+      }
+      set(calibration$, { kind: "unbound" });
+      set(target.geometry.uncertain$);
+      const restored = await client.exchange(
+        "Browser.setWindowBounds",
+        { windowId: error.windowId, bounds: { windowState: "normal" } },
+        undefined,
+        undefined,
         signal,
       );
+      signal.throwIfAborted();
+      if (!set(current$)) {
+        return null;
+      }
+      if (restored instanceof CdpFault) {
+        return restored;
+      }
+      const window = await client.exchange(
+        "Browser.getWindowForTarget",
+        { targetId: target.targetId },
+        undefined,
+        undefined,
+        signal,
+      );
+      signal.throwIfAborted();
+      if (!set(current$)) {
+        return null;
+      }
+      if (window instanceof CdpFault) {
+        return window;
+      }
+      const observed = observeWindow(window, error.windowId);
+      if (observed instanceof CdpFault) {
+        return observed;
+      }
+      const cleared = await client.exchange(
+        "Emulation.clearDeviceMetricsOverride",
+        undefined,
+        target.sessionId,
+        undefined,
+        signal,
+      );
+      signal.throwIfAborted();
+      if (!set(current$)) {
+        return null;
+      }
+      if (cleared instanceof CdpFault) {
+        return cleared;
+      }
+      set(calibration$, { kind: "observed", window: observed });
+      // Reuse the fresh native capture fence; never reuse pre-restoration geometry.
+      return set(acquireSnapshot$, signal);
     },
   );
   return { acquirePrepared$ };
@@ -413,7 +459,7 @@ function createPreparationCommands(
     async (
       { get, set },
       signal: AbortSignal,
-    ): Promise<DisplaySnapshot | null> => {
+    ): Promise<DisplaySnapshot | CdpFault | null> => {
       // A capture that never reached its proof must not be reused by the
       // next transaction. Verified geometry outlives this acquisition.
       let acquired = false;
@@ -427,7 +473,7 @@ function createPreparationCommands(
       };
       const snapshot = await set(acquirePrepared$, signal);
       signal.throwIfAborted();
-      acquired = true;
+      acquired = !(snapshot instanceof CdpFault);
       return snapshot;
     },
   );
@@ -437,15 +483,21 @@ function createPreparationCommands(
       { set },
       expectedWindowId: number,
       signal: AbortSignal,
-    ): Promise<Protocol.Browser.GetWindowForTargetResponse> => {
-      const window = await client.request("Browser.getWindowForTarget", {
+    ): Promise<Protocol.Browser.GetWindowForTargetResponse | CdpFault> => {
+      const window = await client.exchange("Browser.getWindowForTarget", {
         targetId: target.targetId,
       });
       signal.throwIfAborted();
+      if (window instanceof CdpFault) {
+        return window;
+      }
       if (set(current$)) {
-        observeWindow(window, windowId);
+        const observed = observeWindow(window, windowId);
+        if (observed instanceof CdpFault) {
+          return observed;
+        }
         if (window.windowId !== expectedWindowId) {
-          throw new CdpFault(
+          return new CdpFault(
             "scope",
             "The page moved during display synchronization.",
           );
@@ -464,7 +516,10 @@ export function createDisplayPreparation(
     target: DisplayTarget,
     windowId: number,
     current: () => boolean,
-    refreshNative$: Command<Promise<NativeCapture | null>, [AbortSignal]>,
+    refreshNative$: Command<
+      Promise<NativeCapture | CdpFault | null>,
+      [AbortSignal]
+    >,
     ownsTarget$: Computed<boolean>,
   ]
 ): DisplayPreparation {
