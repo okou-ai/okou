@@ -15,7 +15,7 @@ import {
   installBootstrapSkeleton,
   queryBootstrapSkeleton,
 } from "../test/bootstrap-skeleton.ts";
-import { bootstrap$ } from "../signals/bootstrap";
+import { bootstrap$, createPageRoutes } from "../signals/bootstrap";
 import { setupRouter } from "../views/main";
 import {
   mockPushState,
@@ -328,6 +328,7 @@ async function setupPageAsync(
   signal.throwIfAborted();
   const ready = store.set(
     bootstrap$,
+    createPageRoutes(signal),
     (view) => {
       setupRouter(store, view, (element) => {
         const container = createBootstrapRoot();

@@ -8,7 +8,6 @@ import {
 } from "../external/connectors.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { navigateTo$, searchParams$ } from "../route.ts";
-import { rootSignal$ } from "../root-signal.ts";
 import { SOURCES_FIRST_STEP_ROUTES } from "./onboarding-sources-first-state.ts";
 
 /**
@@ -28,7 +27,11 @@ export const onboardingSourceConnectors$ = withBuiltinConnectorDefaults(
 
 /** Continue the industry step after its existing source request is ready. */
 export const continueSourcesFirstIndustry$ = command(
-  async ({ get, set }, signal: AbortSignal): Promise<void> => {
+  async (
+    { get, set },
+    signal: AbortSignal,
+    rootSignal: AbortSignal,
+  ): Promise<void> => {
     const searchParams = new URLSearchParams(get(searchParams$));
     await get(onboardingSourceConnectors$);
     signal.throwIfAborted();
@@ -37,7 +40,7 @@ export const continueSourcesFirstIndustry$ = command(
       navigateTo$,
       SOURCES_FIRST_STEP_ROUTES.sources,
       { searchParams },
-      get(rootSignal$),
+      rootSignal,
     );
   },
 );

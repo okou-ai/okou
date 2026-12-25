@@ -132,11 +132,16 @@ function resolveStep({
 
 function createSourcesFirstPageSetup(
   config: SourcesFirstPageConfig,
-): Command<Promise<void>, [AbortSignal]> {
-  return command(async ({ get, set }, signal: AbortSignal) => {
+): Command<Promise<void>, [AbortSignal, AbortSignal]> {
+  return command(async ({ get, set }, signal, rootSignal: AbortSignal) => {
     set(discardRetiredTaskLink$);
     const status = await get(onboardingStatus$);
     signal.throwIfAborted();
+    if (!status.needsOnboarding) {
+      set(clearSourcesFirstDraft$);
+      set(continueToPromptOrHome$, get(searchParams$));
+      return;
+    }
     let resumeStep: SourcesFirstStep | null = null;
     if (status.hasOrg) {
       const { orgId, userId } = await get(authenticatedIdentity$);
@@ -144,14 +149,10 @@ function createSourcesFirstPageSetup(
       resumeStep = await set(
         restoreSourcesFirstDraft$,
         { orgId, userId },
-        status.needsOnboarding,
         signal,
+        rootSignal,
       );
-    }
-    if (!status.needsOnboarding) {
-      set(clearSourcesFirstDraft$);
-      set(continueToPromptOrHome$, get(searchParams$));
-      return;
+      signal.throwIfAborted();
     }
     const savedDeveloper = get(sourcesFirstFlow$).developer;
     const developer = await get(developerOnboarding$);
@@ -160,6 +161,7 @@ function createSourcesFirstPageSetup(
     if (await set(trySkipOnboarding$, signal)) {
       return;
     }
+    signal.throwIfAborted();
     if (status.isAdmin && get(searchParams$).get("prompt")?.trim()) {
       // A later step opened with a prompt, for example a shared
       // `/onboarding/sources?prompt=…`: the entry hands it to the prompt page.
@@ -239,10 +241,14 @@ const setupOnboardingIndustryEntryPage$ = createSourcesFirstPageSetup({
  * question, unless the visitor brought a prompt of their own to try.
  */
 export const setupOnboardingEntryPage$ = command(
-  async ({ get, set }, signal: AbortSignal): Promise<void> => {
+  async (
+    { get, set },
+    signal: AbortSignal,
+    rootSignal: AbortSignal,
+  ): Promise<void> => {
     const searchParams = get(searchParams$);
     if (searchParams.has("prefill")) {
-      await set(setupOnboardingPrefillPage$, signal);
+      await set(setupOnboardingPrefillPage$, signal, rootSignal);
       return;
     }
     set(discardRetiredTaskLink$);
@@ -254,7 +260,7 @@ export const setupOnboardingEntryPage$ = command(
         return;
       }
     }
-    await set(setupOnboardingIndustryEntryPage$, signal);
+    await set(setupOnboardingIndustryEntryPage$, signal, rootSignal);
   },
 );
 
