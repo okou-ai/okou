@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
+import androidx.core.content.IntentCompat
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.*
 import java.io.ByteArrayOutputStream
@@ -298,9 +299,10 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
         }
     }
 
-    @Suppress("DEPRECATION")
     private fun outputUriOf(intent: Intent): Uri =
-        checkNotNull(intent.getParcelableExtra(MediaStore.EXTRA_OUTPUT))
+        checkNotNull(
+            IntentCompat.getParcelableExtra(intent, MediaStore.EXTRA_OUTPUT, Uri::class.java),
+        )
 
     private fun captureDirCount(context: TestOkouApplication = app): Int =
         cameraCapturesRoot(context.cacheDir).listFiles()?.size ?: 0
