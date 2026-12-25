@@ -153,7 +153,8 @@ internal class ModelUsageUiTest : MainActivityFixture() {
             openModelUsage {
                 val row = hasText("Time zone") and isEnabled()
                 awaitMatch(row).scrollAndClick()
-                node(hasScrollToIndexAction()).performScrollToKey("America/Los_Angeles")
+                awaitMainMatch(hasScrollToIndexAction() and hasAnyAncestor(isDialog()))
+                    .performScrollToKey("America/Los_Angeles")
                 val losAngeles = hasText("Los Angeles", substring = true)
                 node(losAngeles and isSelectable()).performClick()
                 node(row and losAngeles).assertIsDisplayed()

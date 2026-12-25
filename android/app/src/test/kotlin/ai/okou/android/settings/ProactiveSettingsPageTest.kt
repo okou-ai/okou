@@ -126,11 +126,12 @@ internal class ProactiveSettingsPageTest : MainActivityFixture() {
                 hasText("Time zone") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
             val heading = node(matcher)
             val headingBounds = heading.displayedBounds()
-            timezoneChoice("Shanghai (UTC+8)")
+            awaitTimezoneChoice("Shanghai (UTC+8)")
                 .assertIsDisplayed()
                 .assertIsSelected()
                 .assertIsFocused()
-            node(hasScrollToIndexAction()).performScrollToKey(kathmandu)
+            node(hasScrollToIndexAction() and hasAnyAncestor(isDialog()))
+                .performScrollToKey(kathmandu)
             assertEquals(headingBounds, heading.bounds())
             val choice = timezoneChoice("Kathmandu (UTC+5:45)").focus()
             fixture.morningNeedsTimezone = false
@@ -201,7 +202,32 @@ internal class ProactiveSettingsPageTest : MainActivityFixture() {
     fun intermediateWidthUsesTheMaterialBottomSheetLimit() {
         openProactiveWithMissingTimezone()
         text("Time zone").performClick()
-        assertEquals(608.dp, timezoneChoice("Shanghai (UTC+8)").displayedBounds().width)
+        assertEquals(608.dp, awaitTimezoneChoice("Shanghai (UTC+8)").displayedBounds().width)
+    }
+
+    @Test
+    fun reopeningTimezonePickerRestoresScrollAndKeyboardFocusAcrossDismissals() {
+        app.proactive.morningNeedsTimezone = true
+        compose.withKeyboardInput {
+            openProactive()
+            waitForNode(switchMatcher("Morning Brief"))
+            val trigger = text("Time zone").assertIsDisplayed().focusAndEnter()
+            awaitTimezoneChoice("Shanghai (UTC+8)")
+                .assertIsDisplayed()
+                .assertIsSelected()
+                .assertIsFocused()
+            node(hasScrollToIndexAction() and hasAnyAncestor(isDialog())).performScrollToIndex(0)
+            pressDialogBack()
+            trigger.assertIsFocused()
+
+            trigger.press(Key.Enter)
+            timezoneChoice("Shanghai (UTC+8)")
+                .assertIsDisplayed()
+                .assertIsSelected()
+                .assertIsFocused()
+            pressDialogBack()
+            trigger.assertIsFocused()
+        }
     }
 
     @Test
@@ -217,7 +243,7 @@ internal class ProactiveSettingsPageTest : MainActivityFixture() {
         node(hasText("Time zone") and hasText("Shanghai (UTC+8)"))
             .assertIsDisplayed()
             .assertEnabledAndClick()
-        timezoneChoice("Shanghai (UTC+8)").assertIsSelected().performClick()
+        awaitTimezoneChoice("Shanghai (UTC+8)").assertIsSelected().performClick()
         waitForNode(switchMatcher("Morning Brief", enabled = true))
         node(notice).assertDoesNotExist()
     }
@@ -241,7 +267,7 @@ internal class ProactiveSettingsPageTest : MainActivityFixture() {
         text(str(UiR.string.okou_retry)).assertDoesNotExist()
         clickBack()
         text("Time zone").scrollAndClick()
-        timezoneChoice("Kathmandu (UTC+5:45)").assertIsSelected().performClick()
+        awaitTimezoneChoice("Kathmandu (UTC+5:45)").assertIsSelected().performClick()
         waitIdle { writes.get() == 2 }
         waitGone(notice)
         text(title).scrollAndClick()
@@ -354,7 +380,7 @@ internal class ProactiveSettingsPageTest : MainActivityFixture() {
         }
 
     private fun confirmFocusedShanghaiTimezone() {
-        timezoneChoice("Shanghai (UTC+8)").assertIsFocused().press(Key.Enter)
+        awaitTimezoneChoice("Shanghai (UTC+8)").assertIsFocused().press(Key.Enter)
         waitGone(hasText("Time zone"))
     }
 
@@ -365,6 +391,9 @@ internal class ProactiveSettingsPageTest : MainActivityFixture() {
         else hasText(label) and nativeSwitch
 
     private fun timezoneChoice(label: String) = node(hasText(label) and isSelectable())
+
+    private fun awaitTimezoneChoice(label: String) =
+        awaitMainMatch(hasText(label) and isSelectable())
 
     private fun SemanticsNodeInteraction.focusAndEnter(): SemanticsNodeInteraction =
         focus().press(Key.Enter)
@@ -390,7 +419,8 @@ internal class ProactiveSettingsPageTest : MainActivityFixture() {
 
     private fun chooseKathmandu() {
         text("Time zone").performClick()
-        node(hasScrollToIndexAction()).performScrollToKey(kathmandu)
+        awaitMainMatch(hasScrollToIndexAction() and hasAnyAncestor(isDialog()))
+            .performScrollToKey(kathmandu)
         timezoneChoice("Kathmandu (UTC+5:45)").performClick()
     }
 }
