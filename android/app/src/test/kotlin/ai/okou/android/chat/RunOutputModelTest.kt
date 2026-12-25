@@ -298,11 +298,12 @@ class RunOutputModelTest {
             val target = owner.target
             val snapshots = mutableListOf<RunOutputState>()
             val dispatcher = UnconfinedTestDispatcher(owner.clock.testScheduler)
-            val collector = owner.clock.backgroundScope.launch(dispatcher) {
-                owner.model.state.collect { state ->
-                    if (state.messages.isNotEmpty()) snapshots.add(state)
+            val collector =
+                owner.clock.backgroundScope.launch(dispatcher) {
+                    owner.model.state.collect { state ->
+                        if (state.messages.isNotEmpty()) snapshots.add(state)
+                    }
                 }
-            }
             for (index in 0 until chunks) {
                 owner.model.receive(target, delta(index.toLong(), piece))
                 if (index + 1 < chunks) {
