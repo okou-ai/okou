@@ -495,6 +495,7 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
             }
 
             repeat(2) { nextFrameAndSettle() }
+            compose.onRoot().captureToImage()
             assertEquals(Lifecycle.State.RESUMED, listLifecycle)
             assertEquals(true, listInteractive)
             assertEquals(true, listResumed)
@@ -524,6 +525,7 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
                 listTick++
             }
             repeat(2) { nextFrameAndSettle() }
+            compose.onRoot().captureToImage()
             assertEquals("initial", collectedFlow)
             assertEquals(drawsWhileCovered, listDraws)
         }
@@ -536,6 +538,7 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
             val host = checkNotNull(expandHost)
             compose.runOnIdle { host.release(checkNotNull(token)) }
             repeat(2) { nextFrameAndSettle() }
+            compose.onRoot().captureToImage()
             assertEquals(Lifecycle.State.RESUMED, listLifecycle)
             assertEquals(true, listInteractive)
             assertEquals(true, listResumed)
