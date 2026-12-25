@@ -1,4 +1,4 @@
-import { detach, Reason } from "../../utils.ts";
+import { detach, Reason, throwIfAbort } from "../../utils.ts";
 
 import { CdpFault } from "../cdp/errors.ts";
 import type { BrowserByteArrayConstructor } from "../native-types.ts";
@@ -21,13 +21,6 @@ export interface FrameSink {
   dispose(): void;
 }
 
-export interface DecodedFrame {
-  source: CanvasImageSource;
-  width: number;
-  height: number;
-  close: () => void;
-}
-
 interface QueuedFrame {
   data: string;
   generation: number;
@@ -36,7 +29,8 @@ interface QueuedFrame {
   accept: ((raster: Viewport) => boolean) | undefined;
 }
 
-async function decodeImage(data: string): Promise<DecodedFrame> {
+// Base64 and ImageBitmap are the only fallible native decoders here.
+async function render({ data }: QueuedFrame): Promise<ImageBitmap> {
   const byteArray = Uint8Array as BrowserByteArrayConstructor;
   let bytes: Uint8Array<ArrayBuffer>;
   if (byteArray.fromBase64) {
@@ -51,18 +45,10 @@ async function decodeImage(data: string): Promise<DecodedFrame> {
     }
   }
   // Decode actual bytes: late frames may still use the previous capture format.
-  const image = await createImageBitmap(new Blob([bytes]));
-  return {
-    source: image,
-    width: image.width,
-    height: image.height,
-    close: () => {
-      return image.close();
-    },
-  };
+  return await createImageBitmap(new Blob([bytes]));
 }
 
-function frameRaster(image: DecodedFrame): Viewport {
+function frameRaster(image: ImageBitmap): Viewport | CdpFault {
   if (
     image.width < 1 ||
     image.height < 1 ||
@@ -70,7 +56,7 @@ function frameRaster(image: DecodedFrame): Viewport {
     image.height > maximumFrameDimension ||
     image.width * image.height > maximumFrameArea
   ) {
-    throw new CdpFault("frame", "The browser sent invalid frame dimensions.");
+    return new CdpFault("frame", "The browser sent invalid frame dimensions.");
   }
   return { width: image.width, height: image.height };
 }
@@ -102,23 +88,7 @@ export function createCanvasRenderer(canvas: HTMLCanvasElement): FrameSink {
     }
     queued = { data, generation, painted, failed, accept };
     if (!decoding) {
-      const startedGeneration = generation;
-      detach(
-        (async () => {
-          const [reply] = await Promise.allSettled([drain()]);
-          if (
-            reply.status === "rejected" &&
-            !disposed &&
-            startedGeneration === generation
-          ) {
-            failed(
-              new CdpFault("frame", "The live frame could not be rendered."),
-            );
-          }
-        })(),
-        Reason.DomCallback,
-        "browser frame rendering",
-      );
+      detach(drain(), Reason.DomCallback, "browser frame rendering");
     }
   }
 
@@ -142,9 +112,7 @@ export function createCanvasRenderer(canvas: HTMLCanvasElement): FrameSink {
     invalidate();
   }
 
-  /** Decoding, validation and painting fail as one frame; images close here. */
-  async function render(frame: QueuedFrame): Promise<void> {
-    const image = await decodeImage(frame.data);
+  function paint(frame: QueuedFrame, image: ImageBitmap) {
     using _image = {
       [Symbol.dispose]: () => {
         return image.close();
@@ -154,6 +122,10 @@ export function createCanvasRenderer(canvas: HTMLCanvasElement): FrameSink {
       return;
     }
     const raster = frameRaster(image);
+    if (raster instanceof CdpFault) {
+      frame.failed(raster);
+      return;
+    }
     if (frame.accept && !frame.accept(raster)) {
       return;
     }
@@ -167,7 +139,7 @@ export function createCanvasRenderer(canvas: HTMLCanvasElement): FrameSink {
     if (canvas.height !== image.height) {
       canvas.height = image.height;
     }
-    context.drawImage(image.source, 0, 0);
+    context.drawImage(image, 0, 0);
     frame.painted(raster);
   }
 
@@ -182,18 +154,34 @@ export function createCanvasRenderer(canvas: HTMLCanvasElement): FrameSink {
     while (queued && !disposed) {
       const frame = queued;
       queued = null;
-      const [rendered] = await Promise.allSettled([render(frame)]);
-      if (
-        rendered.status === "rejected" &&
-        !disposed &&
-        frame.generation === generation
-      ) {
-        frame.failed(
-          rendered.reason instanceof CdpFault
-            ? rendered.reason
-            : new CdpFault("frame", "The browser frame could not be decoded."),
-        );
+      // Browser base64 / ImageBitmap decoders have no common refusal type.
+      // Keep subscriber errors outside the decoder's translation boundary.
+      const [decoded] = await Promise.allSettled([render(frame)]);
+      if (decoded.status === "rejected") {
+        throwIfAbort(decoded.reason);
+        const error: unknown = decoded.reason;
+        // Some decoders reject malformed images with a plain Error. Only the
+        // native decoding operation is covered, never paint, close or observers.
+        if (
+          !(error instanceof Error || error instanceof DOMException) ||
+          ![
+            "InvalidCharacterError",
+            "InvalidStateError",
+            "EncodingError",
+            "SyntaxError",
+            "Error",
+          ].includes(error.name)
+        ) {
+          throw error;
+        }
+        if (!disposed && frame.generation === generation) {
+          frame.failed(
+            new CdpFault("frame", "The browser frame could not be decoded."),
+          );
+        }
+        continue;
       }
+      paint(frame, decoded.value);
     }
   }
 
