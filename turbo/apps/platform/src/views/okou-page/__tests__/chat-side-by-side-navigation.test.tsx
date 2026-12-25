@@ -9,7 +9,10 @@ import {
   setupPage,
   queryAllByRoleFast,
 } from "../../../__tests__/page-helper.ts";
-import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  testContext,
+  warmMermaidParser,
+} from "../../../signals/__tests__/test-helpers.ts";
 import {
   assistantRow,
   conversation,
@@ -48,6 +51,7 @@ import {
 } from "./chat-attachment-test-helpers.ts";
 
 const context = testContext();
+warmMermaidParser();
 
 test.each([
   ["chat-navigation-artifact-sidebar-002", "docx"],
