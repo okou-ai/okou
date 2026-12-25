@@ -1799,6 +1799,62 @@ describe("FW-6: Test OAuth token resolution", () => {
     },
   );
 
+  it("keeps Sheets available when the same Run requires Gmail MCP", async () => {
+    const harness = await readyRunHarness();
+    const { actor } = harness;
+    const connections = createPublicFirewallConnections(context);
+    await connections.googleOAuth(actor, "google-sheets", {
+      accessToken: "sheets-access",
+      expiresIn: 3600,
+    });
+    await connections.googleOAuth(actor, "gmail", {
+      accessToken: "gmail-access",
+      expiresIn: 3600,
+    });
+    const connectors = createConnectorBddApi(context);
+    await connectors.updateFeatureSwitches(actor, {
+      [FeatureSwitchKey.GoogleOAuthRemediation]: true,
+    });
+    const { execution } = await harness.launchRun(
+      "Read a spreadsheet and mail",
+    );
+    const directAuth = (slug: "google-sheets" | "gmail") => {
+      const name = slug === "gmail" ? "GMAIL_TOKEN" : "GOOGLE_SHEETS_TOKEN";
+      return firewallAuthApi.firewallAuth({
+        headers: bearerHeaders(execution.firewallToken),
+        body: {
+          authHeaders: { Authorization: `Bearer ${secretTemplate(name)}` },
+          matchedFirewall: {
+            name: slug,
+            connectorSlug: slug,
+            sourceId: execution.secretConnectorMetadataMap?.[name]?.sourceId,
+            apiId: slug + ":0",
+            base:
+              slug === "gmail"
+                ? "https://gmail.googleapis.com/gmail"
+                : "https://sheets.googleapis.com",
+            routingVariables: {},
+          },
+          secretConnectorMap: execution.secretConnectorMap ?? undefined,
+          secretConnectorMetadataMap:
+            execution.secretConnectorMetadataMap ?? undefined,
+        },
+      });
+    };
+    const sheets = await accept(directAuth("google-sheets"), [200]);
+    expect(sheets.body.headers.Authorization).toBe("Bearer sheets-access");
+    await accept(directAuth("gmail"), [424]);
+    expect(execution.appendSystemPrompt).toContain(
+      "Never use direct REST, scripts or bearer tokens for Gmail data.",
+    );
+
+    await connectors.updateFeatureSwitches(actor, {
+      [FeatureSwitchKey.GoogleOAuthRemediation]: false,
+    });
+    const gmail = await accept(directAuth("gmail"), [200]);
+    expect(gmail.body.headers.Authorization).toBe("Bearer gmail-access");
+  });
+
   it(
     "webhooks-agent-firewall-auth.bdd-069 reads the current platform secret together with the Google Ads token",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },

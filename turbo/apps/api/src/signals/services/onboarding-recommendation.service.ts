@@ -1,7 +1,5 @@
-import {
-  workspaceMcpOnly,
-  isWorkspaceConnector,
-} from "./google-workspace-access";
+import { isGmailConnector } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
+import { workspaceMcpOnly } from "./google-workspace-access";
 import { openRouterKey$ } from "./openrouter-key";
 import type { onboardingDraft } from "./onboarding-draft.service";
 import { randomUUID } from "node:crypto";
@@ -370,9 +368,9 @@ const collectOneSource$ = command(
     },
     signal: AbortSignal,
   ) => {
-    // Account connection alone does not authorize a background Workspace scan.
+    // Account connection alone does not authorize a background mailbox scan.
     if (
-      isWorkspaceConnector(args.source.slug) &&
+      isGmailConnector(args.source.slug) &&
       workspaceMcpOnly(args.featureSwitchContext)
     ) {
       return {

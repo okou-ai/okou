@@ -28,6 +28,8 @@ import {
   createConnectorBddApi,
   mockGitHubConnectorOAuth,
   mockGmailConnectorOAuth,
+  mockGoogleDriveConnectorOAuth,
+  mockGoogleDriveFilesList,
 } from "./helpers/api-bdd-connectors";
 import {
   OPENROUTER_URL,
@@ -109,7 +111,10 @@ test("onboarding-recommendations-001 starts an owned job and shows its bounded s
   }
 });
 
-async function connect(actor: ApiTestUser, connectorSlug: "gmail" | "github") {
+async function connect(
+  actor: ApiTestUser,
+  connectorSlug: "gmail" | "github" | "google-drive",
+) {
   createRouteMocks(context).clerk.session(
     actor.userId,
     actor.orgId,
@@ -441,12 +446,42 @@ test("onboarding-recommendations-002 (2/2) sends redacted Gmail context and unav
   }
 });
 
-test("workspace remediation keeps onboarding capability hints without mailbox reads", async () => {
+test("keeps Gmail capability hints without mailbox reads under remediation", async () => {
   const { mailboxReads, captured } =
     await runGmailWithFailingGithubRecommendation({ mcpOnly: true });
   expect(mailboxReads).toBe(0);
   expect(captured.latest?.raw).toContain("gmail");
   expect(captured.latest?.raw).not.toContain("Recent email subject");
+});
+
+test("preserves Drive context and the resulting suggestion under Gmail remediation", async () => {
+  const actor = createBddApi(context).user();
+  await createConnectorBddApi(context).updateFeatureSwitches(actor, {
+    _googleOAuthRemediation: true,
+  });
+  mockGoogleDriveConnectorOAuth();
+  await connect(actor, "google-drive");
+  mockGoogleDriveFilesList(() => {
+    return { status: 200, files: [{ id: "plan", name: "Launch plan" }] };
+  });
+  const suggestion = {
+    title: "Outline the launch timeline",
+    rationale: "Launch plan is a recent Drive file.",
+    label: "Draft timeline",
+    prompt: "List milestones and deadlines in the launch plan.",
+  };
+  const captured = mockRecommendationModel(suggestion);
+  const started = await accept(
+    recommendations.start({
+      headers: authHeaders(),
+      body: { industry: "operations", locale: "en-US" },
+    }),
+    [202],
+  );
+  expect(captured.latest?.raw).toContain("Recent Drive item: Launch plan");
+  await expect(finish(actor, started.body.jobId)).resolves.toMatchObject([
+    { content: { title: suggestion.title } },
+  ]);
 });
 
 test.each(["connector", "model"])(
