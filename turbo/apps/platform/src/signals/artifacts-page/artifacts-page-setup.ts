@@ -23,8 +23,8 @@ import {
 
 import { libraryArtifactId$ } from "./artifact-location.ts";
 
-const onArtifactsChanged$ = command(({ set }) => {
-  set(reloadArtifactCatalog$);
+const onArtifactsChanged$ = command(({ set }, signal: AbortSignal) => {
+  set(reloadArtifactCatalog$, signal);
   return Promise.resolve(false);
 });
 

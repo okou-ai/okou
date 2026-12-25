@@ -41,7 +41,6 @@ import { artifactDetailPreview } from "./artifact-catalog-preview.ts";
 import { createArtifactLibraryViewport } from "./artifact-library-viewport.ts";
 import { artifactCatalogRevision$ } from "../artifact-deletion.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
-import { pageSignal$ } from "../page-signal.ts";
 import {
   artifactFavoritesEnabled$,
   artifactFavoritesRevision$,
@@ -333,7 +332,11 @@ export interface ArtifactCatalogViewSignals extends ArtifactCatalogSelection {
   readonly loadThroughArtifact$: Command<Promise<void>, [string, AbortSignal]>;
 }
 
-export interface ArtifactCatalogSignals extends ArtifactCatalogViewSignals {
+export interface ArtifactCatalogSignals extends Omit<
+  ArtifactCatalogViewSignals,
+  "reload$"
+> {
+  readonly reload$: Command<void, [AbortSignal]>;
   readonly libraryResults$: Computed<
     Promise<{
       readonly artifacts: readonly CatalogArtifactSignal[];
@@ -344,16 +347,25 @@ export interface ArtifactCatalogSignals extends ArtifactCatalogViewSignals {
     }>
   >;
   readonly collection$: Computed<ArtifactLibraryCollection>;
-  readonly setCollection$: Command<void, [ArtifactLibraryCollection]>;
+  readonly setCollection$: Command<
+    void,
+    [ArtifactLibraryCollection, AbortSignal]
+  >;
   readonly selectedCategory$: Computed<ArtifactCatalogCategory | null>;
-  readonly setCategory$: Command<void, [ArtifactCatalogCategory | null]>;
+  readonly setCategory$: Command<
+    void,
+    [ArtifactCatalogCategory | null, AbortSignal]
+  >;
   readonly selectedKind$: Computed<ArtifactCatalogKind | null>;
   readonly search$: Computed<string>;
   readonly isSearchQuery$: Computed<boolean>;
   readonly firstPage$: Computed<Promise<CatalogList>>;
   readonly setSearch$: Command<Promise<void>, [string, AbortSignal]>;
   readonly direction$: Computed<ArtifactCatalogDirection>;
-  readonly setDirection$: Command<void, [ArtifactCatalogDirection]>;
+  readonly setDirection$: Command<
+    void,
+    [ArtifactCatalogDirection, AbortSignal]
+  >;
   readonly initializeQuery$: Command<void, [ArtifactCatalogQuery, AbortSignal]>;
   readonly cancelQuery$: Command<void, []>;
 }
@@ -1455,15 +1467,26 @@ export function createArtifactCatalogSignals(): ArtifactCatalogSignals {
     set(selection.refreshArtifactPreviews$);
     set(source.invalidate$);
   });
-  const setCategory$ = command(
-    ({ get, set }, category: ArtifactCatalogCategory | null) => {
+  const setCollection$: ArtifactCatalogSignals["setCollection$"] = command(
+    ({ get, set }, collection, signal) => {
+      if (get(library.collection$) === collection) {
+        return;
+      }
+      set(deactivateTab$);
+      set(library.setCollection$, collection);
+      set(source.kind$, null);
+      set(activateTab$, signal);
+    },
+  );
+  const setCategory$: ArtifactCatalogSignals["setCategory$"] = command(
+    ({ get, set }, category, signal) => {
       if (get(source.category$) === category && get(source.kind$) === null) {
         return;
       }
       set(deactivateTab$);
       set(source.category$, category);
       set(source.kind$, null);
-      set(activateTab$, get(pageSignal$));
+      set(activateTab$, signal);
     },
   );
   const setSearch$ = command(
@@ -1486,32 +1509,22 @@ export function createArtifactCatalogSignals(): ArtifactCatalogSignals {
       await update;
     },
   );
-  const setDirection$ = command(
-    ({ get, set }, direction: ArtifactCatalogDirection) => {
+  const setDirection$: ArtifactCatalogSignals["setDirection$"] = command(
+    ({ get, set }, direction, signal) => {
       if (get(library.direction$) === direction) {
         return;
       }
       set(deactivateTab$);
       set(library.setDirection$, direction);
-      set(library.restartRequests$, get(pageSignal$));
-      set(activateTab$, get(pageSignal$));
+      set(library.restartRequests$, signal);
+      set(activateTab$, signal);
     },
   );
   return {
     ...selection,
     ...view,
     collection$: library.collection$,
-    setCollection$: command(
-      ({ get, set }, collection: ArtifactLibraryCollection) => {
-        if (get(library.collection$) === collection) {
-          return;
-        }
-        set(deactivateTab$);
-        set(library.setCollection$, collection);
-        set(source.kind$, null);
-        set(activateTab$, get(pageSignal$));
-      },
-    ),
+    setCollection$,
     selectedCategory$: computed((get) => {
       return get(source.category$);
     }),
@@ -1551,11 +1564,14 @@ export function createArtifactCatalogSignals(): ArtifactCatalogSignals {
       set(library.cancel$);
       set(searchQueryIdentity$, null);
     }),
-    reload$: command(({ get, set }) => {
+    reload$: command(({ set }, signal: AbortSignal) => {
+      if (signal.aborted) {
+        return;
+      }
       set(deactivateTab$);
-      set(library.restartRequests$, get(pageSignal$));
+      set(library.restartRequests$, signal);
       set(reloadCatalog$);
-      set(activateTab$, get(pageSignal$));
+      set(activateTab$, signal);
     }),
   };
 }

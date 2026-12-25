@@ -21,7 +21,6 @@ import type {
 } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { ROUTES } from "../route-paths.ts";
 import { onRef } from "../utils.ts";
-import { pageSignal$ } from "../page-signal.ts";
 import {
   catalogKinds,
   catalogCategories,
@@ -116,8 +115,11 @@ const writeArtifactCatalogQueryToRoute$ = command(
 );
 
 export const setArtifactCatalogCategory$ = command(
-  ({ set }, category: ArtifactCatalogCategory | null) => {
-    set(pageCatalog.setCategory$, category);
+  ({ set }, category: ArtifactCatalogCategory | null, signal: AbortSignal) => {
+    if (signal.aborted) {
+      return;
+    }
+    set(pageCatalog.setCategory$, category, signal);
     set(writeArtifactCatalogQueryToRoute$, false);
   },
 );
@@ -125,16 +127,20 @@ export const setArtifactCatalogCategory$ = command(
 export const artifactLibraryCollection$ = pageCatalog.collection$;
 
 export const setArtifactLibraryCollection$ = command(
-  ({ set }, collection: ArtifactLibraryCollection) => {
-    set(pageCatalog.setCollection$, collection);
+  ({ set }, collection: ArtifactLibraryCollection, signal: AbortSignal) => {
+    if (signal.aborted) {
+      return;
+    }
+    set(pageCatalog.setCollection$, collection, signal);
     set(writeArtifactCatalogQueryToRoute$, false);
   },
 );
 
 export const clearArtifactLibraryFilters$ = command(
   async ({ set }, signal: AbortSignal) => {
-    set(pageCatalog.setCollection$, "all");
-    set(pageCatalog.setCategory$, null);
+    signal.throwIfAborted();
+    set(pageCatalog.setCollection$, "all", signal);
+    set(pageCatalog.setCategory$, null, signal);
     const update = set(pageCatalog.setSearch$, "", signal);
     set(writeArtifactCatalogQueryToRoute$, true);
     await update;
@@ -157,8 +163,11 @@ export const setArtifactCatalogSearch$ = command(
 export const artifactCatalogDirection$ = pageCatalog.direction$;
 
 export const setArtifactCatalogDirection$ = command(
-  ({ set }, direction: ArtifactCatalogDirection) => {
-    set(pageCatalog.setDirection$, direction);
+  ({ set }, direction: ArtifactCatalogDirection, signal: AbortSignal) => {
+    if (signal.aborted) {
+      return;
+    }
+    set(pageCatalog.setDirection$, direction, signal);
     set(writeArtifactCatalogQueryToRoute$, false);
   },
 );
@@ -280,28 +289,33 @@ export const rememberArtifactCatalogScrollTarget$ = command(
   },
 );
 
-export const closeArtifactCatalogPreview$ = command(({ get, set }) => {
-  const previewTrigger = get(internalPreviewTrigger$);
-  set(internalPreviewTrigger$, null);
-  set(updatePanelParams$, new URLSearchParams());
-  if (get(pathname$) === ROUTES.artifacts) {
-    const viewport = get(artifactCatalogViewport$);
-    animationFrame(
-      () => {
-        if (get(artifactCatalogSidebar.open$)) {
-          return;
-        }
-        const target = previewTrigger?.isConnected
-          ? previewTrigger
-          : viewport?.isConnected
-            ? viewport
-            : null;
-        target?.focus({ preventScroll: true });
-      },
-      { signal: get(pageSignal$) },
-    );
-  }
-});
+export const closeArtifactCatalogPreview$ = command(
+  ({ get, set }, signal: AbortSignal) => {
+    if (signal.aborted) {
+      return;
+    }
+    const previewTrigger = get(internalPreviewTrigger$);
+    set(internalPreviewTrigger$, null);
+    set(updatePanelParams$, new URLSearchParams());
+    if (get(pathname$) === ROUTES.artifacts) {
+      const viewport = get(artifactCatalogViewport$);
+      animationFrame(
+        () => {
+          if (get(artifactCatalogSidebar.open$)) {
+            return;
+          }
+          const target = previewTrigger?.isConnected
+            ? previewTrigger
+            : viewport?.isConnected
+              ? viewport
+              : null;
+          target?.focus({ preventScroll: true });
+        },
+        { signal },
+      );
+    }
+  },
+);
 
 export const openArtifactFromTrigger$ = command(
   ({ get, set }, artifactId: string, trigger: HTMLElement) => {
