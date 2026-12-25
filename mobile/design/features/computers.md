@@ -210,10 +210,13 @@ probes.
   (the client needs an update, the computer is not connected, Mac permissions
   are missing, or it offers no session) and offers `Check connection` to refresh
   the directory and host status.
-- **Agent access:** A `shield-check` row `Computer access` with the current
-  policy and a chevron, `Stop network access` below it while network forwarding
-  is allowed, and the scope footnote explaining that the setting applies to the
-  agent across chats without restricting personal use. See
+- **Agent access:** A `shield-check` row (`Computer access` with the current
+  policy and a chevron; on iOS, titled `Network access` without a control-policy
+  value when only network forwarding is active), `Stop network access` (shown as
+  a second row below `Computer access` on Android, or inside the access choices
+  sheet on iOS while network forwarding is active), and the scope footnote
+  explaining that the setting applies to the agent across chats without
+  restricting personal use. See
   [Agent access policy](#agent-access-policy).
 - **Connection details:** `System`, `Client` (product and version), `Sharing`,
   and `Last seen` while an owned computer is not online. Individual connections
@@ -300,7 +303,9 @@ probes.
 - Opening the row presents grouped choices (`shared adaptive panel` on Android;
   medium/large sheet on iOS): `Ask every time` (or stopping the current access
   and asking again), the workspace-permitted durations (each with a chevron),
-  and `Block access`. Asking and blocking apply at once.
+  and `Block access` (plus `Stop network access` on iOS while network forwarding
+  is active, dismissing only after a successful write). Asking, blocking, and
+  stopping network access apply at once.
 - Choosing a duration first advances the sheet/panel to `Allow agent access?`:
   the computer, the duration, and what the agent will be able to do. Only
   `Confirm access` grants it; `Choose a different duration` and Back return to
