@@ -7,14 +7,8 @@ import ai.okou.android.chat.ConversationCodeVisit
 import ai.okou.android.chat.ConversationFindTarget
 import ai.okou.android.chat.ConversationFindVisit
 import ai.okou.android.chat.ConversationLinkPosition
-import ai.okou.android.verifySavedState
-import android.os.Parcel
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
-import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.text.TextRange
@@ -46,7 +40,7 @@ internal class ConversationSavedStateTest : ActivityComposeFixture() {
         val restoration = StateRestorationTester(compose)
         lateinit var holder: T
         restoration.setContent {
-            ThroughParcel(transform) {
+            TransformSavedState({ parcelRoundTrip(transform(it), javaClass.classLoader) }) {
                 val current = rememberState()
                 SideEffect { holder = current }
             }
@@ -256,30 +250,6 @@ internal class ConversationSavedStateTest : ActivityComposeFixture() {
                 host.visit = findVisit(query = "q".repeat(MAX_SAVED_SEARCH_QUERY_CHARS + 1))
             }
             restore { host -> assertNull(host.visit) }
-        }
-    }
-
-    @Composable
-    private fun ThroughParcel(transform: (Any?) -> Any?, content: @Composable () -> Unit) {
-        val parent = checkNotNull(LocalSaveableStateRegistry.current)
-        val registry =
-            remember(parent) {
-                object : SaveableStateRegistry by parent {
-                    override fun registerProvider(key: String, valueProvider: () -> Any?) =
-                        parent.registerProvider(key) { parcelRoundTrip(transform(valueProvider())) }
-                }
-            }
-        CompositionLocalProvider(LocalSaveableStateRegistry provides registry, content = content)
-    }
-
-    private fun parcelRoundTrip(value: Any?): Any? {
-        val parcel = Parcel.obtain()
-        return try {
-            parcel.writeValue(value)
-            parcel.setDataPosition(0)
-            parcel.readValue(javaClass.classLoader)
-        } finally {
-            parcel.recycle()
         }
     }
 }

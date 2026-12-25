@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.*
 import ai.okou.android.auth.WorkspaceChatModels
 import ai.okou.android.core.ui.R as UiR

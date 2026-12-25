@@ -4,7 +4,6 @@ package ai.okou.android
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
@@ -33,13 +32,13 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.DpRect
-import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -49,7 +48,6 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.rules.ActivityScenarioRule
-import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -96,6 +94,11 @@ internal inline fun withTestMain(dispatcher: TestDispatcher, block: () -> Unit) 
 internal inline fun TestScope.runStep(action: () -> Unit) {
     action()
     runCurrent()
+}
+
+internal inline fun <T> TestScope.expectCurrent(expectation: () -> T): T {
+    runCurrent()
+    return expectation()
 }
 
 internal inline fun <reified T : ViewModel> ViewModelStore.testModel(
@@ -149,6 +152,14 @@ internal interface ComposeRuleFixture {
     fun unmergedTag(name: String) = tag(name, useUnmergedTree = true)
 
     fun partialText(label: String) = text(label, substring = true)
+
+    fun clickThrough(vararg labels: String) {
+        for (label in labels) text(label).performClick()
+    }
+
+    fun clickThrough(vararg nodes: SemanticsNodeInteraction) {
+        for (node in nodes) node.performClick()
+    }
 
     fun awaitLabel(label: String, timeoutMillis: Long = 10_000) =
         awaitMatch(hasText(label), timeoutMillis)
@@ -252,6 +263,12 @@ internal fun ComposeContentTestRule.setSystemThemedContent(content: @Composable 
         OkouTheme(content = content)
     }
 
+/** Keep the observation on the calling test thread after Compose settles. */
+internal inline fun <T> ComposeTestRule.expectAfterIdle(expectation: () -> T): T {
+    waitForIdle()
+    return expectation()
+}
+
 internal inline fun ComposeTestRule.runWithManualClock(block: () -> Unit) =
     runWithManualClockResult(block)
 
@@ -353,20 +370,14 @@ internal fun SemanticsNodeInteraction.press(key: Key): SemanticsNodeInteraction 
 internal fun SemanticsNodeInteraction.selectionRange(): TextRange =
     fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
 
+/** Resolve the expected node or state after dispatching the click. */
+internal inline fun <T> SemanticsNodeInteraction.clickAndExpect(expectation: () -> T): T {
+    performClick()
+    return expectation()
+}
+
 internal fun SemanticsNodeInteraction.textLayoutResult(): TextLayoutResult {
     val layouts = mutableListOf<TextLayoutResult>()
     performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
     return layouts.single()
-}
-
-internal fun verifySavedState(activity: ComponentActivity) {
-    val saved = Bundle()
-    val previousState = activity.lifecycle.currentState
-    try {
-        InstrumentationRegistry.getInstrumentation()
-            .callActivityOnSaveInstanceState(activity, saved)
-    } finally {
-        (activity.lifecycle as? LifecycleRegistry)?.currentState = previousState
-    }
-    ai.okou.android.state.SavedStatePolicy.verify(saved)
 }
