@@ -1840,6 +1840,7 @@
       "notifyRefusalFailed": "Le refus a été enregistré, mais pas envoyé au chat.",
       "openConversation": "Ouvrir la conversation",
       "previous": "Retour",
+      "savedApprovalNote": "Expire après 90 jours. Vous pouvez la révoquer à tout moment dans Google.",
       "selectPlaceholder": "Sélectionner une option",
       "skip": "Passer la question",
       "skipForm": "Tout passer",
@@ -2377,9 +2378,7 @@
       "expiresInHours_other": "Expire dans {{count}} heures",
       "loadFailed": "Impossible de charger le statut de la permission",
       "memberNotFound": "Membre de l’espace de travail indisponible.",
-      "once": "Une fois",
       "otherEndpoints": "autres points de terminaison",
-      "scope": "Portée de l’autorisation",
       "unknown": "Permission inconnue",
       "updated": "Permissions mises à jour",
       "updateFailed": "Impossible de mettre à jour les permissions"

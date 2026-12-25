@@ -1821,6 +1821,7 @@
       "notifyRefusalFailed": "拒否は保存されましたが、チャットに送信できませんでした。",
       "openConversation": "会話を開く",
       "previous": "戻る",
+      "savedApprovalNote": "90日後に期限切れになります。Google でいつでも取り消せます。",
       "selectPlaceholder": "オプションを選択",
       "skip": "この質問をスキップ",
       "skipForm": "すべてスキップ",
@@ -2331,9 +2332,7 @@
       "expiresInHours_other": "{{count}} 時間で期限切れになります",
       "loadFailed": "権限ステータスを読み込めませんでした",
       "memberNotFound": "ワークスペースのメンバーが見つかりません。",
-      "once": "今回のみ",
       "otherEndpoints": "その他のエンドポイント",
-      "scope": "許可の範囲",
       "unknown": "不明な権限",
       "updated": "権限が更新されました",
       "updateFailed": "権限を更新できませんでした"

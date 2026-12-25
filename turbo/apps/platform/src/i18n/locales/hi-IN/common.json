@@ -1826,6 +1826,7 @@
       "notifyRefusalFailed": "इनकार सहेजा गया, पर चैट में भेजा नहीं जा सका।",
       "openConversation": "वार्तालाप खोलें",
       "previous": "पीछे",
+      "savedApprovalNote": "90 दिनों बाद समाप्त हो जाएगा। आप इसे Google में कभी भी रद्द कर सकते हैं।",
       "selectPlaceholder": "कोई विकल्प चुनें",
       "skip": "सवाल छोड़ें",
       "skipForm": "सभी छोड़ें",
@@ -2347,9 +2348,7 @@
       "expiresInHours_other": "{{count}} घंटे में समाप्त होता है",
       "loadFailed": "अनुमति स्थिति लोड नहीं की जा सकी",
       "memberNotFound": "वर्कस्पेस सदस्य उपलब्ध नहीं है।",
-      "once": "एक बार",
       "otherEndpoints": "अन्य समापन बिंदु",
-      "scope": "अनुमति का दायरा",
       "unknown": "अज्ञात अनुमति",
       "updated": "अनुमतियाँ अद्यतन की गईं",
       "updateFailed": "अनुमतियाँ अपडेट नहीं की जा सकीं"

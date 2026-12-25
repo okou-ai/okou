@@ -1276,13 +1276,10 @@ test("Gmail pauses the batch on each Google approval and resumes only that draft
   await expect(
     within(firstReview).findByText("Review Proposal 1"),
   ).resolves.toBeInTheDocument();
-  const scope = within(firstReview).getByLabelText("Permission scope");
-  click(scope);
-  click(await screen.findByText("Always allow for this recipient"));
-  expect(scope).toHaveTextContent("Always allow for this recipient");
-  const allow = await findMailButton("Allow and continue", firstReview);
-  click(allow);
-  click(allow);
+  click(await findMailButton("More options", firstReview));
+  const recipient = await screen.findByText("Always allow for this recipient");
+  click(recipient);
+  click(recipient);
   const recipientReview = await screen.findByRole("dialog", {
     name: "Review permissions",
   });
@@ -1292,10 +1289,7 @@ test("Gmail pauses the batch on each Google approval and resumes only that draft
   expect(
     within(panel).getByRole("progressbar", { hidden: true }),
   ).toHaveAttribute("aria-valuenow", "0");
-  expect(
-    within(recipientReview).getByLabelText("Permission scope"),
-  ).toHaveTextContent("Just once");
-  click(await findMailButton("Allow and continue", recipientReview));
+  click(await findMailButton("Allow once", recipientReview));
   const secondReview = await screen.findByRole("dialog", {
     name: "Review permissions",
   });

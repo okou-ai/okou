@@ -1821,6 +1821,7 @@
       "notifyRefusalFailed": "Penolakan tersimpan, tetapi gagal dikirim ke chat.",
       "openConversation": "Buka percakapan",
       "previous": "Kembali",
+      "savedApprovalNote": "Kedaluwarsa setelah 90 hari. Anda dapat mencabutnya di Google kapan saja.",
       "selectPlaceholder": "Pilih opsi",
       "skip": "Lewati pertanyaan",
       "skipForm": "Lewati semua",
@@ -2331,9 +2332,7 @@
       "expiresInHours_other": "Kedaluwarsa dalam {{count}} jam",
       "loadFailed": "Tidak dapat memuat status izin",
       "memberNotFound": "Anggota ruang kerja tidak tersedia.",
-      "once": "Sekali",
       "otherEndpoints": "endpoint lainnya",
-      "scope": "Cakupan izin",
       "unknown": "Izin tidak dikenal",
       "updated": "Izin diperbarui",
       "updateFailed": "Tidak dapat memperbarui izin"

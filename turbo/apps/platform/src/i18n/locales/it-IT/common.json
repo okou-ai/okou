@@ -1840,6 +1840,7 @@
       "notifyRefusalFailed": "Il rifiuto è stato salvato, ma non inviato alla chat.",
       "openConversation": "Apri conversazione",
       "previous": "Indietro",
+      "savedApprovalNote": "Scade dopo 90 giorni. Puoi revocarla in Google in qualsiasi momento.",
       "selectPlaceholder": "Seleziona un'opzione",
       "skip": "Salta domanda",
       "skipForm": "Salta tutto",
@@ -2377,9 +2378,7 @@
       "expiresInHours_other": "Scade tra {{count}} ore",
       "loadFailed": "Impossibile caricare lo stato dell'autorizzazione",
       "memberNotFound": "Membro dello spazio di lavoro non disponibile.",
-      "once": "Una volta",
       "otherEndpoints": "altri endpoint",
-      "scope": "Ambito dell’autorizzazione",
       "unknown": "Autorizzazione sconosciuta",
       "updated": "Autorizzazioni aggiornate",
       "updateFailed": "Impossibile aggiornare le autorizzazioni"

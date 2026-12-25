@@ -1826,6 +1826,7 @@
       "notifyRefusalFailed": "Could not send the saved refusal to chat.",
       "openConversation": "Open conversation",
       "previous": "Back",
+      "savedApprovalNote": "Expires after 90 days. You can revoke it in Google at any time.",
       "selectPlaceholder": "Select an option",
       "skip": "Skip question",
       "skipForm": "Skip all",
@@ -2347,9 +2348,7 @@
       "expiresInHours_other": "Expires in {{count}} hours",
       "loadFailed": "Couldn't load permission status",
       "memberNotFound": "Workspace member unavailable.",
-      "once": "Just once",
       "otherEndpoints": "other endpoints",
-      "scope": "Permission scope",
       "unknown": "Unknown permission",
       "updated": "Permissions updated",
       "updateFailed": "Couldn't update permissions"

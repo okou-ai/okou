@@ -1840,6 +1840,7 @@
       "notifyRefusalFailed": "Se guardó el rechazo, pero no se pudo enviar al chat.",
       "openConversation": "Abrir conversación",
       "previous": "Atrás",
+      "savedApprovalNote": "Caduca a los 90 días. Puedes revocarlo en Google en cualquier momento.",
       "selectPlaceholder": "Selecciona una opción",
       "skip": "Omitir pregunta",
       "skipForm": "Omitir todo",
@@ -2377,9 +2378,7 @@
       "expiresInHours_other": "Caduca en {{count}} horas",
       "loadFailed": "No se pudo cargar el estado de los permisos",
       "memberNotFound": "El miembro del espacio de trabajo no está disponible.",
-      "once": "Una vez",
       "otherEndpoints": "otros endpoints",
-      "scope": "Alcance del permiso",
       "unknown": "Permiso desconocido",
       "updated": "Permisos actualizados",
       "updateFailed": "No se pudieron actualizar los permisos"
