@@ -35,13 +35,64 @@ internal sealed class ComputerEditor(val deviceId: String) {
         }
     }
 
-    class Sharing(deviceId: String) : ComputerEditor(deviceId) {
+    class Sharing(deviceId: String, val currentUserId: String? = null) : ComputerEditor(deviceId) {
         var draft by mutableStateOf<SharingDraft?>(null)
             private set
 
-        fun edit(next: SharingDraft) {
+        fun form(
+            confirmed: RemoteDeviceSharingAudience,
+            visibleMemberIds: Set<String>?,
+            enabled: Boolean,
+        ): SharingForm = sharingForm(draft, confirmed, visibleMemberIds, enabled)
+
+        fun selectMode(
+            mode: SharingAudienceMode,
+            confirmed: RemoteDeviceSharingAudience,
+            visibleMemberIds: Set<String>?,
+        ) {
+            val base = draft ?: SharingDraft(confirmed)
+            updateDraft(base.copy(mode = mode), confirmed, visibleMemberIds)
+        }
+
+        fun toggleMember(
+            userId: String,
+            checked: Boolean,
+            confirmed: RemoteDeviceSharingAudience,
+            visibleMemberIds: Set<String>?,
+        ) {
+            val current =
+                effectiveSharingMemberIds(
+                    (draft ?: SharingDraft(confirmed)).selectedIds,
+                    visibleMemberIds,
+                )
+            val next = if (checked) current + userId else current - userId
+            updateDraft(
+                SharingDraft(SharingAudienceMode.Members, next),
+                confirmed,
+                visibleMemberIds,
+            )
+        }
+
+        fun reconcile(
+            confirmed: RemoteDeviceSharingAudience,
+            visibleMemberIds: Set<String>?,
+        ) {
+            val current = draft ?: return
+            if (!sharingForm(current, confirmed, visibleMemberIds, enabled = true).changed) {
+                draft = null
+            }
+        }
+
+        private fun updateDraft(
+            next: SharingDraft,
+            confirmed: RemoteDeviceSharingAudience,
+            visibleMemberIds: Set<String>?,
+        ) {
             result = null
-            draft = next
+            draft =
+                next.takeIf {
+                    sharingForm(it, confirmed, visibleMemberIds, enabled = true).changed
+                }
         }
     }
 }
@@ -64,3 +115,80 @@ internal data class SharingDraft(val mode: SharingAudienceMode, val selectedIds:
         (audience as? RemoteDeviceSharingAudience.Members)?.userIds?.toSet().orEmpty(),
     )
 }
+
+internal data class SharingForm(
+    val mode: SharingAudienceMode,
+    val selectedIds: Set<String>,
+    val audience: RemoteDeviceSharingAudience,
+    val changed: Boolean,
+    val valid: Boolean,
+    val canSave: Boolean,
+)
+
+internal fun visibleSharingMembers(
+    members: List<WorkspaceMemberSummary>?,
+    currentUserId: String?,
+): List<WorkspaceMemberSummary> =
+    members.orEmpty().filterNot { currentUserId != null && it.userId == currentUserId }
+
+internal fun visibleSharingMemberIds(
+    members: List<WorkspaceMemberSummary>?,
+    currentUserId: String?,
+): Set<String>? =
+    if (members == null) null
+    else visibleSharingMembers(members, currentUserId).mapTo(mutableSetOf()) { it.userId }
+
+internal fun effectiveSharingMemberIds(
+    userIds: Iterable<String>,
+    visibleMemberIds: Set<String>?,
+): Set<String> =
+    if (visibleMemberIds == null) userIds.toSet()
+    else userIds.filterTo(mutableSetOf()) { it in visibleMemberIds }
+
+internal fun sharingForm(
+    draft: SharingDraft?,
+    confirmed: RemoteDeviceSharingAudience,
+    visibleMemberIds: Set<String>?,
+    enabled: Boolean,
+): SharingForm {
+    val active = draft ?: SharingDraft(confirmed)
+    val confirmedAudience = confirmed.effectiveSharingAudience(visibleMemberIds)
+    val selectedIds =
+        when (active.mode) {
+            SharingAudienceMode.Members ->
+                effectiveSharingMemberIds(active.selectedIds, visibleMemberIds)
+            SharingAudienceMode.Private,
+            SharingAudienceMode.Organization -> emptySet()
+        }
+    val audience =
+        when (active.mode) {
+            SharingAudienceMode.Private -> RemoteDeviceSharingAudience.Private
+            SharingAudienceMode.Organization -> RemoteDeviceSharingAudience.Organization
+            SharingAudienceMode.Members ->
+                RemoteDeviceSharingAudience.Members(selectedIds.sorted())
+        }
+    val changed = audience != confirmedAudience
+    val valid =
+        audience !is RemoteDeviceSharingAudience.Members ||
+            audience.userIds.size in 1..RemoteDeviceSharingMaxMembers
+    return SharingForm(
+        mode = active.mode,
+        selectedIds = selectedIds,
+        audience = audience,
+        changed = changed,
+        valid = valid,
+        canSave = enabled && changed && valid,
+    )
+}
+
+private fun RemoteDeviceSharingAudience.effectiveSharingAudience(
+    visibleMemberIds: Set<String>?,
+): RemoteDeviceSharingAudience =
+    when (this) {
+        RemoteDeviceSharingAudience.Private -> RemoteDeviceSharingAudience.Private
+        RemoteDeviceSharingAudience.Organization -> RemoteDeviceSharingAudience.Organization
+        is RemoteDeviceSharingAudience.Members ->
+            RemoteDeviceSharingAudience.Members(
+                effectiveSharingMemberIds(userIds, visibleMemberIds).sorted(),
+            )
+    }
