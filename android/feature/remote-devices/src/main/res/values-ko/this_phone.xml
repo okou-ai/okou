@@ -35,11 +35,14 @@
     <string name="phone_expired">세션이 자동으로 종료되었습니다.</string>
     <string name="phone_disabled">이 버전에서는 온라인으로 전환할 수 없습니다.</string>
     <string name="phone_storage">연결 정보를 읽을 수 없습니다. 다시 시도하세요.</string>
-    <string name="phone_corrupt">연결 정보가 손상되었습니다. 연결을 해제한 후 다시 연결하세요.</string>
+    <string name="phone_corrupt">연결 정보가 손상되었습니다. 연결을 해제하면 이 기기의 기록만 지워집니다. 슬롯을 비우려면 컴퓨터 목록에서 이전 기기를 삭제하세요.</string>
     <string name="phone_limit">빈 기기 슬롯이 없습니다. 먼저 다른 기기를 삭제하세요.</string>
     <string name="phone_upgrade">온라인으로 전환하려면 Okou를 업데이트하세요.</string>
     <string name="phone_sign_in">온라인으로 전환하려면 다시 로그인하세요.</string>
     <string name="phone_denied">이 휴대전화를 온라인으로 전환할 권한이 없습니다.</string>
     <string name="phone_network">네트워크를 확인하고 다시 시도하세요.</string>
     <string name="phone_failed">연결할 수 없습니다. 다시 시도하세요.</string>
+    <string name="phone_permissions">접근 권한</string>
+    <string name="phone_rename">휴대전화 이름 변경</string>
+    <string name="phone_name">휴대전화 이름</string>
 </resources>

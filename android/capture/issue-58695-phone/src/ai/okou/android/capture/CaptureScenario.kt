@@ -3,6 +3,9 @@ package ai.okou.android.capture
 import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.chat.RemoteDeviceAccessTarget
+import ai.okou.android.chat.RemoteDevicePolicyAction
+import ai.okou.android.chat.RemoteDevicePolicyService
+import ai.okou.android.chat.RemoteDeviceServicePolicy
 import ai.okou.android.remotedevices.*
 import ai.okou.android.state.*
 import android.Manifest
@@ -19,6 +22,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
@@ -149,6 +153,10 @@ class CaptureScenario {
             shot("online.png", "Pause")
             nav.await(By.text("Online"))
             val old = stopIntent()
+            scenario.moveToState(Lifecycle.State.CREATED)
+            check(host.state.value.status == AndroidNodeHostStatus.Online)
+            check(stopIntent() == old)
+            scenario.moveToState(Lifecycle.State.RESUMED)
             tap("Pause")
             shot("paused.png", "Resume")
             tap("Resume")
@@ -263,6 +271,15 @@ class CaptureScenario {
                         "Pixel 9",
                         false,
                         isAndroidHost = true,
+                        services =
+                            listOf(
+                                    RemoteDevicePolicyService.EXEC,
+                                    RemoteDevicePolicyService.FS,
+                                    RemoteDevicePolicyService.FORWARD,
+                                )
+                                .map {
+                                    RemoteDeviceServicePolicy(it, RemoteDevicePolicyAction.ASK)
+                                },
                         connections = listOf(RemoteDeviceConnectionInfo("phone", "Pixel 9", null)),
                     )
                 else null,

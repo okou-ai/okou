@@ -124,7 +124,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.time.Instant
 
 const val CloudComputersItemKey = "cloud-computers"
@@ -283,7 +282,7 @@ fun ComputersCatalogBody(
     val showConnect =
         query.isEmpty() && scope != ComputersDirectoryScope.SharedWithMe && model != null
     val phone = model?.phone
-    val localState = phone?.state?.collectAsStateWithLifecycle()?.value
+    val localState = phone?.displayState()
     val localId = localState?.hostId
     val showPhone =
         phone != null &&

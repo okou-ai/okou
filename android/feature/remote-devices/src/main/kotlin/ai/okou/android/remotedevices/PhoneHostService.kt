@@ -3,7 +3,6 @@ package ai.okou.android.remotedevices
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.remotedevices.R
 import android.app.AlarmManager
-import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -167,7 +166,7 @@ class PhoneHostService : Service() {
                 .setContentText(getString(R.string.phone_until, phoneTime(deadline)))
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
-                .setVisibility(Notification.VISIBILITY_PRIVATE)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setOngoing(true)
                 .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
                 .addAction(0, getString(R.string.phone_stop), stop)

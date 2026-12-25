@@ -35,11 +35,14 @@
     <string name="phone_expired">A sessão terminou automaticamente.</string>
     <string name="phone_disabled">Esta versão não permite conectar o celular.</string>
     <string name="phone_storage">Não foi possível ler o vínculo. Tente novamente.</string>
-    <string name="phone_corrupt">O vínculo está corrompido. Desvincule o celular antes de reconectar.</string>
+    <string name="phone_corrupt">O vínculo está corrompido. Desvincular apaga apenas o registro local. Para liberar a vaga, remova o dispositivo antigo da lista de computadores.</string>
     <string name="phone_limit">Não há vagas disponíveis. Remova outro dispositivo primeiro.</string>
     <string name="phone_upgrade">Atualize o Okou para se conectar.</string>
     <string name="phone_sign_in">Faça login novamente para se conectar.</string>
     <string name="phone_denied">Você não tem permissão para conectar este celular.</string>
     <string name="phone_network">Verifique a rede e tente novamente.</string>
     <string name="phone_failed">Não foi possível conectar este celular. Tente novamente.</string>
+    <string name="phone_permissions">Permissões</string>
+    <string name="phone_rename">Renomear celular</string>
+    <string name="phone_name">Nome do celular</string>
 </resources>

@@ -35,11 +35,14 @@
     <string name="phone_expired">已到設定時間，這支手機已下線。</string>
     <string name="phone_disabled">目前版本尚不支援上線。</string>
     <string name="phone_storage">無法讀取連結資訊，請再試一次。</string>
-    <string name="phone_corrupt">連結資訊已損毀。請先解除連結，再重新上線。</string>
+    <string name="phone_corrupt">連結資訊已損毀。解除連結只會清除本機記錄。如需釋出名額，請在電腦清單中移除原裝置。</string>
     <string name="phone_limit">裝置名額已滿，請先移除其他裝置。</string>
     <string name="phone_upgrade">請更新 Okou 後再上線。</string>
     <string name="phone_sign_in">請重新登入後再上線。</string>
     <string name="phone_denied">你沒有讓這支手機上線的權限。</string>
     <string name="phone_network">請檢查網路後再試一次。</string>
     <string name="phone_failed">這支手機無法上線，請再試一次。</string>
+    <string name="phone_permissions">存取權限</string>
+    <string name="phone_rename">重新命名手機</string>
+    <string name="phone_name">手機名稱</string>
 </resources>

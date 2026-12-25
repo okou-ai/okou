@@ -589,12 +589,13 @@ class AndroidNodeHostController(
                     transport = identity.registration,
                 )
             pendingUnregister = registered.hostId to registered.connectionGeneration
-            synchronized(stateLock) {
-                if (!closed) lastKnownHostId = registered.hostId
-            }
-            if (!isCurrent(currentGeneration)) return
-
-            withContext(dispatcher) {
+            // Registration has consumed a slot even if Stop won the race. Stop and Unlink
+            // join this job before publishing or clearing the link. Neither can revive it.
+            withContext(NonCancellable + dispatcher) {
+                synchronized(stateLock) {
+                    if (closed) return@withContext
+                    lastKnownHostId = registered.hostId
+                }
                 identityStore.updateHostId(stored.installationId, registered.hostId)
             }
             if (!isCurrent(currentGeneration)) return

@@ -376,6 +376,13 @@ class AndroidNodeHostControllerTest {
         assertTrue(engine.startedParams.isEmpty())
         assertEquals(listOf("late-host" to 9L), api.unregisterCalls)
         assertStatus(controller, AndroidNodeHostStatus.Idle)
+        val (reopened, coldApi, coldEngine) = newController()
+        reopened.restoreLink()
+        assertEquals("late-host", reopened.state.value.hostId)
+        assertStatus(reopened, AndroidNodeHostStatus.Idle)
+        assertTrue(coldApi.registerCalls.isEmpty())
+        assertTrue(coldEngine.createdIdentities.isEmpty())
+        reopened.close()
 
         // Also verify a late realtimeToken response from a retired session never calls reply().
         val tokenGate = CompletableDeferred<ByteArray>()

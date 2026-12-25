@@ -309,19 +309,20 @@ class RemoteDeviceDirectoryModel(
     init {
         if (phone != null) {
             viewModelScope.launch {
-                var linked: String? = null
+                var previous = AndroidNodeHostState()
                 phone.state.collect { current ->
                     val id = current.hostId
                     if (
-                        id != linked &&
+                        id != previous.hostId &&
                             id != null &&
-                            current.status != AndroidNodeHostStatus.Idle &&
+                            (current.status != AndroidNodeHostStatus.Idle ||
+                                previous.status != AndroidNodeHostStatus.Idle) &&
                             authorized()
                     ) {
                         onExternalChange()
                         onDirectoryMutated()
                     }
-                    linked = id
+                    previous = current
                 }
             }
         }

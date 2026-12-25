@@ -111,7 +111,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.time.TimeMark
 import kotlinx.coroutines.launch
 
@@ -164,7 +163,7 @@ fun ComputerDetailHost(
                 state,
             )
         val host = model?.phone
-        val local = host?.state?.collectAsStateWithLifecycle()?.value
+        val local = host?.displayState()
         val localId = local?.hostId
         val linked = displayedState.deviceById(localId)
         val phone = host?.takeIf {
@@ -634,6 +633,7 @@ fun ComputerDetailHost(
                     if (editor is ComputerEditor.Rename) {
                         ComputerRenameDialog(
                             editor = editor,
+                            local = phone != null,
                             confirmedName = device.displayName,
                             saving = renamePending,
                             actionsEnabled = actionsEnabled,
@@ -661,7 +661,12 @@ fun ComputerDetailHost(
                                 model.unlinkPhone { onDeleted(selectedId) }
                             },
                         ) {
-                            Text(stringResource(R.string.phone_unlink_body))
+                            Text(
+                                stringResource(
+                                    if (phone.notice == PhoneNotice.Corrupt) R.string.phone_corrupt
+                                    else R.string.phone_unlink_body,
+                                ),
+                            )
                         }
                     } else if (deleteVisible) {
                         OkouConfirmationDialog(
@@ -790,7 +795,7 @@ private fun ComputerManageMenu(
     if (onNewChat == null && onUsage == null && !device.canManage) return
     val newChat = stringResource(R.string.computer_new_chat)
     val usage = stringResource(R.string.computer_usage)
-    val rename = stringResource(R.string.computers_rename)
+    val rename = stringResource(if (local) R.string.phone_rename else R.string.computers_rename)
     val delete = stringResource(if (local) R.string.phone_unlink else R.string.computers_delete)
     SettingsMenuTrigger(
         enabled = enabled && !busy,
@@ -838,7 +843,9 @@ private fun ComputerManageMenu(
             } else {
                 Icon(
                     painterResource(UiR.drawable.okou_ic_more_vert),
-                    stringResource(R.string.computers_manage),
+                    stringResource(
+                        if (local) UiR.string.chat_more_actions else R.string.computers_manage,
+                    ),
                     Modifier.size(OkouIconSize.standard),
                 )
             }
@@ -973,13 +980,17 @@ private fun ComputerAgentAccessSection(
     onStopNetwork: () -> Unit,
 ) {
     SettingsSection(
-        stringResource(R.string.computers_agent_access),
+        stringResource(if (local) R.string.phone_permissions else R.string.computers_agent_access),
         footer =
             stringResource(if (local) R.string.phone_handlers else R.string.computers_access_note),
     ) {
         SettingsGroup {
             SettingsRow(
-                title = stringResource(R.string.computers_computer_access),
+                title =
+                    stringResource(
+                        if (local) R.string.computers_agent_access
+                        else R.string.computers_computer_access,
+                    ),
                 leading = { SettingsIcon(UiR.drawable.okou_ic_shield_check) },
                 value = value,
                 onClick = onOpenAccess,
@@ -1347,6 +1358,7 @@ private fun SharingMembersSkeleton() {
 @Composable
 private fun ComputerRenameDialog(
     editor: ComputerEditor.Rename,
+    local: Boolean,
     confirmedName: String,
     saving: Boolean,
     actionsEnabled: Boolean,
@@ -1386,7 +1398,7 @@ private fun ComputerRenameDialog(
 
     // iOS renames in an alert with one field.
     OkouConfirmationDialog(
-        title = stringResource(R.string.computers_rename),
+        title = stringResource(if (local) R.string.phone_rename else R.string.computers_rename),
         confirm = saveLabel,
         onDismiss = onDismiss,
         onConfirm = submit,
@@ -1397,7 +1409,8 @@ private fun ComputerRenameDialog(
     ) {
         RenameTextField(
             input = draft.input,
-            label = stringResource(R.string.computers_rename_label),
+            label =
+                stringResource(if (local) R.string.phone_name else R.string.computers_rename_label),
             retainedSelection = { editor.selection },
             retainSelection = { editor.selection = it },
             readOnly = !actionsEnabled && !saving,

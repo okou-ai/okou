@@ -35,11 +35,14 @@
     <string name="phone_expired">セッションは自動的に終了しました。</string>
     <string name="phone_disabled">このバージョンではオンラインにできません。</string>
     <string name="phone_storage">リンク情報を読み取れません。再試行してください。</string>
-    <string name="phone_corrupt">リンク情報が壊れています。リンクを解除してから再接続してください。</string>
+    <string name="phone_corrupt">リンク情報が壊れています。解除すると、この端末の記録だけが消去されます。枠を空けるには、コンピューターの一覧から元の端末を削除してください。</string>
     <string name="phone_limit">デバイス枠に空きがありません。先に別のデバイスを削除してください。</string>
     <string name="phone_upgrade">Okou を更新してから接続してください。</string>
     <string name="phone_sign_in">もう一度ログインしてから接続してください。</string>
     <string name="phone_denied">この端末をオンラインにする権限がありません。</string>
     <string name="phone_network">ネットワークを確認して再試行してください。</string>
     <string name="phone_failed">接続できませんでした。再試行してください。</string>
+    <string name="phone_permissions">アクセス権限</string>
+    <string name="phone_rename">端末名を変更</string>
+    <string name="phone_name">端末名</string>
 </resources>

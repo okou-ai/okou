@@ -1,6 +1,9 @@
 package ai.okou.android.remotedevices
 
 import ai.okou.android.*
+import ai.okou.android.chat.RemoteDevicePolicyAction
+import ai.okou.android.chat.RemoteDevicePolicyService
+import ai.okou.android.chat.RemoteDeviceServicePolicy
 import ai.okou.android.state.ComputersDirectoryScope
 import android.content.ClipData
 import android.os.PersistableBundle
@@ -62,7 +65,32 @@ internal class ComputerToolsUiTest {
         val phone = ThisPhone(host, true)
         val service = RemoteDeviceDirectoryFixture.FakeService()
         service.listDevicesHandler = {
-            listOfNotNull(phone.state.value.hostId?.let { phoneEntry("Pixel").copy(id = it) })
+            listOfNotNull(
+                phone.state.value.hostId?.let { id ->
+                    RemoteDeviceItem(
+                        id = id,
+                        displayName = "Pixel",
+                        isAndroidHost = true,
+                        accessAllowed = true,
+                        connections = listOf(RemoteDeviceConnectionInfo(id, "Pixel", null)),
+                        services =
+                            listOf(
+                                RemoteDeviceServicePolicy(
+                                    RemoteDevicePolicyService.FS,
+                                    RemoteDevicePolicyAction.ALLOW,
+                                ),
+                                RemoteDeviceServicePolicy(
+                                    RemoteDevicePolicyService.EXEC,
+                                    RemoteDevicePolicyAction.ASK,
+                                ),
+                                RemoteDeviceServicePolicy(
+                                    RemoteDevicePolicyService.FORWARD,
+                                    RemoteDevicePolicyAction.ASK,
+                                ),
+                            ),
+                    )
+                },
+            )
         }
         val model =
             RemoteDeviceDirectoryModel(
@@ -106,9 +134,15 @@ internal class ComputerToolsUiTest {
             compose.onNodeWithText("Paused").assertExists()
             compose.onNodeWithText("Go offline").performClick()
             compose.onNodeWithTag("computer-manage").performClick()
-            compose.onNodeWithText("Rename computer").performClick()
+            compose.onNodeWithText("Rename phone").performClick()
             compose.onNodeWithTag("computer-rename-input").assertExists()
             compose.onNodeWithText("Cancel").performClick()
+            compose.onNodeWithTag("computer-agent-access-row").performScrollTo().performClick()
+            compose.onNodeWithText("Allow for 1 hour").assertDoesNotExist()
+            compose.onNodeWithText("Stop access and ask every time").performClick()
+            compose.runOnIdle {
+                assertEquals(RemoteDevicePolicyChoice.Ask, service.policyCalls.single().third)
+            }
             compose
                 .onNodeWithText("This device still uses 1 slot.", substring = true)
                 .performScrollTo()

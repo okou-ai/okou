@@ -35,11 +35,14 @@
     <string name="phone_expired">La sesión finalizó automáticamente.</string>
     <string name="phone_disabled">Esta versión no permite conectar el teléfono.</string>
     <string name="phone_storage">No se pudo leer el vínculo. Inténtalo de nuevo.</string>
-    <string name="phone_corrupt">El vínculo está dañado. Desvincula el teléfono antes de volver a conectarlo.</string>
+    <string name="phone_corrupt">El vínculo está dañado. Al desvincular solo se borra el registro local. Para liberar la plaza, quita el dispositivo anterior de la lista de ordenadores.</string>
     <string name="phone_limit">No quedan plazas. Quita otro dispositivo primero.</string>
     <string name="phone_upgrade">Actualiza Okou para conectarte.</string>
     <string name="phone_sign_in">Inicia sesión de nuevo para conectarte.</string>
     <string name="phone_denied">No tienes permiso para conectar este teléfono.</string>
     <string name="phone_network">Comprueba la red e inténtalo de nuevo.</string>
     <string name="phone_failed">No se pudo conectar este teléfono. Inténtalo de nuevo.</string>
+    <string name="phone_permissions">Permisos</string>
+    <string name="phone_rename">Cambiar nombre del teléfono</string>
+    <string name="phone_name">Nombre del teléfono</string>
 </resources>

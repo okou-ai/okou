@@ -47,6 +47,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 // Only a local navigation key. Server operations always use an owned directory row.
 internal const val ThisPhoneId = "local:this-phone"
@@ -56,6 +57,13 @@ internal fun phoneEntry(name: String) =
 
 internal fun RemoteDeviceItem.isThisPhone(localId: String?) =
     id == localId && canManage && isAndroidHost
+
+@Composable
+internal fun ThisPhone.displayState(): AndroidNodeHostState {
+    val current by state.collectAsStateWithLifecycle()
+    return if (promoting) AndroidNodeHostState(AndroidNodeHostStatus.Starting, current.hostId)
+    else current
+}
 
 @StringRes
 internal fun AndroidNodeHostStatus.phoneLabel(): Int =
@@ -84,7 +92,7 @@ internal fun PhoneActions(
 ) {
     val context = LocalContext.current
     var confirm by remember(phone) { mutableStateOf(false) }
-    var requesting by remember(phone) { mutableStateOf(false) }
+    var requesting by remember(phone, phone.deadline) { mutableStateOf(false) }
     val permission =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (requesting) {

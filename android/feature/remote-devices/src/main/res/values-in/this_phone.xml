@@ -35,11 +35,14 @@
     <string name="phone_expired">Sesi berakhir otomatis.</string>
     <string name="phone_disabled">Versi ini tidak mendukung koneksi ponsel.</string>
     <string name="phone_storage">Tautan tidak dapat dibaca. Coba lagi.</string>
-    <string name="phone_corrupt">Tautan rusak. Lepas tautan ponsel sebelum menghubungkannya kembali.</string>
+    <string name="phone_corrupt">Tautan rusak. Melepas tautan hanya menghapus catatan lokal. Hapus perangkat lama dari daftar komputer untuk mengosongkan slot.</string>
     <string name="phone_limit">Slot perangkat penuh. Hapus perangkat lain terlebih dahulu.</string>
     <string name="phone_upgrade">Perbarui Okou agar bisa online.</string>
     <string name="phone_sign_in">Masuk lagi agar bisa online.</string>
     <string name="phone_denied">Anda tidak punya izin untuk menghubungkan ponsel ini.</string>
     <string name="phone_network">Periksa jaringan dan coba lagi.</string>
     <string name="phone_failed">Ponsel tidak dapat terhubung. Coba lagi.</string>
+    <string name="phone_permissions">Izin</string>
+    <string name="phone_rename">Ganti nama ponsel</string>
+    <string name="phone_name">Nama ponsel</string>
 </resources>

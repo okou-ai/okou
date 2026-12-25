@@ -35,11 +35,14 @@
     <string name="phone_expired">Die Sitzung wurde automatisch beendet.</string>
     <string name="phone_disabled">Diese Version unterstützt den Onlinezugriff nicht.</string>
     <string name="phone_storage">Verknüpfung konnte nicht gelesen werden. Versuche es erneut.</string>
-    <string name="phone_corrupt">Die Verknüpfung ist beschädigt. Hebe sie auf, bevor du dich erneut verbindest.</string>
+    <string name="phone_corrupt">Die Verknüpfung ist beschädigt. Beim Aufheben wird nur der lokale Eintrag gelöscht. Entferne das alte Gerät aus der Computerliste, um den Platz freizugeben.</string>
     <string name="phone_limit">Kein Geräteplatz frei. Entferne zuerst ein anderes Gerät.</string>
     <string name="phone_upgrade">Aktualisiere Okou, um online zu gehen.</string>
     <string name="phone_sign_in">Melde dich erneut an, um online zu gehen.</string>
     <string name="phone_denied">Du hast keine Berechtigung, dieses Smartphone online zu bringen.</string>
     <string name="phone_network">Prüfe deine Netzwerkverbindung und versuche es erneut.</string>
     <string name="phone_failed">Verbindung fehlgeschlagen. Versuche es erneut.</string>
+    <string name="phone_permissions">Berechtigungen</string>
+    <string name="phone_rename">Smartphone umbenennen</string>
+    <string name="phone_name">Name des Smartphones</string>
 </resources>

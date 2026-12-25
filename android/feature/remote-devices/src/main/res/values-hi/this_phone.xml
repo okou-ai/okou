@@ -35,11 +35,14 @@
     <string name="phone_expired">सेशन अपने आप खत्म हो गया।</string>
     <string name="phone_disabled">इस वर्शन में ऑनलाइन नहीं जा सकते।</string>
     <string name="phone_storage">लिंक पढ़ा नहीं जा सका। फिर कोशिश करें।</string>
-    <string name="phone_corrupt">लिंक खराब है। फिर से कनेक्ट करने से पहले फ़ोन का लिंक हटाएँ।</string>
+    <string name="phone_corrupt">लिंक खराब है। लिंक हटाने पर सिर्फ़ लोकल रिकॉर्ड मिटेगा। स्लॉट खाली करने के लिए कंप्यूटर की सूची से पुराना डिवाइस हटाएँ।</string>
     <string name="phone_limit">कोई स्लॉट खाली नहीं है। पहले कोई दूसरा डिवाइस हटाएँ।</string>
     <string name="phone_upgrade">ऑनलाइन होने के लिए Okou अपडेट करें।</string>
     <string name="phone_sign_in">ऑनलाइन होने के लिए फिर से साइन इन करें।</string>
     <string name="phone_denied">आपको इस फ़ोन को ऑनलाइन करने की अनुमति नहीं है।</string>
     <string name="phone_network">नेटवर्क जाँचें और फिर कोशिश करें।</string>
     <string name="phone_failed">फ़ोन ऑनलाइन नहीं हो सका। फिर कोशिश करें।</string>
+    <string name="phone_permissions">अनुमतियाँ</string>
+    <string name="phone_rename">फ़ोन का नाम बदलें</string>
+    <string name="phone_name">फ़ोन का नाम</string>
 </resources>

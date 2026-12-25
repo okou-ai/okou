@@ -35,11 +35,14 @@
     <string name="phone_expired">The session ended automatically.</string>
     <string name="phone_disabled">Going online is unavailable in this build.</string>
     <string name="phone_storage">Couldn’t read the saved link. Try again.</string>
-    <string name="phone_corrupt">The saved link is damaged. Unlink this phone before connecting again.</string>
+    <string name="phone_corrupt">The saved link is damaged. Unlinking clears only the local record. To free a slot, remove the old device from Computers.</string>
     <string name="phone_limit">No device slots left. Remove another device first.</string>
     <string name="phone_upgrade">Update Okou to go online.</string>
     <string name="phone_sign_in">Sign in again to go online.</string>
     <string name="phone_denied">You don’t have permission to bring this phone online.</string>
     <string name="phone_network">Check your network and try again.</string>
     <string name="phone_failed">Couldn’t bring this phone online. Try again.</string>
+    <string name="phone_permissions">Permissions</string>
+    <string name="phone_rename">Rename phone</string>
+    <string name="phone_name">Phone name</string>
 </resources>
