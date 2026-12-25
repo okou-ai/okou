@@ -6,7 +6,10 @@ import {
   remoteApprovalScope,
   type ApprovalService,
 } from "@okouai/api-contracts/validators/remote-device-approval";
-import { accessDurations } from "@okouai/api-contracts/validators/computer-access";
+import {
+  accessDurations,
+  type ComputerAccessDuration,
+} from "@okouai/api-contracts/validators/computer-access";
 import {
   createRemoteApprovalDuration,
   createRemoteBatchSignals,
@@ -253,7 +256,12 @@ function createRemoteDeviceApprovalSignals(
     }
   });
   const confirm$ = command(
-    async ({ get, set }, step: ApprovalStep, signal: AbortSignal) => {
+    async (
+      { get, set },
+      step: ApprovalStep,
+      duration: ComputerAccessDuration,
+      signal: AbortSignal,
+    ) => {
       if (get(cancelled$)) {
         return;
       }
@@ -270,12 +278,13 @@ function createRemoteDeviceApprovalSignals(
       if (step === "continuation") {
         set(reloadReceipt$);
       } else {
-        const duration = get(duration$);
         if (
           !accessDurations(current.device.accessDurations).includes(duration)
         ) {
           return;
         }
+        // The label names this duration while it is saved and after a failure.
+        set(selectDuration$, duration);
         set(recordSaveAttempt$);
         if (!(await set(reverify$, signal))) {
           return;
@@ -318,7 +327,6 @@ function createRemoteDeviceApprovalSignals(
   return {
     action,
     duration$,
-    selectDuration$,
     batch: action.batch
       ? createRemoteBatchSignals(action.batch, receipts$)
       : undefined,
