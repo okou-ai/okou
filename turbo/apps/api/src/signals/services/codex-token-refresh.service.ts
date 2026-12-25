@@ -24,7 +24,6 @@ import {
   type SQL,
 } from "drizzle-orm";
 
-import { optionalEnv } from "../../lib/env";
 import { logger } from "../../lib/log";
 import { deadlineAfter, now } from "../../lib/time";
 import { rootSignal$ } from "../context/root";
@@ -50,6 +49,7 @@ import {
   runSubscriptionQuery$,
   type PersonalSubscriptionSecretWrite,
 } from "./personal-subscription-refresh-persistence.service";
+import { subscriptionOAuthClientId } from "./subscription-oauth-client-id";
 
 const L = logger("codex-token-refresh");
 
@@ -978,17 +978,7 @@ export const refreshCodexAccountOnDemand$ = command(
       return outcome;
     }
 
-    const clientId = optionalEnv("CODEX_OAUTH_CLIENT_ID")?.trim();
-    if (!clientId) {
-      L.warn(
-        "CODEX_OAUTH_CLIENT_ID is not configured; skipping on-demand Codex refresh",
-        {
-          accountId: args.accountId,
-          orgId: args.orgId,
-        },
-      );
-      return { kind: "refresh-failed" };
-    }
+    const clientId = subscriptionOAuthClientId("CODEX_OAUTH_CLIENT_ID");
 
     // Upstream token exchange and DB publication follow the API root lifecycle
     // so a rotated refresh token is persisted even if the HTTP caller aborts.

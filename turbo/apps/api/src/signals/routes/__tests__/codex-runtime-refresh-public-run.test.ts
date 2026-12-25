@@ -6,7 +6,7 @@ import {
 } from "@okouai/api-contracts/contracts/personal-model-providers";
 import type { SecretConnectorMetadata } from "@okouai/api-contracts/contracts/runners";
 import { webhookSubscriptionUsageContract } from "@okouai/api-contracts/contracts/webhooks";
-import { HttpResponse } from "msw";
+import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -31,6 +31,7 @@ import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { codexRefreshHandler } from "./helpers/codex-refresh";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRouteMocks } from "./helpers/route-test";
+import { mockSecretKmsApplicationEnvHttp } from "./helpers/secret-kms-http";
 
 const context = testContext();
 const mocks = createRouteMocks(context);
@@ -860,16 +861,22 @@ describe("Codex runtime OAuth refresh", () => {
       accessTokenExpiresAt: expFutureSeconds,
       idTokenExpiresAt: expFutureSeconds,
     });
-    await runs.createPersonalModelProvider(memberA.actor, {
-      type: "codex-oauth-token",
-      authMethod: "auth_json",
-      secrets: { CODEX_AUTH_JSON: authJson },
-    });
-    await runs.createPersonalModelProvider(memberB.actor, {
-      type: "codex-oauth-token",
-      authMethod: "auth_json",
-      secrets: { CODEX_AUTH_JSON: authJson },
-    });
+    const { providerId: idA } = await runs.createPersonalModelProvider(
+      memberA.actor,
+      {
+        type: "codex-oauth-token",
+        authMethod: "auth_json",
+        secrets: { CODEX_AUTH_JSON: authJson },
+      },
+    );
+    const { providerId: idB } = await runs.createPersonalModelProvider(
+      memberB.actor,
+      {
+        type: "codex-oauth-token",
+        authMethod: "auth_json",
+        secrets: { CODEX_AUTH_JSON: authJson },
+      },
+    );
 
     const runA = await memberA.sendChatRun(memberA.actor, {
       model: "gpt-6-sol",
@@ -881,6 +888,45 @@ describe("Codex runtime OAuth refresh", () => {
       prompt: "Concurrent race B loser",
     });
     const execB = await memberB.executionInput(runB.runId);
+
+    // Confirm both bindings so shared usage is visible in Settings > Models
+    // before Race B begins.
+    const usageApp = setupApp({ context, routes: settingsRoutes })(
+      webhookSubscriptionUsageContract,
+    );
+    mockNow(BASE_TIME + 1000);
+    await expect(
+      accept(
+        usageApp.publish({
+          headers: { authorization: `Bearer ${execA.firewallToken}` },
+          body: {
+            accountId: idA,
+            endpoint: "codex_usage",
+            observedAtMs: now(),
+            httpStatus: 200,
+            responseBody: makeChatgptUsageJson(now(), 45),
+          },
+        }),
+        [200],
+      ),
+    ).resolves.toMatchObject({ body: { status: "published" } });
+    mockNow(BASE_TIME + 1500);
+    await expect(
+      accept(
+        usageApp.publish({
+          headers: { authorization: `Bearer ${execB.firewallToken}` },
+          body: {
+            accountId: idB,
+            endpoint: "codex_usage",
+            observedAtMs: now(),
+            httpStatus: 200,
+            responseBody: makeChatgptUsageJson(now(), 45),
+          },
+        }),
+        [200],
+      ),
+    ).resolves.toMatchObject({ body: { status: "published" } });
+    mockNow(BASE_TIME + 2000);
 
     const winnerStarted = createDeferredPromise<void>(context.signal);
     const releaseWinner = createDeferredPromise<void>(context.signal);
@@ -933,11 +979,12 @@ describe("Codex runtime OAuth refresh", () => {
           failureReason: "reconnect_required",
         },
       });
-      const [markedB] = await listPersonalCodex(memberB.actor);
+      const markedB = await getPersonalSubscription(memberB.actor, idB);
       expect(markedB).toMatchObject({
         needsReconnect: true,
         lastRefreshErrorCode: "refresh_token_reused",
       });
+      expect(markedB.subscriptionUsage).toBeUndefined();
 
       // Winner returns from OpenAI and heals all siblings with clearReconnectState: true.
       releaseWinner.resolve(undefined);
@@ -955,15 +1002,17 @@ describe("Codex runtime OAuth refresh", () => {
       throw outcome.error;
     }
 
-    const [healedA] = await listPersonalCodex(memberA.actor);
-    const [healedB] = await listPersonalCodex(memberB.actor);
+    const healedA = await getPersonalSubscription(memberA.actor, idA);
+    const healedB = await getPersonalSubscription(memberB.actor, idB);
     expect(healedA).toMatchObject({
       needsReconnect: false,
       lastRefreshErrorCode: null,
+      subscriptionUsage: { fiveHour: { usedPercent: 45 } },
     });
     expect(healedB).toMatchObject({
       needsReconnect: false,
       lastRefreshErrorCode: null,
+      subscriptionUsage: { fiveHour: { usedPercent: 45 } },
     });
 
     const followUpB = await firewall.requestFirewallAuth(
@@ -1175,5 +1224,101 @@ describe("Codex runtime OAuth refresh", () => {
       [200],
     );
     expect(refreshCalls).toStrictEqual([deadRefreshToken]);
+  });
+
+  it("classifies KMS decryption failures as TOKEN_ACCESS_RESOLUTION_FAILED and OAuth client misconfiguration as 500", async () => {
+    mockSecretKmsApplicationEnvHttp();
+    mockOptionalEnv("CODEX_OAUTH_CLIENT_ID", "codex-runtime-client-id");
+    mockNow(BASE_TIME);
+
+    const owner = await createCodexChatActor();
+    const runs = createRunsApi(context);
+    const firewall = createFirewallApi(context);
+    const refreshToken = `rt_err_boundary_${randomUUID()}`;
+    const expFutureSeconds = Math.floor((BASE_TIME + 5 * DAY_MS) / 1000);
+    await runs.createPersonalModelProvider(owner.actor, {
+      type: "codex-oauth-token",
+      authMethod: "auth_json",
+      secrets: {
+        CODEX_AUTH_JSON: makeCodexAuthJson({
+          accountId: `acct_err_boundary_${randomUUID()}`,
+          email: `err-boundary-${randomUUID()}@example.test`,
+          refreshToken,
+          accessTokenExpiresAt: expFutureSeconds,
+          idTokenExpiresAt: expFutureSeconds,
+        }),
+      },
+    });
+    const run = await owner.sendChatRun(owner.actor, {
+      model: "gpt-6-sol",
+      prompt: "Verify Codex decryption and client misconfiguration errors",
+    });
+    const exec = await owner.executionInput(run.runId);
+
+    const refreshCalls: string[] = [];
+    let failDecrypt = true;
+    server.use(
+      codexRefreshHandler([refreshToken], (token) => {
+        refreshCalls.push(token);
+        return HttpResponse.json({
+          access_token: makeCodexJwt({ exp: expFutureSeconds }),
+          refresh_token: `rt_unused_${randomUUID()}`,
+        });
+      }),
+      http.post("https://kms.us-west-2.amazonaws.com/", ({ request }) => {
+        if (
+          failDecrypt &&
+          request.headers.get("x-amz-target") === "TrentService.Decrypt"
+        ) {
+          return HttpResponse.json(
+            { __type: "InvalidCiphertextException" },
+            {
+              status: 400,
+              headers: { "content-type": "application/x-amz-json-1.1" },
+            },
+          );
+        }
+        return undefined;
+      }),
+    );
+
+    const headers = { authorization: `Bearer ${exec.firewallToken}` };
+    const cachedDecryptFailure = await firewall.requestFirewallAuth(
+      headers,
+      codexFirewallAuthBody(exec, false),
+      [502],
+    );
+    expect(cachedDecryptFailure.body).toMatchObject({
+      error: {
+        code: "TOKEN_ACCESS_RESOLUTION_FAILED",
+        connectors: ["codex-oauth-token"],
+      },
+    });
+
+    const refreshDecryptFailure = await firewall.requestFirewallAuth(
+      headers,
+      codexFirewallAuthBody(exec, true),
+      [502],
+    );
+    expect(refreshDecryptFailure.body).toMatchObject({
+      error: {
+        code: "TOKEN_ACCESS_RESOLUTION_FAILED",
+        connectors: ["codex-oauth-token"],
+      },
+    });
+    expect(refreshCalls).toStrictEqual([]);
+
+    // Missing server OAuth client configuration returns 500, not upstream_provider 502.
+    failDecrypt = false;
+    mockOptionalEnv("CODEX_OAUTH_CLIENT_ID", undefined);
+    const misconfigured = await firewall.requestFirewallAuth(
+      headers,
+      codexFirewallAuthBody(exec, true),
+      [500],
+    );
+    expect(misconfigured.body).toStrictEqual({
+      error: "Internal server error",
+    });
+    expect(refreshCalls).toStrictEqual([]);
   });
 });

@@ -364,7 +364,13 @@ export const markPersonalSubscriptionGrantRejected$ = command(
         needsReconnect: true,
         lastRefreshErrorCode: args.errorCode,
         tokenExpiresAt: null,
-        subscriptionUsageCache: null,
+        // Preserve Codex binding credential state (such as codexWorkspaceConfirmed)
+        // so Race B healing does not hide shared usage in Settings > Models.
+        // While needsReconnect is true, visibleUsage() and reportingAccount()
+        // already exclude the binding, and user reconnect replaces the cache.
+        ...(args.type === "codex-oauth-token"
+          ? {}
+          : { subscriptionUsageCache: null }),
         updatedAt: nowDate(),
       })
       .where(
