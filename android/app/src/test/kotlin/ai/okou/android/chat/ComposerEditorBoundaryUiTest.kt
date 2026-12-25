@@ -4,7 +4,8 @@ import ai.okou.android.ActivityFileFixture
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.MentionDeviceId
 import ai.okou.android.R
-import ai.okou.android.api.CanonicalOptional
+import ai.okou.android.api.generated.AcceptedInput
+import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.CreateThreadRequestReasoningEffort
 import ai.okou.android.api.generated.SendRequestVariant1RunOptionsCodexServiceTier
 import ai.okou.android.api.generated.SendRequestVariant1RunOptionsReasoningEffort
@@ -41,6 +42,7 @@ import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
@@ -303,14 +305,21 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
                     }
                 }
             }
+            val thumbnailTag = "fake-uploaded-thumbnail-file-1"
             waitMainIdle {
-                allUnmergedTags("fake-uploaded-thumbnail-file-1").fetchSemanticsNodes().isNotEmpty()
+                compose
+                    .onAllNodesWithTag(thumbnailTag, useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
             }
             compose.runOnIdle { showThumbnail.value = false }
-            unmergedTag("fake-uploaded-thumbnail-file-1").assertDoesNotExist()
+            unmergedTag(thumbnailTag).assertDoesNotExist()
             compose.runOnIdle { showThumbnail.value = true }
             waitMainIdle {
-                allUnmergedTags("fake-uploaded-thumbnail-file-1").fetchSemanticsNodes().isNotEmpty()
+                compose
+                    .onAllNodesWithTag(thumbnailTag, useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
             }
 
             // Local previewable file routes to host ModalPreview without exposing preview kind.
