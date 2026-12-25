@@ -421,17 +421,3 @@ private fun SlotNote(enabled: Boolean, onUnlink: () -> Unit) {
         style = MaterialTheme.typography.bodyMedium,
     )
 }
-
-@Composable
-internal fun PhoneAccessNotice() {
-    SettingsSection(stringResource(R.string.computers_agent_access)) {
-        SettingsGroup {
-            Text(
-                stringResource(R.string.phone_handlers),
-                Modifier.fillMaxWidth().padding(OkouListDefaults.RowEdge),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}

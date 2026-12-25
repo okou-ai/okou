@@ -29,7 +29,7 @@ use crate::directories::DirectoryBrowser;
 /// Serve one file request within the app's current selection. The future is
 /// dropped on revocation. Keep the work and its resources inside the future.
 pub trait Files: Send + Sync {
-    fn serve<'a>(&'a self, stream: &'a mut IrohBiStream) -> BoxFuture<'a, io::Result<()>>;
+    fn serve(&self, stream: IrohBiStream, expires: u64) -> BoxFuture<'_, io::Result<()>>;
 }
 
 /// Authorize the exact destination and connect on the approved Android network.
@@ -61,12 +61,13 @@ impl Handlers {
     pub(super) async fn serve(
         &self,
         target: Target<'_>,
-        stream: &mut IrohBiStream,
+        mut stream: IrohBiStream,
+        expires: u64,
     ) -> io::Result<()> {
         match target {
             Target::Service(SCOPE_FS) if let Some(files) = &self.files => {
-                write_json(stream, &Control::Opened).await?;
-                return files.serve(stream).await;
+                write_json(&mut stream, &Control::Opened).await?;
+                return files.serve(stream, expires).await;
             }
             Target::Tcp { host, port }
                 if let Some(tcp) = &self.tcp
@@ -75,19 +76,19 @@ impl Handlers {
                 let connect = tcp.connect(SocketAddr::new(ip, port));
                 match timeout(TARGET_CONNECT_TIMEOUT, connect).await {
                     Ok(Ok(mut socket)) => {
-                        write_json(stream, &Control::Opened).await?;
-                        tokio::io::copy_bidirectional(stream, &mut socket).await?;
+                        write_json(&mut stream, &Control::Opened).await?;
+                        tokio::io::copy_bidirectional(&mut stream, &mut socket).await?;
                     }
                     Ok(Err(_)) => {
-                        reject(stream, "refused", "Connection refused").await;
+                        reject(&mut stream, "refused", "Connection refused").await;
                     }
                     Err(_) => {
-                        reject(stream, "timeout", "Connection timed out").await;
+                        reject(&mut stream, "timeout", "Connection timed out").await;
                     }
                 }
             }
             _ => {
-                reject(stream, "policy_denied", "Operation unavailable").await;
+                reject(&mut stream, "policy_denied", "Operation unavailable").await;
             }
         }
         Ok(())

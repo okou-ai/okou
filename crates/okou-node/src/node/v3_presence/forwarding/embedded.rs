@@ -134,7 +134,7 @@ fn open(operation: &str, address: Option<String>) -> OpenPayload {
 struct BlockedFiles(mpsc::UnboundedSender<CancellationToken>);
 
 impl Files for BlockedFiles {
-    fn serve<'a>(&'a self, stream: &'a mut IrohBiStream) -> BoxFuture<'a, io::Result<()>> {
+    fn serve(&self, mut stream: IrohBiStream, _: u64) -> BoxFuture<'_, io::Result<()>> {
         Box::pin(async move {
             let byte = stream.read_u8().await?;
             stream.write_u8(byte).await?;

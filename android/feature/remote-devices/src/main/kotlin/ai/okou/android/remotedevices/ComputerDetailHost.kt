@@ -58,6 +58,7 @@ import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.rememberPaneReadFeedback
 import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.retainLivePageContent
+import ai.okou.android.state.rememberPhoneFilesPage
 import ai.okou.android.workspaceDetailHorizontalInset
 import ai.okou.android.workspaceDetailTopPadding
 import androidx.annotation.StringRes
@@ -168,11 +169,17 @@ fun ComputerDetailHost(
         val device =
             if (phone == null) displayedState.deviceById(selectedId)
             else phone.link.deviceIn(displayedState) ?: phoneEntry(android.os.Build.MODEL)
+        val scroll = rememberScrollState()
+        val folders = phone?.phone?.folders
+        var filesOpen by rememberPhoneFilesPage(model)
+        if (filesOpen && folders != null) {
+            PhoneFilesPage(folders, modifier, actionsEnabled, onBack = { filesOpen = false })
+            return@key
+        }
         val canManagePhone = phone == null || phone.link.canUnlink
         // A phone's cards stand 16 dp from the screen's edges, as every grouped page's do.
         val inset = if (wide) workspaceDetailHorizontalInset(true) else OkouSpace.lg
         val topPadding = workspaceDetailTopPadding(wide)
-        val scroll = rememberScrollState()
         val dates = rememberLocalActivityDates()
         val expiries = remember(device) { device?.timedExpiries().orEmpty() }
         val now = rememberExpiryClock(expiries)
@@ -522,6 +529,8 @@ fun ComputerDetailHost(
                             val canChange = actionsEnabled && !policyPending && !deletePending
                             ComputerAgentAccessSection(
                                 local = phone != null,
+                                files = folders,
+                                onFiles = { filesOpen = true },
                                 value =
                                     remoteDeviceControlPolicyLabel(
                                         controlPolicy ?: RemoteDeviceControlPolicy.Ask,
@@ -544,7 +553,18 @@ fun ComputerDetailHost(
                                     )
                                 },
                             )
-                        } else if (phone != null) PhoneAccessNotice()
+                        } else if (folders != null) {
+                            SettingsSection(
+                                stringResource(R.string.phone_permissions),
+                                footer = stringResource(R.string.phone_handlers),
+                            ) {
+                                SettingsGroup {
+                                    PhoneFilesRow(folders, actionsEnabled && !mutating) {
+                                        filesOpen = true
+                                    }
+                                }
+                            }
+                        }
 
                         if (phone == null)
                             ComputerConnectionDetails(
@@ -966,6 +986,8 @@ private fun ComputerUpdateCard(
 @Composable
 private fun ComputerAgentAccessSection(
     local: Boolean,
+    files: PhoneFolders?,
+    onFiles: () -> Unit,
     value: String,
     networkOn: Boolean,
     pending: Boolean,
@@ -1005,6 +1027,10 @@ private fun ComputerAgentAccessSection(
                 modifier =
                     Modifier.focusRequester(accessFocus).testTag("computer-agent-access-row"),
             )
+            if (files != null) {
+                SettingsDivider()
+                PhoneFilesRow(files, networkEnabled, onFiles)
+            }
             if (networkOn) {
                 SettingsDivider()
                 SettingsRow(

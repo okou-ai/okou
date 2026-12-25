@@ -502,7 +502,10 @@ async fn serve_stream(
         }
     };
     if ctx.kind == NodeKind::Android {
-        return ctx.handlers.serve(target, &mut stream).await;
+        let expires = policy
+            .ticket_exp()
+            .min(policy.access_deadline().unwrap_or(u64::MAX));
+        return ctx.handlers.serve(target, stream, expires).await;
     }
     match target {
         Target::Tcp { host, port } => {

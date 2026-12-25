@@ -406,7 +406,31 @@ to start a bounded Node session.
 The visible app binds a private special-use service and posts its foreground
 notification before registration. If notifications are blocked, an explicit
 in-app session uses the last-window stop path. No session starts at boot or
-resumes after process death. The host has no file or LAN handlers.
+resumes after process death. The host does not forward LAN traffic.
+
+Under **This phone → File access**, select a tree with the Android system
+picker and confirm access. Workspace selections live in a local preferences
+DataStore under `noBackupFilesDir`. The last workspace to remove a tree
+releases its persisted URI permission. Unlinking clears that workspace's
+selection. The phone never requests all-files access.
+
+The embedded V3 `svc:fs` handler requires an authorized session. Its home
+directory exposes opaque mounts for confirmed trees. List, bounded search
+(up to 4,096 entries and 128 directories), streamed reads and single byte
+ranges use the storage provider. The Android search ranks literal matches
+ahead of subsequences and skips hidden and build directories. It does not
+ship the desktop index or matcher. Writes require permission, a writable
+directory descriptor from Android local storage and same-directory atomic
+replacement. A provider's create or rename flag alone is insufficient.
+Other locations display the read-only reason. The host has no shell or
+file deletion command.
+
+On hardware, verify the picker, persisted grants, removal from another
+workspace and renewal after revocation. On a writable local volume, check
+that cancelling a PUT preserves the previous file, and that a completed
+PUT creates or replaces it atomically. Exercise a read-only provider and
+removable storage, including unmounting during a transfer.
+
 Before distribution, verify cutoff enforcement at native request
 and stream boundaries, sleep and network transitions, power and data costs
 on hardware, and foreground-service eligibility.
