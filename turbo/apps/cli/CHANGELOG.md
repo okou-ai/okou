@@ -1,5 +1,15 @@
 # Changelog
 
+## [11.62.22](https://github.com/okou-ai/okou/compare/cli-v11.62.21...cli-v11.62.22) (2026-12-25)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/core bumped to 8.1034.0
+    * @okouai/pi-agent-runtime bumped to 1.59.62
+
 ## [11.62.21](https://github.com/okou-ai/okou/compare/cli-v11.62.20...cli-v11.62.21) (2026-12-25)
 
 

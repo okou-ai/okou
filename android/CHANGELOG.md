@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.214.8](https://github.com/okou-ai/okou/compare/android-v0.214.7...android-v0.214.8) (2026-12-25)
+
+
+### Refactoring
+
+* **android:** isolate editor controls, attachment previews and project selection ([#59571](https://github.com/okou-ai/okou/issues/59571)) ([069bfd9](https://github.com/okou-ai/okou/commit/069bfd95d79c42b019cffe861812f9c953308521))
+
 ## [0.214.7](https://github.com/okou-ai/okou/compare/android-v0.214.6...android-v0.214.7) (2026-12-25)
 
 
