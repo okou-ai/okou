@@ -119,8 +119,7 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
       let paired = sidebar.hasListColumn
       let movingList = paired != (list.parent === container)
       if movingList {
-        // A visible column shares the keyboard with the editor. Keep its footer reachable.
-        list.safeAreaRegions = paired ? .all : .container
+        list.safeAreaRegions = sidebar.followsChatKeyboard ? .all : .container
         container.placeList(list, inColumn: paired)
       }
       let stack = paired ? pages : [container.listPage] + pages

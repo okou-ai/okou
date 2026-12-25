@@ -1,5 +1,5 @@
-import Foundation
 import Observation
+import UIKit
 
 enum WorkspacePage {
   case forYou, chat
@@ -17,6 +17,11 @@ final class SidebarInteraction {
   /// Resizing never selects a row or starts a new feedback visit.
   var hasListColumn: Bool {
     layout == .book || (layout == .columns && (!prefersDetailOnly || isOpen))
+  }
+
+  /// On iPad only the conversation moves above the keyboard.
+  var followsChatKeyboard: Bool {
+    hasListColumn && UIDevice.current.userInterfaceIdiom != .pad
   }
 
   var visiblePages: [WorkspacePage] {
