@@ -56,25 +56,24 @@ internal fun BrowserDateTimeActions(
     val type = field.control.inputType
     val combined = type == InputType.DATETIME_LOCAL
     val current = text.text.toString()
+    val (currentDate, currentTime) =
+        if (combined) splitBrowserDateTime(current) else current to current
     fun update(value: String) {
         text.setTextAndPlaceCursorAtEnd(value)
         change(value)
     }
     ConversationDateTimeActions(
-        date = current.substringBefore('T').takeIf { type == InputType.DATE || combined },
-        time =
-            (if (combined) current.substringAfter('T', "") else current).takeIf {
-                type == InputType.TIME || combined
-            },
+        date = currentDate.takeIf { type == InputType.DATE || combined },
+        time = currentTime.takeIf { type == InputType.TIME || combined },
         enabled = enabled,
         secure = secure,
         clear = if (!field.isRequired && current.isNotEmpty()) ({ update("") }) else null,
         pickDate = { date ->
-            update(if (combined) date + "T" + current.substringAfter('T', "") else date)
+            val time = currentTime.takeIf { browserLocalTime(it) != null }.orEmpty()
+            update(if (combined) date + "T" + time else date)
         },
         pickTime = { time ->
-            val date =
-                current.substringBefore('T').takeIf { browserDateMillis(it) != null }.orEmpty()
+            val date = currentDate.takeIf { browserDateMillis(it) != null }.orEmpty()
             update(if (combined) date + "T" + time else time)
         },
     )
