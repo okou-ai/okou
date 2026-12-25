@@ -39,14 +39,7 @@
         sendBinary(url: url, contentType: "application/zip", data: Self.sampleZipData())
         return
       }
-      if request.httpMethod == "POST", url.lastPathComponent == "send-reviewed",
-        ProcessInfo.processInfo.arguments.contains("--gmail-send-failures"),
-        let index = Self.gmailDraftIDs.firstIndex(
-          of: url.deletingLastPathComponent().lastPathComponent)
-      {
-        sendGmailFailure(url: url, host: host, index: index)
-        return
-      }
+      if sendGmailFailureIfNeeded(url: url, host: host) { return }
       let json = responseJSON(for: url, host: host)
       sendJSON(url: url, body: json)
     }
@@ -218,26 +211,6 @@
 
     // --chat-cards --gmail-drafts exercises the native review with no signed-in account.
     static let gmailDraftIDs = (44...46).map { "75000000-0000-4000-8000-0000000000\($0)" }
-
-    /// Exercise a rejection, an unresolved conflict, and a failure racing a completed send.
-    private func sendGmailFailure(url: URL, host: String, index: Int) {
-      if index == 1 {
-        sendJSON(
-          url: url,
-          body: #"{"error":{"code":"CONFLICT","message":"This draft is no longer available"}}"#,
-          status: 409)
-        return
-      }
-      let message: String
-      if index == 0 {
-        message = "Gmail could not verify the draft. Review it in Gmail."
-      } else {
-        Self.states.withLock { $0[host, default: [:]][Self.gmailDraftIDs[index]] = "sent" }
-        message = "This review expired or the message changed. Refresh it before continuing."
-      }
-      sendJSON(
-        url: url, body: #"{"error":{"code":"BAD_REQUEST","message":"\#(message)"}}"#, status: 400)
-    }
 
     private func gmailDraftJSON(id: String, host: String, trash: Bool) -> String {
       let status = Self.states.withLock { map -> String in
@@ -552,6 +525,36 @@
       data.append(UInt8((value >> 8) & 0xff))
       data.append(UInt8((value >> 16) & 0xff))
       data.append(UInt8((value >> 24) & 0xff))
+    }
+  }
+
+  extension ChatCardsPreviewTransport {
+    /// Opt-in failures for the three local drafts shown by --gmail-drafts.
+    private func sendGmailFailureIfNeeded(url: URL, host: String) -> Bool {
+      guard request.httpMethod == "POST", url.lastPathComponent == "send-reviewed",
+        ProcessInfo.processInfo.arguments.contains("--gmail-send-failures")
+      else { return false }
+      let id = url.deletingLastPathComponent().lastPathComponent
+      let message: String
+      switch id {
+      case Self.gmailDraftIDs[0]:
+        message = "Gmail could not verify the draft. Review it in Gmail."
+      case Self.gmailDraftIDs[1]:
+        sendJSON(
+          url: url,
+          body: #"{"error":{"code":"CONFLICT","message":"This draft is no longer available"}}"#,
+          status: 409)
+        return true
+      case Self.gmailDraftIDs[2]:
+        // The next status check sees a send completed elsewhere.
+        Self.states.withLock { $0[host, default: [:]][id] = "sent" }
+        message = "This review expired or the message changed. Refresh it before continuing."
+      default:
+        return false
+      }
+      sendJSON(
+        url: url, body: #"{"error":{"code":"BAD_REQUEST","message":"\#(message)"}}"#, status: 400)
+      return true
     }
   }
 #endif
