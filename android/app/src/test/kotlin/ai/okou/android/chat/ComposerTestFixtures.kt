@@ -27,17 +27,22 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.ViewModelStore
 import java.io.File
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 
 internal fun emptyComposerMentionDirectory(): ComposerMentionDirectory =
     object : ComposerMentionDirectory {
-        override fun catalog(destination: MentionDestination) =
-            MutableStateFlow(ComposerMentionCatalog())
+        override fun observe(destination: MentionDestination) =
+            ComposerMentionCatalogObservation(
+                initial = ComposerMentionCatalog(),
+                updates = emptyFlow(),
+                currentProject = { null },
+            )
 
-        override fun currentCatalog(destination: MentionDestination) = ComposerMentionCatalog()
+        override fun containsProject(target: ComposerMentionTarget.Project) = false
+
+        override fun containsChat(target: ComposerMentionTarget.Chat) = false
     }
 
 internal fun withDraftComposer(
