@@ -1774,7 +1774,7 @@ class R2CiCacheTest(unittest.TestCase):
                     os.environ[key] = val
 
         try:
-            for job in ("app-jvm-tests", "instrumentation", "module-tests", "lint", "release-smoke-apk", "release-smoke-aab"):
+            for job in ("app-jvm-tests", "instrumentation", "module-tests", "feature-tests", "lint", "release-smoke-apk", "release-smoke-aab"):
                 with_env({"GITHUB_JOB": job})
                 self.assertEqual(MOD.resolve_gradle_seed_family(), job)
 
@@ -1798,7 +1798,7 @@ class R2CiCacheTest(unittest.TestCase):
                     with_env(base_main | {"GITHUB_JOB": job, "SHARD_INDEX": bad_shard})
                     self.assertFalse(MOD.is_gradle_seed_writer(), (job, bad_shard))
 
-            for job in ("module-tests", "lint", "release-smoke-apk", "release-smoke-aab"):
+            for job in ("module-tests", "feature-tests", "lint", "release-smoke-apk", "release-smoke-aab"):
                 for shard in (None, "", "0"):
                     with_env(base_main | {"GITHUB_JOB": job, "SHARD_INDEX": shard})
                     self.assertTrue(MOD.is_gradle_seed_writer(), (job, shard))

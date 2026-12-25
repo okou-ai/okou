@@ -457,12 +457,13 @@ class CacheTest(unittest.TestCase):
         self.assertTrue(self.robolectric_seed_path("4.18.1").is_file())
 
         # Job-scoped parallel restore:
-        # - app-jvm-tests & module-tests get all three seeds
+        # - app-jvm-tests, module-tests & feature-tests get all three seeds
         # - lint gets dependencies-v2 + unit-test-v1 only (no Robolectric SDKs)
         # - release-smoke-apk, release-smoke-aab & instrumentation get dependencies-v2 only
         for job, wants_unit, wants_robo in [
             ("app-jvm-tests", True, True),
             ("module-tests", True, True),
+            ("feature-tests", True, True),
             ("lint", True, False),
             ("release-smoke-aab", False, False),
             ("release-smoke-apk", False, False),

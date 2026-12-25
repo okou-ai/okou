@@ -342,7 +342,7 @@ for event in ['pull_request', 'merge_group', 'push']:
 android = workflow('android')
 android_gate = android['ci-gate-android']
 validation_jobs = [
-    'module-tests', 'lint', 'app-jvm-tests', 'node', 'instrumentation',
+    'module-tests', 'feature-tests', 'lint', 'app-jvm-tests', 'node', 'instrumentation',
     'release-smoke-apk', 'release-smoke-aab',
 ]
 assert {'detect', *validation_jobs} <= set(android_gate['needs'])
