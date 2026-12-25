@@ -644,14 +644,7 @@ class CustomConnectorConversationModelTest {
             ),
         ) {
             val id = "custom-default-changed"
-            openCustomAuth(id, connectRequest("Continue"))
-            customAuth.pause()
-            api.failConnectionsReadStatus = 503
-            customAuth.submitValues(mapOf("api_token" to "tok"))
-            awaitReceiptIdle()
-            model.hideAuthorizationForNavigation()
-
-            api.failConnectionsReadStatus = null
+            hideAfterUnconfirmedWrite(id)
             api.defaultConnectionId = secondConnectionId
             model.onChatChanges(ChatChanges(connectorSlugs = setOf("_crm")))
             assertEquals(secondConnectionId, awaitPhase(id, Phase.Ready).customAccount?.id)
@@ -672,14 +665,7 @@ class CustomConnectorConversationModelTest {
     fun deniedVerificationCannotReuseADefaultSeenDuringAuthorization() =
         runCustomTest(TestApi()) {
             val id = "custom-verification-denied"
-            openCustomAuth(id, connectRequest("Continue"))
-            customAuth.pause()
-            api.failConnectionsReadStatus = 503
-            customAuth.submitValues(mapOf("api_token" to "tok"))
-            awaitReceiptIdle()
-            model.hideAuthorizationForNavigation()
-
-            api.failConnectionsReadStatus = null
+            hideAfterUnconfirmedWrite(id)
             model.onChatChanges(ChatChanges(connectorSlugs = setOf("_crm")))
             val refreshed = awaitPhase(id, Phase.Ready)
             assertTrue(refreshed.customAccount?.connected == true)
@@ -1019,6 +1005,16 @@ class CustomConnectorConversationModelTest {
 
         suspend fun openCustomState(id: String, request: CardRequest) =
             openReady(id, request).let { customAuth.state.first { it != null } }
+
+        suspend fun hideAfterUnconfirmedWrite(id: String) {
+            openCustomAuth(id, connectRequest("Continue"))
+            customAuth.pause()
+            api.failConnectionsReadStatus = 503
+            customAuth.submitValues(mapOf("api_token" to "tok"))
+            awaitReceiptIdle()
+            model.hideAuthorizationForNavigation()
+            api.failConnectionsReadStatus = null
+        }
 
         suspend fun assertReadbackMismatchClearsReconciling() {
             customAuth.submitValues(mapOf("api_token" to "secret-value"))

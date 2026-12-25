@@ -43,10 +43,12 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
 import okhttp3.mockwebserver.MockResponse
+import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
@@ -314,6 +316,31 @@ internal abstract class ActivityComposeFixture : ComposeRuleFixture {
 @RunWith(RobolectricTestRunner::class)
 internal abstract class MainActivityFixture : MainActivityComposeFixture {
     @get:Rule override val compose = createAndroidComposeRule<MainActivity>()
+}
+
+abstract class SettingsTestApplication : TestOkouApplication() {
+    internal val transport = ChatListApiFixture()
+    internal val settings = SettingsApiFixture(transport)
+    internal val fixtureReady = CountDownLatch(1)
+
+    override fun onCreate() {
+        // MainActivity can warm history and read settings before the test method runs.
+        transport.beforeResponse = { check(fixtureReady.await(10, TimeUnit.SECONDS)) }
+        chatService = transport.service
+        recoveryService = transport.service
+        super.onCreate()
+    }
+}
+
+internal abstract class SettingsRootFixture : MainActivityFixture() {
+    protected abstract val app: SettingsTestApplication
+
+    @After
+    fun closeTransport() {
+        val application = app
+        application.fixtureReady.countDown()
+        application.transport.use { compose.activityRule.scenario.close() }
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)

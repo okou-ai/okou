@@ -9,6 +9,14 @@ import kotlin.time.Instant
 import org.junit.Assert.*
 import org.junit.Test
 
+internal fun usageProvider(id: String, credits: Double, kind: String, displayName: String? = null) =
+    CreditUsageProviderBreakdown(
+        id,
+        displayName,
+        credits,
+        listOf(CreditUsageKindCount(kind, credits)),
+    )
+
 class CreditUsagePresentationTest {
     @Test
     fun neverExpiresMatchesAutoRechargeAndHundredYearHorizon() {
@@ -104,29 +112,22 @@ class CreditUsagePresentationTest {
 
     @Test
     fun buildCreditUsageDisplaySegmentsMovesDataSearchFromOtherToConnectorOnce() {
-        fun provider(id: String, credits: Double, kind: String, displayName: String? = null) =
-            CreditUsageProviderBreakdown(
-                id,
-                displayName,
-                credits,
-                listOf(CreditUsageKindCount(kind, credits)),
-            )
         val breakdown =
             listOf(
                 CreditUsageKindBreakdown(
                     Kind.MODEL,
                     50.0,
                     listOf(
-                        provider("auto", 30.0, "model"),
-                        provider("claude-sonnet-4", 20.0, "model", "Claude Sonnet 4"),
+                        usageProvider("auto", 30.0, "model"),
+                        usageProvider("claude-sonnet-4", 20.0, "model", "Claude Sonnet 4"),
                     ),
                 ),
                 CreditUsageKindBreakdown(
                     Kind.OTHER,
                     25.0,
                     listOf(
-                        provider("exa", 15.0, "web-search"),
-                        provider("custom-tool", 10.0, "other"),
+                        usageProvider("exa", 15.0, "web-search"),
+                        usageProvider("custom-tool", 10.0, "other"),
                     ),
                 ),
             )

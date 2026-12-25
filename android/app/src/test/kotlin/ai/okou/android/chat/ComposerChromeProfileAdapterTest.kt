@@ -269,31 +269,18 @@ internal class ComposerChromeProfileAdapterTest {
     }
 
     @Test
-    fun ineligibleDevicesAndMalformedDiscoveryResultsFailClosedWithoutExtraTransportCalls() {
+    fun malformedProfileIsRejectedAfterOneDiscovery() {
         val discoveryCalls = AtomicInteger()
-        var currentDevices = listOf(allowedDevice(sharedWithMe = true))
-        var discovered = listOf(work)
         withAdapter(
-            devices = { currentDevices },
             discover = { _, _ ->
                 discoveryCalls.incrementAndGet()
-                discovered
+                listOf(ComputerChromeProfile("invalid-id", "Work"))
             },
         ) { adapter, _, _, _ ->
             adapter.ensureEnabled()
-
-            val sharedStates = mutableListOf<ComposerChromeProfileRead>()
-            adapter.observeProfiles(MentionDeviceId).collect(sharedStates::add)
-            assertEquals(0, discoveryCalls.get())
-            assertEquals(ComposerChromeProfileRead.Unavailable, sharedStates.last())
-
-            // Allowed device returning malformed profile fails closed.
-            currentDevices = listOf(allowedDevice())
-            discovered = listOf(ComputerChromeProfile("invalid-id", "Work"))
-            val malformedStates = mutableListOf<ComposerChromeProfileRead>()
-            adapter.observeProfiles(MentionDeviceId).collect(malformedStates::add)
+            val states = adapter.observeProfiles(MentionDeviceId).toList()
             assertEquals(1, discoveryCalls.get())
-            assertEquals(ComposerChromeProfileRead.Unavailable, malformedStates.last())
+            assertEquals(ComposerChromeProfileRead.Unavailable, states.last())
         }
     }
 
@@ -316,8 +303,7 @@ internal class ComposerChromeProfileAdapterTest {
             // An authorized workspace session failure surfaces to sessionFailure.
             failWithUnauthorized = true
             gate.complete(Unit)
-            val authorizedFailureStates = mutableListOf<ComposerChromeProfileRead>()
-            adapter.observeProfiles(MentionDeviceId).collect(authorizedFailureStates::add)
+            val authorizedFailureStates = adapter.observeProfiles(MentionDeviceId).toList()
             assertEquals(ComposerChromeProfileRead.Unavailable, authorizedFailureStates.last())
             assertEquals(1, reportedFailures.size)
 
@@ -438,8 +424,7 @@ internal class ComposerChromeProfileAdapterTest {
 
             // An unexpected callee CancellationException fails closed to Unavailable.
             throwUnexpectedCancellation = true
-            val cancelledStates = mutableListOf<ComposerChromeProfileRead>()
-            adapter.observeProfiles(MentionDeviceId).collect(cancelledStates::add)
+            val cancelledStates = adapter.observeProfiles(MentionDeviceId).toList()
             val expectedValue =
                 listOf(ComposerChromeProfileRead.Loading, ComposerChromeProfileRead.Unavailable)
             assertEquals(expectedValue, cancelledStates)
@@ -492,32 +477,32 @@ internal class ComposerChromeProfileAdapterTest {
     }
 
     @Test
-    fun mixedCaseDeniedDeviceFailsClosedWithZeroDiscoveryCalls() {
+    fun deniedDevicesFailClosedWithZeroDiscoveryCalls() {
         val upperDeviceId = MentionDeviceId.uppercase(Locale.ROOT)
         val discoveryCalls = AtomicInteger()
-        var currentDevices =
-            listOf(allowedDevice(id = MentionDeviceId, action = RemoteDevicePolicyAction.ASK))
+        var device = allowedDevice(action = RemoteDevicePolicyAction.ASK)
         withAdapter(
-            devices = { currentDevices },
+            devices = { listOf(device) },
             discover = { _, _ ->
                 discoveryCalls.incrementAndGet()
                 listOf(work)
             },
         ) { adapter, _, _, _ ->
             adapter.ensureEnabled()
-
-            val askStates = mutableListOf<ComposerChromeProfileRead>()
-            adapter.observeProfiles(upperDeviceId).collect(askStates::add)
-            assertEquals(0, discoveryCalls.get())
-            val expected =
-                listOf(ComposerChromeProfileRead.Loading, ComposerChromeProfileRead.Unavailable)
-            assertEquals(expected, askStates)
-
-            currentDevices = listOf(allowedDevice(id = MentionDeviceId, sharedWithMe = true))
-            val sharedStates = mutableListOf<ComposerChromeProfileRead>()
-            adapter.observeProfiles(upperDeviceId).collect(sharedStates::add)
-            assertEquals(0, discoveryCalls.get())
-            assertEquals(expected, sharedStates)
+            suspend fun assertDenied(id: String) {
+                val expected =
+                    listOf(ComposerChromeProfileRead.Loading, ComposerChromeProfileRead.Unavailable)
+                assertEquals(
+                    "${device.sharedWithMe} $id",
+                    expected,
+                    adapter.observeProfiles(id).toList(),
+                )
+                assertEquals(0, discoveryCalls.get())
+            }
+            assertDenied(upperDeviceId)
+            device = allowedDevice(sharedWithMe = true)
+            assertDenied(upperDeviceId)
+            assertDenied(MentionDeviceId)
         }
     }
 }

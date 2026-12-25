@@ -17,15 +17,11 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
 
 class HeldModelDefaultApplication : DraftModelRootApplication() {
-    val defaultRequested = CountDownLatch(1)
-    val releaseDefault = CountDownLatch(1)
+    val catalogGate = LatchGate()
 
     override fun onCreate() {
         super.onCreate()
-        modelFixture.beforeCatalogReturn = {
-            defaultRequested.countDown()
-            releaseDefault.await()
-        }
+        modelFixture.beforeCatalogReturn = { catalogGate.hold() }
     }
 }
 
@@ -81,8 +77,8 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
     fun newChatConfirmsTheDefaultFromItsOwnReadAndPreservesAnExplicitAutoChoice() {
         val app = startApp<HeldModelDefaultApplication>()
         val releasePage = CountDownLatch(1)
-        releaseLatches(app.releaseDefault, releasePage) {
-            awaitConversation { app.defaultRequested.count == 0L }
+        releaseLatches(app.catalogGate.release, releasePage) {
+            awaitConversation { app.catalogGate.started.count == 0L }
             app.modelFixture.beforeCatalogReturn = { releasePage.await() }
             text("New Message").performClick()
             tag("message_input").assertDisplayedAndClick()
@@ -93,7 +89,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
             tag("composer-model").performClick()
             waitExists(picker)
             chooseModel("Okou")
-            app.releaseDefault.countDown()
+            app.catalogGate.release.countDown()
             app.modelFixture.gptFastAvailable = false
             val defaults = compose.runOnIdle {
                 val session = compose.activity.sessionModel()

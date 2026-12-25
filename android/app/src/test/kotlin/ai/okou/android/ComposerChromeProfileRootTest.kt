@@ -63,37 +63,6 @@ internal class ComposerChromeProfileRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
-    fun applyingByIdKeepsAnUnavailableSavedProfileAndChangesOnlyTheBinding() {
-        val saved = ComputerChromeProfile(CHAT_EVENT, "Travel")
-        start(listOf(saved))
-        input().assertTextContains("Travel", substring = true)
-        openProfiles()
-        waitExists(hasText("445566"))
-        node(hasText("Unavailable", substring = true) and isToggleable()).assertIsOn()
-        node(hasText("112233") and isToggleable()).assertIsOff()
-        node(hasText("445566") and isToggleable()).performClick()
-        assertEquals(listOf(MentionDeviceId), chrome.hosts)
-        text("Apply").performClick()
-        val selected = listOf(saved, chrome.second)
-        awaitConversation {
-            app.fixture.drafts[path]?.editableContent()?.mentions?.singleOrNull()?.target ==
-                computer.copy(chromeProfiles = selected)
-        }
-        input()
-            .assertTextContains("Travel", substring = true)
-            .assertTextContains("Work", substring = true)
-        sendButton().performClick()
-        awaitConversation { app.fixture.inputs.isNotEmpty() }
-        assertEquals(
-            Json.parseToJsonElement(
-                """{"version":1,"parts":[{"type":"remote_device","deviceId":"$MentionDeviceId","nameSnapshot":"Mac","chromeProfiles":${Json.encodeToJsonElement(selected)}}]}""",
-            ),
-            app.fixture.inputs.values.single().getValue("userMessage"),
-        )
-        assertEquals(listOf(MentionDeviceId), chrome.hosts)
-    }
-
-    @Test
     fun disabledSwitchKeepsTheComputerUsableWithoutListingProfiles() {
         chrome.enabled = false
         start(emptyList())
@@ -146,17 +115,15 @@ internal class ComposerChromeProfileRootTest : ChatComposerRootTestFixture() {
 
     @Test
     fun replacingTheComputerWhileDiscoveryIsPendingRetiresTheOldPicker() {
-        val started = CompletableDeferred<Unit>()
-        val pending = CompletableDeferred<Unit>()
+        val read = SuspendGate()
         chrome.discover = {
-            started.complete(Unit)
-            pending.await()
+            read.hold()
             listOf(chrome.work)
         }
         start(emptyList())
         openProfiles()
-        try {
-            awaitConversation { started.isCompleted }
+        completeOnExit(read.release) {
+            awaitConversation { read.started.isCompleted }
             val next = computer.copy(deviceId = CHAT_EVENT)
             val model = checkNotNull(editor)
             compose.runOnIdle {
@@ -165,12 +132,10 @@ internal class ComposerChromeProfileRootTest : ChatComposerRootTestFixture() {
                     content.copy(mentions = listOf(content.mentions.single().copy(target = next)))
                 model.edit(target, updatedContent)
             }
-            pending.complete(Unit)
+            read.release.complete(Unit)
             waitExists(hasText(str(ComposerR.string.composer_chrome_changed)))
             text("Work").assertDoesNotExist()
             assertEquals(next, model.uiState.value.mentions(target).single().target)
-        } finally {
-            pending.complete(Unit)
         }
     }
 
@@ -185,6 +150,7 @@ internal class ComposerChromeProfileRootTest : ChatComposerRootTestFixture() {
         chrome.discover = { listOf(liveWork, sameName) }
 
         start(listOf(missing, savedWork), deviceId = upperDeviceId)
+        input().assertTextContains("Travel", substring = true)
         openProfiles()
         waitExists(hasText("445566"))
         assertEquals(listOf(MentionDeviceId), chrome.hosts)
@@ -203,6 +169,9 @@ internal class ComposerChromeProfileRootTest : ChatComposerRootTestFixture() {
             app.fixture.drafts[path]?.editableContent()?.mentions?.singleOrNull()?.target ==
                 computer.copy(deviceId = upperDeviceId, chromeProfiles = selected)
         }
+        input()
+            .assertTextContains("Travel", substring = true)
+            .assertTextContains("Work", substring = true)
         sendButton().performClick()
         awaitConversation { app.fixture.inputs.isNotEmpty() }
         assertEquals(

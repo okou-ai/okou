@@ -7,7 +7,6 @@ import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
-import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.*
 import org.junit.Assert.*
@@ -15,10 +14,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.*
 import org.robolectric.shadows.ShadowDialog
 
-class ConversationRunDebugApplication : TestOkouApplication() {
-    internal val transport = ChatListApiFixture()
-    internal val settings = SettingsApiFixture(transport)
-    internal val fixtureReady = CountDownLatch(1)
+class ConversationRunDebugApplication : SettingsTestApplication() {
     internal var inAppAuthWebSupported = true
     internal val capabilityChecks = AtomicInteger(0)
     override val authenticatedWebSupported: Boolean
@@ -26,14 +22,6 @@ class ConversationRunDebugApplication : TestOkouApplication() {
             capabilityChecks.incrementAndGet()
             return inAppAuthWebSupported
         }
-
-    override fun onCreate() {
-        // MainActivity can warm history and read switches before the test method runs.
-        transport.beforeResponse = { check(fixtureReady.await(10, TimeUnit.SECONDS)) }
-        chatService = transport.service
-        recoveryService = transport.service
-        super.onCreate()
-    }
 }
 
 @Config(
@@ -42,20 +30,13 @@ class ConversationRunDebugApplication : TestOkouApplication() {
     application = ConversationRunDebugApplication::class,
 )
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class ConversationRunDebugRootTest : MainActivityFixture() {
-    private val app
+internal class ConversationRunDebugRootTest : SettingsRootFixture() {
+    override val app
         get() = compose.activity.application as ConversationRunDebugApplication
 
     // The occasional actions of a turn, the run logs among them, sit in its More menu.
     private val moreButtonMatcher = hasContentDescription("More reply actions") and hasClickAction()
     private val copyButtonMatcher = hasContentDescription("Copy reply") and hasClickAction()
-
-    @After
-    fun closeTransport() {
-        val application = app
-        application.fixtureReady.countDown()
-        application.transport.use { compose.activityRule.scenario.close() }
-    }
 
     private fun eventId(n: Int) = "51385000-0000-4000-8000-${n.toString().padStart(12, '0')}"
 

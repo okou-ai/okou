@@ -1044,29 +1044,23 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
     fun firstInputIsVisibleThroughHeldSendListAndHistory() {
         val app = rootApp
         val create = CountDownLatch(1)
-        val list = CountDownLatch(1)
-        val history = CountDownLatch(1)
-        val listStarted = CountDownLatch(1)
-        val historyStarted = CountDownLatch(1)
+        val listGate = LatchGate()
+        val historyGate = LatchGate()
         app.fixture.beforeCreateReturn = { create.await() }
         // Hold both ways a confirmed queue entry can replace the accepted bubble.
-        app.fixture.beforeInputStatusReturn = { history.await() }
+        app.fixture.beforeInputStatusReturn = { historyGate.release.await() }
         app.fixture.chats.historyCatchUp = { emptyCatchUpResponse() }
         // A list read can see the new chat while its create response is still held.
         app.fixture.beforeListReturn = { created ->
-            if (created) {
-                listStarted.countDown()
-                list.await()
-            }
+            if (created) listGate.hold()
         }
         app.fixture.beforeHistoryReturn = { id ->
             if (app.fixture.created.singleOrNull()?.str("clientThreadId") == id) {
-                historyStarted.countDown()
-                history.await()
+                historyGate.hold()
             }
         }
         app.contextGate.countDown()
-        releaseLatches(create, list, history) {
+        releaseLatches(create, listGate.release, historyGate.release) {
             val prompt = "First message before the server responds"
             val pending = sendNewChat(prompt, waitForInput = false)
             messageText(pending.eventId, prompt).shown()
@@ -1083,7 +1077,8 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             val sendingBody = messageText(pending.eventId, prompt).bounds()
             app.sendGate.countDown()
             awaitConversation {
-                listStarted.count == 0L && receiptFor(pending.threadId)?.eventId == pending.eventId
+                listGate.started.count == 0L &&
+                    receiptFor(pending.threadId)?.eventId == pending.eventId
             }
             messageText(pending.eventId, prompt).shown()
             assertSending(pending.eventId, shown = false)
@@ -1092,7 +1087,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             assertEquals(sendingBody.right, acceptedBody.right)
             val expectedTop = sendingBody.bottom - sendingBody.top
             assertEquals(expectedTop, acceptedBody.bottom - acceptedBody.top)
-            assertEquals(1L, historyStarted.count)
+            assertEquals(1L, historyGate.started.count)
             val input = input()
             val send = sendButton()
             val firstChatDraft = "Draft for the accepted chat"
@@ -1108,14 +1103,14 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             input.shown().assertIsEnabled().assertTextContains(firstChatDraft)
             send.assertIsNotEnabled()
             input.performTextReplacement(reopenedDraft)
-            list.countDown()
-            awaitConversation { historyStarted.count == 0L }
+            listGate.release.countDown()
+            awaitConversation { historyGate.started.count == 0L }
             messageText(pending.eventId, prompt).shown()
             input.assertTextContains(reopenedDraft)
             send.assertIsEnabled()
             assertEquals(newChatDraft, editor?.uiState?.value?.entry(Target())?.text)
             val historyModel = readySession().history
-            history.countDown()
+            historyGate.release.countDown()
             awaitConversation {
                 pending.eventId in historyModel.uiState.value.transcript?.pendingInputIds.orEmpty()
             }

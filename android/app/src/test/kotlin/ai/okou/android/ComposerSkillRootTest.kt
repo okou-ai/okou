@@ -146,13 +146,25 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         }
     }
 
+    private fun changeQueryAfterSkillsLoad(query: String, skill: String, next: String) {
+        openProjectChat()
+        input().performClick().performTextInput(query)
+        waitExists(hasText("Workflow"))
+        waitExists(hasText(skill))
+        input().performTextReplacement(next)
+    }
+
+    private fun failSkillRefresh(code: String, status: Int) {
+        app.fixture.chats.interceptCommandPath(SKILLS) {
+            errorResponse(code, "Unavailable", status)
+        }
+        (app.realtimeService as TestRealtimeService).invalidate(ChatChanges(workspaceSkills = true))
+        waitExists(hasText("Couldn’t load skills"))
+    }
+
     @Test
     fun cachedSkillsSurviveReopeningAndRefreshWithoutReorderingOrRebinding() {
-        openProjectChat()
-        input().performClick().performTextInput("/rev")
-        waitExists(hasText("Workflow"))
-        waitExists(hasText("Personal skill"))
-        input().performTextReplacement("")
+        changeQueryAfterSkillsLoad("/rev", "Personal skill", "")
         waitGone(hasText("Personal skill"))
         val gate = LatchGate()
         app.fixture.chats.interceptCommandPath(SKILLS) {
@@ -187,18 +199,10 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
 
     @Test
     fun aFailedRefreshDoesNotMoveOrRemoveTheOnlyVisibleSkill() {
-        openProjectChat()
-        input().performClick().performTextInput("/review")
-        waitExists(hasText("Workflow"))
-        waitExists(hasText("Personal skill"))
-        input().performTextReplacement("/review-m")
+        changeQueryAfterSkillsLoad("/review", "Personal skill", "/review-m")
         val row = awaitLabel("Personal skill")
         val bounds = row.bounds()
-        app.fixture.chats.interceptCommandPath(SKILLS) {
-            errorResponse("BAD_REQUEST", "Unavailable", 400)
-        }
-        (app.realtimeService as TestRealtimeService).invalidate(ChatChanges(workspaceSkills = true))
-        waitExists(hasText("Couldn’t load skills"))
+        failSkillRefresh("BAD_REQUEST", 400)
         assertEquals(bounds, row.bounds())
         row.performClick()
         assertEquals(personal, checkNotNull(editor).uiState.value.mentions(target).single().target)
@@ -206,18 +210,10 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
 
     @Test
     fun aLiveAccessLossRetiresCachedSkillsButLeavesTheWorkflowUsable() {
-        openProjectChat()
-        input().performClick().performTextInput("/rev")
-        waitExists(hasText("Workflow"))
-        waitExists(hasText("Workspace skill"))
-        input().performTextReplacement("/review")
+        changeQueryAfterSkillsLoad("/rev", "Workspace skill", "/review")
         val popup = tag("composer-workflow-popup")
         val height = popup.bounds().height
-        app.fixture.chats.interceptCommandPath(SKILLS) {
-            errorResponse("FORBIDDEN", "Unavailable", 403)
-        }
-        (app.realtimeService as TestRealtimeService).invalidate(ChatChanges(workspaceSkills = true))
-        waitExists(hasText("Couldn’t load skills"))
+        failSkillRefresh("FORBIDDEN", 403)
         text("Workspace skill").assertDoesNotExist()
         assertEquals(height, popup.bounds().height)
         awaitLabel("Workflow").performClick()

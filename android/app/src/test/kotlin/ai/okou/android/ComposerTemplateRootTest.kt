@@ -53,6 +53,13 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
         awaitPart(part)
     }
 
+    private fun ComposerApiFixture.holdTemplates(gate: LatchGate, response: String) {
+        chats.interceptCommandPath("/api/user-templates", "GET") {
+            gate.hold()
+            response.toJsonResponse()
+        }
+    }
+
     private fun openTemplates() {
         tag("chat-options-button").performClick()
         waitExists(hasText("Templates") and isEnabled())
@@ -102,10 +109,7 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
                     )
             }
         releaseLatches(first.release, reload.release) {
-            fixture.chats.interceptCommandPath("/api/user-templates", "GET") {
-                first.hold()
-                workspace.toJsonResponse()
-            }
+            fixture.holdTemplates(first, workspace)
             waitExists(hasTestTag("message_input") and isEnabled())
             openTemplates()
             awaitMatch(hasText("Weekly Review") and isEnabled()).assertIsDisplayed()
@@ -114,10 +118,7 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
             node(hasScrollToIndexAction() and hasAnyAncestor(sheet)).performScrollToIndex(12)
             val row = text("Report 13").assertIsDisplayed().displayedBounds()
 
-            fixture.chats.interceptCommandPath("/api/user-templates", "GET") {
-                reload.hold()
-                workspace.toJsonResponse()
-            }
+            fixture.holdTemplates(reload, workspace)
             recreate()
             awaitMatch(hasText("Watercolor") and isEnabled()).assertIsDisplayed()
             reload.release.countDown()
@@ -159,10 +160,7 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
         node(hasScrollToIndexAction() and hasAnyAncestor(sheet)).performScrollToIndex(1)
         val first = text("Deck 1").assertIsDisplayed().displayedBounds()
         releaseLatches(reload.release) {
-            fixture.chats.interceptCommandPath("/api/user-templates", "GET") {
-                reload.hold()
-                ComposerTemplateFixture.Workspace.toJsonResponse()
-            }
+            fixture.holdTemplates(reload, ComposerTemplateFixture.Workspace)
             recreate()
             awaitMatch(hasText("Deck 1") and isEnabled()).assertIsDisplayed()
             awaitConversation { reload.started.count == 0L }
@@ -181,10 +179,7 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
         node(list).performScrollToIndex(8)
         val saved = text("Deck 8").displayedBounds()
         releaseLatches(reload.release) {
-            fixture.chats.interceptCommandPath("/api/user-templates", "GET") {
-                reload.hold()
-                ComposerTemplateFixture.Workspace.toJsonResponse()
-            }
+            fixture.holdTemplates(reload, ComposerTemplateFixture.Workspace)
             recreate()
             val restored = awaitMatch(hasText("Deck 8") and isEnabled())
             awaitConversation { reload.started.count == 0L }

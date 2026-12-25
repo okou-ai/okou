@@ -219,20 +219,29 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         }
     }
 
-    private fun gmailRead(account: String, includeOwner: Boolean = false) {
-        val ownerChoice = if (includeOwner) "\"ALLOW_OWNER_ALWAYS\"," else ""
-        val ownerLabel = if (includeOwner) "\"Always allow for this owner\"," else ""
+    private fun gmailForm(tool: String, account: String, message: String, fields: String) {
         backend.onRead = { _, _ ->
             pendingMemberForm(
                 memberPayload(
                     source = "google-gmail-mcp",
-                    toolContext = "google-gmail-mcp · get_thread · primary · $account",
-                    message = "Check the latest reply?",
-                    fields =
-                        """"approval_choice":{"type":"string","title":"Allow Okou to use get_thread?","enum":["DENY_ONCE",${ownerChoice}"ALLOW_TOOL_ALWAYS","ALLOW_ONCE"],"enumNames":["Don't allow",${ownerLabel}"Always allow this tool","Allow once"]}""",
+                    toolContext = "google-gmail-mcp · $tool · primary · $account",
+                    message = message,
+                    fields = fields,
                 ),
             )
         }
+    }
+
+    private fun gmailRead(account: String, includeOwner: Boolean = false) {
+        val ownerChoice = if (includeOwner) "\"ALLOW_OWNER_ALWAYS\"," else ""
+        val ownerLabel = if (includeOwner) "\"Always allow for this owner\"," else ""
+        gmailForm(
+            "get_thread",
+            account,
+            message = "Check the latest reply?",
+            fields =
+                """"approval_choice":{"type":"string","title":"Allow Okou to use get_thread?","enum":["DENY_ONCE",${ownerChoice}"ALLOW_TOOL_ALWAYS","ALLOW_ONCE"],"enumNames":["Don't allow",${ownerLabel}"Always allow this tool","Allow once"]}""",
+        )
     }
 
     @Test
@@ -304,18 +313,14 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
 
     @Test
     fun gmailThreadOffersTheOriginalSingleEmailScopeWithoutGrantingOnMenuOpen() {
-        backend.onRead = { _, _ ->
-            pendingMemberForm(
-                memberPayload(
-                    source = "google-gmail-mcp",
-                    toolContext = "google-gmail-mcp · get_thread · primary · reader@example.org",
-                    message =
-                        """This agent wants to read **\"Re: Budget\"** from an external user. Do you want to allow this?""",
-                    fields =
-                        """"approval_choice":{"type":"string","title":"Allow okou-cli to use get_thread for this email?","enum":["ALLOW_RESOURCE_ALWAYS","DENY_ONCE","ALLOW_ONCE","ALLOW_TOOL_ALWAYS"],"enumNames":["Always allow for this email","Don't allow","Allow once","Always allow this tool"]}""",
-                ),
-            )
-        }
+        gmailForm(
+            "get_thread",
+            "reader@example.org",
+            message =
+                """This agent wants to read **\"Re: Budget\"** from an external user. Do you want to allow this?""",
+            fields =
+                """"approval_choice":{"type":"string","title":"Allow okou-cli to use get_thread for this email?","enum":["ALLOW_RESOURCE_ALWAYS","DENY_ONCE","ALLOW_ONCE","ALLOW_TOOL_ALWAYS"],"enumNames":["Always allow for this email","Don't allow","Allow once","Always allow this tool"]}""",
+        )
         render { ElicitationActionCard(request) }
         await("Allow Okou to read this thread?")
         text("External sender · Re: Budget").assertIsDisplayed()
@@ -336,19 +341,14 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
 
     @Test
     fun gmailSearchDisclosesAllExternalSubjectsBeforeAnExplicitOneTimeDecision() {
-        backend.onRead = { _, _ ->
-            pendingMemberForm(
-                memberPayload(
-                    source = "google-gmail-mcp",
-                    toolContext =
-                        "google-gmail-mcp · search_threads · primary · reader@example.org",
-                    message =
-                        """To answer your request, this agent needs permission to read **3 external items**: **\"Re: Budget, Q1\"**, **\"[Plan](example.org)\"**, **\"会議\"**. Do you want to allow this?""",
-                    fields =
-                        """"approval_choice":{"type":"string","title":"Allow okou-cli to use search_threads?","enum":["DENY_ONCE","ALLOW_ONCE"],"enumNames":["Don't allow","Allow once"]}""",
-                ),
-            )
-        }
+        gmailForm(
+            "search_threads",
+            "reader@example.org",
+            message =
+                """To answer your request, this agent needs permission to read **3 external items**: **\"Re: Budget, Q1\"**, **\"[Plan](example.org)\"**, **\"会議\"**. Do you want to allow this?""",
+            fields =
+                """"approval_choice":{"type":"string","title":"Allow okou-cli to use search_threads?","enum":["DENY_ONCE","ALLOW_ONCE"],"enumNames":["Don't allow","Allow once"]}""",
+        )
         render { ElicitationActionCard(request) }
         await("Allow Okou to search your email?")
         assertMissing("Re: Budget, Q1", "Always")

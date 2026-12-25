@@ -66,7 +66,9 @@ class TimezoneOptionsTest {
         val canonical = TimeZone.getCanonicalID(saved)
         val options = timezoneOptions(saved, Locale.SIMPLIFIED_CHINESE, "协调世界时")
         assertTrue(options.any { it.id == "Pacific/Chatham" })
-        assertTrue(options.any { it.id == "Etc/UTC" })
+        val utc = options.single { it.id == "Etc/UTC" }
+        assertEquals("协调世界时", utc.name)
+        assertEquals(0, utc.offsetMinutes)
         val matching = options.filter { TimeZone.getCanonicalID(it.id) == canonical }
         assertEquals(saved, matching.single().id)
         assertEquals("加德满都", matching.single().name)
@@ -90,6 +92,7 @@ class TimezoneOptionsTest {
             )
         for (zoneId in cases) {
             val expected = timezoneOptions(zoneId, Locale.US, utcName, january)
+            assertTrue(zoneId, expected.any { it.id == zoneId })
             val prepared = store.prepare(zoneId, Locale.US, utcName, january)
             assertEquals("Mismatch for $zoneId", expected, prepared)
             assertSame(prepared, store.getIfValid(zoneId, Locale.US, utcName, january))

@@ -248,21 +248,13 @@ class IncomingShareTest {
                     Uri.parse("content://${app.packageName}.artifact-shares/internal"),
                 )
             }
-        launchShareEntry(incoming) { activity ->
-            assertTrue(activity.isFinishing)
-            assertNull(app.incomingShares.pending.value)
-            assertNull(shadowOf(activity).nextStartedActivity)
-        }
+        assertShareDismissed(incoming)
     }
 
     @Test
     fun shareEntryActivityIgnoresRecreatedInstanceWithNonNullSavedState() {
         val incoming = sendIntent { putExtra(Intent.EXTRA_TEXT, "Should not resubmit on recreate") }
-        launchShareEntry(incoming, savedState = Bundle()) { activity ->
-            assertTrue(activity.isFinishing)
-            assertNull(app.incomingShares.pending.value)
-            assertNull(shadowOf(activity).nextStartedActivity)
-        }
+        assertShareDismissed(incoming, savedState = Bundle())
     }
 
     private fun withShareEntry(
@@ -277,14 +269,13 @@ class IncomingShareTest {
         }
     }
 
-    private fun launchShareEntry(
-        intent: Intent,
-        savedState: Bundle? = null,
-        block: (ShareEntryActivity) -> Unit,
-    ) =
+    private fun assertShareDismissed(intent: Intent, savedState: Bundle? = null) =
         withShareEntry(intent) { controller ->
             if (savedState == null) controller.create() else controller.create(savedState)
-            block(controller.get())
+            val activity = controller.get()
+            assertTrue(activity.isFinishing)
+            assertNull(app.incomingShares.pending.value)
+            assertNull(shadowOf(activity).nextStartedActivity)
         }
 
     @Test

@@ -21,7 +21,6 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.hasText
 import androidx.test.core.app.ApplicationProvider
 import java.io.IOException
-import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
@@ -37,16 +36,11 @@ internal val testAccountProfile: @Composable (onDismiss: () -> Unit) -> Unit = {
     }
 }
 
-class SettingsFeedbackApplication : TestOkouApplication() {
-    internal val transport = ChatListApiFixture()
-    internal val settings = SettingsApiFixture(transport)
+class SettingsFeedbackApplication : SettingsTestApplication() {
     internal val failAccounts = AtomicBoolean(false)
-    internal val fixtureReady = CountDownLatch(1)
     override val accountProfile = testAccountProfile
 
     override fun onCreate() {
-        // MainActivity can warm default history and read settings before the test method runs.
-        transport.beforeResponse = { check(fixtureReady.await(10, TimeUnit.SECONDS)) }
         transport.interceptCommand { request ->
             if (
                 failAccounts.get() &&
@@ -55,8 +49,6 @@ class SettingsFeedbackApplication : TestOkouApplication() {
                 errorResponse("UNAVAILABLE", "Unavailable", 400)
             else null
         }
-        chatService = transport.service
-        recoveryService = transport.service
         super.onCreate()
     }
 }
@@ -66,8 +58,8 @@ class SettingsFeedbackApplication : TestOkouApplication() {
     qualifiers = "en-rUS-w400dp-h800dp",
     application = SettingsFeedbackApplication::class,
 )
-internal abstract class SettingsFeedbackRootFixture : MainActivityFixture() {
-    protected val app: SettingsFeedbackApplication
+internal abstract class SettingsFeedbackRootFixture : SettingsRootFixture() {
+    override val app: SettingsFeedbackApplication
         get() = ApplicationProvider.getApplicationContext()
 
     protected fun await(label: String) = waitExists(hasText(label))
@@ -89,13 +81,6 @@ internal abstract class SettingsFeedbackRootFixture : MainActivityFixture() {
     protected fun sessionReady() = compose.activity.sessionModel().uiState.value.ready
 
     protected fun settingsModel() = compose.runOnIdle { checkNotNull(sessionReady()).settings }
-
-    @After
-    fun closeTransport() {
-        val application = app
-        application.fixtureReady.countDown()
-        application.transport.use { compose.activityRule.scenario.close() }
-    }
 }
 
 internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {

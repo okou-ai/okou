@@ -364,8 +364,7 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
         val history = MutableStateFlow(ComposerHistoryEvidence(threadId = CHAT_PERSONAL))
         val recoveryTarget = ComposerTarget(threadId = CHAT_IN_PROJECT)
         val selection = Selection(CHAT_IN_PROJECT, "fail-retire", "gpt-5", priority = false)
-        val validateEntered = CompletableDeferred<Unit>()
-        val validateGate = CompletableDeferred<Unit>()
+        val validation = SuspendGate()
         val recovery =
             object : ComposerRecoveryAccess {
                 val resetStarted = AtomicBoolean(false)
@@ -381,8 +380,7 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
                     selection: Selection,
                     generation: Long,
                 ): ComposerRecoverySnapshot {
-                    validateEntered.complete(Unit)
-                    validateGate.await()
+                    validation.hold()
                     return ComposerRecoverySnapshot(
                         selection = selection,
                         canSend = true,
@@ -426,7 +424,7 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
             val pendingId = checkNotNull(model.uiState.value.entry(existing).pending?.eventId)
 
             model.recover(recoveryTarget, "fail-retire", reset = true)
-            validateEntered.await()
+            validation.started.await()
 
             // Retire workspace before history confirmation, recovery validation, or send finishes.
             authorized.set(false)
@@ -435,7 +433,7 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
             assertNotNull(model.uiState.value.entry(existing).pending)
 
             sendGate.complete(Unit)
-            settleAfter { validateGate.complete(Unit) }
+            settleAfter { validation.release.complete(Unit) }
             assertTrue(recordedUses.isEmpty())
             assertFalse(recovery.resetStarted.get())
             assertEquals(1, service.requests.size)

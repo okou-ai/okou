@@ -1,8 +1,8 @@
 package ai.okou.android.remotedevices
 
+import ai.okou.android.SuspendGate
 import ai.okou.android.api.expectFailure
 import java.nio.ByteBuffer
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
@@ -349,8 +349,7 @@ internal class DesktopWireTest {
 
     private class SuspendedWire : ComputerStream {
         private val wire = WireFixture()
-        val firstWriteStarted = CompletableDeferred<Unit>()
-        val releaseFirstWrite = CompletableDeferred<Unit>()
+        val firstWriteGate = SuspendGate()
         private var blocked = false
         val sent: ByteArray
             get() = wire.sent
@@ -360,8 +359,7 @@ internal class DesktopWireTest {
         override suspend fun write(bytes: ByteArray) {
             if (!blocked) {
                 blocked = true
-                firstWriteStarted.complete(Unit)
-                releaseFirstWrite.await()
+                firstWriteGate.hold()
             }
             wire.write(bytes)
         }
@@ -398,7 +396,7 @@ internal class DesktopWireTest {
         val wire = SuspendedWire()
         input.key('a'.code)
         val firstWrite = launch(start = CoroutineStart.UNDISPATCHED) { sender.writeNext(wire) }
-        wire.firstWriteStarted.await()
+        wire.firstWriteGate.started.await()
 
         repeat(earlierKeys) { input.key('b'.code) }
         assertEquals(
@@ -407,7 +405,7 @@ internal class DesktopWireTest {
             input.text("x".repeat(pasteChars)),
         )
 
-        wire.releaseFirstWrite.complete(Unit)
+        wire.firstWriteGate.release.complete(Unit)
         firstWrite.join()
         val ack = launch(start = CoroutineStart.UNDISPATCHED) { sender.acknowledge() }
         val expectedWritten = if (expectedResult == DesktopTextResult.Accepted) pasteChars else 0
@@ -444,14 +442,14 @@ internal class DesktopWireTest {
         val wire = SuspendedWire()
         input.key('a'.code)
         val firstWrite = launch(start = CoroutineStart.UNDISPATCHED) { sender.writeNext(wire) }
-        wire.firstWriteStarted.await()
+        wire.firstWriteGate.started.await()
 
         assertEquals(DesktopTextResult.Accepted, input.text("b".repeat(32_512)))
         assertEquals(DesktopTextResult.Rejected.QueueBusy, input.text("x".repeat(257)))
         assertEquals(DesktopTextResult.Accepted, input.text("x".repeat(256)))
         assertEquals(DesktopTextResult.Rejected.QueueBusy, input.text("y"))
 
-        wire.releaseFirstWrite.complete(Unit)
+        wire.firstWriteGate.release.complete(Unit)
         firstWrite.join()
         // Draining one 256-code-point chunk frees capacity for a follow-up edit.
         sender.writeNext(wire)

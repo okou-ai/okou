@@ -298,28 +298,26 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
 
     @Test
     fun aPartialCatalogIgnoresRetiredKeywordsAndChangedDestinations() {
-        val entered = CountDownLatch(1)
-        val release = CountDownLatch(1)
+        val response = LatchGate()
         val finished = CountDownLatch(1)
         fixture.chats.interceptCommandPath(MentionCandidatesPath, "GET") { request ->
             when (request.requestUrl?.queryParameter("keyword")) {
                 null -> mentionArtifacts("Other", more = true)
                 "week" -> {
-                    entered.countDown()
-                    release.await()
+                    response.hold()
                     finished.countDown()
                     mentionArtifacts("Weekend")
                 }
                 else -> mentionArtifacts("Weekly")
             }
         }
-        releaseLatches(release) {
+        releaseLatches(response.release) {
             val input = open()
             input.performClick().performTextInput("@week")
-            awaitConversation { entered.count == 0L }
+            awaitConversation { response.started.count == 0L }
             input.performTextInput("l")
             waitExists(artifact)
-            release.countDown()
+            response.release.countDown()
             awaitConversation { finished.count == 0L }
             node(artifact).assertIsDisplayed()
             destination(null)
@@ -337,18 +335,16 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
 
     @Test
     fun aLateDirectoryResponseCannotSupplyAnotherWorkspace() {
-        val entered = CountDownLatch(1)
-        val release = CountDownLatch(1)
+        val response = LatchGate()
         val finished = CountDownLatch(1)
         fixture.chats.interceptCommandPath(MentionDevicesPath, "GET") {
-            entered.countDown()
-            release.await()
+            response.hold()
             finished.countDown()
             mentionDevices("Weekly A")
         }
-        releaseLatches(release) {
+        releaseLatches(response.release) {
             open().performClick().performTextInput("@wee")
-            awaitConversation { entered.count == 0L }
+            awaitConversation { response.started.count == 0L }
             fixture.chats.interceptCommandPath(MentionDevicesPath, "GET") {
                 mentionDevices("Weekly B", id = CHAT_PERSONAL)
             }
@@ -363,7 +359,7 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
             input().performClick().performTextReplacement("@wee")
             val current = hasContentDescription("Weekly B, Computer")
             waitExists(current)
-            release.countDown()
+            response.release.countDown()
             awaitConversation { finished.count == 0L }
             desc("Weekly A, Computer").assertDoesNotExist()
             node(current).performClick()
