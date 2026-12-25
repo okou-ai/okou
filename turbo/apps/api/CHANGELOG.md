@@ -11,6 +11,22 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.115.3](https://github.com/okou-ai/okou/compare/api-v3.115.2...api-v3.115.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* **api:** limit the google workspace mcp requirement to gmail ([#59543](https://github.com/okou-ai/okou/issues/59543)) ([3bbfbbd](https://github.com/okou-ai/okou/commit/3bbfbbdb9526e1a4bb336c8e454c4054c7fc4b10))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1033.2
+    * @okouai/db bumped to 3.53.2
+    * @okouai/pi-agent-runtime bumped to 1.59.58
+
 ## [3.115.2](https://github.com/okou-ai/okou/compare/api-v3.115.1...api-v3.115.2) (2026-12-25)
 
 
