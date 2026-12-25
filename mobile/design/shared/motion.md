@@ -53,9 +53,11 @@ parallel animations with the same duration still drift apart.
   keeping animated content top-aligned inside its changing bounds.
 - **Reduced motion (Android zero animation scale / iOS Reduce Motion):** Apply
   all final states, positions, and heights immediately while preserving scroll
-  anchors, focus, gesture tracking, and static status indicators. Indeterminate
-  circular progress renders as a static three-quarter `Primary` arc; the
-  working spinner holds still as a `70%` arc from the top; the running dot
+  anchors, focus, gesture tracking, and static status indicators. On Android,
+  indeterminate circular progress renders as a static three-quarter arc
+  (`OnSurfaceVariant` by default, or the control's content color), while iOS
+  uses native system spinners; the working spinner holds still as a `70%` arc
+  from the top; the running dot
   holds static; on Android, skeletons hold still as static blocks with no
   travelling shimmer or opacity pulse (on iOS they stop travelling and breathe
   between `100%` and `70%` opacity over `2s`); elapsed-time loading thresholds
@@ -127,12 +129,13 @@ The text the reader typed becomes the message. One `send` progress (`200ms`,
   is complete halfway. The bubble itself stays empty until the text lands.
 - The transcript moves up under it to its new end, and the composer folds
   behind it (`composer` timing, synchronized with the system keyboard curve on
-  iOS when the keyboard animates). A reader far up in the chat first returns to
-  just above the new message, so the travel is always short.
+  iOS when the keyboard animates). On Android, a reader far up in the chat first
+  returns to just above the new message, so the travel is always short.
 - The activity line keeps its place and fades in over `160ms` after landing.
-- A message with files, quotes or mentions, a voice clip, or more than `1,000`
-  characters does not travel: it fades in where it lands while the transcript
-  moves (`composer` timing).
+- A message with files, quotes or mentions, or a voice clip—or on Android more
+  than `1,000` characters, and on iOS active IME marked-text composition—does
+  not travel: it fades in where it lands while the transcript moves (`composer`
+  timing).
 - Dragging the transcript hands it back to the reader at once. With reduced
   motion, the message and transcript settle immediately in place.
 
@@ -147,9 +150,10 @@ follows the growth directly without its own animation.
 
 ## In-place transitions
 
-- **Jump to the latest message (shared):** The transcript glides to its end
-  over `250ms` (`transition`). From more than eight rows back it starts one
-  screen above the end, so a long chat does not rush past.
+- **Jump to the latest message:** On Android, the transcript glides to its end
+  over `250ms` (`transition`), starting one screen above the end from more than
+  eight rows back so a long chat does not rush past. On iOS, the transcript uses
+  native animated scrolling (jumping immediately under Reduce Motion).
 - **Share chrome, workflow tabs, and search categories (Android):** `150ms`
   opacity transition with stable layout (decelerating entry / accelerating exit
   for share chrome; standard easing for tabs and categories; departing share

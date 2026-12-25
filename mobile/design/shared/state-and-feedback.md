@@ -74,10 +74,12 @@ the operation remains valid, the failure is recoverable, and replay is safe:
   proven-unexecuted-write failures. Terminal errors or budget exhaustion settle
   the attempt.
 - **Ongoing foreground backoff:** `3, 3, 6, 12, 24, 48s`, then `48s`
-  repeating—used on both platforms for recoverable realtime/sync recovery,
-  chat-list/history sync, safe message resends, and pre-workspace discovery.
-  Pauses in background and ends on success, access loss, scope closure, or
-  process exit.
+  repeating—used on both platforms for recoverable realtime connection and
+  channel failure recovery, and on Android for chat-list/history sync, safe
+  message resends, and pre-workspace discovery (on iOS, list/history sync uses
+  bounded `1s`/`3s` read recovery and failed pending message sends offer manual
+  retry). Pauses in background and ends on success, access loss, scope closure,
+  or process exit.
 - **Server delay:** Honor a valid `Retry-After` header for the next eligible
   automatic retry while preserving the backoff step and attempt budget.
 - **Auth invalidation:** Cancel affected pending attempts and timers, routing
@@ -208,9 +210,8 @@ centered spinner over the video and adjacent image-pager stages.
     (`4dp` height, `2dp` corners, `Primary` ink active / `SecondaryContainer`
     track, `>= 3:1` contrast) at the top content edge without consuming layout
     height or touches (below app bar or filter strip; below panel title in
-    Mail), fading in over `150ms` decelerating and out over `150ms`
-    accelerating (static at reduced motion) with a read-specific accessibility
-    label.
+    Mail), fading in and out over `150ms` (`press`, static at reduced motion)
+    with a read-specific accessibility label.
   - **iOS:** Chat first-load skeletons reveal after `100ms`; list, sheet, and
     card inline reads use a quiet muted spinner + label row, and in-flow
     status/problem lines use a hairline status banner card (never red, never
@@ -219,9 +220,10 @@ centered spinner over the video and adjacent image-pager stages.
 
 ### Empty and failure presentation
 
-Center full-page empty and terminal-load-failure states horizontally inside the
-content region (on Android, `16dp` vertical padding with remaining vertical
-space split `2:3` above/below; start-aligned inside panels). Workspace search
+Center empty and terminal-load-failure states horizontally and vertically inside
+their available content or panel bounds (with `16dp` vertical padding on Android
+read-failure and empty views, and `24`-unit padding on the shared empty-state
+layout). Workspace search
 empty states without a catalog header use `24`-unit bottom list padding
 measured below the shared category strip so equivalent empty states stay
 aligned across category switches.

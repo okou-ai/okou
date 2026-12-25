@@ -281,8 +281,9 @@ commitments.
     hidden) and `0.5pt` hairline borders on general cards and resting inputs;
     grouped sheets present with an opaque system grouped ground from their root
     so partial detents stay opaque with white rows.
-  - Follows the default Okou product palette and system color scheme (optional
-    workspace color palettes are not currently synced to iOS).
+  - Follows the default Okou product palette and the local `Appearance` setting
+    (`System` by default, `Light`, or `Dark`; optional workspace color palettes
+    are not currently synced to iOS).
 
 ### Color exceptions
 
@@ -374,8 +375,10 @@ and [iOS Iconography](../../../docs/ios/mobile-design-system.md#iconography).
   column scale with body text up to `1.6×` while toolbar glyphs, trailing
   chevrons, and control badges keep fixed size. Drawables emit canonical
   unscaled Lucide paths.
-- **iOS:** Overflow menus use horizontal `ellipsis` (`…`) and navigation back
-  is system-owned. Toolbar glyphs cap Dynamic Type scaling at XXXL while body
+- **iOS:** Overflow menus use horizontal `ellipsis` (`…`) and the native
+  navigation back button uses Lucide `chevron-left` as its back indicator glyph
+  (keeping native back behavior and chrome). Toolbar glyphs cap Dynamic Type
+  scaling at XXXL while body
   and menu labels scale without cap. The icon manifest owns per-glyph optical
   calibration (for example, outline `pencil` scaled at `0.8×` with inverse
   stroke compensation to match native line weight).
