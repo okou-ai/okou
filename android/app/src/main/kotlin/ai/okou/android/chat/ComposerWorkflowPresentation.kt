@@ -8,7 +8,8 @@ internal data class SlashSuggestions(
 )
 
 /** Keep only choices actually presented for this editor, project and committed query. */
-internal class WorkflowSuggestionPresentation(private val query: String) {
+internal class WorkflowSuggestionPresentation(query: String) {
+    private val search = SlashQuery(query)
     private var retained: SlashSuggestions? = null
 
     fun display(
@@ -41,7 +42,7 @@ internal class WorkflowSuggestionPresentation(private val query: String) {
                 else -> skills
             }
         val order = prior?.order ?: SlashOrder.Ranked
-        val candidates = snapshot.slashCandidates(query, visibleSkills, order)
+        val candidates = snapshot.slashCandidates(search, visibleSkills, order)
         // After access loss the surviving rows go first, even if they arrived last.
         val visibleOrder =
             when {
