@@ -104,7 +104,10 @@ are explicitly limited to:
 9. [Conversation cold-load and sync-failure recovery](../features/conversation.md#reading-and-live-history),
 10. [Artifact, media, and result-card cover previews](../features/artifacts.md#preview-framing-and-containers)
     (see also [Result cards](../features/conversation-cards.md#result-cards)),
-11. [Workflow import result-read retries](../features/workflows.md#catalog-and-detail).
+11. [Workflow import result-read retries](../features/workflows.md#catalog-and-detail),
+12. [One-run Gmail attachment unavailable reads](../features/conversation-cards.md#one-run-gmail-attachments)
+    (reusing `Check status` for both unavailable reads and unconfirmed writes),
+13. [Composer Chrome profile reads](../features/composer.md#at-sign-mention-suggestions).
 
 This restriction does not apply to **interactive external sessions and explicit
 user-initiated restarts** that intentionally do not reconnect or poll in the
@@ -129,10 +132,14 @@ recovery](../features/conversation.md#failed-replies-and-recovery)
 or [inline reset
 cards](../features/conversation-cards.md#cloud-browser-authorization-and-usage-resets)),
 [Gmail workflow triggers](../features/conversation-cards.md#gmail-workflow-triggers),
-[one-run Gmail attachments](../features/conversation-cards.md#one-run-gmail-attachments),
+[one-run Gmail attachments](../features/conversation-cards.md#one-run-gmail-attachments)
+(reusing `Check status` for both unconfirmed writes and unavailable reads on
+Android and iOS),
 unconfirmed [Stop](../features/composer.md#queue-and-stop) (keeping `Stop
-again` available alongside `Check status`), and non-replayable iOS
-[first-send confirmation](../features/composer.md#first-send-confirmation)
+again` available alongside `Check status`), non-replayable iOS
+[first-send confirmation](../features/composer.md#first-send-confirmation), and
+unconfirmed iOS [MCP form elicitation
+submissions](../features/conversation-cards.md#mcp-form-elicitation-requests)
 (keeping new submissions locked everywhere except unconfirmed Stop).
 [For You custom
 directions](../features/for-you.md#directions-and-send-outcomes)
@@ -154,6 +161,7 @@ an actionless feedback bar on definitive failure.
   unavailable or unconfirmed
   [Cloud Browser session](../features/conversation-cards.md#cloud-browser-session-preview),
   [MCP elicitation](../features/conversation-cards.md#mcp-form-elicitation-requests),
+  [one-run Gmail attachment](../features/conversation-cards.md#one-run-gmail-attachments),
   and [Codex usage reset](../features/conversation-cards.md#cloud-browser-authorization-and-usage-resets)
   cards.
 
