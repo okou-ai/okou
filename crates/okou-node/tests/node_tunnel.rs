@@ -215,7 +215,7 @@ impl Client {
             .await
             .unwrap()
             .unwrap();
-        assert_ne!(count, 0);
+        assert_ne!(count, 0, "unexpected EOF on tunnel stream");
         bytes.truncate(count);
         bytes
     }
@@ -687,6 +687,90 @@ async fn a_script_keeps_running_after_its_stream_resets_like_a_legacy_remote_exe
     assert_eq!(records.len(), 1, "no final record for script {}", pids[0]);
     assert_eq!(records[0]["status"], "failed");
     assert_eq!(records[0]["signal"], "KILL");
+}
+
+#[tokio::test]
+async fn concurrent_script_execs_complete_without_unexpected_eof() {
+    let node = start_node().await;
+    let exec_ticket = ticket(&["svc:exec"]);
+    let mut client = Client::connect(&node).await;
+    client.hello(&exec_ticket, "cli").await;
+
+    let mut tasks = tokio::task::JoinSet::new();
+    for i in 0..8 {
+        let conn = client.conn.clone();
+        tasks.spawn(async move {
+            let (send, recv) = conn.open_bi().await.unwrap();
+            let mut stream = tokio::io::join(recv, send);
+            write_json(
+                &mut stream,
+                &json!({"target": "svc:control", "operation": "exec"}),
+            )
+            .await
+            .unwrap();
+            assert_eq!(read_json::<Control>(&mut stream).await.unwrap(), Control::Opened);
+
+            let body = json!({ "script": format!("printf 'job-{i}'") }).to_string();
+            let request = format!(
+                "POST /v1/exec HTTP/1.1\r\nUpgrade: okou-exec/1\r\nConnection: Upgrade\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(request.as_bytes()).await.unwrap();
+
+            let mut buf = vec![0u8; 65536];
+            let mut raw = Vec::new();
+            let pending = loop {
+                let count = tokio::time::timeout(Duration::from_secs(5), stream.read(&mut buf))
+                    .await
+                    .unwrap()
+                    .unwrap();
+                assert_ne!(count, 0, "unexpected EOF waiting for 101 in script {i}");
+                raw.extend_from_slice(&buf[..count]);
+                if let Some(end) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                    let head = String::from_utf8_lossy(&raw[..end]);
+                    assert!(head.starts_with("HTTP/1.1 101"), "script {i}: {head}");
+                    break raw[end + 4..].to_vec();
+                }
+            };
+
+            let mut decoder = exec_codec::Decoder::default();
+            decoder.push(&pending);
+            let mut started = false;
+            let mut stdout = Vec::new();
+            loop {
+                while let Some((kind, payload)) = decoder.next_message().unwrap() {
+                    match kind {
+                        exec_codec::STARTED => started = true,
+                        exec_codec::STDOUT => stdout.extend_from_slice(&payload),
+                        exec_codec::EXIT => {
+                            let exit: exec_codec::ExitPayload =
+                                serde_json::from_slice(&payload).unwrap();
+                            return (i, started, stdout, exit);
+                        }
+                        other => {
+                            panic!("script {i} received unexpected frame {other}: {payload:?}")
+                        }
+                    }
+                }
+                let count = tokio::time::timeout(Duration::from_secs(5), stream.read(&mut buf))
+                    .await
+                    .unwrap()
+                    .unwrap();
+                assert_ne!(
+                    count, 0,
+                    "unexpected EOF waiting for exec frames in script {i}"
+                );
+                decoder.push(&buf[..count]);
+            }
+        });
+    }
+
+    while let Some(result) = tasks.join_next().await {
+        let (i, started, stdout, exit) = result.unwrap();
+        assert!(started, "script {i} missing STARTED frame");
+        assert_eq!(String::from_utf8(stdout).unwrap(), format!("job-{i}"));
+        assert_eq!(exit.code, Some(0));
+    }
 }
 
 #[tokio::test]
