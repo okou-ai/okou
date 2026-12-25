@@ -9,7 +9,7 @@ import Carbon.HIToolbox
 @MainActor
 final class PrivacyOverlay: NSObject {
   private(set) var style: PrivacyScreen = .off
-  private var windows: [NSPanel] = []
+  private var windows: [CGDirectDisplayID: PrivacyPanel] = [:]
   private var hotKey: EventHotKeyRef?
   private var handler: EventHandlerRef?
   private let localExit: () -> Void
@@ -28,18 +28,57 @@ final class PrivacyOverlay: NSObject {
       stop()
       return true
     }
-    if !style.enabled {
-      guard !NSScreen.screens.isEmpty, registerShortcut() else { return false }
-      NotificationCenter.default.addObserver(
-        self, selector: #selector(refresh), name: NSApplication.didChangeScreenParametersNotification,
-        object: nil)
-      NSWorkspace.shared.notificationCenter.addObserver(
-        self, selector: #selector(refresh), name: NSWorkspace.activeSpaceDidChangeNotification,
-        object: nil)
+    if style.enabled {
+      // A style change must not open a gap between two sets of panels.
+      guard coversAllScreens else { return false }
+      style = requested
+      for panel in windows.values {
+        panel.contentView = PrivacyPoster(style: style, resources: resources)
+        panel.display()
+      }
+      return true
     }
+    guard !NSScreen.screens.isEmpty, registerShortcut() else { return false }
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(refresh), name: NSApplication.didChangeScreenParametersNotification,
+      object: nil)
+    NSWorkspace.shared.notificationCenter.addObserver(
+      self, selector: #selector(refresh), name: NSWorkspace.activeSpaceDidChangeNotification,
+      object: nil)
     style = requested
     coverScreens()
     return true
+  }
+
+  // AppKit can return from orderFrontRegardless before WindowServer lists the
+  // panels. Match this generation's IDs in global display coordinates.
+  var coversAllScreens: Bool {
+    let screens = NSScreen.screens
+    guard !screens.isEmpty, screens.count == windows.count else { return false }
+    var expected: [Int: CGRect] = [:]
+    for screen in screens {
+      guard let id = screen.privacyDisplayID, let panel = windows[id] else { return false }
+      expected[panel.windowNumber] = CGDisplayBounds(id)
+    }
+    guard expected.count == screens.count,
+      let visible = CGWindowListCopyWindowInfo(
+        [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+    else { return false }
+    return Self.containsPanels(expected, in: visible)
+  }
+
+  static func containsPanels(_ expected: [Int: CGRect], in visible: [[String: Any]]) -> Bool {
+    !expected.isEmpty && expected.allSatisfy { number, frame in
+      !frame.isEmpty && visible.contains { info in
+        guard info[kCGWindowOwnerPID as String] as? pid_t == getpid(),
+          info[kCGWindowNumber as String] as? Int == number,
+          info[kCGWindowLayer as String] as? Int == NSWindow.Level.screenSaver.rawValue,
+          info[kCGWindowAlpha as String] as? Double == 1,
+          let bounds = info[kCGWindowBounds as String] as? NSDictionary
+        else { return false }
+        return CGRect(dictionaryRepresentation: bounds) == frame
+      }
+    }
   }
 
   @objc private func refresh(_ notification: Notification) {
@@ -47,29 +86,39 @@ final class PrivacyOverlay: NSObject {
   }
 
   private func coverScreens() {
-    let screens = NSScreen.screens
-    // Keep the previous cover in place while a replacement is being drawn.
-    let previous = windows
-    windows = screens.map { screen in
-      let panel = PrivacyPanel(
-        contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel],
-        backing: .buffered, defer: false)
-      panel.level = .screenSaver
-      panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
-      panel.hidesOnDeactivate = false
-      panel.ignoresMouseEvents = true
-      panel.isReleasedWhenClosed = false
-      panel.hasShadow = false
-      panel.isOpaque = true
-      panel.backgroundColor = .black
-      panel.animationBehavior = .none
-      panel.contentView = PrivacyPoster(style: style, resources: resources)
+    // Reuse panels across Space and display changes. Close only retired displays.
+    var previous = windows
+    for screen in NSScreen.screens {
+      guard let id = screen.privacyDisplayID else { continue }
+      let panel = previous.removeValue(forKey: id) ?? makePanel(for: screen)
+      windows[id] = panel
       panel.setFrame(screen.frame, display: true)
       panel.orderFrontRegardless()
       panel.display()
-      return panel
     }
-    for panel in previous { panel.close() }
+    for (id, panel) in previous {
+      panel.close()
+      windows[id] = nil
+    }
+  }
+
+  private func makePanel(for screen: NSScreen) -> PrivacyPanel {
+    let panel = PrivacyPanel(
+      contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel],
+      backing: .buffered, defer: false)
+    panel.level = .screenSaver
+    panel.collectionBehavior = [
+      .canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary,
+    ]
+    panel.hidesOnDeactivate = false
+    panel.ignoresMouseEvents = true
+    panel.isReleasedWhenClosed = false
+    panel.hasShadow = false
+    panel.isOpaque = true
+    panel.backgroundColor = .black
+    panel.animationBehavior = .none
+    panel.contentView = PrivacyPoster(style: style, resources: resources)
+    return panel
   }
 
   func stop() {
@@ -81,7 +130,7 @@ final class PrivacyOverlay: NSObject {
     if let handler { RemoveEventHandler(handler) }
     self.hotKey = nil
     self.handler = nil
-    for panel in windows { panel.close() }
+    for panel in windows.values { panel.close() }
     windows.removeAll()
   }
 
@@ -109,6 +158,12 @@ final class PrivacyOverlay: NSObject {
       return false
     }
     return true
+  }
+}
+
+private extension NSScreen {
+  var privacyDisplayID: CGDirectDisplayID? {
+    deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
   }
 }
 

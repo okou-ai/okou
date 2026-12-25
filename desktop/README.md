@@ -78,10 +78,13 @@ route, latency and frame rate.
 
 On supported Macs, **Display** → **Privacy screen** covers every physical
 display with an illustration or solid black. The viewer continues to show the
-desktop. Local input stays active, and other authorized viewers may still see
-the desktop. The indicator appears after the host confirms the cover. Changing
-displays or video quality keeps the cover in place. Disconnecting removes it.
-The viewer remembers the last confirmed setting for each computer.
+desktop. Local input stays active, macOS can show system dialogs above the
+cover, and other authorized viewers may still see the desktop. The indicator
+appears once the panels are visible and filtered capture has started. If
+activation fails, the viewer reports the failure and resumes ordinary video
+without saving the failed choice. Changing displays or video quality keeps the
+cover in place. Disconnecting removes it. The viewer remembers the last
+confirmed setting for each computer.
 
 On the covered Mac, press Control-Option-P to lock the Mac and end privacy
 mode for this session. If macOS cannot confirm the lock, the cover stays up.

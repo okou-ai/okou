@@ -47,7 +47,7 @@ struct PrivacyScreenControls: View {
       } else if input.pendingPrivacy != nil {
         Text("Waiting for the remote Mac…").foregroundStyle(.secondary)
       } else if current.enabled {
-        Text("All remote displays are covered. The keyboard and mouse still work.")
+        Text("macOS dialogs may appear over the cover. The local keyboard and mouse still work.")
           .foregroundStyle(.secondary)
       } else {
         Text("Choose a screen to turn on privacy.").foregroundStyle(.secondary)

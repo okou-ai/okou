@@ -533,7 +533,11 @@ to a viewer that never requests a cover.
 - Downstream kind 6 carries two bytes, the actual style and an event. Events
   are 0 for applied, 1 for unavailable, 2 for local exit after locking and 3
   for lock failure with the cover retained. No decode acknowledgement is
-  required. A viewer waits for confirmation before indicating coverage.
+  required. The viewer accepts a new catalog and sends its ready command
+  even while waiting for privacy confirmation. The host confirms activation
+  only after the panels are visible and filtered capture has started. If
+  activation fails, the host reports unavailable and resumes ordinary video
+  with a fresh epoch. The viewer saves only confirmed choices.
 - Command 9 takes a u8 ceiling from 1 through 3 using the capability byte's
   resolution codes. It reselects the active display with a new epoch and one
   selection increment. The viewer releases held input and returns to view-only

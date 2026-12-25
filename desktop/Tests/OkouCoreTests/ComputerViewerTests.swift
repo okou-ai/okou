@@ -590,6 +590,49 @@ extension ComputerViewerTests {
     next.close()
   }
 
+  func testFailedPrivacyActivationKeepsVideoAndAllowsRetryWithoutSaving() async throws {
+    let suite = UUID().uuidString
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let wire = Wire()
+    let input = ComputerInput(
+      format: format, control: true, privacyHost: host, defaults: defaults,
+      write: wire.channel.write, disconnected: { XCTFail("Unexpected disconnect") })
+    defer { input.close() }
+    func catalog(_ epoch: UInt8) throws -> ComputerDisplays {
+      try ComputerDisplays(
+        Data([0, 0, 0, epoch, 0, 0, 0, 0, 0, 0, 0, 1, 5, 0, 2, 208, 0, 0, 0, 1, 5, 0, 2, 208, 1]))
+    }
+    _ = try input.configure(catalog(1))
+    input.present()
+    input.setPrivacyScreen(.work)
+    _ = try input.configure(catalog(2))
+    await input.flush()
+    XCTAssertEqual(input.pendingPrivacy, .work)
+    XCTAssertEqual(input.privacyScreen, .off)
+    let packets = await wire.output
+    XCTAssertEqual(packets, [Data([6, 0, 0, 0, 1]), Data([8, 1]), Data([6, 0, 0, 0, 2])])
+
+    try input.receivePrivacy(Data([0, 1]))
+    _ = try input.configure(catalog(3))
+    input.present()
+    XCTAssertTrue(input.hasVideo)
+    XCTAssertNil(input.pendingPrivacy)
+    XCTAssertNotNil(input.privacyNotice)
+    let reconnect = ComputerInput(
+      format: format, control: false, privacyHost: host, defaults: defaults,
+      write: wire.channel.write, disconnected: { XCTFail("Unexpected disconnect") })
+    XCTAssertNil(reconnect.pendingPrivacy)
+    reconnect.close()
+
+    input.setPrivacyScreen(.black)
+    _ = try input.configure(catalog(4))
+    await input.flush()
+    try input.receivePrivacy(Data([4, 0]))
+    XCTAssertEqual(input.privacyScreen, .black)
+    XCTAssertNil(input.privacyNotice)
+  }
+
   func testQualityRestartsTheCoveredDisplayInViewOnlyMode() async throws {
     let wire = Wire()
     let suite = UUID().uuidString
