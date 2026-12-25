@@ -1,11 +1,11 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import ai.okou.android.chat.HistoryBlockKind as BlockKind
 import android.graphics.Canvas
 import android.graphics.Paint
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -151,10 +151,10 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
             inlineFormulaNodes().fetchSemanticsNodes().size == 2
         }
         val formulas = inlineFormulaNodes()
-        assertTrue(
+        val inOrder =
             formulas[0].getUnclippedBoundsInRoot().left <
-                formulas[1].getUnclippedBoundsInRoot().left,
-        )
+                formulas[1].getUnclippedBoundsInRoot().left
+        assertTrue(inOrder)
     }
 
     @Test
@@ -191,9 +191,7 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
             ConversationShareMessage(reply("```math\nx^2\n```"))
         }
         unmergedTag("conversation_math_block").assertIsDisplayed()
-        onIdle {
-            assertEquals(listOf(MathRenderRequest("x^2", true, ink)), renderer.requests)
-        }
+        onIdle { assertEquals(listOf(MathRenderRequest("x^2", true, ink)), renderer.requests) }
     }
 
     @Test
@@ -201,48 +199,36 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
         var ink = 0
         val renderer = setMathContent {
             ink = MaterialTheme.colorScheme.onSecondaryContainer.toArgb()
-            MathMarkdown(
-                "Intro\n\n> \\[invalid\\]",
-                highlight =
-                    ConversationFindHighlight(
-                        ConversationFindTarget("reply", "1/0"),
-                        reveal = null,
-                    ),
-            )
+            val conversationFindHighlight =
+                ConversationFindHighlight(
+                    ConversationFindTarget("reply", "1/0"),
+                    reveal = null,
+                )
+            MathMarkdown("Intro\n\n> \\[invalid\\]", highlight = conversationFindHighlight)
         }
         assertDisplayed(tag("conversation_find_hit"), text("\\[invalid\\]"))
-        onIdle {
-            assertEquals(listOf(MathRenderRequest("invalid", true, ink)), renderer.requests)
-        }
+        onIdle { assertEquals(listOf(MathRenderRequest("invalid", true, ink)), renderer.requests) }
     }
 
     @Test
     fun multipleFeedbackQuotesRenderOrdinaryMathAndKeepSuggestionSnapshotsLiteral() {
         val raw = "\\(x^2\\)"
         val suggestion = "Review $raw"
-        val message =
-            HistoryMessage(
-                "prompt",
-                null,
-                HistoryRole.User,
-                listOf(
-                    HistoryBlock(
-                        HistoryBlockKind.Feedback,
-                        "",
-                        feedback = HistoryFeedback("Quoted: $raw"),
-                    ),
-                    HistoryBlock(
-                        HistoryBlockKind.Feedback,
-                        "",
-                        feedback =
-                            HistoryFeedback(
-                                "agent description",
-                                HistoryFeedbackSource.Suggestion("suggestion"),
-                                suggestionTitle = suggestion,
-                            ),
-                    ),
+        val historyBlocks =
+            listOf(
+                HistoryBlock(BlockKind.Feedback, "", feedback = HistoryFeedback("Quoted: $raw")),
+                HistoryBlock(
+                    BlockKind.Feedback,
+                    "",
+                    feedback =
+                        HistoryFeedback(
+                            "agent description",
+                            HistoryFeedbackSource.Suggestion("suggestion"),
+                            suggestionTitle = suggestion,
+                        ),
                 ),
             )
+        val message = HistoryMessage("prompt", null, HistoryRole.User, historyBlocks)
         val renderer = setMathContent { ConversationMessageRow(ConversationMessage(message)) }
         assertDisplayed(unmergedTag("conversation_math_inline"), text(suggestion))
         compose.runOnIdle { assertEquals(listOf("x^2"), renderer.requests.map { it.source }) }
@@ -306,14 +292,12 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
 
         // Narrow display math has zero horizontal overflow and passes swipes directly to the pager.
         val narrowMathScroll = node(axis and inTag("math_page_2"))
-        assertEquals(
-            0f,
+        val actual =
             narrowMathScroll
                 .fetchSemanticsNode()
                 .config[SemanticsProperties.HorizontalScrollAxisRange]
-                .maxValue(),
-            0f,
-        )
+                .maxValue()
+        assertEquals(0f, actual, 0f)
         unmergedNode(hasTestTag("conversation_math_block") and inTag("math_page_2"))
             .assertIsDisplayed()
         narrowMathScroll.performTouchInput { swipeRight() }

@@ -200,8 +200,8 @@ interface CatalogList {
 
 interface CatalogPagingOperation {
   readonly identity: CatalogIdentity;
-  readonly request: Promise<void>;
-  readonly result: PromiseSettledResult<void> | null;
+  /** A failed page keeps its place until an explicit retry. */
+  readonly request: Promise<void> | null;
 }
 
 function catalogArtifact(
@@ -777,11 +777,7 @@ function createCatalogPagingSignals({
     if (!operation || operation.identity !== get(identity$)) {
       return "idle";
     }
-    return operation.result === null
-      ? "loading"
-      : operation.result.status === "rejected"
-        ? "error"
-        : "idle";
+    return operation.request ? "loading" : "error";
   });
   const resetPages$ = command(({ set }) => {
     set(internalLoaded$, null);
@@ -857,30 +853,32 @@ function createCatalogPagingSignals({
       signal.throwIfAborted();
       const identity = get(identity$);
       const previous = get(operation$);
-      if (previous?.identity === identity && previous.result === null) {
+      if (previous?.identity === identity && previous.request) {
         await previous.request;
         signal.throwIfAborted();
         return;
       }
-      const operation: CatalogPagingOperation = {
+      const operation = {
         identity,
         request: set(loadPage$, identity, signal),
-        result: null,
       };
       set(operation$, operation);
-      const [result] = await Promise.allSettled([operation.request]);
-      if (signal.aborted) {
-        if (get(operation$) === operation) {
-          set(operation$, null);
-        }
-        signal.throwIfAborted();
-      }
+      using _paging = {
+        [Symbol.dispose]() {
+          // Only the owner can release this cursor. Cancellation leaves it
+          // available for scrolling again. A failed load needs a manual retry.
+          if (get(operation$) === operation) {
+            set(
+              operation$,
+              signal.aborted ? null : { identity, request: null },
+            );
+          }
+        },
+      };
+      await operation.request;
+      signal.throwIfAborted();
       if (get(operation$) === operation) {
-        set(operation$, { ...operation, result });
-      }
-      if (result.status === "rejected") {
-        const reason: unknown = result.reason;
-        throw reason;
+        set(operation$, null);
       }
     },
   );
@@ -1200,16 +1198,21 @@ function createCatalogTab(
         return;
       }
       prefetchSignal = signal;
-      const [result] = await Promise.allSettled([
-        get(source.firstPage$),
-      ]).finally(() => {
+      using _prefetch = {
+        [Symbol.dispose]() {
+          if (prefetchSignal === signal) {
+            prefetchSignal = undefined;
+            // Once active the page owns the failure and exposes its Retry.
+            // Otherwise discard this cached rejection on the next activation.
+            retryFirstPage ||= !activeSignal;
+          }
+        },
+      };
+      await get(source.firstPage$);
+      signal.throwIfAborted();
+      if (prefetchSignal === signal) {
         prefetchSignal = undefined;
-      });
-      if (signal.aborted) {
-        retryFirstPage ||= result.status === "rejected" && !activeSignal;
-        return;
       }
-      retryFirstPage ||= result.status === "rejected" && !activeSignal;
     }),
     activate$: command(({ set }, signal: AbortSignal) => {
       const active = set(resetActive$, signal);
@@ -1328,14 +1331,15 @@ function createCatalogTabs(
       active: AbortSignal,
       page: AbortSignal,
     ) => {
-      if (!(await get(artifactFavoritesEnabled$)) || active.aborted) {
+      const enabled = await get(artifactFavoritesEnabled$);
+      active.throwIfAborted();
+      if (!enabled) {
         return;
       }
-      // Let the current catalog request finish before adding background work.
-      const [loaded] = await Promise.allSettled([get(tab.view.artifacts$)]);
-      if (loaded.status !== "fulfilled" || active.aborted) {
-        return;
-      }
+      // The foreground list owns its failure UI. A failed or retired list
+      // must not start speculative reads on another tab.
+      await get(tab.view.artifacts$);
+      active.throwIfAborted();
       const target = get(tabs$).find(({ filter }) => {
         return (
           filter.collection === "favorites" &&

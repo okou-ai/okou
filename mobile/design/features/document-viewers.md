@@ -267,7 +267,7 @@ entry search.
     `"This archive has too many files to preview."` under
     `"Unable to preview file"`).
   - Silently skips encrypted entries and unsafe paths when reading the central
-    directory; when no previewable entries remain, shows `"Empty archive"` with
+    directory; when no safe file entries remain, shows `"Empty archive"` with
     `"This ZIP archive does not contain previewable files."`.
   - Lists entries in a flat alphabetical inset-grouped list under section header
     `"Files (N)"` with an inline top search bar (`"Search files and folders"`;

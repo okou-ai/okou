@@ -10,7 +10,12 @@ final class ViewerSession {
   private(set) var recent: [String]
   var quality: DesktopQuality {
     didSet {
-      if oldValue != quality { start() }
+      guard oldValue != quality else { return }
+      if let input, input.privacyScreen != nil {
+        input.changeQuality(quality)
+      } else {
+        start()
+      }
     }
   }
   private(set) var terminal: RemoteTerminal?

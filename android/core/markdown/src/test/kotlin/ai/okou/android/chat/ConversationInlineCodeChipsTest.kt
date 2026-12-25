@@ -82,8 +82,7 @@ class ConversationInlineCodeChipsTest {
 
                 @Composable
                 fun Sample(text: AnnotatedString, key: String, path: String? = null) {
-                    val tag = key.replace('-', '_')
-                    val modifier = Modifier.testTag(tag)
+                    val modifier = Modifier.testTag(key.replace('-', '_'))
                     ConversationLinkText(text, style, key, null, modifier, findPath = path)
                 }
 
@@ -106,10 +105,9 @@ class ConversationInlineCodeChipsTest {
         val swatchCodeModifiers = modifierCount("swatch_code")
         val message = "Expected chip modifier on code text ($plainCodeModifiers vs $plainModifiers)"
         assertTrue(message, plainCodeModifiers > plainModifiers)
-        assertTrue(
-            "Expected chip modifier on swatch code text ($swatchCodeModifiers vs $swatchModifiers)",
-            swatchCodeModifiers > swatchModifiers,
-        )
+        val reason =
+            "Expected chip modifier on swatch code text ($swatchCodeModifiers vs $swatchModifiers)"
+        assertTrue(reason, swatchCodeModifiers > swatchModifiers)
         assertTrue("Expected MarkdownFind onTextLayout callback", findLayouts.isNotEmpty())
     }
 
@@ -202,8 +200,7 @@ class ConversationInlineCodeChipsTest {
                 val style = MaterialTheme.typography.bodyLarge
                 var measured by remember { mutableStateOf<TextLayoutResult?>(null) }
                 Box(Modifier.width(boxWidth.value).background(Color.White)) {
-                    Text(
-                        text,
+                    val modifier =
                         Modifier.testTag("cached_code")
                             .inlineCodeChips(ranges, style, codeFill) {
                                 layoutReads.incrementAndGet()
@@ -212,10 +209,8 @@ class ConversationInlineCodeChipsTest {
                             .drawBehind {
                                 overlayTick.intValue
                                 overlayRedraws.incrementAndGet()
-                            },
-                        style = style,
-                        onTextLayout = { measured = it },
-                    )
+                            }
+                    Text(text, modifier, style = style, onTextLayout = { measured = it })
                 }
             }
         }

@@ -44,6 +44,8 @@ import { createComposerFeedbackModel } from "./chat-feedback.ts";
 import { createComposerArtifactSuggestions } from "./composer-artifact-suggestions.ts";
 import { createComposerWorkspaceFileSuggestions } from "./composer-workspace-file-suggestions.ts";
 import type { Project } from "@okouai/api-contracts/validators/projects";
+import { composerWorkflows$ } from "./composer-workflows.ts";
+import type { ComposerWorkflow } from "@okouai/api-contracts/contracts/workflows";
 import type { WorkspaceSkill } from "@okouai/api-contracts/contracts/workspaces";
 import { eventDrivenChatThreads$ } from "../chat-page/chat-thread-event-sourcing.ts";
 import {
@@ -114,11 +116,10 @@ export interface ComposerWorkspaceSkillsContext {
 
 type ComposerWorkflowEditorSignals = Pick<
   WorkflowComposerSignals,
-  "workflows$" | "reloadWorkflows$" | "insertWorkflow$"
+  "reloadWorkflows$" | "insertWorkflow$"
 > & {
-  readonly workspaceSkills$: Computed<
-    Promise<ComposerWorkspaceSkillsContext | null>
-  >;
+  readonly workflows$: Computed<Promise<readonly ComposerWorkflow[]> | null>;
+  readonly workspaceSkills$: Computed<Promise<ComposerWorkspaceSkillsContext | null> | null>;
 };
 
 type ComposerSuggestionSignals = Pick<
@@ -195,6 +196,9 @@ interface ComposerDraftSignals extends ReturnType<
   readonly usableAttachments$: DraftSignals["usableAttachments$"];
   readonly uploadAttachment$: Command<Promise<void>, [File, AbortSignal]>;
   readonly restoreAttachments$: DraftSignals["restoreAttachments$"];
+  readonly quotedMedia$: DraftSignals["quotedMedia$"];
+  readonly addQuotedMedia$: DraftSignals["addQuotedMedia$"];
+  readonly removeQuotedMedia$: DraftSignals["removeQuotedMedia$"];
   readonly voiceClipIds$: Computed<readonly string[]>;
   readonly voicePlayer$: Computed<VoicePlayer | null>;
   readonly dragOver$: Computed<boolean>;
@@ -381,6 +385,9 @@ function composerWorkflowSignals(
   composer: WorkflowComposerSignals,
   localProject$: Computed<Project | null>,
 ): ComposerWorkflowEditorSignals {
+  const slashActive$ = computed((get) => {
+    return get(composer.activeSlashRange$) !== null;
+  });
   const workspaceSkills$ = computed(
     async (get): Promise<ComposerWorkspaceSkillsContext | null> => {
       const project = get(localProject$);
@@ -395,8 +402,13 @@ function composerWorkflowSignals(
     },
   );
   return {
-    workflows$: composer.workflows$,
-    workspaceSkills$,
+    // The @ menu shares the suggestion session, but neither slash resource.
+    workflows$: computed((get) => {
+      return get(slashActive$) ? get(composerWorkflows$) : null;
+    }),
+    workspaceSkills$: computed((get) => {
+      return get(slashActive$) ? get(workspaceSkills$) : null;
+    }),
     reloadWorkflows$: composer.reloadWorkflows$,
     insertWorkflow$: composer.insertWorkflow$,
   };
@@ -543,6 +555,9 @@ function composerDraftSignals(
     usableAttachments$: draft.usableAttachments$,
     uploadAttachment$: draft.uploadAttachment$,
     restoreAttachments$: draft.restoreAttachments$,
+    quotedMedia$: draft.quotedMedia$,
+    addQuotedMedia$: draft.addQuotedMedia$,
+    removeQuotedMedia$: draft.removeQuotedMedia$,
     ...createComposerDraftActions(draft, editor, options.save$),
     voiceClipIds$: draft.voiceClipIds$,
     voicePlayer$,
@@ -857,7 +872,9 @@ function createComposerPrimaryActionSignals(args: {
     if (needsSuggestionNote) {
       return "missingNote";
     }
-    return get(workflowComposer.hasInput$) ? "withInput" : "withoutInput";
+    return get(workflowComposer.hasInput$) || get(draft.quotedMedia$).length > 0
+      ? "withInput"
+      : "withoutInput";
   });
 
   // Resolve the actions before the next edit so the button and keyboard can
@@ -1000,7 +1017,7 @@ function createSubmitCurrentInput({
       const workflowUse = await set(
         prepareRecentWorkflowUse$,
         visiblePrompt,
-        workflowComposer.workflows$,
+        composerWorkflows$,
         signal,
       );
       const submitted = await set(

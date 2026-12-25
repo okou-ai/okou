@@ -14,7 +14,6 @@ import { invalidateUserModels$, userModels$ } from "../external/user-models.ts";
 import type { PersistedAttachment } from "@okouai/api-contracts/contracts/chat-threads";
 import { isV2ModelAvailable } from "@okouai/api-contracts/contracts/v2-model-helpers";
 import { sendNewThread$ } from "../chat-page/optimistic-chat-thread-page.ts";
-import { rootSignal$ } from "../root-signal.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
 import {
   promptModelSelectionFromParam,
@@ -266,10 +265,17 @@ const validateOnboardingModel$ = command(
 const runOnboardingRequest$ = command(
   async (
     { get, set },
-    request: string,
-    template: string | null,
-    outputs: readonly StartingPromptOutput[],
+    {
+      request,
+      template,
+      outputs,
+    }: {
+      readonly request: string;
+      readonly template: string | null;
+      readonly outputs: readonly StartingPromptOutput[];
+    },
     signal: AbortSignal,
+    rootSignal: AbortSignal,
   ): Promise<void> => {
     signal.throwIfAborted();
     const prompt = request + outputs.map(onboardingOutputSuffix).join("");
@@ -296,6 +302,7 @@ const runOnboardingRequest$ = command(
         handoffParams.delete("template");
       }
       await set(completeOnboarding$, signal);
+      signal.throwIfAborted();
       set(detachedNavigateTo$, ROUTES.prompt, {
         searchParams: handoffParams,
         replace: true,
@@ -369,7 +376,7 @@ const runOnboardingRequest$ = command(
         generationTemplateTitleSnapshot: resolvedTemplate?.titleSnapshot,
         routeSearchParams: handoffParams,
       },
-      get(rootSignal$),
+      rootSignal,
     );
     signal.throwIfAborted();
     if (!sent) {
@@ -391,6 +398,7 @@ export const sendOnboardingPrefillRequest$ = command(
       readonly files: readonly OnboardingFile[];
     },
     signal: AbortSignal,
+    rootSignal: AbortSignal,
   ): Promise<void> => {
     const prefill = get(onboardingPrefill$);
     if (!prefill) {
@@ -409,8 +417,10 @@ export const sendOnboardingPrefillRequest$ = command(
     }
     if (status.needsOnboarding) {
       await set(completeOnboarding$, signal);
+      signal.throwIfAborted();
     }
     const draft = await set(createOnboardingPrefillDraft$, files, signal);
+    signal.throwIfAborted();
     if (!draft) {
       await set(discardUnavailableOnboardingPrefill$, signal);
       return;
@@ -424,7 +434,7 @@ export const sendOnboardingPrefillRequest$ = command(
         modelSelection: promptModelSelectionFromParam(model),
         routeSearchParams: new URLSearchParams(),
       },
-      get(rootSignal$),
+      rootSignal,
     );
     signal.throwIfAborted();
     if (!sent) {
@@ -442,7 +452,11 @@ export const sendOnboardingPrefillRequest$ = command(
  * both before completion so the editable draft stays intact during handoff.
  */
 export const runPromptOnboarding$ = command(
-  async ({ get, set }, signal: AbortSignal): Promise<void> => {
+  async (
+    { get, set },
+    signal: AbortSignal,
+    rootSignal: AbortSignal,
+  ): Promise<void> => {
     if (get(searchParams$).has("prefill")) {
       if (get(onboardingPromptTooLong$)) {
         throw new Error(
@@ -464,13 +478,19 @@ export const runPromptOnboarding$ = command(
           files,
         },
         signal,
+        rootSignal,
       );
       return;
     }
     const { prompt } = get(onboardingDraft$);
-    const output = get(onboardingPromptOutputs$);
+    const outputs = get(onboardingPromptOutputs$);
     const template = get(searchParams$).get("template")?.trim() || null;
-    await set(runOnboardingRequest$, prompt, template, output, signal);
+    await set(
+      runOnboardingRequest$,
+      { request: prompt, template, outputs },
+      signal,
+      rootSignal,
+    );
   },
 );
 
@@ -517,7 +537,12 @@ export const editSourcesFirstStartingPrompt$ = command(
 );
 
 export const startSourcesFirstOnboardingRequest$ = command(
-  async ({ get, set }, text: string, signal: AbortSignal): Promise<void> => {
+  async (
+    { get, set },
+    text: string,
+    signal: AbortSignal,
+    rootSignal: AbortSignal,
+  ): Promise<void> => {
     const request = text.trim();
     // The request's length, never the request itself.
     set(captureSourceOnboardingStartClicked$, request.length);
@@ -526,10 +551,9 @@ export const startSourcesFirstOnboardingRequest$ = command(
     // workspace's onboarding; a member completes only their own.
     await set(
       runOnboardingRequest$,
-      request,
-      null,
-      output ? [output] : [],
+      { request, template: null, outputs: output ? [output] : [] },
       signal,
+      rootSignal,
     );
   },
 );

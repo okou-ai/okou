@@ -421,10 +421,15 @@ test(
       generic.connections({ headers, query: { ...selected, limit: 100 } }),
       [404],
     );
-    await accept(
+    const exactAccount = await accept(
       generic.connection({ headers, params, query: selected }),
-      [404],
+      [200],
     );
+    expect(exactAccount.body).toMatchObject({
+      id: target.sourceId,
+      target: selected,
+      connectionStatus: "connected",
+    });
     await accept(
       generic.rename({
         headers,

@@ -34,15 +34,14 @@ class ConversationProjectSubtitleTest {
                 horizontalInset = ConversationPageInset,
                 titleGap = OkouSpace.md,
                 floatingBack = true,
-                actions = {
-                    OkouFloatingIconButton(
-                        UiR.drawable.okou_ic_more_vert,
-                        "More",
-                        onClick = {},
-                        Modifier.testTag("more"),
-                    )
-                },
-            )
+            ) {
+                OkouFloatingIconButton(
+                    UiR.drawable.okou_ic_more_vert,
+                    "More",
+                    onClick = {},
+                    Modifier.testTag("more"),
+                )
+            }
         }
         val title = text("Chat").bounds()
         val back = compose.onNodeWithContentDescription("Back").bounds()

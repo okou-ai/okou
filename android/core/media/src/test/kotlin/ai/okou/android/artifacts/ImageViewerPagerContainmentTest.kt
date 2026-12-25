@@ -2,8 +2,7 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.*
 import android.graphics.Bitmap
-import android.view.View
-import android.view.ViewGroup
+import android.view.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.material3.*
@@ -55,10 +54,8 @@ class ImageViewerPagerContainmentTest {
     private fun findPresentationWebView(view: View): PresentationWebView? {
         if (view is PresentationWebView) return view
         if (view is ViewGroup) {
-            for (i in 0 until view.childCount) {
-                findPresentationWebView(view.getChildAt(i))?.let {
-                    return it
-                }
+            for (i in 0 until view.childCount) findPresentationWebView(view.getChildAt(i))?.let {
+                return it
             }
         }
         return null
@@ -122,13 +119,11 @@ class ImageViewerPagerContainmentTest {
                 }
             }
         }
-        if (platformScale != null) {
+        if (platformScale != null)
             CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
                 body()
             }
-        } else {
-            body()
-        }
+        else body()
     }
 
     @Test
@@ -230,9 +225,8 @@ class ImageViewerPagerContainmentTest {
         val pager = PagerState(currentPage = 0) { 2 }
         val firstBitmap = testBitmap()
         val secondBitmap = testBitmap()
-        val scale = mutableFloatStateOf(0f)
 
-        renderImagePager(pager, platformScale = scale) { index ->
+        renderImagePager(pager, platformScale = mutableFloatStateOf(0f)) { index ->
             if (index == 0) firstBitmap to "Photo 1" else secondBitmap to "Photo 2"
         }
 
@@ -253,9 +247,7 @@ class ImageViewerPagerContainmentTest {
             compose.onAllNodes(first and fitAction).fetchSemanticsNodes().isEmpty()
         }
 
-        compose.onNodeWithTag("image_viewer_pager").performKeyInput {
-            pressKey(Key.DirectionRight)
-        }
+        compose.onNodeWithTag("image_viewer_pager").performKeyInput { pressKey(Key.DirectionRight) }
         compose.waitForIdle()
         assertEquals(1, pager.currentPage)
         compose
@@ -270,11 +262,8 @@ class ImageViewerPagerContainmentTest {
         val secondBitmap = testBitmap()
         lateinit var rootView: View
 
-        renderImagePager(
-            pager,
-            page0PresentationUrl = "https://slides.example.test/deck",
-            onRootView = { rootView = it },
-        ) {
+        val url = "https://slides.example.test/deck"
+        renderImagePager(pager, page0PresentationUrl = url, onRootView = { rootView = it }) {
             secondBitmap to "Photo 2"
         }
 

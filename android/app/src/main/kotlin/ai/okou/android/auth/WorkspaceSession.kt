@@ -43,7 +43,6 @@ import ai.okou.android.chat.ArtifactMarkdownDocument
 import ai.okou.android.chat.AssistantRecoveryService
 import ai.okou.android.chat.CanonicalRealtimeService
 import ai.okou.android.chat.CanonicalRemoteDeviceActionService
-import ai.okou.android.chat.CanonicalResponseFeedbackService
 import ai.okou.android.chat.CanonicalVoiceService
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ChatAttachmentService
@@ -96,6 +95,7 @@ import ai.okou.android.remotedevices.CloudComputersMemberUsage
 import ai.okou.android.remotedevices.CloudComputersUsage
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryService
 import ai.okou.android.remotedevices.RemoteDeviceWorkspaceResources
+import ai.okou.android.remotedevices.ThisPhone
 import ai.okou.android.remotedevices.WorkspaceMemberSummary
 import ai.okou.android.settings.BuiltInToolsService
 import ai.okou.android.settings.CanonicalWorkspaceSettingsService
@@ -184,7 +184,7 @@ interface WorkspaceSession :
     val chromeProfileDiscovery: ChromeProfileDiscovery?
         get() = null
 
-    val androidNodeHost: AndroidNodeHostController?
+    val thisPhone: ThisPhone?
         get() = null
 
     suspend fun organization(): Organization
@@ -266,6 +266,7 @@ class CanonicalWorkspaceSession
 private constructor(
     private val core: WorkspaceSessionCore,
     private val hostVisibility: AppHostVisibilityTracker?,
+    override val responseFeedback: ResponseFeedbackService?,
 ) :
     WorkspaceSession,
     ChatAttachmentService,
@@ -283,6 +284,7 @@ private constructor(
         timezone: String? = initialTimezone(),
         onUpdateRequired: (RequiredUpdate) -> Unit = {},
         hostVisibility: AppHostVisibilityTracker? = null,
+        responseFeedback: ResponseFeedbackService? = null,
     ) : this(
         WorkspaceSessionCore.create(
             identity = identity,
@@ -294,6 +296,7 @@ private constructor(
             onUpdateRequired = onUpdateRequired,
         ),
         hostVisibility = hostVisibility,
+        responseFeedback = responseFeedback,
     )
 
     private val identity = core.identity
@@ -324,8 +327,6 @@ private constructor(
     override val conversationRunUsage = ConversationRunUsageService { threadId, runIds ->
         api.chatThreadUsage(threadId, runIds).runs.associate { it.runId to it.usage }
     }
-
-    override val responseFeedback: ResponseFeedbackService = CanonicalResponseFeedbackService(api)
 
     override val proactivePreferences: ProactivePreferencesService
         get() = settingsService.proactivePreferences
@@ -398,18 +399,19 @@ private constructor(
             .map { ComputerChromeProfile(it.profileId, it.name) }
     }
 
-    override val androidNodeHost: AndroidNodeHostController =
-        AndroidNodeHostController.create(
-            contextProvider = imageContext,
-            transport = transport,
-            workspaceStorageKey = identity.workspaceStorageKey(),
+    override val thisPhone =
+        ThisPhone(
+            AndroidNodeHostController.create(
+                contextProvider = imageContext,
+                transport = transport,
+                workspaceStorageKey = identity.workspaceStorageKey(),
+            ),
         )
-    private val hostVisibilityRegistration = hostVisibility?.attach {
-        androidNodeHost.requestBackgroundStop()
-    }
+    private val hostVisibilityRegistration = hostVisibility?.attach(thisPhone::onBackgrounded)
 
     private val transfers = SignedTransferClient(allowLoopbackCleartext = BuildConfig.DEBUG)
-    override val voiceService: VoiceService = CanonicalVoiceService(api, transfers)
+    override val voiceService: VoiceService =
+        CanonicalVoiceService(api, transfers, allowLoopbackCleartext = BuildConfig.DEBUG)
     private val browserServices =
         ai.okou.android.chat.CanonicalBrowserServices(
             transport,
@@ -577,7 +579,7 @@ private constructor(
     override suspend fun uploadChatAttachment(
         file: File,
         attachment: DraftChatAttachment,
-        progress: (Long) -> Unit,
+        progress: (Int) -> Unit,
     ): ChatAttachmentReference {
         val uploaded =
             uploadChatAttachment(
@@ -768,7 +770,7 @@ private constructor(
 
     override fun close() {
         hostVisibilityRegistration?.close()
-        androidNodeHost.close()
+        thisPhone.close()
         artifacts.clearUploadedVisuals()
         artifacts.images.close()
         artifacts.pdfs.close()

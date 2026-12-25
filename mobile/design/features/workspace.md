@@ -52,13 +52,17 @@ sign-in SDK's prebuilt view only for flows the native steps do not cover:
 ### Platform differences (Sign-in)
 
 - **Android:**
-  - Social providers authenticate through browser / Custom Tabs OAuth. Follow-up
-    steps use `arrow-left` back aligned to the page edge.
+  - `Continue with Google` uses native Google One Tap (Credential Manager) when
+    configured, falling back automatically to browser / Custom Tabs OAuth if the
+    native ceremony cannot be presented locally (while returning quietly to
+    sign-in when the user cancels); Apple, Microsoft, and Slack authenticate
+    through browser / Custom Tabs OAuth. Follow-up steps use `arrow-left` back
+    aligned to the page edge.
   - The SDK fallback opens full-screen inside the bounded safe window (`440dp`
     readable column plus entry insets, accounting for the SDK's `18dp` side
     padding), mapping `FieldFill`, `OnSurface`, `PrimaryAction` /
-    `OnPrimaryAction`, and `Error`, keeping Google One Tap disabled on the
-    fallback view, preserving step and focus
+    `OnPrimaryAction`, and `Error`, keeping native Google One Tap enabled by
+    default on the fallback view, preserving step and focus
     across IME changes, and letting Back dismiss the keyboard before stepping
     back.
 - **iOS:**
@@ -85,7 +89,7 @@ localized default workspace (`My Workspace`) when creation is permitted
 
 | Condition                          | Screen and behavior (Android full lifecycle; see iOS notes below)                                                                                                                                                                                                                                                                                                                                                                  |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| App launch                         | Use platform splash/launch screen for brief startup. Restore the signed-in account and renew the session in the background. If initialization fails without a session, show `Try again`. Route to sign-in when authentication is required. While restoring, Android renders the centered `56dp` textured loading mark (TalkBack `Restoring your session…`), while iOS renders the wordmark entry screen with `Restoring your session…`. |
+| App launch                         | Use platform splash/launch screen for brief startup. Restore the signed-in account and renew the session in the background. If initialization fails without a session, show primary `Try again`. Route to sign-in when authentication is required. While restoring, Android renders the centered `56dp` textured loading mark (TalkBack `Restoring your session…`), while iOS renders the wordmark entry screen with `Restoring your session…`. |
 | Active workspace restored          | Apply local appearance and resume the last destination with scoped persisted data while verifying access and syncing in the background.                                                                                                                                                                                                                                                                                            |
 | Signed in, no active workspace     | Show `Preparing workspace…` (Android) or `Loading workspaces…` (iOS) and read memberships, pending invitations, and workspace creation eligibility. Always show the picker if pending invitations exist; otherwise auto-select a sole membership, or auto-create and activate the localized default workspace (`My Workspace`) when creation is permitted (converging cleanly if another device creates it concurrently). Otherwise show the picker or empty-access screen. |
 | Pick, join, or create              | Show pending invitations (`Join <name>`) above accessible workspaces, with `Create workspace` (Android, when permitted) and `Sign out` below. Tapping an invitation joins and activates it; tapping a workspace opens it; tapping `Create workspace` creates and activates one. Block duplicate submission while the session settles; on failure return to the picker, place the error below actions, and restore focus to the attempted row. |
@@ -108,8 +112,9 @@ titles: `Join` already tells them apart.
 
 - **Android:**
   - Entry actions stack full width, `12dp` apart, below the rows: the filled
-    amber button only for the page's one commit (`Create workspace` on the
-    empty-access screen) and neutral tonal buttons for the rest
+    amber button only for the page's primary commit (`Create workspace` on the
+    empty-access screen, initialization-failure `Try again`, or the required
+    update's commit) and neutral tonal buttons for the rest
     (`Check workspaces`, `Check access`, `Create workspace` beside existing
     workspaces, `Sign out`, `Sign in again`).
   - Under the actions, both progress (`Checking workspaces…`) and workspace-entry
@@ -128,8 +133,10 @@ titles: `Join` already tells them apart.
 
 Once local recovery identifies the account and active workspace, show workspace
 navigation immediately while access verification and initialization complete in
-the background. Render matching cached content right away (or use the shared
-`250ms` skeleton when uncached), and wait for confirmed emptiness before showing
+the background. Render matching cached content right away (or use the
+[platform-delayed skeleton](../shared/state-and-feedback.md#skeleton-and-progress-geometry)—`250ms`
+on Android, `100ms` for iOS chat first loads—when uncached), and wait for
+confirmed emptiness before showing
 empty states. Keep `Sign out` reachable if startup hits an interrupted session
 or terminal preparation failure.
 
@@ -268,7 +275,9 @@ this device.
   (including concurrent race convergence), invitation-first picker routing,
   workspace logo rounded-square `1/4` radius and neutral loading placeholder,
   and Team sensitive-action reverification in light/dark themes and large text.
-- On Android: verify multi-account sign-out retention and account switching in
+- On Android: verify native Google One Tap sign-in (with automatic browser OAuth
+  fallback on local unavailability and quiet cancellation) and browser OAuth for
+  other providers, multi-account sign-out retention and account switching in
   the sign-in SDK's native profile, cold-start responsiveness across Workspace
   Search,
   Settings, New Chat, cached existing chats, and incoming system shares before

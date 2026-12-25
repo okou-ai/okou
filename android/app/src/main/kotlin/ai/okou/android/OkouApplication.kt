@@ -13,7 +13,10 @@ import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.auth.presentClerkReverification
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ComposerJournalStore
+import ai.okou.android.chat.LocalResponseFeedbackService
+import ai.okou.android.chat.PostHogResponseFeedback
 import ai.okou.android.chat.ProjectExpansionStore
+import ai.okou.android.chat.ResponseFeedbackService
 import ai.okou.android.chat.RunControlOwners
 import ai.okou.android.chat.SearchRecentChatsStore
 import ai.okou.android.chat.TrustedPlatformUrls
@@ -216,6 +219,16 @@ open class OkouApplication :
 
     internal val hostVisibility = AppHostVisibilityTracker()
     open val updates by lazy { createAppUpdates() }
+    private val responseRatings by lazy { localPreferences("response-ratings") }
+    private val feedbackEvents by lazy {
+        PostHogResponseFeedback(applicationScope, BuildConfig.POSTHOG_KEY)
+    }
+
+    internal open fun createResponseFeedback(identity: WorkspaceIdentity): ResponseFeedbackService =
+        LocalResponseFeedbackService(identity, { responseRatings }) { threadId, runId, feedback ->
+            feedbackEvents.capture(identity, threadId, runId, feedback)
+        }
+
     val chatCache by lazy { ChatCacheStore(this) }
     internal val projectExpansionStore by lazy {
         ProjectExpansionStore(localPreferences("project-expansion"))
@@ -371,6 +384,7 @@ open class OkouApplication :
             locale = initialLocale(checkNotNull(LocaleManagerCompat.getSystemLocales(this)[0])),
             onUpdateRequired = updates::requireUpdate,
             hostVisibility = hostVisibility,
+            responseFeedback = createResponseFeedback(identity),
         )
 
     protected open fun isIsolatedProcess(): Boolean = Process.isIsolated()

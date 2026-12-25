@@ -128,11 +128,10 @@ internal class DesktopSurfaceTest {
         keys.flush()
         input.acknowledge()
         repeat(3) { input.writeNext(wire) }
-        assertArrayEquals(
+        val expected =
             byteArrayOf(2, 1, 1, 0, 78, 45, 2, 0, 1, 0, 78, 45) +
-                byteArrayOf(2, 1, 0, 0, -1, 13, 2, 0, 0, 0, -1, 13, 0),
-            wire.sent,
-        )
+                byteArrayOf(2, 1, 0, 0, -1, 13, 2, 0, 0, 0, -1, 13, 0)
+        assertArrayEquals(expected, wire.sent)
     }
 
     @Test
@@ -155,11 +154,10 @@ internal class DesktopSurfaceTest {
         twoFingerTap()
         pad.performTouchInput { click(center) }
         runTest {
-            assertArrayEquals(
+            val expected =
                 byteArrayOf(3, 4, 0, 100, 0, 100, 3, 0, 0, 100, 0, 100) +
-                    byteArrayOf(3, 1, 0, 100, 0, 100, 3, 0, 0, 100, 0, 100),
-                input.touchpadBytes(),
-            )
+                    byteArrayOf(3, 1, 0, 100, 0, 100, 3, 0, 0, 100, 0, 100)
+            assertArrayEquals(expected, input.touchpadBytes())
         }
     }
 
@@ -190,10 +188,9 @@ internal class DesktopSurfaceTest {
             up()
         }
         runTest {
-            assertArrayEquals(
-                byteArrayOf(3, 1, 0, 100, 0, 100, 3, 1, 0, -120, 0, 100, 3, 0, 0, -120, 0, 100),
-                input.touchpadBytes(),
-            )
+            val expected =
+                byteArrayOf(3, 1, 0, 100, 0, 100, 3, 1, 0, -120, 0, 100, 3, 0, 0, -120, 0, 100)
+            assertArrayEquals(expected, input.touchpadBytes())
         }
     }
 

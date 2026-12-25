@@ -1164,9 +1164,9 @@ jobs:
       - name: Test database transaction policy
         working-directory: turbo
         run: pnpm -F @okouai/eslint-rules exec vitest run src/api/__tests__/no-db-transaction.test.ts src/api/__tests__/db-transaction-policy.test.ts --maxWorkers=1
-      - name: Test ccstate return policy
+      - name: Test ccstate return and test delay policies
         working-directory: turbo
-        run: pnpm -F @okouai/eslint-rules exec vitest run src/ccstate/__tests__/no-state-return.test.ts --maxWorkers=1
+        run: pnpm -F @okouai/eslint-rules exec vitest run src/ccstate/__tests__/no-state-return.test.ts src/ccstate/__tests__/no-test-delay.test.ts --maxWorkers=1
       - name: Test API waitUntil policy
         working-directory: turbo
         run: pnpm -F @okouai/eslint-rules exec vitest run src/api/__tests__/no-wait-until.test.ts src/api/__tests__/wait-until-policy.test.ts --maxWorkers=1

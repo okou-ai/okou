@@ -129,9 +129,7 @@ internal abstract class ConversationActionCardTestFixture : ActivityComposeFixtu
     protected fun withHeldSend(block: () -> Unit) {
         val release = CompletableDeferred<Unit>()
         api.send = { release.await() }
-        completeOnExit(release) {
-            block()
-        }
+        completeOnExit(release) { block() }
     }
 
     protected fun resync(cards: ConversationActionCards, before: () -> Unit = {}): Unit =
@@ -157,17 +155,12 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
             form
         }
         render { ElicitationActionCard(target) }
-        completeOnExit(gate) {
-            block()
-        }
+        completeOnExit(gate) { block() }
     }
 
     private fun setupFailingReasonSheet(callbackMessage: String) {
-        val formPayload =
-            memberPayload(
-                fields = """"reason":{"type":"string","title":"Reason"}""",
-                required = """"reason"""",
-            )
+        val fields = """"reason":{"type":"string","title":"Reason"}"""
+        val formPayload = memberPayload(fields = fields, required = """"reason"""")
         backend.onRead = { _, _ -> pendingMemberForm(formPayload) }
         backend.onAnswer = { _, _, _, _ ->
             MemberConfirmationCallback(callbackMessage, refused = false)
@@ -299,10 +292,9 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
             assertEquals(JsonPrimitive("DENY_ONCE"), response.content["approval_choice"])
             val sent = api.writes.single()
             assertEquals("Refused by the member.", sent.prompt)
-            assertEquals(
-                questionAnswerDocument("Refused by the member.", "I declined this request."),
-                sent.userMessage,
-            )
+            val expected =
+                questionAnswerDocument("Refused by the member.", "I declined this request.")
+            assertEquals(expected, sent.userMessage)
             assertEquals(request.requestId, sent.clientEventId)
         }
     }
@@ -534,6 +526,60 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
             tag("elicitation-action-sheet").assertDoesNotExist()
             text("Tell Okou I approved").assertIsFocused()
         }
+
+    @Test
+    fun foregroundReturnRechecksPendingFormPreservesDraftAndDismissesOpenSheetOn410() {
+        val formPayload =
+            memberPayload(
+                fields = """"reason":{"type":"string","title":"Reason"}""",
+                required = """"reason"""",
+            )
+        backend.onRead = { _, _ -> pendingMemberForm(formPayload) }
+        val cards = render { ElicitationActionCard(request) }
+        openSheet()
+        node(hasSetTextAction()).performTextInput("Audit")
+
+        compose.reenterForeground()
+        compose.waitUntil(timeoutMillis = 5_000) { backend.reads.size == 2 }
+        tag("elicitation-action-sheet").assertIsDisplayed()
+        node(hasSetTextAction()).assert(hasText("Audit"))
+
+        backend.onRead = { _, _ -> throw httpError(410) }
+        compose.reenterForeground()
+        await("Action unavailable")
+        assertMissing(tag("elicitation-action-sheet"), tag("elicitation-action-card"))
+        tag("conversation_unavailable_action_card").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(3, backend.reads.size)
+            assertNull(cards.activeOverlay)
+            assertTrue(backend.answers.isEmpty())
+            assertTrue(api.writes.isEmpty())
+        }
+    }
+
+    @Test
+    fun resyncOnPendingMemberCardAdoptsSavedDecisionFromAnotherClient() {
+        backend.onRead = { _, _ -> pendingMemberForm(memberPayload(fields = "", required = "")) }
+        val cards = render { ElicitationActionCard(request) }
+        await("Submit")
+
+        resync(cards) {
+            backend.onRead = { _, _ ->
+                answeredMemberForm(
+                    "Approved on web",
+                    refused = false,
+                    memberPayload(fields = "", required = ""),
+                )
+            }
+        }
+        await("Tell Okou I approved")
+        assertMissing("Submit", "Decline")
+        compose.runOnIdle {
+            assertEquals(2, backend.reads.size)
+            assertTrue(backend.answers.isEmpty())
+            assertTrue(api.writes.isEmpty())
+        }
+    }
 }
 
 internal class ConversationOptionsCardTest : ConversationActionCardTestFixture() {
@@ -564,12 +610,9 @@ internal class ConversationOptionsCardTest : ConversationActionCardTestFixture()
                 links = links,
                 code =
                     if (withCode) {
-                        ConversationCodeBody(
-                            ConversationCodeActions({ _, _ -> }, null, {}, {}),
-                            "msg-options",
-                            0,
-                            {},
-                        )
+                        val conversationCodeActions =
+                            ConversationCodeActions({ _, _ -> }, null, {}, {})
+                        ConversationCodeBody(conversationCodeActions, "msg-options", 0, {})
                     } else {
                         null
                     },

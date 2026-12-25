@@ -19,7 +19,13 @@ import { hash, pathname, pushState, replaceState, search } from "./location.ts";
 import { setPageSignal$ } from "./page-signal.ts";
 import { rootSignal$ } from "./root-signal.ts";
 import { chatDatabaseReady$ } from "./chat-database/signals.ts";
-import { detach, onDomEventFn, Reason, resetSignal } from "./utils.ts";
+import {
+  createDeferredPromise,
+  detach,
+  onDomEventFn,
+  Reason,
+  resetSignal,
+} from "./utils.ts";
 import { logger } from "./log.ts";
 import { capturePageView, markBootstrapRouteSetup$ } from "../lib/posthog.ts";
 import { redactProofUrl } from "../lib/redact-proof-url.ts";
@@ -389,6 +395,7 @@ export const routeSessionChanged$ = command(
 );
 
 const loadRoute$ = command(async ({ get, set }, signal: AbortSignal) => {
+  signal.throwIfAborted();
   set(workspaceReady$, false);
   const routeSignal = set(
     resetRouteSignal$,
@@ -404,17 +411,25 @@ const loadRoute$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   set(markBootstrapRouteSetup$, currentRoute.path);
   L.debug("loading route", currentRoute.path);
-  const [setup] = await Promise.allSettled([
-    set(currentRoute.setup, routeSignal),
-  ]);
+  // Navigation can replace a route before its own setup completes. The root
+  // still owns bootstrap, while the replacement owns the next page view.
+  const replaced = createDeferredPromise<void>(signal);
+  const release = () => {
+    if (!replaced.settled()) {
+      replaced.resolve();
+    }
+  };
+  routeSignal.addEventListener("abort", release, { once: true });
+  const setup = async () => {
+    await set(currentRoute.setup, routeSignal);
+  };
+  await Promise.race([replaced.promise, setup()]).finally(() => {
+    routeSignal.removeEventListener("abort", release);
+    release();
+  });
   signal.throwIfAborted();
-  // Navigation may replace a route during its setup. The replacement owns the
-  // page now; cancellation of the old route does not cancel app bootstrap.
   if (routeSignal.aborted) {
     return;
-  }
-  if (setup.status === "rejected") {
-    throw setup.reason;
   }
   if (currentRoute.analytics !== false) {
     capturePageView();

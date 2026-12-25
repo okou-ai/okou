@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.chat.*
+import ai.okou.android.chat.ComposerMentionTarget as MentionTarget
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.*
@@ -25,16 +26,14 @@ class SkillComposerApplication : ComposerRootApplication() {
         super.onCreate()
         commands = ComposerWorkflowApiFixture(fixture)
         fixture.chats.projects = {
-            jsonResponse(
-                """{"projects":[{"id":"$CHAT_PROJECT","name":"Research","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","connectionId":"$CHAT_EVENT","path":"/project"}],"latestEventId":null,"latestSeqId":0}""",
-            )
+            """{"projects":[{"id":"$CHAT_PROJECT","name":"Research","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","connectionId":"$CHAT_EVENT","path":"/project"}],"latestEventId":null,"latestSeqId":0}"""
+                .toJsonResponse()
         }
         fixture.chats.interceptCommandPath("/api/workflows/for-composer") {
-            jsonResponse(
-                """[{"id":"${ComposerWorkflowApiFixture.ReviewId}","name":"review","displayName":null,"description":null}]""",
-            )
+            """[{"id":"${ComposerWorkflowApiFixture.ReviewId}","name":"review","displayName":null,"description":null}]"""
+                .toJsonResponse()
         }
-        fixture.chats.interceptCommandPath(SKILLS, "GET") { jsonResponse(CATALOG) }
+        fixture.chats.interceptCommandPath(SKILLS, "GET") { CATALOG.toJsonResponse() }
     }
 }
 
@@ -46,14 +45,9 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
 
     private val target = ComposerTarget(CHAT_IN_PROJECT)
     private val personal =
-        ComposerMentionTarget.WorkspaceSkill(
-            CHAT_PROJECT,
-            "review-mine",
-            "~/mine/SKILL.md",
-            "personal",
-        )
+        MentionTarget.WorkspaceSkill(CHAT_PROJECT, "review-mine", "~/mine/SKILL.md", "personal")
     private val workspace =
-        ComposerMentionTarget.WorkspaceSkill(CHAT_PROJECT, "review", "team/SKILL.md", "workspace")
+        MentionTarget.WorkspaceSkill(CHAT_PROJECT, "review", "team/SKILL.md", "workspace")
 
     private fun openProjectChat() {
         app.contextGate.countDown()
@@ -132,7 +126,7 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         val gate = LatchGate()
         app.fixture.chats.interceptCommandPath(SKILLS) {
             gate.hold()
-            jsonResponse(CATALOG.replace("\"review\"", "\"rev\""))
+            CATALOG.replace("\"review\"", "\"rev\"").toJsonResponse()
         }
         releaseLatches(gate.release) {
             openProjectChat()
@@ -163,10 +157,9 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         val gate = LatchGate()
         app.fixture.chats.interceptCommandPath(SKILLS) {
             gate.hold()
-            jsonResponse(
-                CATALOG.replace("team/SKILL.md", "updated/SKILL.md")
-                    .replace("review-mine", "review-new"),
-            )
+            CATALOG.replace("team/SKILL.md", "updated/SKILL.md")
+                .replace("review-mine", "review-new")
+                .toJsonResponse()
         }
         releaseLatches(gate.release) {
             input().performTextInput("/rev")
@@ -275,9 +268,7 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         openProjectChat()
         val model = checkNotNull(editor)
         input().performClick().performTextInput("Before ")
-        onIdle {
-            assertTrue(model.addFeedback(target, ComposerFeedbackSelection("Quoted")))
-        }
+        onIdle { assertTrue(model.addFeedback(target, ComposerFeedbackSelection("Quoted"))) }
         val draft = checkNotNull(model.uiState.value.draft(target))
         val note = "composer_quote_note_${draft.feedbackBlocks.single().id}"
         val gap = "composer_gap_${draft.textGaps.first().id}"
@@ -300,11 +291,10 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
     @Test
     fun compactSearchCanPickPersonalReviewWhenTheProjectHasNoOverride() {
         app.fixture.chats.interceptCommandPath(SKILLS, "GET") {
-            jsonResponse(
-                """{"projectId":"$CHAT_PROJECT","revision":"0:1","skills":[
+            """{"projectId":"$CHAT_PROJECT","revision":"0:1","skills":[
                     {"name":"review","path":"~/mine/SKILL.md","scope":"personal","description":null,"argumentHint":null}
-                ]}""",
-            )
+                ]}"""
+                .toJsonResponse()
         }
         openProjectChat()
         input().performClick()
@@ -334,12 +324,11 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
     fun aLate404KeepsWorkflowTapTargetsUntilTheNextQuery() {
         val gate = LatchGate()
         app.fixture.chats.interceptCommandPath("/api/workflows/for-composer") {
-            jsonResponse(
-                """[
+            """[
                     {"id":"${ComposerWorkflowApiFixture.ReviewId}","name":"review","displayName":null,"description":null},
                     {"id":"${ComposerWorkflowApiFixture.ReleaseId}","name":"review-pr","displayName":null,"description":null}
-                ]""",
-            )
+                ]"""
+                .toJsonResponse()
         }
         app.fixture.chats.interceptCommandPath(SKILLS) {
             gate.hold()
@@ -388,7 +377,7 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         app.fixture.chats.interceptCommandPath(SKILLS) {
             request.hold()
             finished.countDown()
-            jsonResponse(CATALOG)
+            CATALOG.toJsonResponse()
         }
         releaseLatches(request.release) {
             app.contextGate.countDown()
@@ -401,9 +390,7 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
                 model.skillWorkspaces?.current(projectDest) != null &&
                     model.uiState.value.journal != null
             }
-            onIdle {
-                model.selectDestination(newChat, DraftSendDestination(CHAT_PROJECT))
-            }
+            onIdle { model.selectDestination(newChat, DraftSendDestination(CHAT_PROJECT)) }
             input().performClick().performTextInput("/rev")
             awaitConversation { request.started.count == 0L }
             input().performTextReplacement("/other")

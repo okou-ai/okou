@@ -2,14 +2,12 @@ package ai.okou.android
 
 import ai.okou.android.WorkspaceDetailPage as DetailPage
 import ai.okou.android.WorkspacePageDirection as Direction
-import ai.okou.android.WorkspacePageTransition as PageTransition
 import ai.okou.android.WorkspacePane as Pane
 import ai.okou.android.WorkspaceScreen as Screen
 import ai.okou.android.chat.*
 import ai.okou.android.state.*
 import androidx.navigation3.runtime.NavEntry
-import androidx.navigation3.scene.SceneStrategyScope
-import androidx.navigation3.scene.SinglePaneSceneStrategy
+import androidx.navigation3.scene.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -48,17 +46,14 @@ internal class WorkspaceNavigationInvariantsTest {
             )
         val findRoute = detailRoute(DetailPage.Find(findVisit))
         val resourcesRoute = detailRoute(DetailPage.Resources(chatA.id))
-        val codeRoute =
-            detailRoute(
-                DetailPage.FullCode(
-                    ConversationCodeVisit(
-                        chatA.id,
-                        ConversationCodeTarget("msg-1", 0, "0"),
-                        null,
-                        0,
-                    ),
-                ),
+        val conversationCodeVisit =
+            ConversationCodeVisit(
+                chatA.id,
+                ConversationCodeTarget("msg-1", 0, "0"),
+                null,
+                0,
             )
+        val codeRoute = detailRoute(DetailPage.FullCode(conversationCodeVisit))
         val stepChat = detailStack(baseMain)
         val stepFind = detailStack(findRoute, baseMain)
         fun underMatch(route: WorkspaceDetailRoute) =
@@ -97,10 +92,9 @@ internal class WorkspaceNavigationInvariantsTest {
         assertDetailPushPopRoundTrip(stepA, stepAB)
         assertDetailPushPopRoundTrip(stepAB, stepABA)
         assertDetailPushPopRoundTrip(stepABA, stepABAB)
-        assertEquals(
-            listOf("thread:chat-a", "thread:chat-b", BackStackSlotKey("thread:chat-a", 1)),
-            stepABA.map(WorkspaceDetailRoute::key),
-        )
+        val expected =
+            listOf("thread:chat-a", "thread:chat-b", BackStackSlotKey("thread:chat-a", 1))
+        assertEquals(expected, stepABA.map(WorkspaceDetailRoute::key))
         assertEquals(stepABA.map(WorkspaceDetailRoute::key).distinct().size, stepABA.size)
     }
 
@@ -115,26 +109,19 @@ internal class WorkspaceNavigationInvariantsTest {
         val navigation = WorkspaceNavigation(target = chatA, chatResourcesId = chatA.id)
         val resourcesLinkReturn = linkReturn(chatA, source, navigation, fromPreview = true)
         val stepResourcesSource =
-            detailStackForLinks(
-                target = chatA,
-                linkReturns = listOf(resourcesLinkReturn),
-                resolveLinkPage = { DetailPage.Resources(it.threadId) },
-            )
+            detailStackForLinks(target = chatA, linkReturns = listOf(resourcesLinkReturn)) {
+                DetailPage.Resources(it.threadId)
+            }
         assertDetailPushPopRoundTrip(stepChat, stepResources)
         assertDetailPushPopRoundTrip(stepResources, stepResourcesSource)
         val expected = listOf(baseMain.key, resources.key, BackStackSlotKey(baseMain.key, 1))
         assertEquals(expected, stepResourcesSource.map(WorkspaceDetailRoute::key))
         val stepInline = detailStack(inline, baseMain)
-        val inlineLinkReturn =
-            linkReturn(
-                chatA,
-                source,
-                WorkspaceNavigation(target = chatA, chatArtifactLink = "art-1"),
-                fromPreview = true,
-            )
+        val workspaceNavigation = WorkspaceNavigation(target = chatA, chatArtifactLink = "art-1")
+        val inlineLinkReturn = linkReturn(chatA, source, workspaceNavigation, fromPreview = true)
         val stepInlineSource =
             detailStackForLinks(chatA, listOf(inlineLinkReturn), resolveLinkPage = { inline.page })
-        assertDetailPushPopRoundTrip(stepChat, stepInline, WorkspacePageMotion.Preview)
+        assertDetailPushPopRoundTrip(stepChat, stepInline)
         assertDetailPushPopRoundTrip(stepInline, stepInlineSource)
         val expectedList = listOf(baseMain.key, inline.key, BackStackSlotKey(baseMain.key, 1))
         assertEquals(expectedList, stepInlineSource.map(WorkspaceDetailRoute::key))
@@ -232,10 +219,8 @@ internal class WorkspaceNavigationInvariantsTest {
         )
         val actual = workspaceScreenDirection(stepWorkflow.last(), stepWorkflowChat.last())
         assertEquals(Direction.Push, actual)
-        assertEquals(
-            Direction.Pop,
-            workspaceScreenDirection(stepWorkflowChat.last(), stepWorkflow.last()),
-        )
+        val actualValue = workspaceScreenDirection(stepWorkflowChat.last(), stepWorkflow.last())
+        assertEquals(Direction.Pop, actualValue)
         assertEquals(stepWorkflow.last().key, stepWorkflowChat[stepWorkflowChat.lastIndex - 1].key)
     }
 
@@ -259,18 +244,15 @@ internal class WorkspaceNavigationInvariantsTest {
     fun compactAndWidePhonePaneBackStacksMaintainStrictPrefixPushPop() {
         val compactStart = paneStack(Pane.Start, showDetail = false, key = "c1")
         val compactDetail = paneStack(Pane.Detail, previous = Pane.Start, key = "c1")
-        val compactPreview = paneStack(Pane.Preview, previous = Pane.Start, key = "c1")
         val compactHubDetail = paneStack(Pane.HubDetail, previous = Pane.Start, key = "c1")
-        assertPanePushPopRoundTrip(compactStart, compactDetail, WorkspacePageMotion.Standard)
-        assertPanePushPopRoundTrip(compactStart, compactHubDetail, WorkspacePageMotion.Standard)
-        assertPanePushPopRoundTrip(compactStart, compactPreview, WorkspacePageMotion.Preview)
+        assertPanePushPopRoundTrip(compactStart, compactDetail)
+        assertPanePushPopRoundTrip(compactStart, compactHubDetail)
         val wideBase = paneStack(Pane.Start, listWidth = 320, key = "c1")
         val wideExpanded =
             paneStack(Pane.ExpandedCode, listWidth = 320, previous = Pane.Start, key = "c1")
         val wideStart = wideBase.first()
         for ((from, to, direction) in
             listOf(
-                Triple(compactHubDetail.last(), compactPreview.last(), null),
                 Triple(compactStart.last(), compactDetail.last(), null),
                 Triple(wideStart, compactDetail.last(), Direction.Push),
                 Triple(compactStart.last(), wideStart, Direction.Pop),
@@ -291,9 +273,7 @@ internal class WorkspaceNavigationInvariantsTest {
             if (pane == Pane.HubDetail)
                 assertEquals(listOf("list", "detail"), stack.map { it.contentKey })
         }
-        for (pane in listOf(Pane.HubDetail, Pane.Preview)) {
-            assertEquals(pane.toString(), listOf(compactStart, detailEntry(pane)), paneStack(pane))
-        }
+        assertEquals(listOf(compactStart, detailEntry(Pane.HubDetail)), paneStack(Pane.HubDetail))
         val start = Pane.Start
         val expanded = Pane.ExpandedCode
         val code = WorkspacePaneEntry.ExpandedCode("chat-1")
@@ -368,13 +348,13 @@ internal class WorkspaceNavigationInvariantsTest {
     }
 
     @Test
-    fun aPreviewOfAnyKindRisesOnlyAgainstItsOpeningConversation() {
+    fun previewTransitionsUseStandardPushPopOnlyAgainstOpeningConversation() {
         val chat = directionMain(original)
         val preview = chat.inlineArtifact("https://files.example/report.pdf", stateKey = "preview")
-        assertDirectionPushPop(chat, preview, WorkspacePageMotion.Preview)
+        assertDirectionPushPop(chat, preview)
         assertDirectionInPlace(preview, directionMain(peer))
         val catalog = chat.copy(page = DetailPage.Hub(HubDetailKind.Artifact))
-        assertDirectionPushPop(catalog, directionMain(peer), WorkspacePageMotion.Standard)
+        assertDirectionPushPop(catalog, directionMain(peer))
     }
 
     private fun detailRoute(
@@ -389,15 +369,7 @@ internal class WorkspaceNavigationInvariantsTest {
         ancestors: List<WorkspaceDetailRoute> = emptyList(),
         findRoute: WorkspaceDetailRoute? = null,
         findMatchMainRoute: WorkspaceDetailRoute? = null,
-    ) =
-        buildDetailBackStack(
-            detailPage = route.page,
-            detailRoute = route,
-            mainRoute = mainRoute,
-            baseDetailAncestors = ancestors,
-            findRoute = findRoute,
-            findMatchMainRoute = findMatchMainRoute,
-        )
+    ) = buildDetailBackStack(route.page, route, mainRoute, ancestors, findRoute, findMatchMainRoute)
 
     private fun outerStack(
         screen: Screen,
@@ -424,14 +396,7 @@ internal class WorkspaceNavigationInvariantsTest {
         showDetail: Boolean = true,
         previous: Pane? = null,
         key: String = "chat-1",
-    ) =
-        buildWorkspacePaneBackStack(
-            listWidth = listWidth,
-            pane = pane,
-            showDetail = showDetail,
-            composerKey = key,
-            previousPane = previous,
-        )
+    ) = buildWorkspacePaneBackStack(listWidth, pane, showDetail, key, previous)
 
     private fun detailStackForLinks(
         target: WorkspaceTarget.Chat,
@@ -478,10 +443,9 @@ internal class WorkspaceNavigationInvariantsTest {
     private fun assertDetailPushPopRoundTrip(
         before: List<WorkspaceDetailRoute>,
         after: List<WorkspaceDetailRoute>,
-        motion: WorkspacePageMotion = WorkspacePageMotion.Standard,
     ) {
         assertStackRoundTrip(before.map { it.key }, after.map { it.key })
-        assertDirectionPushPop(before.last(), after.last(), motion)
+        assertDirectionPushPop(before.last(), after.last())
     }
 
     private fun assertOuterPushPopRoundTrip(before: List<Screen>, after: List<Screen>): Unit =
@@ -501,15 +465,14 @@ internal class WorkspaceNavigationInvariantsTest {
     private fun assertPanePushPopRoundTrip(
         before: List<WorkspacePaneEntry>,
         after: List<WorkspacePaneEntry>,
-        motion: WorkspacePageMotion,
     ) {
         assertStackDirections(before.map { it.contentKey }, after.map { it.contentKey })
         val from = before.last()
         val to = after.last()
         val push = Direction.Push
         val pop = Direction.Pop
-        assertEquals(PageTransition(push, motion), workspacePhoneTransition(from, to, push))
-        assertEquals(PageTransition(pop, motion), workspacePhoneTransition(to, from, pop))
+        assertEquals(push, workspacePhoneTransition(from, to, push))
+        assertEquals(pop, workspacePhoneTransition(to, from, pop))
         assertEquals(from.contentKey, after[after.lastIndex - 1].contentKey)
     }
 
@@ -529,7 +492,6 @@ internal class WorkspaceNavigationInvariantsTest {
     private fun assertDirectionPushPop(
         from: WorkspaceDetailRoute,
         to: WorkspaceDetailRoute,
-        motion: WorkspacePageMotion = WorkspacePageMotion.Standard,
         stackDriven: Boolean = true,
     ) {
         for (direction in listOf(Direction.Push, Direction.Pop)) {
@@ -538,7 +500,7 @@ internal class WorkspaceNavigationInvariantsTest {
             val actual =
                 if (push) workspaceDetailTransition(from, to, hint)
                 else workspaceDetailTransition(to, from, hint)
-            assertEquals(PageTransition(direction, motion), actual)
+            assertEquals(direction, actual)
         }
     }
 

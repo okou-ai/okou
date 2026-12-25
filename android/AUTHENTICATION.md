@@ -1,10 +1,37 @@
 # Authentication Setup and Workspace Sessions
 
-Android uses the official Clerk Android API and UI. A signed-out launch opens
-the native Compose `AuthView`, following the iOS root presentation contract.
-Clerk renders enabled methods for email, codes, passwords, signup, legal steps,
-extra verification and passkeys. Provider OAuth, including Google, uses the SDK's
-system-browser session. First-party credentials are entered in native controls.
+Android uses the official Clerk Android API (`com.clerk.api`) for authentication
+and session state, paired with Okou's first-party Compose sign-in flow
+(`NativeAuthentication` in `SignInScreen.kt`, backed by `NativeAuthModel` and
+`ClerkNativeAuthService`), aligned with the
+[Workspace sign-in specification](../mobile/design/features/workspace.md#sign-in).
+A signed-out launch opens `NativeAuthentication`, presenting enabled Clerk social
+providers (ordered Apple, Google, Microsoft, and Slack; `Continue with Google`
+tries native Google One Tap via Android Credential Manager when configured and
+falls back automatically to transferable browser OAuth on local unavailability
+while staying quietly on sign-in when the user cancels, and the other social
+providers use transferable OAuth in the SDK's system-browser session), a unified
+email entry that handles both sign-in
+and sign-up, a 6-digit email verification code step (with a 30-second resend
+cooldown and optional password switch), password sign-in, and missing-field sign-up
+profile/legal completion (`first_name`, `last_name`, `username`, `password`, and
+`legal_accepted`). First-party credentials are entered in Okou's native Compose
+controls.
+
+Clerk's prebuilt Compose UI (`com.clerk.ui`) is reserved for three flows outside
+those native steps:
+
+- **Sign-in fallback (`AuthView`):** hosted in `SignInScreen.kt` (themed via
+  `okouClerkTheme()`, prefilled with the entered email, `persistIdentifiers = false`,
+  and using Clerk's default native Google One Tap preference), opened only when an
+  account requires an
+  uncovered step (`AdditionalVerification`, such as 2FA, passkeys/other verification
+  factors, or unmapped sign-up fields) or when the user chooses password help.
+- **Account and security (`UserProfileView`):** opened from Settings via
+  `NativeAccountProfile` (see [Ownership and canonical bootstrap](#ownership-and-canonical-bootstrap)).
+- **Sensitive-action reverification (`Clerk.reverify`):** invoked via
+  `SessionReverification` for privileged workspace actions gated by
+  `/api/org/reverification` (see below).
 
 The platform launch window briefly covers SDK initialization. The first native
 frame shows the shared brand if restoration is still pending. Initialization
@@ -79,7 +106,11 @@ testing debug builds). No changes to the Web OAuth Client ID or redirect URIs ar
 checks Google Play Services availability locally before requesting native authorization; if Play
 Services is unavailable, Android starts Chrome Custom Tabs directly, and if the Android OAuth
 Client ID/SHA-1 is not registered for the installed build, Android falls back automatically to a
-browser authorization attempt and App Link return flow.
+browser authorization attempt and App Link return flow. Native Google sign-in (`Google One Tap`
+via Clerk's `signInWithGoogleOneTap`) shares that same Google Cloud Console project and production
+`ai.okou.android` Android OAuth Client ID (paired with Clerk's configured Google One Tap Web client
+ID) and falls back automatically to browser OAuth when the native ceremony cannot be presented
+locally (including non-GMS devices, devices without a Google account, or unregistered debug builds).
 
 Native Strava connector OAuth on Android uses Strava's public mobile authorization endpoint
 (`https://www.strava.com/oauth/mobile/authorize`) when `com.strava` is installed (declared via
@@ -221,7 +252,9 @@ rejections serialize credential renewal and reuse the replacement from Clerk.
 ## Verification
 
 Run `bash android/scripts/check.sh`, instrumentation assembly and release assembly.
-Host tests cover list first display and cached rows with held startup responses,
+Host tests cover the first-party native sign-in flow (`NativeAuthenticationTest`,
+`ClerkNativeAuthServiceTest`),
+list first display and cached rows with held startup responses,
 canonical initialization/write conditions,
 membership/access changes, replacement, failed/retried bootstrap, late token/API
 completion, native first display and Activity recreation. Test authentication and

@@ -4,8 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.chat.BrowserUserActionFieldKind as FieldKind
 import ai.okou.android.chat.BrowserUserActionFileOperation as FileOperation
 import ai.okou.android.chat.BrowserUserActionInputType as InputType
-import android.content.ContentProvider
-import android.content.ContentValues
+import android.content.*
 import android.content.pm.ProviderInfo
 import android.database.MatrixCursor
 import android.net.Uri
@@ -168,13 +167,12 @@ class BrowserUserActionServiceTest : BrowserUserActionModelFixture() {
                         val edit = it.editor?.form?.edits?.get("file") as? BrowserFieldEdit.File
                         edit?.operation == FileOperation.REPLACE
                     }
-                    assertEquals(
-                        "upload.txt",
+                    val actual =
                         (picked.editor?.form?.edits?.get("file") as BrowserFieldEdit.File)
                             .files
                             .single()
-                            .name,
-                    )
+                            .name
+                    assertEquals("upload.txt", actual)
                     storage.enqueue(httpStatusResponse(500))
                     model.submit(request)
                     val failed = model.settled {

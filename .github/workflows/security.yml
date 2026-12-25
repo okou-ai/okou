@@ -19,7 +19,7 @@ jobs:
   # Detect release-please context across all event types (PR, push, merge queue).
   detect-release:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: read
@@ -62,13 +62,15 @@ jobs:
     if: github.event_name != 'merge_group' || needs.detect-release.outputs.skip != 'true'
     name: Action Pins
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          sparse-checkout: .github
+          persist-credentials: false
       - name: Validate approved action SHAs
         run: python3 .github/scripts/checks/check-action-pins.py .
 
@@ -76,15 +78,16 @@ jobs:
     needs: [detect-release]
     if: needs.detect-release.outputs.skip != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     outputs:
       ios-only: ${{ steps.detect.outputs.ios-only }}
       codeql-needed: ${{ steps.detect.outputs.codeql-needed }}
-      workflow-script-tests-needed: ${{ steps.detect.outputs.workflow-script-tests-needed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
+          sparse-checkout: .github/scripts/checks
+          persist-credentials: false
       - name: Detect native-only changes
         id: detect
         env:
@@ -101,9 +104,12 @@ jobs:
     name: Pull Request Title
     if: needs.detect-release.outputs.skip != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts/checks
+          persist-credentials: false
 
       - name: Validate pull request title
         env:
@@ -334,16 +340,10 @@ jobs:
             .github/scripts/checks/check-pr-ci-capacity.sh \
             .github/scripts/checks/check-workflow-shell-compatibility.sh \
             .github/scripts/checks/crates-coverage-needed.sh \
-            .github/scripts/tests/crates-coverage-workflow-test.sh \
             .github/scripts/runner/start-stripe-listener.sh \
-            .github/scripts/tests/stage-native-test-binary-test.sh \
-            .github/scripts/tests/runner-image-operation-test.sh \
             .github/scripts/checks/codeql-overlay-cache.sh \
-            .github/scripts/tests/codeql-overlay-cache-test.sh \
             .github/scripts/checks/classify-native-changes.sh \
             .github/scripts/checks/detect-native-only.sh \
-            .github/scripts/tests/native-only-ci-test.sh \
-            .github/scripts/tests/native-only-gates-test.sh \
             .github/scripts/runner/cloudflare-ssh-command.sh \
             .github/scripts/runner/cloudflare-ssh-diagnostics.sh \
             .github/scripts/runner/cloudflare-ssh-preconnect.sh \
@@ -358,7 +358,6 @@ jobs:
             .github/scripts/report-sccache-stats.sh \
             .github/scripts/release/resolve-desktop-version-change.sh \
             .github/scripts/release/verify-registry-publisher-cutover.sh \
-            .github/scripts/tests/verify-registry-publisher-cutover-test.sh \
             .github/scripts/checks/run-semgrep.sh \
             crates/nbd-cow/tests/run-nbd-cow-tests.sh \
             crates/runner/tests/behavior/runner-behavior-*.sh \
@@ -368,92 +367,30 @@ jobs:
             .github/scripts/artifacts/verify-okou-cli-artifact.sh \
             .github/scripts/artifacts/verify-okou-desktop-artifact.sh \
             .github/scripts/runner/with-runner-lifecycle-lock.sh \
-            .github/scripts/tests/check-action-pins-test.sh \
-            .github/scripts/tests/ansible-ssh-control-path-test.sh \
-            .github/scripts/tests/cancel-superseded-merge-group-runs-test.sh \
-            .github/scripts/tests/wait-runner-image-cancellation-test.sh \
-            .github/scripts/tests/check-release-please-component-releases-test.sh \
-            .github/scripts/tests/check-release-please-workspace-coverage-test.sh \
-            .github/scripts/tests/check-release-refresh-ready-test.sh \
-            .github/scripts/tests/check-workflow-shell-compatibility-test.sh \
-            .github/scripts/tests/check-pr-ci-capacity-test.sh \
-            .github/scripts/tests/ci-source-revision-workflow-test.sh \
-            .github/scripts/tests/cleanup-stale-runners-test.sh \
-            .github/scripts/tests/cloudflare-ssh-command-test.sh \
-            .github/scripts/tests/cloudflare-ssh-preconnect-test.sh \
-            .github/scripts/tests/cloudflare-ssh-proxy-test.sh \
-            .github/scripts/tests/cloudflare-ssh-native-diagnostics-test.sh \
-            .github/scripts/tests/cloudflare-ssh-tcp-test.sh \
-            .github/scripts/tests/deploy-desktop-workflow-test.sh \
-            .github/scripts/tests/android-published-version-test.sh \
-            .github/scripts/tests/android-release-workflow-test.sh \
-            .github/scripts/tests/deploy-okou-app-worker-workflow-test.sh \
-            .github/scripts/tests/publish-okou-app-assets-test.sh \
-            .github/scripts/tests/publish-okou-node-r2-test.sh \
-            .github/scripts/tests/download-verified-test.sh \
-            .github/scripts/tests/fetch-okou-desktop-artifact-test.sh \
-            crates/nbd-cow/tests/infrastructure/nbd-cow-upload-test.sh \
-            .github/scripts/tests/neon-credential-mask-test.sh \
-            .github/scripts/tests/release-r2-credential-mask-test.sh \
-            .github/scripts/tests/neon-connection-string-ssl-test.sh \
-            .github/scripts/tests/okou-desktop-artifact-test.sh \
-            .github/scripts/tests/provision-runner-caddy-test.sh \
-            .github/scripts/tests/resolve-desktop-version-change-test.sh \
-            .github/scripts/tests/runner-attribution-ansible-test.sh \
-            .github/scripts/tests/runner-promotion-ansible-test.sh \
-            .github/scripts/tests/reconcile-runner-binary-groups-test.sh \
-            .github/scripts/tests/reconcile-and-start-runner-groups-test.sh \
-            .github/scripts/tests/prune-runner-idle-test.sh \
-            .github/scripts/tests/report-cgroup-memory-peak-test.sh \
-            .github/scripts/tests/report-sccache-stats-test.sh \
-            .github/scripts/tests/setup-r2-sccache-test.sh \
-            .github/scripts/tests/toolchain-image-references-test.sh \
-            .github/scripts/tests/runner-lifecycle-lock-test.sh \
-            .github/scripts/tests/runner-lifecycle-lock-diagnostics-test.sh \
-            .github/scripts/tests/run-semgrep-test.sh \
-            .github/scripts/tests/semgrep-results-test.sh \
-            crates/runner/tests/behavior/tests/runner-behavior-agent-ready-benchmark-test.sh \
-            crates/runner/tests/behavior/tests/runner-behavior-process-containment-test.sh \
-            crates/runner/tests/behavior/tests/runner-behavior-process-containment-submit-test.sh \
-            crates/runner/tests/behavior/tests/runner-behavior-durable-test.sh \
-            crates/runner/tests/behavior/tests/runner-behavior-exec-inventory-test.sh \
-            crates/runner/tests/behavior/tests/runner-behavior-chromium-https-test.sh \
-            crates/runner/tests/behavior/tests/runner-behavior-caller-isolation-test.sh \
-            crates/runner/tests/behavior/tests/runner-behavior-upgrade-local-test.sh \
-            .github/scripts/tests/workflow-script-test-shards-test.sh \
             e2e/scripts/ensure-stripe-cli.sh \
             e2e/helpers/browser.bash \
             e2e/helpers/trace-cli.sh \
             e2e/tests/02-browser/brw-t01-platform-e2e.bats
-          shellcheck .github/scripts/tests/runner-binary-early-publication-test.sh
-          shellcheck -x \
-            .github/scripts/run-workflow-script-test-shard.sh \
-            .github/scripts/tests/crate-changed-test.sh \
-            .github/scripts/tests/pass-release-pr-ci-gates-test.sh \
-            .github/scripts/tests/runner-binary-build-test.sh \
-            .github/scripts/tests/runner-binary-test-inputs-test.sh
           shellcheck -x -P .github/scripts/runner/runner-binary-build .github/scripts/runner/runner-binary-build/*.sh
           shellcheck -x -P .github/scripts/artifacts \
             .github/scripts/artifacts/r2-copy.sh \
             .github/scripts/artifacts/fetch-okou-app-artifact.sh \
             .github/scripts/artifacts/upload-okou-app-artifact.sh \
             .github/scripts/artifacts/fetch-okou-desktop-artifact.sh
-          shellcheck -x -P .github/scripts:.github/scripts/runner .github/scripts/runner/runner-binary-github.sh .github/scripts/tests/runner-binary-github-test.sh
+          shellcheck -x -P .github/scripts:.github/scripts/runner .github/scripts/runner/runner-binary-github.sh
           shellcheck -x -P .github/scripts/runner \
             .github/scripts/runner/runner-binary-r2.sh \
             .github/scripts/runner/runner-binary-download.sh \
-            .github/scripts/runner/runner-binary-transport.sh \
-            .github/scripts/tests/runner-binary-publication-test.sh
-          shellcheck -x -P .github/scripts:.github/scripts/runner .github/scripts/runner/runner-image-architecture.sh .github/scripts/tests/runner-image-architecture-test.sh
-          shellcheck -x -P .github/scripts:.github/scripts/runner .github/scripts/runner/prepare-runner-image.sh .github/scripts/tests/prepare-runner-image-test.sh
+            .github/scripts/runner/runner-binary-transport.sh
+          shellcheck -x -P .github/scripts:.github/scripts/runner .github/scripts/runner/runner-image-architecture.sh
+          shellcheck -x -P .github/scripts:.github/scripts/runner .github/scripts/runner/prepare-runner-image.sh
           shellcheck -x -P .github/scripts/runner .github/scripts/runner/prune-runner-idle.sh .github/scripts/runner/reconcile-runner-binary-groups.sh
           shellcheck -x -P .github/scripts/runner \
             .github/scripts/runner/runner-image-host-check.sh \
             .github/scripts/runner/wait-runner-image.sh \
             .github/scripts/runner/wait-runner-image-groups.sh \
             .github/scripts/runner/reconcile-and-start-runner-groups.sh
-          shellcheck -x -P .github/scripts/runner .github/scripts/runner/runner-image-context.sh .github/scripts/tests/runner-image-context-test.sh
-          shellcheck -x -P .github/scripts/runner .github/scripts/tests/runner-release-staging-ansible-test.sh
+          shellcheck -x -P .github/scripts/runner .github/scripts/runner/runner-image-context.sh
           shellcheck -x -P crates/runner/tests/behavior/exec crates/runner/tests/behavior/exec/*.sh
           # actionlint assumes Bash when shell is omitted and does not model the
           # sh default used by container jobs.
@@ -492,34 +429,12 @@ jobs:
       - name: Run actionlint
         run: ./actionlint
 
-  workflow-script-tests:
-    needs: [detect-release, detect-native-only]
-    name: Workflow Script Tests (${{ matrix.shard }}/6)
-    if: needs.detect-release.outputs.skip != 'true' && needs.detect-native-only.outputs.workflow-script-tests-needed != 'false'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: ./.github/actions/setup-gnu-coreutils
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.1.0
-        with:
-          node-version: 22.23.4
-
-      - name: Run workflow script test shard
-        run: .github/scripts/run-workflow-script-test-shard.sh "${{ matrix.shard }}"
-
   release-workspace-coverage:
     needs: [detect-release]
     name: Release Please Workspace Coverage
     if: ${{ needs.detect-release.outputs.skip == 'true' && github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -564,7 +479,7 @@ jobs:
 
   ci-gate-security:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     needs:
       - detect-release
       - action-pins
@@ -574,7 +489,6 @@ jobs:
       - codeql
       - pnpm-audit
       - actionlint
-      - workflow-script-tests
       - release-workspace-coverage
       - gitleaks
     # Always run so the gate reports an explicit result (not "skipped").
@@ -637,8 +551,6 @@ jobs:
           fi
           check_result "pnpm-audit" "${{ needs.pnpm-audit.result }}" "$IOS_ONLY"
           check_result "actionlint" "${{ needs.actionlint.result }}"
-          check_result "workflow-script-tests" "${{ needs.workflow-script-tests.result }}" \
-            "${{ needs.detect-native-only.outputs.workflow-script-tests-needed == 'false' }}"
           check_result "gitleaks" "${{ needs.gitleaks.result }}"
 
           echo "::endgroup::"

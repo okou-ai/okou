@@ -41,7 +41,6 @@ import ai.okou.android.remotedevices.ComputersCatalogBody
 import ai.okou.android.remotedevices.ComputersFilterButton
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryModel
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
-import ai.okou.android.remotedevices.RemoteDeviceItem
 import ai.okou.android.remotedevices.activeCloudChatRowKey
 import ai.okou.android.remotedevices.computersCatalogSections
 import ai.okou.android.remotedevices.rememberComputersCatalogState
@@ -143,7 +142,7 @@ internal fun WorkspaceHubPane(
     onCreateCustomConnector: (() -> Unit)? = null,
     onCreateCustomConnectorFocusRestored: () -> Unit = {},
     onSelectComputersScope: (ComputersDirectoryScope) -> Unit = {},
-    onSelectComputerItem: (RemoteDeviceItem) -> Unit = {},
+    onSelectComputerItem: (String) -> Unit = {},
     onOpenCloudActiveChat: (ConfirmedChat) -> Unit = onOpenChat,
     onManageCloudLimit: (() -> Boolean)? = null,
 ) {

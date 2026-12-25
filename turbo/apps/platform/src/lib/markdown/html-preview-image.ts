@@ -186,11 +186,8 @@ export async function renderHtmlPreviewImages(
     canvas.height = 0;
     return images;
   };
-  const [rendering] = await Promise.allSettled([render()]);
-  signal.removeEventListener("abort", remove);
-  frame.remove();
-  if (rendering.status === "rejected") {
-    throw rendering.reason;
-  }
-  return rendering.value;
+  return await render().finally(() => {
+    signal.removeEventListener("abort", remove);
+    frame.remove();
+  });
 }

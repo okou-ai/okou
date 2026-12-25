@@ -194,6 +194,7 @@ class RemoteDeviceDirectoryModel(
     private val snapshotClock: TimeSource = MemorySnapshotClock,
     realtimeInvalidations: Flow<RemoteDeviceRealtimeInvalidation> = emptyFlow(),
     private val onDirectoryMutated: () -> Unit = {},
+    internal val phone: ThisPhone? = null,
     private val onSessionFailure: (Exception) -> Unit,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(RemoteDeviceDirectoryUiState())
@@ -207,7 +208,9 @@ class RemoteDeviceDirectoryModel(
     private var directoryInvalidationVersion = 0L
     private var invalidationVersionAtReadStart = 0L
     private var foreground = true
-    private var selectedDeviceId: String? = null
+    private var selectedRoute: String? = null
+    private val selectedDeviceId: String?
+        get() = if (selectedRoute == ThisPhoneId) phone?.link?.value?.linkedId else selectedRoute
 
     private val directoryRead =
         CoalescedRead<List<RemoteDeviceItem>>(
@@ -285,6 +288,7 @@ class RemoteDeviceDirectoryModel(
                         orgMembersFailed = false,
                     )
                 }
+                reconcileSharingEditor()
             },
             onFailure = { _, denied -> onOrgMembersFailed(denied) },
             onFinish = {
@@ -301,6 +305,32 @@ class RemoteDeviceDirectoryModel(
     private val probedHostsThisVisit = mutableSetOf<String>()
 
     init {
+        if (phone != null) {
+            viewModelScope.launch {
+                var previous: PhoneLink = PhoneLink.Loading
+                phone.link.collect { current ->
+                    if (
+                        current is PhoneLink.Linked &&
+                            current.id != previous.savedId &&
+                            authorized()
+                    ) {
+                        if (previous == PhoneLink.Loading || previous == PhoneLink.ReadFailed) {
+                            // The directory can finish before the installation is read.
+                            val directory = uiState.value
+                            if (directory.directoryConfirmedAt != null) {
+                                phone.confirmDirectory(directory.devices.orEmpty())
+                            }
+                        } else {
+                            // Registration invalidates reads that started before the new slot
+                            // existed.
+                            onExternalChange()
+                            onDirectoryMutated()
+                        }
+                    }
+                    previous = current
+                }
+            }
+        }
         viewModelScope.launch {
             realtimeInvalidations.collect { invalidation ->
                 handleRealtimeInvalidation(invalidation)
@@ -422,6 +452,7 @@ class RemoteDeviceDirectoryModel(
         open: Boolean,
         catalogOpen: Boolean = open,
     ) {
+        if (open && authorized()) phone?.prepare()
         val wasOpen = this.open
         val wasCatalogOpen = this.catalogOpen
         val wasActive = wasOpen && foreground
@@ -462,6 +493,7 @@ class RemoteDeviceDirectoryModel(
     }
 
     fun foregroundChanged(resumed: Boolean) {
+        if (resumed) phone?.checkSession()
         if (foreground == resumed) return
         val wasActive = open && foreground
         foreground = resumed
@@ -480,8 +512,8 @@ class RemoteDeviceDirectoryModel(
     }
 
     fun select(deviceId: String?) {
-        val changed = selectedDeviceId != deviceId
-        selectedDeviceId = deviceId
+        val changed = selectedRoute != deviceId
+        selectedRoute = deviceId
         if (changed) {
             editor = null
             mutableState.update { state ->
@@ -490,7 +522,7 @@ class RemoteDeviceDirectoryModel(
             }
         }
         if (deviceId != null && canLoad()) {
-            val device = mutableState.value.deviceById(deviceId)
+            val device = mutableState.value.deviceById(selectedDeviceId)
             if (device != null && !device.sharedWithMe) {
                 refreshReleasesIfNeeded()
                 refreshDeviceHostPresences(device, force = false)
@@ -532,10 +564,14 @@ class RemoteDeviceDirectoryModel(
     }
 
     fun changePolicy(deviceId: String, choice: RemoteDevicePolicyChoice) {
-        if (!authorized()) return
         val state = mutableState.value
         val device = state.deviceById(deviceId)
         if (deviceId in state.pendingPolicyDeviceIds || device?.services == null) return
+        fun canWrite() =
+            authorized() &&
+                (choice !is RemoteDevicePolicyChoice.Allow ||
+                    phone?.link?.value.allowsGrants(device))
+        if (!canWrite()) return
         launchDeviceMutation(
             updatePending = {
                 copy(pendingPolicyDeviceIds = pendingPolicyDeviceIds.withPending(deviceId, it))
@@ -564,7 +600,7 @@ class RemoteDeviceDirectoryModel(
             if (choice is RemoteDevicePolicyChoice.Allow) {
                 service.reverify()
             }
-            retryUnexecutedWrite(canWrite = authorized) {
+            retryUnexecutedWrite(canWrite = ::canWrite) {
                 service.setServiceAccess(deviceId, device.primaryAccessTarget, choice)
             }
             onDirectoryMutated()
@@ -600,7 +636,10 @@ class RemoteDeviceDirectoryModel(
             updatePending = {
                 copy(pendingSharingDeviceIds = pendingSharingDeviceIds.withPending(deviceId, it))
             },
-            onResult = onResult,
+            onResult = { result ->
+                reconcileSharingEditor(deviceId)
+                onResult(result)
+            },
             onFailure = { error ->
                 val http = error as? ApiFailure.Http
                 when {
@@ -675,12 +714,12 @@ class RemoteDeviceDirectoryModel(
             !authorized() ||
                 deviceId in state.pendingDeleteDeviceIds ||
                 device == null ||
-                !device.canManage
+                !device.canManage ||
+                !phone?.link?.value.canManageRemotely(device)
         ) {
             onResult(RemoteDeviceMutationResult.Cancelled)
             return
         }
-        val removedHostIds = device.connections.mapTo(mutableSetOf()) { it.id }
         launchDeviceMutation(
             updatePending = {
                 copy(pendingDeleteDeviceIds = pendingDeleteDeviceIds.withPending(deviceId, it))
@@ -700,29 +739,50 @@ class RemoteDeviceDirectoryModel(
             },
         ) {
             retryUnexecutedWrite(canWrite = authorized) { service.deleteDevice(deviceId) }
-            val invalidated = mutableState.value.directoryConfirmedAt == null
-            val replaceRead = canLoad() && directoryRead.running && invalidated
-            if (!replaceRead) {
-                directoryRead.cancel()
-            }
-            removedHostIds.forEach { presenceJobs.remove(it)?.cancel() }
-            probedHostsThisVisit -= removedHostIds
-            mutableState.update { current ->
-                current.copy(
-                    devices = current.devices?.filterNot { it.id == deviceId },
-                    directoryRefreshing = if (replaceRead) current.directoryRefreshing else false,
-                    directoryStartedAt = if (replaceRead) current.directoryStartedAt else null,
-                    presenceByHostId = current.presenceByHostId - removedHostIds,
-                    updatingDeviceVersions = current.updatingDeviceVersions - deviceId,
-                    detailFeedback =
-                        current.detailFeedback.filterNot { it.value.deviceId == deviceId },
-                )
-            }
-            if (replaceRead) {
-                directoryRead.replace()
-            }
-            onDirectoryMutated()
+            removeConfirmedDevice(deviceId)
         }
+    }
+
+    internal fun startPhone(target: PhoneLink, notification: PhoneNotification?) {
+        if (authorized() && phone != null && phone.link.value == target) phone.start(notification)
+    }
+
+    internal fun unlinkPhone(target: PhoneLink, onUnlinked: () -> Unit) {
+        if (!authorized() || phone == null || phone.link.value != target) return
+        phone.unlink { id ->
+            if (authorized()) {
+                if (id != null) removeConfirmedDevice(id)
+                if (phone.link.value == PhoneLink.Unlinked) onUnlinked()
+            }
+        }
+    }
+
+    private fun removeConfirmedDevice(deviceId: String) {
+        val removedHostIds =
+            mutableState.value.deviceById(deviceId)?.connections.orEmpty().mapTo(mutableSetOf()) {
+                it.id
+            }
+        val invalidated = mutableState.value.directoryConfirmedAt == null
+        val replaceRead = canLoad() && directoryRead.running && invalidated
+        if (!replaceRead) {
+            directoryRead.cancel()
+        }
+        removedHostIds.forEach { presenceJobs.remove(it)?.cancel() }
+        probedHostsThisVisit -= removedHostIds
+        mutableState.update { current ->
+            current.copy(
+                devices = current.devices?.filterNot { it.id == deviceId },
+                directoryRefreshing = if (replaceRead) current.directoryRefreshing else false,
+                directoryStartedAt = if (replaceRead) current.directoryStartedAt else null,
+                presenceByHostId = current.presenceByHostId - removedHostIds,
+                updatingDeviceVersions = current.updatingDeviceVersions - deviceId,
+                detailFeedback = current.detailFeedback.filterNot { it.value.deviceId == deviceId },
+            )
+        }
+        if (replaceRead) {
+            directoryRead.replace()
+        }
+        onDirectoryMutated()
     }
 
     fun requestRemoteUpdate(deviceId: String) {
@@ -892,8 +952,15 @@ class RemoteDeviceDirectoryModel(
         }
     }
 
-    private fun onDirectoryLoaded(devices: List<RemoteDeviceItem>) {
-        applyConfirmedDevices(devices)
+    private fun onDirectoryLoaded(result: List<RemoteDeviceItem>) {
+        val current = invalidationVersionAtReadStart == directoryInvalidationVersion
+        val link = phone?.link?.value
+        val devices =
+            if (!current && link is PhoneLink.Removed) {
+                result.filterNot { it.id == link.previousId }
+            } else result
+        if (current) phone?.confirmDirectory(devices)
+        applyConfirmedDevices(devices, current)
         if (!canLoad()) return
         if (catalogOpen) {
             refreshOwnedHostPresences(devices)
@@ -939,7 +1006,7 @@ class RemoteDeviceDirectoryModel(
         }
     }
 
-    private fun applyConfirmedDevices(devices: List<RemoteDeviceItem>) {
+    private fun applyConfirmedDevices(devices: List<RemoteDeviceItem>, fresh: Boolean) {
         val ownedHostIds =
             devices
                 .asSequence()
@@ -949,7 +1016,6 @@ class RemoteDeviceDirectoryModel(
         probedHostsThisVisit.retainAll(ownedHostIds)
         val byId = devices.associateBy { it.id }
         editor = editor?.takeIf { it.availableFor(byId[it.deviceId]) }
-        val fresh = invalidationVersionAtReadStart == directoryInvalidationVersion
         val confirmedAt = if (fresh) snapshotClock.markNow() else null
         mutableState.update { current ->
             val retainedUpdating =
@@ -978,6 +1044,20 @@ class RemoteDeviceDirectoryModel(
                 updatingDeviceVersions = retainedUpdating,
             )
         }
+        reconcileSharingEditor()
+    }
+
+    private fun reconcileSharingEditor(deviceId: String? = null) {
+        val sharingEditor = editor as? ComputerEditor.Sharing ?: return
+        if (deviceId != null && sharingEditor.deviceId != deviceId) return
+        val state = mutableState.value
+        if (sharingEditor.deviceId in state.pendingSharingDeviceIds) return
+        val confirmed = state.deviceById(sharingEditor.deviceId)?.sharing ?: return
+        sharingEditor.reconcile(
+            confirmed = confirmed,
+            visibleMemberIds =
+                visibleSharingMemberIds(state.orgMembers, sharingEditor.currentUserId),
+        )
     }
 
     private fun refreshOwnedHostPresences(devices: List<RemoteDeviceItem>) {
@@ -1141,6 +1221,7 @@ class RemoteDeviceDirectoryModel(
                 orgMembersFailed = true,
             )
         }
+        reconcileSharingEditor()
     }
 
     private fun launchDeviceMutation(
@@ -1173,7 +1254,7 @@ class RemoteDeviceDirectoryModel(
         if (pending) this + id else this - id
 
     private fun emitFeedback(deviceId: String, kind: RemoteDeviceFeedbackKind) {
-        if (!open || (selectedDeviceId != null && selectedDeviceId != deviceId)) return
+        if (!open || (selectedRoute != null && selectedDeviceId != deviceId)) return
         mutableState.update { current ->
             current.copy(
                 detailFeedback =

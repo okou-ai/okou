@@ -149,10 +149,8 @@ internal class CustomConnectorEditorSessionTest {
         assertEquals(expected, payload.prefixTemplates)
         val expectedList = listOf(HeaderInjection("Authorization", "Bearer {{secrets.secret}}"))
         assertEquals(expectedList, payload.headerInjections)
-        assertEquals(
-            listOf(CustomConnectorQueryInjection("tenant", "acme")),
-            payload.queryInjections,
-        )
+        val expectedValue = listOf(CustomConnectorQueryInjection("tenant", "acme"))
+        assertEquals(expectedValue, payload.queryInjections)
         assertEquals("secret", payload.fields.single().key)
     }
 
@@ -208,8 +206,7 @@ internal class CustomConnectorEditorSessionTest {
 
     @Test
     fun oauthSessionTracksStoredSecretRetentionUnknownParamsPublicPkceAndBreakingEdits() {
-        val connector = oauthConnector()
-        val session = CustomConnectorEditorSession.forEdit(connector)
+        val session = CustomConnectorEditorSession.forEdit(oauthConnector())
         assertTrue(session.canKeepStoredClientSecret)
         assertFalse(session.requiresClientSecretReentry)
         assertFalse(session.isDirty)
@@ -290,13 +287,11 @@ internal class CustomConnectorEditorSessionTest {
         assertFalse(session.isDirty)
 
         // Updating header injections on the server replaces untouched rows cleanly.
-        val injectionsUpdated =
-            serverUpdated.copy(
-                headerInjections =
-                    listOf(
-                        HeaderInjection(name = "X-Api-Key", valueTemplate = "{{secrets.secret}}"),
-                    ),
+        val newHeaderInjections =
+            listOf(
+                HeaderInjection(name = "X-Api-Key", valueTemplate = "{{secrets.secret}}"),
             )
+        val injectionsUpdated = serverUpdated.copy(headerInjections = newHeaderInjections)
         assertTrue(session.receiveConfirmed(injectionsUpdated))
         assertEquals("X-Api-Key", session.injections.single().nameState.text.toString())
         assertFalse(session.isDirty)
@@ -323,10 +318,9 @@ internal class CustomConnectorEditorSessionTest {
     fun redirectUrlBuildsCanonicalCallbackPath() {
         val actual = customConnectorOAuthRedirectUrl("https://app.okou.ai")
         assertEquals("https://app.okou.ai/connectors/custom/callback", actual)
-        assertEquals(
-            "https://staging.vm0.ai/connectors/custom/callback",
-            customConnectorOAuthRedirectUrl("https://staging.vm0.ai/some/path?foo=bar"),
-        )
+        val actualValue =
+            customConnectorOAuthRedirectUrl("https://staging.vm0.ai/some/path?foo=bar")
+        assertEquals("https://staging.vm0.ai/connectors/custom/callback", actualValue)
     }
 
     @Test

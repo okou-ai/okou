@@ -82,10 +82,9 @@ class McpElicitationCodecTest {
         val absolute = classify("https://app.okou.ai$link") as ConversationActionBlock.Elicitation
         assertEquals(relative.request, absolute.request)
         assertEquals("確認してください 🔎", relative.request.payload.message)
-        assertEquals(
-            listOf("7", "choice", "tags", "include", "limit", "reference", "when", " label "),
-            relative.request.payload.schema.fields.keys.toList(),
-        )
+        val expected =
+            listOf("7", "choice", "tags", "include", "limit", "reference", "when", " label ")
+        assertEquals(expected, relative.request.payload.schema.fields.keys.toList())
         assertEquals(setOf("choice", " label "), relative.request.payload.schema.required)
         assertNull(classify("https://app.okou.ai.example.test$link"))
     }
@@ -100,10 +99,9 @@ class McpElicitationCodecTest {
         val duplicate = classify(linkB) as ConversationActionBlock.Elicitation
         assertEquals(relative.request, absolute.request)
         assertTrue(relative.request.payload.requiresMemberConfirmation)
-        val grant =
-            memberConfirmationFixtureRequest(
-                """{"v":1,"confirmation":"member","grant":{"slug":"gmail","toolName":"create_label"}}""",
-            )
+        val jsonText =
+            """{"v":1,"confirmation":"member","grant":{"slug":"gmail","toolName":"create_label"}}"""
+        val grant = memberConfirmationFixtureRequest(jsonText)
         assertEquals("create_label", grant.payload.grant?.toolName)
         assertNotEquals(relative.request.resourceKey, grant.resourceKey)
         for (invalid in
@@ -123,11 +121,9 @@ class McpElicitationCodecTest {
 
     @Test
     fun parseMemberConfirmationPayloadAcceptsToolContextAndRejectsConfirmationFlag() {
-        val raw =
-            json(
-                """{"v":1,"source":"google-drive","title":"Share file?","toolContext":"  google-drive · share · user@example.com  ","message":"Share launch plan with team@example.com?","requestedSchema":{"type":"object","properties":{"approval_choice":{"type":"string","title":"File access","enum":["ALLOW_ONCE","DENY_ONCE"],"enumNames":["Allow once","Don't allow"]}},"required":["approval_choice"]}}""",
-            )
-        val parsed = parseMemberConfirmationPayload(raw)
+        val jsonText =
+            """{"v":1,"source":"google-drive","title":"Share file?","toolContext":"  google-drive · share · user@example.com  ","message":"Share launch plan with team@example.com?","requestedSchema":{"type":"object","properties":{"approval_choice":{"type":"string","title":"File access","enum":["ALLOW_ONCE","DENY_ONCE"],"enumNames":["Allow once","Don't allow"]}},"required":["approval_choice"]}}"""
+        val parsed = parseMemberConfirmationPayload(json(jsonText))
         assertTrue(parsed.requiresMemberConfirmation)
         assertEquals("google-drive", parsed.source)
         assertEquals("Share file?", parsed.title)
@@ -135,16 +131,14 @@ class McpElicitationCodecTest {
         assertEquals("Share launch plan with team@example.com?", parsed.message)
         assertEquals(setOf("approval_choice"), parsed.schema.required)
 
-        val blankContext =
-            json(
-                """{"v":1,"toolContext":"   ","message":"Confirm","requestedSchema":{"type":"object","properties":{}}}""",
-            )
+        val payload =
+            """{"v":1,"toolContext":"   ","message":"Confirm","requestedSchema":{"type":"object","properties":{}}}"""
+        val blankContext = json(payload)
         assertNull(parseMemberConfirmationPayload(blankContext).toolContext)
 
-        val withConfirmation =
-            json(
-                """{"v":1,"confirmation":"member","message":"Confirm","requestedSchema":{"type":"object","properties":{}}}""",
-            )
+        val body =
+            """{"v":1,"confirmation":"member","message":"Confirm","requestedSchema":{"type":"object","properties":{}}}"""
+        val withConfirmation = json(body)
         assertThrows(IllegalArgumentException::class.java) {
             parseMemberConfirmationPayload(withConfirmation)
         }
@@ -193,8 +187,7 @@ class McpElicitationCodecTest {
         }
         val missing = elicitationFixtureLink(""" "visible":{"type":"boolean"} """, """"unknown"""")
         assertUnavailable(missing)
-        val tooDeep = elicitationLink("[".repeat(2500) + "]".repeat(2500))
-        assertUnavailable(tooDeep)
+        assertUnavailable(elicitationLink("[".repeat(2500) + "]".repeat(2500)))
         assertUnavailable(elicitationLink("{not-json"))
     }
 
@@ -209,16 +202,15 @@ class McpElicitationCodecTest {
                 )
         val result = validateElicitationDraft(schema, draft)
         assertTrue(result.issues.isEmpty())
-        assertEquals(
-            """{"choice":"once","tags":["home","work"],"include":false,"limit":10,"reference":"urn:isbn:9780140327243","when":"2026-12-07T12:00:00+08:00"}""",
-            result.content.toString(),
-        )
+        val expected =
+            """{"choice":"once","tags":["home","work"],"include":false,"limit":10,"reference":"urn:isbn:9780140327243","when":"2026-12-07T12:00:00+08:00"}"""
+        assertEquals(expected, result.content.toString())
         val wire = formatElicitationIntentMessage(request, Response.Accept(result.content))
-        assertTrue(
+        val hasPrefix =
             wire.startsWith(
                 "Submitted response for \"Review request\": Access: Allow once; tags: Home, Work; include: false; limit: 10",
-            ),
-        )
+            )
+        assertTrue(hasPrefix)
         assertEquals(
             json(
                 """{"elicitationId":"$ElicitationTestId","action":"accept","content":${result.content}}""",
@@ -227,10 +219,8 @@ class McpElicitationCodecTest {
         )
         val decline = formatElicitationIntentMessage(request, Response.Decline)
         assertTrue(decline.startsWith("Declined \"Review request\"."))
-        assertEquals(
-            json("""{"elicitationId":"$ElicitationTestId","action":"decline"}"""),
-            json(decline.lines()[3]),
-        )
+        val expectedValue = json("""{"elicitationId":"$ElicitationTestId","action":"decline"}""")
+        assertEquals(expectedValue, json(decline.lines()[3]))
     }
 
     @Test
@@ -269,24 +259,16 @@ class McpElicitationCodecTest {
         expect("""{"limit":"-1"}""", "limit", IssueCode.NumberTooSmall)
         expect("""{"limit":"11"}""", "limit", IssueCode.NumberTooLarge)
         expect("""{"reference":"/not-absolute"}""", "reference", IssueCode.InvalidFormat)
-        expect(
-            """{"reference":"https://999.999.999.999/"}""",
-            "reference",
-            IssueCode.InvalidFormat,
-        )
+        expect("""{"reference":"https://999.999.999.999/"}""", "reference", IssueCode.InvalidFormat)
         expect("""{"when":"2026-01-01T12:00Z"}""", "when", IssueCode.InvalidFormat)
         expect("""{"when":"2026-02-29T12:00:00Z"}""", "when", IssueCode.InvalidFormat)
     }
 
     @Test
     fun stringBoundsCountCodePointsAndKeepUserWhitespace() {
-        val schema =
-            elicitationFixtureRequest(
-                    """" label ":{"type":"string","minLength":1,"maxLength":1},"required":{"type":"string"}""",
-                    """" label ","required"""",
-                )
-                .payload
-                .schema
+        val jsonText =
+            """" label ":{"type":"string","minLength":1,"maxLength":1},"required":{"type":"string"}"""
+        val schema = elicitationFixtureRequest(jsonText, """" label ","required"""").payload.schema
         val accepted =
             validateElicitationDraft(schema, json("""{" label ":"😀","required":" one "}"""))
         assertTrue(accepted.issues.isEmpty())
@@ -307,14 +289,10 @@ class McpElicitationCodecTest {
         assertEquals("2026-07-11T09:30:00-04:00", actual)
         val transition = composeElicitationDateTime("", "2026-03-08", "01:30:00", today, zone)
         assertEquals("2026-03-08T01:30:00-05:00", transition)
-        assertEquals(
-            "2026-03-08T03:30:00-04:00",
-            composeElicitationDateTime(transition, null, "03:30:00", today, zone),
-        )
-        assertEquals(
-            "2026-03-08T03:30:00.25-04:00",
-            composeElicitationDateTime(transition, null, "02:30:00.25", today, zone),
-        )
+        val actualValue = composeElicitationDateTime(transition, null, "03:30:00", today, zone)
+        assertEquals("2026-03-08T03:30:00-04:00", actualValue)
+        val observed = composeElicitationDateTime(transition, null, "02:30:00.25", today, zone)
+        assertEquals("2026-03-08T03:30:00.25-04:00", observed)
     }
 
     @Test
@@ -354,10 +332,8 @@ class McpElicitationCodecTest {
                 json("""{"email":"user@example.com","day":"2024-02-29","code":"OKOU","tags":[]}"""),
             )
         assertTrue(valid.issues.isEmpty())
-        assertEquals(
-            json("""{"email":"user@example.com","day":"2024-02-29","code":"OKOU"}"""),
-            valid.content,
-        )
+        val expected = json("""{"email":"user@example.com","day":"2024-02-29","code":"OKOU"}""")
+        assertEquals(expected, valid.content)
         val invalid =
             validateElicitationDraft(
                 schema,
@@ -384,10 +360,9 @@ class McpElicitationCodecTest {
 
     @Test
     fun formatsSingleFieldDefaultSubjectAndEscapesFencedContent() {
-        val request =
-            requestFromPayload(
-                """{"v":1,"message":"Provide code","requestedSchema":{"type":"object","properties":{"snippet":{"type":"string","title":"Code\nsnippet"}}}}""",
-            )
+        val jsonText =
+            """{"v":1,"message":"Provide code","requestedSchema":{"type":"object","properties":{"snippet":{"type":"string","title":"Code\nsnippet"}}}}"""
+        val request = requestFromPayload(jsonText)
         val wire =
             formatElicitationIntentMessage(
                 request,
@@ -438,22 +413,16 @@ class McpElicitationCodecTest {
 
     @Test
     fun isChatQuestionMatchesWebEligibilityAcrossWorkspaceAndMemberForms() {
-        val ordinary =
-            elicitationFixtureRequest(
-                """"env":{"type":"string","title":"Environment","enum":["dev","prod"]}""",
-                """"env"""",
-            )
-        assertTrue(ordinary.payload.isChatQuestion)
+        val jsonText = """"env":{"type":"string","title":"Environment","enum":["dev","prod"]}"""
+        assertTrue(elicitationFixtureRequest(jsonText, """"env"""").payload.isChatQuestion)
 
         assertFalse(elicitationFixtureRequest().payload.isChatQuestion)
 
         assertFalse(memberConfirmationFixtureRequest().payload.isChatQuestion)
 
-        val gmailApproval =
-            requestFromPayload(
-                """{"v":1,"source":"gmail","message":"Send email?","requestedSchema":{"type":"object","properties":{"approval_choice":{"type":"string","enum":["ALLOW_ONCE","DENY_ONCE"]}},"required":["approval_choice"]}}""",
-            )
-        assertFalse(gmailApproval.payload.isChatQuestion)
+        val body =
+            """{"v":1,"source":"gmail","message":"Send email?","requestedSchema":{"type":"object","properties":{"approval_choice":{"type":"string","enum":["ALLOW_ONCE","DENY_ONCE"]}},"required":["approval_choice"]}}"""
+        assertFalse(requestFromPayload(body).payload.isChatQuestion)
 
         val driveDecision =
             requestFromPayload(
@@ -504,16 +473,15 @@ class McpElicitationCodecTest {
                 readChatQuestionAnswer(part("additional_info", additional.text), text.text),
             )
         assertEquals(ElicitationTestId, decoded.elicitationId)
-        assertEquals(
+        val expected =
             listOf(
                 HistoryQuestionAnswerItem("choice", "Priority", listOf("High priority")),
                 HistoryQuestionAnswerItem("tags", "Tags", listOf("Operations", "Engineering")),
                 HistoryQuestionAnswerItem("confirm", "Notify team", listOf("是")),
                 HistoryQuestionAnswerItem("count", "Copies", listOf("3")),
                 HistoryQuestionAnswerItem("notes", "Notes", listOf("已跳过")),
-            ),
-            decoded.items,
-        )
+            )
+        assertEquals(expected, decoded.items)
     }
 
     @Test

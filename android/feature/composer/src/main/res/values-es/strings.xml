@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_options_clear_draft">Borrar borrador</string>
+    <string name="chat_options_model">Modelo</string>
+    <string name="chat_options_open">Añadir archivos adjuntos y herramientas</string>
+    <string name="chat_options_title">Añadir al chat</string>
+    <plurals name="composer_skip_attachments_message">
+        <item quantity="one">Se eliminará %1$d archivo adjunto del borrador antes de enviarlo:</item>
+        <item quantity="many">Se eliminarán %1$d archivos adjuntos del borrador antes de enviarlo:</item>
+        <item quantity="other">Se eliminarán %1$d archivos adjuntos del borrador antes de enviarlo:</item>
+    </plurals>
+    <string name="composer_accept_followup">Aceptar sugerencia</string>
+    <string name="composer_empty_prompt">¿En qué puedo ayudarte?</string>
+    <string name="composer_first_send_rejected">No se pudo enviar. Se ha conservado tu borrador.</string>
+    <string name="composer_message">Mensaje</string>
+    <string name="composer_model_attention">La configuración del modelo requiere atención</string>
+    <string name="composer_model_settings">Configuración del modelo</string>
+    <string name="composer_project_destination">%1$s. Enviar a %2$s</string>
+    <string name="composer_project_target_unavailable">Este proyecto no está disponible. Elige otro destino.</string>
+    <string name="composer_send_to">Enviar a</string>
+    <string name="composer_skip_attachments_edit">Volver a editar</string>
+    <string name="composer_skip_attachments_send">Continuar con el envío</string>
+    <string name="composer_skip_attachments_title">¿Omitir los archivos adjuntos que no se subieron?</string>
+    <string name="composer_stopping">Deteniendo…</string>
+    <string name="controls_stop">Detener el trabajo en curso</string>
+    <plurals name="composer_quote_count">
+        <item quantity="one">%1$d cita</item>
+        <item quantity="many">%1$d citas</item>
+        <item quantity="other">%1$d citas</item>
+    </plurals>
+    <string name="composer_quote_note_hint">Pregunta o comenta sobre esta cita</string>
+    <string name="composer_quote_remove">Quitar cita</string>
+</resources>

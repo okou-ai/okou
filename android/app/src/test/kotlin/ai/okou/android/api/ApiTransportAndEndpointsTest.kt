@@ -22,9 +22,9 @@ class ApiTransportAndEndpointsTest {
     fun realtimeTokenFetchesFreshJwtStringsThroughCanonicalGetAndIdentityHeaders() = runTest {
         MockWebServer().use { server ->
             server.start()
-            for (jwt in listOf("first-jwt", "renewed-jwt")) {
-                server.enqueueBody("""{"token":"$jwt"}""")
-            }
+            for (jwt in listOf("first-jwt", "renewed-jwt")) server.enqueueBody(
+                """{"token":"$jwt"}""",
+            )
             server.apiClient(token = "workspace-token").use { api ->
                 assertEquals("first-jwt", api.realtimeToken())
                 assertEquals("renewed-jwt", api.realtimeToken())
@@ -129,9 +129,7 @@ class ApiTransportAndEndpointsTest {
             val allowEviction = CountDownLatch(1)
             try {
                 val request = Request.Builder().url(fixture.server.url("/")).build()
-                client.newCall(request).execute().use { response ->
-                    assertEquals("ok", response.body.string())
-                }
+                client.newCall(request).execute().use { assertEquals("ok", it.body.string()) }
                 assertEquals(1, client.connectionPool.idleConnectionCount())
 
                 executor.execute { allowEviction.await(10, TimeUnit.SECONDS) }
@@ -151,11 +149,8 @@ class ApiTransportAndEndpointsTest {
 
     @Test
     fun progressingHistoryAndArchiveReadsOutliveTheOrdinaryControlBudget() = runTest {
-        val wire =
-            historyEventWire(
-                type = "run.failed",
-                payload = """{"content":"${"x".repeat(1_600)}","error":"retained diagnostic"}""",
-            )
+        val payload = """{"content":"${"x".repeat(1_600)}","error":"retained diagnostic"}"""
+        val wire = historyEventWire(type = "run.failed", payload = payload)
         // The content alone spans at least 24 intervals (1.2 s), exceeding the one-second budget.
         fun progressingBody(body: String) =
             MockResponse().setBody(body).throttleBody(64, 50, TimeUnit.MILLISECONDS)
@@ -202,12 +197,12 @@ class ApiTransportAndEndpointsTest {
         val body =
             """{"error":{"code":"ANDROID_UPDATE_REQUIRED","message":"Update"},"minimumSupportedVersion":"0.2.0"}"""
         MockWebServer().use { server ->
-            server.enqueue(
+            val response =
                 MockResponse()
                     .setResponseCode(426)
                     .setChunkedBody(body, 32)
-                    .throttleBody(4, 50, TimeUnit.MILLISECONDS),
-            )
+                    .throttleBody(4, 50, TimeUnit.MILLISECONDS)
+            server.enqueue(response)
             server.start()
             server.apiClient(callTimeout = 1.seconds).use { api ->
                 val error = expectFailure<ApiFailure.UpdateRequired> { api.organization() }
@@ -229,8 +224,13 @@ class ApiTransportAndEndpointsTest {
                 }
             server.start()
             server.apiClient(callTimeout = 1.seconds).use { api ->
-                SignedTransferClient(callTimeout = 1.seconds, allowLoopbackCleartext = true).use {
-                    transfers ->
+                val client =
+                    SignedTransferClient(
+                        callTimeout = 1.seconds,
+                        allowLoopbackCleartext = true,
+                        readTimeout = 1.seconds,
+                    )
+                client.use { transfers ->
                     val history = async {
                         expectFailure<ApiFailure.Network> {
                             api.historyCatchUp(mapOf(CHAT_PERSONAL to HistoryCursor()))
@@ -283,7 +283,7 @@ class ApiTransportAndEndpointsTest {
         token: String = "fixture-token",
         callTimeout: Duration? = null,
     ): ApiClient =
-        if (callTimeout != null) {
+        if (callTimeout != null)
             ApiClient(
                 url("/"),
                 WorkspaceTokenProvider { token },
@@ -291,12 +291,11 @@ class ApiTransportAndEndpointsTest {
                 callTimeout = callTimeout,
                 allowLoopbackCleartext = true,
             )
-        } else {
+        else
             ApiClient(
                 url("/"),
                 WorkspaceTokenProvider { token },
                 version = "0.1.0",
                 allowLoopbackCleartext = true,
             )
-        }
 }

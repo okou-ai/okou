@@ -10,7 +10,6 @@ import { i18n } from "../../i18n/index.ts";
 import { sendNewThread$ } from "../chat-page/optimistic-chat-thread-page.ts";
 import { updateDocumentTitle$ } from "../document-title.ts";
 
-import { rootSignal$ } from "../root-signal.ts";
 import { detachedNavigateTo$, searchParams$ } from "../route.ts";
 
 interface ResolvedGenerationTemplate {
@@ -165,7 +164,7 @@ export const resolvePromptGenerationTemplate$ = command(
 );
 
 export const setupPromptPage$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
+  async ({ get, set }, signal: AbortSignal, rootSignal: AbortSignal) => {
     set(
       updateDocumentTitle$,
       i18n.t(($) => {
@@ -183,6 +182,7 @@ export const setupPromptPage$ = command(
       template,
       signal,
     );
+    signal.throwIfAborted();
     // A link naming a template the App no longer offers (for example a retired
     // video style) keeps its brief as an editable draft instead of running it.
     const unresolvedTemplate =
@@ -202,7 +202,7 @@ export const setupPromptPage$ = command(
     cleaned.delete("model");
     cleaned.delete("template");
     cleaned.delete("connector");
-    const rootSignal = get(rootSignal$);
+    // Opening the thread replaces this page while its first message is in flight.
     await set(
       sendNewThread$,
       {

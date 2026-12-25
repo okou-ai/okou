@@ -205,8 +205,13 @@ async fn run_antigravity_scenario(
             guest_contracts::diagnostics::CliTerminationDiagnostic::new(termination),
         );
     }
-    overrides.push_read_file_result(Ok(Some(serde_json::to_vec(&diagnostic).unwrap())));
-    overrides.push_read_file_result(Ok(Some(scenario.error.as_bytes().to_vec())));
+    let report = guest_contracts::failure_report::GuestFailureReport::new(
+        context.run_id.to_string(),
+        Some(scenario.error),
+        Some(diagnostic),
+    )
+    .unwrap();
+    overrides.push_read_file_result(Ok(Some(report.encode().unwrap())));
     if let Some(staged) = scenario.staged_completion {
         overrides
             .push_read_file_result(staged.map_err(|err| sandbox_read_file_error(err.to_string())));

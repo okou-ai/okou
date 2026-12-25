@@ -417,10 +417,9 @@ class HtmlPreviewLayoutTest {
                 parseHooks = MarkdownParseHooks(resolveInlineImage = { it }),
             )
 
-        assertEquals(
-            listOf(MarkdownFindPassage(0, "Chart", "0/0/0"), MarkdownFindPassage(0, "Revenue")),
-            blocks.markdownFindPassages(),
-        )
+        val expected =
+            listOf(MarkdownFindPassage(0, "Chart", "0/0/0"), MarkdownFindPassage(0, "Revenue"))
+        assertEquals(expected, blocks.markdownFindPassages())
         assertEquals(source, conversationMarkdownCode(markdown, "0/1")?.text)
     }
 }

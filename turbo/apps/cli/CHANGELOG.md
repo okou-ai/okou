@@ -1,5 +1,30 @@
 # Changelog
 
+## [11.63.2](https://github.com/okou-ai/okou/compare/cli-v11.63.1...cli-v11.63.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **browser:** honor explicit computer use for foreground chrome on mac ([#59747](https://github.com/okou-ai/okou/issues/59747)) ([6d13e66](https://github.com/okou-ai/okou/commit/6d13e66f66d951e65c907505e3684f6c674bd867))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/core bumped to 8.1036.0
+    * @okouai/pi-agent-runtime bumped to 1.59.64
+
+## [11.63.1](https://github.com/okou-ai/okou/compare/cli-v11.63.0...cli-v11.63.1) (2026-12-25)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/core bumped to 8.1035.0
+    * @okouai/pi-agent-runtime bumped to 1.59.63
+
 ## [11.63.0](https://github.com/okou-ai/okou/compare/cli-v11.62.22...cli-v11.63.0) (2026-12-25)
 
 

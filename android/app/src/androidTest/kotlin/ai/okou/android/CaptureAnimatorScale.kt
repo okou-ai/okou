@@ -2,8 +2,7 @@ package ai.okou.android
 
 import android.provider.Settings
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.uiautomator.Condition
-import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.*
 import java.io.Closeable
 
 // The app process can still report its initial scale until it opens a window.

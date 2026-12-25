@@ -185,9 +185,7 @@ internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture()
 
         // Reopen into All search (fresh cache, catalog closed) -> select dev-1 -> probes host-1.
         h.service.hostCalls.clear()
-        h.service.hostStatusHandler = {
-            presence(HostState.Offline, "2026-12-18T12:01:00Z")
-        }
+        h.service.hostStatusHandler = { presence(HostState.Offline, "2026-12-18T12:01:00Z") }
         runStep { h.model.setOpen(open = true, catalogOpen = false) }
         assertTrue(h.service.hostCalls.isEmpty())
 
@@ -197,9 +195,7 @@ internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture()
 
         // Foreground return while viewing dev-1 from All search probes only dev-1, not dev-2.
         h.service.hostCalls.clear()
-        h.service.hostStatusHandler = {
-            presence(HostState.Online, "2026-12-18T12:02:00Z")
-        }
+        h.service.hostStatusHandler = { presence(HostState.Online, "2026-12-18T12:02:00Z") }
         h.model.foregroundChanged(false)
         runStep { h.model.foregroundChanged(true) }
         assertEquals(listOf("host-1"), h.service.hostCalls)
@@ -209,9 +205,7 @@ internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture()
         h.model.select(null)
         h.model.setOpen(open = false)
         h.service.hostCalls.clear()
-        h.service.hostStatusHandler = {
-            presence(HostState.Offline, "2026-12-18T12:03:00Z")
-        }
+        h.service.hostStatusHandler = { presence(HostState.Offline, "2026-12-18T12:03:00Z") }
         runStep { h.model.setOpen(open = true, catalogOpen = false) }
         runStep { h.model.select(first.id) }
         assertEquals(listOf("host-1"), h.service.hostCalls)
@@ -221,15 +215,13 @@ internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture()
     @Test
     fun unavailableDirectoryRefreshCancelsProbesAndClearsPresenceAndUpdatingState() =
         runHarness { h ->
-            val device =
-                ownedDevice(
-                    software =
-                        RemoteDeviceSoftwareInfo(
-                            product = RemoteDeviceSoftwareProduct.DESKTOP,
-                            version = "1.0.0",
-                            supportsRemoteUpdate = true,
-                        ),
+            val remoteDeviceSoftwareInfo =
+                RemoteDeviceSoftwareInfo(
+                    product = RemoteDeviceSoftwareProduct.DESKTOP,
+                    version = "1.0.0",
+                    supportsRemoteUpdate = true,
                 )
+            val device = ownedDevice(software = remoteDeviceSoftwareInfo)
             var listAttempts = 0
             h.service.listDevicesHandler = {
                 listAttempts++

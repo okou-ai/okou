@@ -114,18 +114,17 @@ internal class BuiltInToolsPageTest : SettingsLayoutFixture() {
     fun imageModelCanBeChangedWhileTheOptimisticEnableIsSaving() {
         val toggleGate = SuspendGate()
         val imageChanges = mutableListOf<String>()
-        val model =
-            render(
-                ToolFixture(
-                    imageEnabled = false,
-                    onSetEnabled = { id, enabled ->
-                        assertEquals(imageGenerationTool, id)
-                        toggleGate.hold()
-                        enabled
-                    },
-                    onSelectImage = { it.also(imageChanges::add) },
-                ),
+        val toolFixture =
+            ToolFixture(
+                imageEnabled = false,
+                onSetEnabled = { id, enabled ->
+                    assertEquals(imageGenerationTool, id)
+                    toggleGate.hold()
+                    enabled
+                },
+                onSelectImage = { it.also(imageChanges::add) },
             )
+        val model = render(toolFixture)
         val generation = imageToggle()
         val picker = modelPicker()
         val bounds = picker.assertIsNotEnabled().getUnclippedBoundsInRoot()
@@ -277,12 +276,10 @@ internal class BuiltInToolsPageTest : SettingsLayoutFixture() {
                 catalogClock =
                     if (nowMillis == System::currentTimeMillis) MemorySnapshotClock
                     else monotonicTimeSource(nowMillis),
-                notice = {
-                    if (it == SettingsNotice.ImageModelSaveFailed) {
-                        imageFailure.value = FeedbackReceipt(it)
-                    }
-                },
-            )
+            ) {
+                if (it == SettingsNotice.ImageModelSaveFailed)
+                    imageFailure.value = FeedbackReceipt(it)
+            }
         compose.setContent {
             CompositionLocalProvider(
                 LocalInputModeManager provides (inputModeManager ?: LocalInputModeManager.current),
@@ -316,9 +313,8 @@ internal class BuiltInToolsPageTest : SettingsLayoutFixture() {
                             ),
                         )
                         WorkspaceFeedbackTimeout(snackbar)
-                        if (!feedbackInOverlay.value) {
+                        if (!feedbackInOverlay.value)
                             WorkspaceFeedbackHost(snackbar, Modifier, manageTimeout = false)
-                        }
                     }
                 }
             }

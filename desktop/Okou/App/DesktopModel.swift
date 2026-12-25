@@ -75,6 +75,7 @@ final class DesktopModel: ObservableObject {
       helper: Self.helpersDirectoryURL.appendingPathComponent("okou-node"),
       support: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0])
   }
+  @Published private(set) var onboarding: DesktopOnboarding?
   @Published var antigravityAvailable = false
   @Published var localCodingAgentsAvailable = false
   @Published var localAgentHooks: LocalAgentHooksHealth?
@@ -250,6 +251,7 @@ final class DesktopModel: ObservableObject {
         self.email = state.email
         self.organizationID = state.identity?.organizationId
         self.organization = state.organizationName
+        self.updateOnboarding(state, identityChanged: identityChanged)
         self.antigravityAvailable = state.antigravityAvailable
         let gainedLocalCodingAgents =
           !self.localCodingAgentsAvailable && state.localCodingAgentsAvailable
@@ -372,6 +374,8 @@ final class DesktopModel: ObservableObject {
   }
   private func beginRequiredUpgrade() {
     guard compatibility.required else { return }
+    onboarding?.stop()
+    onboarding = nil
     computers.reset()
     if drainTask == nil { drainTask = Task { await host.stop() } }
     upgradePhase = .checking
@@ -431,6 +435,29 @@ final class DesktopModel: ObservableObject {
       reverify: { try await ClerkSessionSource.reverifyAccess(for: identity) },
       onAccess: { [weak inventory = computers.inventory] id in inventory?.recordAccess(to: id) })
   }
+  private func updateOnboarding(_ state: DesktopSessionState, identityChanged: Bool) {
+    let available = state.canAuthenticateHost && state.onboardingAvailable && !compatibility.required
+    if identityChanged || !available || antigravityAvailable != state.antigravityAvailable {
+      onboarding?.stop()
+      onboarding = nil
+    }
+    guard available, onboarding == nil, let identity = state.identity else { return }
+    onboarding = DesktopOnboarding(
+      preferences: preferences, owner: identity, googleAvailable: state.antigravityAvailable,
+      api: api, platform: configuration.platformUrl,
+      token: { [weak self] refresh in
+        guard let self, self.lastSessionIdentity == identity, self.onboarding != nil else {
+          throw CancellationError()
+        }
+        return try await self.sessionToken(forceRefresh: refresh)
+      },
+      currentHost: { [weak self] in
+        guard let self, self.ready, self.runtime.status == "online" else { return nil }
+        return self.runtime.hostId
+      },
+      open: { NSWorkspace.shared.open($0) })
+  }
+
   func synchronizeSession() async {
     guard sessionStarted else { return }
     // On wake, reflect grants that expired during sleep before waiting for the network.
@@ -854,6 +881,8 @@ final class DesktopModel: ObservableObject {
     }
   }
   func shutdown() async {
+    onboarding?.stop()
+    onboarding = nil
     computers.reset()
     sessionCoordinator.setOnlineIntent(false)
     compatibilityTask?.cancel()

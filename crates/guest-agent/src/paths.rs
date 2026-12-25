@@ -30,8 +30,7 @@ pub(crate) fn antigravity_config_dir(home: impl AsRef<Path>) -> PathBuf {
 #[derive(Clone, Debug)]
 pub struct GuestPaths {
     runtime_dir: PathBuf,
-    finalization_error_file: String,
-    failure_diagnostic_file: String,
+    failure_report_file: String,
     activity_snapshot_file: String,
     claude_append_system_prompt_file: String,
     pi_launch_payload_file: String,
@@ -46,14 +45,13 @@ pub struct GuestPaths {
 impl GuestPaths {
     /// Build all run-scoped paths from an explicit runtime directory.
     pub fn from_runtime_dir(runtime_dir: impl Into<PathBuf>) -> Self {
-        let runtime_dir = runtime_dir.into();
+        Self::from_runtime_dir_for_run(runtime_dir.into(), None)
+    }
+
+    fn from_runtime_dir_for_run(runtime_dir: PathBuf, run_id: Option<&str>) -> Self {
+        let failure_report_file = failure_report_path_for_runtime(run_id, &runtime_dir);
         Self {
-            finalization_error_file: path_to_string(
-                guest_contracts::runtime_paths::finalization_error_file(&runtime_dir),
-            ),
-            failure_diagnostic_file: path_to_string(
-                guest_contracts::runtime_paths::failure_diagnostic_file(&runtime_dir),
-            ),
+            failure_report_file: path_to_string(failure_report_file),
             activity_snapshot_file: path_to_string(
                 guest_contracts::runtime_paths::activity_snapshot_file(&runtime_dir),
             ),
@@ -89,7 +87,8 @@ impl GuestPaths {
     pub fn from_process_env(
         run_id: &str,
     ) -> Result<Self, guest_contracts::runtime_paths::RuntimePathError> {
-        guest_contracts::runtime_paths::run_dir_from_env(run_id).map(Self::from_runtime_dir)
+        guest_contracts::runtime_paths::run_dir_from_env(run_id)
+            .map(|dir| Self::from_runtime_dir_for_run(dir, Some(run_id)))
     }
 
     /// Build paths from values captured during bootstrap without rereading env.
@@ -99,7 +98,7 @@ impl GuestPaths {
         process_home: Option<&Path>,
     ) -> Result<Self, guest_contracts::runtime_paths::RuntimePathError> {
         guest_contracts::runtime_paths::run_dir_from_captured_env(run_id, runtime_dir, process_home)
-            .map(Self::from_runtime_dir)
+            .map(|dir| Self::from_runtime_dir_for_run(dir, Some(run_id)))
     }
 
     /// Build paths from a guest home and run id using the default layout.
@@ -108,7 +107,7 @@ impl GuestPaths {
         run_id: &str,
     ) -> Result<Self, guest_contracts::runtime_paths::RuntimePathError> {
         guest_contracts::runtime_paths::run_dir_for_home(guest_home, run_id)
-            .map(Self::from_runtime_dir)
+            .map(|dir| Self::from_runtime_dir_for_run(dir, Some(run_id)))
     }
 
     /// Return the runtime directory captured when these paths were built.
@@ -120,30 +119,16 @@ impl GuestPaths {
         &self.runtime_dir
     }
 
-    /// Return the run-root `finalization-error` path.
+    /// Return the volatile `GuestFailureReport` path for this run.
     ///
-    /// The private text file contains a non-empty finalization or guest error
-    /// message when one is recorded. This accessor returns a borrowed `&str`
-    /// and only derives the path; it does not create, validate, or otherwise
-    /// access the file. See the canonical [finalization-error path helper][finalization_error_file]
-    /// for the shared runtime layout.
-    ///
-    /// [finalization_error_file]: guest_contracts::runtime_paths::finalization_error_file
-    pub fn finalization_error_file(&self) -> &str {
-        &self.finalization_error_file
-    }
-
-    /// Return the run-root `failure-diagnostic.json` path.
-    ///
-    /// The file contains the structured JSON diagnostic for a guest failure.
+    /// Under the canonical Firecracker Home runtime layout this resolves to
+    /// `/dev/shm/.okou-run-failure`, independent of both `/` and `/home/user`.
+    /// Custom test runtime directories store `.okou-run-failure` inside
+    /// `runtime_dir` so parallel host tests never collide on `/dev/shm`.
     /// This accessor returns a borrowed `&str` and only derives the path; it
-    /// does not create, validate, or otherwise access the file. See the
-    /// canonical [failure-diagnostic path helper][failure_diagnostic_file] for
-    /// the shared runtime layout.
-    ///
-    /// [failure_diagnostic_file]: guest_contracts::runtime_paths::failure_diagnostic_file
-    pub fn failure_diagnostic_file(&self) -> &str {
-        &self.failure_diagnostic_file
+    /// does not create, validate, or otherwise access the file.
+    pub fn failure_report_file(&self) -> &str {
+        &self.failure_report_file
     }
 
     /// Return the run-root `activity-snapshot.json` path.
@@ -261,6 +246,23 @@ impl GuestPaths {
     ///     guest_contracts::runtime_paths::telemetry_sandbox_ops_pos_file
     pub fn telemetry_sandbox_ops_pos_file(&self) -> &str {
         &self.telemetry_sandbox_ops_pos_file
+    }
+}
+
+fn failure_report_path_for_runtime(run_id: Option<&str>, runtime_dir: &Path) -> PathBuf {
+    let is_canonical_home_runtime = run_id.is_some_and(|run_id| {
+        guest_contracts::runtime_paths::run_dir_for_home(CANONICAL_GUEST_HOME_DIR, run_id)
+            .as_deref()
+            == Ok(runtime_dir)
+    });
+    if is_canonical_home_runtime {
+        crate::disk_cleanup::filesystem_root(
+            guest_contracts::disk_cleanup::DiskCleanupFilesystem::Rootfs,
+        )
+        .join(guest_contracts::failure_report::FAILURE_REPORT_DIR)
+        .join(guest_contracts::failure_report::FAILURE_REPORT_FILE)
+    } else {
+        runtime_dir.join(guest_contracts::failure_report::FAILURE_REPORT_FILE)
     }
 }
 

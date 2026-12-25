@@ -36,11 +36,10 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
                 val frame = capturePixels()
                 assertDimmedRed(frame.sample(0.02f), 0.8f..0.99f)
                 assertEquals(Color.Blue, frame.sample(0.95f))
-                assertTrue(
+                val message =
                     "Expected underlay parallax within 25% of ${widthDp}dp, " +
-                        "saw ${exitingParallax}dp",
-                    exitingParallax in (widthDp * 0.05f)..(widthDp * 0.255f),
-                )
+                        "saw ${exitingParallax}dp"
+                assertTrue(message, exitingParallax in (widthDp * 0.05f)..(widthDp * 0.255f))
                 compose.mainClock.advanceTimeBy(WholeSlideMillis)
                 pageNode(1).assertIsDisplayed()
                 initialEnterOffset to exitingParallax
@@ -53,19 +52,17 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
             return withManualClock {
                 navigateAndAwait(0)
                 val initialUnderlayOffset = settledLeft - pageLeft(0)
-                assertTrue(
+                val message =
                     "Expected returning underlay to start near 25% of ${widthDp}dp during pop, " +
-                        "saw ${initialUnderlayOffset}dp",
-                    initialUnderlayOffset in (widthDp * 0.15f)..(widthDp * 0.255f),
-                )
+                        "saw ${initialUnderlayOffset}dp"
+                assertTrue(message, initialUnderlayOffset in (widthDp * 0.15f)..(widthDp * 0.255f))
                 compose.mainClock.advanceTimeBy(MidSlideMillis)
                 val exitingTopOffset = pageLeft(1, unmerged = true) - settledLeft
                 val returningUnderlayShift = settledLeft - pageLeft(0)
-                assertTrue(
+                val reason =
                     "Expected opaque exiting page 1 to slide far right during pop, " +
-                        "saw ${exitingTopOffset}dp",
-                    exitingTopOffset > 100f,
-                )
+                        "saw ${exitingTopOffset}dp"
+                assertTrue(reason, exitingTopOffset > 100f)
                 assertTrue(
                     "Expected returning underlay to parallax within 25% of ${widthDp}dp toward " +
                         "rest during pop, saw ${returningUnderlayShift}dp " +
@@ -88,22 +85,19 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
         compose.runOnIdle { containerWidth = 400.dp }
         pageNode(0).assertIsDisplayed()
         val (wideEnter, widePushParallax) = measurePushTravel(400f)
-        assertTrue(
+        val message =
             "Expected wider container to scale full-width push travel (400dp vs 300dp), " +
-                "saw narrow=${narrowEnter}dp wide=${wideEnter}dp",
-            wideEnter > narrowEnter + 60f,
-        )
-        assertTrue(
+                "saw narrow=${narrowEnter}dp wide=${wideEnter}dp"
+        assertTrue(message, wideEnter > narrowEnter + 60f)
+        val reason =
             "Expected wider container to scale 25% push underlay parallax, " +
-                "saw narrow=${narrowPushParallax}dp wide=${widePushParallax}dp",
-            widePushParallax > narrowPushParallax + 5f,
-        )
+                "saw narrow=${narrowPushParallax}dp wide=${widePushParallax}dp"
+        assertTrue(reason, widePushParallax > narrowPushParallax + 5f)
         val widePopParallax = measurePopParallax(400f)
-        assertTrue(
+        val failureMessage =
             "Expected wider container to scale 25% pop underlay parallax, " +
-                "saw narrow=${narrowPopParallax}dp wide=${widePopParallax}dp",
-            widePopParallax > narrowPopParallax + 2f,
-        )
+                "saw narrow=${narrowPopParallax}dp wide=${widePopParallax}dp"
+        assertTrue(failureMessage, widePopParallax > narrowPopParallax + 2f)
     }
 
     @Test
@@ -119,11 +113,10 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
         val narrowUnderlayShift = narrowInitial - narrowUnderlayAt05
         assertEquals(150f, narrowTravel, 2f)
         assertEquals(37.5f, narrowUnderlayShift, 2f)
-        assertTrue(
+        val message =
             "Expected EDGE_LEFT underlay to move right toward rest as progress increases " +
-                "(at0.2=$narrowUnderlayAt02, at0.5=$narrowUnderlayAt05)",
-            narrowUnderlayAt05 > narrowUnderlayAt02 + 15f,
-        )
+                "(at0.2=$narrowUnderlayAt02, at0.5=$narrowUnderlayAt05)"
+        assertTrue(message, narrowUnderlayAt05 > narrowUnderlayAt02 + 15f)
         val narrowFrame = capturePixels()
         assertDimmedRed(narrowFrame.sample(0.02f), 0.88f..0.97f)
         assertEquals(Color.Blue, narrowFrame.sample(0.75f))
@@ -150,11 +143,10 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
         val underlayShiftRight = underlayAt05 - initial.left.value
         assertEquals(150f, topShiftLeft, 2f)
         assertEquals(37.5f, underlayShiftRight, 2f)
-        assertTrue(
+        val message =
             "Expected EDGE_RIGHT underlay to move left toward rest as progress increases " +
-                "(at0.2=$underlayAt02, at0.5=$underlayAt05)",
-            underlayAt05 < underlayAt02 - 15f,
-        )
+                "(at0.2=$underlayAt02, at0.5=$underlayAt05)"
+        assertTrue(message, underlayAt05 < underlayAt02 - 15f)
         val frame = capturePixels()
         assertEquals(Color.Blue, frame.sample(0.25f))
         assertDimmedRed(frame.sample(0.98f), 0.88f..0.97f)
@@ -176,10 +168,9 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
             val pushUnderlayLeft = pageLeft(0, unmerged = true)
             val message = "Expected RTL push to enter from left of $initialLeft, saw $pushTopLeft"
             assertTrue(message, pushTopLeft < initialLeft - 20f)
-            assertTrue(
-                "Expected RTL underlay to parallax right of $initialLeft, saw $pushUnderlayLeft",
-                pushUnderlayLeft > initialLeft + 10f,
-            )
+            val reason =
+                "Expected RTL underlay to parallax right of $initialLeft, saw $pushUnderlayLeft"
+            assertTrue(reason, pushUnderlayLeft > initialLeft + 10f)
             compose.mainClock.advanceTimeBy(WholeSlideMillis)
             assertEquals(initialLeft, pageLeft(1), 0.5f)
             navigateAndAwait(0)
@@ -188,11 +179,10 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
             val popUnderlayLeft = pageLeft(0)
             val diagnostic = "Expected RTL pop to exit left of $initialLeft, saw $popTopLeft"
             assertTrue(diagnostic, popTopLeft < initialLeft - 100f)
-            assertTrue(
+            val failureMessage =
                 "Expected RTL returning underlay to parallax from right of $initialLeft within " +
-                    "25%, saw $popUnderlayLeft",
-                (popUnderlayLeft - initialLeft) in 5f..75.5f,
-            )
+                    "25%, saw $popUnderlayLeft"
+            assertTrue(failureMessage, (popUnderlayLeft - initialLeft) in 5f..75.5f)
             compose.mainClock.advanceTimeBy(WholeSlideMillis)
             assertEquals(initialLeft, pageLeft(0), 0.5f)
         }
@@ -225,16 +215,14 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
             compose.mainClock.advanceTimeBy(MidSlideMillis)
             val exitingLeft = pageUnclipped(1, unmerged = true).left
             val returningLeft = pageUnclipped(0).left
-            assertTrue(
+            val message =
                 "Expected EDGE_NONE release to run standard slide-over pop past 25% width, " +
-                    "saw ${exitingLeft - initial.left}",
-                (exitingLeft - initial.left) > containerWidth * 0.25f,
-            )
-            assertTrue(
+                    "saw ${exitingLeft - initial.left}"
+            assertTrue(message, (exitingLeft - initial.left) > containerWidth * 0.25f)
+            val reason =
                 "Expected returning underlay to parallax from left of ${initial.left} within " +
-                    "25%, saw $returningLeft",
-                (initial.left - returningLeft).value in 5f..75.5f,
-            )
+                    "25%, saw $returningLeft"
+            assertTrue(reason, (initial.left - returningLeft).value in 5f..75.5f)
             assertDimmedRed(capturePixels().sample(0.02f))
             compose.mainClock.advanceTimeBy(WholeSlideMillis)
             pageNode(0).assertIsDisplayed()
@@ -321,16 +309,14 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
             compose.mainClock.advanceTimeBy(MidSlideMillis)
             val exitingTopOffset = pageLeft(1, unmerged = true) - settledLeft
             val returningUnderlayShift = settledLeft - pageLeft(0)
-            assertTrue(
+            val message =
                 "Expected exiting top page to keep sliding right past 25% after host " +
-                    "recomposition, saw ${exitingTopOffset}dp",
-                exitingTopOffset > 75f,
-            )
-            assertTrue(
+                    "recomposition, saw ${exitingTopOffset}dp"
+            assertTrue(message, exitingTopOffset > 75f)
+            val reason =
                 "Expected returning underlay to stay within 25% parallax after host " +
-                    "recomposition, saw ${returningUnderlayShift}dp",
-                returningUnderlayShift in 1f..75.5f,
-            )
+                    "recomposition, saw ${returningUnderlayShift}dp"
+            assertTrue(reason, returningUnderlayShift in 1f..75.5f)
             val frame = capturePixels()
             assertDimmedRed(frame.sample(0.02f), 0.8f..0.99f)
             assertEquals(Color.Blue, frame.sample(0.95f))
@@ -363,8 +349,7 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
                     backStack = stack,
                     modifier = Modifier.fillMaxSize(),
                     transition = { from, to, stackDirection ->
-                        if (from % 2 == 0 && to % 2 == 0) null
-                        else stackDirection?.let(::WorkspacePageTransition)
+                        if (from % 2 == 0 && to % 2 == 0) null else stackDirection
                     },
                 ) { page ->
                     val sharedKey = if (page % 2 == 0) "shared-even" else "page-$page"

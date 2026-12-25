@@ -70,7 +70,7 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
             }
         val catalog = Json.encodeToString(builtins.copy(presentations = decks))
         fixture.chats.interceptCommandPath("/api/builtin-templates", "GET") {
-            jsonResponse(catalog)
+            catalog.toJsonResponse()
         }
         waitExists(hasTestTag("message_input") and isEnabled())
         templates()
@@ -82,10 +82,8 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
         assertTrue(fixture.inputs.isEmpty())
         sendButton().assertEnabledAndClick()
         awaitConversation { fixture.inputs.isNotEmpty() }
-        assertEquals(
-            Json.parseToJsonElement("""{"version":1,"parts":[$expected]}"""),
-            fixture.inputs.values.single().getValue("userMessage"),
-        )
+        val expectedValue = Json.parseToJsonElement("""{"version":1,"parts":[$expected]}""")
+        assertEquals(expectedValue, fixture.inputs.values.single().getValue("userMessage"))
     }
 
     @Test
@@ -105,7 +103,7 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
         releaseLatches(first.release, reload.release) {
             fixture.chats.interceptCommandPath("/api/user-templates", "GET") {
                 first.hold()
-                jsonResponse(workspace)
+                workspace.toJsonResponse()
             }
             waitExists(hasTestTag("message_input") and isEnabled())
             openTemplates()
@@ -117,7 +115,7 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
 
             fixture.chats.interceptCommandPath("/api/user-templates", "GET") {
                 reload.hold()
-                jsonResponse(workspace)
+                workspace.toJsonResponse()
             }
             recreate()
             awaitMatch(hasText("Watercolor") and isEnabled()).assertIsDisplayed()
@@ -140,7 +138,7 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
         releaseLatches(reload.release) {
             fixture.chats.interceptCommandPath("/api/builtin-templates", "GET") {
                 reload.hold()
-                jsonResponse(catalog)
+                catalog.toJsonResponse()
             }
             recreate()
             awaitMatch(hasText("Insert template")).assertIsNotEnabled()
@@ -164,13 +162,13 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
         releaseLatches(reload.release) {
             fixture.chats.interceptCommandPath("/api/user-templates", "GET") {
                 reload.hold()
-                jsonResponse(ComposerTemplateFixture.Workspace)
+                ComposerTemplateFixture.Workspace.toJsonResponse()
             }
             recreate()
             awaitMatch(hasText("Deck 1") and isEnabled()).assertIsDisplayed()
             awaitConversation { reload.started.count == 0L }
             reload.release.countDown()
-            awaitConversation { checkNotNull(editor).templates?.state?.complete == true }
+            awaitConversation { checkNotNull(editor).templatesComplete }
             assertEquals(first, text("Deck 1").assertIsDisplayed().displayedBounds())
             text("周报").assertIsNotDisplayed()
         }
@@ -187,7 +185,7 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
         releaseLatches(reload.release) {
             fixture.chats.interceptCommandPath("/api/user-templates", "GET") {
                 reload.hold()
-                jsonResponse(ComposerTemplateFixture.Workspace)
+                ComposerTemplateFixture.Workspace.toJsonResponse()
             }
             recreate()
             val restored = awaitMatch(hasText("Deck 8") and isEnabled())
@@ -202,7 +200,7 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
             val moved = next.displayedBounds()
             assertTrue(moved.top < before.top)
             reload.release.countDown()
-            awaitConversation { checkNotNull(editor).templates?.state?.complete == true }
+            awaitConversation { checkNotNull(editor).templatesComplete }
             assertEquals(moved, next.displayedBounds())
             assertTrue(fixture.inputs.isEmpty())
         }
@@ -215,7 +213,7 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
         releaseLatches(categories.release) {
             fixture.chats.interceptCommandPath("/api/feature-switches/enabled", "GET") {
                 categories.hold()
-                jsonResponse("""{"enabled":[]}""")
+                """{"enabled":[]}""".toJsonResponse()
             }
             waitExists(hasTestTag("message_input") and isEnabled())
             templates()
@@ -246,25 +244,25 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
             }
         val catalog = Json.encodeToString(builtins.copy(posters = posters))
         fixture.chats.interceptCommandPath("/api/builtin-templates", "GET") {
-            jsonResponse(catalog)
+            catalog.toJsonResponse()
         }
         val path = "/api/feature-switches/enabled"
         val enabled = """{"enabled":["composerImageCategories"]}"""
-        fixture.chats.interceptCommandPath(path, "GET") { jsonResponse(enabled) }
+        fixture.chats.interceptCommandPath(path, "GET") { enabled.toJsonResponse() }
         waitExists(hasTestTag("message_input") and isEnabled())
         templates()
-        awaitConversation { checkNotNull(editor).templates?.state?.complete == true }
+        awaitConversation { checkNotNull(editor).templatesComplete }
         node(hasScrollToIndexAction() and hasAnyAncestor(sheet)).performScrollToIndex(12)
         val row = text("Poster 9").displayedBounds()
         val reload = LatchGate()
         releaseLatches(reload.release) {
             fixture.chats.interceptCommandPath(path, "GET") {
                 reload.hold()
-                jsonResponse(enabled)
+                enabled.toJsonResponse()
             }
             recreate()
             awaitConversation { reload.started.count == 0L }
-            awaitConversation { checkNotNull(editor).templates?.state?.workspace?.loading == false }
+            awaitConversation { !checkNotNull(editor).workspaceTemplatesLoading }
             awaitMatch(hasText("Watercolor") and isEnabled()).assertIsDisplayed()
             text("Poster 9").assertDoesNotExist()
             reload.release.countDown()

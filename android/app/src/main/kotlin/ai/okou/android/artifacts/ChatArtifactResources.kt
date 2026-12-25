@@ -1,6 +1,5 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.R
 import ai.okou.android.chat.ChatResourceOrigin
 import ai.okou.android.chat.ConversationUiState
 import ai.okou.android.chat.HistoryPhase
@@ -36,7 +35,7 @@ internal fun ConversationUiState.resourceHistory(
                     ChatResourceHistory.External(
                         title = title,
                         icon =
-                            if (external.kind == "mcp") R.drawable.ic_extension
+                            if (external.kind == "mcp") UiR.drawable.okou_ic_extension
                             else UiR.drawable.okou_ic_chat_bubble,
                         link = remember(external) { external.sourceLink() },
                     )

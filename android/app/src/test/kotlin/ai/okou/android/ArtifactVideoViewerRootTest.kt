@@ -291,9 +291,8 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
                             "/artifact-bytes/brief.mp3?X-Amz-Signature=${grants.incrementAndGet()}",
                         )
                         .toString()
-                jsonResponse(
-                    """{"url":"$url","downloadUrl":"$url","expiresAt":"2099-01-01T00:00:00.000Z","publicUrl":null}""",
-                )
+                """{"url":"$url","downloadUrl":"$url","expiresAt":"2099-01-01T00:00:00.000Z","publicUrl":null}"""
+                    .toJsonResponse()
             } else respond(request)
         }
         app.responseGate.countDown()
@@ -385,7 +384,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
                 "/api/artifacts/catalog/${fixture.video.id}" -> {
                     val body = JSONObject(checkNotNull(respond(request)?.getBody()).readUtf8())
                     body.getJSONObject("file").put("url", "/artifacts/$ref")
-                    jsonResponse(body.toString())
+                    body.toString().toJsonResponse()
                 }
                 "/api/artifact-references/$ref" -> onReference(server, fixture.video.id)
                 else -> respond(request)
@@ -399,9 +398,8 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
     fun previewOnlyVideoKeepsCanvasClearAndReportsPreviewOnlyInDetails() {
         playCatalogVideoRef { server, id ->
             val videoUrl = server.signedVideoUrl(1)
-            jsonResponse(
-                """{"artifactId":"$id","url":"$videoUrl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$videoUrl","filename":"walkthrough.mp4","contentType":"video/mp4","downloadAllowed":false,"target":{"kind":"file","id":"$id"}}""",
-            )
+            """{"artifactId":"$id","url":"$videoUrl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$videoUrl","filename":"walkthrough.mp4","contentType":"video/mp4","downloadAllowed":false,"target":{"kind":"file","id":"$id"}}"""
+                .toJsonResponse()
         }
         assertMissing(text("Preview only"), desc("Share file"))
         desc("More actions").performClick()
@@ -447,7 +445,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
                         .put("url", audioUrl)
                         .put("filename", "walkthrough.mp3")
                         .put("contentType", "audio/mpeg")
-                    jsonResponse(body.toString())
+                    body.toString().toJsonResponse()
                 } else respond(request)
             }
         }
@@ -564,8 +562,7 @@ abstract class PendingChatAttachmentApplication(private val tempPrefix: String) 
                     pending.countDown()
                     check(accept.await(10, TimeUnit.SECONDS))
                     fixture.setHistoryEvents(CHAT_PERSONAL, buildAcceptedHistory(event, message))
-                    jsonResponse("""{"threadId":"$CHAT_PERSONAL","createdAt":"$CHAT_DATE"}""")
-                        .setResponseCode(201)
+                    """{"threadId":"$CHAT_PERSONAL","createdAt":"$CHAT_DATE"}""".toJsonResponse(201)
                 } else {
                     previous(request)
                 }
@@ -631,11 +628,9 @@ class ChatPendingMediaApplication : PendingChatAttachmentApplication("pending-me
     }
 
     override fun handleExtraCommand(request: RecordedRequest): MockResponse? =
-        if (request.requestUrl?.encodedPath == "/api/web/file-url") {
+        if (request.requestUrl?.encodedPath == "/api/web/file-url")
             MockResponse().setResponseCode(503).also { remoteMediaRequests.incrementAndGet() }
-        } else {
-            null
-        }
+        else null
 
     override fun deleteStagedFiles() {
         videoFile.delete()

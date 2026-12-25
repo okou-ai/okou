@@ -38,7 +38,10 @@ import {
   supportsUnknownEndpoints,
   resolveActiveUserPermissionGrantPolicy,
 } from "../user-permission-grants.ts";
-import { parseUserPermissionGrantExpiresIn } from "./permission-grant-expiration.ts";
+import {
+  parseUserPermissionGrantExpiresIn,
+  setPermissionGrantExpiresIn$,
+} from "./permission-grant-expiration.ts";
 import { i18n } from "../../i18n/index.ts";
 import type {
   PlatformConnectorPermissionMetadata,
@@ -359,5 +362,21 @@ export const applyPermissionAndResumeChat$ = command(
       );
     }
     return grant;
+  },
+);
+
+/** Answers a chat request. Its scope keeps the duration that was picked. */
+export const answerPermissionRequest$ = command(
+  async (
+    { set },
+    durationScope: string,
+    params: ApplyUserPermissionGrantParams & { owner: PermissionActionOwner },
+    callback: ChatActionCallback,
+    signal: AbortSignal,
+  ): Promise<PlatformUserPermissionGrant | null> => {
+    if (params.expiresIn) {
+      set(setPermissionGrantExpiresIn$, durationScope, params.expiresIn);
+    }
+    return await set(applyPermissionAndResumeChat$, params, callback, signal);
   },
 );

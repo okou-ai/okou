@@ -136,7 +136,9 @@ internal fun conversationContent(
                 preview.eventId,
                 null,
                 HistoryRole.User,
-                preview.blocks
+                preview.structuredUserMessage?.let(::projectUserMessageBlocks)?.takeIf {
+                    it.isNotEmpty()
+                }
                     ?: buildList {
                         if (preview.text.isNotEmpty())
                             add(HistoryBlock(HistoryBlockKind.Text, preview.text))

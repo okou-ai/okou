@@ -1,4 +1,7 @@
-import { openBrowserStream$ } from "./open-browser-stream.ts";
+import {
+  createStreamWriter,
+  openBrowserStream$,
+} from "./open-browser-stream.ts";
 import { reverify$ } from "./reverification.ts";
 
 import {
@@ -92,9 +95,12 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
             });
           }
         };
+        let close: (() => void) | undefined;
+        let endPhase: "disconnected" | "denied" = "disconnected";
         async function connect(connectionId: string) {
-          if (!(await set(reverify$, signal))) {
-            update({ phase: "disconnected", control: false });
+          const verified = await set(reverify$, signal);
+          signal.throwIfAborted();
+          if (!verified) {
             return;
           }
           const response = await set(
@@ -105,19 +111,19 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
           );
           signal.throwIfAborted();
           if (response.status !== 200) {
-            update({
-              phase:
-                response.status === 403 || response.status === 404
-                  ? "denied"
-                  : "disconnected",
-            });
+            if (response.status === 403 || response.status === 404) {
+              endPhase = "denied";
+            }
             return;
           }
 
-          const { stream, close } = response.body;
+          close = response.body.close;
           signal.addEventListener("abort", close, { once: true });
           const owner = set(resetView$, signal);
-          const [outcome] = await Promise.allSettled([
+          const channel = terminalChannel(response.body.stream);
+          const { send, done } = serialWriter(channel, element, owner, close);
+          await Promise.all([
+            done,
             runView(
               {
                 element,
@@ -125,7 +131,7 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
                   return get(terminalRuntime$);
                 },
                 update,
-                close,
+                send,
                 resume,
                 rtt: () => {
                   return response.body.session.networkStats?.()?.rttMs;
@@ -144,24 +150,23 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
                   set(client$, { send });
                 },
               },
-              terminalChannel(stream),
+              channel,
               owner,
             ),
           ]);
+        }
+        await connect(connectionId).finally(() => {
+          // Unmount closes the stream via the abort listener. For a live
+          // owner, release it even when channel setup or either direction fails.
           signal.throwIfAborted();
-          set(resetView$);
-          signal.removeEventListener("abort", close);
-          close();
-          if (outcome.status === "rejected") {
-            throw outcome.reason;
+          if (close) {
+            signal.removeEventListener("abort", close);
+            set(resetView$);
+            close();
           }
-        }
-        const [result] = await Promise.allSettled([connect(connectionId)]);
-        signal.throwIfAborted();
-        set(client$, null);
-        if (result.status === "rejected") {
-          update({ phase: "disconnected", control: false });
-        }
+          set(client$, null);
+          update({ phase: endPhase, control: false });
+        });
       },
     ),
   );
@@ -187,26 +192,19 @@ function serialWriter(
   signal: AbortSignal,
   close: () => void,
 ) {
-  let tail = Promise.resolve();
   let queued = 0;
   let stopped = false;
-  async function write(
-    previous: Promise<void>,
-    request: Request,
-    cost: number,
-  ) {
-    await previous;
-    if (signal.aborted || stopped) {
-      return;
-    }
-    const [outcome] = await Promise.allSettled([channel.send(request)]);
-    queued -= cost;
-    if (outcome.status === "rejected") {
-      stopped = true;
-      close();
-    }
-  }
-  return (request: Request) => {
+  const writer = createStreamWriter(
+    async ({ request, cost }: { request: Request; cost: number }) => {
+      signal.throwIfAborted();
+      if (!stopped) {
+        await channel.send(request);
+        queued -= cost;
+      }
+    },
+    signal,
+  );
+  function send(request: Request) {
     const cost = request.type === "input" ? request.data.length : 1;
     queued += cost;
     if (queued > 262_144) {
@@ -218,8 +216,9 @@ function serialWriter(
       request.type === "create"
         ? { ...request, cwd: element.dataset.cwd }
         : request;
-    tail = write(tail, message, cost);
-  };
+    writer.enqueue({ request: message, cost });
+  }
+  return { send, done: writer.done };
 }
 
 interface SidebarSession {
@@ -296,7 +295,7 @@ async function runView(
     element,
     loadRuntime,
     update,
-    close,
+    send,
     resume,
     rtt,
     sidebar,
@@ -305,7 +304,7 @@ async function runView(
     element: HTMLDivElement;
     loadRuntime: typeof loadTerminalRuntime;
     update: (change: Partial<View>) => void;
-    close: () => void;
+    send: (request: Request) => void;
     resume: string | undefined;
     rtt: () => number | undefined;
     sidebar: SidebarSession | undefined;
@@ -315,7 +314,6 @@ async function runView(
   signal: AbortSignal,
 ) {
   signal.throwIfAborted();
-  const send = serialWriter(channel, element, signal, close);
   let id: string | undefined;
   let control = false;
   let screen: ReturnType<typeof mountScreen> | undefined;

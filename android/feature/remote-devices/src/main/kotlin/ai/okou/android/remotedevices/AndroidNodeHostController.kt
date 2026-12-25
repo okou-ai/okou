@@ -56,6 +56,8 @@ sealed interface AndroidNodeHostError {
 
     data object Network : AndroidNodeHostError
 
+    data object LocalCleanup : AndroidNodeHostError
+
     data object Unavailable : AndroidNodeHostError
 }
 
@@ -225,9 +227,8 @@ data class AndroidHostDeviceInfo(
 )
 
 /**
- * Tracks visible application windows so a foreground host session survives configuration changes
- * (rotation) and in-app activity switches, while stopping immediately when all app windows leave
- * the foreground or the screen locks.
+ * Reports the last visible window leaving, excluding rotation and in-app activity switches. The
+ * workspace stops sessions that have no active foreground service.
  */
 class AppHostVisibilityTracker {
     private var visibleWindows = 0
@@ -290,6 +291,26 @@ class AndroidNodeHostController(
     @Volatile private var lastKnownHostId: String? = null
     private var sessionJob: Job? = null
 
+    /** Timers and notification ownership end with the same workspace as the native host. */
+    internal fun launchControl(block: suspend () -> Unit): Job =
+        scope.launch(Dispatchers.Main.immediate) { block() }
+
+    /**
+     * Look up a saved link when Computers opens, without allocating an installation or endpoint.
+     */
+    internal suspend fun restoreLink() {
+        lifecycleMutex.withLock {
+            if (mutableState.value.status != AndroidNodeHostStatus.Idle || lastKnownHostId != null)
+                return
+            val id = withContext(dispatcher) { identityStore.read()?.hostId } ?: return
+            synchronized(stateLock) {
+                if (closed) return
+                lastKnownHostId = id
+                mutableState.value = AndroidNodeHostState(hostId = id)
+            }
+        }
+    }
+
     suspend fun start(relayOnly: Boolean = false) {
         lifecycleMutex.withLock {
             val currentGeneration =
@@ -311,42 +332,13 @@ class AndroidNodeHostController(
         }
     }
 
-    suspend fun pause() {
-        stopInternal(
-            targetStatus = AndroidNodeHostStatus.Paused,
-            error = null,
-            onlyWhenActive = true,
-        )
-    }
+    suspend fun pause() = stopInternal(AndroidNodeHostStatus.Paused)
 
-    suspend fun stop() {
-        stopInternal(targetStatus = AndroidNodeHostStatus.Idle, error = null)
-    }
-
-    /**
-     * Non-blocking entry for Activity visibility callbacks; no-op when host is idle, paused, or in
-     * a terminal error state.
-     */
-    fun requestBackgroundStop() {
-        val status =
-            synchronized(stateLock) {
-                if (closed) return
-                mutableState.value.status
-            }
-        if (!isSessionActive(status) && status != AndroidNodeHostStatus.Stopping) return
-        scope.launch { onAppBackgrounded() }
-    }
-
-    suspend fun onAppBackgrounded() {
-        stopInternal(
-            targetStatus = AndroidNodeHostStatus.Idle,
-            error = null,
-            onlyWhenActive = true,
-        )
-    }
+    suspend fun stop() = stopInternal(AndroidNodeHostStatus.Idle)
 
     suspend fun unlink() {
         lifecycleMutex.withLock {
+            val cleanup = mutableState.value.error as? AndroidNodeHostError.LocalCleanup
             val stoppingHostId = activeHost.get()?.hostId ?: lastKnownHostId
             val retired =
                 synchronized(stateLock) {
@@ -357,14 +349,17 @@ class AndroidNodeHostController(
                             status = AndroidNodeHostStatus.Stopping,
                             hostId = stoppingHostId,
                             activeSessions = 0,
-                            error = null,
+                            error = cleanup,
                         )
                     generation
                 }
+            if (cleanup != null) {
+                clearLink(retired)
+                return
+            }
             val job = detachSessionJobLocked()
             val prevHost = detachActiveHost()
             val prevIdentity = takePendingIdentity()
-            var finalized = false
             try {
                 withContext(NonCancellable) {
                     if (prevIdentity != 0L) engine.close(prevIdentity)
@@ -391,7 +386,6 @@ class AndroidNodeHostController(
                                     error = mapError(error),
                                 ),
                             )
-                            finalized = true
                             return
                         }
                 if (!isCurrent(retired)) return
@@ -409,7 +403,6 @@ class AndroidNodeHostController(
                                     error = mapError(error),
                                 ),
                             )
-                            finalized = true
                             return
                         }
                     } catch (error: ApiFailure) {
@@ -422,7 +415,6 @@ class AndroidNodeHostController(
                                 error = mapError(error),
                             ),
                         )
-                        finalized = true
                         return
                     } catch (error: IllegalStateException) {
                         // CanonicalWorkspaceSession.close() closes ApiTransport concurrently.
@@ -431,31 +423,10 @@ class AndroidNodeHostController(
                     }
                 }
                 if (!isCurrent(retired)) return
-                withContext(NonCancellable + dispatcher) {
-                    lastKnownHostId = null
-                    try {
-                        identityStore.clear()
-                    } catch (error: IOException) {
-                        publishStateIfCurrent(
-                            retired,
-                            AndroidNodeHostState(
-                                status = AndroidNodeHostStatus.Error,
-                                hostId = null,
-                                activeSessions = 0,
-                                error = mapError(error),
-                            ),
-                        )
-                        finalized = true
-                        return@withContext
-                    }
-                    publishStateIfCurrent(
-                        retired,
-                        AndroidNodeHostState(status = AndroidNodeHostStatus.Idle),
-                    )
-                    finalized = true
-                }
+                clearLink(retired)
             } finally {
-                if (!finalized) {
+                // Cancellation can resume here after clearLink has already published its result.
+                if (mutableState.value.status == AndroidNodeHostStatus.Stopping) {
                     publishStateIfCurrent(
                         retired,
                         AndroidNodeHostState(
@@ -467,6 +438,23 @@ class AndroidNodeHostController(
                     )
                 }
             }
+        }
+    }
+
+    private suspend fun clearLink(retired: Long) {
+        withContext(NonCancellable + dispatcher) {
+            lastKnownHostId = null
+            val next =
+                try {
+                    identityStore.clear()
+                    AndroidNodeHostState()
+                } catch (_: IOException) {
+                    AndroidNodeHostState(
+                        status = AndroidNodeHostStatus.Error,
+                        error = AndroidNodeHostError.LocalCleanup,
+                    )
+                }
+            publishStateIfCurrent(retired, next)
         }
     }
 
@@ -493,24 +481,22 @@ class AndroidNodeHostController(
         scope.cancel()
     }
 
-    private suspend fun stopInternal(
-        targetStatus: AndroidNodeHostStatus,
-        error: AndroidNodeHostError?,
-        onlyWhenActive: Boolean = false,
-    ) {
-        lifecycleMutex.withLock {
+    private suspend fun stopInternal(targetStatus: AndroidNodeHostStatus) {
+        val removed = lifecycleMutex.withLock {
             val stoppingHostId = activeHost.get()?.hostId ?: lastKnownHostId
             val retired =
                 synchronized(stateLock) {
                     if (closed) return
-                    if (onlyWhenActive && !isSessionActive(mutableState.value.status)) return
+                    if (
+                        targetStatus == AndroidNodeHostStatus.Paused &&
+                            !isSessionActive(mutableState.value.status)
+                    )
+                        return
                     generation += 1
                     mutableState.value =
                         AndroidNodeHostState(
                             status = AndroidNodeHostStatus.Stopping,
                             hostId = stoppingHostId,
-                            activeSessions = 0,
-                            error = error,
                         )
                     generation
                 }
@@ -523,18 +509,19 @@ class AndroidNodeHostController(
                 if (prevIdentity != 0L) engine.close(prevIdentity)
                 if (prevHost != null) engine.close(prevHost.hostHandle)
                 job?.join()
-                if (prevHost != null && isCurrent(retired)) {
-                    bestEffortUnregister(prevHost.hostId, prevHost.connectionGeneration)
-                }
                 publishStateIfCurrent(
                     retired,
                     AndroidNodeHostState(
                         status = targetStatus,
                         hostId = prevHost?.hostId ?: lastKnownHostId,
-                        activeSessions = 0,
-                        error = error,
                     ),
                 )
+                prevHost?.takeIf { isCurrent(retired) }
+            }
+        }
+        if (removed != null) {
+            withContext(NonCancellable) {
+                bestEffortUnregister(removed.hostId, removed.connectionGeneration)
             }
         }
     }
@@ -567,12 +554,13 @@ class AndroidNodeHostController(
                     transport = identity.registration,
                 )
             pendingUnregister = registered.hostId to registered.connectionGeneration
-            synchronized(stateLock) {
-                if (!closed) lastKnownHostId = registered.hostId
-            }
-            if (!isCurrent(currentGeneration)) return
-
-            withContext(dispatcher) {
+            // Registration has consumed a slot even if Stop won the race. Stop and Unlink
+            // join this job before publishing or clearing the link. Neither can revive it.
+            withContext(NonCancellable + dispatcher) {
+                synchronized(stateLock) {
+                    if (closed) return@withContext
+                    lastKnownHostId = registered.hostId
+                }
                 identityStore.updateHostId(stored.installationId, registered.hostId)
             }
             if (!isCurrent(currentGeneration)) return

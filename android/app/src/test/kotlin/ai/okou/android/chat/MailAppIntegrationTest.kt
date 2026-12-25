@@ -67,12 +67,11 @@ internal class MailAppIntegrationTest : MailAppPanelFixture() {
             text("Release campaign").performFirstLinkClick()
             tag("mail-review-panel").assertDoesNotExist()
             compose.runOnIdle {
-                assertEquals(
+                val expected =
                     listOf(
                         "${BuildConfig.WEB_ORIGIN.trimEnd('/')}/mail/drafts/batch?batch=$mailBatchId",
-                    ),
-                    fixture.externalLinks,
-                )
+                    )
+                assertEquals(expected, fixture.externalLinks)
             }
         }
 

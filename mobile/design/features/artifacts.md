@@ -154,14 +154,11 @@ failures.
     | Light media & fallbacks | Audio, published website covers, `.pptx` presentations, and unsupported file fallbacks use the centered reading frame and shared controls.                                                                                                                                                                                                                 |
     | System bars             | Always keep status and navigation bars visible within safe insets (no immersive hiding).                                                                                                                                                                                                                                                                   |
 
-  - **Opening and leaving:** Every preview, of any kind and from any place,
-    rises from the bottom over the page that opened it and leaves the same way.
-    Pulling it down moves it with the finger over a fading scrim; letting go
-    past `30%` of its height, or flicking down, closes it, and anything less
-    returns it. Text scrolls first: only a drag that begins at the top pulls. A
-    zoomed picture or PDF, an open Find bar, a sideways drag, and a pinch keep
-    their gesture. Hosted slides take every drag themselves, so they are pulled
-    by the toolbar.
+  - **Opening and leaving:** Every full-screen preview uses the standard `360ms`
+    horizontal page slide-over push/pop and system predictive Back (see
+    [Motion](../shared/motion.md#page-transitions-and-predictive-back)). Wide
+    search detail selection and wide-pane expand/collapse update directly in
+    place.
   - **Toolbar:** Back, then the open file's name, start-aligned in the shared
     top bar title style on one line. A long name shortens in the middle so its
     extension stays readable; the full name stays accessible. It changes when
@@ -210,8 +207,9 @@ failures.
     content.
 - **iOS:**
   - **Modal sheet presentation:** Every artifact preview opens in a native modal
-    navigation sheet with an inline filename title and trailing `x` close button
-    rather than a bottom-rise full-screen page or `840dp` two-pane split.
+    navigation sheet with an inline filename title and trailing `x` close button.
+    Use the system page size for documents and attachments so iPad previews
+    can use the wider reading area.
   - **Direct toolbar actions (no overflow menu):** Places contextual icon
     buttons directly before the trailing `x`: `copy` (accessible label
     `Copy content`) for ready text documents, `share` (`Share or save to Files`

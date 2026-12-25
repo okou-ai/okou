@@ -1947,6 +1947,7 @@ class SessionModel(
                 workspaceModel {
                     RemoteDeviceDirectoryModel(
                         service = service,
+                        phone = owner.thisPhone,
                         authorized = { current(ticket, snapshot) },
                         realtimeInvalidations =
                             realtime.changes.mapNotNull { changes ->

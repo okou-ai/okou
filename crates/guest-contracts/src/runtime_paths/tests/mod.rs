@@ -12,13 +12,8 @@ fn mode(path: impl AsRef<Path>) -> u32 {
 #[test]
 fn canonical_paths_are_not_under_tmp() {
     let run_dir = run_dir_for_home("/home/user", "00000000-0000-0000-0000-000000000001").unwrap();
-    assert_eq!(
-        finalization_error_file(&run_dir),
-        run_dir.join("finalization-error")
-    );
     let files = [
-        finalization_error_file(&run_dir),
-        failure_diagnostic_file(&run_dir),
+        activity_snapshot_file(&run_dir),
         system_log_file(&run_dir),
         metrics_log_file(&run_dir),
         sandbox_ops_log_file(&run_dir),

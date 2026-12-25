@@ -1,8 +1,7 @@
 package ai.okou.android.auth
 
 import ai.okou.android.*
-import ai.okou.android.artifacts.ArtifactFilter
-import ai.okou.android.artifacts.ArtifactQuery
+import ai.okou.android.artifacts.*
 import ai.okou.android.chat.*
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
@@ -162,9 +161,8 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
                     41L to chatEventWire(id, 41, kind = "renamed", title = "Changed title")
                 val path = "/api/chat-threads/$CHAT_PERSONAL/relations/communications"
                 api.interceptCommandPath(path) {
-                    jsonResponse(
-                        """{"items":[{"threadId":"$CHAT_IN_PROJECT","title":"Related","status":"idle","sentCount":1,"receivedCount":1,"lastMessageAt":"2026-01-02T00:00:00Z"}]}""",
-                    )
+                    """{"items":[{"threadId":"$CHAT_IN_PROJECT","title":"Related","status":"idle","sentCount":1,"receivedCount":1,"lastMessageAt":"2026-01-02T00:00:00Z"}]}"""
+                        .toJsonResponse()
                 }
                 source.invalidate(ChatChanges(list = true))
                 chats.uiState.first { it.threads.any { row -> row.title == "Changed title" } }
@@ -175,7 +173,7 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
                 api.interceptCommandPath(
                     "/api/chat-threads/$CHAT_PERSONAL/relations/communications",
                 ) {
-                    jsonResponse("""{"items":[]}""")
+                    """{"items":[]}""".toJsonResponse()
                 }
                 api.setChatHistory(historyEventWire(id, 42))
                 source.invalidate(ChatChanges(messageThreads = setOf(CHAT_PERSONAL)))

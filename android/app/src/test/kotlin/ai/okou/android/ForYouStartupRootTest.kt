@@ -77,17 +77,15 @@ class ConversationCardStartupApplication : HeldConversationStartupApplication() 
         cardApi.commandResponse = { request ->
             when (request.requestUrl?.encodedPath) {
                 "/api/chat-threads/$CHAT_PERSONAL/browser" ->
-                    jsonResponse(browserSessionWire(name = "Restored browser"))
+                    browserSessionWire(name = "Restored browser").toJsonResponse()
                 "/api/mail/drafts/$StartupMailId" ->
-                    jsonResponse(
-                        """{"mailDraftId":"$StartupMailId","mailDraft":{"from":"sender@example.com","to":["recipient@example.com"],"cc":[],"bcc":[],"subject":"Restored draft","body":"Review this email before sending.","status":"draft","detailAvailable":true,"attachments":[{"filename":"notes.txt","contentType":"text/plain","size":16,"partId":"1"}],"provider":"gmail"}}""",
-                    )
+                    """{"mailDraftId":"$StartupMailId","mailDraft":{"from":"sender@example.com","to":["recipient@example.com"],"cc":[],"bcc":[],"subject":"Restored draft","body":"Review this email before sending.","status":"draft","detailAvailable":true,"attachments":[{"filename":"notes.txt","contentType":"text/plain","size":16,"partId":"1"}],"provider":"gmail"}}"""
+                        .toJsonResponse()
                 "/api/mail/drafts/$StartupMailId/attachments/1" ->
                     MockResponse().setBody("Attachment notes")
                 "/api/mail/batches/$StartupBatchId" ->
-                    jsonResponse(
-                        """{"title":"Restored batch","drafts":[{"mailDraftId":"$StartupMailId","provider":"gmail","status":"draft"}]}""",
-                    )
+                    """{"title":"Restored batch","drafts":[{"mailDraftId":"$StartupMailId","provider":"gmail","status":"draft"}]}"""
+                        .toJsonResponse()
                 else -> null
             }
         }
@@ -235,9 +233,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
         openFeedWithAccess()
         waitExists(hasText(FIRST_SUGGESTION_TITLE))
         val requestGate = LatchGate()
-        forYouApp.feed.beforeFeedback = {
-            requestGate.hold()
-        }
+        forYouApp.feed.beforeFeedback = { requestGate.hold() }
         releaseLatches(requestGate.release) {
             handleLater()
             compose.waitUntil(10_000) { requestGate.started.count == 0L }
@@ -364,9 +360,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
                     inTag("connector-sheet")
             node(submit).performClick()
             compose.waitUntil(5_000) { cardApp.connectorApi.manualAccountReadStarted.count == 0L }
-            onIdle {
-                cardApp.incomingShares.submit(IncomingShare(text = "Shared to a new chat"))
-            }
+            onIdle { cardApp.incomingShares.submit(IncomingShare(text = "Shared to a new chat")) }
             val input = tag("message_input")
             waitExists(hasText("Shared to a new chat"), 5_000)
             input.assertTextContains("Shared to a new chat")

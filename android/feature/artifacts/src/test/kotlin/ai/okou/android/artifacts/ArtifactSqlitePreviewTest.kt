@@ -3,6 +3,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.*
+import ai.okou.android.artifacts.SqliteTableOverlay as Overlay
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.feature.artifacts.R
 import android.content.ClipboardManager
@@ -15,8 +16,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.AndroidComposeTestRule
-import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.junit4.*
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.*
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
@@ -48,9 +48,7 @@ internal class ArtifactSqlitePreviewTest : ArtifactPreviewFixture() {
 
     private fun createDatabase(name: String, vararg statements: String): File {
         val file = File(temporary.newFolder(), name)
-        BundledSQLiteDriver().open(file.path).use { connection ->
-            for (sql in statements) connection.execSQL(sql)
-        }
+        BundledSQLiteDriver().open(file.path).use { for (sql in statements) it.execSQL(sql) }
         return file
     }
 
@@ -59,14 +57,7 @@ internal class ArtifactSqlitePreviewTest : ArtifactPreviewFixture() {
         schemaObject: SqliteSchemaObject,
         canExport: Boolean = true,
         initiallyExpanded: Boolean = false,
-    ) =
-        SqliteTableOverlay(
-            "artifact-1",
-            file,
-            schemaObject,
-            canExport,
-            initiallyExpanded = initiallyExpanded,
-        )
+    ) = Overlay("artifact-1", file, schemaObject, canExport, initiallyExpanded = initiallyExpanded)
 
     private fun renderOverview(
         index: SqliteDatabaseIndex,
@@ -88,7 +79,7 @@ internal class ArtifactSqlitePreviewTest : ArtifactPreviewFixture() {
     }
 
     private fun renderTableDetail(
-        overlay: () -> SqliteTableOverlay,
+        overlay: () -> Overlay,
         wide: Boolean = false,
         dark: Boolean = false,
         onBack: () -> Unit = {},
@@ -101,11 +92,9 @@ internal class ArtifactSqlitePreviewTest : ArtifactPreviewFixture() {
         ) {
             OkouTheme(dark = dark) {
                 val current = overlay()
-                if (readPage != null) {
+                if (readPage != null)
                     SqliteTableDetailScreen(current, wide, onBack, current.canExport, readPage)
-                } else {
-                    SqliteTableDetailScreen(current, wide, onBack, current.canExport)
-                }
+                else SqliteTableDetailScreen(current, wide, onBack, current.canExport)
             }
         }
     }
@@ -175,10 +164,9 @@ internal class ArtifactSqlitePreviewTest : ArtifactPreviewFixture() {
         val activeUsers =
             tableSchema("active_users", col("id", "INTEGER"), kind = SqliteObjectKind.View)
         val docsFts = tableSchema("docs_fts", kind = SqliteObjectKind.VirtualTable)
-        renderOverview(
-            SqliteDatabaseIndex(12_288L, listOf(users, activeUsers, docsFts), true),
-            onOpenObject = { opened += it.name },
-        )
+        val sqliteDatabaseIndex =
+            SqliteDatabaseIndex(12_288L, listOf(users, activeUsers, docsFts), true)
+        renderOverview(sqliteDatabaseIndex, onOpenObject = { opened += it.name })
 
         listOf(
                 "artifact_sqlite_summary",
@@ -320,11 +308,9 @@ internal class ArtifactSqlitePreviewTest : ArtifactPreviewFixture() {
         renderTableDetail(
             overlay = { overlay.value },
             readPage = { _, schema ->
-                if (schema.name == emptySchema.name) {
+                if (schema.name == emptySchema.name)
                     SqliteTableReadResult.Ready(tablePage(schema.columns))
-                } else {
-                    SqliteTableReadResult.Failed
-                }
+                else SqliteTableReadResult.Failed
             },
         )
 

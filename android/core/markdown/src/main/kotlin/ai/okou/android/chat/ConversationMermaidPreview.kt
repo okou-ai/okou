@@ -91,6 +91,7 @@ internal fun ConversationDiagram(
     target: ConversationCodeTarget,
     preview: MermaidPreviewActions?,
     onCopySource: (() -> Unit)?,
+    copiedSource: Boolean,
     sourceExpanded: Boolean,
     onToggleSource: () -> Unit,
     animateSource: Boolean,
@@ -126,6 +127,7 @@ internal fun ConversationDiagram(
                     ConversationCodeCopyButton(
                         R.string.conversation_mermaid_copy_source,
                         onCopySource,
+                        copiedSource,
                     )
             }
         }

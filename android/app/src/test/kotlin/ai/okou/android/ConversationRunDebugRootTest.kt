@@ -1,9 +1,7 @@
 package ai.okou.android
 
-import ai.okou.android.web.assertAuthenticatedWebLaunched
-import ai.okou.android.web.assertCustomTabLaunched
-import android.content.ClipData
-import android.content.Intent
+import ai.okou.android.web.*
+import android.content.*
 import androidx.activity.ComponentDialog
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.ui.input.key.Key
@@ -178,12 +176,6 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
     @Test
     fun replyShareKeepsTheEntireToolbarInPlaceAndBlocksCompetingActions() {
         ConversationUsageApiFixture(app.transport)
-        app.transport.interceptCommandPath(
-            "/api/chat-threads/$CHAT_PERSONAL/response-feedback/$HISTORY_RUN",
-            "PUT",
-        ) {
-            jsonResponse("""{"runId":"$HISTORY_RUN","rating":"up","reasons":[],"comment":""}""")
-        }
         openDebugChat(hasContentDescription("Credit usage"))
         waitExists(moreButtonMatcher)
         val unrated = hasContentDescription("Good response") and isEnabled() and isOff()

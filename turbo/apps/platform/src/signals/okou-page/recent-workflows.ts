@@ -1,10 +1,11 @@
 import { workflowsCollectionContract } from "@okouai/api-contracts/client/workflows";
 import type { ComposerWorkflow } from "@okouai/api-contracts/contracts/workflows";
 import { command, computed, state, type Computed } from "ccstate";
+import pLimit from "p-limit";
 import { array, string, uuid } from "zod";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
-import { readEndedWithExpiredSession } from "../api-client-base.ts";
+import { sessionTokenExpired } from "../api-client-base.ts";
 import {
   authenticatedSessionKey,
   authenticatedSessionKey$,
@@ -13,8 +14,9 @@ import {
 } from "../auth.ts";
 import { localStorageSignals } from "../external/local-storage.ts";
 import { rootVersion$ } from "../root-signal.ts";
-import { jsonParseOr } from "../utils.ts";
+import { createDeferredPromise, jsonParseOr, throwIfAbort } from "../utils.ts";
 import {
+  hasWorkflowTokenCandidate,
   workflowTokenPattern,
   type SlashWorkflowRange,
 } from "./workflow-composer-domain.ts";
@@ -113,12 +115,13 @@ const synchronizeRecentWorkflows$ = command(
     }
     const localIds = set(readLocalRecentWorkflows$, owner);
     const request = owner.client.recent({ fetchOptions: { signal } });
-    if (await readEndedWithExpiredSession(request)) {
-      signal.throwIfAborted();
-      set(owner.markExpired$);
-    }
     const response = await accept(request, [200], signal, {
       showErrorToast: false,
+      onUnauthorized(denial) {
+        if (sessionTokenExpired(denial)) {
+          set(owner.markExpired$);
+        }
+      },
     });
     if (!(await set(isActiveRecentWorkflowOwner$, owner, signal))) {
       return;
@@ -155,7 +158,7 @@ function createRecentWorkflowOwner(
 ) {
   const readiness$ = state<Promise<void> | undefined>(undefined);
   const expiredAt$ = state<number | undefined>(undefined);
-  const writes$ = state<Promise<void> | undefined>(undefined);
+  const writes = pLimit(1);
   const revision$ = state(0);
   const storage = localStorageSignals(storageKey);
   const initialize$ = command(
@@ -173,18 +176,25 @@ function createRecentWorkflowOwner(
         return previous;
       }
       set(expiredAt$, undefined);
-      const readiness = set(synchronizeRecentWorkflows$, owner, signal);
-      set(readiness$, readiness);
-      return readiness;
+      // Only the initiating command owns the HTTP result. A slash query
+      // needs to know when the local cache is safe to read, even offline.
+      const ready = createDeferredPromise<void>(signal);
+      set(readiness$, ready.promise);
+      return set(synchronizeRecentWorkflows$, owner, signal).finally(() => {
+        if (!ready.settled()) {
+          ready.resolve();
+        }
+      });
     },
   );
   const recordUse$ = command(
-    (
+    async (
       { get, set },
       workflowIds: readonly string[],
       signal: AbortSignal,
     ): Promise<void> => {
-      const readiness = set(initialize$, signal);
+      const initialization = set(initialize$, signal);
+      const ready = get(readiness$);
       const revision = get(revision$) + 1;
       set(revision$, revision);
       const ids = normalizeWorkflowIds(workflowIds);
@@ -195,15 +205,35 @@ function createRecentWorkflowOwner(
         ]),
       );
       set(recentWorkflowStorage.clear$);
-      const write = set(
-        persistRecentWorkflowUse$,
-        owner,
-        { workflowIds: ids, revision },
-        get(writes$) ?? readiness,
-        signal,
-      );
-      set(writes$, write);
-      return write;
+      // Accepted uses are persisted in order. A failed request belongs to
+      // that caller and cannot strand a later promotion in the queue.
+      const write = writes(async () => {
+        await ready;
+        signal.throwIfAborted();
+        await set(
+          persistRecentWorkflowUse$,
+          owner,
+          { workflowIds: ids, revision },
+          signal,
+        );
+      });
+      if (initialization === ready) {
+        // The other caller owns the read. This write already waits for it.
+        return write;
+      }
+      // The initial GET may fail while the accepted use is still waiting
+      // to write. Drain both operations and give that write's error priority.
+      const [read, saved] = await Promise.allSettled([initialization, write]);
+      signal.throwIfAborted();
+      if (read.status === "rejected") {
+        throwIfAbort(read.reason);
+      }
+      if (saved.status === "rejected") {
+        throw saved.reason;
+      }
+      if (read.status === "rejected") {
+        throw read.reason;
+      }
     },
   );
   const owner = {
@@ -251,7 +281,7 @@ export function createRecentWorkflowIds(
     const owner = await get(recentWorkflowOwner$);
     // Optional sync errors retain the browser cache, not an invented empty
     // server result. The initiating command owns and reports the rejection.
-    await Promise.allSettled([get(owner.readiness$)]);
+    await get(owner.readiness$);
     owner.assertCurrent();
     // Each query owns a read-only snapshot. Fresh storage signals deliberately
     // do not subscribe to writes, so an open query/IME never changes its order.
@@ -283,15 +313,15 @@ export const prepareRecentWorkflowUse$ = command(
   async (
     { get, set },
     prompt: string,
-    workflows$: Computed<Promise<readonly ComposerWorkflow[]> | null>,
+    workflows$: Computed<Promise<readonly ComposerWorkflow[]>>,
     signal: AbortSignal,
   ): Promise<RecentWorkflowUse | null> => {
-    if (!prompt.includes("/")) {
+    if (!hasWorkflowTokenCandidate(prompt)) {
       return null;
     }
     const workflows = await get(workflows$);
     signal.throwIfAborted();
-    const workflowIds = (workflows ?? [])
+    const workflowIds = workflows
       .filter((workflow) => {
         return workflowTokenPattern([workflow.name])?.test(prompt);
       })
@@ -310,12 +340,8 @@ const persistRecentWorkflowUse$ = command(
     { get, set },
     owner: RecentWorkflowOwner,
     use: { readonly workflowIds: string[]; readonly revision: number },
-    previous: Promise<void>,
     signal: AbortSignal,
   ): Promise<void> => {
-    // A failed read/write is not retried, but must not strand later accepted
-    // uses. The next use still merges against the server's authoritative value.
-    await Promise.allSettled([previous]);
     signal.throwIfAborted();
     if (!(await set(isActiveRecentWorkflowOwner$, owner, signal))) {
       return;

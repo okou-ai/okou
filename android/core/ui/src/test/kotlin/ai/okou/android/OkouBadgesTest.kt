@@ -16,8 +16,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.*
-import kotlin.math.abs
-import kotlin.math.roundToInt
+import kotlin.math.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.*
@@ -59,8 +58,7 @@ class OkouBadgesTest : CoreUiActivityFixture() {
             solid.assertPixelColor(oppositeX, 28, BADGE_GLYPH_COLOR, "Opposite side ($current)")
 
             compose.runOnIdle { useFolder = true }
-            val folder = captureHost()
-            assertFolderBadgeCutout(folder, rtl)
+            assertFolderBadgeCutout(captureHost(), rtl)
         }
     }
 
@@ -96,8 +94,7 @@ class OkouBadgesTest : CoreUiActivityFixture() {
             solid.assertPixelColor(oppositeGapX, 20, BADGE_GLYPH_COLOR, "Opposite edge ($current)")
 
             compose.runOnIdle { useFolder = true }
-            val folder = captureHost()
-            assertFolderBadgeCutout(folder, rtl)
+            assertFolderBadgeCutout(captureHost(), rtl)
         }
     }
 
@@ -105,11 +102,9 @@ class OkouBadgesTest : CoreUiActivityFixture() {
     fun hiddenBadgesLeaveBothUpperCornersIntact() {
         var runningBadge by mutableStateOf(false)
         renderBadge(direction = { LayoutDirection.Rtl }) {
-            if (runningBadge) {
+            if (runningBadge)
                 OkouActivityBadge(OkouBadgeKind.None) { BadgeGlyph(useFolder = false) }
-            } else {
-                OkouUnreadBadge(visible = false) { BadgeGlyph(useFolder = false) }
-            }
+            else OkouUnreadBadge(visible = false) { BadgeGlyph(useFolder = false) }
         }
         for (isRunning in listOf(false, true)) {
             compose.runOnIdle { runningBadge = isRunning }
@@ -179,11 +174,10 @@ class OkouBadgesTest : CoreUiActivityFixture() {
             compose.mainClock.advanceTimeBy(64L)
             val midExit = captureHost()
             midExit.assertPixelColor(44, 20, BADGE_GLYPH_COLOR, "Cutout shrinks mid-exit")
-            assertFalse(
-                "Unread dot should fade mid-exit",
+            val hasColor =
                 colorsNear(midExit[52, 20], running) ||
-                    colorsNear(midExit[52, 20], BADGE_GLYPH_COLOR),
-            )
+                    colorsNear(midExit[52, 20], BADGE_GLYPH_COLOR)
+            assertFalse("Unread dot should fade mid-exit", hasColor)
 
             compose.mainClock.advanceTimeBy(OkouMotion.pressMillis.toLong())
             val hidden = captureHost()
@@ -232,10 +226,9 @@ class OkouBadgesTest : CoreUiActivityFixture() {
             assertEquals(1, contentMounts)
             val mid = captureHost()
             mid.assertPixelColor(20, 20, BADGE_GLYPH_COLOR, "Opposite corner intact mid-crossfade")
-            assertFalse(
-                "Unread dot should be fading in mid-crossfade",
-                colorsNear(mid[52, 20], BADGE_HOST_COLOR) || colorsNear(mid[52, 20], running),
-            )
+            val hasColor =
+                colorsNear(mid[52, 20], BADGE_HOST_COLOR) || colorsNear(mid[52, 20], running)
+            assertFalse("Unread dot should be fading in mid-crossfade", hasColor)
 
             compose.mainClock.advanceTimeBy(OkouMotion.pressMillis.toLong())
             compose.drawFrame()
@@ -305,16 +298,14 @@ class OkouBadgesTest : CoreUiActivityFixture() {
 
     @Composable
     private fun BadgeGlyph(useFolder: Boolean) {
-        if (useFolder) {
+        if (useFolder)
             Icon(
                 painterResource(UiR.drawable.okou_ic_folder),
                 contentDescription = null,
                 tint = BADGE_GLYPH_COLOR,
                 modifier = Modifier.size(OkouIconSize.standard),
             )
-        } else {
-            Box(Modifier.size(OkouIconSize.standard).background(BADGE_GLYPH_COLOR))
-        }
+        else Box(Modifier.size(OkouIconSize.standard).background(BADGE_GLYPH_COLOR))
     }
 
     private fun renderBadge(

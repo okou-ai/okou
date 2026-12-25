@@ -3,6 +3,7 @@ package ai.okou.android.api
 import ai.okou.android.chat.TrustedPlatformUrls
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.net.ProtocolException
 import java.text.ParsePosition
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -30,12 +31,13 @@ val DEFAULT_CALL_TIMEOUT = 30.seconds
 
 class ResponseLimitExceeded : IOException("Response exceeds the supported size")
 
+/** Extends [ProtocolException] so OkHttp never replays HTTP rejections on connection recovery. */
 class HttpRejection(
     val status: Int,
     val retryAfter: String?,
     val envelope: String?,
     val contentRange: String? = null,
-) : IOException("HTTP $status")
+) : ProtocolException("HTTP $status")
 
 fun retryAfter(value: String?, nowMillis: Long = System.currentTimeMillis()): Long? {
     val header = value?.trim(' ', '\t') ?: return null

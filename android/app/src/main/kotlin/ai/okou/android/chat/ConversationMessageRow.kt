@@ -436,7 +436,6 @@ private fun OutgoingMessageBubble(
 private fun replyBlockSpacing(betweenCards: Boolean) =
     if (betweenCards) MarkdownCardSpacing else MarkdownBlockSpacing
 
-internal val UserBubbleInset = 14.dp
 private val DeliveryIndicatorSize = 16.dp
 // iOS draws Okou's avatar alone on the line above the reply, 8dp over its text; the avatar names
 // the speaker, so no name label sits beside it.
@@ -974,7 +973,7 @@ internal fun UserMessageBlocks(
             block.kind == HistoryBlockKind.Voice -> {
                 if (forShare)
                     ConversationMeta(
-                        stringResource(R.string.voice_message),
+                        stringResource(UiR.string.voice_message),
                         color = mutedForeground,
                     )
                 else VoiceMessagePlayer(block.voiceClipIds)
@@ -1165,7 +1164,7 @@ private fun feedbackGroupHeading(items: List<HistoryFeedback>): String {
             stringResource(R.string.conversation_feedback_suggestion)
         is HistoryFeedbackSource.Artifact ->
             if (count == 1)
-                stringResource(R.string.conversation_feedback_source_one, source.filename)
+                stringResource(UiR.string.conversation_feedback_source_one, source.filename)
             else
                 pluralStringResource(
                     R.plurals.conversation_feedback_source_many,
@@ -1179,12 +1178,12 @@ private fun feedbackGroupHeading(items: List<HistoryFeedback>): String {
                 stringResource(
                     when (source.status) {
                         HistoryFeedbackSource.Mail.MailStatus.Draft ->
-                            R.string.conversation_feedback_email_draft
+                            UiR.string.conversation_feedback_email_draft
                         HistoryFeedbackSource.Mail.MailStatus.Sent ->
-                            R.string.conversation_feedback_sent_email
+                            UiR.string.conversation_feedback_sent_email
                     },
                 )
-            if (count == 1) stringResource(R.string.conversation_feedback_source_one, description)
+            if (count == 1) stringResource(UiR.string.conversation_feedback_source_one, description)
             else
                 pluralStringResource(
                     R.plurals.conversation_feedback_source_many,

@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.chat.ComputerChromeProfile as ChromeProfile
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -25,12 +26,11 @@ class ComputerReferenceTest {
 
     @Test
     fun profiledComputerReferencePreservesIdsDuplicateNamesOrderAndFormatting() {
-        val profile = ComputerChromeProfile(secondProfileId, "Work")
-        val profiles = listOf(profile, ComputerChromeProfile(firstProfileId, "Work"))
-        val wire =
-            parse(
-                """{"type":"remote_device","deviceId":"$deviceId","nameSnapshot":"Studio","chromeProfiles":${Json.encodeToJsonElement(profiles)}}""",
-            )
+        val profile = ChromeProfile(secondProfileId, "Work")
+        val profiles = listOf(profile, ChromeProfile(firstProfileId, "Work"))
+        val jsonText =
+            """{"type":"remote_device","deviceId":"$deviceId","nameSnapshot":"Studio","chromeProfiles":${Json.encodeToJsonElement(profiles)}}"""
+        val wire = parse(jsonText)
         val decoded = checkNotNull(wire.decodeComputerReference())
 
         assertEquals(ComputerReference(deviceId, "Studio", profiles), decoded)
@@ -42,26 +42,38 @@ class ComputerReferenceTest {
     @Test
     fun codePointAndProfileLimitBoundariesMatchMessageContract() {
         val emojiName = "\uD83D\uDCBB".repeat(MaxComputerReferenceNameCodePoints)
+        val rocket = "\uD83D\uDE80"
+        val mixedProfile = "a".repeat(MaxComputerChromeProfileNameCodePoints - 1) + rocket
+        val emojiProfile = rocket.repeat(MaxComputerChromeProfileNameCodePoints)
+        assertEquals(81, mixedProfile.length)
+        assertEquals(160, emojiProfile.length)
         val maxProfiles =
             List(MaxComputerChromeProfiles) { index ->
-                ComputerChromeProfile(
-                    "11111111-1111-4111-8111-${index.toString().padStart(12, '0')}",
-                    "x".repeat(MaxComputerChromeProfileNameLength),
-                )
+                val id = "11111111-1111-4111-8111-${index.toString().padStart(12, '0')}"
+                val name =
+                    when (index) {
+                        0 -> mixedProfile
+                        1 -> emojiProfile
+                        else -> "x".repeat(MaxComputerChromeProfileNameCodePoints)
+                    }
+                ChromeProfile(id, name)
             }
         val boundary = ComputerReference(deviceId, emojiName, maxProfiles)
         assertTrue(boundary.isValid)
         assertEquals(boundary, boundary.toMessagePart().decodeComputerReference())
+        val expectedText = "Mac · $mixedProfile · $emojiProfile"
+        assertEquals(expectedText, "Mac".withChromeProfileNames(maxProfiles.take(2)))
 
         assertFalse(ComputerReference(deviceId, emojiName + "a").isValid)
         assertFalse(ComputerReference(deviceId, "Mac", maxProfiles + maxProfiles.first()).isValid)
-        assertFalse(
-            ComputerChromeProfile(
-                    firstProfileId,
-                    "x".repeat(MaxComputerChromeProfileNameLength + 1),
-                )
-                .isValid,
-        )
+        val overLimitAscii = "x".repeat(MaxComputerChromeProfileNameCodePoints + 1)
+        val overLimitMixed = "a".repeat(MaxComputerChromeProfileNameCodePoints) + rocket
+        val overLimitEmoji = emojiProfile + "a"
+        val loneSurrogate = "a".repeat(MaxComputerChromeProfileNameCodePoints - 1) + "\uD800"
+        assertFalse(ChromeProfile(firstProfileId, overLimitAscii).isValid)
+        assertFalse(ChromeProfile(firstProfileId, overLimitMixed).isValid)
+        assertFalse(ChromeProfile(firstProfileId, overLimitEmoji).isValid)
+        assertFalse(ChromeProfile(firstProfileId, loneSurrogate).isValid)
     }
 
     @Test
@@ -69,9 +81,7 @@ class ComputerReferenceTest {
         val validProfile = """{"profileId":"$firstProfileId","name":"Work"}"""
         val oversized =
             Json.encodeToJsonElement(
-                    List(MaxComputerChromeProfiles + 1) {
-                        ComputerChromeProfile(firstProfileId, "Work")
-                    },
+                    List(MaxComputerChromeProfiles + 1) { ChromeProfile(firstProfileId, "Work") },
                 )
                 .toString()
         val malformed =
@@ -87,6 +97,9 @@ class ComputerReferenceTest {
                 """{"type":"remote_device","deviceId":"$deviceId","nameSnapshot":"Mac","chromeProfiles":[{"profileId":"$firstProfileId","name":""}]}""",
                 """{"type":"remote_device","deviceId":"$deviceId","nameSnapshot":"Mac","chromeProfiles":[{"profileId":"$firstProfileId","name":"Work","extra":1}]}""",
                 """{"type":"remote_device","deviceId":"$deviceId","nameSnapshot":"Mac","chromeProfiles":[{"profileId":"$firstProfileId","name":"${"x".repeat(81)}"}]}""",
+                """{"type":"remote_device","deviceId":"$deviceId","nameSnapshot":"Mac","chromeProfiles":[{"profileId":"$firstProfileId","name":"${"a".repeat(80)}\uD83D\uDE80"}]}""",
+                """{"type":"remote_device","deviceId":"$deviceId","nameSnapshot":"Mac","chromeProfiles":[{"profileId":"$firstProfileId","name":"${"\uD83D\uDE80".repeat(80)}a"}]}""",
+                """{"type":"remote_device","deviceId":"$deviceId","nameSnapshot":"Mac","chromeProfiles":[{"profileId":"$firstProfileId","name":"${"a".repeat(79)}\uD800"}]}""",
                 """{"type":"remote_device","deviceId":"$deviceId","nameSnapshot":"Mac","chromeProfiles":[{"profileId":"$firstProfileId","name":"a\u0000b"}]}""",
                 """{"type":"remote_device","deviceId":"$deviceId","nameSnapshot":"Mac","chromeProfiles":$oversized}""",
                 """{"type":"remote_device","deviceId":"$deviceId","nameSnapshot":"Mac","chromeProfiles":[$validProfile],"unknown":1}""",
@@ -97,6 +110,6 @@ class ComputerReferenceTest {
         }
         assertFalse("bad\uD800label".isValidComputerLabel())
         assertFalse(ComputerReference(deviceId, "bad\uD800label").isValid)
-        assertFalse(ComputerChromeProfile(firstProfileId, "bad\uD800label").isValid)
+        assertFalse(ChromeProfile(firstProfileId, "bad\uD800label").isValid)
     }
 }

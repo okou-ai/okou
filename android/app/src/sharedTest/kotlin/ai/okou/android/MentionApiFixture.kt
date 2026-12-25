@@ -23,13 +23,12 @@ internal class ChromeMentionFixture(fixture: ComposerApiFixture) :
 
     init {
         fixture.chats.interceptCommandPath(MentionDevicesPath, "GET") {
-            jsonResponse(
-                """{"devices":[{"id":"$MentionDeviceId","displayName":"Mac","accessAllowed":$allowed,
+            """{"devices":[{"id":"$MentionDeviceId","displayName":"Mac","accessAllowed":$allowed,
                     "accessExpiresAt":null,"supportsTunnelV3":true,"serviceSessions":true,
                     "services":[{"service":"desktop","action":"${if (allowed) "allow" else "ask"}","expiresAt":null}],
                     "connections":[{"id":"$MentionDeviceId","kind":"desktop","displayName":"Mac",
-                    "supportsRemoteDesktop":true,"lastSeenAt":null}]}]}""",
-            )
+                    "supportsRemoteDesktop":true,"lastSeenAt":null}]}]}"""
+                .toJsonResponse()
         }
     }
 
@@ -46,8 +45,7 @@ internal class ChromeMentionFixture(fixture: ComposerApiFixture) :
 }
 
 internal fun mentionDevices(title: String, id: String = MentionDeviceId) =
-    jsonResponse(
-        """{"devices":[
+    """{"devices":[
             {"id":"$id","displayName":${JsonPrimitive(title)},"accessAllowed":false,"sharedWithMe":true,
              "accessExpiresAt":null,"connections":[{"id":"host","kind":"desktop","displayName":"Host","lastSeenAt":null}]},
             {"id":"e4aa5c96-d748-480f-8ba1-de99778897ac","displayName":"Spare laptop",
@@ -55,8 +53,8 @@ internal fun mentionDevices(title: String, id: String = MentionDeviceId) =
             {"id":"58163613-31e8-497d-a5e0-408bce1c1045","displayName":"Spare phone",
              "accessAllowed":false,"accessExpiresAt":null,
              "connections":[{"id":"phone","kind":"android","displayName":"Phone","lastSeenAt":null}]}
-        ]}""",
-    )
+        ]}"""
+        .toJsonResponse()
 
 internal fun mentionArtifacts(
     title: String,
@@ -64,9 +62,8 @@ internal fun mentionArtifacts(
     project: String = CHAT_PROJECT,
     more: Boolean = false,
 ) =
-    jsonResponse(
-        """{"projectId":"$project","artifacts":[
+    """{"projectId":"$project","artifacts":[
         {"id":"$id","title":${JsonPrimitive(title)},"kind":"file",
         "sourceChatThread":{"id":"$CHAT_IN_PROJECT","title":"Project chat"}}
-    ],"nextCursor":${if (more) "\"next\"" else "null"}}""",
-    )
+    ],"nextCursor":${if (more) "\"next\"" else "null"}}"""
+        .toJsonResponse()

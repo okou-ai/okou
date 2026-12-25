@@ -6,8 +6,7 @@ import android.net.Uri
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
-import androidx.core.content.IntentCompat
+import androidx.core.content.*
 import java.io.*
 import java.util.concurrent.CountDownLatch
 import okhttp3.mockwebserver.MockResponse
@@ -176,9 +175,8 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         interceptPath("/api/artifact-references/artifacts2.md/download") { _, _ ->
             started.countDown()
             release.waitOrFail()
-            jsonResponse(
-                """{"kind":"file","filename":"summary.md","contentType":"text/markdown","url":"$url"}""",
-            )
+            """{"kind":"file","filename":"summary.md","contentType":"text/markdown","url":"$url"}"""
+                .toJsonResponse()
         }
     }
 
@@ -217,9 +215,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         holdPath("/chat-file/download", finishDownload) { downloadStarted.countDown() }
         withSaveDestination(finishDownload) { destination, uri ->
             pickDocument(Activity.RESULT_OK, Intent().setData(uri))
-            waitMainIdle {
-                downloadStarted.count == 0L
-            }
+            waitMainIdle { downloadStarted.count == 0L }
             compose.openChatListSettings()
             assertDisplayed("Settings")
             finishDownload.countDown()
@@ -292,9 +288,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
     fun leavingPreviewCancelsOpenWithBeforeThePreviewIsDisposed() {
         val fixture = ArtifactApiFixture(app.fixture)
         val requestGate = LatchGate()
-        fixture.beforeDownload = {
-            requestGate.hold(10)
-        }
+        fixture.beforeDownload = { requestGate.hold(10) }
         fixture.install()
         stubChecklistAsFile(fixture)
 
@@ -367,12 +361,11 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         val uri = checkNotNull(view.data)
         assertEquals("content", uri.scheme)
         assertEquals("release-build.apk", view.clipData?.description?.label)
-        assertEquals(
-            "apk",
+        val actual =
             compose.activity.contentResolver.openInputStream(uri)?.use {
                 it.readBytes().decodeToString()
-            },
-        )
+            }
+        assertEquals("apk", actual)
 
         // previewOnly remote file still hides Open with, Share file, and Save file.
         desc("Back to artifacts").performClick()
@@ -439,28 +432,25 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         expectedBody: String? = null,
         expectedSize: Int? = null,
     ) {
-        assertEquals(
-            Intent.FLAG_GRANT_READ_URI_PERMISSION,
+        val actual =
             intent.flags and
-                (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION),
-        )
+                (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION, actual)
         assertEquals("content", uri.scheme)
         assertEquals("${compose.activity.packageName}.artifact-shares", uri.authority)
         assertEquals(uri, intent.clipData?.getItemAt(0)?.uri)
         assertEquals(label, intent.clipData?.description?.label)
         if (expectedBody != null) {
-            assertEquals(
-                expectedBody,
+            val actual =
                 compose.activity.contentResolver.openInputStream(uri)?.bufferedReader()?.use {
                     it.readText()
-                },
-            )
+                }
+            assertEquals(expectedBody, actual)
         }
         if (expectedSize != null) {
-            assertEquals(
-                expectedSize,
-                compose.activity.contentResolver.openInputStream(uri)?.use { it.readBytes().size },
-            )
+            val actual =
+                compose.activity.contentResolver.openInputStream(uri)?.use { it.readBytes().size }
+            assertEquals(expectedSize, actual)
         }
     }
 
@@ -502,25 +492,21 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         interceptCommands { request, prior ->
             when (request.requestUrl?.encodedPath) {
                 "/api/artifacts/catalog/${fixture.checklist.id}" ->
-                    jsonResponse(
-                        """{"id":"${fixture.checklist.id}","kind":"file","title":"${fixture.checklist.title}","thumbnail":null,"createdAt":"2026-12-17T10:00:00.000Z","updatedAt":"2026-12-17T10:00:00.000Z","file":{"id":"${fixture.checklist.id}","filename":"$filename","contentType":"$contentType","size":${body.length},"url":"/artifacts/checklist1.md","previewImageUrl":null}}""",
-                    )
+                    """{"id":"${fixture.checklist.id}","kind":"file","title":"${fixture.checklist.title}","thumbnail":null,"createdAt":"2026-12-17T10:00:00.000Z","updatedAt":"2026-12-17T10:00:00.000Z","file":{"id":"${fixture.checklist.id}","filename":"$filename","contentType":"$contentType","size":${body.length},"url":"/artifacts/checklist1.md","previewImageUrl":null}}"""
+                        .toJsonResponse()
                 "/api/artifact-references/checklist1.md" ->
-                    jsonResponse(
-                        """{"artifactId":"${fixture.checklist.id}","url":"$bytesUrl","expiresAt":"2026-12-18T10:00:00.000Z","downloadUrl":"$bytesUrl","downloadAllowed":$downloadAllowed,"filename":"$filename","contentType":"$contentType","target":{"kind":"file","id":"${fixture.checklist.id}"}}""",
-                    )
+                    """{"artifactId":"${fixture.checklist.id}","url":"$bytesUrl","expiresAt":"2026-12-18T10:00:00.000Z","downloadUrl":"$bytesUrl","downloadAllowed":$downloadAllowed,"filename":"$filename","contentType":"$contentType","target":{"kind":"file","id":"${fixture.checklist.id}"}}"""
+                        .toJsonResponse()
                 "/api/artifact-references/checklist1.md/download" -> {
                     fixture.requestedDownloads.add(
                         "/api/artifact-references/checklist1.md/download",
                     )
                     fixture.beforeDownload()
-                    if (downloadStatusCode != 200) {
+                    if (downloadStatusCode != 200)
                         MockResponse().setResponseCode(downloadStatusCode)
-                    } else {
-                        jsonResponse(
-                            """{"kind":"file","filename":"$filename","contentType":"$contentType","url":"$bytesUrl"}""",
-                        )
-                    }
+                    else
+                        """{"kind":"file","filename":"$filename","contentType":"$contentType","url":"$bytesUrl"}"""
+                            .toJsonResponse()
                 }
                 "/artifact-bytes/custom-file" -> MockResponse().setBody(body)
                 else -> prior(request)

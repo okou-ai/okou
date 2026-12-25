@@ -1127,11 +1127,12 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
             }
             val runControlModel = session.runControlModel
             val runHistory = session.runHistory
-            if (runControlModel != null && runHistory != null && confirmedTarget?.threadId != null)
+            val stopThreadId = confirmedTarget?.threadId
+            if (runControlModel != null && runHistory != null && stopThreadId != null)
                 ConversationStopNotice(
                     runControlModel,
                     runHistory,
-                    confirmedTarget.threadId,
+                    stopThreadId,
                     Modifier.align(Alignment.CenterHorizontally),
                 )
             WorkspaceConversationBottomBar(

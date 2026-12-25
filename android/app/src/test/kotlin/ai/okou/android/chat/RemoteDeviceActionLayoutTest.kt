@@ -1,9 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.*
 import ai.okou.android.api.generated.*
-import ai.okou.android.api.httpError
 import ai.okou.android.chat.RemoteDeviceAccessTarget as AccessTarget
 import ai.okou.android.chat.RemoteDevicePolicyAction as PolicyAction
 import ai.okou.android.chat.RemoteDevicePolicyService as PolicyService
@@ -48,9 +47,8 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
         val history = MutableStateFlow(ConversationUiState())
         var granted = false
         val composer = TestChatComposerService { error("Passive refresh must not send") }
-        val service = singleDeviceService({ device(accessAllowed = granted) })
         setApprovalCard(
-            service,
+            singleDeviceService({ device(accessAllowed = granted) }),
             request = request(followup = "Continue"),
             composer = composer,
             changes = changes,
@@ -132,12 +130,10 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
                 case.history.value = historyWithInput(threadId, deviceId, FollowupDelivery.Revoked)
             }
             compose.onApprovalText(initial).assertIsDisplayed()
-            onIdle {
-                case.history.value = historyWithInput(threadId, actionId)
-            }
+            onIdle { case.history.value = historyWithInput(threadId, actionId) }
             compose.onApprovalText("Follow-up sent").assertIsDisplayed()
             compose.onApprovalText("Continue").assertDoesNotExist()
-            compose.runOnIdle {
+            onIdle {
                 case.history.value = historyWithInput(threadId, actionId, FollowupDelivery.Rejected)
             }
             compose.onApprovalText("Follow-up rejected").assertIsDisplayed()
@@ -209,10 +205,8 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
         val allow = compose.onApprovalText("Allow for 1 hour")
         allow.performClick()
         compose.onApprovalText("Couldn’t allow access.").assertIsDisplayed()
-        compose.assertStatusColor(
-            "Couldn’t allow access.",
-            resolvePalette(OkouColorPalette.DEFAULT, dark = false).error,
-        )
+        val palette = resolvePalette(OkouColorPalette.DEFAULT, dark = false).error
+        compose.assertStatusColor("Couldn’t allow access.", palette)
         compose.emitUnitChange(changes) { devices = emptyList() }
         assertDisplayedWithout(text("Action unavailable"), allow)
     }
@@ -234,10 +228,8 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
         openCard()
         val failure = compose.onApprovalText("Couldn’t check this request.")
         failure.assertIsDisplayed()
-        compose.assertStatusColor(
-            "Couldn’t check this request.",
-            resolvePalette(OkouColorPalette.DEFAULT, dark = false).onSurfaceVariant,
-        )
+        val palette = resolvePalette(OkouColorPalette.DEFAULT, dark = false).onSurfaceVariant
+        compose.assertStatusColor("Couldn’t check this request.", palette)
         text("Try again").assertDoesNotExist()
         compose.emitUnitChange(changes) {
             failDirectory = false
@@ -429,11 +421,10 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
                         resourcePolicy = RemoteDeviceResourcePolicy(resourceAction),
                     )
                 },
-                approveService = { id, target, thread ->
-                    serviceGrants += Triple(id, target, thread)
-                    resourceAction = PolicyAction.ALLOW
-                },
-            )
+            ) { id, target, thread ->
+                serviceGrants += Triple(id, target, thread)
+                resourceAction = PolicyAction.ALLOW
+            }
         val resourcesUrl =
             "/chats/$threadId?remoteConnectionApproval=$deviceId&remoteService=resources&actionId=$actionId&reason=Read+CPU+and+memory"
         setApprovalMarkdown(service, source = resourcesUrl, messageId = "remote-resources")
@@ -468,12 +459,11 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
                         unifiedAccess = true,
                     )
                 },
-                approveService = { id, target, thread ->
-                    serviceGrants += Triple(id, target, thread)
-                    serviceAction = PolicyAction.ALLOW
-                    resourceAction = PolicyAction.ALLOW
-                },
-            )
+            ) { id, target, thread ->
+                serviceGrants += Triple(id, target, thread)
+                serviceAction = PolicyAction.ALLOW
+                resourceAction = PolicyAction.ALLOW
+            }
         setNarrowDarkMarkdown(service, source = approval, messageId = "remote-unified-mac")
         openCard()
         scrollToText("Build Mac")
@@ -724,9 +714,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
     private fun openCard() = compose.openApproval("remote_device_approval_card")
 
     private fun onCard(text: String) =
-        compose.onNode(
-            hasTestTag("remote_device_approval_card") and hasText(text, substring = true),
-        )
+        node(hasTestTag("remote_device_approval_card") and hasText(text, substring = true))
 
     /** Large text gives each button its own row, both a full touch target. */
     private fun assertStackedActions(

@@ -153,9 +153,9 @@ function encryptedSecretValuesSql(
   return sql.join(valueRows, sql`, `);
 }
 
-function clearedUsageAuthBackoffSql() {
+function codexRefreshCredentialStateSql(refreshedAtMs: number) {
   const cache = modelProviderAccounts.subscriptionUsageCache;
-  return sql`nullif(${cache} - 'usageAuthRetryAfterMs', '{}'::jsonb)`;
+  return sql`(coalesce(${cache}, '{}'::jsonb) - 'usageAuthRetryAfterMs') || ${sql.param({ lastRefreshedAtMs: refreshedAtMs }, cache)}::jsonb`;
 }
 
 /**
@@ -208,6 +208,7 @@ export const persistPersonalSubscriptionRefresh$ = command(
           .where(matchingRefreshSecretCondition(args.expectedRefreshSecret))
           .for("share", { of: modelProviderAccountSecrets }),
       );
+    const refreshedAt = nowDate();
     const updatedAccount = db.$with("refreshed_subscription_account").as(
       db
         .update(modelProviderAccounts)
@@ -217,9 +218,13 @@ export const persistPersonalSubscriptionRefresh$ = command(
             ? { needsReconnect: false, lastRefreshErrorCode: null }
             : {}),
           ...(args.type === "codex-oauth-token"
-            ? { subscriptionUsageCache: clearedUsageAuthBackoffSql() }
+            ? {
+                subscriptionUsageCache: codexRefreshCredentialStateSql(
+                  refreshedAt.getTime(),
+                ),
+              }
             : {}),
-          updatedAt: nowDate(),
+          updatedAt: refreshedAt,
         })
         .where(
           inArray(
@@ -359,7 +364,13 @@ export const markPersonalSubscriptionGrantRejected$ = command(
         needsReconnect: true,
         lastRefreshErrorCode: args.errorCode,
         tokenExpiresAt: null,
-        subscriptionUsageCache: null,
+        // Preserve Codex binding credential state (such as codexWorkspaceConfirmed)
+        // so Race B healing does not hide shared usage in Settings > Models.
+        // While needsReconnect is true, visibleUsage() and reportingAccount()
+        // already exclude the binding, and user reconnect replaces the cache.
+        ...(args.type === "codex-oauth-token"
+          ? {}
+          : { subscriptionUsageCache: null }),
         updatedAt: nowDate(),
       })
       .where(

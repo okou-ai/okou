@@ -75,6 +75,7 @@ struct ChatSidebarView: View {
   /// Rows have scrolled under the top bar, so the workspace name gives way to them.
   @State private var isScrolled = false
   @Environment(\.newChatActivation) private var newChatActivation
+  @Environment(\.workspaceDisplay) private var display
   /// The scheme the page behind the Settings sheet resolved: the chosen one, or the system's.
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -173,8 +174,8 @@ struct ChatSidebarView: View {
     .scrollContentBackground(.hidden)
     // The top is the system's soft edge (the app's default): rows blur away under the glass
     // buttons. The workspace name would sit over chat titles there, so it leaves as soon as
-    // rows scroll under the bar, as Slack's does. The bottom has no edge effect, as
-    // everywhere in the app: rows pass plainly under the footer's glass.
+    // rows scroll under the bar. Keep the bottom free of blur. Only the column footer
+    // reserves a solid strip when both panes are visible.
     .scrollEdgeEffectHidden(true, for: .bottom)
     .onScrollGeometryChange(for: Bool.self) { geometry in
       geometry.contentOffset.y + geometry.contentInsets.top > OkouSpace.xs
@@ -184,9 +185,10 @@ struct ChatSidebarView: View {
     // The list starts a step below the header, so the first row's selection never touches
     // the glass buttons.
     .safeAreaBar(edge: .top, spacing: OkouSpace.md) {
-      VStack(spacing: 0) {
-        header.padding(.horizontal, rowInset)
-      }
+      header
+        .containerCornerOffset(.horizontal, sizeToFit: true)
+        .padding(.horizontal, rowInset)
+        .padding(.top, display.headerMargin)
     }
     .safeAreaBar(edge: .bottom, spacing: 0) { footer.chatFeedbackAnchor() }
     // VoiceOver's escape gesture returns to the chat.

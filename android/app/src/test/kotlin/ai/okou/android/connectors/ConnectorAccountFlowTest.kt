@@ -40,9 +40,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
         it.assertIsNotEnabled()
     }
 
-    private fun sheetShown(vararg labels: String) = labels.forEach {
-        sheet(it).assertIsDisplayed()
-    }
+    private fun sheetShown(vararg labels: String) = labels.forEach { sheet(it).assertIsDisplayed() }
 
     private fun filter(vararg options: String) = options.forEach {
         compose.selectPopupOption(FILTER_TAG, it)
@@ -63,9 +61,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
     private fun withLatch(attach: (CountDownLatch) -> Unit, block: (CountDownLatch) -> Unit) {
         val latch = CountDownLatch(1)
         attach(latch)
-        releaseLatches(latch) {
-            block(latch)
-        }
+        releaseLatches(latch) { block(latch) }
     }
 
     private fun reenter(state: Lifecycle.State, between: () -> Unit = {}) {
@@ -89,10 +85,9 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
                 text("查看日程、查找空闲时间和创建会议。").bounds().bottom <
                     with(compose.density) { addTouch.top.toDp() },
             )
-            assertEquals(
-                36.dp,
-                text("Accounts").bounds().top - with(compose.density) { addTouch.bottom.toDp() },
-            )
+            val actual =
+                text("Accounts").bounds().top - with(compose.density) { addTouch.bottom.toDp() }
+            assertEquals(36.dp, actual)
             back()
             val filter = tag(FILTER_TAG)
             filter("Connected only")

@@ -37,7 +37,36 @@ interface RequestOptions {
   readonly phase?: EvaluationPhase;
   readonly late?: (result: unknown) => void | Promise<void>;
 }
+// Only these protocol owners inspect negative replies. Input also needs
+// the terminal wire/session event to distinguish a lost key-up from a hover.
+// Caller cancellation and arbitrary exceptions always reject.
+type ReceiptMethod =
+  | "Browser.getWindowForTarget"
+  | "Browser.getVersion"
+  | "Target.getTargets"
+  | "Target.activateTarget"
+  | "Target.attachToTarget"
+  | "Target.getTargetInfo"
+  | "Inspector.enable"
+  | "Page.enable"
+  | "Browser.setWindowBounds"
+  | "Browser.setContentsSize"
+  | "Emulation.setDeviceMetricsOverride"
+  | "Emulation.clearDeviceMetricsOverride"
+  | "Page.getLayoutMetrics"
+  | "Page.getNavigationHistory"
+  | "Input.dispatchKeyEvent"
+  | "Input.dispatchMouseEvent"
+  | "Input.insertText"
+  | "Input.imeSetComposition"
+  | "Page.navigate"
+  | "Page.reload"
+  | "Page.navigateToHistoryEntry"
+  | "Page.startScreencast"
+  | "Page.stopScreencast"
+  | "Runtime.evaluate";
 interface Pending extends RequestOptions {
+  readonly protocolReply: boolean;
   readonly method: string;
   readonly readOnly: boolean;
   readonly sessionId: string | undefined;
@@ -57,6 +86,13 @@ export interface CdpClient {
     options?: RequestOptions,
     signal?: AbortSignal,
   ): Promise<Result<M>>;
+  exchange<M extends ReceiptMethod>(
+    method: M,
+    params: Params<M>,
+    sessionId?: string,
+    options?: RequestOptions,
+    signal?: AbortSignal,
+  ): Promise<Result<M> | CdpFault>;
   requestRaw(
     method: string,
     params: unknown,
@@ -112,19 +148,31 @@ function createWire(connection: Connection) {
     for (const entry of connection.pending.values()) {
       entry.unwatch?.();
       if (!entry.settled) {
-        entry.reject(fault);
+        if (
+          entry.protocolReply &&
+          entry.method.startsWith("Input.") &&
+          fault.kind === "connection"
+        ) {
+          entry.resolve(fault);
+        } else {
+          entry.reject(fault);
+        }
       }
     }
     connection.pending.clear();
-    // Native subscribers may remove themselves or reenter while close publishes.
+    // A subscriber can reenter, unsubscribe or throw. In every case the
+    // original socket must be released after its pending requests are retired.
+    using _wire = {
+      [Symbol.dispose]: () => {
+        connection.closeListeners.clear();
+        connection.listeners.clear();
+        connection.socket.close();
+      },
+    };
     const subscribers = [...connection.closeListeners];
     for (const listener of subscribers) {
       listener(fault);
     }
-    connection.closeListeners.clear();
-    connection.listeners.clear();
-    // Last, so a failing native close cannot skip the protocol teardown above.
-    connection.socket.close();
   }
   function send(message: Message): boolean {
     if (connection.failure || connection.socket.readyState !== 1) {
@@ -169,7 +217,10 @@ function createRequestSender(
     method: string,
     params: unknown,
     sessionId: string | undefined,
-    options: RequestOptions & { readonly readOnly: boolean },
+    options: RequestOptions & {
+      readonly readOnly: boolean;
+      readonly protocolReply?: boolean;
+    },
     operation?: AbortSignal,
   ): Promise<unknown> {
     const { late, readOnly } = options;
@@ -212,6 +263,7 @@ function createRequestSender(
     const entry: Pending = {
       method,
       readOnly: readOnly && !late,
+      protocolReply: options.protocolReply === true,
       sessionId,
       deadline: monotonicNow() + responseTimeoutMs,
       resolve: (result) => {
@@ -309,7 +361,22 @@ function createRequests(
       operation,
     )) as Result<M>;
   }
-  return { request, requestRaw, readRaw, notify };
+  async function exchange<M extends ReceiptMethod>(
+    method: M,
+    params: Params<M>,
+    sessionId?: string,
+    options?: RequestOptions,
+    operation?: AbortSignal,
+  ): Promise<Result<M> | CdpFault> {
+    return (await sendRequest(
+      method,
+      params,
+      sessionId,
+      { ...options, readOnly: isReadMethod(method), protocolReply: true },
+      operation,
+    )) as Result<M> | CdpFault;
+  }
+  return { request, requestRaw, readRaw, notify, exchange };
 }
 
 async function releaseLate(
@@ -356,21 +423,26 @@ function receiveResponse(
     if (!entry.settled) {
       const code =
         typeof value.error.code === "number" ? value.error.code : undefined;
-      entry.reject(
-        new CdpFault(
-          "protocol",
-          "CDP request failed.",
-          code,
-          Object.freeze({
-            method: entry.method,
-            ...(entry.phase ? { phase: entry.phase } : {}),
-            ...(code !== undefined && Number.isSafeInteger(code)
-              ? { code }
-              : {}),
-          }),
-          { readOnly: entry.readOnly },
-        ),
+      const fault = new CdpFault(
+        "protocol",
+        "CDP request failed.",
+        code,
+        Object.freeze({
+          method: entry.method,
+          ...(entry.phase ? { phase: entry.phase } : {}),
+          ...(code !== undefined && Number.isSafeInteger(code) ? { code } : {}),
+        }),
+        { readOnly: entry.readOnly },
       );
+      if (
+        entry.protocolReply &&
+        code !== undefined &&
+        Number.isSafeInteger(code)
+      ) {
+        entry.resolve(fault);
+      } else {
+        entry.reject(fault);
+      }
     }
   } else if (entry.settled) {
     if (entry.late) {
@@ -395,14 +467,21 @@ function endSession(connection: Connection, sessionId: string): void {
     entry.unwatch = undefined;
     if (!entry.settled) {
       entry.settled = true;
-      entry.reject(
-        new CdpFault(
-          "target-unavailable",
-          "The browser target session is closed.",
-          undefined,
-          Object.freeze({ method: entry.method }),
-        ),
+      const fault = new CdpFault(
+        "target-unavailable",
+        "The browser target session is closed.",
+        undefined,
+        Object.freeze({ method: entry.method }),
       );
+      if (
+        entry.protocolReply &&
+        (entry.method.startsWith("Input.") ||
+          entry.method === "Page.stopScreencast")
+      ) {
+        entry.resolve(fault);
+      } else {
+        entry.reject(fault);
+      }
     }
   }
 }
@@ -574,15 +653,18 @@ function observeDeadlines(
         connection.pending.delete(id);
         entry.unwatch?.();
         entry.settled = true;
-        entry.reject(
-          new CdpFault(
-            "protocol",
-            "The browser read did not respond in time.",
-            undefined,
-            Object.freeze({ method: entry.method }),
-            { readOnly: true },
-          ),
+        const timeout = new CdpFault(
+          "protocol",
+          "The browser read did not respond in time.",
+          undefined,
+          Object.freeze({ method: entry.method }),
+          { readOnly: true },
         );
+        if (entry.protocolReply) {
+          entry.resolve(timeout);
+        } else {
+          entry.reject(timeout);
+        }
       }
       if ((opening && time >= openingDeadline) || expired) {
         // An unanswered write has an unknown outcome. Retire its original wire;

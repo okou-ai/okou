@@ -102,7 +102,7 @@ internal class ModelUsageLayoutTest : SettingsLayoutFixture() {
                 requests = requests,
                 byModel =
                     if (total > 0.0) {
-                        listOf(
+                        val modelUsageBucketModel =
                             ModelUsageBucketModel(
                                 modelKey = "claude-sonnet-4",
                                 totalTokens = total,
@@ -111,8 +111,8 @@ internal class ModelUsageLayoutTest : SettingsLayoutFixture() {
                                 cacheReadTokens = cacheRead,
                                 cacheWriteTokens = cacheWrite,
                                 requests = requests,
-                            ),
-                        )
+                            )
+                        listOf(modelUsageBucketModel)
                     } else emptyList(),
             )
         return ModelUsageSnapshot(
@@ -221,10 +221,8 @@ internal class ModelUsageLayoutTest : SettingsLayoutFixture() {
             )
         for ((outcome, label) in receiptLabels) {
             compose.runOnIdle {
-                events.value =
-                    PushDiagnosticSnapshot(
-                        receipt = PushDiagnosticEvent(1_765_000_000_000L, outcome),
-                    )
+                val pushDiagnosticEvent = PushDiagnosticEvent(1_765_000_000_000L, outcome)
+                events.value = PushDiagnosticSnapshot(receipt = pushDiagnosticEvent)
             }
             text(label).assertExists()
         }

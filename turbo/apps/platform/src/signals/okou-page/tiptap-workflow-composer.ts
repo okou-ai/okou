@@ -66,7 +66,6 @@ import type {
   GenerationTemplateRequest,
   UserMessageDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import type { ComposerWorkflow } from "@okouai/api-contracts/contracts/workflows";
 import { VOICE_IO_TRANSCRIBE_MAX_EDITOR_CONTEXT_CHARS } from "@okouai/api-contracts/validators/voice-io-transcribe";
 import type { VoiceIoEditorContext } from "@okouai/api-contracts/contracts/voice-io-transcribe";
 import { isMobileTextInputDevice } from "../../lib/visual-viewport-keyboard.ts";
@@ -95,7 +94,7 @@ import {
   type ComposerChatThreadSuggestionResult,
 } from "./composer-chat-thread-suggestions.ts";
 import {
-  buildComposerSlashWorkflows,
+  hasWorkflowTokenCandidate,
   findActiveSlashWorkflowRange,
   workflowTokenPattern,
   type ComposerSlashWorkflow,
@@ -131,8 +130,7 @@ type WorkflowNamesSyncCommand = Command<
 
 interface ComposerWorkflowNames {
   readonly sync$: WorkflowNamesSyncCommand;
-  /** Syncs an empty-to-text edit before its input is published to the draft. */
-  readonly syncForInput$: Command<void, [AbortSignal]>;
+  readonly syncForInput$: Command<void, [AbortSignal, string?]>;
 }
 
 interface MountedWorkflowNamesSync {
@@ -262,8 +260,6 @@ export interface WorkflowComposerSignals {
   readonly chatThreadSuggestions$: Computed<
     Promise<ComposerChatThreadSuggestionResult>
   >;
-  /** Null while the draft has no text. */
-  readonly workflows$: Computed<Promise<readonly ComposerWorkflow[]> | null>;
   readonly reloadWorkflows$: Command<Promise<void>, [AbortSignal]>;
   readonly selectedSuggestionIndex$: Computed<number>;
   readonly setSelectedSuggestionIndex$: Command<void, [number]>;
@@ -329,20 +325,23 @@ export interface ComposerTemplateAttachment {
   readonly previewImageUrl?: string;
 }
 
-function createComposerWorkflowResources(
+function createComposerWorkflowNames(
   editor: Editor,
-  hasInput$: Computed<boolean>,
-) {
-  const allWorkflows$ = composerWorkflows$;
-  // Empty drafts do not need workflows. The underlying computed retains its
-  // request and result when the draft is cleared and later edited again.
-  const workflows$ = computed((get) => {
-    return get(hasInput$) ? get(allWorkflows$) : null;
-  });
-  const sync$ = createSyncWorkflowNamesCommand(editor, allWorkflows$);
+  input$: Computed<string>,
+): ComposerWorkflowNames {
+  const sync$ = createSyncWorkflowNamesCommand(editor);
+  // The editor publishes the new document before the draft changes. A pasted
+  // or restored token needs highlighting even if the caret is elsewhere.
   const syncForInput$ = command(
-    ({ get, set }, mountSignal: AbortSignal): void => {
-      if (!get(hasInput$)) {
+    (
+      { get, set },
+      mountSignal: AbortSignal,
+      input: string = workflowComposerDocToString(editor),
+    ): void => {
+      if (
+        hasWorkflowTokenCandidate(input) &&
+        !hasWorkflowTokenCandidate(get(input$))
+      ) {
         detach(
           set(sync$, mountSignal, mountSignal),
           Reason.Daemon,
@@ -351,8 +350,7 @@ function createComposerWorkflowResources(
       }
     },
   );
-  const workflowNames: ComposerWorkflowNames = { sync$, syncForInput$ };
-  return { workflows$, workflowNames };
+  return { sync$, syncForInput$ };
 }
 
 function connectComposerFeedback(
@@ -1742,7 +1740,8 @@ interface WorkflowComposerRuntime {
   trackDevice(chip: DeviceChip, mounted: boolean): void;
   update(editor: Editor): void;
   selectionUpdate(editor: Editor): void;
-  mentionQueryChange(): void;
+  slashQueryChange(): void;
+  suggestionQueryChange(): void;
   focus(editor: Editor): void;
   pointerUp(editor: Editor): void;
   blur(event: FocusEvent): void;
@@ -2074,7 +2073,8 @@ function refreshWorkflowComposerLocalization(
 function resetMountedWorkflowRuntime(runtime: WorkflowComposerRuntime): void {
   runtime.update = () => {};
   runtime.selectionUpdate = () => {};
-  runtime.mentionQueryChange = () => {};
+  runtime.slashQueryChange = () => {};
+  runtime.suggestionQueryChange = () => {};
   runtime.focus = () => {};
   runtime.pointerUp = () => {};
   runtime.blur = () => {};
@@ -2103,7 +2103,6 @@ function applyWorkflowNames(editor: Editor, names: readonly string[]): void {
 
 function createSyncWorkflowNamesCommand(
   editor: Editor,
-  workflows$: Computed<Promise<readonly ComposerWorkflow[]>>,
 ): WorkflowNamesSyncCommand {
   const resetWorkflowNamesSyncSignal$ = resetSignal();
   return command(
@@ -2116,7 +2115,7 @@ function createSyncWorkflowNamesCommand(
       // draft.input$, so the mounted document owns this demand check.
       if (
         mountSignal.aborted ||
-        workflowComposerDocToString(editor).trim() === ""
+        !hasWorkflowTokenCandidate(workflowComposerDocToString(editor))
       ) {
         return;
       }
@@ -2126,22 +2125,14 @@ function createSyncWorkflowNamesCommand(
         mountSignal,
         signal,
       );
-      // All composers for this session share recency, including across navigation.
-      detach(
-        set(syncComposerWorkflowHistory$),
-        Reason.Daemon,
-        "composer workflow recency",
-      );
-      const workflows = await get(workflows$);
+      const workflows = await get(composerWorkflows$);
       signal.throwIfAborted();
       if (syncSignal.aborted) {
         return;
       }
-      const workflowNames = buildComposerSlashWorkflows(workflows).map(
-        (workflow) => {
-          return workflow.name;
-        },
-      );
+      const workflowNames = workflows.map((workflow) => {
+        return workflow.name;
+      });
       applyWorkflowNames(editor, workflowNames);
     },
   );
@@ -2386,6 +2377,7 @@ interface MountEditorOptions {
   feedback: ComposerFeedbackModel;
   compositionGate: CompositionGate;
   workflowNames: ComposerWorkflowNames;
+  activeSlashRange$: Computed<SlashWorkflowRange | null>;
   autoFocus: boolean;
   onMentionQueryChange$?: WorkflowComposerOptions["onMentionQueryChange$"];
 }
@@ -2521,11 +2513,12 @@ function createMountNodeViews({
   });
 }
 
-function createMentionQueryMountCommand({
+function createSuggestionQueryMountCommand({
   editor,
   runtime,
   caretIndex$,
   editorInteractionActiveState$,
+  activeSlashRange$,
   onMentionQueryChange$,
 }: Pick<
   MountEditorOptions,
@@ -2533,10 +2526,23 @@ function createMentionQueryMountCommand({
   | "runtime"
   | "caretIndex$"
   | "editorInteractionActiveState$"
+  | "activeSlashRange$"
   | "onMentionQueryChange$"
 >) {
   return command(({ get, set }, signal: AbortSignal) => {
-    runtime.mentionQueryChange = () => {
+    let slashOpen = false;
+    runtime.slashQueryChange = () => {
+      if (signal.aborted) {
+        return;
+      }
+      const active = get(activeSlashRange$) !== null;
+      if (active && !slashOpen) {
+        detach(set(syncComposerWorkflowHistory$), Reason.DomCallback);
+      }
+      slashOpen = active;
+    };
+    runtime.suggestionQueryChange = () => {
+      runtime.slashQueryChange();
       if (onMentionQueryChange$ && !signal.aborted) {
         const textblock =
           get(caretIndex$) >= 0 && get(editorInteractionActiveState$)
@@ -2573,10 +2579,10 @@ function createMountEditorCommand(options: MountEditorOptions) {
     autoFocus,
   } = options;
   const mountNodeViews$ = createMountNodeViews(options);
-  const mountMention$ = createMentionQueryMountCommand(options);
+  const mountSuggestions$ = createSuggestionQueryMountCommand(options);
   return onRef(
     command(async ({ get, set }, element: HTMLElement, signal: AbortSignal) => {
-      set(mountMention$, signal);
+      set(mountSuggestions$, signal);
       set(mountNodeViews$);
       runtime.update = (updatedEditor) => {
         set(legacyTemplateAttachment.sync$);
@@ -2584,8 +2590,9 @@ function createMountEditorCommand(options: MountEditorOptions) {
         runtime.replaceFeedbackItems(
           feedbackItemsFromWorkflowComposer(updatedEditor),
         );
-        set(workflowNames.syncForInput$, signal);
-        set(draft.setInput$, workflowComposerDocToString(updatedEditor));
+        const input = workflowComposerDocToString(updatedEditor);
+        set(workflowNames.syncForInput$, signal, input);
+        set(draft.setInput$, input);
         set(
           draft.setEditorDocument$,
           createEditorDocumentSnapshot(updatedEditor.state.doc),
@@ -2593,7 +2600,7 @@ function createMountEditorCommand(options: MountEditorOptions) {
         set(selectedSuggestionIndexState$, null);
         set(previewSuggestionIndexState$, null);
         set(caretIndex$, updatedEditor.state.selection.head);
-        runtime.mentionQueryChange();
+        runtime.suggestionQueryChange();
         compositionGate.notifySettled();
         // Forward TipTap updates through the React-owned DOM boundary.
         element.dispatchEvent(new Event("input", { bubbles: true }));
@@ -2601,14 +2608,14 @@ function createMountEditorCommand(options: MountEditorOptions) {
       runtime.selectionUpdate = (updatedEditor) => {
         set(previewSuggestionIndexState$, null);
         set(caretIndex$, updatedEditor.state.selection.head);
-        runtime.mentionQueryChange();
+        runtime.suggestionQueryChange();
       };
       runtime.focus = (focusedEditor) => {
         set(selectedSuggestionIndexState$, null);
         set(previewSuggestionIndexState$, null);
         set(editorInteractionActiveState$, true);
         set(caretIndex$, focusedEditor.state.selection.head);
-        runtime.mentionQueryChange();
+        runtime.suggestionQueryChange();
       };
       runtime.pointerUp = runtime.focus;
       runtime.blur = (event) => {
@@ -2617,7 +2624,7 @@ function createMountEditorCommand(options: MountEditorOptions) {
         }
         set(previewSuggestionIndexState$, null);
         set(editorInteractionActiveState$, false);
-        runtime.mentionQueryChange();
+        runtime.suggestionQueryChange();
       };
       runtime.removeTemplate = () => {
         set(legacyTemplateAttachment.remove$);
@@ -2658,7 +2665,7 @@ function createMountEditorCommand(options: MountEditorOptions) {
             set(templateSelection.sync$);
             set(workflowNames.syncForInput$, signal);
             set(caretIndex$, editor.state.selection.head);
-            runtime.mentionQueryChange();
+            runtime.suggestionQueryChange();
           },
         }),
       );
@@ -2668,7 +2675,7 @@ function createMountEditorCommand(options: MountEditorOptions) {
         autoFocusMountedEditor(editor);
       }
       set(caretIndex$, editor.state.selection.head);
-      runtime.mentionQueryChange();
+      runtime.suggestionQueryChange();
       signal.addEventListener("abort", () => {
         compositionGate.cancel(signal.reason);
         resetMountedWorkflowRuntime(runtime);
@@ -3156,7 +3163,8 @@ function createWorkflowComposerRuntime(
     trackDevice() {},
     update(_editor: Editor): void {},
     selectionUpdate(_editor: Editor): void {},
-    mentionQueryChange(): void {},
+    slashQueryChange(): void {},
+    suggestionQueryChange(): void {},
     focus(_editor: Editor): void {},
     pointerUp(_editor: Editor): void {},
     blur(_event: FocusEvent): void {},
@@ -3479,7 +3487,7 @@ function createCloseSuggestionMenuCommand(
     set(editorInteractionActiveState$, editor.isFocused);
     set(previewSuggestionIndexState$, null);
     set(caretIndex$, -1);
-    runtime.mentionQueryChange();
+    runtime.suggestionQueryChange();
   });
 }
 
@@ -3519,6 +3527,8 @@ export function createWorkflowComposerSignals(
       compositionGate,
       (query) => {
         set(compositionQuery$, query);
+        // Preedit changes slash matching only. Mentions follow the editor document.
+        runtime.slashQueryChange();
         set(selectedSuggestionIndexState$, null);
         set(previewSuggestionIndexState$, null);
       },
@@ -3526,10 +3536,6 @@ export function createWorkflowComposerSignals(
     );
   });
   connectComposerFeedback(feedback, editor);
-  const { workflows$, workflowNames } = createComposerWorkflowResources(
-    editor,
-    draft.hasInput$,
-  );
   const templates = createTemplateSignals(editor);
   const activeSlashRange$ = createActiveSlashRange(
     editor,
@@ -3576,7 +3582,8 @@ export function createWorkflowComposerSignals(
     previewSuggestionIndexState$,
     feedback,
     compositionGate,
-    workflowNames,
+    workflowNames: createComposerWorkflowNames(editor, draft.input$),
+    activeSlashRange$,
     autoFocus: options.autoFocus ?? false,
     onMentionQueryChange$: options.onMentionQueryChange$,
   });
@@ -3602,7 +3609,6 @@ export function createWorkflowComposerSignals(
     activeSlashRange$,
     activeChatThreadSuggestionRange$,
     chatThreadSuggestions$,
-    workflows$,
     reloadWorkflows$: reloadMountedComposerWorkflows$,
     ...createSuggestionSelectionSignals(
       selectedSuggestionIndexState$,

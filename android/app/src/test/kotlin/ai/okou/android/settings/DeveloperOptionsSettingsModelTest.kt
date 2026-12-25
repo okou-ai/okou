@@ -1,8 +1,10 @@
 package ai.okou.android.settings
 
 import ai.okou.android.*
+import ai.okou.android.ChatListApiFixture as ChatApi
 import ai.okou.android.api.*
 import ai.okou.android.auth.*
+import ai.okou.android.settings.SettingsNotice as Notice
 import ai.okou.android.state.SettingsDestination
 import java.net.SocketTimeoutException
 import kotlin.time.Duration.Companion.minutes
@@ -370,9 +372,8 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
         assertNull(model.state.value.catalog.refreshFailure)
 
         model.setForeground(true)
-        assertNotNull(
-            model.state.first { it.catalog.refreshFailure != null }.catalog.refreshFailure,
-        )
+        val actual = model.state.first { it.catalog.refreshFailure != null }.catalog.refreshFailure
+        assertNotNull(actual)
         model.hide()
         assertNull(model.state.value.catalog.refreshFailure)
     }
@@ -387,7 +388,7 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
             val failed = model.state.first { it.pending == null && notices.isNotEmpty() }
             assertFalse(failed.switchEnabled("futureFeature"))
             assertEquals(1, fixture.labReads.get())
-            assertEquals(listOf(SettingsNotice.FeatureSwitchSaveFailed), notices)
+            assertEquals(listOf(Notice.FeatureSwitchSaveFailed), notices)
 
             fixture.labReadStatus = 200
             model.hide()
@@ -409,7 +410,7 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
             model.resetAll()
             val failed = model.state.first { it.pending == null && notices.isNotEmpty() }
             assertTrue(failed.switchEnabled("futureFeature"))
-            assertEquals(listOf(SettingsNotice.FeatureSwitchSaveFailed), notices)
+            assertEquals(listOf(Notice.FeatureSwitchSaveFailed), notices)
             assertEquals(1, fixture.labReads.get())
 
             fixture.labReadStatus = 200
@@ -424,9 +425,7 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
         withFeatureSwitches(enabled = listOf("_debug", "futureFeature")) {
             fixture.featureWriteStatus = 400
             model.toggle("futureFeature", false)
-            model.state.first {
-                it.pending == null && SettingsNotice.FeatureSwitchSaveFailed in notices
-            }
+            model.state.first { it.pending == null && Notice.FeatureSwitchSaveFailed in notices }
             assertTrue(model.state.value.switchEnabled("futureFeature"))
             fixture.featureWriteStatus = 200
             model.resetAll()
@@ -442,11 +441,7 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
         withFeatureSwitches(
             authorized = { authorized },
             loadInitial = false,
-            onLab = { requestGate ->
-                service.labFeatureSwitches().also {
-                    requestGate.hold()
-                }
-            },
+            onLab = { requestGate -> service.labFeatureSwitches().also { requestGate.hold() } },
         ) {
             model.show()
             requestGate.started.await()
@@ -463,9 +458,7 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
         withFeatureSwitches(
             authorized = { authorized },
             onUpdate = { switches, requestGate ->
-                service.updateFeatureSwitches(switches).also {
-                    requestGate.hold()
-                }
+                service.updateFeatureSwitches(switches).also { requestGate.hold() }
             },
         ) {
             model.toggle("futureFeature", true)
@@ -508,9 +501,7 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
             model.setForeground(false)
             model.setForeground(true)
             requestGate.release.complete(Unit)
-            model.state.first {
-                it.pending == null && SettingsNotice.FeatureSwitchSaveFailed in notices
-            }
+            model.state.first { it.pending == null && Notice.FeatureSwitchSaveFailed in notices }
             runCurrent()
             val settled = model.state.value
             assertNull(settled.catalog.value)
@@ -524,11 +515,11 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
 
     private fun withDeveloperSettings(
         enabledSwitches: List<String> = listOf("_debug"),
-        block: suspend TestScope.(ChatListApiFixture, SettingsApiFixture) -> Unit,
+        block: suspend TestScope.(ChatApi, SettingsApiFixture) -> Unit,
     ) = withSettingsApi(configure = { enabledFeatureSwitches = enabledSwitches }, block = block)
 
     private fun TestScope.developerSettings(
-        api: ChatListApiFixture,
+        api: ChatApi,
         identity: WorkspaceIdentity = api.identity,
         cache: WorkspaceSettingsCache? = null,
         service: WorkspaceSession = api.service,
@@ -542,7 +533,7 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
         )
 
     private suspend fun withBlockedFeatureSwitches(
-        api: ChatListApiFixture,
+        api: ChatApi,
         result: suspend () -> EnabledFeatureSwitches = { api.service.featureSwitches() },
         block: suspend (WorkspaceSession, SuspendGate) -> Unit,
     ) {
@@ -556,11 +547,11 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
 
     private class FeatureSwitchEnv(
         private val scope: TestScope,
-        val api: ChatListApiFixture,
+        val api: ChatApi,
         val fixture: SettingsApiFixture,
         val model: FeatureSwitchSettings,
         val requestGate: SuspendGate,
-        val notices: MutableList<SettingsNotice>,
+        val notices: MutableList<Notice>,
         val effective: MutableList<Map<String, Boolean>>,
     ) {
         fun runCurrent() = scope.runCurrent()
@@ -574,21 +565,18 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
         onFailure: (Throwable) -> Unit = {},
         clock: TestTimeSource = TestTimeSource(),
         loadInitial: Boolean = true,
-        onLab: (suspend ChatListApiFixture.(SuspendGate) -> LabFeatureSwitchCatalog)? = null,
+        onLab: (suspend ChatApi.(SuspendGate) -> LabFeatureSwitchCatalog)? = null,
         onUpdate:
-            (suspend ChatListApiFixture.(
-                Map<String, Boolean>,
-                SuspendGate,
-            ) -> EffectiveFeatureSwitches)? =
+            (suspend ChatApi.(Map<String, Boolean>, SuspendGate) -> EffectiveFeatureSwitches)? =
             null,
-        onReset: (suspend ChatListApiFixture.() -> Unit)? = null,
+        onReset: (suspend ChatApi.() -> Unit)? = null,
         block: suspend FeatureSwitchEnv.() -> Unit,
     ): Unit = runTest {
         val requestGate = SuspendGate()
         withSettingsOwner(arrayOf(requestGate.release)) { api, owner ->
             val fixture = SettingsApiFixture(api)
             if (enabled != null) fixture.enabledFeatureSwitches = enabled
-            val notices = mutableListOf<SettingsNotice>()
+            val notices = mutableListOf<Notice>()
             val effective = mutableListOf<Map<String, Boolean>>()
             val service =
                 if (onLab == null && onUpdate == null && onReset == null) {
@@ -635,7 +623,7 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
             .first { it.conversationOptions.value?.debug == expected }
             .also { assertEquals(expected, it.conversationOptions.value?.debug) }
 
-    private fun ChatListApiFixture.withFeatureSwitches(
+    private fun ChatApi.withFeatureSwitches(
         read: suspend () -> EnabledFeatureSwitches,
     ): WorkspaceSession =
         object : WorkspaceSession by service {

@@ -130,15 +130,13 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
         val row = reply(card, recapEvent(2, "Saved"))
         val pending = mutableStateOf<String?>(triggerFocusKey(card.id))
         setThemedContent {
-            ConversationMessageRow(
-                row,
-                links =
-                    ConversationLinkActions(
-                        open = { _, _ -> },
-                        restoreKey = pending.value,
-                        restored = { pending.value = null },
-                    ),
-            )
+            val conversationLinkActions =
+                ConversationLinkActions(
+                    open = { _, _ -> },
+                    restoreKey = pending.value,
+                    restored = { pending.value = null },
+                )
+            ConversationMessageRow(row, links = conversationLinkActions)
         }
         val header = text("Morning digest").assertIsDisplayed()
         assertNull(pending.value)

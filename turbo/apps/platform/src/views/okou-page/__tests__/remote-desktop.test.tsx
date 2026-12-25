@@ -197,7 +197,10 @@ function arrangeDesktop(
   terminal?: TerminalPeer,
   open: (
     stream: TestStream,
-  ) => Promise<(() => Promise<void>) | undefined> = openScreen,
+    kind: "display" | "clipboard",
+  ) => Promise<(() => Promise<void>) | undefined> = (stream) => {
+    return openScreen(stream);
+  },
   screenFeatures?: string[],
   controlId?: string,
 ) {
@@ -275,6 +278,7 @@ function arrangeDesktop(
           target: "svc:control",
           operation: terminal ? "terminal" : "desktop",
         });
+        const kind = screenAttached ? "clipboard" : "display";
         if (terminal || !screenAttached) {
           expect(header.authorization).toStrictEqual({
             ticket: `grant-${activeId}`,
@@ -287,7 +291,7 @@ function arrangeDesktop(
           await listTerminals(stream, terminal);
           return;
         }
-        const draw = await open(stream);
+        const draw = await open(stream, kind);
         if (draw && !ready.settled()) {
           ready.resolve(draw);
         }
@@ -333,22 +337,33 @@ test("an authorized desktop keeps the browser cursor visible and takes keyboard 
 async function switchingDesktop(
   shared: boolean,
   renderer?: Parameters<typeof context.mocks.browser.dedicatedWorker>[0],
+  privacy = false,
+  reopened?: (peer: Awaited<ReturnType<typeof quicPeer>>) => void,
 ) {
   context.mocks.browser.secureContext();
   const connectionId = crypto.randomUUID();
   mockDevice(connectionId, shared);
   const connection =
     context.mocks.deferred<Awaited<ReturnType<typeof quicPeer>>>();
-  arrangeDesktop(
+  const { disconnect } = arrangeDesktop(
     undefined,
-    async (stream) => {
+    async (stream, kind) => {
       const peer = await quicPeer(stream);
+      if (kind === "clipboard") {
+        return undefined;
+      }
       if (!connection.settled()) {
         connection.resolve(peer);
+      } else {
+        reopened?.(peer);
       }
       return undefined;
     },
-    renderer ? ["displaySwitch", "videoFeedback"] : ["displaySwitch"],
+    [
+      "displaySwitch",
+      ...(renderer ? ["videoFeedback"] : []),
+      ...(privacy ? ["privacyScreen"] : []),
+    ],
   );
   if (renderer) {
     context.mocks.browser.dedicatedWorker(renderer);
@@ -413,7 +428,7 @@ async function switchingDesktop(
     await ready(epoch);
     await paint();
   }
-  return { receive, send, catalog, ready, paint, draw };
+  return { receive, send, catalog, ready, paint, draw, disconnect };
 }
 
 async function controlledCanvas() {
@@ -587,6 +602,7 @@ test.each([false, true])(
     click(screen.getByLabelText("Capture resolution"));
     const choices = within(await screen.findByRole("menu"));
     expect(choices.queryByText("Displays")).toBeNull();
+    expect(choices.queryByText("Privacy screen")).toBeNull();
     await catalog(1, 0, 1, true);
     click(await choices.findByText("Display 2"));
     await expect(receive()).resolves.toStrictEqual(Buffer.of(4, 0, 0, 0, 2));
@@ -628,6 +644,131 @@ test.each([false, true])(
     );
   },
 );
+
+test("a Mac confirms the cover after restarting video and keeps it through a live quality change", async () => {
+  const { receive, send, catalog, ready, draw, paint } = await switchingDesktop(
+    false,
+    undefined,
+    true,
+  );
+  await catalog(1, 0, 1, false);
+  await draw(1);
+  await controlledCanvas();
+  click(screen.getByLabelText("Capture resolution"));
+  const menu = within(await screen.findByRole("menu"));
+  const toggle = menu.getByText("Privacy screen");
+  expect(toggle).not.toBeChecked();
+  const black = menu.getByText("Black screen");
+  click(within(black).getByAltText(""));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(8, 4));
+  expect(toggle).not.toBeChecked();
+  expect(menu.getByText("Waiting for the remote Mac…")).toBeInTheDocument();
+  await catalog(2, 0, 1, false);
+  await ready(2);
+  await send(Buffer.of(6, 0, 0, 0, 2, 4, 0));
+  await paint();
+  await waitFor(() => {
+    expect(toggle).toBeChecked();
+    expect(black).toBeChecked();
+  });
+  expect(screen.getByLabelText("Privacy screen on")).toBeInTheDocument();
+  click(menu.getByText("1440p"));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(9, 2));
+  await catalog(3, 1, 1, false);
+  await draw(3);
+  expect(screen.getByLabelText("Remote input")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  const resolution = screen.getByLabelText("Capture resolution");
+  expect(resolution).toHaveTextContent("1440p");
+  click(resolution);
+  const next = within(await screen.findByRole("menu"));
+  expect(next.getByText("Black screen")).toBeChecked();
+  click(next.getByText("Privacy screen"));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(8, 0));
+  await send(Buffer.of(6, 0, 0, 0, 2, 0, 0));
+  await waitFor(() => {
+    expect(screen.queryByLabelText("Privacy screen on")).toBeNull();
+  });
+});
+
+test("unavailable and local lock outcomes follow the actual cover on a shared Mac", async () => {
+  const { receive, send, catalog, draw } = await switchingDesktop(
+    true,
+    undefined,
+    true,
+  );
+  await catalog(1, 0, 1, true);
+  await draw(1);
+  await controlledCanvas();
+  click(screen.getByLabelText("Capture resolution"));
+  const menu = within(await screen.findByRole("menu"));
+  const toggle = menu.getByText("Privacy screen");
+  click(toggle);
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(8, 1));
+  await send(Buffer.of(6, 0, 0, 0, 2, 0, 1));
+  await expect(
+    menu.findByText("Couldn’t change Privacy screen on the remote Mac."),
+  ).resolves.toBeInTheDocument();
+  expect(toggle).not.toBeChecked();
+  click(menu.getByText("In the cloud"));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(8, 2));
+  await send(Buffer.of(6, 0, 0, 0, 2, 2, 0, 6, 0, 0, 0, 2, 2, 3));
+  await expect(
+    menu.findByText(
+      "Couldn’t lock the remote Mac. Privacy screen is still on.",
+    ),
+  ).resolves.toBeInTheDocument();
+  expect(toggle).toBeChecked();
+  await send(Buffer.of(6, 0, 0, 0, 2, 0, 2));
+  await expect(
+    menu.findByText(
+      "The remote Mac was locked locally. Privacy screen is off.",
+    ),
+  ).resolves.toBeInTheDocument();
+  expect(toggle).not.toBeChecked();
+  expect(screen.getByLabelText("Remote input")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+});
+
+test("the compact menu restores only the confirmed cover and waits for the next Mac session", async () => {
+  const reopened =
+    context.mocks.deferred<Awaited<ReturnType<typeof quicPeer>>>();
+  const { send, receive, catalog, draw, disconnect } = await switchingDesktop(
+    false,
+    undefined,
+    true,
+    (peer) => {
+      reopened.resolve(peer);
+    },
+  );
+  await catalog(1, 0, 1, false);
+  await draw(1);
+  await controlledCanvas();
+  click(await findFastControl("button", "Desktop options"));
+  click(await findFastControl("menuitem", "Privacy screen"));
+  const peek = await screen.findByText("No peeking");
+  click(within(peek).getByAltText(""));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(8, 3));
+  await send(Buffer.of(6, 0, 0, 0, 2, 3, 0));
+  await expect(
+    screen.findByLabelText("Privacy screen on"),
+  ).resolves.toBeInTheDocument();
+  click(screen.getByText("Black screen"));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(8, 4));
+  disconnect();
+  click(await screen.findByText("Reconnect"));
+  const peer = await reopened.promise;
+  await peer.send(Buffer.from("OKS2"));
+  await expect(peer.receive()).resolves.toStrictEqual(Buffer.of(41));
+  await peer.send(Buffer.of(0, 8, 0, 8, 1, 0));
+  await expect(peer.receive()).resolves.toStrictEqual(Buffer.alloc(4));
+  await expect(peer.receive()).resolves.toStrictEqual(Buffer.of(8, 3));
+  expect(screen.queryByLabelText("Privacy screen on")).toBeNull();
+});
 
 test("changing the capture limit opens a new desktop without taking control", async () => {
   const requests: number[] = [];
@@ -858,6 +999,47 @@ test("Linux receives discrete wheel press and release", async () => {
       Buffer.of(3, 0, 0, 2, 0, 6),
     ]);
   });
+});
+
+test("a failed HEVC probe still negotiates an H.264 desktop", async () => {
+  context.mocks.browser.secureContext();
+  const { ready } = arrangeDesktop();
+  vi.spyOn(VideoDecoder, "isConfigSupported")
+    .mockResolvedValueOnce({ supported: true })
+    .mockRejectedValueOnce(new TypeError("Unsupported HEVC profile"));
+  await setupPage({
+    context,
+    path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,
+  });
+  await (
+    await ready
+  )();
+  expect(screen.getByRole("application")).toBeInTheDocument();
+});
+
+test("a cancelled codec probe closes the session without sending an offer", async () => {
+  context.mocks.browser.secureContext();
+  const offer = vi.fn<(flags: Buffer) => void>();
+  const { disconnected } = arrangeDesktop(undefined, async (stream) => {
+    const { send, receive } = await quicPeer(stream);
+    await send(Buffer.from("OKS2"));
+    const flags = await receive();
+    if (flags) {
+      offer(flags);
+      stream.reset();
+    }
+    return undefined;
+  });
+  vi.spyOn(VideoDecoder, "isConfigSupported")
+    .mockResolvedValueOnce({ supported: true })
+    .mockRejectedValueOnce(new DOMException("Cancelled", "AbortError"));
+  await setupPage({
+    context,
+    path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,
+  });
+  await findFastControl("button", "Reconnect");
+  expect(disconnected.size).toBe(1);
+  expect(offer).not.toHaveBeenCalled();
 });
 
 test("a host selecting an unoffered codec leaves the desktop disconnected", async () => {
@@ -1590,6 +1772,23 @@ async function desktopWithClipboard(
   const peer = await side.promise;
   return { display, inputs, renewals, ...peer };
 }
+
+test("a denied clipboard write can be retried with a user gesture on the same desktop", async () => {
+  const clipboard = context.mocks.browser.clipboardWriteText();
+  vi.mocked(navigator.clipboard.writeText).mockRejectedValueOnce(
+    new DOMException("Gesture required", "NotAllowedError"),
+  );
+  const { display, send } = await desktopWithClipboard();
+  await send(clipPacket(1, Buffer.from("from the Mac")));
+  const retry = await screen.findByText("Copy from remote");
+  expect(clipboard.writes).toStrictEqual([]);
+  click(retry);
+  await waitFor(() => {
+    expect(clipboard.writes).toStrictEqual(["from the Mac"]);
+    expect(retry).not.toBeInTheDocument();
+  });
+  expect(screen.getByRole("application")).toBe(display);
+});
 
 test("desktop paste sends UTF-8 on the active desktop clipboard stream and presses V only after the host commits", async () => {
   const clipboard = context.mocks.browser.clipboardWriteText();

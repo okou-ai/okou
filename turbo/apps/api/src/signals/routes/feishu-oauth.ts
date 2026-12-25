@@ -1,3 +1,11 @@
+import { publishCustomConnectorChanged$ } from "../services/connector-client-invalidation.service";
+import { recordConnectorOAuthCompletion$ } from "../services/connector-oauth-completion.service";
+import {
+  connectorCallbackResultUrl,
+  connectorHttpsReturn,
+  connectorNativeDirectCallbackUrl,
+} from "../services/connector-native-return";
+import type { ConnectorNativeAppReturn } from "@okouai/api-contracts/validators/connectors";
 import { requestIO } from "../context/request-io";
 import { publishGetStartedTaskRefresh$ } from "../services/get-started-task-facts.service";
 import { getMemberRoleAndUpdateCache$ } from "../services/auth.service";
@@ -110,13 +118,16 @@ type FeishuCustomConnectorOAuthContext = Omit<
   CustomConnectorCustomOAuthStateContext,
   "providerContext"
 > & {
-  readonly providerContext: Omit<
-    NonNullable<CustomConnectorCustomOAuthStateContext["providerContext"]>,
-    "completionTarget"
-  > & {
-    readonly completionTarget: "feishu";
-  };
+  readonly providerContext: NonNullable<
+    CustomConnectorCustomOAuthStateContext["providerContext"]
+  >;
 };
+
+interface FeishuCustomCompletionTarget {
+  readonly connectorId: string;
+  readonly attemptId: string;
+  readonly nativeAppReturn?: ConnectorNativeAppReturn;
+}
 
 function jsonErrorResponse(error: string): Response {
   return jsonErrorMessageResponse(error, 400);
@@ -170,13 +181,48 @@ function callbackRedirectResponse(
     : noStoreRedirect(url);
 }
 
+function customCompletionUrl(
+  customCompletion: FeishuCustomCompletionTarget,
+  result:
+    | { readonly status: "success"; readonly username: string | null }
+    | { readonly status: "error"; readonly message: string },
+  responseMode: FeishuOAuthCallbackQuery["responseMode"],
+): string {
+  const callbackResult =
+    result.status === "success"
+      ? {
+          status: "success" as const,
+          username: result.username,
+          customConnectorId: customCompletion.connectorId,
+          nativeAppReturn: customCompletion.nativeAppReturn,
+        }
+      : {
+          status: "error" as const,
+          message: result.message,
+          customConnectorId: customCompletion.connectorId,
+          nativeAppReturn: customCompletion.nativeAppReturn,
+        };
+  const directUrl =
+    responseMode === "json"
+      ? undefined
+      : connectorNativeDirectCallbackUrl(callbackResult);
+  return directUrl ?? connectorCallbackResultUrl("custom", callbackResult);
+}
+
 function completionErrorResponse(
   message: string,
   responseMode: "json" | undefined,
   platform: FeishuPlatform = "feishu",
+  customCompletion?: FeishuCustomCompletionTarget,
 ): ReturnType<typeof callbackRedirectResponse> {
   return callbackRedirectResponse(
-    settingsUrl({ error: message }, platform),
+    customCompletion
+      ? customCompletionUrl(
+          customCompletion,
+          { status: "error", message },
+          responseMode,
+        )
+      : settingsUrl({ error: message }, platform),
     responseMode,
   );
 }
@@ -210,17 +256,13 @@ function validCustomFeishuState(
     !context ||
     !isCustomConnectorCustomOAuthStateContext(context) ||
     !context.providerContext ||
-    context.providerContext.provider !== "feishu" ||
-    context.providerContext.completionTarget !== "feishu"
+    context.providerContext.provider !== "feishu"
   ) {
     return null;
   }
   return {
     ...context,
-    providerContext: {
-      ...context.providerContext,
-      completionTarget: "feishu",
-    },
+    providerContext: context.providerContext,
   };
 }
 
@@ -343,6 +385,7 @@ type PersistFeishuOAuthConnectionResult =
   | {
       readonly connected: true;
       readonly connectionId: string;
+      readonly accountId: string;
       readonly shouldNotify: boolean;
       readonly rewardEventId: string;
     };
@@ -415,10 +458,17 @@ const finishFeishuOAuthConnection$ = command(
       readonly featureContext: FeatureSwitchContext;
     },
     signal: AbortSignal,
-  ): Promise<{
-    readonly result: FeishuConnectionCompletionResult;
-    readonly rewardEventId: string | null;
-  }> => {
+  ): Promise<
+    | {
+        readonly result: "connected";
+        readonly accountId: string;
+        readonly rewardEventId: string;
+      }
+    | {
+        readonly result: Exclude<FeishuConnectionCompletionResult, "connected">;
+        readonly rewardEventId: null;
+      }
+  > => {
     if (
       (
         await set(
@@ -432,14 +482,20 @@ const finishFeishuOAuthConnection$ = command(
       return { result: "not_member", rewardEventId: null };
     }
     if (args.expectedOpenId && args.expectedOpenId !== args.userInfo.openId) {
-      return { result: "identity_mismatch", rewardEventId: null };
+      return {
+        result: "identity_mismatch",
+        rewardEventId: null,
+      };
     }
     if (
       args.installation.tenantKey &&
       args.userInfo.tenantKey &&
       args.installation.tenantKey !== args.userInfo.tenantKey
     ) {
-      return { result: "tenant_mismatch", rewardEventId: null };
+      return {
+        result: "tenant_mismatch",
+        rewardEventId: null,
+      };
     }
     const prepared = await prepareFeishuTokens(args);
     signal.throwIfAborted();
@@ -461,21 +517,32 @@ const finishFeishuOAuthConnection$ = command(
     }
     signal.throwIfAborted();
     if (!connection.connected) {
-      return { result: "account_in_use", rewardEventId: null };
+      return {
+        result: "account_in_use",
+        rewardEventId: null,
+      };
     }
 
-    await set(
-      publishOrgAdminSignal$,
-      {
-        orgId: args.state.orgId,
-        topic: "feishu:changed",
-        userIds: args.installation.ownerUserId
-          ? [args.installation.ownerUserId, args.state.userId]
-          : [args.state.userId],
-        useWriteDb: true,
-      },
-      signal,
-    );
+    await Promise.all([
+      set(
+        publishOrgAdminSignal$,
+        {
+          orgId: args.state.orgId,
+          topic: "feishu:changed",
+          userIds: args.installation.ownerUserId
+            ? [args.installation.ownerUserId, args.state.userId]
+            : [args.state.userId],
+          useWriteDb: true,
+        },
+        signal,
+      ),
+      set(
+        publishCustomConnectorChanged$,
+        { orgId: args.state.orgId, userId: args.state.userId },
+        args.connector.id,
+      ),
+    ]);
+    signal.throwIfAborted();
     if (connection.shouldNotify) {
       const backgroundSignal = new AbortController().signal;
       await bestEffort(
@@ -501,6 +568,7 @@ const finishFeishuOAuthConnection$ = command(
     }
     return {
       result: "connected",
+      accountId: connection.accountId,
       rewardEventId: connection.rewardEventId,
     };
   },
@@ -561,6 +629,7 @@ const finalizeFeishuOAuthConnection$ = command(
       readonly featureContext: FeatureSwitchContext;
       readonly platform: FeishuPlatform;
       readonly responseMode: FeishuOAuthCallbackQuery["responseMode"];
+      readonly customCompletion?: FeishuCustomCompletionTarget;
     },
     signal: AbortSignal,
   ) => {
@@ -568,6 +637,37 @@ const finalizeFeishuOAuthConnection$ = command(
     if (completed.rewardEventId) {
       requestIO().join(
         set(publishGetStartedTaskRefresh$, completed.rewardEventId, signal),
+      );
+    }
+    if (args.customCompletion) {
+      if (completed.result !== "connected") {
+        return completionErrorResponse(
+          completed.result === "identity_mismatch"
+            ? `Reconnect using the original ${FEISHU_PLATFORMS[args.platform].name} account.`
+            : connectionErrorMessage(completed.result, args.platform),
+          args.responseMode,
+          args.platform,
+          args.customCompletion,
+        );
+      }
+      await set(
+        recordConnectorOAuthCompletion$,
+        {
+          attemptId: args.customCompletion.attemptId,
+          connectionId: completed.accountId,
+          orgId: args.state.orgId,
+          userId: args.state.userId,
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+      return callbackRedirectResponse(
+        customCompletionUrl(
+          args.customCompletion,
+          { status: "success", username: args.userInfo.name },
+          args.responseMode,
+        ),
+        args.responseMode,
       );
     }
     return feishuConnectionCompletionResponse(
@@ -652,6 +752,7 @@ const connect$ = command(async ({ get, set }, signal: AbortSignal) => {
       redirectUri: state.redirectUri,
       account,
       feishuContext: {
+        completionTarget: "feishu",
         installationId: state.installationId,
       },
     },
@@ -670,6 +771,7 @@ const connect$ = command(async ({ get, set }, signal: AbortSignal) => {
 function feishuOAuthCallbackInput(
   query: FeishuOAuthCallbackQuery,
   platform: FeishuPlatform,
+  customCompletion?: FeishuCustomCompletionTarget,
 ) {
   if (query.error) {
     return {
@@ -677,11 +779,21 @@ function feishuOAuthCallbackInput(
         query.error_description ?? query.error,
         query.responseMode,
         platform,
+        customCompletion,
       ),
     };
   }
   if (!query.code) {
-    return { response: jsonErrorResponse("Missing authorization code") };
+    return {
+      response: customCompletion
+        ? completionErrorResponse(
+            "Missing authorization code",
+            query.responseMode,
+            platform,
+            customCompletion,
+          )
+        : jsonErrorResponse("Missing authorization code"),
+    };
   }
   return { code: query.code };
 }
@@ -814,10 +926,12 @@ interface CompleteClaimedFeishuOAuthArgs {
 const prepareClaimedFeishuOAuth$ = command(
   async (
     { get, set },
-    args: CompleteClaimedFeishuOAuthArgs,
+    args: CompleteClaimedFeishuOAuthArgs & {
+      readonly customCompletion?: FeishuCustomCompletionTarget;
+    },
     signal: AbortSignal,
   ) => {
-    const { context, query, state } = args;
+    const { context, query, state, customCompletion } = args;
     const platform = callbackPlatform(state.redirectUri);
     const actorError = await set(checkOAuthCallbackActor$, state, signal);
     if (actorError) {
@@ -826,6 +940,7 @@ const prepareClaimedFeishuOAuth$ = command(
           actorError,
           query.responseMode,
           platform,
+          customCompletion,
         ),
       };
     }
@@ -844,10 +959,11 @@ const prepareClaimedFeishuOAuth$ = command(
           connectionErrorMessage("not_member", platform),
           query.responseMode,
           platform,
+          customCompletion,
         ),
       };
     }
-    const input = feishuOAuthCallbackInput(query, platform);
+    const input = feishuOAuthCallbackInput(query, platform, customCompletion);
     if (input.response) {
       return input;
     }
@@ -870,6 +986,7 @@ const prepareClaimedFeishuOAuth$ = command(
           `${FEISHU_PLATFORMS[platform].name} connector configuration changed. Please try again.`,
           query.responseMode,
           platform,
+          customCompletion,
         ),
       };
     }
@@ -885,11 +1002,21 @@ const prepareClaimedFeishuOAuth$ = command(
           `Finish setting up this ${FEISHU_PLATFORMS[platform].name} bot before connecting.`,
           query.responseMode,
           platform,
+          customCompletion,
         ),
       };
     }
     if (!(await set(isFeishuInstallationEnabled$, installation, signal))) {
-      return { response: jsonErrorResponse("Lark integration is not enabled") };
+      return {
+        response: customCompletion
+          ? completionErrorResponse(
+              "Lark integration is not enabled",
+              query.responseMode,
+              platform,
+              customCompletion,
+            )
+          : jsonErrorResponse("Lark integration is not enabled"),
+      };
     }
     const featureContext = await get(
       userFeatureSwitchContext(state.orgId, state.userId),
@@ -905,6 +1032,7 @@ const prepareClaimedFeishuOAuth$ = command(
           `Could not read ${FEISHU_PLATFORMS[platform].name} OAuth client credentials.`,
           query.responseMode,
           platform,
+          customCompletion,
         ),
       };
     }
@@ -929,7 +1057,19 @@ const completeClaimedCustomFeishuOAuth$ = command(
   ) => {
     const { context, query, state } = args;
     const platform = callbackPlatform(state.redirectUri);
-    const prepared = await set(prepareClaimedFeishuOAuth$, args, signal);
+    const customCompletion: FeishuCustomCompletionTarget | undefined =
+      context.providerContext.completionTarget === "custom"
+        ? {
+            connectorId: context.connectorId,
+            attemptId: state.id,
+            nativeAppReturn: connectorHttpsReturn(state),
+          }
+        : undefined;
+    const prepared = await set(
+      prepareClaimedFeishuOAuth$,
+      { ...args, customCompletion },
+      signal,
+    );
     if ("response" in prepared) {
       return prepared.response;
     }
@@ -951,6 +1091,7 @@ const completeClaimedCustomFeishuOAuth$ = command(
         `Failed to connect ${FEISHU_PLATFORMS[platform].name} account. Please try again.`,
         query.responseMode,
         platform,
+        customCompletion,
       );
     }
     return await set(
@@ -969,6 +1110,7 @@ const completeClaimedCustomFeishuOAuth$ = command(
         featureContext,
         platform,
         responseMode: query.responseMode,
+        customCompletion,
       },
       signal,
     );

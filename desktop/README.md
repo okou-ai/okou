@@ -5,6 +5,26 @@ later. The app hosts Computer Use and account/permission settings. Authenticatio
 uses Clerk's native macOS SDK; the app has no browser-login alternative, chat,
 PWA, MCP, filesystem sharing, or plugin runtime.
 
+## First Mac setup
+
+The `desktopOnboarding` Lab switch adds two optional panels between Account
+and Permissions during first setup. It defaults on in staff workspaces and
+off elsewhere. The normal sign-in, workspace picker and permission controls
+remain available without the switch. Macs that have already shown their
+connection guide keep the regular Status view.
+
+- **Connect models** checks the active user's personal subscriptions in the
+  current workspace. Connected accounts need no action. Reconnect an expired
+  account or connect Codex or Claude Code using the provider's browser flow.
+  Google AI also requires `_geminiAntigravity`. Desktop does not read credentials
+  from local tools.
+- **Import local project** remembers one folder for this account and workspace
+  across a macOS permission restart. When online, Desktop reuses a project for
+  the same Mac and path or creates one with that binding. This links a folder
+  rather than uploading its contents. **Open Okou** opens its project composer
+  in the browser, or Home without a folder. Sign in to the same workspace in
+  the browser if prompted. The user sends the first message.
+
 ## Native remote desktop
 
 When the signed Mac app is online and has both Screen Recording and
@@ -77,6 +97,21 @@ computer until you switch workspaces, sign out or quit Okou.
 Pinch to zoom. With local shortcuts, use ⌘0 to fit or ⌘1 for actual pixels.
 Drag to pan in view-only mode, or use **Pan** while controlling. Click the
 connection indicator for resolution, capture limit, route, latency and frame rate.
+
+On supported Macs, **Display** → **Privacy screen** covers every physical
+display with an illustration or solid black. The viewer continues to show the
+desktop. Local input stays active, macOS can show system dialogs above the
+cover, and other authorized viewers may still see the desktop. The indicator
+appears once the panels are visible and filtered capture has started. If
+activation fails, the viewer reports the failure and resumes ordinary video
+without saving the failed choice. Changing displays or video quality keeps the
+cover in place. Disconnecting removes it. The viewer remembers the last
+confirmed setting for each computer.
+
+On the covered Mac, press Control-Option-P to lock the Mac and end privacy
+mode for this session. If macOS cannot confirm the lock, the cover stays up.
+If another app has reserved this shortcut, Privacy screen stays off. Free
+the shortcut on the remote Mac and try again in the same connection.
 
 Open **Clipboard** even while viewing. On supported desktops, take control to
 preview and send a new local copy. To receive text or an image, copy it while

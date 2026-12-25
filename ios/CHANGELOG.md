@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.133.0](https://github.com/okou-ai/okou/compare/ios-v0.132.0...ios-v0.133.0) (2026-12-25)
+
+
+### Features
+
+* **ios:** control remote mac privacy screens from control center ([#59749](https://github.com/okou-ai/okou/issues/59749)) ([9adedcd](https://github.com/okou-ai/okou/commit/9adedcdb4dba99c0ce4c262ca6ddb613fab34ced))
+
+## [0.132.0](https://github.com/okou-ai/okou/compare/ios-v0.131.7...ios-v0.132.0) (2026-12-25)
+
+
+### Features
+
+* **ios:** adapt the chat workspace to iphone duo ([#59476](https://github.com/okou-ai/okou/issues/59476)) ([8936067](https://github.com/okou-ai/okou/commit/8936067859b35c28117173e59da512cc929d25ed))
+
+## [0.131.7](https://github.com/okou-ai/okou/compare/ios-v0.131.6...ios-v0.131.7) (2026-12-25)
+
+
+### CI
+
+* **ios:** limit inherited staging compiler cache history ([#59653](https://github.com/okou-ai/okou/issues/59653)) ([b0c6dce](https://github.com/okou-ai/okou/commit/b0c6dce7f5dfc2ec2fe7948351490ce17d0619d1))
+
 ## [0.131.6](https://github.com/okou-ai/okou/compare/ios-v0.131.5...ios-v0.131.6) (2026-12-25)
 
 

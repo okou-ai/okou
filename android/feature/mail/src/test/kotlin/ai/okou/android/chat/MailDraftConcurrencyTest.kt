@@ -129,4 +129,152 @@ class MailDraftConcurrencyTest {
         assertNull(entryOf(firstMailId).draft)
         assertTrue(entryOf(firstMailId).unavailable)
     }
+
+    @Test
+    fun connectorChangeDuringFirstReadCoalescesMatchingAndRepeatedSignalsIntoOneTrailingRefresh() =
+        mailTest {
+            val outlook = outlookDraft()
+            fixture[firstMailId] = outlook
+            withHeldRead({ model.activate(listOf(firstMailId)) }) {
+                assertNull(model.state.value[firstMailId])
+                fixture[firstMailId] = outlook.asReconnect()
+                step { emitConnectorChange("outlook-mail") }
+                step { emitConnectorChange("gmail") }
+                step { emitConnectorChange("outlook-mail") }
+            }
+            assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
+            assertReconnect(firstMailId, noError = true)
+            assertFalse(entryOf(firstMailId).canSend)
+            assertFalse(entryOf(firstMailId).canDelete)
+
+            // Opening review on the already visible draft observes the reconnect state directly.
+            activateReviewing(firstMailId)
+            assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
+            assertReconnect(firstMailId, noError = true)
+            assertFalse(entryOf(firstMailId).canSend)
+        }
+
+    @Test
+    fun unrelatedConnectorChangeDuringFirstReadDoesNotTriggerTrailingRefresh() = mailTest {
+        val outlook = outlookDraft()
+        fixture[firstMailId] = outlook
+        withHeldRead({ model.activate(listOf(firstMailId)) }) {
+            fixture[firstMailId] = outlook.asReconnect()
+            step { emitConnectorChange("gmail") }
+        }
+        assertEquals(listOf(firstMailId), fixture.reads)
+        assertEditable(firstMailId, outlook)
+
+        // Delivering the matching provider after publication still triggers a refresh.
+        idle { emitConnectorChange("outlook-mail") }
+        assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
+        assertReconnect(firstMailId, noError = true)
+        assertFalse(entryOf(firstMailId).canSend)
+    }
+
+    @Test
+    fun deactivatingOrPausingFirstReadDiscardsPendingConnectorChanges() = mailTest {
+        val firstOutlook = outlookDraft("First outlook")
+        fixture[firstMailId] = firstOutlook
+        withHeldRead({ model.activate(listOf(firstMailId)) }) {
+            fixture[firstMailId] = firstOutlook.asReconnect()
+            step { emitConnectorChange("outlook-mail") }
+            step { deactivate(firstMailId) }
+        }
+        assertNull(model.state.value[firstMailId])
+        assertEquals(listOf(firstMailId), fixture.reads)
+
+        // Re-entering fetches fresh state once without leaking the abandoned signal.
+        idle { model.activate(listOf(firstMailId)) }
+        assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
+        assertReconnect(firstMailId, noError = true)
+        assertFalse(entryOf(firstMailId).canSend)
+
+        // Pausing the last resumed observer discards pending connector changes until resume.
+        val secondOutlook = outlookDraft("Second outlook")
+        fixture[secondMailId] = secondOutlook
+        withHeldRead({
+            model.activate(listOf(secondMailId))
+            model.observeDraftsResumed(listOf(secondMailId), refresh = false)
+        }) {
+            fixture[secondMailId] = secondOutlook.asReconnect()
+            step { emitConnectorChange("outlook-mail") }
+            step { model.pauseDrafts(listOf(secondMailId)) }
+        }
+        assertNull(model.state.value[secondMailId])
+        assertEquals(1, fixture.reads.count { it == secondMailId })
+        idle { emitConnectorChange("outlook-mail") }
+        assertEquals(1, fixture.reads.count { it == secondMailId })
+        idle { model.observeDraftsResumed(listOf(secondMailId), refresh = false) }
+        assertEquals(2, fixture.reads.count { it == secondMailId })
+        assertReconnect(secondMailId, noError = true)
+        assertFalse(entryOf(secondMailId).canSend)
+
+        // Leaving one of two mounted observers keeps the in-flight read and its matching signal.
+        val sharedOutlook = outlookDraft("Shared outlook")
+        fixture[thirdMailId] = sharedOutlook
+        withHeldRead({
+            model.activate(listOf(thirdMailId))
+            model.activate(listOf(thirdMailId))
+        }) {
+            fixture[thirdMailId] = sharedOutlook.asReconnect()
+            step { emitConnectorChange("outlook-mail") }
+            step { deactivate(thirdMailId) }
+        }
+        assertEquals(2, fixture.reads.count { it == thirdMailId })
+        assertReconnect(thirdMailId, noError = true)
+        assertFalse(entryOf(thirdMailId).canSend)
+    }
+
+    @Test
+    fun connectorChangeDuringFailedFirstReadRespectsAccessLossAndManualGmailTimeout() = mailTest {
+        // 403 access loss discards pending connector changes and ignores later ones.
+        fixture.readFailure = httpError(403)
+        withHeldRead({ model.activate(listOf(firstMailId)) }) {
+            step { emitConnectorChange("gmail") }
+            step { emitConnectorChange("outlook-mail") }
+        }
+        assertEquals(listOf(firstMailId), fixture.reads)
+        assertTrue(entryOf(firstMailId).unavailable)
+        assertNull(entryOf(firstMailId).draft)
+        idle { emitConnectorChange("gmail") }
+        assertEquals(listOf(firstMailId), fixture.reads)
+
+        // 409 GMAIL_DRAFT_READ_TIMEOUT discards pending connector changes and waits for manual
+        // retry.
+        fixture.readFailure = httpError(409, "GMAIL_DRAFT_READ_TIMEOUT")
+        withHeldRead({ model.activate(listOf(secondMailId)) }) {
+            step { emitConnectorChange("gmail") }
+        }
+        assertEquals(1, fixture.reads.count { it == secondMailId })
+        assertEquals(MailDraftModel.Error.GmailReadTimeout, errorOf(secondMailId))
+        assertFalse(secondMailId in model.retrying.value)
+        idle { emitConnectorChange("gmail") }
+        assertEquals(1, fixture.reads.count { it == secondMailId })
+
+        fixture.readFailure = null
+        idle { model.retryTimedOutDraft(secondMailId) }
+        assertEquals(2, fixture.reads.count { it == secondMailId })
+        assertEditable(secondMailId)
+    }
+
+    private suspend fun MailTestScope.withHeldRead(
+        start: suspend () -> Unit,
+        whileHeld: suspend () -> Unit,
+    ) {
+        val (started, release) = fixture.holdReadGate()
+        try {
+            step(start)
+            started.await()
+            whileHeld()
+            fixture.beforeRead = {}
+            idle { release.complete(Unit) }
+        } finally {
+            fixture.beforeRead = {}
+            release.complete(Unit)
+        }
+    }
+
+    private suspend fun MailTestScope.emitConnectorChange(slug: String) =
+        fixture.changes.emit(ChatChanges(mailConnectorSlugs = setOf(slug)))
 }

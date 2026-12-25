@@ -4,8 +4,11 @@ import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.auth.*
 import ai.okou.android.chat.*
+import ai.okou.android.chat.ComposerPersistence as Persistence
+import ai.okou.android.chat.ComposerTarget as Target
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouMotion
+import ai.okou.android.feature.composer.R as ComposerR
 import ai.okou.android.preferences.MemberPreferences
 import android.app.Activity
 import android.content.Intent
@@ -326,13 +329,13 @@ internal class ConversationPanelSendRootTest : ChatComposerRootTestFixture() {
         compose.activityRule.scenario.onActivity { activity ->
             val launch = checkNotNull(shadowOf(activity).nextStartedActivityForResult)
             assertEquals(Intent.ACTION_OPEN_DOCUMENT, launch.intent.action)
-            assertTrue(
+            val handled =
                 activity.activityResultRegistry.dispatchResult(
                     launch.requestCode,
                     Activity.RESULT_CANCELED,
                     null,
-                ),
-            )
+                )
+            assertTrue(handled)
         }
         node(choose).assertIsEnabled()
         sendPreservedDraft(draft)
@@ -400,7 +403,7 @@ internal class ConversationPanelSendRootTest : ChatComposerRootTestFixture() {
 
         app.sendGate.countDown()
         sendButton().assertEnabledAndClick()
-        val target = ComposerTarget(CHAT_PERSONAL)
+        val target = Target(CHAT_PERSONAL)
         awaitConversation { editor?.uiState?.value?.entry(target)?.receipt != null }
         val accepted = app.fixture.inputs.values.single()
         assertEquals(CHAT_PERSONAL, accepted.str("threadId"))
@@ -464,16 +467,14 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 app.fixture.requests.any { it.requestUrl?.encodedPath == "/api/chat/events" }
             }
         }
-        return checkNotNull(editor?.uiState?.value?.entry(ComposerTarget())?.pending)
+        return checkNotNull(editor?.uiState?.value?.entry(Target())?.pending)
     }
 
     private fun receiptFor(threadId: String) =
-        editor?.uiState?.value?.entry(ComposerTarget(threadId))?.receipt
+        editor?.uiState?.value?.entry(Target(threadId))?.receipt
 
     private fun awaitDurable(extra: (ComposerState) -> Boolean = { true }) = awaitConversation {
-        editor?.uiState?.value?.let {
-            it.persistence == ComposerPersistence.Durable && extra(it)
-        } == true
+        editor?.uiState?.value?.let { it.persistence == Persistence.Durable && extra(it) } == true
     }
 
     private fun assertSending(eventId: String, shown: Boolean = true) {
@@ -593,8 +594,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             requests += body
             val attempt = requests.size
             if (attempt == 2 || attempt == 6) {
-                jsonResponse("""{"code":"BAD_REQUEST","message":"Unavailable"}""")
-                    .setResponseCode(400)
+                """{"code":"BAD_REQUEST","message":"Unavailable"}""".toJsonResponse(400)
             } else {
                 when (attempt) {
                     1 -> {
@@ -654,12 +654,11 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 waitExists(hasTestTag("chat-model-speed") and hasText("Standard"))
                 assertModel("GPT 5.6 Sol")
                 assertEffort("High")
-                node(
-                        SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and
-                            inPicker and
-                            hasAnyDescendant(saveFailure),
-                    )
-                    .performSemanticsAction(SemanticsActions.Dismiss)
+                val matcher =
+                    SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and
+                        inPicker and
+                        hasAnyDescendant(saveFailure)
+                node(matcher).performSemanticsAction(SemanticsActions.Dismiss)
                 waitGone(saveNotice)
                 assertEquals(3, requests.size)
                 chooseSpeed("Fast")
@@ -798,9 +797,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 openModelPicker()
                 chooseModel("Claude Sonnet 5")
                 awaitDurable()
-                app.modelFixture.beforeCatalogReturn = {
-                    catalogGate.hold()
-                }
+                app.modelFixture.beforeCatalogReturn = { catalogGate.hold() }
                 compose.runOnIdle { compose.activity.viewModelStore.clear() }
                 scenario.recreate()
                 waitExists(hasTestTag("model-picker"))
@@ -859,7 +856,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         text("New Message").performClick()
         input().performTextInput("Retained draft before retirement")
         captureOwners()
-        waitIdle { editor?.uiState?.value?.persistence == ComposerPersistence.Durable }
+        waitIdle { editor?.uiState?.value?.persistence == Persistence.Durable }
         closeActivityAndJournal(app)
         val file = checkNotNull(app.journalDirectory.listFiles()).single { it.extension == "json" }
         file.writeText("{}")
@@ -879,7 +876,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             assertEquals(null, editor?.uiState?.value?.journal)
             assertEquals("{}", file.readText())
         }
-        awaitDurable { it.canSend(ComposerTarget()) }
+        awaitDurable { it.canSend(Target()) }
         input().assertTextContains(early)
         sendButton().assertIsEnabled()
         text(app.getString(UiR.string.okou_retry)).gone()
@@ -891,7 +888,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         text("Personal chat").performClick()
         awaitLabel("No messages yet").assertExists()
         val input = input().assertIsEnabled()
-        val mic = desc(app.getString(R.string.voice_record)).shown().assertIsEnabled()
+        val mic = desc(app.getString(ComposerR.string.voice_record)).shown().assertIsEnabled()
         // Focus opens the surface; Send waits beside the microphone, and typing enables it without
         // moving either or changing the editor's width.
         input.focus(assertSuccess = false)
@@ -1010,7 +1007,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         openPersonalChat()
         val summary = tag("conversation_reply_summary")
         waitTag("conversation_reply_summary", 5_000)
-        compose.waitUntil("latest conversation is displayed", 5_000) {
+        waitIdle("latest conversation is displayed", 5_000) {
             app.fixture.chats.readRequests.get() > 0
         }
         // Wait for the independently laid out paragraph after Markdown rendering.
@@ -1055,9 +1052,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         app.fixture.beforeCreateReturn = { create.await() }
         // Hold both ways a confirmed queue entry can replace the accepted bubble.
         app.fixture.beforeInputStatusReturn = { history.await() }
-        app.fixture.chats.historyCatchUp = {
-            emptyCatchUpResponse()
-        }
+        app.fixture.chats.historyCatchUp = { emptyCatchUpResponse() }
         // A list read can see the new chat while its create response is still held.
         app.fixture.beforeListReturn = { created ->
             if (created) {
@@ -1119,7 +1114,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             messageText(pending.eventId, prompt).shown()
             input.assertTextContains(reopenedDraft)
             send.assertIsEnabled()
-            assertEquals(newChatDraft, editor?.uiState?.value?.entry(ComposerTarget())?.text)
+            assertEquals(newChatDraft, editor?.uiState?.value?.entry(Target())?.text)
             val historyModel = readySession().history
             history.countDown()
             awaitConversation {
@@ -1142,9 +1137,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             val prompt = "Keep the first send through recreation"
             val pending = sendNewChat(prompt, waitForInput = false, checkEnabled = false)
             recreate()
-            awaitConversation {
-                nodeCount(hasText(prompt)) == 1
-            }
+            awaitConversation { nodeCount(hasText(prompt)) == 1 }
             assertSending(pending.eventId)
             app.sendGate.countDown()
             create.countDown()
@@ -1170,7 +1163,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             app.fixture.beforeListReturn = { if (it) oldList.await() }
             val pending = sendNewChat("An accepted first send", checkEnabled = false)
             app.sendGate.countDown()
-            awaitDurable { it.entry(ComposerTarget()).createdThreadId == pending.threadId }
+            awaitDurable { it.entry(Target()).createdThreadId == pending.threadId }
             closeActivityAndJournal(app, beforeStoreClose = { oldList.countDown() })
             app.journalStore = ComposerJournalStore(app, app.journalDirectory)
             val list = app.fixture.chats
@@ -1189,15 +1182,14 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 val since = req.requestUrl?.queryParameter("sinceSeqId")?.toLongOrNull()
                 if (since != null && since < 40L) {
                     cursorExpired.set(true)
-                    jsonResponse("{}").setResponseCode(410)
-                } else jsonResponse("""{"events":[],"hasMore":false}""")
+                    "{}".toJsonResponse(410)
+                } else """{"events":[],"hasMore":false}""".toJsonResponse()
             }
             list.snapshot = {
-                jsonResponse(
-                    """{"url":"$archiveUrl","expiresInSeconds":60,"latestEventId":"$HISTORY_LAST_EVENT","latestSeqId":40}""",
-                )
+                """{"url":"$archiveUrl","expiresInSeconds":60,"latestEventId":"$HISTORY_LAST_EVENT","latestSeqId":40}"""
+                    .toJsonResponse()
             }
-            list.archive = { jsonResponse("""{"chatThreads":[]}""") }
+            list.archive = { """{"chatThreads":[]}""".toJsonResponse() }
             val activity = launchReplacement(app).activity()
             val row = "chat_${pending.threadId}"
             awaitConversation { cursorExpired.get() }
@@ -1205,9 +1197,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             waitTag(row)
             captureOwners(activity)
             detail.countDown()
-            awaitDurable {
-                it.journal != null && it.entry(ComposerTarget()).createdThreadId == null
-            }
+            awaitDurable { it.journal != null && it.entry(Target()).createdThreadId == null }
             tag(row).gone()
         }
     }
@@ -1262,19 +1252,14 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         input().assertTextContains("Original **message** 👋")
         val checkGate = LatchGate()
         val historyResponse = CountDownLatch(1)
-        app.fixture.beforeInputStatusReturn = {
-            checkGate.hold()
-        }
+        app.fixture.beforeInputStatusReturn = { checkGate.hold() }
         // Keep history unavailable across the transition from pending to confirmed.
-        app.fixture.chats.historyCatchUp = {
-            emptyCatchUpResponse()
-        }
+        app.fixture.chats.historyCatchUp = { emptyCatchUpResponse() }
         app.fixture.beforeHistoryReturn = { threadId ->
             if (
                 app.fixture.created.any { it["clientThreadId"]?.jsonPrimitive?.content == threadId }
-            ) {
+            )
                 historyResponse.await()
-            }
         }
         releaseLatches(checkGate.release, historyResponse) {
             app.fixture.disconnectSend = true
@@ -1283,13 +1268,11 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 // Drain the actual native owner as journal/HTTP completions return to Main.
                 input().fetchSemanticsNode()
                 app.fixture.inputs.size == 1 ||
-                    editor?.uiState?.value?.persistence == ComposerPersistence.Failed
+                    editor?.uiState?.value?.persistence == Persistence.Failed
             }
-            assertEquals(
-                "${editor?.uiState?.value}; requests=${app.fixture.requests.map { it.path }}",
-                1,
-                app.fixture.inputs.size,
-            )
+            val reason =
+                "${editor?.uiState?.value}; requests=${app.fixture.requests.map { it.path }}"
+            assertEquals(reason, 1, app.fixture.inputs.size)
             app.contextGate.countDown()
             val event = app.fixture.inputs.keys.single()
             compose.waitUntil("the original submitted message is displayed", 10_000) {
@@ -1320,10 +1303,9 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             sendButton().assertIsEnabled()
             assertEquals(1, app.fixture.inputs.size)
             assertEquals(1, app.fixture.created.size)
-            assertEquals(
-                1,
-                app.fixture.requests.count { it.requestUrl?.encodedPath == "/api/chat/events" },
-            )
+            val actualValue =
+                app.fixture.requests.count { it.requestUrl?.encodedPath == "/api/chat/events" }
+            assertEquals(1, actualValue)
         }
     }
 
@@ -1474,7 +1456,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 body != null && "revokesEventId" in body -> {
                     skips.incrementAndGet()
                     readsUnavailable.set(true)
-                    jsonResponse("{}").setResponseCode(201)
+                    "{}".toJsonResponse(201)
                 }
                 req.requestUrl?.encodedPath == "/api/chat-threads/$CHAT_PERSONAL/archive" -> {
                     listEvents.add(24L to req.rowEvent(24, CHAT_PERSONAL, "archived"))

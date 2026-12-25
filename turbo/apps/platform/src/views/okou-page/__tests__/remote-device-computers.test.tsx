@@ -67,7 +67,7 @@ function mockResourceDirectory() {
   });
 }
 
-function mockResourceDevice(direct = false) {
+function mockResourceDevice(direct = false, endResources?: () => boolean) {
   mockResourceDirectory();
   const sample = {
     host: "office",
@@ -85,15 +85,43 @@ function mockResourceDevice(direct = false) {
     nodeCpu: 1,
     nodeMemory: 1000,
   };
-  mockTunnelNode(context, {
+  return mockTunnelNode(context, {
     nodeId: deviceId,
     direct,
+    endResources,
     resources: [{ ...sample, cpuIdle: 83, tx: 100, rx: 5 }],
     fs: () => {
       throw new Error("Unexpected filesystem request");
     },
   });
 }
+
+test("reconnects after resource EOF and releases the computer on disconnect", async () => {
+  let subscriptions = 0;
+  const node = mockResourceDevice(false, () => {
+    subscriptions++;
+    return subscriptions === 1;
+  });
+  const disconnect = mockResourceHost();
+  await setupPage({ context, path: "/connectors?scope=remote-control" });
+  click(await findFastControl("link", /Build Mac.*Online/));
+  const details = within(
+    await screen.findByRole("region", { name: "Build Mac" }),
+  );
+  await expect(
+    details.findByRole("meter", { name: "CPU" }),
+  ).resolves.toHaveAttribute("aria-valuenow", "17");
+  expect(subscriptions).toBe(2);
+  expect(node.activeConnections()).toBe(1);
+
+  click(await findFastControl("button", "Disconnect"));
+  disconnect();
+  await screen.findByText("Offline");
+  expect(screen.queryByTitle("macOS · office")).not.toBeInTheDocument();
+  await waitFor(() => {
+    expect(node.activeConnections()).toBe(0);
+  });
+});
 
 test("owners can inspect live resources with all agent permissions denied", async () => {
   const user = userEvent.setup();

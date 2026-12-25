@@ -1,10 +1,8 @@
 package ai.okou.android.api
 
 import ai.okou.android.chat.*
-import ai.okou.android.updates.compareAndroidVersions
-import ai.okou.android.updates.isAndroidVersion
-import java.net.ConnectException
-import java.net.SocketTimeoutException
+import ai.okou.android.updates.*
+import java.net.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*

@@ -42,13 +42,10 @@
     </plurals>
     <string name="conversation_link_unavailable">이 대화 링크를 사용할 수 없습니다</string>
     <string name="conversation_feedback_suggestion">제안</string>
-    <string name="conversation_feedback_email_draft">이메일 초안</string>
-    <string name="conversation_feedback_sent_email">보낸 이메일</string>
     <string name="conversation_feedback_reply_one">답변에서 인용</string>
     <plurals name="conversation_feedback_reply_many">
         <item quantity="other">답변에서 %1$d개 부분 인용</item>
     </plurals>
-    <string name="conversation_feedback_source_one">%1$s에서 인용</string>
     <plurals name="conversation_feedback_source_many">
         <item quantity="other">%2$s에서 %1$d개 부분 인용</item>
     </plurals>
@@ -58,11 +55,6 @@
     </plurals>
     <string name="conversation_selection_quote">인용</string>
     <string name="conversation_selection_fork">분기</string>
-    <string name="composer_quote_note_hint">이 인용에 대해 질문하거나 댓글을 남기세요</string>
-    <string name="composer_quote_remove">인용 삭제</string>
-    <plurals name="composer_quote_count">
-        <item quantity="other">인용 %1$d개</item>
-    </plurals>
     <string name="response_feedback_good">좋은 응답</string>
     <string name="response_feedback_bad">아쉬운 응답</string>
     <string name="response_feedback_title">어떤 점이 아쉬웠나요?</string>

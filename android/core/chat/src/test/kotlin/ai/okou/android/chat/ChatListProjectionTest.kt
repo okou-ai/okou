@@ -136,8 +136,7 @@ class ChatListProjectionTest {
         assertEquals("a3", projection.rows().threads.last().pinOrder)
 
         val unpinnedEvent = event(unpin, 101, EventKind.UNPINNED)
-        val firstRead = baseline.withEvents(unpinnedEvent)
-        projection.read(firstRead)
+        projection.read(baseline.withEvents(unpinnedEvent))
         val stillPending = projection.rows()
         assertThreadOrder(stillPending.threads, 2, 3, 1)
         assertNotNull(stillPending.threads.last().pinnedAt)

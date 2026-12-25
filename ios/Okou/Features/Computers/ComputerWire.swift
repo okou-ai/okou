@@ -251,6 +251,7 @@ struct ComputerChannel: Sendable {
   func receivePicture(
     first: Bool,
     displaySwitch: Bool = false, quality: DesktopQuality = .fullHD,
+    privacy: (@Sendable (Data) async throws -> Void)? = nil,
     display: @Sendable (Data, Bool) async throws -> Void,
     acknowledge: @Sendable () async throws -> Void
   ) async throws -> ComputerDisplays? {
@@ -266,6 +267,9 @@ struct ComputerChannel: Sendable {
         _ = try await read(length)
       case 4 where displaySwitch && ComputerDisplays.validLength(length):
         return try await ComputerDisplays(read(length), quality: quality)
+      case 6 where displaySwitch && length == 2:
+        guard let privacy else { throw ComputerConnectionFailure.invalidVideo }
+        try await privacy(read(length))
       case 1, 2:
         let key = header[0] == 1
         guard !first || key, (1...16 * 1024 * 1024).contains(length) else {

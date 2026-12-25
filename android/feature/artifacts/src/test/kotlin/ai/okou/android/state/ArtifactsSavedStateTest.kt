@@ -22,10 +22,7 @@ class ArtifactsSavedStateTest {
         val restoration = StateRestorationTester(compose)
         lateinit var page: ArtifactPageState
         restoration.setContent {
-            page =
-                rememberArtifactPageState(
-                    resolvedPreviewKind = { id -> if (id == "pdf-1") ArtifactKind.Pdf else null },
-                )
+            page = rememberArtifactPageState { id -> if (id == "pdf-1") ArtifactKind.Pdf else null }
         }
         compose.runOnIdle {
             page.filter = Filter.Files
@@ -49,10 +46,9 @@ class ArtifactsSavedStateTest {
             assertEquals("pick-1", page.pickerArtifactId)
             assertEquals(DirectoryOpeningRow(index = 4, offset = 32), page.openingRow)
             val artifactQuery = ArtifactQuery(Filter.Files, "quarterly")
-            assertEquals(
-                ArtifactCatalogOpening(query = artifactQuery, mode = ArtifactPreviewMode.Pdf),
-                page.catalogOpening,
-            )
+            val expected =
+                ArtifactCatalogOpening(query = artifactQuery, mode = ArtifactPreviewMode.Pdf)
+            assertEquals(expected, page.catalogOpening)
         }
     }
 
@@ -63,11 +59,10 @@ class ArtifactsSavedStateTest {
         restoration.setContent { page = rememberArtifactPageState() }
         compose.runOnIdle {
             page.openingRow = DirectoryOpeningRow(index = 7, offset = 12)
+            val artifactQuery =
+                ArtifactQuery(Filter.All, "a".repeat(MAX_SAVED_SEARCH_QUERY_CHARS + 1))
             page.catalogOpening =
-                ArtifactCatalogOpening(
-                    query = ArtifactQuery(Filter.All, "a".repeat(MAX_SAVED_SEARCH_QUERY_CHARS + 1)),
-                    mode = ArtifactPreviewMode.Image,
-                )
+                ArtifactCatalogOpening(query = artifactQuery, mode = ArtifactPreviewMode.Image)
             page.selectedId = "${ExternalImagePreviewPrefix}https://cdn.example/secret.png"
             page.restoreSourceArtifactId = "https://pv-capability-slug.okou.app/"
             page.pickerArtifactId = "a".repeat(MAX_SAVED_ARTIFACT_LINK_CHARS + 1)
@@ -77,10 +72,9 @@ class ArtifactsSavedStateTest {
 
         compose.runOnIdle {
             assertNull(page.openingRow)
-            assertEquals(
-                ArtifactCatalogOpening(ArtifactQuery(Filter.All, ""), ArtifactPreviewMode.Image),
-                page.catalogOpening,
-            )
+            val expected =
+                ArtifactCatalogOpening(ArtifactQuery(Filter.All, ""), ArtifactPreviewMode.Image)
+            assertEquals(expected, page.catalogOpening)
             assertNull(page.selectedId)
             assertNull(page.restoreSourceArtifactId)
             assertNull(page.pickerArtifactId)

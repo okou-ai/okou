@@ -48,15 +48,13 @@ class GroupedGroundTest {
             OkouTheme(dark = dark) {
                 colors = LocalOkouColors.current
                 Column(Modifier.background(colors.groupedBackground)) {
-                    for (selected in listOf(false, true)) {
-                        OkouFilterChip(
-                            selected = selected,
-                            onClick = {},
-                            label = { Text("Today") },
-                            modifier = Modifier.testTag("chip_$selected"),
-                            grouped = true,
-                        )
-                    }
+                    for (selected in listOf(false, true)) OkouFilterChip(
+                        selected = selected,
+                        onClick = {},
+                        label = { Text("Today") },
+                        modifier = Modifier.testTag("chip_$selected"),
+                        grouped = true,
+                    )
                 }
             }
         }

@@ -1,0 +1,362 @@
+import Foundation
+import XCTest
+
+@testable import OkouCore
+
+@MainActor
+final class DesktopOnboardingTests: XCTestCase {
+  private let directory = FileManager.default.temporaryDirectory
+    .appendingPathComponent(UUID().uuidString, isDirectory: true)
+  private let platform = URL(string: "https://app.example.test")!
+  private let host = UUID().uuidString.lowercased()
+  private var opened: [URL] = []
+  private var browserAvailable = true
+  private var online = true
+
+  private func setup(_ api: APIClient, org: String = "org", google: Bool = false) throws
+    -> DesktopOnboarding?
+  {
+    DesktopOnboarding(
+      preferences: try Preferences(directory: directory),
+      owner: .init(userId: "user", sessionId: UUID().uuidString, organizationId: org),
+      googleAvailable: google, api: api, platform: platform, token: { _ in "signed-in" },
+      currentHost: { self.online ? self.host : nil },
+      open: {
+        self.opened.append($0)
+        return self.browserAvailable
+      })
+  }
+
+  private func waitFor(_ ready: () -> Bool) async throws {
+    let deadline = ContinuousClock.now + .seconds(5)
+    while !ready() {
+      guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
+      try await Task.sleep(for: .milliseconds(10))
+    }
+  }
+
+  func testExistingAccountsAreCheckedBeforeConnectingAndRefreshedPerProvider() async throws {
+    let (api, session) = syncTestAPI()
+    defer { session.invalidateAndCancel() }
+    let boundary = SyncURLProtocol.boundary
+    boundary.set { request in
+      XCTAssertEqual(request.request.url?.path, "/api/me/3rd-party-subscriptions")
+      let first = boundary.capturedRequests.count == 1
+      request.reply(
+        .object([
+          "subscriptions": .array([
+            .object([
+              "id": .string(UUID().uuidString), "type": .string("codex-oauth-token"),
+              "needsReconnect": .bool(true),
+            ]),
+            .object([
+              "id": .string(UUID().uuidString), "type": .string("codex-oauth-token"),
+              "isActive": .bool(first), "needsReconnect": .bool(false),
+            ]),
+            .object([
+              "id": .string(UUID().uuidString), "type": .string("claude-code-oauth-token"),
+              "needsReconnect": .bool(!first),
+            ]),
+          ])
+        ]))
+    }
+    let guide = try XCTUnwrap(setup(api))
+    XCTAssertEqual(guide.status(.codex), .checking)
+    guide.connect(.codex)
+    guide.refreshSubscriptions()
+    try await waitFor { !guide.busy }
+    XCTAssertEqual(guide.status(.codex), .connected)
+    XCTAssertEqual(guide.status(.claude), .connected)
+    guide.connect(.codex)
+    guide.connect(.claude)
+    XCTAssertFalse(guide.busy)
+    guide.refreshSubscriptions()
+    try await waitFor { !guide.busy }
+    XCTAssertEqual(guide.status(.codex), .reconnect)
+    XCTAssertEqual(guide.status(.claude), .reconnect)
+    XCTAssertEqual(boundary.capturedRequests.map(\.httpMethod), ["GET", "GET"])
+    XCTAssertTrue(opened.isEmpty)
+  }
+
+  func testProjectChoiceDoesNotWaitForSubscriptionsAndCanBeCleared() async throws {
+    let (api, session) = syncTestAPI()
+    defer {
+      session.invalidateAndCancel()
+      try? FileManager.default.removeItem(at: directory)
+    }
+    let guide = try XCTUnwrap(setup(api))
+    SyncURLProtocol.boundary.set { $0.reply(.object(["subscriptions": .array([])])) }
+    guide.refreshSubscriptions()
+    guide.selectFolder(directory)
+    XCTAssertEqual(guide.folder, directory)
+    try await waitFor { !guide.busy }
+    XCTAssertEqual(guide.status(.codex), .connect)
+    guide.selectFolder(nil)
+    let restarted = try XCTUnwrap(setup(api))
+    XCTAssertNil(restarted.folder)
+    restarted.openOkou()
+    XCTAssertEqual(opened, [platform])
+  }
+
+  func testUnavailableFolderCanBeReplacedWithoutReauthorizing() async throws {
+    let (api, session) = syncTestAPI()
+    defer {
+      session.invalidateAndCancel()
+      try? FileManager.default.removeItem(at: directory)
+    }
+    let guide = try XCTUnwrap(setup(api))
+    let existing = UUID().uuidString
+    let host = self.host
+    let directory = self.directory
+    SyncURLProtocol.boundary.set { request in
+      XCTAssertEqual(request.request.httpMethod, "GET")
+      request.reply(
+        .object([
+          "projects": .array([
+            .object([
+              "id": .string(existing), "connectionId": .string(host),
+              "path": .string(directory.path),
+            ])
+          ])
+        ]))
+    }
+    guide.selectFolder(directory.appendingPathComponent("Missing"))
+    await guide.importProject()
+    XCTAssertNotNil(guide.projectError)
+    guide.openOkou()
+    XCTAssertTrue(opened.isEmpty)
+    guide.selectFolder(directory)
+    await guide.importProject()
+    XCTAssertNil(guide.projectError)
+    guide.openOkou()
+    XCTAssertEqual(opened.first?.path, "/projects/\(existing)")
+  }
+
+  func testCodexOpensOfficialSignInAndWaitsForAnActiveAccount() async throws {
+    let (api, session) = syncTestAPI()
+    defer { session.invalidateAndCancel() }
+    let boundary = SyncURLProtocol.boundary
+    boundary.set { request in
+      XCTAssertEqual(request.request.value(forHTTPHeaderField: "Authorization"), "Bearer signed-in")
+      switch request.request.url!.path {
+      case "/api/me/3rd-party-subscriptions":
+        let connected = boundary.capturedRequests.contains {
+          $0.url?.path.hasSuffix("/complete") == true
+        }
+        request.reply(
+          .object([
+            "subscriptions": .array(
+              connected
+                ? [
+                  .object([
+                    "id": .string(UUID().uuidString), "type": .string("codex-oauth-token"),
+                    "needsReconnect": .bool(false),
+                  ])
+                ] : [])
+          ]))
+      case "/api/model-providers/codex/device-auth/sessions":
+        request.reply(
+          .object([
+            "browserUrl": .string("https://auth.openai.com/codex/device"),
+            "verificationCode": .string("ABCD"), "sessionToken": .string("codex-test"),
+            "interval": .number(1), "expiresIn": .number(60),
+          ]))
+      case "/api/model-providers/codex/device-auth/sessions/complete":
+        request.reply(.object(["status": .string("complete")]))
+      default: XCTFail("Unexpected request")
+      }
+    }
+    let guide = try XCTUnwrap(setup(api))
+    XCTAssertEqual(guide.providers, [.codex, .claude])
+    guide.refreshSubscriptions()
+    try await waitFor { !guide.busy }
+    guide.connect(.codex)
+    try await waitFor { guide.signIn != nil }
+    XCTAssertEqual(opened.map(\.absoluteString), ["https://auth.openai.com/codex/device"])
+    XCTAssertEqual(guide.signIn?.verificationCode, "ABCD")
+    try await waitFor { !guide.busy }
+    XCTAssertEqual(guide.status(.codex), .connected)
+    XCTAssertEqual(
+      boundary.capturedBodies[1], .object(["scope": .string("personal"), "mode": .string("add")]))
+    XCTAssertEqual(boundary.capturedBodies[2], .object(["sessionToken": .string("codex-test")]))
+  }
+
+  func testClaudeReconnectSubmitsCodeAndRequiresAccountConfirmation() async throws {
+    let (api, session) = syncTestAPI()
+    defer { session.invalidateAndCancel() }
+    let accountID = UUID().uuidString.lowercased()
+    let boundary = SyncURLProtocol.boundary
+    boundary.set { request in
+      switch request.request.url!.path {
+      case "/api/me/3rd-party-subscriptions":
+        request.reply(
+          .object([
+            "subscriptions": .array([
+              .object([
+                "id": .string(accountID), "type": .string("claude-code-oauth-token"),
+                "needsReconnect": .bool(true),
+              ])
+            ])
+          ]))
+      case "/api/model-providers/claude-code/device-auth/sessions":
+        request.reply(
+          .object([
+            "browserUrl": .string("https://claude.com/cai/oauth/authorize"),
+            "sessionToken": .string("claude-test"), "expiresIn": .number(60),
+          ]))
+      case "/api/model-providers/claude-code/device-auth/sessions/complete":
+        request.reply(.object(["status": .string("complete")]))
+      default: XCTFail("Unexpected request")
+      }
+    }
+    let guide = try XCTUnwrap(setup(api))
+    guide.refreshSubscriptions()
+    try await waitFor { !guide.busy }
+    guide.connect(.claude)
+    try await waitFor { !guide.busy }
+    XCTAssertEqual(opened.first?.host, "claude.com")
+    XCTAssertEqual(
+      boundary.capturedBodies.last,
+      .object([
+        "scope": .string("personal"), "mode": .string("reconnect"),
+        "modelProviderId": .string(accountID),
+      ]))
+    guide.submit(" test-code\n")
+    try await waitFor { !guide.busy }
+    XCTAssertEqual(
+      boundary.capturedBodies[2],
+      .object([
+        "sessionToken": .string("claude-test"), "authorizationCode": .string("test-code"),
+      ]))
+    XCTAssertEqual(guide.status(.claude), .reconnect)
+    XCTAssertNotNil(guide.error)
+  }
+
+  func testGoogleSignInCanBeCancelledBeforeContinuingWithoutAProject() async throws {
+    let (api, session) = syncTestAPI()
+    defer {
+      session.invalidateAndCancel()
+      try? FileManager.default.removeItem(at: directory)
+    }
+    let boundary = SyncURLProtocol.boundary
+    boundary.set { request in
+      switch request.request.url!.path {
+      case "/api/me/3rd-party-subscriptions":
+        request.reply(.object(["subscriptions": .array([])]))
+      case "/api/model-providers/antigravity/device-auth/sessions":
+        request.reply(
+          .object([
+            "browserUrl": .string("https://accounts.google.com/o/oauth2/v2/auth"),
+            "sessionToken": .string("google-test"), "expiresIn": .number(60),
+          ]))
+      case "/api/model-providers/antigravity/device-auth/sessions/cancel":
+        request.reply(.object(["status": .string("cancelled")]))
+      default: XCTFail("Unexpected request")
+      }
+    }
+    let guide = try XCTUnwrap(setup(api, google: true))
+    guide.refreshSubscriptions()
+    try await waitFor { !guide.busy }
+    guide.connect(.google)
+    try await waitFor { !guide.busy }
+    XCTAssertEqual(opened.first?.host, "accounts.google.com")
+    XCTAssertEqual(boundary.capturedBodies.last, .object(["mode": .string("add")]))
+    guide.cancelSignIn()
+    try await waitFor { !guide.busy }
+    XCTAssertTrue(
+      boundary.capturedBodies.contains(.object(["sessionToken": .string("google-test")])))
+    guide.selectFolder(nil)
+    guide.openOkou()
+    try await waitFor { !guide.busy }
+    XCTAssertEqual(opened.last, platform)
+    XCTAssertTrue(guide.finished)
+  }
+
+  func testRejectsUnexpectedSignInDestinationAndAllowsSkippingAfterFailure() async throws {
+    let (api, session) = syncTestAPI()
+    defer { session.invalidateAndCancel() }
+    SyncURLProtocol.boundary.set { request in
+      switch request.request.url!.path {
+      case "/api/me/3rd-party-subscriptions":
+        request.reply(.object(["subscriptions": .array([])]))
+      case "/api/model-providers/claude-code/device-auth/sessions":
+        request.reply(
+          .object([
+            "browserUrl": .string("https://claude.com.example.test/sign-in"),
+            "sessionToken": .string("private-token"), "expiresIn": .number(60),
+          ]))
+      default: XCTFail("Unexpected request")
+      }
+    }
+    let guide = try XCTUnwrap(setup(api))
+    guide.refreshSubscriptions()
+    try await waitFor { !guide.busy }
+    guide.connect(.claude)
+    try await waitFor { !guide.busy }
+    XCTAssertNotNil(guide.error)
+    XCTAssertTrue(opened.isEmpty)
+    guide.openOkou()
+    XCTAssertEqual(opened, [platform])
+  }
+
+  func testPermissionRelaunchRestoresOnlySameWorkspaceAndReusesBoundFolderOnRetry() async throws {
+    let (api, session) = syncTestAPI()
+    defer {
+      session.invalidateAndCancel()
+      try? FileManager.default.removeItem(at: directory)
+    }
+    let folder = directory.appendingPathComponent("Tiny Project", isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let boundary = SyncURLProtocol.boundary
+    let host = self.host
+    boundary.set { request in
+      XCTAssertEqual(request.request.url?.path, "/api/projects")
+      if request.request.httpMethod == "GET" {
+        let created = boundary.capturedBodies.first { $0["id"].string != nil }
+        request.reply(
+          .object([
+            "projects": .array(
+              [
+                .object([
+                  "id": .string(UUID().uuidString), "connectionId": .string(UUID().uuidString),
+                  "path": .string(folder.path),
+                ])
+              ] + (created.map { [$0] } ?? []))
+          ]))
+      } else {
+        let body = boundary.capturedBodies.last!
+        XCTAssertEqual(body["name"].string, "Tiny Project")
+        XCTAssertEqual(body["connectionId"].string, host)
+        XCTAssertEqual(body["path"].string, folder.path)
+        request.reply(body, status: 201)
+      }
+    }
+    let guide = try XCTUnwrap(setup(api))
+    guide.selectFolder(folder)
+    guide.stop()
+    let other = try XCTUnwrap(setup(api, org: "other"))
+    XCTAssertNil(other.folder)
+    let resumed = try XCTUnwrap(setup(api))
+    XCTAssertEqual(resumed.folder?.path, folder.path)
+    online = false
+    await resumed.importProject()
+    resumed.openOkou()
+    XCTAssertTrue(opened.isEmpty)
+    online = true
+    await resumed.importProject()
+    XCTAssertTrue(resumed.imported)
+    browserAvailable = false
+    resumed.openOkou()
+    XCTAssertNotNil(resumed.projectError)
+    let id = try XCTUnwrap(boundary.capturedBodies.last?["id"].string)
+    resumed.stop()
+    let retry = try XCTUnwrap(setup(api))
+    browserAvailable = true
+    await retry.importProject()
+    retry.openOkou()
+    XCTAssertEqual(opened.last?.path, "/projects/\(id)")
+    XCTAssertEqual(boundary.capturedRequests.map(\.httpMethod), ["GET", "POST", "GET"])
+    XCTAssertTrue(retry.finished)
+    XCTAssertNil(try setup(api))
+  }
+}

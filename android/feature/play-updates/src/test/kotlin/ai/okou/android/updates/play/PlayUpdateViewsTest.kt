@@ -103,15 +103,14 @@ class PlayUpdateViewsTest {
         compose.onNodeWithText("Retry download").assertIsEnabled().performClick()
         compose.runOnIdle { status.value = PlayUpdateStatus(delivery = PlayDelivery.Downloaded) }
         compose.onNodeWithText("Install and restart").assertIsEnabled().performClick()
-        assertEquals(
+        val expected =
             listOf(
                 PlayRequest.Check,
                 PlayRequest.Download,
                 PlayRequest.Download,
                 PlayRequest.Install,
-            ),
-            requests,
-        )
+            )
+        assertEquals(expected, requests)
         assertTrue(launches.isEmpty())
     }
 
@@ -121,7 +120,7 @@ class PlayUpdateViewsTest {
         play.setUpdateAvailable(42)
         compose.setContent {
             val window = retainManagedRetainedValuesStore()
-            if (attached.value) {
+            if (attached.value)
                 LocalRetainedValuesStoreProvider(window) {
                     PlayUpdateSession(false, { manager }) { current, request ->
                         PlayUpdateContent("ai.okou.android", "1.0.0", false, current, request) {
@@ -132,7 +131,6 @@ class PlayUpdateViewsTest {
                         }
                     }
                 }
-            }
         }
         compose.onNodeWithText("App updates").performClick()
         compose.onNodeWithText("Update").performClick()

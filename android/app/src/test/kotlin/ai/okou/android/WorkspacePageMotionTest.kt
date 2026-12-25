@@ -1,10 +1,8 @@
 package ai.okou.android
 
 import ai.okou.android.WorkspacePageDirection as Direction
-import ai.okou.android.artifacts.artifactPreviewTransition
 import ai.okou.android.chat.*
-import ai.okou.android.state.ChatSearchState
-import ai.okou.android.state.rememberWorkspacePageState
+import ai.okou.android.state.*
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.*
@@ -52,8 +50,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
                     modifier = Modifier.size(320.dp, 240.dp),
                     contentKey = { it.depth },
                     transition = { from, to, _ ->
-                        val direction = if (from.depth < to.depth) Direction.Push else Direction.Pop
-                        WorkspacePageTransition(direction)
+                        if (from.depth < to.depth) Direction.Push else Direction.Pop
                     },
                 ) { current ->
                     Box(Modifier.fillMaxSize()) { Text(current.title) }
@@ -91,8 +88,8 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
                         childDetail.value,
                         modifier = Modifier.fillMaxSize(),
                         onTransition = { innerTransitions++ },
-                    ) { entryInner ->
-                        Text(if (entryInner) "Child B" else "Child A")
+                    ) {
+                        Text(if (it) "Child B" else "Child A")
                     }
                 } else {
                     Text("Outer Detail")
@@ -129,12 +126,11 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
                     page.value = !showing
                 }
                 BooleanNavDisplay(showing, modifier = Modifier.fillMaxSize()) { entryShowing ->
-                    if (entryShowing) {
+                    if (entryShowing)
                         saved.Content("detail", retain = { keepSaved.value || page.value }) {
                             var value by rememberSaveable { mutableIntStateOf(0) }
                             Text("Count $value", Modifier.clickable { value++ })
                         }
-                    }
                 }
             }
         }
@@ -220,52 +216,11 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
                 }
             }
             val moving = checkNotNull(sample) { "No intermediate frame for pop exiting detail" }
-            assertTrue(
-                "Expected pop opaque exiting detail right of ${settled.center}, saw $moving",
-                moving.center > settled.center && moving.strength > 0.98f,
-            )
+            val message =
+                "Expected pop opaque exiting detail right of ${settled.center}, saw $moving"
+            assertTrue(message, moving.center > settled.center && moving.strength > 0.98f)
             advance(480)
             assertSettled(isDetail = false)
-        }
-    }
-
-    @Test
-    fun aPreviewRisesOverItsSourceAndAnInterruptedOneLeavesDownward() {
-        val preview = mutableStateOf(false)
-        compose.setOkouContent {
-            OkouNavDisplay(
-                backStack = if (preview.value) listOf(false, true) else listOf(false),
-                modifier = Modifier.size(240.dp).testTag("viewport"),
-                transition = { _, opening, _ ->
-                    artifactPreviewTransition(if (opening) Direction.Push else Direction.Pop)
-                },
-            ) { opened ->
-                Box(
-                    Modifier.fillMaxSize()
-                        .background(if (opened) Color.Blue else Color.Red)
-                        .testTag(if (opened) "viewer" else "source")
-                        .clickable {},
-                )
-            }
-        }
-        compose.runWithManualClock {
-            assertEquals(Color.Red, pixels("viewport").center())
-            compose.runOnIdle { preview.value = true }
-            // The page covers the middle on its way up, while its source still shows above it.
-            val opening = transitionFrame("viewport") { it.blue > 0.95f }
-            assertEquals(0f, opening[opening.width / 2, 0].blue)
-            assertEquals(Color.Blue, opening[0, opening.height - 1])
-            assertEquals(Color.Blue, opening[opening.width - 1, opening.height - 1])
-            tag("source").assertDoesNotExist()
-            compose.runOnIdle { preview.value = false }
-            advanceFrame()
-            tag("viewer").assertDoesNotExist()
-            advance(48)
-            val leaving = pixels("viewport")
-            assertEquals(0f, leaving[leaving.width / 2, 0].blue)
-            assertEquals(Color.Blue, leaving[leaving.width / 2, leaving.height - 1])
-            advance(480)
-            assertEquals(Color.Red, pixels("viewport").center())
         }
     }
 
@@ -320,9 +275,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
                                 ->
                                 measurements++
                                 val placeable = child.measure(constraints)
-                                layout(placeable.width, placeable.height) {
-                                    placeable.place(0, 0)
-                                }
+                                layout(placeable.width, placeable.height) { placeable.place(0, 0) }
                             },
                         ) {}
                     },
@@ -404,10 +357,8 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             advanceAndSettle(600)
             nextFrameAndSettle()
             val reversed = bitmap("bar")
-            assertTrue(
-                "Expected reversed top bar pixels to match settled",
-                settled.sameAs(reversed),
-            )
+            val message = "Expected reversed top bar pixels to match settled"
+            assertTrue(message, settled.sameAs(reversed))
             compose.runOnIdle {
                 motion.scaleFactor = 0f
                 title.value = "Final title"
@@ -510,10 +461,9 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             val settledTop = tag(rowTagA).bounds().top
             val message = "Expected row A to shift down: $initialTop -> $settledTop"
             assertTrue(message, settledTop > initialTop)
-            assertTrue(
-                "Expected animated placement between $initialTop and $settledTop: $sampledTops",
-                sampledTops.any { it > initialTop && it < settledTop },
-            )
+            val reason =
+                "Expected animated placement between $initialTop and $settledTop: $sampledTops"
+            assertTrue(reason, sampledTops.any { it > initialTop && it < settledTop })
         }
     }
 
@@ -574,7 +524,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             enabled = enabled,
             transition = { _, to, _ ->
                 onTransition()
-                WorkspacePageTransition(if (to) Direction.Push else Direction.Pop)
+                if (to) Direction.Push else Direction.Pop
             },
             content = content,
         )
@@ -583,10 +533,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
     private fun PageToggle(tag: String, onClick: () -> Unit) =
         Box(Modifier.size(48.dp).testTag(tag).clickable(onClick = onClick))
 
-    private fun pumpFrames(count: Int) =
-        repeat(count) {
-            nextFrameAndSettle()
-        }
+    private fun pumpFrames(count: Int) = repeat(count) { nextFrameAndSettle() }
 
     private data class Marker(val center: Float, val strength: Float)
 

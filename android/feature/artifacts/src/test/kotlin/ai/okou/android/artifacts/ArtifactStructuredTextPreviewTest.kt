@@ -8,8 +8,7 @@ import android.content.ClipboardManager
 import android.text.format.Formatter
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -44,7 +43,7 @@ internal abstract class ArtifactPreviewFixture {
         rtl: Boolean = false,
         content: @Composable () -> Unit,
     ) = compose.setContent {
-        val themed: @Composable () -> Unit = { OkouTheme(dark = dark, content = content) }
+        val themed: @Composable () -> Unit = { OkouTheme(dark, content = content) }
         if (rtl) {
             val layoutDirectionOverride = LocalLayoutDirection provides LayoutDirection.Rtl
             CompositionLocalProvider(layoutDirectionOverride, content = themed)
@@ -92,12 +91,11 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
 
         copy.performClick()
         compose.waitUntil(5_000) { clipboard() != null }
-        assertEquals(
+        val expected =
             "ID\tOwner\tStatus\tRegion\tNotes\n" +
                 "1\tAda\tShip soon\tNorth\tUpdate the release notes before publishing\n" +
-                "2\tBob\tDraft\tSouth\tReady",
-            clipboard(),
-        )
+                "2\tBob\tDraft\tSouth\tReady"
+        assertEquals(expected, clipboard())
     }
 
     @Test
@@ -118,16 +116,14 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
                             csvRaw to csvStructured,
                             jsonRaw to jsonStructured,
                             codeRaw to codeStructured,
-                        )) {
-                        ArtifactTextPreviewBody(
-                            text = raw,
-                            markdown = null,
-                            interactiveActive = true,
-                            documentActions = null,
-                            structured = structured,
-                            onCopyFeedback = { notices.add(it) },
-                        )
-                    }
+                        )) ArtifactTextPreviewBody(
+                        text = raw,
+                        markdown = null,
+                        interactiveActive = true,
+                        documentActions = null,
+                        structured = structured,
+                        onCopyFeedback = { notices.add(it) },
+                    )
                 }
             }
         }
@@ -139,14 +135,13 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
             compose.onNode(hasAnyAncestor(hasTestTag(tag)) and copy).performClick()
             compose.waitUntil(5_000) { notices.size == index + 2 }
         }
-        assertEquals(
+        val expected =
             listOf(
                 CopyFeedbackNotice(UiR.string.conversation_table_copied),
                 CopyFeedbackNotice(UiR.string.conversation_code_copied),
                 CopyFeedbackNotice(UiR.string.conversation_code_copied),
-            ),
-            notices,
-        )
+            )
+        assertEquals(expected, notices)
     }
 
     @Test
@@ -369,7 +364,7 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
             find = rememberPreviewFindController(pageKey = "csv-sort-find")
             Column(Modifier.fillMaxSize()) {
                 PreviewFindToolbarHost(
-                    find = find,
+                    find,
                     wide = false,
                     expanded = false,
                     wideDetailInset = false,
@@ -487,8 +482,7 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
                     "--- a/two\n+++ b/two\n@@ -8,4 +8,4 @@ end\n" +
                     " a\n b\n c\n-\tx\n+\ty\n")
                 .replace("\n", "\r\n")
-        val code = parseStructured(DocumentFormat.Code("diff"), raw)
-        showPreview("sample.patch", raw, code)
+        showPreview("sample.patch", raw, parseStructured(DocumentFormat.Code("diff"), raw))
         val previous = compose.onNodeWithContentDescription("Previous change")
         val next = compose.onNodeWithContentDescription("Next change")
         val chooser = compose.onNodeWithContentDescription("Jump to change")
@@ -523,8 +517,7 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
             "message Request {\r\n\tstring long_field_name = 1; // " +
                 "word ".repeat(15) +
                 "\r\n}\r\n"
-        val code = parseStructured(DocumentFormat.Code("proto"), raw)
-        showPreview("request.proto", raw, code)
+        showPreview("request.proto", raw, parseStructured(DocumentFormat.Code("proto"), raw))
         val source = tag("artifact_code_source")
         val text = text("long_field_name", substring = true)
         val toggle = compose.onNodeWithContentDescription("Wrap lines").assertIsDisplayed()
@@ -604,9 +597,7 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
         }
         compose.runOnIdle { activeStructured.value = sameTextPython }
         text("Python").assertIsDisplayed()
-        compose.waitUntil(5_000) {
-            sameNode.textLayout().layoutInput.text.spanStyles.isEmpty()
-        }
+        compose.waitUntil(5_000) { sameNode.textLayout().layoutInput.text.spanStyles.isEmpty() }
     }
 
     @Test
@@ -728,10 +719,9 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
         structured: ArtifactStructuredText? = null,
     ): ArtifactPreviewState {
         val item = ArtifactItem("art-$title", title, ArtifactKind.File, null)
-        val url = "https://cdn.okou.io/$title".toHttpUrl()
         val access =
             ArtifactAccess(
-                url = url,
+                "https://cdn.okou.io/$title".toHttpUrl(),
                 type = "text/plain",
                 name = title,
                 save = if (previewOnly) null else ArtifactSave(item.id, title, "text/plain"),
@@ -741,8 +731,7 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
             item.id,
             item,
             access = access,
-            content =
-                ArtifactContent.Text(text = text, structured = structured, truncation = truncation),
+            content = ArtifactContent.Text(text, structured = structured, truncation = truncation),
         )
     }
 
@@ -817,7 +806,7 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
         dark: Boolean = false,
     ) =
         setThemedContent(dark = dark) {
-            StructuredPreview("doc-$title", title, text, structured = structured, active = active)
+            StructuredPreview("doc-$title", title, text, structured, active = active)
         }
 
     private companion object {

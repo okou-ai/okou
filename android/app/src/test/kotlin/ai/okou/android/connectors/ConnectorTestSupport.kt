@@ -43,9 +43,8 @@ internal fun <A : ComponentActivity> AndroidComposeTestRule<ActivityScenarioRule
                     clock = clock,
                     snapshotClock = snapshotClock,
                 ) { error ->
-                    if (!allowSessionFailures) {
+                    if (!allowSessionFailures)
                         throw AssertionError("Unexpected session failure", error)
-                    }
                 }
             }
         }
@@ -55,10 +54,9 @@ internal fun <A : ComponentActivity> AndroidComposeTestRule<ActivityScenarioRule
                 val body: @Composable () -> Unit = { OkouTheme(dark = dark) { content(model) } }
                 if (fontScale != null) {
                     val baseDensity = LocalDensity.current
-                    CompositionLocalProvider(
-                        LocalDensity provides Density(baseDensity.density, fontScale = fontScale),
-                        content = body,
-                    )
+                    val densityOverride =
+                        LocalDensity provides Density(baseDensity.density, fontScale = fontScale)
+                    CompositionLocalProvider(densityOverride, content = body)
                 } else {
                     body()
                 }
@@ -84,11 +82,11 @@ internal fun <A : ComponentActivity> AndroidComposeTestRule<ActivityScenarioRule
 
 internal fun <A : ComponentActivity> AndroidComposeTestRule<ActivityScenarioRule<A>, A>
     .withConnectorHub(
+    configure: (ConnectorApiFixture) -> Unit = {},
     listWidth: Int? = null,
     dark: Boolean = false,
     fontScale: Float? = null,
     restoration: StateRestorationTester? = null,
-    configure: (ConnectorApiFixture) -> Unit = {},
     onPickCustomIcon: (((Uri?) -> Unit) -> Unit)? = null,
     normalizeCustomIcon: (suspend (Uri) -> CustomConnectorIconResult)? = null,
     container: @Composable (@Composable () -> Unit) -> Unit = { it() },

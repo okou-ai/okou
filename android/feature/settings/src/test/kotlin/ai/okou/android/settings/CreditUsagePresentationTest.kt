@@ -152,15 +152,14 @@ class CreditUsagePresentationTest {
 
     @Test
     fun imageAndVideoUsageAliasesResolveCatalogLabels() {
-        val rows =
-            buildCreditUsageDisplayRows(
-                listOf(
-                    CreditUsageDisplayEntry("image", "nano-banana-3", null, 10.0),
-                    CreditUsageDisplayEntry("image", "seedream-5.5", null, 20.0),
-                    CreditUsageDisplayEntry("image", "flux-3.1-image", null, 30.0),
-                    CreditUsageDisplayEntry("video", "dreamina-seedance-2-5-260628", null, 40.0),
-                ),
+        val creditUsageDisplayEntries =
+            listOf(
+                CreditUsageDisplayEntry("image", "nano-banana-3", null, 10.0),
+                CreditUsageDisplayEntry("image", "seedream-5.5", null, 20.0),
+                CreditUsageDisplayEntry("image", "flux-3.1-image", null, 30.0),
+                CreditUsageDisplayEntry("video", "dreamina-seedance-2-5-260628", null, 40.0),
             )
+        val rows = buildCreditUsageDisplayRows(creditUsageDisplayEntries)
         val expected = listOf("Nano Banana 3", "Seedream 5.5", "FLUX 3.1 Image", "Seedance 2.5")
         assertEquals(expected, rows.map { (it.label as UsageLabel.Name).value })
     }
@@ -239,8 +238,7 @@ class CreditUsagePresentationTest {
                 modelSummary("m-6", "Model Six", 50.0),
                 modelSummary("m-zero", "Model Zero", 0.0),
             )
-        val series = buildModelSeries(models, dark = false)
-        val breakdown = buildBucketBreakdown(bucket, series)
+        val breakdown = buildBucketBreakdown(bucket, buildModelSeries(models, dark = false))
 
         assertEquals(listOf("m-1", "m-2", "m-3", "m-4"), breakdown.visible.map { it.modelKey })
         assertEquals("Model One", breakdown.visible[0].label)

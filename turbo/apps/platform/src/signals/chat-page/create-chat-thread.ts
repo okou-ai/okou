@@ -62,6 +62,7 @@ import {
   type ThreadScrollPosition,
 } from "./chat-thread-scroll.ts";
 
+import { withQuotedMediaDocument } from "../../lib/media-quote.ts";
 import { prepareUserMessageFromDraft$ } from "./resolve-draft-attachments.ts";
 import { createSessionOutputStreamSignals } from "./session-output-stream.ts";
 import { createThreadImageNavigationSignals } from "./event-image-navigation.ts";
@@ -1327,8 +1328,8 @@ function collectPendingRichEmbeds(
   const pendingEmbeds: Promise<void>[] = [];
   for (const { plan, tree } of prepared) {
     const mermaidEmbed = mermaidRuntime
-      ? embedMermaidSignals(tree, async (code, index) => {
-          const diagram = await mermaidDiagrams.prepare(code, mermaidRuntime);
+      ? embedMermaidSignals(tree, (code, index) => {
+          const diagram = mermaidDiagrams.prepare(code, mermaidRuntime);
           return plan.body.streaming
             ? diagram
             : {
@@ -2751,9 +2752,12 @@ function createThreadSubmitMessageSignal({
       signal.throwIfAborted();
       const features = runFeatures ?? (await get(featureSwitches$));
       signal.throwIfAborted();
-      const document = submission.editorDocument.toMessageDocument({
-        attachments: result.attachments,
-      });
+      const document = withQuotedMediaDocument(
+        submission.editorDocument.toMessageDocument({
+          attachments: result.attachments,
+        }),
+        result.quotedMedia,
+      );
       const userMessage = document ? trimUserMessageForSend(document) : null;
       if (!userMessage) {
         throw new Error("Failed to serialize user message");

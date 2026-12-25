@@ -7,7 +7,7 @@ import {
 } from "../lib/mermaid-renderer.ts";
 
 import { createObjectUrlResource } from "./object-url-resource.ts";
-import { onRef } from "./utils.ts";
+import { onRef, throwIfAbort } from "./utils.ts";
 
 // Share dynamic import and one-time initialization across diagram surfaces
 // until the page is reloaded.
@@ -80,12 +80,16 @@ function createDiagramImage(file: File): MermaidDiagramImage {
   return { file, imageRef$ };
 }
 
+interface PendingDiagram extends Omit<MermaidDiagramSignals, "image"> {
+  readonly image: Promise<MermaidDiagramImage | null>;
+}
+
 export interface MermaidDiagramRegistry {
   /** Prepare once per source and cache the rendered image for this surface. */
   readonly prepare: (
     code: string,
     mermaidRuntime: Promise<MermaidLiteApi>,
-  ) => Promise<MermaidDiagramSignals>;
+  ) => PendingDiagram;
 }
 
 /**
@@ -110,30 +114,21 @@ export function createMermaidDiagramRegistry(
       return existing;
     }
     const pending = (async (): Promise<MermaidDiagramImage | null> => {
-      const [result] = await Promise.allSettled([
-        (async (): Promise<File | null> => {
-          const mermaid = await mermaidRuntime;
-          return await renderMermaidDiagramFile(code, mermaid);
-        })(),
-      ]);
-      if (result.status === "rejected" || result.value === null) {
-        // A broken diagram falls back to a code block without breaking chat sync.
-        return null;
-      }
-      return createDiagramImage(result.value);
+      const mermaid = await mermaidRuntime;
+      const file = await renderMermaidDiagramFile(code, mermaid);
+      return file === null ? null : createDiagramImage(file);
     })();
     imageByCode.set(code, pending);
     return pending;
   };
 
-  const prepare = async (
+  const prepare = (
     code: string,
     mermaidRuntime: Promise<MermaidLiteApi>,
-  ): Promise<MermaidDiagramSignals> => {
-    const image = await loadImage(code, mermaidRuntime);
+  ): PendingDiagram => {
     return {
       code,
-      image,
+      image: loadImage(code, mermaidRuntime),
       openPreview$,
       showSource,
     };
@@ -149,7 +144,7 @@ export function createMermaidDiagramRegistry(
  */
 export function embedMermaidSignals(
   tree: Root,
-  resolve: (code: string, index: number) => Promise<MermaidDiagramSignals>,
+  resolve: (code: string, index: number) => PendingDiagram,
 ): Promise<void> | undefined {
   const targets: { node: Element; code: string; index: number }[] = [];
   const visitNode = (node: Root | Element): void => {
@@ -174,11 +169,26 @@ export function embedMermaidSignals(
     return undefined;
   }
   return (async (): Promise<void> => {
-    await Promise.all(
-      targets.map(async ({ node, code, index }) => {
-        const signals = await resolve(code, index);
-        node.data = { ...node.data, mermaidSignals: signals };
+    const diagrams = targets.map(({ code, index }) => {
+      return resolve(code, index);
+    });
+    // Layout failures are independent across fences. Preserve each failed
+    // fence as copyable source and keep successful diagrams expandable.
+    const images = await Promise.allSettled(
+      diagrams.map((diagram) => {
+        return diagram.image;
       }),
     );
+    for (const { node, index } of targets) {
+      const result = images[index]!;
+      if (result.status === "rejected") {
+        throwIfAbort(result.reason);
+      }
+      const image = result.status === "fulfilled" ? result.value : null;
+      node.data = {
+        ...node.data,
+        mermaidSignals: { ...diagrams[index]!, image },
+      };
+    }
   })();
 }
