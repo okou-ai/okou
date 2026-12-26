@@ -243,7 +243,7 @@ class AuthenticatedWebActivityTest {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w411dp-h731dp-notnight-nokeys-mdpi")
+    @Config(qualifiers = "en-rUS-w411dp-h731dp-notnight-mdpi-nokeys")
     fun runtimeConfigChangesKeepWebViewAndUpdateBarsWhileDensityRecreates() = withQualifiers {
         val app = ApplicationProvider.getApplicationContext<AuthenticatedWebTestApplication>()
         val auth = app.authentication as TestAuthentication
@@ -266,16 +266,17 @@ class AuthenticatedWebActivityTest {
             val lightBg = resolvePalette(OkouColorPalette.DEFAULT, dark = false).background.toArgb()
             val darkBg = resolvePalette(OkouColorPalette.DEFAULT, dark = true).background.toArgb()
             fun webViewBackground(): Int? = (initialWebView.background as? ColorDrawable)?.color
-            fun isLightBars(activity: AuthenticatedWebActivity): Boolean {
+            fun hasBars(activity: AuthenticatedWebActivity, light: Boolean): Boolean {
                 val bars =
                     WindowCompat.getInsetsController(activity.window, activity.window.decorView)
-                return bars.isAppearanceLightStatusBars && bars.isAppearanceLightNavigationBars
+                return bars.isAppearanceLightStatusBars == light &&
+                    bars.isAppearanceLightNavigationBars == light
             }
             compose.waitUntil(5_000) {
-                isLightBars(initialActivity) && webViewBackground() == lightBg
+                hasBars(initialActivity, light = true) && webViewBackground() == lightBg
             }
 
-            RuntimeEnvironment.setQualifiers("en-rUS-w731dp-h411dp-land-night-qwerty-mdpi")
+            RuntimeEnvironment.setQualifiers("en-rUS-w731dp-h411dp-land-night-mdpi-qwerty")
             controller.configurationChange()
             assertSame(initialActivity, controller.get())
             assertEquals(
@@ -286,7 +287,7 @@ class AuthenticatedWebActivityTest {
             assertEquals(beforeWebViews + 1, app.createdWebViews.size)
             assertSame(initialWebView, app.createdWebViews.last())
             compose.waitUntil(5_000) {
-                !isLightBars(initialActivity) && webViewBackground() == darkBg
+                hasBars(initialActivity, light = false) && webViewBackground() == darkBg
             }
 
             RuntimeEnvironment.setQualifiers("+xxhdpi")

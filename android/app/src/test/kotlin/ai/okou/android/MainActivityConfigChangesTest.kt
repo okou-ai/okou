@@ -4,6 +4,7 @@ import ai.okou.android.preferences.resetApplicationLocale
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.view.Window
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
@@ -63,13 +64,14 @@ internal class MainActivityConfigChangesTest {
             Intent(app, MainActivity::class.java),
         )
 
-    private fun isLightBars(activity: MainActivity): Boolean {
-        val bars = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
-        return bars.isAppearanceLightStatusBars && bars.isAppearanceLightNavigationBars
+    private fun hasBars(window: Window, light: Boolean): Boolean {
+        val bars = WindowCompat.getInsetsController(window, window.decorView)
+        return bars.isAppearanceLightStatusBars == light &&
+            bars.isAppearanceLightNavigationBars == light
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w411dp-h731dp-notnight-nokeys-mdpi")
+    @Config(qualifiers = "en-rUS-w411dp-h731dp-notnight-mdpi-nokeys")
     fun handledRuntimeConfigChangesKeepMainActivityAndUpdateBarsAndModal() = withQualifiers {
         val previousFontScale = RuntimeEnvironment.getFontScale()
         val controller = buildMainActivity()
@@ -80,13 +82,17 @@ internal class MainActivityConfigChangesTest {
             }
             val initialActivity = controller.get()
             val initialSession = initialActivity.sessionModel()
-            compose.waitUntil(5_000) { isLightBars(initialActivity) }
+            compose.waitUntil(5_000) { hasBars(initialActivity.window, light = true) }
 
             compose.openChatListSettings()
-            compose.onNodeWithText("Appearance").performScrollTo().performClick()
-            compose.onNode(isSelectable() and hasText("System")).assertExists()
+            compose.onNodeWithText("Color theme").performScrollTo().performClick()
+            compose.onNode(isSelectable() and hasText("Default")).assertExists()
+            compose.waitUntil(5_000) {
+                val modal = ShadowDialog.getLatestDialog()?.window ?: return@waitUntil false
+                hasBars(modal, light = true)
+            }
 
-            RuntimeEnvironment.setQualifiers("en-rUS-w731dp-h411dp-land-night-qwerty-mdpi")
+            RuntimeEnvironment.setQualifiers("en-rUS-w731dp-h411dp-land-night-mdpi-qwerty")
             RuntimeEnvironment.setFontScale(1.5f)
             controller.configurationChange()
 
@@ -98,15 +104,10 @@ internal class MainActivityConfigChangesTest {
                 updated.resources.configuration.orientation,
             )
             assertEquals(1.5f, updated.resources.configuration.fontScale, 0f)
-            compose.onNode(isSelectable() and hasText("System")).assertExists()
+            compose.onNode(isSelectable() and hasText("Default")).assertExists()
             compose.waitUntil(5_000) {
-                val modalWindow = ShadowDialog.getLatestDialog()?.window
-                val modalBars =
-                    modalWindow?.let { WindowCompat.getInsetsController(it, it.decorView) }
-                !isLightBars(updated) &&
-                    modalBars != null &&
-                    !modalBars.isAppearanceLightStatusBars &&
-                    !modalBars.isAppearanceLightNavigationBars
+                val modal = ShadowDialog.getLatestDialog()?.window ?: return@waitUntil false
+                hasBars(updated.window, light = false) && hasBars(modal, light = false)
             }
         } finally {
             RuntimeEnvironment.setFontScale(previousFontScale)
@@ -160,7 +161,7 @@ internal class MainActivityConfigChangesTest {
             controller.recreate()
             compose.onNodeWithText("設定").assertExists()
             val japaneseActivity = controller.get()
-            compose.waitUntil(5_000) { isLightBars(japaneseActivity) }
+            compose.waitUntil(5_000) { hasBars(japaneseActivity.window, light = true) }
 
             val nightConfig =
                 Configuration(japaneseActivity.resources.configuration).apply {
@@ -176,7 +177,7 @@ internal class MainActivityConfigChangesTest {
             assertEquals("ja", LocaleManagerCompat.getApplicationLocales(updated)[0]?.language)
             assertEquals("ja", updated.resources.configuration.locales[0].language)
             compose.onNodeWithText("設定").assertExists()
-            compose.waitUntil(5_000) { !isLightBars(updated) }
+            compose.waitUntil(5_000) { hasBars(updated.window, light = false) }
         } finally {
             try {
                 controller.pause().stop().destroy()
