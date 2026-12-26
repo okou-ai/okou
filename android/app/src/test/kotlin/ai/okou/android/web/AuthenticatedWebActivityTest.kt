@@ -11,7 +11,6 @@ import ai.okou.android.settings.DefaultModelStore
 import android.content.*
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
-import android.graphics.drawable.ColorDrawable
 import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
@@ -24,6 +23,7 @@ import androidx.core.view.WindowCompat
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
@@ -43,6 +43,7 @@ class AuthenticatedWebTestApplication : TestOkouApplication() {
     val transferCalls = CopyOnWriteArrayList<String>()
     val cleared = CopyOnWriteArrayList<Pair<String, Boolean>>()
     val createdWebViews = CopyOnWriteArrayList<WebView>()
+    val webViewBackgroundColors = ConcurrentHashMap<WebView, Int>()
     val supportChecks = AtomicInteger(0)
     var attachSucceeds: Boolean = true
     var authenticatedWebSupportedValue: Boolean = true
@@ -81,6 +82,11 @@ class AuthenticatedWebTestApplication : TestOkouApplication() {
         val view =
             object : WebView(context) {
                 override fun loadUrl(url: String) = Unit
+
+                override fun setBackgroundColor(color: Int) {
+                    webViewBackgroundColors[this] = color
+                    super.setBackgroundColor(color)
+                }
             }
         createdWebViews.add(view)
         return view
@@ -265,7 +271,7 @@ class AuthenticatedWebActivityTest {
             val initialWebView = app.createdWebViews.last()
             val lightBg = resolvePalette(OkouColorPalette.DEFAULT, dark = false).background.toArgb()
             val darkBg = resolvePalette(OkouColorPalette.DEFAULT, dark = true).background.toArgb()
-            fun webViewBackground(): Int? = (initialWebView.background as? ColorDrawable)?.color
+            fun webViewBackground(): Int? = app.webViewBackgroundColors[initialWebView]
             fun hasBars(activity: AuthenticatedWebActivity, light: Boolean): Boolean {
                 val bars =
                     WindowCompat.getInsetsController(activity.window, activity.window.decorView)
