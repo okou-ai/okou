@@ -689,6 +689,64 @@ class ForYouSourceSettingsTest {
         }
 
     @Test
+    fun savingDuringTheLastRetryDoesNotReplayAnEarlierRefresh() =
+        saveDuringLastRetry(refreshAfterDispatch = false)
+
+    @Test
+    fun savingDuringTheLastRetryPreservesARefreshAfterDispatch() =
+        saveDuringLastRetry(refreshAfterDispatch = true)
+
+    private fun saveDuringLastRetry(refreshAfterDispatch: Boolean) = withProactive { api, fixture ->
+        val model = proactiveModel(api)
+        val offers = model[Setting.Offers]
+        offers.show()
+        offers.awaitConfirmed(true)
+        model.hidePage()
+
+        val first = BlockingGate()
+        val last = BlockingGate()
+        val attempts = CopyOnWriteArrayList<Long>()
+        api.interceptCommandPath("/api/feed/sources", "GET") {
+            attempts += testScheduler.currentTime
+            when (attempts.size) {
+                1 -> first.block()
+                3 -> last.block()
+            }
+            if (attempts.size > 3 && refreshAfterDispatch) null
+            else errorResponse("RATE_LIMITED", "Slow down", 429).setHeader("Retry-After", "9")
+        }
+        releaseLatches(first.release, last.release) {
+            val start = testScheduler.currentTime
+            model.show()
+            first.awaitStarted()
+            model.refresh()
+            first.release.countDown()
+            last.awaitStarted()
+            if (refreshAfterDispatch) {
+                fixture.whatsNew = false
+                model.refresh()
+            }
+            offers.choose(false)
+            offers.awaitConfirmed(false)
+            last.release.countDown()
+
+            val other = model[Setting.WhatsNew]
+            val expected = listOf(start, start + 9_000, start + 18_000)
+            if (refreshAfterDispatch) {
+                other.awaitConfirmed(false)
+                model.suggestions.awaitConfirmed(false)
+                assertEquals(expected + (start + 18_000), attempts)
+            } else {
+                val _ = other.state.first { it.readFailed }
+                val _ = model.suggestions.state.first { it.readFailed }
+                assertEquals(expected, attempts)
+            }
+            assertEquals(listOf(Setting.Offers to false), fixture.writes)
+            assertEquals(false, offers.state.value.enabled)
+        }
+    }
+
+    @Test
     fun lateRowSharesTheQueuedRefreshAfterTheLastRetryFails() =
         withProactive({ sourcesReadStatus = 429 }) { api, fixture ->
             val model = proactiveModel(api)

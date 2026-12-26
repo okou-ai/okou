@@ -18,7 +18,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -75,12 +74,12 @@ class ProactiveSettingsModel(
             ProactiveSettingOwner(
                 setting,
                 scope,
-                readPreference = { service.read(setting, feedSources::read) },
+                readPreference = { service.read(setting) { feedSources.read(setting) } },
                 writePreference = { enabled ->
                     try {
                         service.update(setting, enabled)
                     } finally {
-                        if (setting.writesFeedSources) feedSources.invalidate()
+                        if (setting.writesFeedSources) feedSources.invalidate(setting)
                     }
                 },
                 identity,
@@ -90,6 +89,7 @@ class ProactiveSettingsModel(
                 nowMillis,
                 onConfirmedWrite = onFeedSourcesChanged,
                 clock = clock,
+                refreshCovered = { feedSources.covers(setting) },
             ) {
                 notice(setting.failureNotice)
             }
@@ -133,53 +133,64 @@ private class ProactiveFeedSourcesRead(
     // Only the shared reader retries feed failures. Row retries are for the schedule request.
     private class FeedReadFailed(cause: Exception) : Exception(cause)
 
-    // A write can retire the snapshot while existing readers still await the active request.
-    private var active: CompletableDeferred<ForYouSources>? = null
-    private var snapshot: Deferred<ForYouSources>? = null
+    // A write retires the snapshot for new readers. Rows already waiting on this refresh
+    // can still use the same result, including when Suggestions retries its schedule.
+    private class Snapshot {
+        val result = CompletableDeferred<ForYouSources>()
+        val consumers = mutableSetOf<ProactiveSetting>()
+        var invalidated = false
+    }
+
+    private var current: Snapshot? = null
     private val reader =
         CoalescedRead(
             scope = scope,
             canRead = authorized,
             read = {
                 // A retry dispatched after a write also satisfies readers arriving after the write.
-                snapshot = active
+                checkNotNull(current).invalidated = false
                 load()
             },
             onSuccess = ::publish,
             isAccessDenied = Throwable::isAuthorizationLostOrNotFound,
             onFailure = { error, denied ->
-                active?.completeExceptionally(if (denied) error else FeedReadFailed(error))
+                current?.result?.completeExceptionally(if (denied) error else FeedReadFailed(error))
             },
-            onFinish = {
-                active?.cancel()
-                active = null
-            },
+            onFinish = { current?.result?.cancel() },
         )
 
     private fun publish(sources: ForYouSources) {
-        if (!reader.pending) active?.complete(sources)
+        if (!reader.pending) current?.result?.complete(sources)
     }
 
-    fun invalidate() {
-        snapshot = null
+    fun invalidate(setting: ProactiveSetting) {
+        val snapshot = current ?: return
+        snapshot.invalidated = true
+        snapshot.consumers.remove(setting)
     }
+
+    fun covers(setting: ProactiveSetting) =
+        !reader.pending && current?.consumers?.contains(setting) == true
 
     fun refresh() {
-        if (reader.running) reader.refresh() else invalidate()
+        if (reader.running) reader.refresh() else current = null
     }
 
-    suspend fun read(): ForYouSources {
-        val reusable = snapshot
-        if (reusable != null) return reusable.await()
-        val result = active ?: CompletableDeferred<ForYouSources>().also { active = it }
-        // Demand after a write must be covered by a later dispatch, including a scheduled retry.
-        reader.refresh()
-        return result.await()
+    suspend fun read(setting: ProactiveSetting): ForYouSources {
+        val previous = current
+        val needsRead = previous == null || previous.invalidated && setting !in previous.consumers
+        val snapshot =
+            if (previous == null || needsRead && previous.result.isCompleted)
+                Snapshot().also { current = it }
+            else previous
+        snapshot.consumers.add(setting)
+        if (needsRead) reader.refresh()
+        return snapshot.result.await()
     }
 
     fun cancel() {
         reader.cancel()
-        invalidate()
+        current = null
     }
 }
 
@@ -196,6 +207,7 @@ class ProactiveSettingOwner(
     private val nowMillis: () -> Long = System::currentTimeMillis,
     private val onConfirmedWrite: () -> Unit,
     private val clock: TimeSource = MemorySnapshotClock,
+    private val refreshCovered: () -> Boolean = { false },
     private val reportSaveFailure: () -> Unit,
 ) {
     private enum class WriteOutcome {
@@ -277,7 +289,8 @@ class ProactiveSettingOwner(
                 state.choice == null && state.confirmed?.matches(enabled) == true
         )
             return
-        if (reader.pending) refreshAfterWrite = true
+        // A shared feed retry can already have consumed the row's queued refresh.
+        if (reader.pending && !refreshCovered()) refreshAfterWrite = true
         reader.cancel()
         mutable.value = state.copy(choice = ProactiveChoice(enabled, visit))
         submitChanges()
