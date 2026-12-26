@@ -57,7 +57,7 @@ jobs:
           persist-credentials: false
       - name: Hash native sources and locked dependencies
         id: node-inputs
-        if: &cache-eligible >-
+        if: >-
           github.actor != 'dependabot[bot]' &&
           (github.event_name != 'pull_request' ||
           (github.event.pull_request.user.login != 'dependabot[bot]' &&

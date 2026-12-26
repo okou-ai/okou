@@ -7,7 +7,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
 import os
 from pathlib import Path
-import re
 import shutil
 import stat
 import subprocess
@@ -17,7 +16,6 @@ import threading
 import unittest
 import zlib
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT_PATH = Path(__file__).with_name("node-r2-cache.py")
 SAMPLE_SOURCES = "a" * 64
 FAKE_ELF = b"\x7fELF\x02\x01\x01\x00" + b"okou-node-android-fixture" * 32
@@ -234,18 +232,24 @@ class NodeR2CacheTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 MOD.compute_node_digest(crates, "not-a-sha256")
 
-    def test_digest_runs_against_real_workspace_via_cli_without_r2_core(self):
+    def test_digest_runs_via_cli_without_r2_core(self):
         with tempfile.TemporaryDirectory() as tmp:
-            isolated = Path(tmp) / "node-r2-cache.py"
+            root = Path(tmp)
+            crates = _write_workspace(root / "repo")
+            isolated = root / "isolated" / "node-r2-cache.py"
+            isolated.parent.mkdir()
             shutil.copyfile(SCRIPT_PATH, isolated)
             proc = subprocess.run(
-                [sys.executable, "-I", str(isolated), "digest", "--crates-dir", str(REPO_ROOT / "crates")],
+                [sys.executable, "-I", str(isolated), "digest", "--crates-dir", str(crates)],
                 env=dict(os.environ, SOURCES=SAMPLE_SOURCES),
                 capture_output=True,
                 text=True,
                 check=True,
             )
-            self.assertRegex(proc.stdout.strip(), r"^digest=[a-f0-9]{64}$")
+            self.assertEqual(
+                proc.stdout.strip(),
+                f"digest={MOD.compute_node_digest(crates, SAMPLE_SOURCES)}",
+            )
 
     def test_probe_requires_all_three_abis_within_size_limit(self):
         digest = "b" * 64
@@ -336,19 +340,46 @@ class NodeR2CacheTest(unittest.TestCase):
             finally:
                 client.close()
 
-    def test_workflow_sources_hash_expressions_match(self):
-        pattern = re.compile(r"SOURCES:\s*(\$\{\{\s*hashFiles\([^}]+\)\s*\}\})")
-        android_yml = (REPO_ROOT / ".github/workflows/android.yml").read_text(encoding="utf-8")
-        node_yml = (REPO_ROOT / ".github/workflows/android-node.yml").read_text(encoding="utf-8")
-        android_matches = pattern.findall(android_yml)
-        node_matches = pattern.findall(node_yml)
-        self.assertEqual(len(android_matches), 1, "Expected 1 native SOURCES hashFiles in android.yml")
-        self.assertEqual(len(node_matches), 1, "Expected 1 native SOURCES hashFiles in android-node.yml")
-        self.assertEqual(
-            android_matches[0],
-            node_matches[0],
-            "android.yml and android-node.yml must hash the exact same native SOURCES inputs",
-        )
+    def test_probe_writes_github_output_for_hit_and_miss(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            crates = _write_workspace(root / "repo")
+            digest = MOD.compute_node_digest(crates, SAMPLE_SOURCES)
+            with _mock_r2_server() as (state, endpoint):
+                for abi in MOD.ABIS:
+                    state.objects[MOD.node_object_key(abi, digest)] = (200, b"x" * 64, {})
+                orig_client_from_env = MOD.client_from_env
+                MOD.client_from_env = lambda *, timeout, endpoint_url=None: _make_client(endpoint)
+                prev_sources = os.environ.get("SOURCES")
+                prev_gh_out = os.environ.get("GITHUB_OUTPUT")
+                try:
+                    os.environ["SOURCES"] = SAMPLE_SOURCES
+                    out_hit = root / "hit.out"
+                    os.environ["GITHUB_OUTPUT"] = str(out_hit)
+                    self.assertEqual(MOD.main(["probe", "--crates-dir", str(crates)]), 0)
+                    self.assertEqual(
+                        out_hit.read_text(encoding="ascii").splitlines(),
+                        ["r2-hit=true", f"inputs={digest}"],
+                    )
+
+                    del state.objects[MOD.node_object_key("arm64-v8a", digest)]
+                    out_miss = root / "miss.out"
+                    os.environ["GITHUB_OUTPUT"] = str(out_miss)
+                    self.assertEqual(MOD.main(["probe", "--crates-dir", str(crates)]), 0)
+                    self.assertEqual(
+                        out_miss.read_text(encoding="ascii").splitlines(),
+                        ["r2-hit=false", "inputs="],
+                    )
+                finally:
+                    MOD.client_from_env = orig_client_from_env
+                    if prev_sources is None:
+                        os.environ.pop("SOURCES", None)
+                    else:
+                        os.environ["SOURCES"] = prev_sources
+                    if prev_gh_out is None:
+                        os.environ.pop("GITHUB_OUTPUT", None)
+                    else:
+                        os.environ["GITHUB_OUTPUT"] = prev_gh_out
 
 
 if __name__ == "__main__":

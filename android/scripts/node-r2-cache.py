@@ -299,8 +299,8 @@ def restore_r2(
             with tempfile.NamedTemporaryFile(
                 dir=abi_dir, prefix=".node-jni-", suffix=".so.zst", delete=False
             ) as tmp_archive:
-                tmp_archive.write(data)
                 archive_path = Path(tmp_archive.name)
+                tmp_archive.write(data)
             with tempfile.NamedTemporaryFile(
                 dir=abi_dir, prefix=".node-jni-", suffix=".so.tmp", delete=False
             ) as tmp_so:
