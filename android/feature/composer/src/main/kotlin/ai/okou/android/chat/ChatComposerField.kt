@@ -1516,11 +1516,12 @@ private fun ComposerInputCard(
             val feedbackCap = if (metrics.shortWindow || metrics.compactForIme) 140.dp else 280.dp
             val maxFeedbackHeight =
                 minOf(feedbackCap, (editorSpace - 48.dp).coerceAtLeast(metrics.minimumTextHeight))
+            // Quoted passages always stand above a full toolbar, even on a restored draft.
+            val expansion = { 1f }
             OkouComposerSurfaceLayout(
-                // Quoted passages always stand above a full toolbar row.
-                expansion = { 1f },
+                expansion = expansion,
                 open = true,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().sendSource(wiring.sendMotion, expansion),
                 openTop = 0.dp,
                 openBottom = FeedbackToolbarHeight,
                 contentInset = 0.dp,

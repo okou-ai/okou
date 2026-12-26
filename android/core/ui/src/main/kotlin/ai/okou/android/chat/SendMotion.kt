@@ -94,9 +94,9 @@ class SendMotion {
     private var activityAlpha by mutableFloatStateOf(1f)
     private var follow: ((Float) -> Unit)? = null
 
-    /** The editor's text as it is laid out and placed now, for [takeOff]. */
+    /** The placed composer and, for a plain draft, its text layout at [takeOff]. */
     internal var source: LayoutCoordinates? = null
-    internal var sourceText: () -> TextLayoutResult? = { null }
+    internal var sourceText: (() -> TextLayoutResult?)? = null
     internal var sourceExpansion: () -> Float = { 0f }
 
     /** The newest local message the transcript shows; the next one to appear is the one sent. */
@@ -132,7 +132,7 @@ class SendMotion {
 
     private fun departure(): Departure? {
         val editor = source?.takeIf { it.isAttached } ?: return null
-        val text = sourceText() ?: return null
+        val text = sourceText?.invoke() ?: return null
         val content = text.layoutInput.text
         if (content.isBlank() || content.length > LongestFlyingText) return null
         val left = (0 until text.lineCount).minOf(text::getLineLeft)
@@ -292,26 +292,26 @@ internal constructor(
 val LocalSendMotion = staticCompositionLocalOf<SendMotion?> { null }
 
 /**
- * Marks the editor's [text] itself, without its padding, as where a sent message starts, in a
- * composer currently showing [expansion], even if another message is still in flight. Once the text
- * has left, the editor stops drawing it before the draft is cleared.
+ * Records the displayed [expansion] even when the composer has no single text layout to fly. For
+ * plain drafts, mark the editor's [text] without its padding and hide it once it takes off.
  */
 fun Modifier.sendSource(
     motion: SendMotion?,
     expansion: () -> Float,
-    text: () -> TextLayoutResult?,
-): Modifier =
-    if (motion == null) this
-    else
-        onPlaced {
-            motion.source = it
-            motion.sourceText = text
-            motion.sourceExpansion = expansion
-        }
-            .graphicsLayer {
-                val left = motion.flight?.departure?.text?.layoutInput?.text
-                alpha = if (left != null && left == text()?.layoutInput?.text) 0f else 1f
-            }
+    text: (() -> TextLayoutResult?)? = null,
+): Modifier {
+    if (motion == null) return this
+    val source = onPlaced {
+        motion.source = it
+        motion.sourceText = text
+        motion.sourceExpansion = expansion
+    }
+    if (text == null) return source
+    return source.graphicsLayer {
+        val left = motion.flight?.departure?.text?.layoutInput?.text
+        alpha = if (left != null && left == text()?.layoutInput?.text) 0f else 1f
+    }
+}
 
 /** The empty editor's hint, which waits until the text on its way out has cleared it. */
 fun Modifier.sendHint(motion: SendMotion?): Modifier =

@@ -70,19 +70,24 @@ internal class ComposerSurfaceBehaviorTest : ActivityFileFixture() {
         test(model, target)
     }
 
+    private fun mountWithMotion(model: ChatComposerModel, target: ComposerTarget): SendMotion {
+        val motion = SendMotion()
+        compose.runOnUiThread { model.open(target) }
+        // Restore the draft before mounting so a quoted draft never places a plain field first.
+        waitMainIdle { model.uiState.value.journal != null }
+        compose.setSystemThemedContent {
+            CompositionLocalProvider(LocalSendMotion provides motion) {
+                ChatComposerField(model, target)
+            }
+            SendFlightOverlay(motion)
+        }
+        return motion
+    }
+
     @Test
     fun editingAndSendingAgainDuringTheFoldContinueFromTheVisibleHeight() =
         withDraftComposer { model ->
-            val target = ComposerTarget(CHAT_PERSONAL)
-            val motion = SendMotion()
-            compose.runOnUiThread { model.open(target) }
-            compose.setSystemThemedContent {
-                CompositionLocalProvider(LocalSendMotion provides motion) {
-                    ChatComposerField(model, target)
-                }
-                SendFlightOverlay(motion)
-            }
-            waitMainIdle { model.uiState.value.journal != null }
+            val motion = mountWithMotion(model, ComposerTarget(CHAT_PERSONAL))
             val closed = cardHeight()
             editor.performClick().performTextInput("First")
             keyboard(300)
@@ -123,6 +128,32 @@ internal class ComposerSurfaceBehaviorTest : ActivityFileFixture() {
         }
 
     @Test
+    fun sendingARestoredQuoteFoldsFromTheOpenSurface() {
+        val draft =
+            EditableComposerDraft(
+                dirty = true,
+                feedbackBlocks = listOf(ComposerFeedbackBlock("q", "Quoted message")),
+                textGaps = listOf(ComposerTextGap("before"), ComposerTextGap("after")),
+            )
+        withDraftComposer(draft) { model ->
+            val motion = mountWithMotion(model, ComposerTarget())
+            text("Quoted message").assertIsDisplayed()
+            compose.runWithManualClock {
+                desc(compose.activity.getString(UiR.string.composer_send)).performClick()
+                repeat(3) { nextFrameAndSettle() }
+                editor.assertExists()
+                val held = cardHeight()
+                assertTrue(held >= 116.dp)
+                compose.mainClock.advanceTimeUntil(1_000) { motion.fraction in 0.25f..0.65f }
+                val folding = cardHeight()
+                assertTrue(folding > 48.dp && folding < held)
+                advanceAndSettle(400)
+                assertEquals(48.dp, cardHeight())
+            }
+        }
+    }
+
+    @Test
     fun openingOnTheLandingFrameStartsFromTheFoldedHeight() {
         val motion = SendMotion()
         compose.setSystemThemedContent {
@@ -136,7 +167,7 @@ internal class ComposerSurfaceBehaviorTest : ActivityFileFixture() {
                 leading = { Box(Modifier.size(48.dp)) },
                 trailing = { Box(Modifier.size(48.dp)) },
             ) {
-                Box(Modifier.fillMaxWidth().sendSource(motion, expansion) { null })
+                Box(Modifier.fillMaxWidth().sendSource(motion, expansion))
             }
             SendFlightOverlay(motion)
         }
