@@ -304,20 +304,36 @@ that stops being ready.
     embedded-credential or other-scheme links plain text). Give failed launches
     [error priority](../shared/state-and-feedback.md#floating-feedback-and-undo)
     in the panel Snackbar.
-  - **Inline CID images & attachments:** Load authenticated inline draft images
+  - **Inline CID images:** Load authenticated inline draft images
     up to `280dp` tall (`250ms` skeleton `Loading image…`, styled
     `Image unavailable` on neutral `FieldFill` at `8dp` corners on failure),
     caching Outlook inline parts while unchanged and reloading Gmail inline
-    images/previews whenever Gmail replaces the draft message. Open previewable
-    attachments (images, PDFs, video, audio, and UTF-8
-    text/Markdown/JSON/CSV/TSV/log files up to `256 KiB`) in the full-screen
-    local viewer above the modal ([Image details](media-viewers.md#image-viewer)
-    for images, `Open with`, `Share file` / `Share image`, and `Save file` /
-    `Save image` once ready); keep unpreviewable or oversized files in the
-    adaptive panel (`Save` and `Open with`, reserving `Preview unavailable` for
-    unreadable files). Offer `Open in Gmail` / `Open in Outlook` via
+    images/previews whenever Gmail replaces the draft message.
+  - **Attachments:** Offer `Open in Gmail` / `Open in Outlook` via
     [External links](../shared/layout-and-navigation.md#external-links) when
     available. Cancel pending downloads when leaving.
+    - If the reported size exceeds `512 MiB`, keep the attachment in the
+      adaptive panel and show `File exceeds 512 MiB`. Skip the download and
+      omit `Save` and `Open with`.
+    - Open supported attachments in the full-screen local viewer above the
+      panel as they download. Use the shared viewers for
+      [images](media-viewers.md#image-viewer) (including `Image details`),
+      [PDFs](media-viewers.md#pdf-viewer), and
+      [video and audio](media-viewers.md#video-and-audio-playback).
+      Apply the individual preview limits for
+      [text and code](document-viewers.md#structured-text-code-and-configuration-documents),
+      [archives](document-viewers.md#archives), and
+      [SQLite databases](document-viewers.md#sqlite-databases).
+      For example, a downloadable `300 KiB` UTF-8 log opens full screen with
+      the first `256 KiB` and a truncation notice.
+    - Once the file is ready, the full-screen viewer’s available actions
+      (`Save file`, `Share file`, and `Open with`) use the complete original
+      even when the preview is truncated. Images use `Save image` and
+      `Share image`.
+    - Keep unsupported formats in the adaptive panel. After a successful
+      download, show `No preview is available for this file` with `Save` and
+      `Open with`. If the file is unavailable, show `Preview unavailable`
+      without either action.
   - **Reconnect:** When the provider account requires reconnection, open the
     connector reconnect panel exclusively (keeping verification alive if
     navigating away) and refresh the draft on verified success.
