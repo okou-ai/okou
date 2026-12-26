@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.57.3](https://github.com/okou-ai/okou/compare/desktop-v1.57.2...desktop-v1.57.3) (2026-12-26)
+
+
+### Refactoring
+
+* **local-agent:** remove legacy hook-based local-agent stack ([#59744](https://github.com/okou-ai/okou/issues/59744)) ([585b8cd](https://github.com/okou-ai/okou/commit/585b8cd4b28e52eb8fa80f13b2d99f548057ac44))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.57.2](https://github.com/okou-ai/okou/compare/desktop-v1.57.1...desktop-v1.57.2) (2026-12-26)
 
 

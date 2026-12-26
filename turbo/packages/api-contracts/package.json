@@ -1,6 +1,6 @@
 {
   "name": "@okouai/api-contracts",
-  "version": "3.111.1",
+  "version": "3.111.2",
   "private": true,
   "type": "module",
   "sideEffects": false,

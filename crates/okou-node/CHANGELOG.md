@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.49.1](https://github.com/okou-ai/okou/compare/okou-node-v1.49.0...okou-node-v1.49.1) (2026-12-26)
+
+
+### Refactoring
+
+* **local-agent:** remove legacy hook-based local-agent stack ([#59744](https://github.com/okou-ai/okou/issues/59744)) ([585b8cd](https://github.com/okou-ai/okou/commit/585b8cd4b28e52eb8fa80f13b2d99f548057ac44))
+
 ## [1.49.0](https://github.com/okou-ai/okou/compare/okou-node-v1.48.1...okou-node-v1.49.0) (2026-12-26)
 
 
