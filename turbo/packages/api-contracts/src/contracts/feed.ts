@@ -255,11 +255,8 @@ const suggestionSnapshotSchema = suggestionSchema.extend({
     feedbacks: array(snapshotFeedbackSchema).max(100),
   }),
 });
-const legacyFeedCardSchema = cardSuggestionSchema.or(
-  automationDisabledEventSchema,
-);
-export type ActiveFeedItem =
-  zInfer<typeof legacyFeedCardSchema> | PurchasedCreditExpiryEvent;
+const activeFeedCardSchema = cardSuggestionSchema.or(platformEventSchema);
+export type ActiveFeedItem = zInfer<typeof activeFeedCardSchema>;
 export function isPurchasedCreditExpiryEvent(
   item: ActiveFeedItem,
 ): item is PurchasedCreditExpiryEvent {
@@ -361,7 +358,8 @@ export const feedContract = c.router({
       200: object({
         unreadCount: number().int().nonnegative(),
         hasUnread: boolean(),
-        firstItem: legacyFeedCardSchema.nullable().optional(),
+        firstItem: activeFeedCardSchema.nullable().optional(),
+        // Older APIs and the installed iOS projection send the reminder separately.
         firstCreditExpiryReminder: purchasedCreditExpiryEventSchema.optional(),
       }),
       ...errors,
@@ -401,14 +399,14 @@ export const feedContract = c.router({
     headers: authHeadersSchema,
     query: object({
       type: feedItemTypeSchema.optional(),
-      // Installed clients opt in once they can render the billing event.
+      // Installed iOS readers opt in once they can render the billing event.
       creditExpiry: literal("1").optional(),
     }),
     responses: {
       200: object({
-        items: array(legacyFeedCardSchema).max(FEED_PAGE_SIZE),
-        // Ordered positions in the combined page. Keep installed readers' item
-        // envelopes intact and send each signed suggestion snapshot only once.
+        items: array(activeFeedCardSchema).max(FEED_PAGE_SIZE),
+        // Keep split reads until older APIs leave the rollback window (#60106).
+        // Installed iOS readers receive these positions via a transform (#60107).
         creditExpiryReminders: array(
           object({
             position: number()
