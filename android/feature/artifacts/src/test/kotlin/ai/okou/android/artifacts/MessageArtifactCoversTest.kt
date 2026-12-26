@@ -963,13 +963,17 @@ class MessageArtifactCoversTest {
         withArtifactCatalogModel { api, model, _ ->
             val pdfRef = "catrevpdf1.pdf"
             val pdfLink = "/artifacts/$pdfRef"
+            val audioRef = "catrevaud1.mp3"
+            val audioLink = "/artifacts/$audioRef"
             val siteRoot = "https://catrev-site.okou.app/"
             val coverUrl = api.server.url("/covers/catrev-pdf.png").toString()
             val siteCoverUrl = api.server.url("/covers/catrev-site.png").toString()
             val fileUrl = api.server.url("/downloads/catrev.pdf").toString()
+            val audioUrl = api.server.url("/downloads/catrev.mp3").toString()
             val coverBytes = pngOf(640, 480, Color.MAGENTA)
             val pdfLookups = AtomicInteger(0)
             val sitePreviewStatus = AtomicInteger(200)
+            val audioCatalogStatus = AtomicInteger(200)
 
             api.commandResponse = { req ->
                 when (req.requestUrl?.encodedPath) {
@@ -986,7 +990,24 @@ class MessageArtifactCoversTest {
                             )
                             .toJsonResponse()
                     }
+                    "/api/artifact-references/$audioRef" ->
+                        fileRefJson(
+                                audioUrl,
+                                "briefing.mp3",
+                                "audio/mpeg",
+                                512_000L,
+                                "77777777-7777-4777-8777-777777777702",
+                                "art-cat-audio",
+                            )
+                            .toJsonResponse()
                     "/api/artifacts/catalog/art-cat-pdf" -> MockResponse().setResponseCode(403)
+                    "/api/artifacts/catalog/art-cat-audio" ->
+                        if (audioCatalogStatus.get() != 200) {
+                            MockResponse().setResponseCode(audioCatalogStatus.get())
+                        } else {
+                            """{"id":"art-cat-audio","title":"Briefing Audio","kind":"file","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null,"sourceChatThreadId":null,"file":{"id":"77777777-7777-4777-8777-777777777702","filename":"briefing.mp3","contentType":"audio/mpeg","size":512000,"url":"$audioUrl","previewImageUrl":null}}"""
+                                .toJsonResponse()
+                        }
                     "/api/artifacts/catalog/art-cat-site" ->
                         websiteDetail("art-cat-site", "Catalog Site", "catrev-site")
                     "/api/host/sites/catrev-site/preview" ->
@@ -1001,16 +1022,26 @@ class MessageArtifactCoversTest {
 
             val covers = model.inlineImages.covers
             val chatPdfReq = MessageCoverRequest("chat-a", pdfLink, maxWidth = 640)
+            val chatAudioReq =
+                MessageCoverRequest("chat-a", audioLink, hasPicture = false, maxWidth = 0)
             val chatSiteReq = MessageCoverRequest("chat-a", siteRoot, maxWidth = 800)
             val activePdf =
                 covers
                     .observe(chatPdfReq)
                     .stateIn(backgroundScope, SharingStarted.Eagerly, covers.get(chatPdfReq))
+            val activeAudio =
+                covers
+                    .observe(chatAudioReq)
+                    .stateIn(backgroundScope, SharingStarted.Eagerly, covers.get(chatAudioReq))
             val activeSite =
                 covers
                     .observe(chatSiteReq)
                     .stateIn(backgroundScope, SharingStarted.Eagerly, covers.get(chatSiteReq))
             assertNotNull(activePdf.first { it.status == MessageCoverStatus.Ready }.bitmap)
+            assertEquals(
+                "briefing.mp3",
+                activeAudio.first { it.status == MessageCoverStatus.Missing }.filename,
+            )
             assertNotNull(activeSite.first { it.status == MessageCoverStatus.Ready }.bitmap)
 
             val lookupsBefore = pdfLookups.get()
@@ -1033,6 +1064,19 @@ class MessageArtifactCoversTest {
                 covers.observe(chatBPdf).first { it.status == MessageCoverStatus.Denied }.status,
             )
             assertEquals(lookupsBefore, pdfLookups.get())
+
+            model.select("art-cat-audio")
+            assertNotNull(
+                model
+                    .observePreview("art-cat-audio")
+                    .first { it?.content is ArtifactContent.Media }
+                    ?.content,
+            )
+            audioCatalogStatus.set(403)
+            assertNull(model.previewStore.renewMediaAccess("art-cat-audio"))
+            val deniedAudio = activeAudio.first { it.status == MessageCoverStatus.Denied }
+            assertNull(deniedAudio.filename)
+            assertNull(deniedAudio.sizeBytes)
 
             sitePreviewStatus.set(404)
             model.select("art-cat-site")

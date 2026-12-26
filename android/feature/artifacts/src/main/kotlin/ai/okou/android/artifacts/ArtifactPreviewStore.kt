@@ -1115,10 +1115,13 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                 updatePreview(id) {
                     if (isFullScreenMedia || uploadedVisual) forgetImage(this)
                     else previews.remove(id)
+                    val inlineSource = target.inlineRevokeSource
                     if (uploadedVisual) {
-                        inlineImages.revoke(target.inlineRevokeSource ?: id, errorType)
-                    } else {
-                        target.inlineRevokeSource?.let { inlineImages.revoke(it, errorType) }
+                        inlineImages.revoke(inlineSource ?: id, errorType)
+                    } else if (inlineSource != null) {
+                        inlineImages.revoke(inlineSource, errorType)
+                    } else if (target is PreviewTarget.Artifact) {
+                        revokeCatalogArtifact(target.rawId, info, errorType)
                     }
                     copy(
                         info = info.takeUnless { stage == ReadStage.Unverified },
