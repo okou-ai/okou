@@ -202,6 +202,11 @@ class MailDraftModel(
         Delete,
     }
 
+    private class ActiveWrite(val action: Write) {
+        // A lazy detail or another batch can confirm this member before the response arrives.
+        var confirmedStatus: MailDraftStatus? = null
+    }
+
     data class Entry(
         val draft: MailDraft? = null,
         val error: Error? = null,
@@ -422,7 +427,7 @@ class MailDraftModel(
     private val gmailReads = mutableMapOf<String, Job>()
     private val openReviews = mutableSetOf<String>()
     // A batch can own a draft before its detail or a second batch's summary has loaded.
-    private val activeWrites = mutableMapOf<String, Write>()
+    private val activeWrites = mutableMapOf<String, ActiveWrite>()
     private var checkpoint: GmailBatchSelection? = null
 
     internal fun chooseGmail(review: GmailReview, choice: GmailChoice) =
@@ -1404,6 +1409,9 @@ class MailDraftModel(
     private fun unconfirmedReadError(id: String): Error? =
         if (id in activeWrites) null else unconfirmedWrites[id]?.unconfirmedError
 
+    private fun hasDispatchedWrite(id: String): Boolean =
+        id in unconfirmedWrites || activeWrites[id]?.confirmedStatus != null
+
     private fun resolvePendingWrite(
         id: String,
         status: MailDraftStatus,
@@ -1419,7 +1427,10 @@ class MailDraftModel(
                     pending == PendingWrite.OutlookDeleteAcknowledged && canVerifyOutlookDelete
                 MailDraftStatus.SENDING -> false
             }
-        if (resolved) unconfirmedWrites.remove(id)
+        if (resolved) {
+            unconfirmedWrites.remove(id)
+            activeWrites[id]?.confirmedStatus = status
+        }
         return resolved
     }
 
@@ -1441,7 +1452,7 @@ class MailDraftModel(
         BatchMemberReview(
             summary = this,
             error = error ?: retainedError(existing?.error) { existing?.summary == this },
-            writing = activeWrites[id],
+            writing = activeWrites[id]?.action,
         )
 
     private fun acceptBatchReviewItem(
@@ -1807,7 +1818,7 @@ class MailDraftModel(
         if (draft == null) {
             applyDetailStatus(id, summary.status, error, summary)
         } else if (drafts.isVisible(id) || existing != null || isPinnedByBatchSendCheck(id)) {
-            put(id, Entry(draft, error, writing = activeWrites[id]))
+            put(id, Entry(draft, error, writing = activeWrites[id]?.action))
         } else {
             pruneBatchReviewSelectionsForDraft(id)
             reconcileDraftReview(id)
@@ -2069,7 +2080,7 @@ class MailDraftModel(
 
     private inline fun updateFailedDraft(id: String, change: (Entry) -> Entry) {
         if (drafts.isVisible(id) || id in mutable.value || isPinnedByBatchSendCheck(id)) {
-            put(id, change(mutable.value[id] ?: Entry(writing = activeWrites[id])))
+            put(id, change(mutable.value[id] ?: Entry(writing = activeWrites[id]?.action)))
         } else {
             pruneBatchReviewSelectionsForDraft(id)
             reconcileDraftReview(id)
@@ -2196,6 +2207,17 @@ class MailDraftModel(
             var authFailed = false
             val refreshIds = linkedSetOf<String>()
             val suppressPendingRefresh = linkedSetOf<String>()
+            fun countConfirmedSend(id: String): Boolean {
+                when (activeWrites[id]?.confirmedStatus) {
+                    MailDraftStatus.SENT -> sent++
+                    MailDraftStatus.QUEUED -> queued++
+                    MailDraftStatus.DELETED -> deleted++
+                    else -> return false
+                }
+                clearedIds += id
+                return true
+            }
+
             try {
                 val byId =
                     if (sequential) null
@@ -2230,7 +2252,7 @@ class MailDraftModel(
                                             id,
                                             MailDraftBatchSendOutcome.RATE_LIMITED,
                                         )
-                                    id !in unconfirmedWrites || error.rejectsReviewedSend() ->
+                                    !hasDispatchedWrite(id) || error.rejectsReviewedSend() ->
                                         MailDraftBatchSendResult(
                                             id,
                                             MailDraftBatchSendOutcome.FAILED,
@@ -2239,7 +2261,15 @@ class MailDraftModel(
                                 }
                             }
                         }
-                    when (item?.outcome) {
+                    val outcome = item?.outcome
+                    if (
+                        outcome == null ||
+                            outcome == MailDraftBatchSendOutcome.QUEUED ||
+                            outcome == MailDraftBatchSendOutcome.SENDING
+                    ) {
+                        if (countConfirmedSend(id)) continue
+                    }
+                    when (outcome) {
                         MailDraftBatchSendOutcome.SENT -> {
                             val draft = item.mailDraft
                             if (draft != null) {
@@ -2322,7 +2352,6 @@ class MailDraftModel(
                             refreshIds += id
                         }
                         null -> {
-                            setMemberError(batchId, id, Error.SendUnconfirmed)
                             awaitingConfirmation++
                             clearedIds += id
                         }
@@ -2353,10 +2382,10 @@ class MailDraftModel(
                     }
                     else -> {
                         for (id in activeIds) {
-                            setMemberError(batchId, id, Error.SendUnconfirmed)
+                            if (countConfirmedSend(id)) continue
+                            awaitingConfirmation++
                             clearedIds += id
                         }
-                        awaitingConfirmation += activeIds.size
                         report(error)
                     }
                 }
@@ -2630,67 +2659,45 @@ class MailDraftModel(
                             clearedIds += id
                             allowPendingRefresh = false
                         } else {
-                            unconfirmedWrites[id] = PendingWrite.Delete
-                            service.delete(id)
-                        }
-                        if (summary.provider == MailDraftProvider.OUTLOOK) {
-                            acknowledgeOutlookDelete(id)
-                            try {
-                                val verified = permits.withPermit { service.get(id) }
-                                currentCoroutineContext().ensureActive()
-                                acceptWriteDraft(id, verified)
+                            val status = deleteDirect(id, summary.provider)
+                            if (status != null) {
+                                if (status == MailDraftStatus.DELETED) discarded++ else skipped++
                                 allowPendingRefresh = false
-                                when {
-                                    verified.status == MailDraftStatus.DELETED -> {
-                                        discarded++
-                                        clearedIds += id
-                                    }
-                                    verified.status != MailDraftStatus.DRAFT -> {
-                                        skipped++
-                                        clearedIds += id
-                                    }
-                                    verified.needsReconnect -> {
-                                        failed++
-                                        clearedIds += id
-                                    }
-                                    else -> {
-                                        failed++
-                                    }
-                                }
-                            } catch (error: ApiFailure) {
-                                currentCoroutineContext().ensureActive()
-                                readFailure(id, error)
-                                awaitingConfirmation++
                                 clearedIds += id
-                                when {
-                                    error.isMailRateLimited() -> {
-                                        rateLimited = true
-                                        allowPendingRefresh = false
-                                        stopLoop = true
+                            } else {
+                                try {
+                                    val verified = verifyOutlookDelete(id)
+                                    allowPendingRefresh = false
+                                    when (verified.status) {
+                                        MailDraftStatus.DELETED -> discarded++
+                                        MailDraftStatus.DRAFT -> failed++
+                                        else -> skipped++
                                     }
-                                    error.isAuthorizationLostFailure() -> {
-                                        authStopped = true
-                                        allowPendingRefresh = false
-                                        stopLoop = true
+                                    if (
+                                        verified.status != MailDraftStatus.DRAFT ||
+                                            verified.needsReconnect
+                                    ) {
+                                        clearedIds += id
+                                    }
+                                } catch (error: ApiFailure) {
+                                    currentCoroutineContext().ensureActive()
+                                    readFailure(id, error)
+                                    awaitingConfirmation++
+                                    clearedIds += id
+                                    when {
+                                        error.isMailRateLimited() -> {
+                                            rateLimited = true
+                                            allowPendingRefresh = false
+                                            stopLoop = true
+                                        }
+                                        error.isAuthorizationLostFailure() -> {
+                                            authStopped = true
+                                            allowPendingRefresh = false
+                                            stopLoop = true
+                                        }
                                     }
                                 }
                             }
-                        } else if (summary.gmailReview == null) {
-                            val loadedDraft = mutable.value[id]?.draft
-                            if (loadedDraft != null) {
-                                acceptWriteDraft(
-                                    id,
-                                    loadedDraft.copy(
-                                        status = MailDraftStatus.DELETED,
-                                        detailAvailable = false,
-                                    ),
-                                )
-                            } else {
-                                applyBatchMemberStatus(id, MailDraftStatus.DELETED)
-                            }
-                            allowPendingRefresh = false
-                            discarded++
-                            clearedIds += id
                         }
                     } catch (error: ApiFailure) {
                         currentCoroutineContext().ensureActive()
@@ -2713,7 +2720,7 @@ class MailDraftModel(
                                 stopLoop = true
                             }
                             (if (summary.gmailReview != null)
-                                id !in unconfirmedWrites || error.rejectsReviewedSend()
+                                !hasDispatchedWrite(id) || error.rejectsReviewedSend()
                             else error.isDefinitivelyRejectedMailWrite()) -> {
                                 unconfirmedWrites.remove(id)
                                 setMemberError(batchId, id, Error.WriteRejected)
@@ -2722,8 +2729,11 @@ class MailDraftModel(
                                 refreshIds += id
                             }
                             else -> {
-                                setMemberError(batchId, id, Error.DeleteUnconfirmed)
-                                awaitingConfirmation++
+                                when (activeWrites[id]?.confirmedStatus) {
+                                    MailDraftStatus.DELETED -> discarded++
+                                    MailDraftStatus.SENT -> skipped++
+                                    else -> awaitingConfirmation++
+                                }
                                 clearedIds += id
                                 report(error)
                             }
@@ -2812,11 +2822,35 @@ class MailDraftModel(
         pruneBatchReviewSelections()
     }
 
-    private fun acknowledgeOutlookDelete(id: String) {
+    // A null result means Outlook acknowledged the request but still needs verification.
+    private suspend fun deleteDirect(id: String, provider: MailDraftProvider): MailDraftStatus? {
+        unconfirmedWrites[id] = PendingWrite.Delete
+        service.delete(id)
+        activeWrites[id]?.confirmedStatus?.let {
+            return it
+        }
+        if (provider != MailDraftProvider.OUTLOOK) {
+            val draft = mutable.value[id]?.draft
+            if (draft == null) applyBatchMemberStatus(id, MailDraftStatus.DELETED)
+            else
+                acceptWriteDraft(
+                    id,
+                    draft.copy(status = MailDraftStatus.DELETED, detailAvailable = false),
+                )
+            return MailDraftStatus.DELETED
+        }
         // Only a read started after the acknowledgement can prove the draft survived.
         cancelRead(id)
         markWriteForActiveStreams(id)
         unconfirmedWrites[id] = PendingWrite.OutlookDeleteAcknowledged
+        return null
+    }
+
+    private suspend fun verifyOutlookDelete(id: String): MailDraft {
+        val verified = permits.withPermit { service.get(id) }
+        currentCoroutineContext().ensureActive()
+        acceptWriteDraft(id, verified)
+        return verified
     }
 
     private fun markWriteForActiveStreams(id: String) {
@@ -2826,7 +2860,7 @@ class MailDraftModel(
     }
 
     private fun beginWrites(ids: List<String>, action: Write) {
-        for (id in ids) activeWrites[id] = action
+        for (id in ids) activeWrites[id] = ActiveWrite(action)
         for (id in ids) {
             mutable.value[id]?.let { entry ->
                 val writing =
@@ -2922,6 +2956,11 @@ class MailDraftModel(
                                 if (sending) GmailAction.Send else GmailAction.Trash,
                             )
                         else sendDirect(id)
+                    if (
+                        activeWrites[id]?.confirmedStatus != null &&
+                            result?.status?.isTerminal != true
+                    )
+                        return@launch
                     if (result == null) {
                         unconfirmedWrites.remove(id)
                         return@launch
@@ -2941,29 +2980,26 @@ class MailDraftModel(
                         unconfirmedWrites.remove(id)
                     }
                     acceptWriteDraft(id, result)
-                } else {
-                    unconfirmedWrites[id] = PendingWrite.Delete
-                    service.delete(id)
-                    if (fresh.provider == MailDraftProvider.OUTLOOK) {
-                        acknowledgeOutlookDelete(id)
-                        // The endpoint can acknowledge a delete when Outlook requires reconnecting.
-                        try {
-                            val result = permits.withPermit { service.get(id) }
-                            currentCoroutineContext().ensureActive()
-                            acceptWriteDraft(id, result)
-                        } catch (error: ApiFailure) {
-                            currentCoroutineContext().ensureActive()
-                            readFailure(id, error)
-                        }
-                    } else {
-                        acceptWriteDraft(
-                            id,
-                            fresh.copy(status = MailDraftStatus.DELETED, detailAvailable = false),
-                        )
+                } else if (deleteDirect(id, fresh.provider) == null) {
+                    // The endpoint can acknowledge a delete when Outlook requires reconnecting.
+                    try {
+                        verifyOutlookDelete(id)
+                    } catch (error: ApiFailure) {
+                        currentCoroutineContext().ensureActive()
+                        readFailure(id, error)
                     }
                 }
             } catch (error: ApiFailure) {
-                if (gmailReview && id !in unconfirmedWrites) {
+                if (
+                    activeWrites[id]?.confirmedStatus != null &&
+                        !error.isMailRateLimited() &&
+                        !error.isDefinitivelyRejectedMailWrite()
+                ) {
+                    currentCoroutineContext().ensureActive()
+                    report(error)
+                    return@launch
+                }
+                if (gmailReview && !hasDispatchedWrite(id)) {
                     currentCoroutineContext().ensureActive()
                     readFailure(id, error)
                     return@launch

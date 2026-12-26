@@ -514,6 +514,92 @@ class MailDraftBounceModelTest {
 
 class MailDraftSendReadbackTest {
     @Test
+    fun aSingleSendKeepsTheConfirmationFromANewBatch() = mailTest {
+        val draft = outlookDraft()
+        fixture[secondMailId] = draft
+        activateReviewing(secondMailId)
+        val response = SuspendGate()
+        completeOnExit(response.release) {
+            fixture.onSend = {
+                response.hold()
+                draft.copy(status = Status.SENDING)
+            }
+            step { model.send(secondMailId, draft) }
+            response.started.await()
+            fixture.reviewStreamHandler = {
+                flow {
+                    emit(
+                        MailReviewItem(
+                            secondMailId,
+                            draft.copy(status = Status.SENT).toReviewDraft(),
+                        ),
+                    )
+                }
+            }
+            idle { model.activateBatch(mailBatchId, reviewing = true) }
+            assertLocked(secondMailId, Status.SENT, noError = true)
+            idle { response.release.complete(Unit) }
+        }
+        assertLocked(secondMailId, Status.SENT, noError = true)
+        assertEquals(listOf(secondMailId), fixture.sends)
+    }
+
+    @Test
+    fun aLostBatchResponseKeepsOnlyUnverifiedSendsUnconfirmed() = mailTest {
+        fixture[thirdMailId] = outlookDraft()
+        idle { model.activateBatch(mailBatchId, reviewing = true) }
+        val response = SuspendGate()
+        completeOnExit(response.release) {
+            fixture.onSendBatch = {
+                response.hold()
+                throw lostResponse()
+            }
+            val ids = listOf(firstMailId, secondMailId, thirdMailId)
+            step { model.sendBatch(mailBatchId, ids) }
+            response.started.await()
+            fixture[firstMailId] = fixture[firstMailId].copy(status = Status.SENT)
+            fixture[secondMailId] = fixture[secondMailId].copy(status = Status.QUEUED)
+            activateReviewing(*ids.toTypedArray())
+            idle { response.release.complete(Unit) }
+        }
+        assertLocked(firstMailId, Status.SENT, noError = true)
+        assertLocked(secondMailId, Status.QUEUED, noError = true)
+        assertSendLocked(thirdMailId)
+        batchResult().assertFields(sent = 1, queued = 1, awaitingConfirmation = 1)
+        val rows = model.batchMemberReviews.value.getValue(mailBatchId)
+        assertNull(rows.getValue(firstMailId).error)
+        assertNull(rows.getValue(secondMailId).error)
+        assertEquals(MailError.SendUnconfirmed, rows.getValue(thirdMailId).error)
+    }
+
+    @Test
+    fun aLateInFlightReceiptCannotUndoAnAlreadyObservedSend() = mailTest {
+        val outlook = outlookDraft()
+        fixture[thirdMailId] = outlook
+        idle { model.activateBatch(mailBatchId, reviewing = true) }
+        val response =
+            holdSendBatch(
+                sendResult(firstMailId, Outcome.SENT),
+                sendResult(secondMailId, Outcome.QUEUED),
+                sendResult(thirdMailId, Outcome.SENDING, outlook.copy(status = Status.SENDING)),
+            )
+        val ids = listOf(firstMailId, secondMailId, thirdMailId)
+        completeOnExit(response) {
+            step { model.sendBatch(mailBatchId, ids) }
+            for (id in ids) fixture[id] = fixture[id].copy(status = Status.SENT)
+            activateReviewing(secondMailId, thirdMailId)
+            idle { response.complete(Unit) }
+        }
+        for (id in listOf(secondMailId, thirdMailId)) {
+            assertLocked(id, Status.SENT, noError = true)
+            val row = model.batchMemberReviews.value.getValue(mailBatchId).getValue(id)
+            assertEquals(Status.SENT, row.summary?.status)
+            assertNull(row.error)
+        }
+        batchResult().assertFields(sent = 3, queued = 0, awaitingConfirmation = 0)
+    }
+
+    @Test
     fun aFreshDetailRecoversAFailedSummaryButNotAnUnavailableBatchRow() = mailTest {
         fun row(id: String) = model.batchMemberReviews.value.getValue(mailBatchId).getValue(id)
         fixture.reviewStreamHandler = {
@@ -1424,6 +1510,31 @@ class MailDraftBulkModelTest {
 }
 
 class MailDraftQueuedDiscardTest {
+    @Test
+    fun aLateOrLostDeleteResponseKeepsAnAlreadyObservedDeletion() = runTest {
+        for (acknowledged in listOf(false, true)) {
+            withMailScope {
+                fixture[secondMailId] = outlookDraft()
+                idle { model.activateBatch(mailBatchId, reviewing = true) }
+                val response = SuspendGate()
+                completeOnExit(response.release) {
+                    fixture.beforeDelete = { response.hold() }
+                    if (!acknowledged) fixture.deleteFailure = { lostResponse() }
+                    step { model.discardBatch(mailBatchId, listOf(secondMailId)) }
+                    response.started.await()
+                    fixture[secondMailId] =
+                        fixture[secondMailId].copy(status = Status.DELETED, detailAvailable = false)
+                    activateReviewing(secondMailId)
+                    idle { response.release.complete(Unit) }
+                }
+                assertLocked(secondMailId, Status.DELETED, noError = true)
+                batchResult().assertFields(discarded = 1, awaitingConfirmation = 0)
+                assertEquals(listOf(secondMailId), fixture.deletes)
+                assertEquals(listOf(secondMailId), fixture.reads)
+            }
+        }
+    }
+
     @Test
     fun openingAQueuedDiscardKeepsBothIndividualWritesBlocked() = mailTest {
         fixture[secondMailId] = outlookDraft()

@@ -261,6 +261,9 @@ that stops being ready.
     `couldn’t be confirmed`, `not sent`, `skipped`, rate-limit guidance),
     keeping failed/rate-limited/not-started drafts selected for retry while
     deselecting resolved or unconfirmed ones without triggering reload storms.
+    If detail or another batch confirms a send or discard while the request is
+    running, the row and batch counts keep that result even if the response is
+    lost or still shows the operation in progress.
   - **Bulk Discard:** Confirms destructively (`Discard N drafts?` / `Move to
     Trash` noting sent emails are unaffected), deletes selected drafts
     sequentially with live progress (`Discarding X of Y…`, preserving Outlook
