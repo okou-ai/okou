@@ -1059,7 +1059,7 @@ miss, probe error, Rust/NDK change, or fork/Dependabot PR, `node` runs
 `android-node.yml` and downstream jobs download its `node-jni-*` artifacts as
 before. `ci-gate-android` accepts `node=skipped` strictly when `detect` proved
 a 3-ABI R2 hit with a valid 64-hex digest and all downstream jobs succeeded
-(or when checks are unneeded / bypassed). Device shards, Release smoke, Play,
+(or when checks are unneeded, bypassed, or reused). Device shards, Release smoke, Play,
 captures and signed builds pass the merged directory to Gradle
 via `okouNodeJniDir`. Gradle checks all three libraries during variant
 configuration. Only `arm64-v8a` libraries go into the Release APK.

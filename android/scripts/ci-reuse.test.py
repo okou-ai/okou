@@ -102,7 +102,7 @@ def make_step(name: str, conclusion: str = "success", status: str = "completed")
     return {"name": name, "status": status, "conclusion": conclusion}
 
 
-def make_full_jobs(*, include_shallow: bool = False) -> list[dict]:
+def make_full_jobs(*, include_shallow: bool = False, node_r2_hit: bool = False) -> list[dict]:
     module_steps = [
         make_step("Run Spotless and module tests"),
         make_step("Check core JVM test class size"),
@@ -113,16 +113,22 @@ def make_full_jobs(*, include_shallow: bool = False) -> list[dict]:
         module_steps.append(
             make_step("Verify dependency discovery with shallow history", conclusion="skipped")
         )
+    detect_steps = [
+        make_step("Verify change detection and scripts"),
+        make_step("Select Android checks"),
+        make_step("Verify Android CI reuse script"),
+    ]
+    if node_r2_hit:
+        detect_steps.append(make_step("Probe prebuilt native libraries in R2"))
+        native_consumer_step = make_step("Restore prebuilt native libraries from R2")
+    else:
+        native_consumer_step = make_step("Fetch native libraries built for this run")
     jobs = [
         {
             "name": "detect",
             "status": "completed",
             "conclusion": "success",
-            "steps": [
-                make_step("Verify change detection and scripts"),
-                make_step("Select Android checks"),
-                make_step("Verify Android CI reuse script"),
-            ],
+            "steps": detect_steps,
         },
         {
             "name": "module-tests",
@@ -152,13 +158,13 @@ def make_full_jobs(*, include_shallow: bool = False) -> list[dict]:
             "name": "release-smoke-apk",
             "status": "completed",
             "conclusion": "success",
-            "steps": [make_step("Smoke-test the optimized Release APK")],
+            "steps": [native_consumer_step, make_step("Smoke-test the optimized Release APK")],
         },
         {
             "name": "release-smoke-aab",
             "status": "completed",
             "conclusion": "success",
-            "steps": [make_step("Smoke-test the optimized Play AAB")],
+            "steps": [native_consumer_step, make_step("Smoke-test the optimized Play AAB")],
         },
         {
             "name": "ci-gate-android",
@@ -182,22 +188,32 @@ def make_full_jobs(*, include_shallow: bool = False) -> list[dict]:
                 ],
             }
         )
-    for abi in ("arm64-v8a", "armeabi-v7a", "x86_64"):
+    if node_r2_hit:
         jobs.append(
             {
-                "name": f"node / build ({abi})",
+                "name": "node",
                 "status": "completed",
-                "conclusion": "success",
-                "steps": [make_step("Validate immutable source")],
+                "conclusion": "skipped",
+                "steps": [],
             }
         )
+    else:
+        for abi in ("arm64-v8a", "armeabi-v7a", "x86_64"):
+            jobs.append(
+                {
+                    "name": f"node / build ({abi})",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "steps": [make_step("Validate immutable source")],
+                }
+            )
     for shard in range(3):
         jobs.append(
             {
                 "name": f"instrumentation ({shard})",
                 "status": "completed",
                 "conclusion": "success",
-                "steps": [make_step("Run Debug device test shard")],
+                "steps": [native_consumer_step, make_step("Run Debug device test shard")],
             }
         )
     return jobs
@@ -883,27 +899,29 @@ class CiReuseResolveTest(unittest.TestCase):
             self.assertEqual(local_commit_stdout(self.main_0), "")
 
     def test_reuses_verified_merge_group_run_with_shallow_discovery(self):
-        state: dict = {}
-        self.register_candidate(
-            state,
-            artifact_id=11,
-            run_id=5002,
-            event="merge_group",
-            commit_sha=self.prev_mq,
-            run_head_sha=self.prev_mq,
-            head_branch=f"gh-readonly-queue/main/pr-42-{self.main_0}",
-            jobs=make_full_jobs(include_shallow=True),
-        )
-        res = self.run_resolve(state, shallow="true")
-        self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertEqual(
-            parse_kv(res.stdout),
-            {
-                "reused-ci": "true",
-                "reused-run-id": "5002",
-                "reused-sha": self.prev_mq,
-            },
-        )
+        for node_r2_hit in (False, True):
+            with self.subTest(node_r2_hit=node_r2_hit):
+                state: dict = {}
+                self.register_candidate(
+                    state,
+                    artifact_id=11,
+                    run_id=5002,
+                    event="merge_group",
+                    commit_sha=self.prev_mq,
+                    run_head_sha=self.prev_mq,
+                    head_branch=f"gh-readonly-queue/main/pr-42-{self.main_0}",
+                    jobs=make_full_jobs(include_shallow=True, node_r2_hit=node_r2_hit),
+                )
+                res = self.run_resolve(state, shallow="true")
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertEqual(
+                    parse_kv(res.stdout),
+                    {
+                        "reused-ci": "true",
+                        "reused-run-id": "5002",
+                        "reused-sha": self.prev_mq,
+                    },
+                )
 
     def test_reuses_pr_run_after_live_pr_head_advances_and_with_non_utf8_commit_header(self):
         # GitHub mutates run.pull_requests[].head.sha to the PR's current live head when
@@ -955,6 +973,26 @@ class CiReuseResolveTest(unittest.TestCase):
                     make_step("Verify Android CI reuse script", conclusion="skipped"),
                 ]
 
+        missing_node_r2_probe_jobs = make_full_jobs(node_r2_hit=True)
+        for job in missing_node_r2_probe_jobs:
+            if job["name"] == "detect":
+                job["steps"] = [
+                    make_step("Verify change detection and scripts"),
+                    make_step("Select Android checks"),
+                    make_step("Verify Android CI reuse script"),
+                    make_step("Probe prebuilt native libraries in R2", conclusion="skipped"),
+                ]
+
+        missing_node_r2_restore_jobs = make_full_jobs(node_r2_hit=True)
+        for job in missing_node_r2_restore_jobs:
+            if job["name"] == "release-smoke-aab":
+                job["steps"] = [make_step("Smoke-test the optimized Play AAB")]
+
+        missing_node_fetch_jobs = make_full_jobs(node_r2_hit=False)
+        for job in missing_node_fetch_jobs:
+            if job["name"] == "instrumentation (1)":
+                job["steps"] = [make_step("Run Debug device test shard")]
+
         cases = [
             ("fork-repo", {"head_repo": "attacker/okou", "head_repo_id": 2002}, "false", None),
             ("dependabot-actor", {"actor": "dependabot[bot]"}, "false", None),
@@ -979,6 +1017,9 @@ class CiReuseResolveTest(unittest.TestCase):
             ),
             ("bypass-or-reused-run", {"jobs": make_skipped_build_jobs()}, "false", None),
             ("missing-reuse-script-test-step", {"jobs": missing_reuse_test_jobs}, "false", None),
+            ("missing-node-r2-probe", {"jobs": missing_node_r2_probe_jobs}, "false", None),
+            ("missing-node-r2-restore", {"jobs": missing_node_r2_restore_jobs}, "false", None),
+            ("missing-node-fetch-step", {"jobs": missing_node_fetch_jobs}, "false", None),
             ("wrong-workflow", {"workflow_path": ".github/workflows/other.yml"}, "false", None),
             ("failed-run", {"conclusion": "failure"}, "false", None),
             ("skipped-shard", {"jobs": failed_shard_jobs}, "false", None),

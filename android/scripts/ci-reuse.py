@@ -77,6 +77,11 @@ REQUIRED_ANCHOR_PATHS = frozenset(
 )
 
 SHALLOW_DISCOVERY_STEP = "Verify dependency discovery with shallow history"
+NODE_PROBE_STEP = "Probe prebuilt native libraries in R2"
+NODE_FETCH_STEP = "Fetch native libraries built for this run"
+NODE_R2_RESTORE_STEP = "Restore prebuilt native libraries from R2"
+NODE_MATRIX_PREFIX = "node / build ("
+NODE_MATRIX_STEPS = ("Validate immutable source",)
 
 REQUIRED_SINGLETON_JOBS = {
     "detect": (
@@ -109,7 +114,6 @@ REQUIRED_MATRIX_FAMILIES = {
         "Run Debug JVM test shard",
         "Check JVM test class size",
     ),
-    "node / build (": ("Validate immutable source",),
     "instrumentation (": ("Run Debug device test shard",),
 }
 
@@ -417,6 +421,7 @@ def verify_jobs(
             raise ValueError("Malformed jobs API page")
         jobs.extend(job for job in page["jobs"] if isinstance(job, dict))
 
+    singleton_jobs: dict[str, dict] = {}
     for job_name, required_steps in REQUIRED_SINGLETON_JOBS.items():
         matches = [job for job in jobs if job.get("name") == job_name]
         if len(matches) != 1:
@@ -432,7 +437,9 @@ def verify_jobs(
         for step_name in steps_to_check:
             if not step_succeeded(job, step_name):
                 raise ValueError(f"Job {job_name} did not pass required step {step_name!r}")
+        singleton_jobs[job_name] = job
 
+    matrix_jobs: dict[str, list[dict]] = {}
     for prefix, required_steps in REQUIRED_MATRIX_FAMILIES.items():
         matches = [
             job
@@ -459,6 +466,61 @@ def verify_jobs(
                     raise ValueError(
                         f"Matrix job {name!r} did not pass required step {step_name!r}"
                     )
+        matrix_jobs[prefix] = matches
+
+    node_matrix_jobs = [
+        job
+        for job in jobs
+        if isinstance(job.get("name"), str)
+        and job["name"].startswith(NODE_MATRIX_PREFIX)
+        and job["name"].endswith(")")
+    ]
+    node_singleton_jobs = [job for job in jobs if job.get("name") == "node"]
+    native_consumers = [
+        singleton_jobs["release-smoke-apk"],
+        singleton_jobs["release-smoke-aab"],
+        *matrix_jobs["instrumentation ("],
+    ]
+    if node_matrix_jobs:
+        if node_singleton_jobs:
+            raise ValueError("Unexpected skipped node job alongside node / build matrix jobs")
+        seen_node_names = set()
+        for job in node_matrix_jobs:
+            name = job["name"]
+            if name in seen_node_names:
+                raise ValueError(f"Duplicate matrix job name {name!r}")
+            seen_node_names.add(name)
+            if job.get("status") != "completed" or job.get("conclusion") != "success":
+                raise ValueError(
+                    f"Matrix job {name!r} did not succeed "
+                    f"(status={job.get('status')}, conclusion={job.get('conclusion')})"
+                )
+            for step_name in NODE_MATRIX_STEPS:
+                if not step_succeeded(job, step_name):
+                    raise ValueError(
+                        f"Matrix job {name!r} did not pass required step {step_name!r}"
+                    )
+        required_consumer_step = NODE_FETCH_STEP
+    else:
+        if (
+            len(node_singleton_jobs) != 1
+            or node_singleton_jobs[0].get("status") != "completed"
+            or node_singleton_jobs[0].get("conclusion") != "skipped"
+        ):
+            raise ValueError(
+                "Missing successful node / build matrix or skipped node R2 fast path"
+            )
+        if not step_succeeded(singleton_jobs["detect"], NODE_PROBE_STEP):
+            raise ValueError(
+                f"Job detect did not pass required step {NODE_PROBE_STEP!r} for R2 node fast path"
+            )
+        required_consumer_step = NODE_R2_RESTORE_STEP
+
+    for consumer in native_consumers:
+        if not step_succeeded(consumer, required_consumer_step):
+            raise ValueError(
+                f"Job {consumer.get('name')!r} did not pass required step {required_consumer_step!r}"
+            )
 
 
 def verify_candidate(
