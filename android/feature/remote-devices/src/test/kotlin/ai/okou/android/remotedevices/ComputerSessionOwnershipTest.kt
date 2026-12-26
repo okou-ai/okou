@@ -831,4 +831,75 @@ internal class ComputerSessionOwnershipTest : RemoteDeviceDirectoryFixture() {
         store.clear()
         assertNull(clearedModel.viewer.page.value)
     }
+
+    @Test
+    fun narrowedCatalogViewerRefreshesOwnHostPresenceOnReloadAndCanReconnect() = runHarness { h ->
+        var target = sessionDevice(id = "dev-target", desktopHost = "t-d1", terminalHost = "t-t1")
+        val other =
+            sessionDevice(id = "dev-other", desktopHost = "other-d", terminalHost = "other-t")
+        var targetOnline = true
+        val recording = RecordingSessionAccess()
+        h.service.sessions = recording
+        h.service.listDevicesHandler = { listOf(target, other) }
+        h.service.hostStatusHandler = { hostId ->
+            val live =
+                if (hostId.startsWith("t-") && !targetOnline) RemoteDeviceHostLiveState.Offline
+                else RemoteDeviceHostLiveState.Online
+            RemoteDeviceHostPresence(live, "2026-12-25T10:10:00Z")
+        }
+        runStep {
+            h.model.setOpen(open = true, catalogOpen = true, catalogInScope = true)
+            h.model.select(other.id)
+        }
+
+        // Start a Catalog-origin session on dev-target while dev-other is selected, then narrow.
+        val (_, initialJob) =
+            launchSession(h, target.id, ComputerMode.Desktop, ComputerSessionOrigin.Catalog)
+        assertEquals("t-d1", (h.model.viewer.page.value as ComputerViewerState.Active).host)
+        runStep { h.model.setOpen(open = true, catalogOpen = false, catalogInScope = true) }
+
+        // Pause puts the viewer into Recovery; while paused the host reconnects with new host IDs.
+        runStep { h.model.foregroundChanged(false) }
+        assertTrue(initialJob.isCancelled)
+        assertTrue(h.model.viewer.page.value is ComputerViewerState.Recovery)
+
+        target = sessionDevice(id = "dev-target", desktopHost = "t-d2", terminalHost = "t-t2")
+        h.service.hostCalls.clear()
+        runStep { h.model.foregroundChanged(true) }
+
+        assertTrue("t-d2" in h.service.hostCalls)
+        assertTrue("t-t2" in h.service.hostCalls)
+        assertTrue("other-d" in h.service.hostCalls)
+        assertEquals("t-d2", h.ui.sessionHost(target, ComputerMode.Desktop))
+        assertEquals("t-t2", h.ui.sessionHost(target, ComputerMode.Terminal))
+
+        val (_, reconnectedJob) =
+            launchSession(h, target.id, ComputerMode.Desktop, ComputerSessionOrigin.Catalog)
+        assertEquals("t-d2", (h.model.viewer.page.value as ComputerViewerState.Active).host)
+        assertTrue(reconnectedJob.isActive)
+
+        // Going Offline then recovering via a realtime directory reload while still narrowed also
+        // re-probes dev-target so Reconnect succeeds without leaving dev-other's detail pane.
+        targetOnline = false
+        invalidateDevices(h)
+        assertTrue(reconnectedJob.isCancelled)
+        assertEquals(
+            ViewerFailure.Offline,
+            (h.model.viewer.page.value as ComputerViewerState.Recovery).reason,
+        )
+
+        targetOnline = true
+        h.service.hostCalls.clear()
+        invalidateDevices(h)
+        assertTrue("t-d2" in h.service.hostCalls)
+        assertEquals("t-d2", h.ui.sessionHost(target, ComputerMode.Desktop))
+
+        val (_, recoveredJob) =
+            launchSession(h, target.id, ComputerMode.Desktop, ComputerSessionOrigin.Catalog)
+        assertEquals("t-d2", (h.model.viewer.page.value as ComputerViewerState.Active).host)
+        assertTrue(recoveredJob.isActive)
+        h.model.viewer.close()
+        runCurrent()
+        assertTrue(recoveredJob.isCancelled)
+    }
 }

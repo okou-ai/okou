@@ -9,6 +9,7 @@ import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.remotedevices.R
 import ai.okou.android.showFeedbackFailure
+import android.content.res.Configuration
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.AndroidEmbeddedExternalSurface
@@ -74,6 +75,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
@@ -557,10 +559,15 @@ private fun DesktopKeyboard(keys: DesktopKeys, onDismiss: () -> Unit) {
     val requester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val field = keys.field
-    val visible = WindowInsets.isImeVisible
+    val configuration = LocalConfiguration.current
+    val hardwareKeyboard =
+        (configuration.keyboard == Configuration.KEYBOARD_QWERTY ||
+            configuration.keyboard == Configuration.KEYBOARD_12KEY) &&
+            configuration.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO
+    val activeInput = WindowInsets.isImeVisible || hardwareKeyboard
     var shown by remember { mutableStateOf(false) }
-    LaunchedEffect(visible) {
-        if (visible) shown = true else if (shown) onDismiss()
+    LaunchedEffect(activeInput) {
+        if (activeInput) shown = true else if (shown) onDismiss()
     }
     LaunchedEffect(requester) {
         requester.requestFocus()

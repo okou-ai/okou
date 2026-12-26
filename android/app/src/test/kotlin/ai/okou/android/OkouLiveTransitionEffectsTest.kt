@@ -579,6 +579,98 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
             val _ = desc("Clip").assertIsNotFocused()
         }
 
+    @Test
+    fun twoPaneBreakpointCrossingKeepsDetailLiveSurfaceUninterruptedAndRespectsGenuineExits() {
+        var listWidth by mutableStateOf<Int?>(null)
+        var showList by mutableStateOf(false)
+        var hostInteractive by mutableStateOf(true)
+        val detailOwners = mutableListOf<LifecycleOwner>()
+        var pauseEvents = 0
+        var playerMounts = 0
+        var playerReleases = 0
+        var sawInactiveDuringCrossing = false
+        var sawInteractiveWhileCovered = false
+        var crossingActive = true
+        var expectCovered = false
+
+        compose.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalDestinationInteractive provides hostInteractive) {
+                    Box(Modifier.size(300.dp, 240.dp)) {
+                        WorkspaceTwoPaneLayout(
+                            listWidth = listWidth,
+                            showList = showList,
+                            showDetail = !showList || listWidth != null,
+                            list = { Box(it.testTag("two-pane-list")) },
+                            detail = { modifier ->
+                                val owner = LocalLifecycleOwner.current
+                                val interactive = LocalDestinationInteractive.current
+                                if (crossingActive && !interactive) sawInactiveDuringCrossing = true
+                                if (expectCovered && interactive) sawInteractiveWhileCovered = true
+                                SideEffect { detailOwners += owner }
+                                LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { pauseEvents++ }
+                                DisposableEffect(owner.lifecycle) {
+                                    playerMounts++
+                                    onDispose { playerReleases++ }
+                                }
+                                Box(modifier.testTag("two-pane-detail"))
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        tag("two-pane-detail").assertIsDisplayed()
+        assertEquals(1, playerMounts)
+        assertEquals(0, playerReleases)
+        assertEquals(0, pauseEvents)
+
+        // Compact Detail -> Wide TwoPane -> Compact Detail keeps owner, player, and interactivity.
+        updateAndSettle {
+            listWidth = 120
+            showList = true
+        }
+        tag("two-pane-list").assertIsDisplayed()
+        tag("two-pane-detail").assertIsDisplayed()
+
+        updateAndSettle {
+            listWidth = null
+            showList = false
+        }
+        tag("two-pane-detail").assertIsDisplayed()
+
+        assertEquals(1, detailOwners.distinct().size)
+        assertEquals(1, playerMounts)
+        assertEquals(0, playerReleases)
+        assertEquals(0, pauseEvents)
+        assertFalse(sawInactiveDuringCrossing)
+
+        // Covering the outer host still suppresses interactivity across a resize underneath it.
+        crossingActive = false
+        updateAndSettle {
+            expectCovered = true
+            hostInteractive = false
+        }
+        updateAndSettle {
+            listWidth = 120
+            showList = true
+        }
+        updateAndSettle {
+            listWidth = null
+            showList = false
+        }
+        assertFalse(sawInteractiveWhileCovered)
+
+        // Genuine compact navigation away from Detail still pauses and disposes the live surface.
+        expectCovered = false
+        updateAndSettle { hostInteractive = true }
+        updateAndSettle { showList = true }
+        tag("two-pane-list").assertIsDisplayed()
+        assertEquals(1, playerReleases)
+        assertTrue(pauseEvents >= 1)
+    }
+
     private fun dragAndCommit() {
         drag()
         compose.runOnIdle { input.backCompleted() }

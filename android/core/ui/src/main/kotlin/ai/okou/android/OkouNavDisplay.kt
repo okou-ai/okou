@@ -169,6 +169,7 @@ private class OkouNavLayerState<T : Any>(
     var slideOverUnderlaySceneKey by mutableStateOf<OkouSceneKey?>(null)
     var slideOverLeadingRightEdge by mutableStateOf(false)
     var transitionFromSceneKey by mutableStateOf<OkouSceneKey?>(null)
+    var handingOffSceneKey by mutableStateOf<OkouSceneKey?>(null)
     var activeTransitionToKey: OkouSceneKey? = null
     var activeTransitionDirection: WorkspacePageDirection? = null
     var animateCurrentTransition by mutableStateOf(true)
@@ -383,6 +384,7 @@ private class OkouDecoratedScene<T : Any>(
                 layerState.slideOverTopSceneKey = null
                 layerState.slideOverUnderlaySceneKey = null
                 layerState.transitionFromSceneKey = null
+                layerState.handingOffSceneKey = null
                 layerState.activeTransitionToKey = null
                 layerState.activeTransitionDirection = null
                 layerState.routesBySceneKey.keys.retainAll(
@@ -457,11 +459,15 @@ private class OkouDecoratedScene<T : Any>(
 
         val live = layerState.liveDelegate(sceneKey)
         val renderedDelegate = retainLivePageContent(live != null, live ?: delegate)
+        val handingOffToCurrent =
+            isSupersededExiting &&
+                !layerState.animateCurrentTransition &&
+                sceneKey == layerState.handingOffSceneKey
         val maxLifecycle =
             when {
                 isCurrent && layerState.pauseOnDrag && layerState.dragging ->
                     Lifecycle.State.STARTED
-                isCurrent -> Lifecycle.State.RESUMED
+                isCurrent || handingOffToCurrent -> Lifecycle.State.RESUMED
                 isUnderlay -> Lifecycle.State.STARTED
                 else -> Lifecycle.State.CREATED
             }
@@ -559,10 +565,14 @@ private class OkouDecoratedScene<T : Any>(
         val parentInteractive = LocalOkouParentInteractive.current
         val sceneInteractiveCheck =
             remember(sceneKey, layerState, parentInteractive) {
-                { parentInteractive() && sceneKey == layerState.currentSceneKey }
+                {
+                    parentInteractive() &&
+                        (sceneKey == layerState.currentSceneKey ||
+                            layerState.handingOffSceneKey == sceneKey)
+                }
             }
         LiveTransitionLayer(
-            active = isCurrent,
+            active = isCurrent || handingOffToCurrent,
             maxLifecycle = maxLifecycle,
             modifier =
                 Modifier.predictiveSlideOffset(predictiveTopProgress, layerState)
@@ -573,8 +583,10 @@ private class OkouDecoratedScene<T : Any>(
             parentLifecycleOwner = layerState.hostLifecycleOwner,
         ) {
             val sceneLifecycleOwner = LocalLifecycleOwner.current
+            val entrySourceOwner =
+                if (handingOffToCurrent) layerState.hostLifecycleOwner else sceneLifecycleOwner
             CompositionLocalProvider(
-                LocalOkouSceneLifecycleOwner provides sceneLifecycleOwner,
+                LocalOkouSceneLifecycleOwner provides entrySourceOwner,
                 LocalOkouParentInteractive provides sceneInteractiveCheck,
                 LocalOkouSceneContentSuppressed provides isSupersededExiting,
                 content = renderedDelegate.content,
@@ -716,19 +728,23 @@ fun <T : Any> OkouNavDisplay(
         remember(layerState) { listOf(OkouNavSceneDecoratorStrategy(layerState)) }
 
     // rememberSceneState wraps entries with BackStackAwareLifecycleNavEntryDecorator, whose
-    // rememberLifecycleOwner starts at INITIALIZED until a LaunchedEffect runs. Restore the
-    // scene's synchronous ScopedEntryLifecycleOwner immediately inside it so Frame-1 effects
-    // (such as focus restoration via LaunchedWhenInteractive) see RESUMED immediately.
-    val sceneLifecycleDecorator = remember {
-        NavEntryDecorator<T> { entry ->
-            val owner = LocalOkouSceneLifecycleOwner.current
-            if (owner != null) {
-                CompositionLocalProvider(LocalLifecycleOwner provides owner) { entry.Content() }
-            } else {
-                entry.Content()
+    // rememberLifecycleOwner starts at INITIALIZED until a LaunchedEffect runs. Mirror the active
+    // scene lifecycle into one stable owner per movable entry so Frame-1 effects see RESUMED
+    // immediately and non-animated scene handoffs (e.g. compact <-> wide resize) keep the same
+    // LifecycleOwner instance without spurious ON_PAUSE.
+    val sceneLifecycleDecorator =
+        remember(layerState) {
+            NavEntryDecorator<T> { entry ->
+                val hostOwner = layerState.hostLifecycleOwner
+                val sourceOwner = LocalOkouSceneLifecycleOwner.current ?: hostOwner
+                MirrorEntryLifecycleOwner(
+                    sourceOwner = sourceOwner,
+                    scopeKey = hostOwner.lifecycle,
+                ) {
+                    entry.Content()
+                }
             }
         }
-    }
     val pageStateDecorator =
         rememberSaveableStateHolderNavEntryDecorator<T>(rememberPageStateHolder())
     val effectiveDecorators =
@@ -851,6 +867,15 @@ fun <T : Any> OkouNavDisplay(
         currentScene.entries.mapTo(HashSet(currentScene.entries.size)) { it.contentKey }
     if (layerState.currentSceneEntryContentKeys != currentSceneContentKeys) {
         layerState.currentSceneEntryContentKeys = currentSceneContentKeys
+    }
+    if (previousSceneKeyBeforeChange != null && previousSceneKeyBeforeChange != currentSceneKey) {
+        val carriesEntryToCurrent =
+            !layerState.animateCurrentTransition &&
+                layerState.currentDelegate?.entries?.any {
+                    it.contentKey in currentSceneContentKeys
+                } == true
+        layerState.handingOffSceneKey =
+            if (carriesEntryToCurrent) previousSceneKeyBeforeChange else null
     }
     layerState.currentDelegate = (currentScene as? OkouDecoratedScene<T>)?.delegate ?: currentScene
     layerState.previousSceneKey = previousSceneKey

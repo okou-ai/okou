@@ -1122,9 +1122,11 @@ class RemoteDeviceDirectoryModel(
         if (catalogOpen) {
             refreshOwnedHostPresences(devices, skipHostIds)
         } else {
-            val selected = selectedDeviceId?.let { id -> devices.firstOrNull { it.id == id } }
-            if (selected != null && !selected.sharedWithMe) {
-                refreshDeviceHostPresences(selected, force = true, skipHostIds = skipHostIds)
+            val targetIds = setOfNotNull(selectedDeviceId, viewer.page.value?.attempt?.deviceId)
+            for (device in devices) {
+                if (device.id in targetIds && !device.sharedWithMe) {
+                    refreshDeviceHostPresences(device, force = true, skipHostIds = skipHostIds)
+                }
             }
         }
     }

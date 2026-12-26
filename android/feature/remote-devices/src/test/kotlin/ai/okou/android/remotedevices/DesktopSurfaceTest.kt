@@ -1,11 +1,17 @@
 package ai.okou.android.remotedevices
 
+import android.content.res.Configuration
+import android.graphics.Insets
+import android.view.WindowInsets
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.*
@@ -277,5 +283,88 @@ internal class DesktopSurfaceTest {
         busy.assertIsDisplayed()
         assertTrue(busy.getUnclippedBoundsInRoot().top > 320.dp)
         compose.onNodeWithText("Keyboard").assertIsDisplayed()
+    }
+
+    @Test
+    fun hardwareKeyboardAttachKeepsDesktopKeyboardActiveAcrossSoftImeHideAndDetachDismisses() {
+        val session = DesktopSession()
+        val spec = DisplaySpec(320, 180, Avc)
+        val sender = DesktopInput(spec, false)
+        val catalog = DisplayCatalog(1, 0, 1, 320, 180, listOf(RemoteDisplay(1, 320, 180, true)))
+        session.targets.configure(catalog, sender)
+        session.targets.present(sender, spec, catalog)
+
+        fun configWithKeyboard(attached: Boolean): Configuration =
+            Configuration(compose.activity.resources.configuration).apply {
+                keyboard =
+                    if (attached) Configuration.KEYBOARD_QWERTY else Configuration.KEYBOARD_NOKEYS
+                hardKeyboardHidden =
+                    if (attached) Configuration.HARDKEYBOARDHIDDEN_NO
+                    else Configuration.HARDKEYBOARDHIDDEN_YES
+            }
+
+        fun setImeVisible(visible: Boolean) {
+            compose.runOnIdle {
+                val ime = WindowInsets.Type.ime()
+                compose.activity.window.decorView.dispatchApplyWindowInsets(
+                    WindowInsets.Builder()
+                        .setVisible(ime, visible)
+                        .setInsets(ime, Insets.of(0, 0, 0, if (visible) 240 else 0))
+                        .build(),
+                )
+            }
+            compose.waitForIdle()
+        }
+
+        val config = mutableStateOf(configWithKeyboard(attached = false))
+        compose.setOkouContent(dark = true) {
+            CompositionLocalProvider(LocalConfiguration provides config.value) {
+                Box(Modifier.size(320.dp, 460.dp)) { DesktopViewer(session, false, {}) { _, _ -> } }
+            }
+        }
+
+        val trackpad = compose.onNodeWithContentDescription("Trackpad.", substring = true)
+        trackpad.assertIsDisplayed()
+        compose.onNodeWithText("Esc").assertDoesNotExist()
+
+        // Open keyboard mode on touch, bring up soft IME, then attach a physical keyboard.
+        compose.onNodeWithText("Keyboard").performClick()
+        compose.onNodeWithText("Esc").assertIsDisplayed()
+        trackpad.assertDoesNotExist()
+        setImeVisible(true)
+
+        compose.runOnIdle { config.value = configWithKeyboard(attached = true) }
+        setImeVisible(false)
+
+        // DesktopKeyboard stays mounted and still forwards hardware keys.
+        compose.onNodeWithText("Esc").assertIsDisplayed()
+        trackpad.assertDoesNotExist()
+        compose.onRoot().performKeyInput { pressKey(Key.Enter) }
+        runTest {
+            val wire = WireFixture()
+            sender.writeNext(wire)
+            assertArrayEquals(byteArrayOf(2, 1, 0, 0, -1, 13, 2, 0, 0, 0, -1, 13), wire.sent)
+        }
+
+        // Detaching the physical keyboard while no soft IME is visible cleanly dismisses keyboard.
+        compose.runOnIdle { config.value = configWithKeyboard(attached = false) }
+        compose.waitForIdle()
+        compose.onNodeWithText("Esc").assertDoesNotExist()
+        trackpad.assertIsDisplayed()
+
+        // Touch-only soft IME hide still dismisses keyboard mode, including KEYBOARD_UNDEFINED.
+        compose.runOnIdle {
+            config.value =
+                Configuration(compose.activity.resources.configuration).apply {
+                    keyboard = Configuration.KEYBOARD_UNDEFINED
+                    hardKeyboardHidden = Configuration.HARDKEYBOARDHIDDEN_NO
+                }
+        }
+        compose.onNodeWithText("Keyboard").performClick()
+        compose.onNodeWithText("Esc").assertIsDisplayed()
+        setImeVisible(true)
+        setImeVisible(false)
+        compose.onNodeWithText("Esc").assertDoesNotExist()
+        trackpad.assertIsDisplayed()
     }
 }
