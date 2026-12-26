@@ -312,7 +312,8 @@ fun ArtifactStartupPlaceholder(
                     loadingLabel = R.string.inline_video_loading,
                     tag = "artifact_video_loading_skeleton",
                     modifier = Modifier.matchParentSize(),
-                    bottomReservedHeight = videoControlsReservedHeight(maxWidth),
+                    bottomReservedHeight =
+                        rememberVideoControlsLayout(constraints.maxWidth).videoHeight,
                 )
             }
         ArtifactPreviewMode.Pdf ->

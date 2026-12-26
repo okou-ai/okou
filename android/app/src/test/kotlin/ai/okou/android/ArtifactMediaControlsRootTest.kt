@@ -34,6 +34,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.*
 import org.junit.Assert.*
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @Config(qualifiers = "en-rUS-w800dp-h800dp")
 internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
@@ -353,6 +354,97 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
             assertEquals(1.5f, player.playbackParameters.speed, 0f)
             assertEquals(0f, player.volume, 0f)
         }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun hourLongVideoKeepsItsFrameAndCountAt480dp() =
+        assertStableVideoLayout(480.dp, 1f, 3_723_000L, "1:02:03")
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun shortVideoKeepsItsFrameAndCountAt480dp() =
+        assertStableVideoLayout(480.dp, 1f, 154_000L, "2:34")
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun largeTextReservesTheThirdRowBeforePlay() =
+        assertStableVideoLayout(320.dp, 2f, 3_723_000L, "1:02:03")
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun wideVideoKeepsItsSingleRowSliderAndCount() =
+        assertStableVideoLayout(720.dp, 1f, 3_723_000L, "1:02:03")
+
+    private fun assertStableVideoLayout(
+        width: Dp,
+        fontScale: Float,
+        durationMs: Long,
+        durationLabel: String,
+    ) {
+        players.autoReady = false
+        val source = videoSource("https://cdn.example.test/clip.mp4", "video:counted")
+        setMediaContent(fontScale = mutableStateOf(fontScale)) {
+            OkouTheme(dark = false) {
+                Box(Modifier.size(width, 640.dp)) {
+                    ImageViewerGroup(
+                        pager = rememberPagerState { 2 },
+                        wide = false,
+                        activeUnavailable = false,
+                        toolbar = { _, _ -> },
+                    ) { index, _, _, _, modifier, _ ->
+                        if (index == 0) {
+                            VideoViewerPage(
+                                source = source,
+                                description = "Clip",
+                                modifier = modifier,
+                                active = true,
+                                paging = false,
+                                autoPlay = false,
+                            )
+                        } else Box(modifier)
+                    }
+                }
+            }
+        }
+
+        val frame = tag("artifact_preview_surface")
+        val controls = tag("artifact_video_controls")
+        val count = tag("artifact_preview_count").assertTextEquals("1 / 2")
+        val slider = desc(string(MediaR.string.artifact_play_media))
+        val initialFrame = frame.displayedBounds()
+        val initialBar = controls.displayedBounds()
+        val initialSlider = slider.displayedBounds()
+        val initialCount = count.displayedBounds()
+        assertEquals(width, initialBar.width)
+        assertEquals(initialFrame.bottom, initialBar.top)
+        assertEquals(8.dp, initialBar.top - initialCount.bottom)
+        assertTrue(initialSlider.width >= 160.dp)
+        fun assertUnchanged() {
+            assertEquals(initialFrame, frame.displayedBounds())
+            assertEquals(initialBar, controls.displayedBounds())
+            assertEquals(initialSlider, slider.displayedBounds())
+            assertEquals(initialCount, count.displayedBounds())
+        }
+
+        val player = playAndAwaitPlayer()
+        waitTag("artifact_video_buffering")
+        partialText(durationLabel).assertDoesNotExist()
+        assertUnchanged()
+
+        onIdle { player.emitReady(durationMs) }
+        val time = awaitMatch(hasText(durationLabel, substring = true)).displayedBounds()
+        assertUnchanged()
+        val pause = desc(string(MediaR.string.artifact_pause))
+        val speed = tag("artifact_media_speed")
+        assertTouchTargetAtLeast48dp(pause)
+        assertTouchTargetAtLeast48dp(speed)
+        assertTouchTargetAtLeast48dp(tag("artifact_media_mute"))
+        assertTrue(time.bottom <= initialBar.bottom && time.right <= initialBar.right)
+        if (width == 720.dp) assertTrue(initialSlider.left >= pause.bounds().right)
+        else assertTrue(initialSlider.bottom <= pause.bounds().top)
+        if (fontScale == 2f) assertTrue(time.top >= speed.bounds().bottom)
+        else assertTrue(time.right <= speed.bounds().left)
     }
 
     @Test
