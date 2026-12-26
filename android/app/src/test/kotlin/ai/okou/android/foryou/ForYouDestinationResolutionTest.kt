@@ -81,7 +81,10 @@ class ForYouDestinationResolutionTest : AppFilesFixture() {
             }
     }
 
-    private fun withHarness(block: suspend TestScope.(Harness) -> Unit) = runTest {
+    private fun withHarness(
+        delivery: ChatComposerService = TestChatComposerService(),
+        block: suspend TestScope.(Harness) -> Unit,
+    ) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)
         val context = ApplicationProvider.getApplicationContext<TestOkouApplication>()
@@ -111,7 +114,7 @@ class ForYouDestinationResolutionTest : AppFilesFixture() {
                 override suspend fun indicators(): Indicators = Indicators(emptyMap(), emptyMap())
             }
         val composerService =
-            object : ChatComposerService by TestChatComposerService() {
+            object : ChatComposerService by delivery {
                 override suspend fun saveComposerDraft(target: ServerDraftTarget, text: String) {
                     savedDrafts += target to text
                 }
@@ -226,6 +229,59 @@ class ForYouDestinationResolutionTest : AppFilesFixture() {
             assertEquals(listOf(ServerDraftTarget(CHAT_PERSONAL) to presetText), h.savedDrafts)
         } finally {
             delayedRefresh.cancel()
+        }
+    }
+
+    @Test
+    fun submittedDirectionKeepsItsOriginalTargetAcrossRenameDenialAndDeletion() {
+        val releaseSend = CompletableDeferred<Unit>()
+        val delivery = RecordingChatComposerService(send = { releaseSend.await() })
+        withHarness(delivery) { h ->
+            val cardId = "submitted"
+            val chatId = "chat-a"
+            h.setCard(cardId, chatId, "Continue")
+            h.service.sourceRead = { id -> ChatThreadMetadata(id, "Original") }
+            openDeck(h.model)
+            runStep { h.model.act(cardId, Action.OpenDirection) }
+            val target = ComposerTarget(threadId = chatId, suggestionId = cardId)
+            runStep { h.composer.edit(target, "Keep original destination") }
+            val original = checkNotNull(h.model.state.value.direction)
+            assertEquals(ChatThreadMetadata(chatId, "Original"), original.chat)
+            assertTrue(original.verified)
+
+            try {
+                runStep { h.model.submitDirection(original, h.composer.directionSubmission(null)) }
+                assertTrue(h.model.state.value.busy)
+                assertEquals(2, h.service.sourceAttempts[chatId])
+                assertEquals(listOf(chatId), delivery.writes.map { it.threadId })
+
+                h.service.sourceRead = { id -> ChatThreadMetadata(id, "Renamed After Submit") }
+                h.model.visible(false)
+                runStep { h.model.visible(true) }
+                runStep { h.model.checkSource(chatId) }
+                assertEquals("Renamed After Submit", h.model.state.value.sourceTitles[chatId])
+                assertEquals(original, h.model.state.value.direction)
+
+                h.service.sourceRead = { throw httpError(403) }
+                h.model.visible(false)
+                runStep { h.model.visible(true) }
+                runStep { h.model.checkSource(chatId) }
+                assertEquals(setOf(chatId), h.model.state.value.unavailableSources)
+                assertEquals(original, h.model.state.value.direction)
+
+                val beforeDeletion = h.service.sourceAttempts.getValue(chatId)
+                h.service.sourceRead = { null }
+                runStep { h.model.checkSource(chatId) }
+                assertEquals(beforeDeletion + 1, h.service.sourceAttempts[chatId])
+                assertEquals(original, h.model.state.value.direction)
+
+                h.service.cardsRead = { ForYouCards(emptyList()) }
+                runStep { releaseSend.complete(Unit) }
+            } finally {
+                releaseSend.cancel()
+            }
+            assertEquals(listOf(chatId), delivery.writes.map { it.threadId })
+            assertTrue(checkNotNull(h.model.state.value.cards).isEmpty())
         }
     }
 

@@ -25,7 +25,10 @@ internal sealed interface ForYouCard {
         val content: SuggestionContent,
         val snapshot: ForYouCardSnapshot?,
         val contextVersion: String?,
-    ) : ForYouCard {
+    ) : ForYouCard, ForYouCustomReply {
+        override val title: String
+            get() = content.title
+
         val source: String?
             get() =
                 content.options.firstNotNullOfOrNull { it.threadId }
@@ -42,7 +45,7 @@ internal sealed interface ForYouCard {
                 addAll(content.customOption.draft.sourceIds())
             }
 
-        fun customMessage(
+        override fun customMessage(
             note: List<JsonObject>,
             extraFiles: List<ChatAttachmentReference>,
         ): List<JsonObject> {
@@ -92,12 +95,12 @@ internal data class SuggestionContent(
 
 @Serializable
 internal data class ForYouOption(
-    val id: String,
+    override val id: String,
     val label: String,
     val description: String,
     val threadId: String?,
-    val draft: ComposerDraft,
-)
+    override val draft: ComposerDraft,
+) : ForYouPreset
 
 @Serializable
 internal data class ForYouDirectionTarget(val threadId: String?, val draft: ComposerDraft)

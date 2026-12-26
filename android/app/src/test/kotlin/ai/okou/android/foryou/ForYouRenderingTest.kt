@@ -1,7 +1,6 @@
 package ai.okou.android.foryou
 
 import ai.okou.android.*
-import ai.okou.android.chat.plainDraftDocument
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -15,6 +14,7 @@ import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
 import kotlin.math.abs
 import kotlinx.coroutines.*
+import kotlinx.serialization.json.JsonNull
 import org.junit.*
 import org.junit.Assert.*
 import org.robolectric.annotation.*
@@ -376,7 +376,11 @@ internal class ForYouRenderingTest : ContentComposeFixture() {
                             customOption =
                                 ForYouDirectionTarget(
                                     threadId = null,
-                                    draft = plainDraftDocument(""),
+                                    draft =
+                                        mapOf(
+                                            "draftUserMessage" to JsonNull,
+                                            "draftAttachments" to JsonNull,
+                                        ),
                                 ),
                         ),
                     snapshot = null,

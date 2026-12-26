@@ -44,6 +44,9 @@ internal data class ForYouDirection(
 ) {
     val cardId: String
         get() = card.id
+
+    val contextVersion: String?
+        get() = card.contextVersion
 }
 
 internal data class ForYouNotice(
@@ -462,6 +465,9 @@ internal constructor(
 
     internal fun chatUnavailable() = announce(R.string.for_you_chat_failed)
 
+    internal fun submitDirection(direction: ForYouDirection, submit: SubmitDirection) =
+        act(direction.cardId, ForYouAction.SendDirection(direction, submit))
+
     internal fun act(cardId: String, action: ForYouAction) {
         val state = mutable.value
         val card = state.current?.takeIf { it.id == cardId } ?: return
@@ -663,7 +669,7 @@ internal constructor(
                 (attempt.draftThreadId == null ||
                     source(threadId)?.let { it.hidden != true } == true)
         if (threadId == null) {
-            responses.sendPreset(card, option)
+            responses.sendPreset(card.id, card.title, option)
         } else {
             if (openDestination) {
                 if (attempt.draftThreadId == null) requiredSource(threadId)

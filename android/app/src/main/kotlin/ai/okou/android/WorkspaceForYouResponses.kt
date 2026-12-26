@@ -10,8 +10,7 @@ import ai.okou.android.chat.ThreadResolution
 import ai.okou.android.chat.composerMessageParts
 import ai.okou.android.chat.messageParts
 import ai.okou.android.foryou.ForYouAttempt
-import ai.okou.android.foryou.ForYouCard
-import ai.okou.android.foryou.ForYouOption
+import ai.okou.android.foryou.ForYouPreset
 import ai.okou.android.foryou.ForYouResponses
 import ai.okou.android.foryou.SubmitDirection
 
@@ -41,10 +40,10 @@ internal class WorkspaceForYouResponses(
 
     override val sendDirection = composer.directionSubmission(null)
 
-    override suspend fun sendPreset(card: ForYouCard.Suggestion, option: ForYouOption) {
-        val target = ComposerTarget(suggestionId = card.id)
+    override suspend fun sendPreset(cardId: String, title: String, option: ForYouPreset) {
+        val target = ComposerTarget(suggestionId = cardId)
         check(
-            composer.sendSuggestion(target, null, card.content.title, option.id) {
+            composer.sendSuggestion(target, null, title, option.id) {
                 option.draft.messageParts()?.takeIf { it.isNotEmpty() }
                     ?: throw ApiFailure.IncompatibleResponse()
             } != null,
@@ -53,7 +52,7 @@ internal class WorkspaceForYouResponses(
 
     override suspend fun prepend(
         cardId: String,
-        option: ForYouOption,
+        option: ForYouPreset,
         threadId: String,
         syncDraft: Boolean,
     ) {
@@ -66,11 +65,11 @@ internal class WorkspaceForYouResponses(
 }
 
 internal fun ChatComposerModel.directionSubmission(skip: AttachmentSkip?): SubmitDirection =
-    { card, threadId ->
-        val target = ComposerTarget(suggestionId = card.id)
+    { reply, threadId ->
+        val target = ComposerTarget(suggestionId = reply.id)
         check(
-            sendSuggestion(target, threadId, card.content.title, "custom", skip) { draft ->
-                card.customMessage(
+            sendSuggestion(target, threadId, reply.title, "custom", skip) { draft ->
+                reply.customMessage(
                     composerMessageParts(draft.entry(target).text, draft.mentions(target)),
                     draft.attachments(target).mapNotNull { it.reference },
                 )
