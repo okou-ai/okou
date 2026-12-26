@@ -303,7 +303,7 @@ class MailDraftModel(
 
     private class BatchReviewStream(val job: Job) {
         var refreshPending = false
-        val deletesAcknowledgedDuringStream = mutableSetOf<String>()
+        val writesAcknowledgedDuringStream = mutableSetOf<String>()
 
         private enum class Member {
             Delivered,
@@ -1431,15 +1431,21 @@ class MailDraftModel(
             unavailableBatchMember(memberId)
             return
         }
-        val knownTerminal =
+        val predatesWrite = memberId in stream.writesAcknowledgedDuringStream
+        val knownStatus =
             mutable.value[memberId]?.draft?.status?.takeIf { it.isTerminal }
                 ?: existing?.summary?.status?.takeIf { it.isTerminal }
+                ?: if (predatesWrite)
+                    currentBatchMember(batchId, memberId).effectiveReviewStatus(incoming)
+                else null
         val summary =
-            if (knownTerminal != null && !incoming.status.isTerminal) {
+            if (
+                knownStatus != null && knownStatus != incoming.status && !incoming.status.isTerminal
+            ) {
                 incoming.withStatus(
-                    status = knownTerminal,
+                    status = knownStatus,
                     detailAvailable =
-                        if (knownTerminal == MailDraftStatus.DELETED) false
+                        if (knownStatus == MailDraftStatus.DELETED) false
                         else incoming.detailAvailable,
                 )
             } else {
@@ -1450,7 +1456,7 @@ class MailDraftModel(
         val survivingOutlookDraft =
             pendingWrite == PendingWrite.OutlookDeleteAcknowledged &&
                 writing == null &&
-                memberId !in stream.deletesAcknowledgedDuringStream &&
+                !predatesWrite &&
                 summary.status == MailDraftStatus.DRAFT
         val queuedSend =
             pendingWrite == PendingWrite.Send && summary.status == MailDraftStatus.QUEUED
@@ -1685,9 +1691,13 @@ class MailDraftModel(
         if (id !in draftReads) clearRetrying(id)
     }
 
+    // A failed first load can have an entry but still need its first usable detail.
+    private val Entry?.defersRefresh: Boolean
+        get() = this?.draft != null && busy
+
     fun refresh(id: String) {
         if (!scope.isActive || !drafts.isVisible(id) || id in pausedDrafts) return
-        if (mutable.value[id]?.busy == true) {
+        if (mutable.value[id].defersRefresh) {
             drafts.requestPending(id)
             return
         }
@@ -1700,7 +1710,7 @@ class MailDraftModel(
         val request =
             mailRead(
                 canRead = {
-                    drafts.isVisible(id) && id !in pausedDrafts && mutable.value[id]?.busy != true
+                    drafts.isVisible(id) && id !in pausedDrafts && !mutable.value[id].defersRefresh
                 },
                 read = {
                     changedConnectorSlugs.clear()
@@ -1833,6 +1843,7 @@ class MailDraftModel(
         status: MailDraftStatus,
         hasBounce: Boolean = false,
     ) {
+        if (status.isInFlight && activeWrites[id] == Write.Send) markWriteForActiveStreams(id)
         val currentEntries = batchEntries.value
         var missingBounce = false
         var anyChange = false
@@ -1920,14 +1931,13 @@ class MailDraftModel(
         }
         syncBatchMemberStatus(id, status)
         val existing = mutable.value[id]
-        if (existing == null) {
+        if (existing?.draft == null && id in draftReads) {
             // A first detail read started while queued can still return the pre-write draft.
-            if (id in draftReads) {
-                cancelRead(id)
-                refresh(id)
-            }
+            cancelRead(id)
+            refresh(id)
             return
         }
+        if (existing == null) return
         val draft = existing.draft
         val updatedDraft =
             draft?.copy(
@@ -2775,20 +2785,27 @@ class MailDraftModel(
     private fun acknowledgeOutlookDelete(id: String) {
         // Only a read started after the acknowledgement can prove the draft survived.
         cancelRead(id)
-        for ((batchId, stream) in batchReviewStreams) {
-            if (currentBatchMember(batchId, id) != null)
-                stream.deletesAcknowledgedDuringStream += id
-        }
+        markWriteForActiveStreams(id)
         unconfirmedWrites[id] = PendingWrite.OutlookDeleteAcknowledged
+    }
+
+    private fun markWriteForActiveStreams(id: String) {
+        for ((batchId, stream) in batchReviewStreams) {
+            if (currentBatchMember(batchId, id) != null) stream.writesAcknowledgedDuringStream += id
+        }
     }
 
     private fun beginWrites(ids: List<String>, action: Write) {
         for (id in ids) activeWrites[id] = action
         for (id in ids) {
-            // Keep a first read alive for visible drafts that may never reach dispatch.
-            mutable.value[id]?.let {
-                put(id, it.copy(writing = action, error = null))
-                cancelRead(id)
+            mutable.value[id]?.let { entry ->
+                val writing =
+                    entry.copy(
+                        writing = action,
+                        error = if (entry.showWriteActions) null else entry.error,
+                    )
+                put(id, writing)
+                if (writing.defersRefresh) cancelRead(id)
             }
             updateAllBatchMemberReviews(id) { it.copy(writing = action, error = null) }
         }
