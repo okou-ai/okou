@@ -727,7 +727,7 @@ class ArtifactService(
                 sessionUploadedVisuals.clear()
                 values
             }
-        keys.forEach(images::removeMemoryPreview)
+        images.removeMemoryPreviews(keys)
         return keys
     }
 
