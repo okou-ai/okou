@@ -7,6 +7,7 @@ import {
 } from "@okouai/api-contracts/contracts/chat-event-send";
 import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
+import { computerUseWorkspacesChangedEvent } from "@okouai/api-contracts/contracts/realtime";
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import { createProjectOperationId } from "@okouai/core/project-operation-id";
@@ -26,6 +27,7 @@ import {
 } from "./helpers/chat-events-fixture";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
+import { countPublishedTo } from "./helpers/realtime-publications";
 import { createAuthOrgBddApi } from "./helpers/api-bdd-auth-org";
 import {
   installS3Fixture,
@@ -272,6 +274,11 @@ test("the first run can discover the chosen project folder and only the original
   const first = await owner.run(() => {
     return accept(firstInput(actor, request), [201]);
   });
+  const refresh = {
+    channel: host.v3Channel,
+    topic: computerUseWorkspacesChangedEvent,
+  };
+  expect(countPublishedTo(context.mocks, refresh)).toBe(1);
   const runs = createRunsApi(context);
   const execution = await owner.run(() => {
     return runs.nextReceivedExecution(owner.runnerGroup);
@@ -299,6 +306,7 @@ test("the first run can discover the chosen project folder and only the original
   await expect(projectEvents(actor)).resolves.toMatchObject([
     { projectId: project.projectId, ...folder },
   ]);
+  expect(countPublishedTo(context.mocks, refresh)).toBe(1);
 });
 
 test("a malformed binding or inaccessible computer leaves the first input unsubmitted", async () => {
@@ -593,6 +601,11 @@ test("pf-298 rolls back a duplicate message or lifecycle ID and accepts the corr
   for (const body of conflicts) {
     await accept(firstInput(actor, body), [409]);
   }
+  const refresh = {
+    channel: host.v3Channel,
+    topic: computerUseWorkspacesChangedEvent,
+  };
+  expect(countPublishedTo(context.mocks, refresh)).toBe(0);
   await chat.requestReadThread(actor, corrected.clientThreadId, [404]);
   await expect(projectEvents(actor)).resolves.toMatchObject([
     { projectId: existing.id, seqId: 1 },
@@ -600,6 +613,7 @@ test("pf-298 rolls back a duplicate message or lifecycle ID and accepts the corr
 
   const retry = await accept(firstInput(actor, corrected), [201]);
   expect(retry.body.threadId).toBe(corrected.clientThreadId);
+  expect(countPublishedTo(context.mocks, refresh)).toBe(1);
   const [events, created] = await Promise.all([
     projectEvents(actor),
     threadCreationEvents(actor),

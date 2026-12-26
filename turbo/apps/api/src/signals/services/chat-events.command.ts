@@ -44,6 +44,7 @@ import {
   projectDestinationUnavailable,
   projectFirstInputPublication$,
 } from "./project-first-input.service";
+import { notifyComputerUseHostWorkspacesChanged$ } from "./workspace.service";
 import type { EnqueuedChatInputFacts } from "./chat-run-preparation-facts";
 import {
   enqueuedChatClaimGateSql,
@@ -2644,6 +2645,20 @@ const publishPreparedNormalSend$ = command(
     }
     const { createdAt, syncThroughSeqId, enqueueCommit, publishedLease } =
       committed;
+    const destination = args.firstInputDestination;
+    if (destination?.kind === "new_project" && destination.connectionId) {
+      requestIO().hint(
+        set(
+          notifyComputerUseHostWorkspacesChanged$,
+          {
+            orgId: args.orgId,
+            userId: args.userId,
+            connectionId: destination.connectionId,
+          },
+          signal,
+        ),
+      );
+    }
     if (args.getStartedWorkflowId) {
       requestIO().join(
         set(

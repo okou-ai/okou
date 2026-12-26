@@ -24,7 +24,10 @@ import {
 } from "@okouai/api-contracts/contracts/computer-use";
 import { authContract } from "@okouai/api-contracts/contracts/auth";
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
-import { computerUseAccessChangedEvent } from "@okouai/api-contracts/contracts/realtime";
+import {
+  computerUseAccessChangedEvent,
+  computerUseWorkspacesChangedEvent,
+} from "@okouai/api-contracts/contracts/realtime";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
@@ -54,7 +57,10 @@ import { remoteDevicesRoutes } from "../remote-devices";
 import { serveAblyPresence } from "./helpers/ably-publications";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
-import { countPublishedTo } from "./helpers/realtime-publications";
+import {
+  countPublishedTo,
+  publishedChannelMessages,
+} from "./helpers/realtime-publications";
 
 const context = testContext();
 const previousDesktopVersion = "1.49.0";
@@ -2837,6 +2843,12 @@ describe("Native Computer Use session authentication", () => {
       });
     };
     await accept(send(), [201]);
+    expect(
+      publishedChannelMessages(
+        context.mocks,
+        computerUseWorkspacesChangedEvent,
+      ),
+    ).toHaveLength(0);
     signInDesktop(owner);
     await accept(
       devices.setSharing({
