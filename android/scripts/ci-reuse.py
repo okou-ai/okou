@@ -27,6 +27,7 @@ RECEIPT_SUFFIX = ".json"
 RECEIPT_VERSION = 1
 MAX_RECEIPT_BYTES = 4096
 MAX_CANDIDATES = 5
+LOCAL_ANCESTOR_LIMIT = 64
 BUDGET_SECONDS = 24.0
 COMMAND_TIMEOUT_SECONDS = 8.0
 
@@ -273,17 +274,25 @@ def write_receipt(output_dir: str) -> None:
     print(f"input-tree-sha256={tree_hash}")
 
 
-def ensure_commit(sha: str, *, deadline: float) -> None:
-    if not SHA_RE.fullmatch(sha):
-        raise ValueError(f"Invalid commit SHA: {sha!r}")
-    present = subprocess.run(
-        ["git", "cat-file", "-e", f"{sha}^{{commit}}"],
-        stdout=subprocess.DEVNULL,
+def has_local_commit(sha: str, *, deadline: float) -> bool:
+    """Check local commit presence without triggering promisor lazy fetches."""
+    result = subprocess.run(
+        ["git", "rev-list", "--max-count=1", "--missing=allow-promisor", sha],
+        stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         timeout=remaining_timeout(deadline),
         check=False,
     )
-    if present.returncode == 0:
+    return (
+        result.returncode == 0
+        and result.stdout.decode("ascii", errors="ignore").strip() == sha
+    )
+
+
+def ensure_commit(sha: str, *, deadline: float) -> None:
+    if not SHA_RE.fullmatch(sha):
+        raise ValueError(f"Invalid commit SHA: {sha!r}")
+    if has_local_commit(sha, deadline=deadline):
         return
     run_bytes(
         [
@@ -300,14 +309,7 @@ def ensure_commit(sha: str, *, deadline: float) -> None:
         ],
         deadline=deadline,
     )
-    verify = subprocess.run(
-        ["git", "cat-file", "-e", f"{sha}^{{commit}}"],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        timeout=remaining_timeout(deadline),
-        check=False,
-    )
-    if verify.returncode != 0:
+    if not has_local_commit(sha, deadline=deadline):
         raise RuntimeError(f"Fetched object {sha} is not a commit")
 
 
@@ -328,14 +330,25 @@ def commit_parents(sha: str, *, deadline: float) -> list[str]:
 def is_ancestor_of(repo: str, ancestor: str, descendant: str, *, deadline: float) -> bool:
     if ancestor == descendant:
         return True
+    # Walk only local shallow commits without triggering an unbounded promisor fetch;
+    # older ancestors fall through directly to GitHub's compare API.
     local = subprocess.run(
-        ["git", "merge-base", "--is-ancestor", ancestor, descendant],
-        stdout=subprocess.DEVNULL,
+        [
+            "git",
+            "rev-list",
+            f"--max-count={LOCAL_ANCESTOR_LIMIT}",
+            "--missing=allow-promisor",
+            descendant,
+        ],
+        stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         timeout=remaining_timeout(deadline),
         check=False,
     )
-    if local.returncode == 0:
+    if (
+        local.returncode == 0
+        and ancestor in local.stdout.decode("ascii", errors="ignore").splitlines()
+    ):
         return True
     compare = gh_json(
         f"repos/{repo}/compare/{ancestor}...{descendant}?per_page=1",
@@ -598,6 +611,8 @@ def resolve(base_sha: str) -> None:
             raise ValueError(f"HEAD ({head_sha}) does not match GITHUB_SHA ({current_sha})")
         if not SHA_RE.fullmatch(base_sha):
             raise ValueError(f"Invalid --base SHA: {base_sha!r}")
+        if not has_local_commit(base_sha, deadline=deadline):
+            raise ValueError(f"Base commit {base_sha} is not present locally")
         ancestor_check = subprocess.run(
             ["git", "merge-base", "--is-ancestor", base_sha, "HEAD"],
             stdout=subprocess.DEVNULL,

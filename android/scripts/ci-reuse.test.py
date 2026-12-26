@@ -818,12 +818,45 @@ class CiReuseResolveTest(unittest.TestCase):
             self.assertNotEqual(bad.returncode, 0)
 
     def test_reuses_verified_pull_request_run_in_sparse_shallow_checkout(self):
-        # Fresh sparse shallow checkout proves blobless fetch + raw commit parent parsing.
+        # Fresh sparse shallow checkout proves blobless fetch, raw commit parent parsing,
+        # and zero unbounded lazy promisor fetches across multiple candidates and older bases.
         with tempfile.TemporaryDirectory() as fresh_dir:
             fresh_checkout = self._make_sparse_checkout(Path(fresh_dir) / "checkout")
             self.assertFalse((fresh_checkout / "android/app/App.kt").exists())
+            before_main0 = subprocess.run(
+                [
+                    "git",
+                    "-C",
+                    str(fresh_checkout),
+                    "rev-list",
+                    "--max-count=1",
+                    "--missing=allow-promisor",
+                    self.main_0,
+                ],
+                capture_output=True,
+                check=False,
+            )
+            self.assertNotEqual(before_main0.returncode, 0)
             state: dict = {}
-            self.register_candidate(state, artifact_id=10, run_id=5001, event="pull_request")
+            # Newer candidate fetches other_pr_merge (making origin a promisor remote) before
+            # failing tree verification; the second candidate must still fetch pr_merge with
+            # --depth=1 and verify main_0 via compare API without lazily fetching main_0.
+            self.register_candidate(
+                state,
+                artifact_id=100,
+                run_id=5000,
+                event="pull_request",
+                commit_sha=self.other_pr_merge,
+                run_head_sha=self.other_pr_head,
+                created_at="2026-12-26T02:45:00Z",
+            )
+            self.register_candidate(
+                state,
+                artifact_id=10,
+                run_id=5001,
+                event="pull_request",
+                created_at="2026-12-26T02:40:00Z",
+            )
             res = self.run_resolve(state, cwd=fresh_checkout)
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertEqual(
@@ -834,6 +867,25 @@ class CiReuseResolveTest(unittest.TestCase):
                     "reused-sha": self.pr_merge,
                 },
             )
+            promisor = subprocess.check_output(
+                ["git", "-C", str(fresh_checkout), "config", "--get", "remote.origin.promisor"],
+                text=True,
+            ).strip()
+            self.assertEqual(promisor, "true")
+            after_main0 = subprocess.run(
+                [
+                    "git",
+                    "-C",
+                    str(fresh_checkout),
+                    "rev-list",
+                    "--max-count=1",
+                    "--missing=allow-promisor",
+                    self.main_0,
+                ],
+                capture_output=True,
+                check=False,
+            )
+            self.assertNotEqual(after_main0.returncode, 0)
 
     def test_reuses_verified_merge_group_run_with_shallow_discovery(self):
         state: dict = {}
