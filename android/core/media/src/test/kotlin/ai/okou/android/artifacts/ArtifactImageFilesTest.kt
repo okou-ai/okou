@@ -16,6 +16,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.*
 import okio.Buffer
 import okio.FileSystem
+import okio.Path.Companion.toOkioPath
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.rules.TemporaryFolder
@@ -449,6 +450,98 @@ class ArtifactImageFilesTest {
         val avifDecoder =
             osAnimatedFactory.create(fetchResult(animatedAvif), optedInOptions, loader)
         assertTrue(avifDecoder is AnimatedImageDecoder)
+    }
+
+    @Test
+    fun gatedDecoderFactoryReusesVerifiedFileDecisionAndReprobesChanges() {
+        val context = mediaTestContext()
+        val loader = context.imageLoader
+        val gifFile = tempFile("verified.gif", Images.animatedGif)
+        val otherFile = tempFile("other.png", Images.staticPng)
+        val avifFile = tempFile("native.avif", Images.ftypBox("avis", "mif1", "miaf"))
+
+        fun fileFetchResult(file: File): SourceFetchResult =
+            SourceFetchResult(
+                source = ImageSource(file.toOkioPath(), FileSystem.SYSTEM),
+                mimeType = null,
+                dataSource = DataSource.DISK,
+            )
+
+        fun optionsFor(request: ImageRequest): Options =
+            Options(context = context, extras = request.extras)
+
+        var probes = 0
+        val factory = GatedAnimatedImageDecoderFactory { result ->
+            probes++
+            isAnimatedSource(result)
+        }
+
+        fun createDecoder(file: File, options: Options): Decoder? =
+            factory.create(fileFetchResult(file), options, loader)
+
+        val verified = checkNotNull(verifyAnimatedImage(gifFile))
+        val verifiedRequest =
+            ImageRequest.Builder(context).data(gifFile).allowAnimatedImage(verified).build()
+        val verifiedOptions = optionsFor(verifiedRequest)
+
+        assertEquals(AnimatedImageDecoder.ENCODED_LOOP_COUNT, verifiedOptions.repeatCount)
+        assertTrue(createDecoder(gifFile, verifiedOptions) is AnimatedImageDecoder)
+        assertEquals(0, probes)
+
+        val unclassified =
+            optionsFor(ImageRequest.Builder(context).data(gifFile).allowAnimatedImage().build())
+        assertTrue(createDecoder(gifFile, unclassified) is AnimatedImageDecoder)
+        assertEquals(1, probes)
+
+        val cleared = optionsFor(verifiedRequest.newBuilder().allowAnimatedImage().build())
+        assertTrue(createDecoder(gifFile, cleared) is AnimatedImageDecoder)
+        assertEquals(2, probes)
+
+        val copiedOptions = optionsFor(verifiedRequest.newBuilder().data(otherFile).build())
+        assertNull(createDecoder(otherFile, copiedOptions))
+        assertEquals(3, probes)
+
+        val bufferResult =
+            SourceFetchResult(
+                source = ImageSource(Buffer().write(Images.staticPng), FileSystem.SYSTEM),
+                mimeType = null,
+                dataSource = DataSource.MEMORY,
+            )
+        assertNull(factory.create(bufferResult, verifiedOptions, loader))
+        assertEquals(4, probes)
+
+        gifFile.writeBytes(Images.staticPng)
+        assertNull(createDecoder(gifFile, verifiedOptions))
+        assertEquals(5, probes)
+
+        assertTrue(gifFile.delete())
+        assertNull(createDecoder(gifFile, verifiedOptions))
+        assertEquals(6, probes)
+
+        val avifVerified = checkNotNull(classifyAnimatedImage(avifFile, probe = { true }).verified)
+        val avifRequest =
+            ImageRequest.Builder(context).data(avifFile).allowAnimatedImage(avifVerified).build()
+        val avifOptions = optionsFor(avifRequest)
+        var avifProbes = 0
+        val osAnimatedFactory = GatedAnimatedImageDecoderFactory {
+            avifProbes++
+            true
+        }
+        assertTrue(
+            osAnimatedFactory.create(fileFetchResult(avifFile), avifOptions, loader)
+                is AnimatedImageDecoder,
+        )
+        assertEquals(0, avifProbes)
+
+        val mutatedFile = tempFile("mutated.gif", Images.animatedGif)
+        val midProbeMutated =
+            classifyAnimatedImage(mutatedFile) { file ->
+                val animated = isAnimatedImage(file)
+                file.writeBytes(Images.staticPng)
+                animated
+            }
+        assertTrue(midProbeMutated.isAnimated)
+        assertNull(midProbeMutated.verified)
     }
 
     private fun landscapePng(color: Int): ByteArray =
