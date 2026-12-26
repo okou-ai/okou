@@ -1,14 +1,13 @@
-import { platformRealtimeTokenContract } from "@okouai/api-contracts/contracts/realtime";
 import { transcribeContract } from "@okouai/api-contracts/contracts/transcribe";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { chatThreadCreateRoutes } from "./chat-threads-create";
-import { realtimeTokenRoutes } from "./realtime-token";
 import { uploadsPrepareRoutes } from "./uploads-prepare";
 import { uploadsCompleteRoutes } from "./uploads-complete";
 import { transcribeRoutes } from "./transcribe";
 import { threadSnapshotResponse } from "../external/mcp-thread-snapshot";
 import { mcpThreadSnapshotContract } from "@okouai/api-contracts/contracts/mcp-chat-snapshots";
 import { env } from "../../lib/env";
+import { httpError } from "../../lib/error";
 import { downloadS3Buffer } from "../external/s3";
 import { getChatThreadSnapshot } from "../services/chat-thread-event.service";
 import { isOwnedChatThreadSnapshotObjectKey } from "../services/chat-thread-snapshot-object";
@@ -38,10 +37,15 @@ import {
 import { PREVIEW_BYPASS_HEADER } from "../../lib/preview-automation-bypass";
 import { request$ } from "../context/hono";
 import { bodyResultOf, queryOf } from "../context/request";
-import { organizationAuthContext$ } from "../auth/auth-context";
+import {
+  organizationAuthContext$,
+  requiredAuthContext$,
+  setAuthContext$,
+} from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { verifyClerkOAuthAccessToken } from "../external/clerk";
 import { serveMcpRequest } from "../external/mcp-server";
+import { createOAuthChatRealtimeToken$ } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
 import { getMemberRoleAndUpdateCache$ } from "../services/auth.service";
 import { mcpChatSearch } from "../services/mcp-chat-search.service";
@@ -165,11 +169,41 @@ const mcpThreadSnapshot$ = command(async ({ get }, signal: AbortSignal) => {
   return await threadSnapshotResponse(compressed, snapshot, signal);
 });
 
+const realtimeUnauthorized = httpError(
+  401,
+  "UNAUTHORIZED",
+  "Authentication required",
+);
+
+const mcpRealtimeToken$ = command(async ({ set }, signal: AbortSignal) => {
+  const auth = await set(
+    requiredAuthContext$,
+    { oauthScope: "okou:chat:read" },
+    signal,
+  );
+  signal.throwIfAborted();
+  if ("status" in auth || auth.tokenType !== "oauth") {
+    return realtimeUnauthorized;
+  }
+
+  set(setAuthContext$, auth);
+  const token = await set(
+    createOAuthChatRealtimeToken$,
+    auth.userId,
+    auth.orgId,
+    auth.expiresAt * 1000,
+    signal,
+  );
+  return token === null
+    ? realtimeUnauthorized
+    : { status: 200 as const, body: token };
+});
+
 // The project and chat reads reuse canonical routes in the scoped MCP slice.
 const toolContracts: ReadonlySet<AppRoute> = Object.freeze(
   new Set([
     chatThreadsContract.create,
-    platformRealtimeTokenContract.create,
+    mcpChatCommandContract.realtimeToken,
     uploadsContract.preparePrivate,
     uploadsContract.complete,
     transcribeContract.playback,
@@ -194,7 +228,7 @@ const toolContracts: ReadonlySet<AppRoute> = Object.freeze(
 );
 const toolRoutes = [
   ...chatThreadCreateRoutes,
-  ...realtimeTokenRoutes,
+  { route: mcpChatCommandContract.realtimeToken, handler: mcpRealtimeToken$ },
   ...uploadsPrepareRoutes,
   ...uploadsCompleteRoutes,
   ...transcribeRoutes,
