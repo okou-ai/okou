@@ -174,6 +174,13 @@ internal interface ComposeRuleFixture {
         dialog.onBackPressedDispatcher.onBackPressed()
     }
 
+    fun assertDestructiveDialogColors(confirm: String, dark: Boolean) {
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark)
+        val action = hasAnyAncestor(hasClickAction() and isEnabled() and hasAnyAncestor(isDialog()))
+        unmergedNode(hasText(confirm) and action).assertTextColor(colors.error)
+        unmergedNode(hasText("Cancel") and action).assertTextColor(colors.onSurface)
+    }
+
     fun clickBack() {
         desc("Back").performClick()
     }

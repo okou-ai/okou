@@ -285,6 +285,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
         val resets = mutableListOf<String>()
         setModelAccounts(
             state = { state.value },
+            dark = { true },
             activateAccount = { activated += it },
             resetAccount = { reviewed ->
                 resets += reviewed.id
@@ -299,6 +300,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
                 "Use 1 reset credit to reset current usage windows for standby@example.test (2 remaining). This can’t be undone.",
             )
             .assertIsDisplayed()
+        assertDestructiveDialogColors("Reset usage", dark = true)
         assertTrue(activated.isEmpty())
         text("Cancel").clickAndExpect { dialogWarning.assertDoesNotExist() }
         assertTrue(resets.isEmpty())

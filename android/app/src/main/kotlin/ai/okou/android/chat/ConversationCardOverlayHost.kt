@@ -49,6 +49,7 @@ private fun ResetConfirmation(cards: ConversationActionCards, target: Reset) {
             entry.phase == CodexResetModel.Phase.Ready &&
                 account?.canReset() == true &&
                 account.matchesReviewedAccount(target.account),
+        destructive = true,
     ) {
         Text(stringResource(R.string.recovery_reset_confirmation, displayLabel))
     }
@@ -80,6 +81,7 @@ private fun RecoveryResetConfirmation(cards: ConversationActionCards, target: Re
             }
         },
         confirmEnabled = !busy && !savingModel && entry.pending == null,
+        destructive = true,
     ) {
         Text(
             stringResource(

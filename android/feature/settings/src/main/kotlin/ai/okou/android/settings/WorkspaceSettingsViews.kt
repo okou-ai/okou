@@ -777,6 +777,7 @@ fun ColumnScope.ModelAccounts(
                 resetAccount(reviewedReset)
             },
             confirmEnabled = !resetBusy,
+            destructive = true,
         ) {
             Text(stringResource(R.string.settings_account_reset_confirm, accountName, remaining))
         }
