@@ -20,10 +20,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -36,7 +40,14 @@ import org.robolectric.annotation.Config
 internal class ComputerSessionHostContinuityTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
+    private fun awaitMainIdle(condition: () -> Boolean) =
+        compose.waitUntil(5_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            condition()
+        }
+
     private class HoldingSessionAccess : ComputerSessionAccess() {
+        val jobs = mutableListOf<Job>()
         var connects = 0
         var cancellations = 0
 
@@ -49,6 +60,7 @@ internal class ComputerSessionHostContinuityTest {
             interact: suspend (ComputerStream, ComputerWelcome) -> Unit,
         ) {
             connects++
+            jobs += currentCoroutineContext().job
             checkOwner()
             onAuthorized()
             try {
@@ -111,7 +123,7 @@ internal class ComputerSessionHostContinuityTest {
         try {
             compose.setContent { OkouTheme(dark = dark.value) { ComputerSessionHost(model) } }
             compose.runOnIdle { model.setOpen(open = true, catalogOpen = true) }
-            compose.waitUntil(5_000) {
+            awaitMainIdle {
                 val state = model.uiState.value
                 val ready = state.deviceById(device.id)
                 ready != null && state.sessionHost(ready, ComputerMode.Desktop) != null
@@ -119,7 +131,7 @@ internal class ComputerSessionHostContinuityTest {
             compose.runOnIdle {
                 model.openSession(device.id, ComputerMode.Desktop, ComputerSessionOrigin.Catalog)
             }
-            compose.waitUntil(5_000) {
+            awaitMainIdle {
                 model.viewer.page.value is ComputerViewerState.Active && access.connects == 1
             }
             val initialAttempt = checkNotNull(model.viewer.page.value).attempt
@@ -132,6 +144,7 @@ internal class ComputerSessionHostContinuityTest {
 
             assertEquals(1, access.connects)
             assertEquals(0, access.cancellations)
+            assertTrue(access.jobs.single().isActive)
             assertSame(
                 initialAttempt,
                 (model.viewer.page.value as ComputerViewerState.Active).attempt,
@@ -143,19 +156,24 @@ internal class ComputerSessionHostContinuityTest {
             compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
             compose.runOnUiThread {
                 shadowOf(Looper.getMainLooper()).idle()
-                assertEquals(1, access.cancellations)
+                assertTrue(access.jobs.single().isCancelled)
                 val recovery = model.viewer.page.value as ComputerViewerState.Recovery
                 assertEquals(ViewerFailure.Disconnected, recovery.reason)
             }
             compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
-            compose
-                .onNode(hasText("Disconnected") and hasAnyAncestor(isDialog()))
-                .assertIsDisplayed()
-            compose.onNode(hasText("Reconnect") and hasAnyAncestor(isDialog())).performClick()
-            compose.waitUntil(5_000) {
+            val disconnected = hasText("Disconnected") and hasAnyAncestor(isDialog())
+            val reconnect = hasText("Reconnect") and hasAnyAncestor(isDialog())
+            awaitMainIdle {
+                access.cancellations == 1 &&
+                    compose.onAllNodes(reconnect).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNode(disconnected).assertIsDisplayed()
+            compose.onNode(reconnect).performClick()
+            awaitMainIdle {
                 model.viewer.page.value is ComputerViewerState.Active && access.connects == 2
             }
             assertEquals(1, access.cancellations)
+            assertTrue(access.jobs[1].isActive)
         } finally {
             compose.runOnUiThread {
                 model.closeSession()
