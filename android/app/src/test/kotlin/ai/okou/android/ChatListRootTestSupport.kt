@@ -45,22 +45,6 @@ internal val LatchGate.isStarted: Boolean
 internal inline fun <T> LatchGate.holdWhile(block: () -> T): T =
     releaseLatchesResult(release) { block() }
 
-internal inline fun withGate(block: (LatchGate) -> Unit) =
-    LatchGate().run { releaseLatches(release) { block(this) } }
-
-internal inline fun withGates(block: (LatchGate, LatchGate) -> Unit) {
-    val first = LatchGate()
-    val second = LatchGate()
-    releaseLatches(first.release, second.release) { block(first, second) }
-}
-
-internal inline fun withGates(block: (LatchGate, LatchGate, LatchGate) -> Unit) {
-    val first = LatchGate()
-    val second = LatchGate()
-    val third = LatchGate()
-    releaseLatches(first.release, second.release, third.release) { block(first, second, third) }
-}
-
 internal fun ChatListRootTestFixture.waitStarted(
     gate: LatchGate,
     timeoutMillis: Long = 10_000,

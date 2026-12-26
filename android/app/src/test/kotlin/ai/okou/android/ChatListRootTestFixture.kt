@@ -47,6 +47,22 @@ internal abstract class ChatListRootTestFixture : MainActivityFixture() {
     internal val chatApp: ChatListApplication
         get() = compose.activity.application as ChatListApplication
 
+    protected inline fun withGate(block: (LatchGate) -> Unit) =
+        LatchGate().run { releaseLatches(release) { block(this) } }
+
+    protected inline fun withGates(block: (LatchGate, LatchGate) -> Unit) {
+        val first = LatchGate()
+        val second = LatchGate()
+        releaseLatches(first.release, second.release) { block(first, second) }
+    }
+
+    protected inline fun withGates(block: (LatchGate, LatchGate, LatchGate) -> Unit) {
+        val first = LatchGate()
+        val second = LatchGate()
+        val third = LatchGate()
+        releaseLatches(first.release, second.release, third.release) { block(first, second, third) }
+    }
+
     protected fun sessionReady() = checkNotNull(compose.activity.sessionModel().uiState.value.ready)
 
     internal fun readySession() = compose.runOnIdle { sessionReady() }

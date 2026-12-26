@@ -73,6 +73,20 @@ internal abstract class WorkflowRootTestFixture : MainActivityFixture() {
         }
     }
 
+    protected inline fun withGate(
+        install: (() -> Unit) -> Unit,
+        block: (CountDownLatch) -> Unit,
+    ): Unit = withGateResult(install, block)
+
+    protected inline fun <T> withGateResult(
+        install: (() -> Unit) -> Unit,
+        block: (CountDownLatch) -> T,
+    ): T {
+        val requestGate = LatchGate()
+        install { requestGate.hold() }
+        return releaseLatchesResult(requestGate.release) { block(requestGate.started) }
+    }
+
     protected fun openWorkflowsHub() {
         tag("workspace_search_entry").performClick()
         selectTab("Workflows")

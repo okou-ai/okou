@@ -5,7 +5,6 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.unit.*
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.*
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
@@ -29,18 +28,6 @@ internal fun WorkflowRootTestFixture.useInChat(expectedDraft: String? = null) {
 internal fun WorkflowRootTestFixture.awaitTag(name: String) = awaitAnyMatch(hasTestTag(name))
 
 internal fun WorkflowRootTestFixture.awaitText(label: String) = awaitAnyMatch(hasText(label))
-
-internal inline fun withGate(install: (() -> Unit) -> Unit, block: (CountDownLatch) -> Unit): Unit =
-    withGateResult(install, block)
-
-internal inline fun <T> withGateResult(
-    install: (() -> Unit) -> Unit,
-    block: (CountDownLatch) -> T,
-): T {
-    val requestGate = LatchGate()
-    install { requestGate.hold() }
-    return releaseLatchesResult(requestGate.release) { block(requestGate.started) }
-}
 
 internal fun WorkflowRootTestFixture.withWindowEnvironment(block: () -> Unit) {
     val originalQualifiers = RuntimeEnvironment.getQualifiers()

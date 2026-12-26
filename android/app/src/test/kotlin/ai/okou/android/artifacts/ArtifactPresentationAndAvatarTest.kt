@@ -264,15 +264,17 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
         }
 
     @Test
+    @KeyboardInput
     fun sequencePresentationBrowserReturnKeepsMoreActionsFocusedUntilInFlightAccessLoss() =
         verifySequencePresentationInFlightAccessLoss(moveFocus = false)
 
     @Test
+    @KeyboardInput
     fun sequencePresentationBrowserReturnKeepsManualFocusOnInFlightAccessLoss() =
         verifySequencePresentationInFlightAccessLoss(moveFocus = true)
 
     private fun verifySequencePresentationInFlightAccessLoss(moveFocus: Boolean) =
-        withSlidesFixture(nonTouchMode = true, includeImage = true) { env ->
+        withSlidesFixture(includeImage = true) { env ->
             val refreshGate = LatchGate()
             releaseLatches(refreshGate.release) {
                 compose.setContent { SlidesSequenceHost(env) }
