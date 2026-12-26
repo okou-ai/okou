@@ -646,6 +646,97 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
         assertEquals(true, observedInteractive[0])
     }
 
+    @Test
+    fun nonAnimatedSceneHandoffPreservesMovedEntryLifecycleOwnerAndInteractivity() {
+        var wide by mutableStateOf(false)
+        val detailOwners = mutableListOf<LifecycleOwner>()
+        var detailPauseCount = 0
+        var detailDisposals = 0
+        var detailSawInactive = false
+        var listMounted = false
+
+        val twoPaneStrategy =
+            object : SceneStrategy<String> {
+                override fun SceneStrategyScope<String>.calculateScene(
+                    entries: List<NavEntry<String>>,
+                ): Scene<String>? {
+                    if (!wide || entries.size < 2) return null
+                    val first = entries[0]
+                    val second = entries[1]
+                    return object : Scene<String> {
+                        override val key: Any = "two-pane"
+                        override val entries: List<NavEntry<String>> = listOf(first, second)
+                        override val previousEntries: List<NavEntry<String>> = emptyList()
+                        override val content: @Composable () -> Unit = {
+                            Row(Modifier.fillMaxSize()) {
+                                Box(Modifier.weight(1f).fillMaxHeight()) { first.Content() }
+                                Box(Modifier.weight(1f).fillMaxHeight()) { second.Content() }
+                            }
+                        }
+                    }
+                }
+            }
+
+        setThemedContent(registerBackInput = false) {
+            val strategies = remember { listOf(twoPaneStrategy) }
+            val stack = if (wide) listOf("list", "detail") else listOf("detail")
+            Box(Modifier.size(300.dp, 240.dp)) {
+                OkouNavDisplay(
+                    backStack = stack,
+                    modifier = Modifier.fillMaxSize(),
+                    contentKey = { it },
+                    sceneStrategies = strategies,
+                    transition = { _, _, _ -> null },
+                ) { entry ->
+                    if (entry == "detail") {
+                        val owner = LocalLifecycleOwner.current
+                        val interactive = LocalDestinationInteractive.current
+                        if (!interactive) detailSawInactive = true
+                        SideEffect { detailOwners += owner }
+                        DisposableEffect(Unit) { onDispose { detailDisposals++ } }
+                        DisposableEffect(owner) {
+                            val observer = LifecycleEventObserver { _, event ->
+                                if (event == Lifecycle.Event.ON_PAUSE) detailPauseCount++
+                            }
+                            owner.lifecycle.addObserver(observer)
+                            onDispose { owner.lifecycle.removeObserver(observer) }
+                        }
+                        Box(Modifier.fillMaxSize().testTag("handoff-detail"))
+                    } else {
+                        DisposableEffect(Unit) {
+                            listMounted = true
+                            onDispose { listMounted = false }
+                        }
+                        Box(Modifier.fillMaxSize().testTag("handoff-list"))
+                    }
+                }
+            }
+        }
+
+        compose.onNodeWithTag("handoff-detail").assertIsDisplayed()
+        assertFalse(listMounted)
+        withManualClock {
+            applyOnIdle { wide = true }
+            compose.drawFrame()
+            compose.advanceAndSettle(100)
+            compose.onNodeWithTag("handoff-list").assertIsDisplayed()
+            compose.onNodeWithTag("handoff-detail").assertIsDisplayed()
+            assertTrue(listMounted)
+
+            applyOnIdle { wide = false }
+            compose.drawFrame()
+            compose.advanceAndSettle(100)
+            compose.onNodeWithTag("handoff-detail").assertIsDisplayed()
+            compose.onNodeWithTag("handoff-list", useUnmergedTree = true).assertDoesNotExist()
+            assertFalse(listMounted)
+        }
+
+        assertEquals(1, detailOwners.distinct().size)
+        assertEquals(0, detailPauseCount)
+        assertEquals(0, detailDisposals)
+        assertFalse(detailSawInactive)
+    }
+
     private fun pageBounds(tag: String) =
         compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
 
