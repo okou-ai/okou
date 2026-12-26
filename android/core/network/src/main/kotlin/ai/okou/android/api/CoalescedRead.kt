@@ -53,6 +53,12 @@ class CoalescedRead<T : Any>(
         start()
     }
 
+    /**
+     * Consume queued demand when dispatch was delayed (e.g. waiting for a permit), or transfer it
+     * to an operation that is about to cancel this read.
+     */
+    fun takePending(): Boolean = pending.also { pending = false }
+
     fun replace() {
         if (!canRead()) {
             cancel()

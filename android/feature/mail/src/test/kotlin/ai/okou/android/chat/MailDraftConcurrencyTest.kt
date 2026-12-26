@@ -2,11 +2,161 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.*
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.*
 import org.junit.Test
 
 class MailDraftConcurrencyTest {
+    private fun MailTestScope.beforeEachRead(action: suspend (Int) -> Unit) {
+        fixture.beforeRead = { action(fixture.reads.size) }
+        fixture.beforeBatch = { action(fixture.batchReads.size) }
+    }
+
+    private suspend fun MailTestScope.resync() = step {
+        fixture.changes.emit(ChatChanges(resync = true))
+    }
+
+    @Test
+    fun retryAbsorbsResyncAndMemberChangesDuringBackoff() = mailTest {
+        beforeEachRead { if (it == 1) throw ApiFailure.Network(IOException()) }
+        activateWithBatch(firstMailId)
+        advanceTimeBy(1_000)
+        resync()
+        step { fixture.emitDraftChange(firstMailId) }
+
+        advanceTimeBy(2_000)
+        assertEquals(1 to 1, readCounts())
+        runCurrent()
+        assertEquals(fixture[firstMailId], entryOf(firstMailId).draft)
+        assertEquals(mailBatch(fixture.drafts), model.batches.value[mailBatchId]?.batch)
+        advanceUntilIdle()
+        assertEquals(2 to 2, readCounts())
+    }
+
+    @Test
+    fun resyncDoesNotRestartAnExhaustedRetryAfterBudget() = mailTest {
+        beforeEachRead { throw httpError(429, retryAfter = 9) }
+        activateWithBatch(firstMailId)
+        advanceTimeBy(1_000)
+        resync()
+
+        advanceTimeBy(8_000)
+        assertEquals(1 to 1, readCounts())
+        runCurrent()
+        assertEquals(2 to 2, readCounts())
+        advanceTimeBy(9_000)
+        assertEquals(2 to 2, readCounts())
+        runCurrent()
+        assertEquals(MailDraftModel.Error.RateLimited, errorOf(firstMailId))
+        assertTrue(model.batches.value.getValue(mailBatchId).failed)
+        advanceUntilIdle()
+        assertEquals(3 to 3, readCounts())
+    }
+
+    @Test
+    fun resyncAfterRetryDispatchQueuesOneFollowUpPerRead() = mailTest {
+        val release = CompletableDeferred<Unit>()
+        beforeEachRead { attempt ->
+            when (attempt) {
+                1 -> throw ApiFailure.Network(IOException())
+                2 -> release.await()
+            }
+        }
+        activateWithBatch(firstMailId)
+        advanceTimeBy(3_500)
+        assertEquals(2 to 2, readCounts())
+        fixture[firstMailId] = mailDraft("After dispatch")
+        fixture[secondMailId] = fixture[secondMailId].copy(status = MailDraftStatus.SENT)
+        resync()
+        resync()
+        assertEquals(2 to 2, readCounts())
+        step { release.complete(Unit) }
+        assertEquals(3 to 3, readCounts())
+        assertEquals("After dispatch", entryOf(firstMailId).draft?.subject)
+        assertEquals(MailDraftStatus.SENT, batchDrafts()[1].status)
+    }
+
+    @Test
+    fun accessOrSessionLossClearsCachedReadsAndDropsQueuedResync() {
+        for ((failure, session) in
+            listOf(
+                httpError(403) to false,
+                httpError(404) to false,
+                httpError(401) to true,
+                ApiFailure.UpdateRequired(RequiredUpdate("0.3.0")) to true,
+            )) {
+            mailTest {
+                fixture.onSessionFailure = {}
+                activateWithBatch(firstMailId)
+                assertNotNull(entryOf(firstMailId).draft)
+                assertNotNull(model.batches.value[mailBatchId]?.batch)
+                val release = CompletableDeferred<Unit>()
+                beforeEachRead {
+                    release.await()
+                    throw failure
+                }
+                resync()
+                advanceTimeBy(1_000)
+                resync()
+                idle { release.complete(Unit) }
+
+                assertEquals(failure.message, 2 to 2, readCounts())
+                assertNull(entryOf(firstMailId).draft)
+                assertEquals(!session, entryOf(firstMailId).unavailable)
+                assertNull(model.batches.value.getValue(mailBatchId).batch)
+                assertEquals(!session, model.isBatchUnavailable(mailBatchId))
+                assertEquals(if (session) 2 else 0, fixture.sessionFailures.size)
+            }
+        }
+    }
+
+    @Test
+    fun resyncWhileWaitingForReadPermitsIsCoveredByTheFirstDispatch() = mailTest {
+        val heldIds = List(4) { "held-$it" }
+        val release = CompletableDeferred<Unit>()
+        fixture.onGet = { id ->
+            if (id in heldIds) release.await()
+            mailDraft()
+        }
+        step { model.activate(heldIds) }
+        activateWithBatch(firstMailId)
+        resync()
+        assertEquals(heldIds, fixture.reads)
+        assertTrue(fixture.batchReads.isEmpty())
+
+        idle { release.complete(Unit) }
+        assertEquals(1, fixture.reads.count { it == firstMailId })
+        assertEquals(listOf(mailBatchId), fixture.batchReads)
+    }
+
+    @Test
+    fun writeTakingOverAnActiveReadPreservesAnAlreadyQueuedChange() = mailTest {
+        activate(firstMailId)
+        withHeldRead({ model.refresh(firstMailId) }) {
+            step { fixture.emitDraftChange(firstMailId) }
+            step { model.delete(firstMailId, fixture[firstMailId]) }
+        }
+        // Initial load, interrupted refresh, delete preflight and the queued refresh.
+        assertEquals(4, fixture.reads.size)
+        assertEquals(listOf(firstMailId), fixture.deletes)
+        assertEquals(MailDraftStatus.DELETED, statusOf(firstMailId))
+    }
+
+    @Test
+    fun deniedPreflightDropsTheChangeTransferredFromAnInterruptedRead() = mailTest {
+        activate(firstMailId)
+        withHeldRead({ model.refresh(firstMailId) }) {
+            step { fixture.emitDraftChange(firstMailId) }
+            fixture.readFailure = httpError(404)
+            step { model.delete(firstMailId, fixture[firstMailId]) }
+        }
+        assertEquals(3, fixture.reads.size)
+        assertTrue(fixture.deletes.isEmpty())
+        assertTrue(entryOf(firstMailId).unavailable)
+        assertNull(entryOf(firstMailId).draft)
+    }
+
     @Test
     fun retryBackoffReleasesReadPermitsSoOtherDraftsProceedImmediately() = mailTest {
         val failingIds =
