@@ -76,7 +76,12 @@ class NativeShellTest {
             val mode = requireNotNull(app.getSystemService(UiModeManager::class.java))
             mode.nightMode = UiModeManager.MODE_NIGHT_NO
             launch()
-            awaitActivity("Android initial light configuration applies") { !isNight(it) }
+            var initialActivity: MainActivity? = null
+            awaitActivity("Android initial light configuration applies") {
+                initialActivity = it
+                !isNight(it)
+            }
+            val expectedActivity = checkNotNull(initialActivity)
             awaitBars(light = true)
             device.openChatListSettings(app)
             openAppearance()
@@ -87,11 +92,15 @@ class NativeShellTest {
                 reveal(label(id), app.getString(id))
             }
             mode.nightMode = UiModeManager.MODE_NIGHT_YES
-            awaitActivity("Android night configuration applies") { isNight(it) }
+            awaitActivity("Android night configuration applies in place") {
+                it === expectedActivity && isNight(it)
+            }
             revealSystemAppearance()
             awaitBars(light = false)
             mode.nightMode = UiModeManager.MODE_NIGHT_NO
-            awaitActivity("Android light configuration applies") { !isNight(it) }
+            awaitActivity("Android light configuration applies in place") {
+                it === expectedActivity && !isNight(it)
+            }
             revealSystemAppearance()
             awaitBars(light = true)
             device.pressBackKey()
@@ -123,6 +132,12 @@ class NativeShellTest {
                 }
             }
             launch()
+            var initialActivity: MainActivity? = null
+            awaitActivity("Initial MainActivity resumed before language change") {
+                initialActivity = it
+                true
+            }
+            val expectedInitialActivity = checkNotNull(initialActivity)
             device.openChatListSettings(app)
             openPicker(SettingsR.string.preference_color_theme, SettingsR.string.palette_default)
             option(SettingsR.string.palette_blue_horizon).click()
@@ -133,8 +148,9 @@ class NativeShellTest {
             }
             openPicker(SettingsR.string.language_en_us, SettingsR.string.language_en_us)
             option(SettingsR.string.language_zh_hant).click()
-            awaitActivity("Traditional Chinese is applied by Android") {
-                it.resources.configuration.locales[0].toLanguageTag() == "zh-Hant"
+            awaitActivity("Traditional Chinese is applied by Android after recreation") {
+                it !== expectedInitialActivity &&
+                    it.resources.configuration.locales[0].toLanguageTag() == "zh-Hant"
             }
             reveal(app.pkgText("藍色地平線"), "藍色地平線")
             closeActivity()

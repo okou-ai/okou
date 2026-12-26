@@ -52,6 +52,8 @@ class MainActivityLaunchTest {
         val info =
             app.packageManager.getActivityInfo(ComponentName(app, MainActivity::class.java), 0)
         assertEquals(ActivityInfo.LAUNCH_SINGLE_TOP, info.launchMode)
+        assertEquals(EXPECTED_RUNTIME_CONFIG_CHANGES, info.configChanges)
+        assertEquals(0, info.configChanges and EXCLUDED_RUNTIME_CONFIG_CHANGES)
     }
 
     @Test

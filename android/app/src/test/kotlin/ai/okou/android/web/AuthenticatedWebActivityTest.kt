@@ -10,16 +10,20 @@ import ai.okou.android.preferences.MemberPreferencesCache
 import ai.okou.android.settings.DefaultModelStore
 import android.content.*
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.core.view.WindowCompat
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
@@ -39,6 +43,7 @@ class AuthenticatedWebTestApplication : TestOkouApplication() {
     val transferCalls = CopyOnWriteArrayList<String>()
     val cleared = CopyOnWriteArrayList<Pair<String, Boolean>>()
     val createdWebViews = CopyOnWriteArrayList<WebView>()
+    val webViewBackgroundColors = ConcurrentHashMap<WebView, Int>()
     val supportChecks = AtomicInteger(0)
     var attachSucceeds: Boolean = true
     var authenticatedWebSupportedValue: Boolean = true
@@ -77,6 +82,11 @@ class AuthenticatedWebTestApplication : TestOkouApplication() {
         val view =
             object : WebView(context) {
                 override fun loadUrl(url: String) = Unit
+
+                override fun setBackgroundColor(color: Int) {
+                    webViewBackgroundColors[this] = color
+                    super.setBackgroundColor(color)
+                }
             }
         createdWebViews.add(view)
         return view
@@ -234,6 +244,64 @@ class AuthenticatedWebActivityTest {
             )
         assertFalse(info.exported)
         assertEquals(ActivityInfo.LAUNCH_SINGLE_TOP, info.launchMode)
+        assertEquals(EXPECTED_RUNTIME_CONFIG_CHANGES, info.configChanges)
+        assertEquals(0, info.configChanges and EXCLUDED_RUNTIME_CONFIG_CHANGES)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w411dp-h731dp-notnight-mdpi-nokeys")
+    fun runtimeConfigChangesKeepWebViewAndUpdateBarsWhileDensityRecreates() = withQualifiers {
+        val app = ApplicationProvider.getApplicationContext<AuthenticatedWebTestApplication>()
+        val auth = app.authentication as TestAuthentication
+        auth.state.value = testAuthenticationState("user-a", "sess-a")
+        val beforeTransfers = app.transferCalls.size
+        val beforeWebViews = app.createdWebViews.size
+        val controller =
+            Robolectric.buildActivity(
+                AuthenticatedWebActivity::class.java,
+                launchIntent(app, themeMode = OkouThemeMode.SYSTEM),
+            )
+        try {
+            controller.setup()
+            compose.waitUntil(5_000) {
+                app.transferCalls.size == beforeTransfers + 1 &&
+                    app.createdWebViews.size == beforeWebViews + 1
+            }
+            val initialActivity = controller.get()
+            val initialWebView = app.createdWebViews.last()
+            val lightBg = resolvePalette(OkouColorPalette.DEFAULT, dark = false).background.toArgb()
+            val darkBg = resolvePalette(OkouColorPalette.DEFAULT, dark = true).background.toArgb()
+            fun webViewBackground(): Int? = app.webViewBackgroundColors[initialWebView]
+            fun hasBars(activity: AuthenticatedWebActivity, light: Boolean): Boolean {
+                val bars =
+                    WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+                return bars.isAppearanceLightStatusBars == light &&
+                    bars.isAppearanceLightNavigationBars == light
+            }
+            compose.waitUntil(5_000) {
+                hasBars(initialActivity, light = true) && webViewBackground() == lightBg
+            }
+
+            RuntimeEnvironment.setQualifiers("en-rUS-w731dp-h411dp-land-night-mdpi-qwerty")
+            controller.configurationChange()
+            assertSame(initialActivity, controller.get())
+            assertEquals(
+                Configuration.ORIENTATION_LANDSCAPE,
+                controller.get().resources.configuration.orientation,
+            )
+            assertEquals(beforeTransfers + 1, app.transferCalls.size)
+            assertEquals(beforeWebViews + 1, app.createdWebViews.size)
+            assertSame(initialWebView, app.createdWebViews.last())
+            compose.waitUntil(5_000) {
+                hasBars(initialActivity, light = false) && webViewBackground() == darkBg
+            }
+
+            RuntimeEnvironment.setQualifiers("+xxhdpi")
+            controller.configurationChange()
+            assertNotSame(initialActivity, controller.get())
+        } finally {
+            controller.pause().stop().destroy()
+        }
     }
 
     @Test
