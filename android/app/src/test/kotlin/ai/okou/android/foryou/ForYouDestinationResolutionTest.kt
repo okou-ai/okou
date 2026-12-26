@@ -252,6 +252,7 @@ class ForYouDestinationResolutionTest : AppFilesFixture() {
             try {
                 runStep { h.model.submitDirection(original, h.composer.directionSubmission(null)) }
                 assertTrue(h.model.state.value.busy)
+                assertEquals(2, h.service.sourceAttempts[chatId])
                 assertEquals(listOf(chatId), delivery.writes.map { it.threadId })
 
                 h.service.sourceRead = { id -> ChatThreadMetadata(id, "Renamed After Submit") }
@@ -268,9 +269,10 @@ class ForYouDestinationResolutionTest : AppFilesFixture() {
                 assertEquals(setOf(chatId), h.model.state.value.unavailableSources)
                 assertEquals(original, h.model.state.value.direction)
 
+                val beforeDeletion = h.service.sourceAttempts.getValue(chatId)
                 h.service.sourceRead = { null }
                 runStep { h.model.checkSource(chatId) }
-                assertEquals(4, h.service.sourceAttempts[chatId])
+                assertEquals(beforeDeletion + 1, h.service.sourceAttempts[chatId])
                 assertEquals(original, h.model.state.value.direction)
 
                 h.service.cardsRead = { ForYouCards(emptyList()) }
