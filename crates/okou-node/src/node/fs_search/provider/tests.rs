@@ -27,6 +27,41 @@ fn paths(result: &SearchResult) -> Vec<&str> {
     result.items.iter().map(|item| item.path.as_str()).collect()
 }
 
+#[tokio::test]
+async fn valid_rules_survive_invalid_utf8_on_both_hosts() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let rules = b"*.bak\n\xff\n*.log\n";
+    fs::write(root.join(".gitignore"), rules).unwrap();
+    for name in ["one.bak", "two.log", "note"] {
+        fs::write(root.join(name), "").unwrap();
+    }
+    let native = Arc::new(WorkspaceFileIndex::default())
+        .search(root, "", 10)
+        .await;
+    assert_eq!(paths(&native), ["note"]);
+    assert!(native.truncated);
+    let provider = ProviderIndex::new(2)
+        .search(
+            "/mount",
+            "",
+            10,
+            workspace(1),
+            |_| {
+                let page: Directory = serde_json::from_value(serde_json::json!({
+                    "entries": [{"name":"one.bak"}, {"name":"two.log"}, {"name":"note"}],
+                    "rules": [{"distance":0, "git":true, "base64":STANDARD.encode(rules)}],
+                    "truncated":false,
+                }))
+                .unwrap();
+                Ok(Some(page))
+            },
+            || Ok(()),
+        )
+        .unwrap();
+    assert_eq!(provider, native);
+}
+
 // Feed the same real tree to the native walker and a provider that can only
 // read a directory by its handle. Only the first query may enumerate it.
 #[tokio::test]
@@ -94,7 +129,7 @@ async fn provider_matches_native_walk_and_ranking_across_queries() {
                             page.rules.push(RuleFile {
                                 distance: 0,
                                 git: name == ".gitignore",
-                                text: fs::read_to_string(&path).unwrap(),
+                                base64: STANDARD.encode(fs::read(&path).unwrap()),
                             });
                         }
                         let directory = path.is_dir().then(|| {
@@ -143,7 +178,7 @@ fn inherited_rules_are_relative_to_their_own_directory() {
                 page.rules.push(RuleFile {
                     distance: 1,
                     git: true,
-                    text: "/src/ignore".into(),
+                    base64: STANDARD.encode("/src/ignore"),
                 });
                 Ok(Some(page))
             },

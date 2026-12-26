@@ -1,6 +1,7 @@
 package ai.okou.android.remotedevices
 
 import java.io.IOException
+import java.util.Base64
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
@@ -46,7 +47,7 @@ internal fun DocumentTree.listFolders(
 }
 
 // Directory handles stay local to one transfer. Only names, child handles and
-// bounded rule text cross the bridge. Rust decides which children to visit.
+// bounded rule data cross the bridge. Rust decides which children to visit.
 internal class PhoneFileSearch(
     val revision: Long,
     roots: List<PhoneFolder>,
@@ -95,12 +96,12 @@ internal class PhoneFileSearch(
                     return
                 }
                 ruleBytes -= data.size
-                val text = data.decodeToString(throwOnInvalidSequence = true)
+                // Rust handles invalid UTF-8 per line, just as on a native filesystem.
                 rules.add(
                     buildJsonObject {
                         put("distance", distance)
                         put("git", file.name == ".gitignore")
-                        put("text", text)
+                        put("base64", Base64.getEncoder().encodeToString(data))
                     },
                 )
             } catch (_: IOException) {

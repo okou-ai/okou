@@ -52,6 +52,7 @@ uuid = { workspace = true, features = ["v4", "serde", "std"] }
 [target.'cfg(not(target_os = "android"))'.dependencies]
 # Keep the system relay verifier out of Android's iroh build.
 iroh = { workspace = true, features = ["platform-verifier"] }
+walkdir = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 netlink-packet-core = { workspace = true }

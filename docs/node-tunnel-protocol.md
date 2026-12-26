@@ -713,18 +713,22 @@ grant, so direct reads and writes there return `403 permission_denied`.
     appear only as ancestors of accepted files. At Android home, search by
     display name and resolve hits using their distinct mount IDs.
   - Both honor readable project `.ignore` and `.gitignore` files, including
-    nested rules. Android sees only rules exposed inside granted trees.
-    A provider can hide a rule file entirely. Android marks the scan
-    incomplete if a listed rule file has an ambiguous name, cannot be read
-    as UTF-8 or exceeds the shared 64 KiB budget. This also applies to rules
-    in parent directories. If a folder is still loading or unavailable
+    nested rules. A matching `.ignore` rule takes precedence over
+    `.gitignore`. Within each type the nearest matching file wins. Both
+    skip lines with invalid UTF-8, keep valid patterns before and after
+    them and mark the scan incomplete.
+    Android sees only rules exposed inside granted trees. A provider can
+    hide a rule file entirely. Android skips a listed rule file and marks
+    the scan incomplete if its name is ambiguous, reading fails or its
+    contents exceed the remaining 64 KiB scan budget. This also applies to
+    rules in parent directories. If a folder is still loading or unavailable
     during traversal, Android skips that subtree and marks the scan
     incomplete. This includes mounts below virtual home. An unavailable
     requested workspace or an access denial fails the request. Desktop checks
     read access to the workspace directory even on a cache hit. It also
-    honors local Git exclusions, including the shared `info/exclude` of
-    a linked Git worktree, and checks ancestor rules at the target of a
-    directory link.
+    checks ancestor rules at the target of a directory link. After project
+    rules, desktop honors local Git exclusions (including the shared
+    `info/exclude` of a linked Git worktree) and then global Git exclusions.
     Walker errors and unreadable or malformed project rules mark a scan
     incomplete even when some files still match. To avoid blocking on a
     pipe or device in place of a rule file, native nodes skip the affected

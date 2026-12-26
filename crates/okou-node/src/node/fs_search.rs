@@ -13,6 +13,7 @@ mod native;
 #[cfg(not(target_os = "android"))]
 pub use native::WorkspaceFileIndex;
 pub mod provider;
+mod rules;
 
 pub const DEFAULT_MAX_FILES: usize = 100_000;
 pub const DEFAULT_MAX_CACHED_WORKSPACES: usize = 5;

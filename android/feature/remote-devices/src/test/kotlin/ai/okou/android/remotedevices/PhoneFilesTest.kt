@@ -21,6 +21,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import java.io.File
 import java.io.FileNotFoundException
+import java.util.Base64
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -575,14 +576,25 @@ internal class PhoneFilesTest {
                 val rule = page.getValue("rules").jsonArray.single().jsonObject
                 assertEquals(distance, rule.getValue("distance").jsonPrimitive.int)
                 assertTrue(rule.getValue("git").jsonPrimitive.boolean)
-                assertEquals("*.log", rule.getValue("text").jsonPrimitive.content)
+                assertArrayEquals(
+                    "*.log".encodeToByteArray(),
+                    Base64.getDecoder().decode(rule.getValue("base64").jsonPrimitive.content),
+                )
             }
-            for (data in listOf(ByteArray(65537), byteArrayOf(-1))) {
-                ignore.writeBytes(data)
-                val page = session.search(path).page().body
-                assertTrue(page.getValue("truncated").jsonPrimitive.boolean)
-                assertTrue(page.getValue("rules").jsonArray.isEmpty())
-            }
+            val mixed =
+                "*.bak\n".encodeToByteArray() + byteArrayOf(-1) + "\n*.log\n".encodeToByteArray()
+            ignore.writeBytes(mixed)
+            val rule =
+                session.search(path).page().body.getValue("rules").jsonArray.single().jsonObject
+            assertArrayEquals(
+                mixed,
+                Base64.getDecoder().decode(rule.getValue("base64").jsonPrimitive.content),
+            )
+
+            ignore.writeBytes(ByteArray(65537))
+            val page = session.search(path).page().body
+            assertTrue(page.getValue("truncated").jsonPrimitive.boolean)
+            assertTrue(page.getValue("rules").jsonArray.isEmpty())
             val pending = session.search(path)
             phone.deactivate()
             assertEquals(403, pending.page().status)

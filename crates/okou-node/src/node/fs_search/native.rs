@@ -1,10 +1,12 @@
 //! Local filesystem traversal and desktop background refresh.
 
+use super::rules::{Rules, Source};
 use super::*;
+use ignore::gitignore::Gitignore;
 use std::fs::{File, metadata};
 use std::io::{self, BufRead, BufReader, ErrorKind};
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use tokio::sync::Mutex;
+use walkdir::WalkDir;
 
 pub struct WorkspaceFileIndex {
     max_files: usize,
@@ -78,134 +80,162 @@ async fn scan(root: &Path, max_files: usize) -> Arc<Snapshot> {
         .unwrap_or_else(|_| Snapshot::from_files(Vec::new(), true))
 }
 
-fn open_rule(path: &Path) -> io::Result<BufReader<File>> {
+enum RuleError {
+    Io(io::Error),
+    Special,
+}
+
+impl From<io::Error> for RuleError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+fn open_rule(path: &Path) -> Result<BufReader<File>, RuleError> {
     use std::os::unix::fs::OpenOptionsExt;
 
-    File::options()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK)
-        .open(path)
-        .map(BufReader::new)
-}
-
-// The walker opens these paths itself before yielding a directory. A special
-// file can block that open even when our own read uses O_NONBLOCK.
-fn safe_to_open(path: &Path) -> io::Result<bool> {
     let meta = metadata(path)?;
     if meta.is_dir() {
-        return Err(ErrorKind::IsADirectory.into());
+        return Err(io::Error::from(ErrorKind::IsADirectory).into());
     }
-    Ok(meta.is_file())
+    if !meta.is_file() {
+        return Err(RuleError::Special);
+    }
+    // Don't open a known device. A pipe can also replace the file between
+    // stat and open, so check the descriptor before reading from it.
+    let file = File::options()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
+        .open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(RuleError::Special);
+    }
+    Ok(BufReader::new(file))
 }
 
-fn safe_rule(path: &Path, check_text: bool) -> io::Result<bool> {
-    let safe = safe_to_open(path)?;
-    // WalkBuilder reports malformed globs but suppresses I/O errors,
-    // including invalid UTF-8 lines. Leave matching to the walker.
-    if safe && check_text {
-        let mut reader = open_rule(path)?;
-        let mut line = String::new();
-        while reader.read_line(&mut line)? != 0 {
-            line.clear();
-        }
-    }
-    Ok(safe)
-}
-
-fn safe_git_exclude(dir: &Path, check_text: bool) -> io::Result<bool> {
+fn git_exclude(dir: &Path) -> Result<Option<BufReader<File>>, RuleError> {
     let git = dir.join(".git");
     if !metadata(&git)?.is_file() {
-        return safe_rule(&git.join("info/exclude"), check_text);
+        return open_rule(&git.join("info/exclude")).map(Some);
     }
 
-    // A linked worktree has a .git file. Follow the same two pointers as
-    // ignore's walker, including a dot-relative commondir such as "../..".
+    // A linked worktree points to its private gitdir, whose commondir
+    // points back to the shared repository (often via "../..").
     let Some(line) = open_rule(&git)?.lines().next().transpose()? else {
-        return Ok(true);
+        return Ok(None);
     };
     let Some(git_dir) = line.strip_prefix("gitdir: ") else {
-        return Ok(true);
+        return Ok(None);
     };
     let marker = Path::new(git_dir).join("commondir");
-    if !safe_to_open(&marker)? {
-        return Ok(false);
-    }
     let Some(common) = open_rule(&marker)?.lines().next().transpose()? else {
-        return Ok(true);
+        return Ok(None);
     };
     let common = if common.starts_with('.') {
         Path::new(git_dir).join(common)
     } else {
         PathBuf::from(common)
     };
-    safe_rule(&common.join("info/exclude"), check_text)
+    open_rule(&common.join("info/exclude")).map(Some)
 }
 
-fn can_visit(dir: &Path, incomplete: &AtomicBool) -> bool {
-    let visit = |result: io::Result<bool>| match result {
-        Ok(true) => true,
-        Ok(false) => {
-            incomplete.store(true, Relaxed);
-            false
-        }
-        Err(e) => {
-            // Missing rules are normal. Keep partial results on read errors.
-            if !matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) {
-                incomplete.store(true, Relaxed);
+fn add_rules(dir: &Path, rules: &mut Rules, truncated: &mut bool) -> bool {
+    for source in [Source::Ignore, Source::GitIgnore, Source::Exclude] {
+        let result = match source {
+            Source::Ignore => open_rule(&dir.join(".ignore")).map(Some),
+            Source::GitIgnore => open_rule(&dir.join(".gitignore")).map(Some),
+            Source::Exclude => git_exclude(dir),
+        };
+        match result {
+            Ok(Some(reader)) => rules.add(dir, source, reader, truncated),
+            Ok(None) => {}
+            Err(RuleError::Special) => {
+                *truncated = true;
+                return false;
             }
-            true
+            Err(RuleError::Io(e)) => {
+                if !matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) {
+                    *truncated = true;
+                }
+            }
         }
-    };
-    let check_text = || !incomplete.load(Relaxed);
-    visit(safe_rule(&dir.join(".ignore"), check_text()))
-        && visit(safe_rule(&dir.join(".gitignore"), check_text()))
-        && visit(safe_git_exclude(dir, check_text()))
+    }
+    true
 }
 
 fn scan_with_walker(root: &Path, max_files: usize) -> Arc<Snapshot> {
     let mut files = Vec::new();
-    // The filter only sees descendants. Check the root and the same resolved
-    // ancestors that WalkBuilder uses before it reads any rules.
-    let incomplete = Arc::new(AtomicBool::new(false));
+    let mut truncated = false;
     let Ok(target) = root.canonicalize() else {
         return Snapshot::from_files(files, true);
     };
-    if !target.ancestors().all(|dir| can_visit(dir, &incomplete)) {
-        return Snapshot::from_files(files, true);
+    let mut rules = Rules::default();
+    let parents: Vec<_> = target.ancestors().skip(1).collect();
+    for dir in parents.into_iter().rev() {
+        if !add_rules(dir, &mut rules, &mut truncated) {
+            return Snapshot::from_files(files, true);
+        }
     }
-    let child_incomplete = incomplete.clone();
-    let walker = ignore::WalkBuilder::new(root)
-        .require_git(false)
-        .filter_entry(move |entry| {
-            entry.depth() == 0
-                || !entry.file_type().is_some_and(|kind| kind.is_dir())
-                || (!skipped_directory(entry.file_name())
-                    && can_visit(entry.path(), &child_incomplete))
-        })
-        .build();
-    for entry in walker {
-        let Ok(entry) = entry else {
-            incomplete.store(true, Relaxed);
+    let (global, _) = Gitignore::global();
+    // Match global rules against the original path relative to the CWD,
+    // even when the workspace itself is a link.
+    let linked = root != target;
+    let global_match = |path: &Path, relative: &Path, directory: bool| {
+        if global.is_empty() {
+            return None;
+        }
+        let matched = if linked {
+            global.matched(root.join(relative), directory)
+        } else {
+            global.matched(path, directory)
+        };
+        (!matched.is_none()).then(|| matched.is_whitelist())
+    };
+    let mut before_dir = Vec::new();
+    let mut walker = WalkDir::new(&target).into_iter();
+    while let Some(result) = walker.next() {
+        let Ok(entry) = result else {
+            truncated = true;
             continue;
         };
-        if entry.error().is_some() {
-            incomplete.store(true, Relaxed);
+        // WalkDir is depth first. Restore the parent's rules before checking
+        // the next sibling, even when we skipped the previous directory.
+        let depth = entry.depth();
+        if let Some(&len) = before_dir.get(depth) {
+            rules.truncate(len);
+            before_dir.truncate(depth);
         }
-        if entry.file_type().is_some_and(|kind| kind.is_file())
-            && let Ok(relative) = entry.path().strip_prefix(root)
+        let path = entry.path();
+        let directory = entry.file_type().is_dir();
+        let Ok(relative) = path.strip_prefix(&target) else {
+            truncated = true;
+            continue;
+        };
+        if depth > 0 && !rules.included(path, directory, || global_match(path, relative, directory))
         {
+            if directory {
+                walker.skip_current_dir();
+            }
+            continue;
+        }
+        if directory {
+            before_dir.push(rules.len());
+            if !add_rules(path, &mut rules, &mut truncated) {
+                walker.skip_current_dir();
+            }
+        } else if entry.file_type().is_file() {
             if files.len() == max_files {
-                incomplete.store(true, Relaxed);
+                truncated = true;
                 break;
             }
             if let Some(path) = relative.to_str() {
                 files.push(path.to_owned());
             } else {
-                incomplete.store(true, Relaxed);
+                truncated = true;
             }
         }
     }
-    Snapshot::from_files(files, incomplete.load(Relaxed))
+    Snapshot::from_files(files, truncated)
 }
 
 #[cfg(test)]
@@ -408,6 +438,108 @@ mod tests {
         let link = project.join("outside");
         symlink(clean, &link).unwrap();
         assert!(!index.search(&link, "", 10).await.truncated);
+    }
+
+    #[test]
+    fn native_rules_preserve_walker_precedence_and_directory_scope() {
+        use std::fs;
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("project");
+        for folder in [".git/info", "left", "right"] {
+            fs::create_dir_all(root.join(folder)).unwrap();
+        }
+        for (name, text) in [
+            ("../.ignore", "/project/parent-only\n*.tmp\n"),
+            (".git/info/exclude", "local\nkeep\n"),
+            (".gitignore", "\u{feff}*.log\n!keep\n!.shown\n"),
+            ("left/.gitignore", "!*.tmp\n!important.log\n"),
+            ("left/.ignore", "/only-here\n"),
+            ("right/.ignore", "/only-there\n"),
+            ("parent-only", ""),
+            ("local", ""),
+            ("keep", ""),
+            (".hidden", ""),
+            (".shown", ""),
+            ("left/important.log", ""),
+            ("right/important.log", ""),
+            ("left/data.tmp", ""),
+            ("left/only-here", ""),
+            ("right/only-here", ""),
+            ("left/only-there", ""),
+            ("right/only-there", ""),
+        ] {
+            fs::write(root.join(name), text).unwrap();
+        }
+        let expected = ignore::WalkBuilder::new(&root)
+            .require_git(false)
+            .build()
+            .map(Result::unwrap)
+            .filter(|entry| entry.file_type().unwrap().is_file())
+            .map(|entry| {
+                entry
+                    .path()
+                    .strip_prefix(&root)
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect();
+        let scan = scan_with_walker(&root, 100);
+        assert!(!scan.truncated);
+        assert_eq!(scan.items, build_items(expected));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn cold_scan_opens_each_project_rule_and_worktree_pointer_once() {
+        use rustix::fs::inotify::{self, CreateFlags, ReadFlags, WatchFlags};
+        use std::fs;
+        use std::mem::MaybeUninit;
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let common = root.join(".common");
+        let admin = common.join("worktrees/topic");
+        fs::create_dir_all(&admin).unwrap();
+        fs::create_dir_all(common.join("info")).unwrap();
+        fs::write(root.join("note"), "").unwrap();
+        let queue = inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK).unwrap();
+        let mut watches = HashMap::new();
+        for (path, text) in [
+            (root.join(".ignore"), "*.tmp".into()),
+            (root.join(".gitignore"), "*.bak".into()),
+            (root.join(".git"), format!("gitdir: {}\n", admin.display())),
+            (admin.join("commondir"), "../..".into()),
+            (common.join("info/exclude"), "*.log".into()),
+        ] {
+            fs::write(&path, text).unwrap();
+            // Subscribe to closes as well so consecutive opens cannot coalesce.
+            let wd =
+                inotify::add_watch(&queue, &path, WatchFlags::OPEN | WatchFlags::CLOSE_NOWRITE)
+                    .unwrap();
+            watches.insert(wd, (path, 0));
+        }
+        let snapshot = scan_with_walker(root, 100);
+        assert_eq!(snapshot.items, [item("note", "file")]);
+        assert!(!snapshot.truncated);
+        let mut buf = [MaybeUninit::uninit(); 1024];
+        let mut reader = inotify::Reader::new(queue, &mut buf);
+        loop {
+            match reader.next() {
+                Ok(event) if event.events().contains(ReadFlags::OPEN) => {
+                    watches.get_mut(&event.wd()).unwrap().1 += 1;
+                }
+                Ok(_) => {}
+                Err(rustix::io::Errno::AGAIN) => break,
+                Err(error) => panic!("{error}"),
+            }
+        }
+        assert!(
+            watches.values().all(|(_, opens)| *opens == 1),
+            "{watches:?}"
+        );
     }
 
     #[tokio::test]
