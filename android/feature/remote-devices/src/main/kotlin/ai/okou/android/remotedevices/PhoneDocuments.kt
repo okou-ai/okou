@@ -180,9 +180,10 @@ internal class DocumentTree(
         if (child.uri == root || !contains(child.uri)) throw SecurityException()
         if (rules != null) {
             for ((title, siblings) in rows.groupBy { it.name }) {
-                if (isIgnoreFile(title) && siblings.any { !it.directory }) {
-                    rules(siblings.singleOrNull())
-                }
+                if (!isIgnoreFile(title)) continue
+                // With two rows the name is ambiguous, even if a file would appear later.
+                val rule = siblings.singleOrNull()
+                if (rule?.directory != true) rules(rule)
             }
         }
         return child

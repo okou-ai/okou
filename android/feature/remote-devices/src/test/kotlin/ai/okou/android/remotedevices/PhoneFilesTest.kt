@@ -163,7 +163,6 @@ internal class PhoneFilesTest {
                                         .add(Document.COLUMN_MIME_TYPE, "image/jpeg")
                                 }
                                 document("sub")
-                                if (ignore != null) document("ignore")
                             }
                             "second" -> document("other")
                             "sub" -> {
@@ -185,6 +184,7 @@ internal class PhoneFilesTest {
                                     .add(Document.COLUMN_MIME_TYPE, type)
                             }
                         }
+                        if (parentDocumentId == "r" && ignore != null) document("ignore")
                     }
 
                 override fun openDocument(
@@ -558,7 +558,8 @@ internal class PhoneFilesTest {
         val ignore = File(context.cacheDir, "ambiguous.gitignore").apply { writeText("*.txt") }
         installProvider(
             ignore = ignore,
-            siblings = listOf(".gitignore" to Document.MIME_TYPE_DIR),
+            // Only the two directories fit in the per-name lookup. The file comes last.
+            siblings = List(2) { ".gitignore" to Document.MIME_TYPE_DIR },
         )
         val phone = PhoneFolders({ context }, "test-ambiguous-ignore")
         val path = "/${phone.addReadOnly(tree)}"
