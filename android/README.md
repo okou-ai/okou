@@ -606,15 +606,16 @@ thread instead of becoming an unrelated new-chat draft.
 
 ### Test wait check
 
-`check.sh` runs the [test wait policy](../docs/android/android-testing.md#choosing-a-test-wait)
-and its regression tests in the JVM-only `:checks` module. With the Android
-build environment configured, run just this check from the repository root.
+`check.sh` runs the [test wait policy](../docs/android/android-testing.md#choosing-a-test-wait),
+the [MainActivity startup policy](../docs/android/android-testing.md#configure-mainactivity-before-launch)
+and their regression tests in the JVM-only `:checks` module. With the Android
+build environment configured, run these checks from the repository root.
 
 ```bash
 bash android/scripts/gradle.sh :checks:test
 ```
 
-The check uses the project's Kotlin compiler to parse syntax trees (PSI)
+The wait check uses the project's Kotlin compiler to parse syntax trees (PSI)
 in `test`, `testFixtures`, `sharedTest` and `androidTest` across app, core and feature modules. It reports
 the file and line of direct calls to `Thread.sleep`, `SystemClock.sleep` and
 `TimeUnit.SECONDS.sleep` (including other units), and zero-argument `takeRequest()`
@@ -631,6 +632,14 @@ explicit parameter can shadow a rule or scenario without changing the outer
 binding. The check visits calls in string templates and ignores literal text.
 It matches call names without resolving types and does not trace setup through helpers.
 Review those transitions manually.
+
+`MainActivityStartupTest` checks app JVM tests that inherit the MainActivity
+rule. It recognizes the app's keyboard and fixed-scale wrappers when they
+enclose the entire test. It skips explicit opt-outs such as `recreate = false`
+and leaves arbitrary helpers and mid-test transitions for review. The
+[keyboard baseline](checks/src/test/resources/main-activity-keyboard-startup.txt)
+lists existing cases by qualified method name. Remove resolved entries.
+Both new findings and stale entries fail the check.
 
 For AndroidX UI Automator, the check reports `UiSelector` and `UiObject` at
 the import (including aliases) or the fully qualified reference. With

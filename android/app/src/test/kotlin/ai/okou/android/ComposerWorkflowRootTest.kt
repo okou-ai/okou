@@ -444,9 +444,11 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w320dp-h760dp-night")
-    fun narrowDarkComposerKeepsAnAccessibleCandidateAtLargeTextSize() =
-        withTestFontScale(2f, recreate = { recreate() }) { verifyVisibleMention(dark = true) }
+    @Config(qualifiers = "en-rUS-w320dp-h760dp-night", fontScale = 2f)
+    fun narrowDarkComposerKeepsAnAccessibleCandidateAtLargeTextSize() {
+        assertFontScale(2f)
+        verifyVisibleMention(dark = true)
+    }
 
     @Test fun lightComposerRendersTheBoundMentionInline() = verifyVisibleMention(dark = false)
 

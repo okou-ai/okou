@@ -334,8 +334,9 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w900dp-h720dp")
-    fun wideDirectoryKeepsTheFullTitleAndNewActionAtLargeTextSize() = withLargeText {
+    @Config(qualifiers = "en-rUS-w900dp-h720dp", fontScale = 2f)
+    fun wideDirectoryKeepsTheFullTitleAndNewActionAtLargeTextSize() {
+        assertFontScale(2f)
         openHubWithCatalog(waitLabel = "Release checklist")
         val matcher = hasText("Only me") and Matcher.keyIsDefined(SemanticsProperties.Heading)
         assertEquals(1, unmergedNode(matcher).textLayoutResult().lineCount)
@@ -1668,9 +1669,10 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
     }
 
     @Test
-    @Config(qualifiers = "de-rDE-w900dp-h820dp")
+    @Config(qualifiers = "de-rDE-w900dp-h820dp", fontScale = 2f)
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun wideEditorPreservesTheScrolledFilterStripAtLargeText() = withLargeText {
+    fun wideEditorPreservesTheScrolledFilterStripAtLargeText() {
+        assertFontScale(2f)
         openWorkflowDetail()
         selectScope("Nur ich")
         val tab = tag("search_type_Workflows").assertIsSelected()
@@ -1681,9 +1683,10 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
     }
 
     @Test
-    @Config(qualifiers = "de-rDE-w360dp-h840dp")
+    @Config(qualifiers = "de-rDE-w360dp-h840dp", fontScale = 2f)
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun automationHeadingAndActionStayReadableInANarrowWindowAtLargeText() = withLargeText {
+    fun automationHeadingAndActionStayReadableInANarrowWindowAtLargeText() {
+        assertFontScale(2f)
         compose.activityRule.scenario.onActivity {
             assertEquals(360, it.resources.configuration.screenWidthDp)
         }

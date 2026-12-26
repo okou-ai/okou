@@ -111,31 +111,31 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w240dp-h200dp")
+    @Config(qualifiers = "en-rUS-w240dp-h200dp", fontScale = 2f)
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun shortSettingsWindowAllowsEditingAndSavingAtLargeType() = assertShortEditor(208.dp)
 
     @Test
-    @Config(qualifiers = "en-rUS-w820dp-h200dp")
+    @Config(qualifiers = "en-rUS-w820dp-h200dp", fontScale = 2f)
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun shortWideSettingsWindowUsesAvailableWidth() = assertShortEditor(788.dp)
 
-    private fun assertShortEditor(editorWidth: Dp) =
-        withLargeText(2f) {
-            openInstructionsSettings(clickViaSemantics = true)
-            text("Cancel").assertExists()
-            val editor = currentModel()
-            app.readGate.signalAndAwait { awaitState(editor) { !it.busy } }
-            assertEquals(InstructionsPhase.Ready, editor.uiState.value.phase)
-            tag("instructions_editor")
-                .scrollAndAssertDisplayed()
-                .assertWidthIsEqualTo(editorWidth)
-                .performTextReplacement("Short window draft")
-            val save = text("Save")
-            if (!save.isDisplayed()) save.performScrollTo()
-            save.assertIsDisplayed().clickAndExpect { awaitState(editor) { it.draft == null } }
-            assertEquals("Short window draft", app.fixture.saved.content)
-        }
+    private fun assertShortEditor(editorWidth: Dp) {
+        assertFontScale(2f)
+        openInstructionsSettings(clickViaSemantics = true)
+        text("Cancel").assertExists()
+        val editor = currentModel()
+        app.readGate.signalAndAwait { awaitState(editor) { !it.busy } }
+        assertEquals(InstructionsPhase.Ready, editor.uiState.value.phase)
+        tag("instructions_editor")
+            .scrollAndAssertDisplayed()
+            .assertWidthIsEqualTo(editorWidth)
+            .performTextReplacement("Short window draft")
+        val save = text("Save")
+        if (!save.isDisplayed()) save.performScrollTo()
+        save.assertIsDisplayed().clickAndExpect { awaitState(editor) { it.draft == null } }
+        assertEquals("Short window draft", app.fixture.saved.content)
+    }
 
     @Test
     fun loadingLeavesSettingsUsableAndBackgroundUpdatesPreserveSelectionAndSave() {

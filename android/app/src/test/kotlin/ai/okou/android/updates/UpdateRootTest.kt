@@ -416,40 +416,39 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w240dp-h450dp")
+    @Config(qualifiers = "en-rUS-w240dp-h450dp", fontScale = 2f)
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun detailsKeepTheSameActionBoundsWithLargeTextThroughDownloadAndReady() =
-        withFontScale(2f) {
-            setCanInstall(false)
-            completeCheck()
-            waitForState { it.canDownload }
-            openUpdateSettings()
-            val openDetails = updateSettingsRow()
-            openDetails.scrollAndClick()
-            val title = updateDetailsHeading()
-            val update = text("Download update")
-            val titleBounds = title.displayedBounds()
-            val actionBounds = update.displayedBounds()
-            update.clickAction()
-            compose.waitUntil(10_000) { app.fixture.progress != null }
-            app.fixture.progress!!(617)
-            val info = ProgressBarRangeInfo(0.5f, 0f..1f)
-            val matcher =
-                SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, info)
-            assertEquals(actionBounds, node(matcher).displayedBounds())
-            assertEquals(titleBounds, title.bounds())
+    fun detailsKeepTheSameActionBoundsWithLargeTextThroughDownloadAndReady() {
+        assertFontScale(2f)
+        setCanInstall(false)
+        completeCheck()
+        waitForState { it.canDownload }
+        openUpdateSettings()
+        val openDetails = updateSettingsRow()
+        openDetails.scrollAndClick()
+        val title = updateDetailsHeading()
+        val update = text("Download update")
+        val titleBounds = title.displayedBounds()
+        val actionBounds = update.displayedBounds()
+        update.clickAction()
+        compose.waitUntil(10_000) { app.fixture.progress != null }
+        app.fixture.progress!!(617)
+        val info = ProgressBarRangeInfo(0.5f, 0f..1f)
+        val matcher = SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, info)
+        assertEquals(actionBounds, node(matcher).displayedBounds())
+        assertEquals(titleBounds, title.bounds())
 
-            text("Close").clickAction()
-            finishDownload()
-            text("Allow update installation").assertDoesNotExist()
-            assertNoPlatformLaunch()
-            openDetails.performScrollTo().clickAction()
-            val install = updateDetailText("Continue installation")
-            assertEquals(actionBounds, install.displayedBounds())
-            assertEquals(titleBounds, title.bounds())
-            install.clickAndExpect { assertDisplayed("Allow update installation") }
-            text("Later").clickAndExpect { assertNoPlatformLaunch() }
-        }
+        text("Close").clickAction()
+        finishDownload()
+        text("Allow update installation").assertDoesNotExist()
+        assertNoPlatformLaunch()
+        openDetails.performScrollTo().clickAction()
+        val install = updateDetailText("Continue installation")
+        assertEquals(actionBounds, install.displayedBounds())
+        assertEquals(titleBounds, title.bounds())
+        install.clickAndExpect { assertDisplayed("Allow update installation") }
+        text("Later").clickAndExpect { assertNoPlatformLaunch() }
+    }
 
     @Test
     @Config(qualifiers = "en-rUS-w360dp-h640dp")
@@ -496,65 +495,65 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
         }
 
     @Test
-    @Config(qualifiers = "en-rUS-w360dp-h200dp")
+    @Config(qualifiers = "en-rUS-w360dp-h200dp", fontScale = 1.5f)
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun updateDetailsTooShortToPinTheActionsScrollToThem(): Unit =
-        withFontScale(1.5f) {
-            app.fixture.response = UpdateInfo(null, updateRelease("99.0.0"))
-            completeCheck()
-            waitForState { it.canDownload }
-            openUpdateDetails()
-            installedDetailText().scrollAndAssertDisplayed()
-            updateDetailText("Download update").scrollAndAssertDisplayed()
-            updateDetailText("Close").scrollAndAssertDisplayed()
-        }
+    fun updateDetailsTooShortToPinTheActionsScrollToThem() {
+        assertFontScale(1.5f)
+        app.fixture.response = UpdateInfo(null, updateRelease("99.0.0"))
+        completeCheck()
+        waitForState { it.canDownload }
+        openUpdateDetails()
+        installedDetailText().scrollAndAssertDisplayed()
+        updateDetailText("Download update").scrollAndAssertDisplayed()
+        updateDetailText("Close").scrollAndAssertDisplayed()
+    }
 
     @Test
-    @Config(qualifiers = "en-rUS-w360dp-h300dp")
+    @Config(qualifiers = "en-rUS-w360dp-h300dp", fontScale = 1.5f)
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun shortUpdateDetailsKeepTheCurrentVersionInViewOnFailure() =
-        withFontScale(1.5f) {
-            app.fixture.response = UpdateInfo(null, updateRelease("99.0.0").copy(minimumSdk = 36))
-            completeCheck()
-            waitForState { it.available }
-            openUpdateDetails()
-            val assertChromeStationary = captureShortDetailChrome()
-            val check = updateDetailText("Check versions")
-            val checkBounds = check.displayedBounds()
-            onIdle { app.fixture.failCheck = true }
-            check.performClick()
-            val error = detailStr(UiR.string.updates_error_check).assertExists()
-            val actual = error.fetchSemanticsNode().config[SemanticsProperties.LiveRegion]
-            assertEquals(LiveRegionMode.Polite, actual)
-            val retry = updateDetailText("Retry check").assertDisplayedAndEnabled()
-            assertEquals(checkBounds, retry.bounds())
-            assertChromeStationary(true)
-            error.scrollAndAssertDisplayed()
-        }
+    fun shortUpdateDetailsKeepTheCurrentVersionInViewOnFailure() {
+        assertFontScale(1.5f)
+        app.fixture.response = UpdateInfo(null, updateRelease("99.0.0").copy(minimumSdk = 36))
+        completeCheck()
+        waitForState { it.available }
+        openUpdateDetails()
+        val assertChromeStationary = captureShortDetailChrome()
+        val check = updateDetailText("Check versions")
+        val checkBounds = check.displayedBounds()
+        onIdle { app.fixture.failCheck = true }
+        check.performClick()
+        val error = detailStr(UiR.string.updates_error_check).assertExists()
+        val actual = error.fetchSemanticsNode().config[SemanticsProperties.LiveRegion]
+        assertEquals(LiveRegionMode.Polite, actual)
+        val retry = updateDetailText("Retry check").assertDisplayedAndEnabled()
+        assertEquals(checkBounds, retry.bounds())
+        assertChromeStationary(true)
+        error.scrollAndAssertDisplayed()
+    }
 
     @Test
-    @Config(qualifiers = "en-rUS-w340dp-h300dp")
+    @Config(qualifiers = "en-rUS-w340dp-h300dp", fontScale = 1.5f)
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun shortUpdateDetailsRetainReadingPositionWhenDiscoveringAnUpdate() =
-        withFontScale(1.5f) {
-            val release = updateRelease("99.1234.5678").copy(size = 123_456_789)
-            onIdle { app.fixture.response = UpdateInfo(null, release) }
-            openUpdateDetails()
-            val assertChromeStationary = captureShortDetailChrome()
-            val actionBounds = updateDetailText("Checking…").displayedBounds()
-            completeCheck()
-            waitForState { it.canDownload }
-            val version = fact(UpdatesR.string.updates_fact_available, release.version)
-            val size =
-                fact(
-                    UpdatesR.string.updates_fact_size,
-                    Formatter.formatShortFileSize(app, release.size),
-                )
-            assertChromeStationary(false)
-            assertEquals(actionBounds, updateDetailText("Download update").bounds())
-            version.scrollAndAssertDisplayed()
-            size.scrollAndAssertDisplayed()
-        }
+    fun shortUpdateDetailsRetainReadingPositionWhenDiscoveringAnUpdate() {
+        assertFontScale(1.5f)
+        val release = updateRelease("99.1234.5678").copy(size = 123_456_789)
+        onIdle { app.fixture.response = UpdateInfo(null, release) }
+        openUpdateDetails()
+        val assertChromeStationary = captureShortDetailChrome()
+        val actionBounds = updateDetailText("Checking…").displayedBounds()
+        completeCheck()
+        waitForState { it.canDownload }
+        val version = fact(UpdatesR.string.updates_fact_available, release.version)
+        val size =
+            fact(
+                UpdatesR.string.updates_fact_size,
+                Formatter.formatShortFileSize(app, release.size),
+            )
+        assertChromeStationary(false)
+        assertEquals(actionBounds, updateDetailText("Download update").bounds())
+        version.scrollAndAssertDisplayed()
+        size.scrollAndAssertDisplayed()
+    }
 
     @Test
     @Config(qualifiers = "en-rUS-w360dp-h640dp")
@@ -782,25 +781,25 @@ internal class RequiredUpdateRootTest : UpdateRootTestFixture() {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w240dp-h200dp")
+    @Config(qualifiers = "en-rUS-w240dp-h200dp", fontScale = 2f)
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun requiredUpdateDetailsRemainReachableWithLargeTextInAShortWindow() =
-        withFontScale(2f) {
-            completeCheck()
-            requireUpdate()
-            waitForState { it.required && it.canDownload }
-            val action = strText(UpdatesR.string.updates_download)
-            val bounds = action.displayedBounds()
-            installedDetailText().scrollAndAssertDisplayed()
-            assertEquals(bounds, action.displayedBounds())
-            strText(UiR.string.updates_required).performScrollTo()
-            action.performClick()
-            assertEquals(bounds, strText(UiR.string.updates_preparing).displayedBounds())
-            app.fixture.transfer.completeExceptionally(UpdateException(UpdateProblem.Integrity))
-            strText(UpdatesR.string.updates_error_integrity).scrollAndAssertDisplayed()
-            val retry = strText(UiR.string.updates_retry_download)
-            assertEquals(bounds, retry.assertIsEnabled().displayedBounds())
-        }
+    fun requiredUpdateDetailsRemainReachableWithLargeTextInAShortWindow() {
+        assertFontScale(2f)
+        completeCheck()
+        requireUpdate()
+        waitForState { it.required && it.canDownload }
+        val action = strText(UpdatesR.string.updates_download)
+        val bounds = action.displayedBounds()
+        installedDetailText().scrollAndAssertDisplayed()
+        assertEquals(bounds, action.displayedBounds())
+        strText(UiR.string.updates_required).performScrollTo()
+        action.performClick()
+        assertEquals(bounds, strText(UiR.string.updates_preparing).displayedBounds())
+        app.fixture.transfer.completeExceptionally(UpdateException(UpdateProblem.Integrity))
+        strText(UpdatesR.string.updates_error_integrity).scrollAndAssertDisplayed()
+        val retry = strText(UiR.string.updates_retry_download)
+        assertEquals(bounds, retry.assertIsEnabled().displayedBounds())
+    }
 
     @Test
     @Config(qualifiers = "en-rUS-w380dp-h320dp")

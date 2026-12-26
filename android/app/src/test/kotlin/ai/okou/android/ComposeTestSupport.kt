@@ -874,9 +874,12 @@ internal fun ComposeContentTestRule.setOkouContent(
     content: @Composable () -> Unit,
 ) = setContent { OkouTheme(dark = dark, content = content) }
 
+internal fun MainActivityComposeFixture.assertFontScale(scale: Float) =
+    assertEquals(scale, compose.activity.resources.configuration.fontScale, 0f)
+
 internal inline fun MainActivityComposeFixture.withLargeText(scale: Float = 2f, block: () -> Unit) =
     withTestFontScale(scale, recreate = { compose.activityRule.scenario.recreate() }) {
-        assertEquals(scale, compose.activity.resources.configuration.fontScale, 0f)
+        assertFontScale(scale)
         block()
     }
 

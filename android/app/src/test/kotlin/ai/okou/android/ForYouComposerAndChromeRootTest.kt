@@ -181,14 +181,16 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
     @Test fun aFailedAnswerIsSaidOnThePageAndCanBeGivenAgain() = resubmitLastAnswer()
 
     @Test
-    @Config(qualifiers = "en-rUS-w400dp-h340dp")
-    fun everyAnswerCanBeReachedInAShortWindowAtLargeTextSize() = withLargeText {
+    @Config(qualifiers = "en-rUS-w400dp-h340dp", fontScale = 2f)
+    fun everyAnswerCanBeReachedInAShortWindowAtLargeTextSize() {
+        assertFontScale(2f)
         resubmitLastAnswer()
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w600dp-h210dp")
-    fun everyAnswerCanBeReachedInAVeryShortWindowAtLargeTextSize() = withLargeText {
+    @Config(qualifiers = "en-rUS-w600dp-h210dp", fontScale = 2f)
+    fun everyAnswerCanBeReachedInAVeryShortWindowAtLargeTextSize() {
+        assertFontScale(2f)
         resubmitLastAnswer()
     }
 
@@ -363,8 +365,9 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w412dp-h800dp")
-    fun projectChatTopAppBarExpandsWithoutClippingAtLargeFontScale() = withLargeText {
+    @Config(qualifiers = "en-rUS-w412dp-h800dp", fontScale = 2f)
+    fun projectChatTopAppBarExpandsWithoutClippingAtLargeFontScale() {
+        assertFontScale(2f)
         application.releaseSummary.countDown()
         openProjectChat()
         val titleNode = text("Project chat")

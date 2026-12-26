@@ -100,6 +100,20 @@ slowest case or class, confirm the same coverage, and compare the slowest shard'
 job time with build and device setup time in view. See the
 [Android CI report locations](../../android/README.md#debug-device-integration-tests).
 
+### Configure MainActivity Before Launch
+
+The Compose rule starts `MainActivity` before the test runs. For a fixed font
+size, add `fontScale = 2f` (or the size under test) to the method's Robolectric
+`@Config` alongside its qualifiers. For keyboard-only scenarios, group them
+under a rule with `ComposeUiTestConfig(inputMode = InputMode.Keyboard)`. Keep
+the touch default for touch scenarios. Exercise a mode change or recreation
+after establishing the state whose behavior or restoration is under test.
+
+The [startup check](../../android/README.md#test-wait-check) flags direct
+whole-test setup wrappers in the app's MainActivity fixtures. Remove a
+resolved method from the keyboard baseline in the same change. New tests
+must configure their initial input mode on the rule.
+
 ### Choosing a Test Wait
 
 - **Compose lifecycle.** `runOnIdle`, `waitForIdle` and `awaitIdle` expect a
