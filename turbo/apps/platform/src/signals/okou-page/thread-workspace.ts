@@ -172,6 +172,18 @@ function createBrowseDirectoryCommand(
   );
 }
 
+function restoreLoadedOrIdle(
+  current: WorkspaceDirectoryBrowseState,
+): WorkspaceDirectoryBrowseState {
+  return current.status === "loading" && current.previous
+    ? {
+        status: "loaded",
+        connectionId: current.connectionId,
+        listing: current.previous,
+      }
+    : { status: "idle" };
+}
+
 export function createDesktopFolderBrowserSignals(): DesktopFolderBrowserSignals {
   const search$ = state("");
   const stepState$ = state<DesktopFolderPickerStep>("closed");
@@ -270,16 +282,7 @@ export function createDesktopFolderBrowserSignals(): DesktopFolderBrowserSignals
       set(resetBrowseSignal$);
       const current = get(browseState$);
       if (current.status === "loading") {
-        set(
-          browseState$,
-          current.previous
-            ? {
-                status: "loaded",
-                connectionId: current.connectionId,
-                listing: current.previous,
-              }
-            : { status: "idle" },
-        );
+        set(browseState$, restoreLoadedOrIdle(current));
       }
       set(pathDraftState$, initialPath);
       set(pathEditingState$, true);

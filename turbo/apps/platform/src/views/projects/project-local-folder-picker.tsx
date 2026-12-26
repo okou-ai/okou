@@ -436,6 +436,91 @@ function FolderBreadcrumbs({
   );
 }
 
+function FolderPathInput({
+  loading,
+  confirmDirectly,
+  pathDraft,
+  onCancelPathEdit,
+  onPathDraftChange,
+  onSubmitPathEdit,
+  onConfirmFolder,
+}: {
+  readonly loading: boolean;
+  readonly confirmDirectly: boolean;
+  readonly pathDraft: string;
+  readonly onCancelPathEdit: () => void;
+  readonly onPathDraftChange: (value: string) => void;
+  readonly onSubmitPathEdit: (path: string) => void;
+  readonly onConfirmFolder: (path: string) => void;
+}) {
+  const { t } = useTranslation();
+  const trimmed = pathDraft.trim();
+
+  function submitDraft() {
+    if (!trimmed) {
+      return;
+    }
+    if (confirmDirectly) {
+      onConfirmFolder(trimmed);
+    } else {
+      onSubmitPathEdit(trimmed);
+    }
+  }
+
+  return (
+    <div className="relative flex min-w-0 items-center">
+      <Input
+        autoFocus
+        aria-label={t(($) => {
+          return $.chat.workspace.pathLabel;
+        })}
+        placeholder={t(($) => {
+          return $.chat.workspace.pathPlaceholder;
+        })}
+        className="pr-9 font-mono text-xs"
+        value={pathDraft}
+        disabled={loading}
+        onFocus={(event) => {
+          event.currentTarget.select();
+        }}
+        onChange={(event) => {
+          onPathDraftChange(event.target.value);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            onCancelPathEdit();
+            return;
+          }
+          if (
+            event.key === "Enter" &&
+            trimmed &&
+            !event.nativeEvent.isComposing &&
+            event.nativeEvent.keyCode !== 229
+          ) {
+            event.preventDefault();
+            submitDraft();
+          }
+        }}
+      />
+      <Button
+        type="button"
+        variant="quiet"
+        size="icon-xs"
+        className="absolute right-1 [&_svg]:size-3.5"
+        disabled={!trimmed || loading}
+        aria-label={t(($) => {
+          return $.chat.workspace.enterPath;
+        })}
+        onClick={submitDraft}
+      >
+        <CornerDownLeft />
+      </Button>
+    </div>
+  );
+}
+
 function FolderAddressBar({
   listing,
   loading,
@@ -465,76 +550,21 @@ function FolderAddressBar({
   readonly onConfirmFolder: (path: string) => void;
 }) {
   const { t } = useTranslation();
-  const trimmed = pathDraft.trim();
   const parentPath = listing?.parentPath;
-  const confirmDirectly =
-    error?.code === "offline" || error?.code === "unsupported";
 
   if (pathEditing) {
     return (
-      <div className="relative flex min-w-0 items-center">
-        <Input
-          autoFocus
-          aria-label={t(($) => {
-            return $.chat.workspace.pathLabel;
-          })}
-          placeholder={t(($) => {
-            return $.chat.workspace.pathPlaceholder;
-          })}
-          className="pr-9 font-mono text-xs"
-          value={pathDraft}
-          disabled={loading}
-          onFocus={(event) => {
-            event.currentTarget.select();
-          }}
-          onChange={(event) => {
-            onPathDraftChange(event.target.value);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              event.preventDefault();
-              event.stopPropagation();
-              onCancelPathEdit();
-              return;
-            }
-            if (
-              event.key === "Enter" &&
-              trimmed &&
-              !event.nativeEvent.isComposing &&
-              event.nativeEvent.keyCode !== 229
-            ) {
-              event.preventDefault();
-              if (confirmDirectly) {
-                onConfirmFolder(trimmed);
-              } else {
-                onSubmitPathEdit(trimmed);
-              }
-            }
-          }}
-        />
-        <Button
-          type="button"
-          variant="quiet"
-          size="icon-xs"
-          className="absolute right-1 [&_svg]:size-3.5"
-          disabled={!trimmed || loading}
-          aria-label={t(($) => {
-            return $.chat.workspace.enterPath;
-          })}
-          onClick={() => {
-            if (!trimmed) {
-              return;
-            }
-            if (confirmDirectly) {
-              onConfirmFolder(trimmed);
-            } else {
-              onSubmitPathEdit(trimmed);
-            }
-          }}
-        >
-          <CornerDownLeft />
-        </Button>
-      </div>
+      <FolderPathInput
+        loading={loading}
+        confirmDirectly={
+          error?.code === "offline" || error?.code === "unsupported"
+        }
+        pathDraft={pathDraft}
+        onCancelPathEdit={onCancelPathEdit}
+        onPathDraftChange={onPathDraftChange}
+        onSubmitPathEdit={onSubmitPathEdit}
+        onConfirmFolder={onConfirmFolder}
+      />
     );
   }
 
