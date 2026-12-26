@@ -465,8 +465,15 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
             val archived = chat(ACTION_COLOR_CHAT_A, "Archived").copy(archived = true)
             renderChatListScreen(
                 dark = { dark.value },
-                state = { projectList(archived) },
-                expandProjects = { setOf(ACTION_COLOR_PROJECT) },
+                state = {
+                    ChatListUiState(
+                        threads = listOf(archived),
+                        confirmedAt = 100L,
+                        source = Source.Network,
+                        projectList =
+                            ProjectListUiState(phase = Phase.Ready, source = Source.Network),
+                    )
+                },
                 selectFilter = { filters += it },
             )
             val action = text("Show archived chats")
@@ -499,6 +506,8 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
             newChatEnabled = { enabled.value },
             expandProjects = { setOf(ACTION_COLOR_PROJECT) },
         )
+        tag("projects_divider").assertDoesNotExist()
+        text("Your chats will appear here.").assertDoesNotExist()
         text("Show archived chats").assertDoesNotExist()
         text("Research").performSemanticsAction(SemanticsActions.OnLongClick)
         text("New chat").assertDoesNotExist()

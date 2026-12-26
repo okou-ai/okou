@@ -175,6 +175,21 @@ final class InboxInteractionTests: XCTestCase {
     XCTAssertEqual(app.list.threads.first { $0.id == id }?.title, "Planning a useful week")
   }
 
+  func testArchivingTheLastChatOutsideAProjectKeepsTheInboxPopulated() async throws {
+    let service = ThreadActionsFixture()
+    let app = await service.open()
+    defer { app.close() }
+    await app.projects.activate()
+    let archived = await app.setArchived(id, archived: true)
+    XCTAssertTrue(archived)
+    let inbox = try app.graph.get(app.sidebar.presentation)
+    XCTAssertEqual(inbox.projects.map(\.id), [ThreadActionsFixture.project])
+    XCTAssertTrue(inbox.chats.isEmpty)
+    XCTAssertFalse(inbox.isEmpty)
+    app.sidebar.select(.archived)
+    XCTAssertEqual(try app.graph.get(app.sidebar.presentation).chats.threadIDs, [id])
+  }
+
   func testArchiveFromAnOpenChatCanBeUndoneWithoutLosingItsDraft() async throws {
     let service = ThreadActionsFixture()
     let app = await service.open()
@@ -187,6 +202,9 @@ final class InboxInteractionTests: XCTestCase {
     XCTAssertTrue(app.sidebarInteraction.isOpen)
     XCTAssertEqual(app.selectedThreadID, id)
     XCTAssertEqual(app.list.threads.first { $0.id == id }?.isArchived, true)
+    let inbox = try app.graph.get(app.sidebar.presentation)
+    XCTAssertTrue(inbox.isEmpty)
+    XCTAssertTrue(inbox.hasHiddenArchivedChats)
     let undo = try XCTUnwrap(app.threadFeedback)
     await app.navigationActions.performThreadFeedback(undo.id)
     XCTAssertEqual(

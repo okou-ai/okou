@@ -1271,6 +1271,19 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
     }
 
     @Test
+    fun archivingTheLastChatOutsideACollapsedProjectLeavesOnlyTheProject() {
+        val state = mutableStateOf(projectList(chat(MENU_CHAT_A, "Last chat")))
+        setChatListContent(state, performRowAction = archiveOnSwipe(state, ChatRowAction.Archive))
+        tag("projects_divider").assertIsDisplayed()
+        chatNode(MENU_CHAT_A).swipeLeft()
+        chatNode(MENU_CHAT_A).assertDoesNotExist()
+        text("Research").assertIsDisplayed()
+        tag("projects_divider").assertDoesNotExist()
+        text("Your inbox is empty").assertDoesNotExist()
+        text("Show archived chats").assertDoesNotExist()
+    }
+
+    @Test
     fun anInboxWithOnlyArchivedChatsOffersThem() {
         val state = mutableStateOf(networkList())
         val filters = mutableListOf<ChatListFilter>()

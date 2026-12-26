@@ -296,8 +296,7 @@ internal class ChatListPresentationTest : ChatListTestFixture() {
                 project.id to listOf(ProvisionalChat("pending", project.id)),
             )
 
-        val (open, afterOpen) =
-            chatListSections(groups, setOf(project.id), provisional, hasConfirmedChatList = true)
+        val (open, afterOpen) = chatListSections(groups, setOf(project.id), provisional)
         assertFalse(open.collapsed)
         assertEquals(0, open.firstRow)
         assertEquals(1, open.firstChatRow)
@@ -308,12 +307,10 @@ internal class ChatListPresentationTest : ChatListTestFixture() {
             chatListSections(
                 listOf(emptyProject, groups.last()),
                 setOf(project.id),
-                hasConfirmedChatList = true,
             )
         assertEquals(1, afterEmpty.firstChatRow)
 
-        val (folded, afterFolded) =
-            chatListSections(groups, emptySet(), provisional, hasConfirmedChatList = true)
+        val (folded, afterFolded) = chatListSections(groups, emptySet(), provisional)
         assertTrue(folded.collapsed)
         assertEquals(1, afterFolded.firstChatRow)
     }

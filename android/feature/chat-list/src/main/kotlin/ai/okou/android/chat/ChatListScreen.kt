@@ -553,14 +553,8 @@ fun ChatListScreen(
         }
     SideEffect { previousExpansion.ids = savedExpansion }
     val sections =
-        remember(groups, expandedProjectIds, pendingByProject, hasConfirmedChatList, state.filter) {
-            chatListSections(
-                groups,
-                expandedProjectIds,
-                pendingByProject,
-                hasConfirmedChatList = hasConfirmedChatList,
-                inbox = state.filter == ChatListFilter.Inbox,
-            )
+        remember(groups, expandedProjectIds, pendingByProject) {
+            chatListSections(groups, expandedProjectIds, pendingByProject)
         }
     val projectsDividerLeaves = sections.projectsDividerLeaves(state.filter, exiting)
     val projectsDividerMotion = if (reducedMotion) snap<Float>() else ProjectsDividerMotion
@@ -862,10 +856,7 @@ fun ChatListScreen(
                                         ProjectsDividerKey,
                                         height::value,
                                     ),
-                            ) {
-                                if (section.showsInboxEmptyLine)
-                                    EmptyInbox(hasArchivedInboxChats, showFilter)
-                            }
+                            )
                         }
                     }
                     val group = section.group
@@ -1482,10 +1473,6 @@ private fun Modifier.pinnedDividerSlot(
     return archiveSlot(anchor, section.dividerKey, fraction, opacity, sharingSpace = overlap)
 }
 
-/**
- * An inbox without chats of its own. It is only empty when archived chats are one filter away;
- * otherwise it waits for the first chat.
- */
 @Composable
 private fun EmptyInbox(hasArchivedChats: Boolean, showFilter: (ChatListFilter) -> Unit) {
     SidebarQuietLine(
@@ -1804,19 +1791,14 @@ private fun projectRowKey(id: String) = "group_$id"
 
 private const val ProjectsDividerKey = "projects_divider"
 
-/**
- * iOS `OkouListDivider` closing the projects: a hairline in the border color on the page edge, 8 dp
- * above and below. An inbox with projects but no chats of its own says so under it ([empty]).
- */
 @Composable
-private fun ProjectsDivider(modifier: Modifier, empty: @Composable () -> Unit) {
-    Column(modifier.fillMaxWidth()) {
-        OkouListDivider(
-            Modifier.testTag("projects_divider")
-                .padding(horizontal = SidebarRowPadding, vertical = OkouSpace.sm),
-        )
-        empty()
-    }
+private fun ProjectsDivider(modifier: Modifier) {
+    OkouListDivider(
+        modifier
+            .fillMaxWidth()
+            .testTag(ProjectsDividerKey)
+            .padding(horizontal = SidebarRowPadding, vertical = OkouSpace.sm),
+    )
 }
 
 @Composable
