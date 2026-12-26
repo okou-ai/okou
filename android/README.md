@@ -1826,9 +1826,12 @@ without recording a deletion. Only acceptance queues a reset of the submitted
 draft. A successful signed reset supplies the snapshot for any follow-up save.
 A pending or failed attachment delays only the follow-up save.
 In an existing chat, the signed reset uses the private composer endpoint with
-`sent: "ifUnchanged"` and the signed version after any in-flight autosave.
-The server checks that version at commit time. A retry can clear the same
-version after a refresh. Local edits before retry detach the original send.
+`sent: "ifUnchanged"`. An in-flight autosave can supply the version to clear
+only if it advances the submitted base by one revision. A larger jump means
+another write committed, even when identical edits merged without requesting
+a refresh. Android rereads the draft in that case. The server checks the
+signed version at commit time. A retry can clear the same version after a
+refresh. Local edits before retry detach the original send.
 If another device saved a replacement, even with identical text, Android
 drops the superseded snapshot and rereads the draft. Input started in the
 blank thread editor is independent of the submitted message. Android shows

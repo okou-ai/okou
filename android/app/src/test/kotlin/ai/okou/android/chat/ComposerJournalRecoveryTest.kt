@@ -1184,8 +1184,9 @@ internal class ComposerDraftSaveDuringSendTest : ComposerJournalTestFixture() {
         val saved = syncSnapshot(7)
         f.api.drafts[path] = JsonObject(plainDraftDocument("") + ("sync" to syncSnapshot(4)))
         val saving = RequestBarrier(timeoutSeconds = 15)
-        f.acceptSyncedDrafts(path) {
+        f.acceptSyncedDrafts(path) { body ->
             saving.hold()
+            f.api.drafts[path] = JsonObject(body - "sent" + ("sync" to saved))
             saved
         }
         f.api.rejectSend = true
@@ -1195,31 +1196,38 @@ internal class ComposerDraftSaveDuringSendTest : ComposerJournalTestFixture() {
             saving.await()
             model.send(target)
             model.uiState.first {
-                it.entry(target).receipt?.disposition == TextDisposition.Rejected
+                it.entry(target).receipt?.disposition == TextDisposition.Rejected &&
+                    target.key !in it.busy
             }
         }
 
         val draft = checkNotNull(model.awaitSync(durable = true).draft(target))
         assertEquals(saved, draft.sync)
         assertFalse(draft.needsSave)
+        // Other writes committed before the late response. A retry cannot own this draft.
+        assertEquals("Original", draft.text)
+        f.api.rejectSend = false
+        model.retryRejectedSend(CHAT_PERSONAL, checkNotNull(model.entry().receipt).eventId)
+        model.uiState.first { it.entry(target).receipt?.disposition == TextDisposition.Accepted }
+        assertEquals("Original", model.awaitSync(durable = true).entry(target).text)
         val actual = f.api.requests.single { it.method == "PUT" }.jsonBody().plainText()
         assertEquals("Original", actual)
     }
 
-    @Test
-    fun acceptedRetryWaitsForTheSubmittedAutosaveAndClearsItsVersionOnce() = check { f ->
-        val saved = syncSnapshot(5)
-        val cleared = syncSnapshot(6, epoch = 2)
-        f.api.drafts[path] = JsonObject(plainDraftDocument("") + ("sync" to syncSnapshot(4)))
+    private suspend fun Fixture.retryDuringSave(savedRevision: Int): ComposerState {
+        api.drafts[path] = JsonObject(plainDraftDocument("") + ("sync" to syncSnapshot(4)))
         val saving = RequestBarrier(timeoutSeconds = 15)
-        f.acceptSyncedDrafts(path) { body ->
-            if (body["sent"] == JsonPrimitive(false)) {
-                saving.hold()
-                saved
-            } else cleared
+        acceptSyncedDrafts(path) { body ->
+            val saved =
+                if (body["sent"] == JsonPrimitive(false)) {
+                    saving.hold()
+                    syncSnapshot(savedRevision)
+                } else syncSnapshot(savedRevision + 1, epoch = 2)
+            api.drafts[path] = JsonObject(body - "sent" + ("sync" to saved))
+            saved
         }
-        f.api.rejectSend = true
-        val model = f.openSynced()
+        api.rejectSend = true
+        val model = openSynced()
         model.edit(target, "Original")
         saving.run {
             saving.await()
@@ -1230,25 +1238,48 @@ internal class ComposerDraftSaveDuringSendTest : ComposerJournalTestFixture() {
                         target.key !in it.busy
                 }
             val eventId = checkNotNull(rejected.entry(target).receipt).eventId
-            f.api.rejectSend = false
+            api.rejectSend = false
             model.retryRejectedSend(CHAT_PERSONAL, eventId)
             model.uiState.first {
                 it.entry(target).receipt?.disposition == TextDisposition.Accepted
             }
             assertEquals(
                 "Original",
-                f.api.requests.single { it.method == "PUT" }.jsonBody().plainText(),
+                api.requests.single { it.method == "PUT" }.jsonBody().plainText(),
             )
         }
-        val state = model.awaitSync(durable = true)
+        return model.awaitSync(durable = true)
+    }
+
+    @Test
+    fun acceptedRetryWaitsForTheSubmittedAutosaveAndClearsItsVersionOnce() = check { f ->
+        val state = f.retryDuringSave(savedRevision = 5)
         val writes = f.api.requests.filter { it.method == "PUT" }
         assertEquals(listOf(path, resetPath), writes.map { it.requestUrl?.encodedPath })
         val reset = writes.last().jsonBody()
-        assertEquals(saved, reset["sync"])
+        assertEquals(syncSnapshot(5), reset["sync"])
         assertEquals(JsonPrimitive("ifUnchanged"), reset["sent"])
         assertEquals(JsonNull, reset["draftUserMessage"])
-        assertEquals(cleared, state.draft(target)?.sync)
+        assertEquals(syncSnapshot(6, epoch = 2), state.draft(target)?.sync)
         assertTrue(draftThreadIdsFromFlags(setOf(CHAT_PERSONAL), state.listDraftFlags()).isEmpty())
+    }
+
+    @Test
+    fun retryPreservesAnIdenticalEditMergedIntoTheSubmittedAutosave() = check { f ->
+        // Both devices saved Original from revision 4. Web committed 5 before retry.
+        // The merged Android save returns 6 with refresh=false and the same text.
+        val state = f.retryDuringSave(savedRevision = 6)
+        assertEquals("Original", state.entry(target).text)
+        assertEquals(syncSnapshot(6), state.draft(target)?.sync)
+        assertEquals(
+            setOf(CHAT_PERSONAL),
+            draftThreadIdsFromFlags(emptySet(), state.listDraftFlags()),
+        )
+        f.reopen()
+        assertEquals("Original", f.open().awaitSync(durable = true).entry(target).text)
+        val save = f.api.requests.single { it.method == "PUT" }.jsonBody()
+        assertEquals(syncSnapshot(4), save["sync"])
+        assertEquals(JsonPrimitive(false), save["sent"])
     }
 
     @Test

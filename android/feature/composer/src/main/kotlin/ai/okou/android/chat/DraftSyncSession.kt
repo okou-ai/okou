@@ -6,6 +6,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 
 /** One per server draft, shared by Home and Project. Only the journal survives process death. */
 class DraftSyncSession(private val isThread: Boolean = false) {
@@ -198,12 +200,19 @@ class DraftSyncSession(private val isThread: Boolean = false) {
             return current.acknowledged(write)
         }
         val confirmed = checkNotNull(receipt)
+        val base = checkNotNull(sent.sync)
         val snapshot = Json.encodeToJsonElement(confirmed.sync).jsonObject
-        // A stale reset returns the other writer's snapshot even in the same epoch.
-        // A merged autosave instead returns our own branch for the next local edit.
+        // An autosave already in flight at submission can advance the clear by one revision.
+        // Identical concurrent edits merge with refresh=false but still consume a revision.
+        val savingSubmission =
+            current.resetAfterSend || submission?.let { sent.revision <= it.localRevision } == true
         val superseded =
-            confirmed.refresh &&
-                (write == Write.Reset || snapshot["epoch"] != sent.sync?.get("epoch"))
+            when {
+                write == Write.Reset || snapshot["epoch"] != base["epoch"] -> confirmed.refresh
+                isThread && savingSubmission ->
+                    confirmed.sync.revision > base.getValue("revision").jsonPrimitive.long + 1
+                else -> false
+            }
         if (superseded) submission = null
         val edited = current.revision != sent.revision
         return current.copy(

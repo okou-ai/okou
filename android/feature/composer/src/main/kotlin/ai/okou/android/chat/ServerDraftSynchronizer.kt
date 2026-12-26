@@ -274,7 +274,7 @@ internal class ServerDraftSynchronizer(
             if (updated == latest) null
             else journal.copy(drafts = journal.drafts + (target.key to updated))
         val marker =
-            if (receipt?.refresh == true) {
+            if (receipt != null && (receipt.refresh || updated.sync == null)) {
                 refresh = true
                 // A superseded signed write drops its base. Retire the old marker, but let
                 // a list read started during the write describe the next draft immediately.
