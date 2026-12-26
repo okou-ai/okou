@@ -613,6 +613,54 @@ class ForYouSourceSettingsTest {
     }
 
     @Test
+    fun feedDenialStopsTheSuggestionsScheduleDuringBackoff() = runTest {
+        val held = CompletableDeferred<Unit>()
+        var attempts = 0
+        withFailingSources({
+            if (++attempts == 1) {
+                held.await()
+                throw httpError(403)
+            }
+            throw httpError(429, retryAfter = 9)
+        }) { model ->
+            // Hold the shared feed first so the next request is the Suggestions schedule.
+            runStep { model[Setting.Offers].show() }
+            runStep { model.suggestions.show() }
+            advanceAndRun(1_000)
+            model.refresh()
+            runStep { held.complete(Unit) }
+            assertTrue(model.suggestions.state.value.hidden)
+            advanceUntilIdle()
+            assertEquals(2, attempts)
+        }
+    }
+
+    @Test
+    fun feedDenialClearsCachedSuggestionsEvenAfterScheduleRetriesEnd() =
+        withProactive { api, fixture ->
+            val model = proactiveModel(api)
+            val offers = model[Setting.Offers]
+            val suggestions = model.suggestions
+            offers.show()
+            suggestions.show()
+            offers.awaitConfirmed(true)
+            suggestions.awaitConfirmed(false)
+
+            fixture.readStatus = 503
+            fixture.sourcesReadStatus = 404
+            withGate(attach = { gate -> fixture.beforeSourcesReadResponse = gate::block }) { gate ->
+                model.refresh()
+                gate.awaitStarted()
+                val stale = suggestions.state.first { it.readFailed }
+                assertTrue(stale.canChoose)
+                gate.release.countDown()
+                val _ = offers.state.first { it.readFailed }
+                assertTrue(suggestions.state.value.hidden)
+                assertNull(suggestions.state.value.confirmed)
+            }
+        }
+
+    @Test
     fun aForbiddenSaveDropsTheRefreshQueuedDuringTheWrite() =
         withProactive({ sourceWriteStatus = 403 }) { api, fixture ->
             val offers = coroutineScope {

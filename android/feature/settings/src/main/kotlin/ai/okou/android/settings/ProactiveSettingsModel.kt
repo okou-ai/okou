@@ -67,7 +67,11 @@ class ProactiveSettingsModel(
     onFeedSourcesChanged: () -> Unit = {},
     clock: TimeSource = MemorySnapshotClock,
 ) {
-    private val feedSources = ProactiveFeedSourcesRead(scope, authorized, service::readFeedSources)
+    private val feedSources =
+        ProactiveFeedSourcesRead(scope, authorized, service::readFeedSources) { consumers, error ->
+            for (setting in consumers) this[setting].revokeFeedAccess()
+            if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
+        }
     private val settings =
         ProactiveSetting.entries.associateWith { setting ->
             ProactiveSettingOwner(
@@ -100,7 +104,7 @@ class ProactiveSettingsModel(
     val morningBrief = settings.getValue(ProactiveSetting.MorningBrief)
     val suggestions = settings.getValue(ProactiveSetting.Suggestions)
 
-    operator fun get(setting: ProactiveSetting) = settings.getValue(setting)
+    operator fun get(setting: ProactiveSetting): ProactiveSettingOwner = settings.getValue(setting)
 
     fun show() {
         settings.values.forEach { it.show() }
@@ -132,6 +136,7 @@ private class ProactiveFeedSourcesRead(
     scope: CoroutineScope,
     authorized: () -> Boolean,
     load: suspend () -> ForYouSources,
+    onDenied: (Set<ProactiveSetting>, Exception) -> Unit,
 ) {
     // Only the shared reader retries feed failures. Row retries are for the schedule request.
     private class FeedReadFailed(cause: Exception) : Exception(cause)
@@ -157,7 +162,11 @@ private class ProactiveFeedSourcesRead(
             onSuccess = ::publish,
             isAccessDenied = Throwable::isAuthorizationLostOrNotFound,
             onFailure = { error, denied ->
-                current?.result?.completeExceptionally(if (denied) error else FeedReadFailed(error))
+                // Suggestions can be between schedule attempts or out of retries, with no
+                // coroutine left awaiting the feed. Revoke access for the entire snapshot.
+                val snapshot = checkNotNull(current)
+                if (denied) onDenied(snapshot.consumers, error)
+                snapshot.result.completeExceptionally(if (denied) error else FeedReadFailed(error))
             },
             onFinish = { current?.result?.cancel() },
         )
@@ -422,6 +431,13 @@ class ProactiveSettingOwner(
                 initialReadStartedAt = null,
             )
         cache?.save(identity, setting.cacheKey, ProactivePreference.serializer(), null)
+    }
+
+    internal fun revokeFeedAccess() {
+        // A write already superseded this row's read and owns its own confirmation.
+        if (writing != null) return
+        reader.cancel()
+        discardConfirmation()
     }
 
     private fun resolve(
