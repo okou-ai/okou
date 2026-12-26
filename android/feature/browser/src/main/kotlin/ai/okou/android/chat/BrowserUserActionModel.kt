@@ -484,7 +484,7 @@ class BrowserUserActionModel(
     }
 
     private fun drainInvalidation(request: BrowserUserActionRequest) {
-        if (jobs.takePending(request) && request in jobs.visibleKeys) refresh(request)
+        if (jobs.takePending(request) && jobs.isVisible(request)) refresh(request)
     }
 
     private fun run(
@@ -516,7 +516,7 @@ class BrowserUserActionModel(
     }
 
     private fun refresh(request: BrowserUserActionRequest) {
-        if (retired || request !in jobs.visibleKeys) return
+        if (retired || !jobs.isVisible(request)) return
         val current = entries.value[request.token]
         if (current?.request != request) {
             if (current != null) {
@@ -539,7 +539,7 @@ class BrowserUserActionModel(
             }
             try {
                 val action =
-                    readWithBoundedRetry({ request in jobs.visibleKeys }) { service.read(request) }
+                    readWithBoundedRetry({ jobs.isVisible(request) }) { service.read(request) }
                 currentCoroutineContext().ensureActive()
                 publishAction(request, action)
             } catch (error: ApiFailure) {

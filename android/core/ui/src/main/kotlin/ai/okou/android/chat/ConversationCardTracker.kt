@@ -12,6 +12,14 @@ class VisibleConversationCards<K> {
     val keys: Set<K>
         get() = occurrences.keys.toSet()
 
+    operator fun contains(key: K): Boolean = key in occurrences
+
+    fun isEmpty(): Boolean = occurrences.isEmpty()
+
+    fun isNotEmpty(): Boolean = occurrences.isNotEmpty()
+
+    fun any(predicate: (K) -> Boolean): Boolean = occurrences.keys.any(predicate)
+
     fun enter(key: K): Boolean {
         val previous = occurrences[key] ?: 0
         occurrences[key] = previous + 1
@@ -37,7 +45,7 @@ class ConversationCardTracker<K>(
     private val jobs = mutableMapOf<K, Job>()
     private val pending = mutableSetOf<K>()
 
-    fun isVisible(key: K): Boolean = key in visible.keys
+    fun isVisible(key: K): Boolean = key in visible
 
     private fun isRunning(key: K): Boolean = jobs[key]?.isActive == true
 
@@ -55,7 +63,7 @@ class ConversationCardTracker<K>(
     /** Returns true when [key] transitions from visible to hidden (last mounted card left). */
     fun deactivate(key: K): Boolean {
         visible.leave(key)
-        return key !in visible.keys
+        return key !in visible
     }
 
     fun markActive(key: K) {

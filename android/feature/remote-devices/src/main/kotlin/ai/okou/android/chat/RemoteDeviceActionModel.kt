@@ -253,8 +253,9 @@ class RemoteDeviceActionModel(
         pruneInactive(request.key)
     }
 
-    private fun hasVisibleRequest(): Boolean =
-        visible.keys.any { !mutable.value.isPermanentlyUnavailable(it) }
+    private fun hasVisibleRequest(): Boolean = visible.any {
+        !mutable.value.isPermanentlyUnavailable(it)
+    }
 
     private fun syncHostPresence(refresh: Boolean = false) {
         val snapshot = mutable.value
@@ -648,7 +649,7 @@ class RemoteDeviceActionModel(
     private fun pruneInactive(key: Pair<String, String>) {
         val snapshot = mutable.value
         val entry = snapshot.entries[key] ?: return
-        if (visible.keys.any { it.key == key }) return
+        if (visible.any { it.key == key }) return
         if (
             retained.hasJob(key) ||
                 entry.approval == ApprovalState.Submitting ||

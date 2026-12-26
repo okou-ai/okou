@@ -248,6 +248,131 @@ class MailDraftConcurrencyTest {
         assertEditable(secondMailId)
     }
 
+    @Test
+    fun multiCardResyncPauseResumeRetryAndDisposalPreserveVisibilityContracts() = mailTest {
+        val secondBatchId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23114"
+        fixture[firstMailId] = mailDraft("First v1")
+        fixture[secondMailId] = mailDraft("Second v1")
+        fixture[thirdMailId] = mailDraft("Third v1")
+
+        var failedFirstDraft = false
+        var failedFirstBatch = false
+        var holdDraftGate: CompletableDeferred<Unit>? = null
+        var holdBatchGate: CompletableDeferred<Unit>? = null
+        fixture.onGet = { id ->
+            if (id == firstMailId && !failedFirstDraft) {
+                failedFirstDraft = true
+                throw httpError(503, retryAfter = 0)
+            }
+            if (id == firstMailId) holdDraftGate?.await()
+            fixture[id]
+        }
+        fixture.beforeBatch = {
+            if (fixture.batchReads.lastOrNull() == mailBatchId && !failedFirstBatch) {
+                failedFirstBatch = true
+                throw httpError(503, retryAfter = 0)
+            }
+            if (fixture.batchReads.lastOrNull() == mailBatchId) holdBatchGate?.await()
+        }
+
+        // Mount multiple distinct cards and duplicate copies of firstMailId and mailBatchId.
+        idle {
+            model.activate(listOf(firstMailId, secondMailId, thirdMailId))
+            model.activate(listOf(firstMailId))
+            model.activateBatch(mailBatchId)
+            model.activateBatch(mailBatchId)
+            model.activateBatch(secondBatchId)
+        }
+        assertEquals(2, fixture.reads.count { it == firstMailId })
+        assertEquals(1, fixture.reads.count { it == secondMailId })
+        assertEquals(1, fixture.reads.count { it == thirdMailId })
+        assertEquals(2, fixture.batchReads.count { it == mailBatchId })
+        assertEquals(1, fixture.batchReads.count { it == secondBatchId })
+        assertEquals("First v1", entryOf(firstMailId).draft?.subject)
+        assertEquals("Second v1", entryOf(secondMailId).draft?.subject)
+        assertEquals("Third v1", entryOf(thirdMailId).draft?.subject)
+        assertNotNull(model.batches.value[mailBatchId]?.batch)
+        assertNotNull(model.batches.value[secondBatchId]?.batch)
+
+        // Realtime resync refreshes every mounted draft and batch.
+        fixture[firstMailId] = mailDraft("First v2")
+        fixture[secondMailId] = mailDraft("Second v2")
+        fixture[thirdMailId] = mailDraft("Third v2")
+        idle { fixture.changes.emit(ChatChanges(resync = true)) }
+        assertEquals("First v2", entryOf(firstMailId).draft?.subject)
+        assertEquals("Second v2", entryOf(secondMailId).draft?.subject)
+        assertEquals("Third v2", entryOf(thirdMailId).draft?.subject)
+        assertEquals(3, fixture.batchReads.count { it == mailBatchId })
+        assertEquals(2, fixture.batchReads.count { it == secondBatchId })
+
+        // Duplicate resumed observers stay active after one pause; pausing the last cancels reads.
+        idle {
+            model.observeDraftsResumed(listOf(firstMailId), refresh = false)
+            model.observeDraftsResumed(listOf(firstMailId), refresh = false)
+            model.observeBatchResumed(mailBatchId, refresh = false)
+            model.observeBatchResumed(mailBatchId, refresh = false)
+        }
+        model.pauseDrafts(listOf(firstMailId))
+        model.pauseBatch(mailBatchId)
+        fixture[firstMailId] = mailDraft("First v3")
+        idle { fixture.changes.emit(ChatChanges(resync = true)) }
+        assertEquals("First v3", entryOf(firstMailId).draft?.subject)
+        assertEquals(4, fixture.batchReads.count { it == mailBatchId })
+
+        val draftGate = CompletableDeferred<Unit>()
+        val batchGate = CompletableDeferred<Unit>()
+        holdDraftGate = draftGate
+        holdBatchGate = batchGate
+        fixture[firstMailId] = mailDraft("First v4")
+        step { fixture.changes.emit(ChatChanges(resync = true)) }
+        assertEquals(5, fixture.reads.count { it == firstMailId })
+        assertEquals(5, fixture.batchReads.count { it == mailBatchId })
+        step {
+            model.pauseDrafts(listOf(firstMailId))
+            model.pauseBatch(mailBatchId)
+        }
+        holdDraftGate = null
+        holdBatchGate = null
+        draftGate.complete(Unit)
+        batchGate.complete(Unit)
+        advanceUntilIdle()
+        // Cancelled reads never published v4; paused targets skip resync while others refresh.
+        assertEquals("First v3", entryOf(firstMailId).draft?.subject)
+        val secondReadsBeforePausedResync = fixture.reads.count { it == secondMailId }
+        val secondBatchReadsBeforePausedResync = fixture.batchReads.count { it == secondBatchId }
+        idle { fixture.changes.emit(ChatChanges(resync = true)) }
+        assertEquals(5, fixture.reads.count { it == firstMailId })
+        assertEquals(5, fixture.batchReads.count { it == mailBatchId })
+        assertEquals(secondReadsBeforePausedResync + 1, fixture.reads.count { it == secondMailId })
+        assertEquals(
+            secondBatchReadsBeforePausedResync + 1,
+            fixture.batchReads.count { it == secondBatchId },
+        )
+
+        // Resuming refreshes paused draft and batch with latest server state.
+        idle {
+            model.observeDraftsResumed(listOf(firstMailId), refresh = false)
+            model.observeBatchResumed(mailBatchId, refresh = false)
+        }
+        assertEquals("First v4", entryOf(firstMailId).draft?.subject)
+        assertEquals(6, fixture.batchReads.count { it == mailBatchId })
+
+        // Leaving one mounted copy keeps visibility; final disposal evicts and stops reads.
+        deactivate(firstMailId)
+        model.deactivateBatch(mailBatchId)
+        fixture[firstMailId] = mailDraft("First v5")
+        idle { fixture.changes.emit(ChatChanges(resync = true)) }
+        assertEquals("First v5", entryOf(firstMailId).draft?.subject)
+        assertEquals(7, fixture.batchReads.count { it == mailBatchId })
+
+        deactivate(firstMailId, secondMailId, thirdMailId)
+        model.deactivateBatch(mailBatchId)
+        model.deactivateBatch(secondBatchId)
+        assertTrue(model.state.value.isEmpty())
+        assertTrue(model.batches.value.isEmpty())
+        assertNoReads { idle { fixture.changes.emit(ChatChanges(resync = true)) } }
+    }
+
     private fun MailTestScope.assertOutlookRefreshed() {
         assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
         assertReconnect(firstMailId, noError = true)

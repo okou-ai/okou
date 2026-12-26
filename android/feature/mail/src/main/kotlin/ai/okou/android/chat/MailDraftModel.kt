@@ -436,7 +436,7 @@ class MailDraftModel(
                 changes.mailConnectorSlugs.isEmpty()
         )
             return
-        visibleBatches.keys.toList().forEach { id ->
+        for (id in visibleBatches.keys) {
             val batch = batchEntries.value[id]?.batch
             val members = batch?.drafts.orEmpty()
             val matchesBatch =
@@ -464,7 +464,7 @@ class MailDraftModel(
                 batchReads[id]?.changedDraftIds?.addAll(changes.mailDraftIds)
             }
         }
-        drafts.visibleKeys.toList().forEach { id ->
+        for (id in drafts.visibleKeys) {
             val provider = mutable.value[id]?.draft?.provider?.connectorSlug
             if (
                 changes.resync ||
@@ -594,8 +594,8 @@ class MailDraftModel(
 
     internal fun pauseBatch(id: String) {
         resumedBatches.leave(id)
-        if (id in resumedBatches.keys) return
-        if (id in visibleBatches.keys) pausedBatches += id
+        if (id in resumedBatches) return
+        if (id in visibleBatches) pausedBatches += id
         batchReads.remove(id)?.job?.cancel()
         if (batchReviewStreams.remove(id)?.also { it.job.cancel() } != null) {
             batchReviewStarted.remove(id)
@@ -605,7 +605,7 @@ class MailDraftModel(
 
     fun deactivateBatch(id: String) {
         visibleBatches.leave(id)
-        if (id in visibleBatches.keys) return
+        if (id in visibleBatches) return
         pausedBatches.remove(id)
         batchReads.remove(id)?.job?.cancel()
         if (batchReviewStreams.remove(id)?.also { it.job.cancel() } != null) {
@@ -894,7 +894,7 @@ class MailDraftModel(
 
     private fun releaseUnpinnedAfterBatchSendCheck(batchId: String, draftIds: List<String>) {
         if (
-            batchId !in visibleBatches.keys &&
+            batchId !in visibleBatches &&
                 mutableBatchReviews.value[batchId]?.checkingGmailReview != true &&
                 mutableBatchActions.value[batchId]?.busy != true
         ) {
@@ -1062,7 +1062,7 @@ class MailDraftModel(
     }
 
     private fun refreshBatch(id: String) {
-        if (isBatchUnavailable(id) || id !in visibleBatches.keys || id in pausedBatches) return
+        if (isBatchUnavailable(id) || id !in visibleBatches || id in pausedBatches) return
         batchReads[id]?.let { read ->
             read.refreshPending = true
             return
@@ -1073,9 +1073,7 @@ class MailDraftModel(
                 val latest = batchEntries.value[id]
                 try {
                     val batch =
-                        readWithBoundedRetry({
-                            id in visibleBatches.keys && id !in pausedBatches
-                        }) {
+                        readWithBoundedRetry({ id in visibleBatches && id !in pausedBatches }) {
                             permits.withPermit { service.getBatch(id) }
                         }
                     currentCoroutineContext().ensureActive()
@@ -1120,9 +1118,7 @@ class MailDraftModel(
                 } finally {
                     if (batchReads[id] === read) {
                         batchReads.remove(id)
-                        if (
-                            read.refreshPending && id in visibleBatches.keys && id !in pausedBatches
-                        ) {
+                        if (read.refreshPending && id in visibleBatches && id !in pausedBatches) {
                             refreshBatch(id)
                         }
                     }
@@ -1515,7 +1511,7 @@ class MailDraftModel(
     internal fun pauseDrafts(ids: List<String>) {
         for (id in ids) {
             resumedDrafts.leave(id)
-            if (id in resumedDrafts.keys) continue
+            if (id in resumedDrafts) continue
             if (drafts.isVisible(id)) pausedDrafts += id
             pendingReadConnectorSlugs.remove(id)
             drafts.cancel(id)
@@ -2205,7 +2201,7 @@ class MailDraftModel(
                         if (drafts.isVisible(id)) refresh(id)
                     }
                     val refreshBatchAfterSend =
-                        queued == 0 && awaitingConfirmation == 0 && batchId in visibleBatches.keys
+                        queued == 0 && awaitingConfirmation == 0 && batchId in visibleBatches
                     val needsReviewStream =
                         (refreshIds.isNotEmpty() || batchReviewNeedsRefresh.remove(batchId)) &&
                             batchId in reviewingBatches &&
@@ -2583,7 +2579,7 @@ class MailDraftModel(
                         (refreshIds.isNotEmpty() || batchReviewNeedsRefresh.remove(batchId)) &&
                             batchId in reviewingBatches &&
                             batchId !in pausedBatches
-                    if (batchId in visibleBatches.keys) {
+                    if (batchId in visibleBatches) {
                         if (needsReviewStream) batchReviewNeedsRefresh += batchId
                         refreshBatch(batchId)
                     } else if (needsReviewStream) {
@@ -2604,14 +2600,14 @@ class MailDraftModel(
 
     private fun publishBatchResult(batchId: String, result: BatchActionResult) {
         mutableBatchActions.update { actions ->
-            if (batchId in visibleBatches.keys || batchId in reviewingBatches) {
+            if (batchId in visibleBatches || batchId in reviewingBatches) {
                 actions + (batchId to BatchActionState(result = result))
             } else {
                 actions - batchId
             }
         }
         if (
-            batchId !in visibleBatches.keys &&
+            batchId !in visibleBatches &&
                 mutableBatchReviews.value[batchId]?.checkingGmailReview != true
         ) {
             batchEntries.update { it - batchId }
