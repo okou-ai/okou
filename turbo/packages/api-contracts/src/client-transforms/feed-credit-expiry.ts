@@ -22,7 +22,7 @@ export const feedListIosTransforms: readonly ClientResponseTransform[] = [
     path: list.path,
     status: 200,
     maxVersion: null,
-    since: "#60105",
+    since: "#60110",
     transform(body) {
       const page = list.responses[200].parse(body);
       const creditExpiryReminders: {
@@ -49,7 +49,7 @@ export const feedSummaryIosTransforms: readonly ClientResponseTransform[] = [
     path: summary.path,
     status: 200,
     maxVersion: null,
-    since: "#60105",
+    since: "#60110",
     transform(body) {
       const result = summary.responses[200].parse(body);
       const first = result.firstItem;
