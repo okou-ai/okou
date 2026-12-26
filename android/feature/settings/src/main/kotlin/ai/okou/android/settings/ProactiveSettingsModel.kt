@@ -18,6 +18,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -61,7 +62,7 @@ class ProactiveSettingsModel(
     service: ProactivePreferencesService,
     identity: WorkspaceIdentity,
     cache: WorkspaceSettingsCache?,
-    authorized: () -> Boolean,
+    private val authorized: () -> Boolean,
     onSessionFailure: (Exception) -> Unit,
     notice: (SettingsNotice) -> Unit,
     nowMillis: () -> Long = System::currentTimeMillis,
@@ -104,12 +105,12 @@ class ProactiveSettingsModel(
 
     fun hidePage() {
         settings.values.forEach { it.hidePage() }
-        feedSources.invalidate()
+        feedSources.cancel()
     }
 
     fun leaveSettings() {
         settings.values.forEach { it.leaveSettings() }
-        feedSources.invalidate()
+        feedSources.cancel()
     }
 
     fun refresh() {
@@ -119,65 +120,66 @@ class ProactiveSettingsModel(
 
     fun synchronizeAfterSessionFailure() {
         settings.values.forEach { it.synchronizeAfterSessionFailure() }
+        if (!authorized()) feedSources.cancel()
     }
 }
 
-/** The four source rows share a single retry budget and the result of the current refresh. */
+/** The page owns one feed retry budget across independent row reads and writes. */
 private class ProactiveFeedSourcesRead(
-    private val scope: CoroutineScope,
-    private val authorized: () -> Boolean,
-    private val load: suspend () -> ForYouSources,
+    scope: CoroutineScope,
+    authorized: () -> Boolean,
+    load: suspend () -> ForYouSources,
 ) {
     // Only the shared reader retries feed failures. Row retries are for the schedule request.
     private class FeedReadFailed(cause: Exception) : Exception(cause)
 
-    private inner class Read {
-        var readers = 0
-        val result = CompletableDeferred<ForYouSources>()
-        val reader =
-            CoalescedRead(
-                scope = scope,
-                canRead = authorized,
-                read = load,
-                onSuccess = ::publish,
-                isAccessDenied = Throwable::isAuthorizationLostOrNotFound,
-                onFailure = { error, denied ->
-                    result.completeExceptionally(if (denied) error else FeedReadFailed(error))
-                },
-                onFinish = { result.cancel() },
-            )
+    // A write can retire the snapshot while existing readers still await the active request.
+    private var active: CompletableDeferred<ForYouSources>? = null
+    private var snapshot: Deferred<ForYouSources>? = null
+    private val reader =
+        CoalescedRead(
+            scope = scope,
+            canRead = authorized,
+            read = {
+                // A retry dispatched after a write also satisfies readers arriving after the write.
+                snapshot = active
+                load()
+            },
+            onSuccess = ::publish,
+            isAccessDenied = Throwable::isAuthorizationLostOrNotFound,
+            onFailure = { error, denied ->
+                active?.completeExceptionally(if (denied) error else FeedReadFailed(error))
+            },
+            onFinish = {
+                active?.cancel()
+                active = null
+            },
+        )
 
-        private fun publish(sources: ForYouSources) {
-            // Keep all waiters on the same read until it covers the latest refresh.
-            if (!reader.pending) result.complete(sources)
-        }
+    private fun publish(sources: ForYouSources) {
+        if (!reader.pending) active?.complete(sources)
     }
 
-    private var current: Read? = null
+    fun invalidate() {
+        snapshot = null
+    }
 
     fun refresh() {
-        val read = current ?: return
-        if (read.result.isCompleted) invalidate() else read.reader.refresh()
+        if (reader.running) reader.refresh() else invalidate()
     }
 
     suspend fun read(): ForYouSources {
-        val read = current ?: Read().also { current = it }
-        read.readers++
-        try {
-            if (!read.result.isCompleted) read.reader.join()
-            return read.result.await()
-        } finally {
-            read.readers--
-            if (read.readers == 0 && !read.result.isCompleted) {
-                if (current === read) invalidate()
-                read.reader.cancel()
-            }
-        }
+        val reusable = snapshot
+        if (reusable != null) return reusable.await()
+        val result = active ?: CompletableDeferred<ForYouSources>().also { active = it }
+        // Demand after a write must be covered by a later dispatch, including a scheduled retry.
+        reader.refresh()
+        return result.await()
     }
 
-    // A later refresh must start after the write settles. Existing waiters still own their read.
-    fun invalidate() {
-        current = null
+    fun cancel() {
+        reader.cancel()
+        invalidate()
     }
 }
 

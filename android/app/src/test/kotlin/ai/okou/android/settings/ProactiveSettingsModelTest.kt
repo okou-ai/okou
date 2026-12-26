@@ -612,6 +612,82 @@ class ForYouSourceSettingsTest {
         }
     }
 
+    private fun withRateLimitedSources(
+        exercise:
+            suspend TestScope.(ChatListApiFixture, ProactiveSettingsModel) -> ProactiveSettingOwner,
+    ) = withProactive { api, fixture ->
+        val model = proactiveModel(api)
+        val offers = model[Setting.Offers]
+        val whatsNew = model[Setting.WhatsNew]
+        offers.show()
+        offers.awaitConfirmed(true)
+        model.hidePage()
+
+        val requests = CopyOnWriteArrayList<Long>()
+        withGate(
+            attach = { first ->
+                api.interceptCommandPath("/api/feed/sources", "GET") {
+                    requests += testScheduler.currentTime
+                    if (requests.size == 1) first.block()
+                    errorResponse("RATE_LIMITED", "Slow down", 429).setHeader("Retry-After", "9")
+                }
+            },
+        ) { first ->
+            val started = testScheduler.currentTime
+            runStep {
+                whatsNew.show()
+                offers.show()
+            }
+            first.awaitStarted()
+            val rejoined = exercise(api, model)
+            runCurrent()
+            val released = testScheduler.currentTime
+            first.release.countDown()
+            val _ = whatsNew.state.first { it.readFailed }
+            val _ = rejoined.state.first { it.readFailed }
+            assertEquals(listOf(started, released + 9_000, released + 18_000), requests)
+            assertEquals(listOf(Setting.Offers to false), fixture.writes)
+            assertEquals(false, offers.state.value.enabled)
+        }
+    }
+
+    @Test
+    fun refreshTransferredToAWriteKeepsTheSharedRetryBudget() = withRateLimitedSources { _, model ->
+        model.refresh()
+        val offers = model[Setting.Offers]
+        offers.choose(false)
+        offers.awaitConfirmed(false)
+        offers
+    }
+
+    @Test
+    fun scheduleRetryAfterASourceWriteRejoinsTheActiveFeedRead() =
+        withRateLimitedSources { api, model ->
+            val retried = CompletableDeferred<Unit>()
+            withGate(
+                attach = { schedule ->
+                    api.interceptCommandPath("/api/preferences/proactive-suggestions") {
+                        if (schedule.started.count != 0L) {
+                            schedule.block()
+                            errorResponse("UNAVAILABLE", "Try again", 503)
+                        } else {
+                            retried.complete(Unit)
+                            null
+                        }
+                    }
+                },
+            ) { schedule ->
+                model.suggestions.show()
+                schedule.awaitStarted()
+                val offers = model[Setting.Offers]
+                offers.choose(false)
+                offers.awaitConfirmed(false)
+                schedule.release.countDown()
+                retried.await()
+            }
+            model.suggestions
+        }
+
     @Test
     fun lateRowSharesTheQueuedRefreshAfterTheLastRetryFails() =
         withProactive({ sourcesReadStatus = 429 }) { api, fixture ->
@@ -770,6 +846,29 @@ class ForYouSourceSettingsTest {
             gate.release.countDown()
             model[Setting.SystemUpdates].awaitConfirmed(false)
             assertEquals(false, offers.state.value.enabled)
+            assertEquals(2, fixture.reads.count { it == "feed-sources" })
+        }
+    }
+
+    @Test
+    fun rowJoiningAfterAWriteWaitsForAPostWriteSnapshot() = withProactive { api, fixture ->
+        val model = proactiveModel(api)
+        val offers = model[Setting.Offers]
+        val late = model[Setting.SystemUpdates]
+        offers.show()
+        offers.awaitConfirmed(true)
+        withGate(attach = { gate -> fixture.beforeSourcesReadResponse = gate::block }) { gate ->
+            model.refresh()
+            gate.awaitStarted()
+            offers.choose(false)
+            offers.awaitConfirmed(false)
+            fixture.systemUpdates = false
+            runStep { late.show() }
+            gate.release.countDown()
+            val result = late.state.first { it.confirmed != null || it.readFailed }
+            assertEquals(false, result.enabled)
+            assertEquals(false, offers.state.value.enabled)
+            assertEquals(3, fixture.reads.count { it == "feed-sources" })
         }
     }
 
