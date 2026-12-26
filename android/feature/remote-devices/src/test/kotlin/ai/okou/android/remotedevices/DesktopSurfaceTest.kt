@@ -7,7 +7,11 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.snapshots.SnapshotStateObserver
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
@@ -121,6 +125,61 @@ internal class DesktopSurfaceTest {
         zoom.toggle(0.5f to 0.5f)
         assertEquals(1f, zoom.scale)
         assertEquals(Offset.Zero, zoom.translation)
+    }
+
+    @Test
+    fun zoomToolOnlyInvalidatesWhenCrossingFit() {
+        val zoom = DesktopZoom()
+        val size = IntSize(200, 100)
+        val changes = mutableListOf<Boolean>()
+        val observer = SnapshotStateObserver { it() }
+        val onChange: (DesktopZoom) -> Unit = { changes.add(it.isZoomed) }
+        observer.start()
+        try {
+            // Apply each step separately so frame coalescing cannot hide a redundant update.
+            for (factor in listOf(2f, 2f, 0.5f, 0.5f)) {
+                observer.observeReads(zoom, onChange) { zoom.isZoomed }
+                Snapshot.withMutableSnapshot { zoom.transform(size, 2f, factor = factor) }
+            }
+            assertEquals(listOf(true, false), changes)
+        } finally {
+            observer.stop()
+        }
+    }
+
+    @Test
+    fun zoomToolKeepsFitAcrossFullscreenAndResetsForANewDisplay() {
+        val session = DesktopSession()
+        val targets = session.targets
+        val spec = DisplaySpec(320, 180, Avc)
+        val sender = DesktopInput(spec, false)
+        val displays = listOf(RemoteDisplay(1, 320, 180, true), RemoteDisplay(2, 320, 180, false))
+        val first = DisplayCatalog(1, 0, 1, 320, 180, displays)
+        targets.configure(first, sender)
+        targets.present(sender, spec, first)
+        var fullscreen by mutableStateOf(false)
+        compose.setOkouContent {
+            DesktopViewer(session, fullscreen, { fullscreen = !fullscreen }) { _, _ -> }
+        }
+
+        val zoom = compose.onNodeWithText("Zoom")
+        val fit = compose.onNodeWithText("Fit")
+        zoom.performClick()
+        fit.assertIsDisplayed()
+        compose.onNodeWithText("Fullscreen").performClick()
+        fit.assertDoesNotExist()
+        compose.onNodeWithContentDescription("Exit fullscreen").performClick()
+        fit.assertIsDisplayed()
+
+        compose.runOnIdle {
+            targets.select(2)
+            val second = first.copy(epoch = 2, selection = 1, active = 2)
+            targets.configure(second, sender)
+            targets.present(sender, spec, second)
+        }
+        zoom.assertIsDisplayed().performClick()
+        fit.assertIsDisplayed().performClick()
+        zoom.assertIsDisplayed()
     }
 
     @Test
