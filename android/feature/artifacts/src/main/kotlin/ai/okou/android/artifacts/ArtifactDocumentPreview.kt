@@ -124,7 +124,7 @@ fun ArtifactDocumentHost(
             overlay = linked,
             chatReturn = actions.chatReturn.takeIf { root },
             standalone = standalone.takeIf { root },
-            findStore = if (root) rootFind else remember(current) { PreviewFindStore() },
+            findStore = linked?.findStore ?: rootFind,
             allowQuote = root || actions.forwardQuoteToDocumentOverlay,
             textSelectionModifier = actions.textSelectionModifier,
             pdfSelectionQuote = actions.pdfSelectionQuote,

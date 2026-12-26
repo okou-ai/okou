@@ -203,6 +203,44 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
     }
 
     @Test
+    fun linkedArchiveKeepsItsFilterAfterReturningFromAnEntry() {
+        val guideId = "10000000-3000-4000-8000-000000000011"
+        withRemoteArtifactPreview(
+            id = guideId,
+            filename = "guide.md",
+            kind = ArtifactKind.File,
+            routes = {
+                file(
+                    id = guideId,
+                    filename = "guide.md",
+                    bytes = "[Browse files](/artifacts/zipfiles01.zip)".encodeToByteArray(),
+                    contentType = "text/markdown",
+                    ref = "zipguide01.md",
+                )
+                file(
+                    id = "10000000-3000-4000-8000-000000000012",
+                    filename = "bundle.zip",
+                    bytes = directoryZip(25),
+                    ref = "zipfiles01.zip",
+                )
+            },
+        ) {
+            waitText("Browse files")
+            text("Browse files").performFirstLinkClick()
+            waitTag("artifact_zip_summary", 5_000)
+            openFindAndSearch("item-0025")
+            waitText("1 / 25")
+            openEntry("item-0025.txt")
+            waitText("Body 25")
+            waitGone(hasTestTag("artifact_zip_summary"), 5_000)
+            pressBack()
+            waitText("1 / 25")
+            tag("artifact_find_input").assertTextContains("item-0025")
+            text("item-0025.txt").assertIsDisplayed()
+        }
+    }
+
+    @Test
     fun pagerSwitchResetsOpenFindStateCleanly() {
         val file1 = temporary.newFile("a.txt").apply { writeText("needle one needle two") }
         val file2 = temporary.newFile("b.txt").apply { writeText("other content needle") }
