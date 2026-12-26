@@ -20,6 +20,7 @@ internal class DesktopClipboardTest {
         val sent = WireFixture()
         val packets = Channel<ByteArray>(Channel.UNLIMITED)
         var opens = 0
+        var active = 0
 
         override fun path(): DesktopPath? = null
 
@@ -27,7 +28,12 @@ internal class DesktopClipboardTest {
 
         override suspend fun withClipboard(use: suspend (ComputerStream) -> Unit) {
             opens++
-            use(this)
+            active++
+            try {
+                use(this)
+            } finally {
+                active--
+            }
         }
 
         override suspend fun read(size: Int) = packets.receive().also { check(it.size == size) }
@@ -177,6 +183,10 @@ internal class DesktopClipboardTest {
         assertNull(clipboard.exchange.value)
         receiveFrame(stream, 12)
         assertNull(clipboard.exchange.value)
+        assertEquals(0, stream.active)
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertNull(clipboard.exchange.value)
         assertEquals(1, stream.opens)
         control.value = Any()
         receiveFrame(stream, 10)
@@ -309,5 +319,127 @@ internal class DesktopClipboardTest {
             assertTrue(expectedType.isInstance(error))
             assertTrue(channel.sent.sent.isEmpty())
         }
+    }
+
+    @Test
+    fun silentInitialHelloAndRetryExpireToUnavailableAndCanRecover() = runTest {
+        val control = MutableStateFlow<Any?>(Any())
+        val serving = launch { clipboard.run(stream, control) }
+        runCurrent()
+        assertEquals(1, stream.opens)
+        assertEquals(1, stream.active)
+        assertNull(clipboard.exchange.value)
+        advanceTimeBy(19_999)
+        runCurrent()
+        assertNull(clipboard.exchange.value)
+        assertEquals(1, stream.active)
+        advanceTimeBy(1)
+        runCurrent()
+        val failed = checkNotNull(clipboard.exchange.value)
+        assertEquals(TransferStatus.Unavailable, failed.state.value.status)
+        assertEquals(0, stream.active)
+
+        runStep { clipboard.reset() }
+        val retrying = checkNotNull(clipboard.exchange.value)
+        assertTrue(retrying !== failed)
+        assertEquals(TransferStatus.Waiting, retrying.state.value.status)
+        assertEquals(2, stream.opens)
+        assertEquals(1, stream.active)
+        advanceTimeBy(20_001)
+        assertSame(retrying, clipboard.exchange.value)
+        assertEquals(TransferStatus.Unavailable, retrying.state.value.status)
+        assertEquals(0, stream.active)
+
+        runStep { clipboard.reset() }
+        assertEquals(TransferStatus.Waiting, clipboard.exchange.value?.state?.value?.status)
+        receiveFrame(stream, 11)
+        assertEquals(TransferStatus.Ready, clipboard.exchange.value?.state?.value?.status)
+        assertEquals(3, stream.opens)
+        assertEquals(1, stream.active)
+        serving.cancelAndJoin()
+        assertNull(clipboard.exchange.value)
+        assertEquals(0, stream.active)
+    }
+
+    @Test
+    fun lossOfControlAndExplicitUnsupportedDoNotSurfaceUnavailableOnHelloWait() = runTest {
+        val control = MutableStateFlow<Any?>(Any())
+        val serving = launch { clipboard.run(stream, control) }
+        runCurrent()
+        assertEquals(1, stream.opens)
+        assertEquals(1, stream.active)
+        assertNull(clipboard.exchange.value)
+        advanceTimeBy(10_000)
+        runCurrent()
+        runStep { control.value = null }
+        assertNull(clipboard.exchange.value)
+        assertEquals(0, stream.active)
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertNull(clipboard.exchange.value)
+        assertEquals(1, stream.opens)
+
+        runStep { control.value = Any() }
+        advanceTimeBy(20_001)
+        assertEquals(TransferStatus.Unavailable, clipboard.exchange.value?.state?.value?.status)
+        runStep { clipboard.reset() }
+        assertEquals(TransferStatus.Waiting, clipboard.exchange.value?.state?.value?.status)
+        assertEquals(3, stream.opens)
+        assertEquals(1, stream.active)
+        advanceTimeBy(10_000)
+        runCurrent()
+        runStep { control.value = null }
+        assertNull(clipboard.exchange.value)
+        assertEquals(0, stream.active)
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertNull(clipboard.exchange.value)
+        assertEquals(3, stream.opens)
+
+        runStep { control.value = Any() }
+        advanceTimeBy(20_001)
+        assertEquals(TransferStatus.Unavailable, clipboard.exchange.value?.state?.value?.status)
+        runStep { clipboard.reset() }
+        assertEquals(TransferStatus.Waiting, clipboard.exchange.value?.state?.value?.status)
+        receiveFrame(stream, 12)
+        assertNull(clipboard.exchange.value)
+        assertEquals(0, stream.active)
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertNull(clipboard.exchange.value)
+        assertEquals(5, stream.opens)
+        serving.cancelAndJoin()
+    }
+
+    @Test
+    fun healthyIdleAndLockedClipboardRemainUsablePastHelloDeadline() = runTest {
+        val control = MutableStateFlow<Any?>(Any())
+        val serving = launch { clipboard.run(stream, control) }
+        receiveFrame(stream, 10)
+        val exchange = checkNotNull(clipboard.exchange.value)
+        assertEquals(TransferStatus.Waiting, exchange.state.value.status)
+        advanceTimeBy(600_001)
+        runCurrent()
+        assertSame(exchange, clipboard.exchange.value)
+        assertEquals(TransferStatus.Waiting, exchange.state.value.status)
+        assertEquals(1, stream.opens)
+        assertEquals(1, stream.active)
+
+        receiveFrame(stream, 11)
+        assertEquals(TransferStatus.Ready, exchange.state.value.status)
+        advanceTimeBy(600_001)
+        runCurrent()
+        assertSame(exchange, clipboard.exchange.value)
+        assertEquals(TransferStatus.Ready, exchange.state.value.status)
+        receiveFrame(stream, 1, "after-idle".encodeToByteArray())
+        assertEquals("after-idle", (exchange.state.value.offer as ClipboardOffer.Text).value)
+        runStep { exchange.request(phone, exchange.state.value, receive = false) }
+        assertEquals(TransferStatus.Busy, exchange.state.value.status)
+        receiveFrame(stream, 6, ByteArray(4))
+        assertEquals(TransferStatus.Sent, exchange.state.value.status)
+        assertEquals(1, stream.opens)
+        assertEquals(1, stream.active)
+        serving.cancelAndJoin()
+        assertEquals(0, stream.active)
     }
 }
