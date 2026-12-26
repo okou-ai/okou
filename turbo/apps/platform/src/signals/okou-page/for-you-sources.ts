@@ -48,7 +48,7 @@ export const forYouSources$ = computed(async (get) => {
 
 async function readSummary(client: ApiClientFactory) {
   const result = await accept(
-    client(feedContract).summary({ query: {} }),
+    client(feedContract).summary(),
     [200],
     undefined,
     { showErrorToast: false },

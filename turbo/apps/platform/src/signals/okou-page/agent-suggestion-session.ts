@@ -239,7 +239,7 @@ function createFeedPage(
   const client = apiClient(feedContract);
   async function read(signal?: AbortSignal) {
     const result = await accept(
-      client.list({ query: {}, fetchOptions: { signal } }),
+      client.list({ fetchOptions: { signal } }),
       [200, 403],
       signal,
       { showErrorToast: false },
