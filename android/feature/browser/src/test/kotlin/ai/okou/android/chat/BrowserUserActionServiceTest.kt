@@ -310,7 +310,7 @@ class BrowserUserActionServiceTest : BrowserUserActionModelFixture() {
             assertTrue(paths.none { it.endsWith("/apply") })
         }
 
-        val staleState = BrowserUserActionState.STALE
+        val staleState = ActionState.STALE
         withHeldFileRead(
             field,
             uris = uris,
