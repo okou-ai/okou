@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ChatSidebarHeader: View {
+  @Namespace private var controls
   let store: WorkspaceStore
   @Environment(\.accountWorkspaces) private var memberships
   let authentication: AuthenticationService
@@ -35,22 +36,31 @@ struct ChatSidebarHeader: View {
       } else {
         workspaceTitle
       }
-      ChatListFilterMenu(
-        store: store, selection: threadFilter, hasUnreadChats: hasUnreadChats,
-        markingAllRead: markingAllRead, updatingChats: updatingChats, needsUpgrade: needsUpgrade,
-        newProject: newProject
-      )
-      .fixedSize(horizontal: true, vertical: false)
-      .modifier(OkouGlassControl(shape: .capsule))
-      if canCollapse {
-        Button(action: sidebar.toggleList) {
-          OkouToolbarIcon("panel-left-close")
-            .flipsForRightToLeftLayoutDirection(true)
-            .modifier(OkouGlassControl(shape: .circle))
+      GlassEffectContainer(spacing: 0) {
+        HStack(spacing: 0) {
+          ChatListFilterMenu(
+            store: store, selection: threadFilter, hasUnreadChats: hasUnreadChats,
+            markingAllRead: markingAllRead, updatingChats: updatingChats,
+            needsUpgrade: needsUpgrade,
+            newProject: newProject
+          )
+          .fixedSize(horizontal: true, vertical: false)
+          .modifier(OkouGlassControl(shape: .capsule))
+          .glassEffectUnion(id: "list-actions", namespace: controls)
+          if canCollapse {
+            Button(action: sidebar.toggleList) {
+              OkouToolbarIcon("panel-left-close")
+                .flipsForRightToLeftLayoutDirection(true)
+                .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .modifier(OkouGlassControl(shape: .capsule))
+            .glassEffectUnion(id: "list-actions", namespace: controls)
+            .accessibilityLabel("Hide sidebar")
+            .accessibilityIdentifier("hide-sidebar")
+          }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Hide sidebar")
-        .accessibilityIdentifier("hide-sidebar")
       }
     }
     .frame(minHeight: headerHeight)

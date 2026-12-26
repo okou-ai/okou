@@ -34,8 +34,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
             )
         }
         assertEquals(bounds, conversation.bounds())
-        popup.assertDoesNotExist()
-        conversation.assertIsDisplayed()
+        assertMissingThenDisplayed(popup, conversation)
     }
 
     @Test
@@ -224,8 +223,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         back.dragCommit()
         waitExists(image, 8_000)
         tag("artifact_image_transform").assertDoesNotExist()
-        node(image).performClick()
-        waitTag("artifact_image_transform", 8_000)
+        node(image).clickAndExpect { waitTag("artifact_image_transform", 8_000) }
     }
 
     @Test
@@ -453,8 +451,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
     private fun openFindMatch(): PredictiveBackGesture {
         app.fixture.historyReply = "Launch checklist"
         val back = startBack()
-        text("Personal chat").performClick()
-        awaitText("Launch checklist")
+        text("Personal chat").clickAndExpect { awaitText("Launch checklist") }
         clickThrough(desc("Chat actions"), text("Find messages"))
         tag("conversation_find_query").performTextReplacement("checklist")
         waitExists(hasFindMatchCount(1))

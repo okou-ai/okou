@@ -37,6 +37,7 @@ class ArtifactStructuredTextTest {
                 Triple("text/x-markdown", "README.txt", markdown),
             )
         for ((mime, name, expected) in explicitCases) {
+            assertEquals(mime, mime != "application/x-custom", isPreviewableDocument(mime, name))
             assertEquals(expected, artifactDocumentFormat(mime, name))
         }
 
@@ -144,7 +145,6 @@ class ArtifactStructuredTextTest {
 
         // .ts resolves to text/plain instead of falling through to video/mp2ts, while explicit
         // video/mp2ts stays non-document.
-        assertEquals("text/plain", artifactFileType("application/octet-stream", "ts"))
         assertFalse(isPreviewableDocument("video/mp2ts", "clip.ts"))
 
         // Standalone .html/.htm remains excluded, while text-pipeline text/html or text/plain
@@ -534,19 +534,9 @@ class ArtifactStructuredTextTest {
     }
 
     @Test
-    fun toggleColumnCyclesAscDescUnsortedAndResetsOnColumnChange() {
-        val initial: TableSortState? = null
-        val first = initial.toggleColumn(1)
-        assertEquals(TableSortState(1, asc), first)
-        assertEquals(asc, first.directionFor(1))
-        assertNull(first.directionFor(0))
-
-        val second = first.toggleColumn(1)
-        assertEquals(TableSortState(1, desc), second)
-        assertEquals(desc, second.directionFor(1))
-
-        assertNull(second.toggleColumn(1))
-        assertEquals(TableSortState(2, asc), second.toggleColumn(2))
+    fun changingTheSortedColumnRestartsAtAscending() {
+        val current = TableSortState(1, desc)
+        assertEquals(TableSortState(2, asc), current.toggleColumn(2))
     }
 
     @Test

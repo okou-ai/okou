@@ -400,8 +400,7 @@ class SessionWorkspaceSendTest : SessionModelTestFixture() {
                 composer.send(target)
             }
             assertEquals(0, acceptedSignals)
-            advanceAndRun(4_000)
-            assertEquals(1, acceptedSignals)
+            expectAfter(4_000) { assertEquals(1, acceptedSignals) }
             collector.cancel()
         }
     }
@@ -459,8 +458,7 @@ class SessionWorkspaceSendTest : SessionModelTestFixture() {
 
             step { session.chooseWorkspace("org-b") }
             assertTrue(cancelled.isCompleted)
-            assertNull(history.uiState.value.thread)
-            assertNull(history.uiState.value.transcript)
+            assertAllNull(history.uiState.value.thread, history.uiState.value.transcript)
             assertEquals("org-b", session.readyWorkspaceId)
             assertNull(session.readyWorkspace().history.uiState.value.thread)
         }
@@ -1359,8 +1357,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
                 auth.state.value = signedOut()
             }
             step { model.signOut() }
-            assertTrue(signOutGate.started.isCompleted)
-            assertTrue(model.uiState.value.signingOut)
+            assertAllTrue(signOutGate.started.isCompleted, model.uiState.value.signingOut)
             assertFalse(foreground.shouldSuppress("user-a", "org-a"))
             assertNull(foreground.warmerFor("user-a", "org-a"))
 
@@ -1423,10 +1420,8 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             }
             auth.signOutAction = { auth.state.value = signedOut() }
             step { model.signOut() }
-            assertTrue(hangingDelete.isCompleted)
-            assertTrue(model.uiState.value.signingOut)
-            advanceAndRun(1_500L)
-            assertEquals(SessionStage.SignIn, model.uiState.value.stage)
+            assertAllTrue(hangingDelete.isCompleted, model.uiState.value.signingOut)
+            expectAfter(1_500L) { assertEquals(SessionStage.SignIn, model.uiState.value.stage) }
 
             // A workspace stuck in SessionStage.Unavailable must not suppress foreground banners.
             auth.refreshAction = { throw ApiFailure.IncompatibleResponse() }
@@ -1451,8 +1446,7 @@ class SessionEntryModelTest : SessionModelTestFixture() {
         if (signOutAction != null) auth.signOutAction = signOutAction
         check(auth) { model, _ ->
             step { model.foregroundChanged(true) }
-            advanceAndRun(6_000)
-            assertEquals(3, attempts)
+            expectAfter(6_000) { assertEquals(3, attempts) }
             assertTrue(model.state.entryReadFailed)
             block(model, auth) { attempts }
         }
@@ -1557,8 +1551,7 @@ class SessionEntryModelTest : SessionModelTestFixture() {
         val taps = NotificationTapInbox().apply { submit(notificationTap(workspaceId = "org-a")) }
         check(auth, notificationTaps = taps) { model, _ ->
             runCurrent()
-            advanceAndRun(10_000)
-            assertEquals(Stage.Unavailable, model.stage)
+            expectAfter(10_000) { assertEquals(Stage.Unavailable, model.stage) }
             assertFalse(model.state.working)
             assertNull(taps.pending.value)
         }
@@ -1723,10 +1716,8 @@ class SessionEntryModelTest : SessionModelTestFixture() {
         }
         check(auth) { model, _ ->
             fun awaitRetry(delayMs: Long, before: Int) {
-                advanceAndRun(delayMs - 1)
-                assertEquals(before, attempts)
-                advanceAndRun(1)
-                assertEquals(before + 1, attempts)
+                expectAfter(delayMs - 1) { assertEquals(before, attempts) }
+                expectAfter(1) { assertEquals(before + 1, attempts) }
             }
             step { model.foregroundChanged(true) }
             assertEquals(Stage.LoadingWorkspace, model.stage)
@@ -1751,8 +1742,7 @@ class SessionEntryModelTest : SessionModelTestFixture() {
             attempts ->
             step { model.signOut() }
             assertTrue(model.state.signingOut)
-            advanceAndRun(6_000)
-            assertEquals(3, attempts())
+            expectAfter(6_000) { assertEquals(3, attempts()) }
             model.foregroundChanged(false)
             step { signOutResult.completeExceptionally(IllegalStateException("sign-out rejected")) }
             val recovered = model.state
@@ -1774,8 +1764,7 @@ class SessionEntryModelTest : SessionModelTestFixture() {
         checkInitialMembershipFailures { model, _, attempts ->
             step { model.signOut() }
             assertEquals(Stage.SignIn, model.stage)
-            advanceAndRun(48_000)
-            assertEquals(3, attempts())
+            expectAfter(48_000) { assertEquals(3, attempts()) }
         }
 
     @Test
@@ -2154,8 +2143,7 @@ class SessionModelTest : SessionModelTestFixture() {
             step { model.chooseWorkspace("org-b", generation) }
             val next = model.readyWorkspace()
             assertEquals("org-b", next.identity.workspaceId)
-            assertTrue(original.entries !== next.entries)
-            assertTrue(original.settings !== next.settings)
+            assertAllTrue(original.entries !== next.entries, original.settings !== next.settings)
             assertTrue(original.search !== next.search)
             assertTrue(resources.first().closed)
             assertNull(model.state.workspaceSwitch)
@@ -2351,20 +2339,16 @@ class SessionModelTest : SessionModelTestFixture() {
             assertTrue(model.state.working)
             assertEquals(1, organizations)
             assertEquals(0, preferences)
-            advanceAndRun(999)
-            assertEquals(1, organizations)
-            advanceAndRun(1)
-            assertEquals(2, organizations)
+            expectAfter(999) { assertEquals(1, organizations) }
+            expectAfter(1) { assertEquals(2, organizations) }
             assertEquals(1, preferences)
             step { model.foregroundChanged(false) }
-            advanceAndRun(10_000)
-            assertEquals(1, preferences)
+            expectAfter(10_000) { assertEquals(1, preferences) }
             step { model.foregroundChanged(true) }
             assertSame(opened.chats, model.readyWorkspace().chats)
             assertSame(opened.history, model.readyWorkspace().history)
             assertSame(lease, model.workspaceCache)
-            assertEquals(2, organizations)
-            assertEquals(2, preferences)
+            assertEachCount(2, organizations, preferences)
             assertFalse(resources.single().closed)
         }
     }

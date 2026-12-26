@@ -19,7 +19,6 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
-import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.*
@@ -73,7 +72,6 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
         interactive: () -> Boolean = { true },
         test: (VoicePlayback) -> Unit,
     ) {
-        val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
         ChatListApiFixture().use { api ->
             api.commandResponse = { request ->
                 val url = checkNotNull(request.requestUrl)
@@ -96,8 +94,7 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
                     onSessionFailure = onSessionFailure,
                     sentVoiceSeconds = { if (it == first) localSeconds else null },
                 )
-            app.mediaPlayerFactory = players.factory()
-            try {
+            withFakeMediaPlayers(players) {
                 compose.setContent {
                     CompositionLocalProvider(
                         LocalVoicePlayback provides playback,
@@ -113,15 +110,12 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
                 play().assertIsEnabled()
                 assertTrue(resolved.isEmpty())
                 test(playback)
-            } finally {
-                app.mediaPlayerFactory = null
             }
         }
     }
 
     private fun playFirstAndAwaitPlayback() {
-        play().performClick()
-        awaitPlaying(first)
+        play().clickAndExpect { awaitPlaying(first) }
     }
 
     private fun awaitPlaying(id: String) = waitUntil {
@@ -179,16 +173,13 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
         players.defaultDurationMs = 150_000L
         players.onPrepare = { if (it.currentUriString?.endsWith("/$first") == true) it.emitEnded() }
         withMessage(listOf(first, second)) {
-            play().performClick()
-            awaitPlaying(second)
+            play().clickAndExpect { awaitPlaying(second) }
             assertEquals(listOf(first, second), resolved)
             clip("Clip 2 of 2").assertIsDisplayed()
             compose.runOnIdle { checkNotNull(players.current).seekTo(83_500L) }
-            desc(R.string.voice_pause).performClick()
-            play().assertIsEnabled()
+            desc(R.string.voice_pause).clickAndExpect { play().assertIsEnabled() }
             assertEquals(0, players.activeCount)
-            play().performClick()
-            awaitPlaying(second)
+            play().clickAndExpect { awaitPlaying(second) }
             compose.runOnIdle {
                 val resumed = checkNotNull(players.current)
                 assertEquals(83_500L, resumed.currentPosition)
@@ -274,8 +265,7 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
             playFirstAndAwaitPlayback()
             compose.runOnIdle { checkNotNull(players.current).emitGenericError() }
             playFailed().assertIsDisplayed()
-            desc(R.string.voice_retry).performClick()
-            awaitPlaying(first)
+            desc(R.string.voice_retry).clickAndExpect { awaitPlaying(first) }
             assertEquals(listOf(first, first, first), resolved)
             compose.runOnIdle { checkNotNull(players.current).emitEnded() }
             play().assertIsEnabled()
@@ -290,8 +280,7 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
             onSessionFailure = failures::add,
             fileUrlResponse = { httpStatusResponse(401) },
         ) { playback ->
-            play().performClick()
-            waitUntil { failures.size == 1 && playback.isInactive() }
+            play().clickAndExpect { waitUntil { failures.size == 1 && playback.isInactive() } }
             assertEquals(401, (failures.single() as ApiFailure.Http).status)
             assertEquals(listOf(first), resolved)
             assertNull(compose.runOnIdle { playback.active })
@@ -354,8 +343,7 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
                 }
             },
         ) { playback ->
-            play().performClick()
-            waitUntil { started.isCompleted }
+            play().clickAndExpect { waitUntil { started.isCompleted } }
             authorized.set(false)
             pending.completeExceptionally(ApiFailure.Http(401, null, null, null))
             waitUntil { playback.isInactive() }
@@ -404,8 +392,7 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
             clip("0:06").assertIsDisplayed()
 
             // Pausing after tick-only playback retains the elapsed position without flashing Ready.
-            desc(R.string.voice_pause).performClick()
-            play().assertIsEnabled()
+            desc(R.string.voice_pause).clickAndExpect { play().assertIsEnabled() }
             clip("0:06").assertIsDisplayed()
         }
     }

@@ -2,9 +2,7 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
-import android.graphics.RectF
 import android.net.Uri
-import android.util.SparseArray
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,7 +23,6 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -40,7 +37,7 @@ internal class ArtifactPdfPagingLockTest : ArtifactPreviewFixture() {
         name: String,
         widths: List<Int>,
         pageInfoHandler: (Int) -> PdfDocument.PageInfo = { page ->
-            PdfDocument.PageInfo(pageNum = page, height = PageHeightPt, width = widths[page])
+            PdfDocument.PageInfo(pageNum = page, height = PagingPageHeightPt, width = widths[page])
         },
     ): Pair<File, FakePdfDocumentHandle> {
         val file = temporary.tempPdf(name)
@@ -48,36 +45,6 @@ internal class ArtifactPdfPagingLockTest : ArtifactPreviewFixture() {
         val handle =
             FakePdfDocumentHandle(uri, pageCount = widths.size, pageInfoHandler = pageInfoHandler)
         return file to handle
-    }
-
-    private fun dispatchViewport(
-        pdfView: PdfView,
-        firstVisiblePage: Int,
-        visiblePagesCount: Int,
-        widths: List<Int>,
-        zoom: Float = 1.6f,
-    ) {
-        compose.runOnIdle {
-            val listeners =
-                checkNotNull(
-                        readField(pdfView) { it.name == "onViewportChangedListeners" } as? List<*>,
-                    )
-                    .filterIsInstance<PdfView.OnViewportChangedListener>()
-            assertTrue("Expected PdfViewerState viewport observer", listeners.isNotEmpty())
-            val locations = SparseArray<RectF>(visiblePagesCount.coerceAtLeast(1))
-            var top = 0f
-            val endExclusive = (firstVisiblePage + visiblePagesCount).coerceAtMost(widths.size)
-            for (page in firstVisiblePage until endExclusive) {
-                val pageWidthPx = widths[page] * zoom
-                val pageHeightPx = PageHeightPt * zoom
-                locations.put(page, RectF(0f, top, pageWidthPx, top + pageHeightPx))
-                top += pageHeightPx + 16f
-            }
-            listeners.forEach { listener ->
-                listener.onViewportChanged(firstVisiblePage, visiblePagesCount, locations, zoom)
-            }
-        }
-        compose.waitForIdle()
     }
 
     private fun awaitInitialPdfLayout(
@@ -248,7 +215,11 @@ internal class ArtifactPdfPagingLockTest : ArtifactPreviewFixture() {
                 if (page == 1 && failPage1.get()) {
                     throw IllegalStateException("Transient isolated service error")
                 }
-                PdfDocument.PageInfo(pageNum = page, height = PageHeightPt, width = widths[page])
+                PdfDocument.PageInfo(
+                    pageNum = page,
+                    height = PagingPageHeightPt,
+                    width = widths[page],
+                )
             }
         val opener = PdfDocumentOpener { _, _, _ -> handle.document }
         var darkMode by mutableStateOf(false)
@@ -372,10 +343,5 @@ internal class ArtifactPdfPagingLockTest : ArtifactPreviewFixture() {
         compose.runOnIdle { findController.close() }
         awaitPagingLock(false)
         assertEquals(listOf(0, 1), handle.pageInfoRequests.toList())
-    }
-
-    private companion object {
-        // Keep a single page taller than the 1920px viewport so initial layout mounts only page 0.
-        const val PageHeightPt = 2_400
     }
 }

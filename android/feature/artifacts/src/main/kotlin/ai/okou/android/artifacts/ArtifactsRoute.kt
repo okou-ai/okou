@@ -175,11 +175,10 @@ private fun ArtifactContent?.awaitsViewerPresentation(): Boolean =
         ArtifactContent.LocalPdf,
         is ArtifactContent.Pdf,
         ArtifactContent.PreparedFile,
-        is ArtifactContent.HostedPresentation -> true
+        is ArtifactContent.HostedWeb -> true
         is ArtifactContent.Media -> video
         is ArtifactContent.Text,
         is ArtifactContent.Image,
-        is ArtifactContent.WebsiteCover,
         is ArtifactContent.FilePreview -> false
     }
 

@@ -1,16 +1,19 @@
 package ai.okou.android
 
+import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.web.AuthenticatedWebOpener
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import androidx.annotation.RequiresApi
 import androidx.compose.runtime.*
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.*
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.PlatformTextInputInterceptor
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlin.math.abs
 import kotlinx.coroutines.awaitCancellation
 import okhttp3.HttpUrl
 
@@ -87,3 +90,54 @@ class RecordingClipboard(private val currentTimeMillis: () -> Long = { 0L }) : C
         entry = clipEntry
     }
 }
+
+/**
+ * Capture the idle glyph before clicking. Sample both sides of the deadline from the actual write.
+ */
+class CopyConfirmationPixels(
+    private val label: String,
+    private val advanceUntil: (Long) -> Unit,
+    private val pixels: () -> IntArray,
+) {
+    private val idle = pixels().copyOf()
+
+    fun assertIdle() = expect(idle, "expected the idle copy glyph")
+
+    private fun expect(expected: IntArray, message: String) {
+        if (!pixels().contentEquals(expected)) throw AssertionError("$label: $message")
+    }
+
+    fun assertInterval(copiedAt: Long, copyAgain: (() -> Long)? = null) {
+        val confirmed = pixels().copyOf()
+        if (confirmed.contentEquals(idle))
+            throw AssertionError("$label: copy did not change the glyph")
+        val duration = OkouMotion.confirmationMillis.toLong()
+        val margin = 100L
+        var deadline = copiedAt + duration
+        if (copyAgain != null) {
+            advanceUntil(copiedAt + duration / 2)
+            expect(confirmed, "confirmation disappeared before the second copy")
+            val second = copyAgain()
+            if (second >= deadline) {
+                throw AssertionError(
+                    "$label: second copy at $second missed the first deadline $deadline",
+                )
+            }
+            advanceUntil(deadline + margin)
+            expect(confirmed, "the first deadline cleared a renewed confirmation")
+            deadline = second + duration
+        }
+        advanceUntil(deadline - margin)
+        expect(confirmed, "confirmation cleared before $deadline")
+        advanceUntil(deadline + margin)
+        expect(idle, "confirmation remained after $deadline")
+    }
+}
+
+fun isRgbClose(actual: Color, expected: Color, tolerance: Float): Boolean =
+    abs(expected.red - actual.red) <= tolerance &&
+        abs(expected.green - actual.green) <= tolerance &&
+        abs(expected.blue - actual.blue) <= tolerance
+
+fun isColorClose(actual: Color, expected: Color, tolerance: Float): Boolean =
+    isRgbClose(actual, expected, tolerance) && abs(expected.alpha - actual.alpha) <= tolerance

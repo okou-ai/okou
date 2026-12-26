@@ -13,7 +13,7 @@ import {
   DialogTrigger,
   DialogClose,
 } from "@okouai/ui";
-import { Laptop } from "lucide-react";
+import { Laptop, Smartphone } from "lucide-react";
 import type { RemoteBatchSignals } from "../../signals/chat-page/remote-batch.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
@@ -115,7 +115,11 @@ function DeviceList({ review }: { review: BatchReview }) {
           return (
             <section key={id} className="rounded-xl border border-border">
               <h3 className="flex items-center gap-2 rounded-t-xl bg-muted/30 px-4 py-3 font-medium">
-                <Laptop size={18} />
+                {device?.connections[0]?.kind === "android" ? (
+                  <Smartphone size={18} aria-hidden />
+                ) : (
+                  <Laptop size={18} aria-hidden />
+                )}
                 <span className="truncate">
                   {device?.displayName ??
                     t(($) => {
@@ -262,10 +266,23 @@ function RemoteBatchCard({
 }) {
   const { t } = useTranslation();
   const { ready, summary, data, ids } = review;
+  const allAndroid = Boolean(
+    data &&
+    data.rows.length > 0 &&
+    data.rows.every((row) => {
+      return row.device?.connections[0]?.kind === "android";
+    }),
+  );
   return (
     <ChatActionCard>
       <ChatActionCardBody
-        icon={<Laptop size={22} aria-hidden />}
+        icon={
+          allAndroid ? (
+            <Smartphone size={22} aria-hidden />
+          ) : (
+            <Laptop size={22} aria-hidden />
+          )
+        }
         title={t(($) => {
           return $.remoteDevices.batchTitle;
         })}

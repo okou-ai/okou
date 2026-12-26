@@ -436,13 +436,11 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
             val secondId = model.uiState.value.draft(target)!!.feedbackBlocks[1].id
             tag("composer_quote_remove_q-1").performClick()
             waitMainIdle(5_000) { model.uiState.value.draft(target)?.feedbackBlocks?.size == 1 }
-            compose.waitForIdle()
-            tag("composer_quote_count").assertDoesNotExist()
+            compose.expectAfterIdle { tag("composer_quote_count").assertDoesNotExist() }
             tag("composer_quote_remove_$secondId").performClick()
             waitMainIdle(5_000) { !model.uiState.value.hasFeedback(target) }
             compose.waitForIdle()
-            tag("composer_feedback_blocks").assertDoesNotExist()
-            tag("message_input").assertIsDisplayed()
+            assertMissingThenDisplayed(tag("composer_feedback_blocks"), tag("message_input"))
         }
     }
 
@@ -718,8 +716,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
             assertFalse(items.hasKey(MenuKeys.Fork))
             invokeMenuItem(provider, quoteItem)
             val selection = checkNotNull(captured)
-            assertNull(selection.eventId)
-            assertNull(selection.range)
+            assertAllNull(selection.eventId, selection.range)
             val expected =
                 ComposerFeedbackSource.Mail("mail-1", MailStatus.SENT, sentId = "gmail-msg-99")
             assertEquals(expected, selection.source)

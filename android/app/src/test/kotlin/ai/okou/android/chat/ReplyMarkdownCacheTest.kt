@@ -48,6 +48,9 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
             artifactParserKey = WorkspaceArtifactParser.cacheKey,
         )
 
+    private fun ReplyMarkdownCache.seed(key: ReplyMarkdownCache.Key) =
+        parsed(key).also { put(key, it) }
+
     private fun parsed(key: ReplyMarkdownCache.Key): ReplyMarkdown =
         ReplyMarkdown(
             blocks = key.blocks,
@@ -160,8 +163,7 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
     fun streamingRepliesAndStreamingEarlierWorkNeverPopulateOrEvictSettledEntries() {
         val cache = ReplyMarkdownCache(maxEntries = 1, maxSourceChars = 10_000)
         val settledKey = key(messageId = "settled", text = "Settled answer")
-        val settledLayout = parsed(settledKey)
-        cache.put(settledKey, settledLayout)
+        val settledLayout = cache.seed(settledKey)
 
         val streaming = mutableStateOf(true)
         val text = mutableStateOf("Partial")
@@ -246,15 +248,12 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
         val firstKey = key(messageId = "m1", text = "First")
         val secondKey = key(messageId = "m2", text = "Second")
         val thirdKey = key(messageId = "m3", text = "Third")
-        val firstLayout = parsed(firstKey)
-        val secondLayout = parsed(secondKey)
-        val thirdLayout = parsed(thirdKey)
 
-        cache.put(firstKey, firstLayout)
-        cache.put(secondKey, secondLayout)
+        val firstLayout = cache.seed(firstKey)
+        cache.seed(secondKey)
         // Promote firstKey so secondKey becomes least recently used.
         assertSame(firstLayout, cache.get(firstKey))
-        cache.put(thirdKey, thirdLayout)
+        val thirdLayout = cache.seed(thirdKey)
 
         assertSame(firstLayout, cache.get(firstKey))
         assertNull(cache.get(secondKey))
@@ -268,24 +267,20 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
         val secondKey = key(messageId = "m2", text = "b".repeat(40))
         val thirdKey = key(messageId = "m3", text = "c".repeat(50))
         val oversizedKey = key("m4", "d".repeat(60), listOf(testReply("w".repeat(60), id = "w2")))
-        val firstLayout = parsed(firstKey)
-        val secondLayout = parsed(secondKey)
-        val thirdLayout = parsed(thirdKey)
-        val oversizedLayout = parsed(oversizedKey)
 
-        cache.put(firstKey, firstLayout)
-        cache.put(secondKey, secondLayout)
+        val firstLayout = cache.seed(firstKey)
+        val secondLayout = cache.seed(secondKey)
         assertSame(firstLayout, cache.get(firstKey))
         assertSame(secondLayout, cache.get(secondKey))
 
         // Total is 60 + 40 + 50 = 150 > 100, so firstKey (LRU, 60 chars) is evicted -> 90 <= 100.
-        cache.put(thirdKey, thirdLayout)
+        val thirdLayout = cache.seed(thirdKey)
         assertNull(cache.get(firstKey))
         assertSame(secondLayout, cache.get(secondKey))
         assertSame(thirdLayout, cache.get(thirdKey))
 
         // An oversized single entry (120 > 100) must not be cached and must not wipe existing ones.
-        cache.put(oversizedKey, oversizedLayout)
+        cache.seed(oversizedKey)
         assertNull(cache.get(oversizedKey))
         assertSame(secondLayout, cache.get(secondKey))
         assertSame(thirdLayout, cache.get(thirdKey))
@@ -301,17 +296,11 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
         val unattributedKey = key(messageId = "m4", actionContext = null, readOnlyOptions = null)
         val blankThreadKey = key(messageId = "m5", actionContext = null, readOnlyOptions = null)
 
-        val personalLayout = parsed(personalKey)
-        val personalOptionsLayout = parsed(personalOptionsKey)
-        val projectLayout = parsed(projectKey)
-        val unattributedLayout = parsed(unattributedKey)
-        val blankThreadLayout = parsed(blankThreadKey)
-
-        cache.put(personalKey, personalLayout)
-        cache.put(personalOptionsKey, personalOptionsLayout)
-        cache.put(projectKey, projectLayout)
-        cache.put(unattributedKey, unattributedLayout)
-        cache.put(blankThreadKey, blankThreadLayout, threadId = "")
+        cache.seed(personalKey)
+        cache.seed(personalOptionsKey)
+        val projectLayout = cache.seed(projectKey)
+        cache.seed(unattributedKey)
+        cache.put(blankThreadKey, parsed(blankThreadKey), threadId = "")
 
         cache.evictThreads(setOf(CHAT_PERSONAL))
 
@@ -376,8 +365,7 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
         }
     }
 
-    @Test
-    fun rememberReplyMarkdownCacheEvictsUnavailableThreadsFromHistoryModel() {
+    private fun withHistoryOwner(block: (ConversationHistoryModel) -> Unit) {
         val cacheStore =
             ChatCacheStore(ApplicationProvider.getApplicationContext(), temporary.newFolder())
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -391,6 +379,13 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
             { scope.cancel() },
             { runBlocking { cacheStore.close() } },
         ) {
+            block(model)
+        }
+    }
+
+    @Test
+    fun rememberReplyMarkdownCacheEvictsUnavailableThreadsFromHistoryModel() =
+        withHistoryOwner { model ->
             var currentCache: ReplyMarkdownCache? = null
             compose.setContent {
                 val cache = rememberReplyMarkdownCache(model)
@@ -425,78 +420,63 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
                 assertSame(projectLayout, cache.get(projectKey))
             }
         }
-    }
 
     @Test
-    fun sessionScopedCacheSurvivesRouteSwitchAcrossChats() {
-        val cacheStore =
-            ChatCacheStore(ApplicationProvider.getApplicationContext(), temporary.newFolder())
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        val lease =
-            cacheStore.open(WorkspaceIdentity("https://api.okou.ai", "u1", "s1", "w1")) { true }
-        val model = ConversationHistoryModel(TestChatService(), lease, scope, { true }, {}, {})
+    fun sessionScopedCacheSurvivesRouteSwitchAcrossChats() = withHistoryOwner { model ->
+        val activeThread = mutableStateOf(CHAT_PERSONAL)
+        val disposedThreads = mutableListOf<String>()
+        var observedThread: String? = null
+        var observedLayout: ReplyMarkdown? = null
+        var observedCurrent = false
 
-        runWithCleanups(
-            { model.close() },
-            { lease.close() },
-            { scope.cancel() },
-            { runBlocking { cacheStore.close() } },
-        ) {
-            val activeThread = mutableStateOf(CHAT_PERSONAL)
-            val disposedThreads = mutableListOf<String>()
-            var observedThread: String? = null
-            var observedLayout: ReplyMarkdown? = null
-            var observedCurrent = false
-
-            compose.setContent {
-                val cache = rememberReplyMarkdownCache(model)
-                CompositionLocalProvider(LocalReplyMarkdownCache provides cache) {
-                    val stack = listOf(activeThread.value)
-                    OkouNavDisplay(backStack = stack, enabled = false) { threadId ->
-                        DisposableEffect(threadId) { onDispose { disposedThreads += threadId } }
-                        val (layout, current) =
-                            rememberReplyMarkdown(
-                                messageId = "reply-$threadId",
-                                blocks = textBlocks("Settled reply for $threadId"),
-                                earlier = emptyList(),
-                                artifacts = artifactActions(threadId),
-                                interactiveLinks = true,
-                                showCode = false,
-                                requireUrlTerminator = false,
-                                actionContext = ActionContext(threadId),
-                                beforeParsedLayout = null,
-                            )
-                        SideEffect {
-                            observedThread = threadId
-                            observedLayout = layout
-                            observedCurrent = current
-                        }
+        compose.setContent {
+            val cache = rememberReplyMarkdownCache(model)
+            CompositionLocalProvider(LocalReplyMarkdownCache provides cache) {
+                val stack = listOf(activeThread.value)
+                OkouNavDisplay(backStack = stack, enabled = false) { threadId ->
+                    DisposableEffect(threadId) { onDispose { disposedThreads += threadId } }
+                    val (layout, current) =
+                        rememberReplyMarkdown(
+                            messageId = "reply-$threadId",
+                            blocks = textBlocks("Settled reply for $threadId"),
+                            earlier = emptyList(),
+                            artifacts = artifactActions(threadId),
+                            interactiveLinks = true,
+                            showCode = false,
+                            requireUrlTerminator = false,
+                            actionContext = ActionContext(threadId),
+                            beforeParsedLayout = null,
+                        )
+                    SideEffect {
+                        observedThread = threadId
+                        observedLayout = layout
+                        observedCurrent = current
                     }
                 }
             }
+        }
 
-            val personalLayout = compose.runOnIdle {
-                assertEquals(CHAT_PERSONAL, observedThread)
-                assertEquals(true, observedCurrent)
-                val layout = checkNotNull(observedLayout)
-                activeThread.value = CHAT_IN_PROJECT
-                layout
-            }
-            compose.runOnIdle {
-                assertEquals(CHAT_IN_PROJECT, observedThread)
-                assertEquals(true, observedCurrent)
-                assertEquals(listOf(CHAT_PERSONAL), disposedThreads)
-                assertNotSame(personalLayout, observedLayout)
-                observedLayout = null
-                observedCurrent = false
-                activeThread.value = CHAT_PERSONAL
-            }
-            compose.runOnIdle {
-                assertEquals(CHAT_PERSONAL, observedThread)
-                assertEquals(listOf(CHAT_PERSONAL, CHAT_IN_PROJECT), disposedThreads)
-                assertSame(personalLayout, observedLayout)
-                assertEquals(true, observedCurrent)
-            }
+        val personalLayout = compose.runOnIdle {
+            assertEquals(CHAT_PERSONAL, observedThread)
+            assertEquals(true, observedCurrent)
+            val layout = checkNotNull(observedLayout)
+            activeThread.value = CHAT_IN_PROJECT
+            layout
+        }
+        compose.runOnIdle {
+            assertEquals(CHAT_IN_PROJECT, observedThread)
+            assertEquals(true, observedCurrent)
+            assertEquals(listOf(CHAT_PERSONAL), disposedThreads)
+            assertNotSame(personalLayout, observedLayout)
+            observedLayout = null
+            observedCurrent = false
+            activeThread.value = CHAT_PERSONAL
+        }
+        compose.runOnIdle {
+            assertEquals(CHAT_PERSONAL, observedThread)
+            assertEquals(listOf(CHAT_PERSONAL, CHAT_IN_PROJECT), disposedThreads)
+            assertSame(personalLayout, observedLayout)
+            assertEquals(true, observedCurrent)
         }
     }
 }

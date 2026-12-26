@@ -26,8 +26,7 @@ class WorkspaceFeatureSwitchesUnitTest {
         }) { switches ->
             val first = async { switches.read() }
             val second = async { switches.read() }
-            runCurrent()
-            assertEquals(1, reads.get())
+            expectCurrent { assertEquals(1, reads.get()) }
             switches.applyEffective(mapOf("markdownHtmlPreview" to true))
             gate.complete(Unit)
 
@@ -74,8 +73,7 @@ class WorkspaceFeatureSwitchesUnitTest {
             firstBarrier.started.await()
             runStep { first.cancel() }
             assertFalse(firstBarrier.release.isCompleted)
-            firstBarrier.release.complete(Unit)
-            assertEquals(setOf("_debug"), second.await())
+            firstBarrier.release.signalAndAwait { assertEquals(setOf("_debug"), second.await()) }
 
             val sole = launch { switches.read() }
             secondStarted.await()
@@ -132,8 +130,7 @@ class WorkspaceFeatureSwitchesUnitTest {
             val later = async { switches.read() }
             thirdGate.started.await()
             switches.markDisabled("markdownHtmlPreview")
-            thirdGate.release.complete(Unit)
-            assertEquals(emptySet<String>(), later.await())
+            thirdGate.release.signalAndAwait { assertEquals(emptySet<String>(), later.await()) }
             assertEquals(false, switches.snapshot.value["_debug"])
             assertEquals(false, switches.snapshot.value["markdownHtmlPreview"])
         }

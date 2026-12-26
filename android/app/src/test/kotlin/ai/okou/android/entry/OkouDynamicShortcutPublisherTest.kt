@@ -50,36 +50,55 @@ class OkouDynamicShortcutPublisherTest {
         ChatListUiState(listOf(homeSurfaceChat(id, "12:00:00", title)), confirmedAt = 1_000L)
 
     @Test
-    fun selectPriorityChatsOrdersUnreadWorkingPinnedRecentNewestFirstWithinGroups() {
+    fun shortcutsRankEligibleChatsByPriorityThenRecencyAndActiveOverridesUnread() {
         val threads =
             listOf(
                 homeSurfaceChat("recent-old", "08:00:00"),
-                homeSurfaceChat("recent-new", "12:00:00"),
+                homeSurfaceChat("recent-new", "12:00:00", projectId = "active"),
                 homeSurfaceChat("pinned-old", "07:00:00", pinnedAt = "2026-12-16T00:00:00Z"),
                 homeSurfaceChat("pinned-new", "11:00:00", pinnedAt = "2026-12-15T00:00:00Z"),
                 homeSurfaceChat("working-old", "06:00:00"),
                 homeSurfaceChat("working-new", "10:00:00"),
                 homeSurfaceChat("unread-old", "05:00:00"),
                 homeSurfaceChat("unread-new", "09:00:00"),
+                homeSurfaceChat("unread-middle", "08:30:00"),
+                homeSurfaceChat("archived", "12:00:00", archived = true),
+                homeSurfaceChat("hidden", "12:01:00", hidden = true),
+                homeSurfaceChat("muted", "12:02:00", muted = true),
+                homeSurfaceChat("in-archive", "12:03:00", projectId = "archive"),
+                testConfirmedChat(
+                    "bad-time",
+                    "bad-time",
+                    sortAt = "not-a-timestamp",
+                    hidden = false,
+                ),
             )
+        val projects =
+            listOf(homeSurfaceProject("active"), homeSurfaceProject("archive", archived = true))
+        // The newest active chat is also marked unread. A plain unread chat has no indicator.
         val indicators =
             mapOf(
                 "working-old" to IndicatorsThreadsValue.ACTIVE,
                 "working-new" to IndicatorsThreadsValue.ACTIVE,
                 "unread-old" to IndicatorsThreadsValue.UNREAD,
                 "unread-new" to IndicatorsThreadsValue.UNREAD,
+                "muted" to IndicatorsThreadsValue.UNREAD,
             )
-        val selected =
-            selectPriorityChats(
-                threads = threads,
-                projects = emptyList(),
-                indicators = indicators,
-                unreadChatIds = setOf("unread-old", "unread-new"),
-                limit = 12,
+        val unread =
+            setOf(
+                "unread-new",
+                "unread-middle",
+                "unread-old",
+                "working-new",
+                "archived",
+                "hidden",
+                "muted",
+                "in-archive",
             )
         val expected =
             listOf(
                 "unread-new",
+                "unread-middle",
                 "unread-old",
                 "working-new",
                 "working-old",
@@ -87,102 +106,21 @@ class OkouDynamicShortcutPublisherTest {
                 "pinned-old",
                 "recent-new",
                 "recent-old",
+                "bad-time",
             )
+        val selected = selectPriorityChats(threads, projects, indicators, unread, limit = 12)
         assertEquals(expected, selected.map { it.id })
-    }
+        val full = projectPriorityChats(threads, projects, indicators, unread, limit = 12)
+        assertEquals(expected, full.chats.map { it.thread.id })
+        assertNull(full.chats.last().sortAtMillis)
 
-    @Test
-    fun selectPriorityChatsExcludesArchivedHiddenMutedAndArchivedProjectChats() {
-        val projects =
-            listOf(
-                homeSurfaceProject("proj-active"),
-                homeSurfaceProject("proj-archived", archived = true),
-            )
-        val threads =
-            listOf(
-                homeSurfaceChat("archived", "12:00:00", archived = true),
-                homeSurfaceChat("hidden", "12:01:00", hidden = true),
-                homeSurfaceChat("muted", "12:02:00", muted = true),
-                homeSurfaceChat("in-archived-project", "12:03:00", projectId = "proj-archived"),
-                homeSurfaceChat("in-active-project", "11:00:00", projectId = "proj-active"),
-                homeSurfaceChat("top-level", "10:00:00"),
-            )
-        val selected =
-            selectPriorityChats(
-                threads = threads,
-                projects = projects,
-                indicators = emptyMap(),
-                unreadChatIds = setOf("archived", "hidden", "muted", "in-archived-project"),
-                limit = 12,
-            )
-        assertEquals(listOf("in-active-project", "top-level"), selected.map { it.id })
-    }
-
-    @Test
-    fun selectPriorityChatsClassifiesActiveThreadsAsWorkingEvenWhenInUnreadSet() {
-        val threads =
-            listOf(
-                homeSurfaceChat("running-and-unread", "12:00:00"),
-                homeSurfaceChat("plain-unread", "08:00:00"),
-            )
-        val selected =
-            selectPriorityChats(
-                threads = threads,
-                projects = emptyList(),
-                indicators = mapOf("running-and-unread" to IndicatorsThreadsValue.ACTIVE),
-                unreadChatIds = setOf("running-and-unread", "plain-unread"),
-                limit = 12,
-            )
-        assertEquals(listOf("plain-unread", "running-and-unread"), selected.map { it.id })
-    }
-
-    @Test
-    fun projectPriorityChatsComputesFullCountsOrderingAndSortTimestampsInSinglePass() {
-        val threads =
-            listOf(
-                homeSurfaceChat("unread-1", "08:00:00"),
-                homeSurfaceChat("unread-2", "09:00:00"),
-                homeSurfaceChat("unread-3", "10:00:00"),
-                homeSurfaceChat("working-1", "11:00:00"),
-                testConfirmedChat(
-                    "bad-timestamp",
-                    "bad-timestamp",
-                    sortAt = "not-a-timestamp",
-                    hidden = false,
-                ),
-                homeSurfaceChat("muted-unread", "12:00:00", muted = true),
-            )
-        val indicators =
-            mapOf(
-                "unread-1" to IndicatorsThreadsValue.UNREAD,
-                "unread-2" to IndicatorsThreadsValue.UNREAD,
-                "unread-3" to IndicatorsThreadsValue.UNREAD,
-                "working-1" to IndicatorsThreadsValue.ACTIVE,
-                "muted-unread" to IndicatorsThreadsValue.UNREAD,
-            )
-        val projection =
-            projectPriorityChats(
-                threads = threads,
-                projects = emptyList(),
-                indicators = indicators,
-                unreadChatIds = setOf("unread-1", "unread-2", "unread-3", "muted-unread"),
-                limit = 2,
-            )
-        assertEquals(3, projection.unreadCount)
-        assertEquals(1, projection.workingCount)
-        assertEquals(listOf("unread-3", "unread-2"), projection.chats.map { it.thread.id })
-        val expected = listOf(PriorityChatState.Unread, PriorityChatState.Unread)
-        assertEquals(expected, projection.chats.map { it.state })
-
-        val full =
-            projectPriorityChats(
-                threads = threads,
-                projects = emptyList(),
-                indicators = indicators,
-                unreadChatIds = setOf("unread-1", "unread-2", "unread-3", "muted-unread"),
-                limit = 10,
-            )
-        assertNull(full.chats.first { it.thread.id == "bad-timestamp" }.sortAtMillis)
+        val capped = projectPriorityChats(threads, projects, indicators, unread, limit = 2)
+        assertEquals(3, capped.unreadCount)
+        assertEquals(2, capped.workingCount)
+        assertEquals(setOf("unread-old", "unread-middle", "unread-new"), capped.unreadThreadIds)
+        assertEquals(setOf("working-old", "working-new"), capped.workingThreadIds)
+        assertEquals(expected.take(2), capped.chats.map { it.thread.id })
+        assertEquals(List(2) { PriorityChatState.Unread }, capped.chats.map { it.state })
     }
 
     @Test
@@ -197,8 +135,7 @@ class OkouDynamicShortcutPublisherTest {
             )
 
         publisher.publish(identity, ChatListUiState(threads = threads))
-        assertEquals(0, store.publishCalls.size)
-        assertEquals(0, store.clearCount)
+        assertEachCount(0, store.publishCalls.size, store.clearCount)
 
         val confirmed =
             ChatListUiState(
@@ -304,8 +241,7 @@ class OkouDynamicShortcutPublisherTest {
 
         publisher.publish(identity, nonEmpty)
         publisher.publish(identity, empty)
-        assertEquals(1, store.publishCalls.size)
-        assertEquals(1, store.clearCount)
+        assertEachCount(1, store.publishCalls.size, store.clearCount)
     }
 
     @Test
@@ -397,8 +333,7 @@ class OkouDynamicShortcutPublisherTest {
             sync.detach(owner1)
             assertFalse(clearDone.isCompleted)
 
-            allowClearFinish.countDown()
-            awaitJob.join()
+            allowClearFinish.signalAndAwait { awaitJob.join() }
             assertTrue(clearDone.isCompleted)
             assertEquals(1, store.clearCount)
             assertTrue(store.persisted.isEmpty())

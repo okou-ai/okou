@@ -82,12 +82,10 @@ internal class OpenSourceLicensesRootTest : MainActivityFixture() {
                 android.checkActivities(false)
             }
 
-            clickBack()
-            search.assertTextContains("org.commonmark:commonmark")
+            clickBackAndExpect { search.assertTextContains("org.commonmark:commonmark") }
             waitExists(hasText("CommonMark") and isFocused())
             assertEquals(libraryBounds, library.bounds())
-            clickBack()
-            entry.assertIsFocused().assertIsDisplayed()
+            clickBackAndExpect { entry.assertIsFocused().assertIsDisplayed() }
             assertEquals(entryBounds, entry.bounds())
         }
 
@@ -112,15 +110,13 @@ internal class OpenSourceLicensesRootTest : MainActivityFixture() {
             val coordinate = "com.google.accompanist:accompanist-drawablepainter"
             val library = "Accompanist Drawable Painter library"
             search.performTextReplacement(coordinate)
-            text(library).performClick()
-            text("License text").assertExists()
+            text(library).clickAndExpect { text("License text").assertExists() }
             assertTitleWraps(library)
 
             compose.activityRule.scenario.recreate()
             waitExists(hasText("License text"))
             assertTitleWraps(library)
-            clickBack()
-            awaitSearch().assertTextContains(coordinate)
+            clickBackAndExpect { awaitSearch().assertTextContains(coordinate) }
             text(library).assertIsDisplayed()
         }
 

@@ -189,13 +189,20 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
             state.navigation.copy(chatArtifactLink = null, chatArtifactFocusKey = null)
     }
 
+    private fun clearConversationReturnFocus() {
+        chrome.restoreModelAccountsFailureId = null
+        chrome.restoreConversationActionsThreadId = null
+    }
+
     fun closeFind(returnToActions: Boolean = false) {
         val find = state.findVisit ?: return
         if (find.inputFocused) {
             platform.focus.clearFocus()
             platform.keyboard?.hide()
         }
-        if (returnToActions) chrome.restoreConversationActionsFocus = find.restoreActionsFocus
+        if (returnToActions && find.restoreActionsFocus) {
+            chrome.restoreConversationActionsThreadId = find.threadId.takeIf { it.isNotEmpty() }
+        }
         state.findHost.visit = null
     }
 
@@ -345,7 +352,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
             state.navigation = updatedNav.copy(chatArtifactFocusKey = null)
         }
         val resourcesThread = state.navigation.chatResourcesId ?: return
-        if (!returnToActions) chrome.restoreConversationActionsFocus = false
+        chrome.restoreConversationActionsThreadId = resourcesThread.takeIf { returnToActions }
         state.navigation = state.navigation.copy(chatResourcesId = null, chatAutomations = false)
         if (!preservePage) {
             chrome.chatDocumentReturn.clearPending()
@@ -458,7 +465,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         }
         chrome.restoreSearchFocus = chrome.searchEntryFocused
         platform.focus.clearFocus()
-        chrome.restoreModelAccountsFailureId = null
+        clearConversationReturnFocus()
         resetHubTransientState()
         state.artifactVisit.search.reset()
         chrome.focusSearch = true
@@ -543,6 +550,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
     fun returnToWorkflows() {
         if (!state.chatFromWorkflows) return
         clearConversationLinks()
+        clearConversationReturnFocus()
         models.composer?.closeDraftPreview(restoreFocus = false)
         if (state.workflowOrigin.artifacts?.sourceId != null) {
             finishWorkflowArtifactSource(restore = true)
@@ -720,6 +728,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
     fun returnToList() {
         clearConversationLinks()
         closeResources()
+        clearConversationReturnFocus()
         val returningThreadId = (state.navigation.target as? WorkspaceTarget.Chat)?.id
         val search = returnSearchRoute(state.navigation.search, state.listWidth != null)
         if (
@@ -788,7 +797,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         if (destination is WorkspaceTarget.NewChat) {
             chrome.conversations.open(ComposerTarget(projectId = destination.projectId).key)
         }
-        chrome.restoreModelAccountsFailureId = null
+        clearConversationReturnFocus()
         val currentNav = state.navigation
         state.navigation =
             currentNav.copy(
@@ -840,6 +849,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         state.linkDepth = pop.nextDepth
         closeFind()
         closeResources()
+        clearConversationReturnFocus()
         state.linkPosition = pop.restorePosition
         chrome.linkFocusKey = pop.restoreFocusKey
         val returnedToDocument =
@@ -1080,6 +1090,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         val leftWorkflowChat = leaveWorkflowChat()
         clearConversationLinks()
         closeResources()
+        clearConversationReturnFocus()
         val leavingArtifactSource = state.navigation.artifacts?.sourceId != null
         if (leavingArtifactSource) {
             resetHubTransientState()
@@ -1129,9 +1140,8 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         }
         chrome.focusSearch = false
         state.artifactVisit.search.reset()
-        chrome.restoreModelAccountsFailureId = null
+        clearConversationReturnFocus()
         state.restoreForYouEntry = false
-        chrome.restoreConversationActionsFocus = false
         chrome.restoreShareFocus = false
         models.sharing?.let { owner -> owner.visit.value?.let(owner::close) }
         chrome.restoreSearchFocus = false
@@ -1178,6 +1188,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         state.linkPosition = null
         closeResources()
         closeFind()
+        clearConversationReturnFocus()
         state.codeReading.close()
         val nav = state.navigation
         chrome.hubChatReturn.completeReturn(
@@ -1254,7 +1265,8 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
     fun finishShare(visit: ConversationShareVisit?) {
         if (visit == null || models.sharing?.close(visit) != true) return
         if (visit.replyId == null) {
-            chrome.restoreConversationActionsFocus = chrome.restoreShareFocus
+            chrome.restoreConversationActionsThreadId =
+                visit.threadId.takeIf { chrome.restoreShareFocus }
             chrome.restoreShareFocus = false
         }
     }
@@ -1350,6 +1362,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         clearConversationLinks()
         closeResources()
         closeFind()
+        clearConversationReturnFocus()
         if (state.navigation.artifacts?.sourceId != null) {
             resetHubTransientState()
             clearArtifactSelection()
@@ -1370,6 +1383,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         clearConversationLinks()
         closeResources()
         closeFind()
+        clearConversationReturnFocus()
         state.codeReading.close()
         chrome.hubChatReturn.clearPending()
         state.linkPosition =
@@ -1393,7 +1407,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
     fun openSettings(restoreFocus: Boolean) {
         platform.cancelNotificationRouting()
         chrome.restoreSettingsFocus = restoreFocus
-        chrome.restoreModelAccountsFailureId = null
+        clearConversationReturnFocus()
         platform.focus.clearFocus()
         platform.keyboard?.hide()
         state.navigation =
@@ -1404,7 +1418,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
     }
 
     fun openSettingsPage(page: SettingsDestination) {
-        chrome.restoreModelAccountsFailureId = null
+        clearConversationReturnFocus()
         val current = state.navigation
         val keepReturnDirectly =
             (current.settings == SettingsDestination.CreditBalance &&
@@ -1428,8 +1442,8 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         return true
     }
 
-    fun openModelAccountsRecovery(failureId: String, restoreFocus: Boolean) {
-        chrome.restoreModelAccountsFailureId = failureId.takeIf { restoreFocus }
+    fun openModelAccountsRecovery(failureId: String) {
+        chrome.restoreModelAccountsFailureId = failureId
         platform.focus.clearFocus()
         platform.keyboard?.hide()
         state.navigation =
@@ -1455,16 +1469,15 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         state.recoveryNewChatOrigin = origin
     }
 
-    fun openResources(threadId: String, restoreFocus: Boolean, automations: Boolean = false) {
+    fun openResources(threadId: String, automations: Boolean = false) {
         platform.cancelNotificationRouting()
-        chrome.restoreConversationActionsFocus = restoreFocus
         platform.focus.clearFocus()
         platform.keyboard?.hide()
         state.navigation =
             state.navigation.copy(chatResourcesId = threadId, chatAutomations = automations)
     }
 
-    fun openFind(selected: ConfirmedChat, restoreFocus: Boolean) {
+    fun openFind(selected: ConfirmedChat) {
         platform.cancelNotificationRouting()
         val find = state.findVisit
         if (find != null) {
@@ -1480,8 +1493,8 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
                     transcript,
                     rows,
                     models.chatArtifacts != null,
-                    restoreFocus,
-                    models.chatArtifacts?.inlineImages?.names(selected.id),
+                    restoreActionsFocus = true,
+                    imageNames = models.chatArtifacts?.inlineImages?.names(selected.id),
                     threadId = selected.id,
                     actionOrgId = models.actionOrgId,
                     actionUserId = models.actionUserId,
@@ -1502,12 +1515,12 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         return true
     }
 
-    fun openShare(threadId: String, restoreFocus: Boolean) {
+    fun openShare(threadId: String) {
+        if (models.sharing?.open(threadId) != true) return
         platform.cancelNotificationRouting()
-        chrome.restoreShareFocus = restoreFocus
+        chrome.restoreShareFocus = true
         platform.focus.clearFocus()
         platform.keyboard?.hide()
-        models.sharing?.open(threadId)
     }
 
     fun createWorkflow(focused: Boolean) {

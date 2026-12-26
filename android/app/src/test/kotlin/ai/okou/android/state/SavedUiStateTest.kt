@@ -4,8 +4,6 @@ import ai.okou.android.*
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.chat.*
 import ai.okou.android.chat.WorkspaceSearchResults as Results
-import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.rememberScrollState
@@ -18,8 +16,6 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.LifecycleRegistry
-import androidx.test.platform.app.InstrumentationRegistry
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
 import kotlinx.coroutines.CompletableDeferred
@@ -92,8 +88,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         focusSearchWithIme(ime)
         idle { ime.compose("bu") }
         idle { hits = listOf(kept, added) }
-        text(removed.title).assertDoesNotExist()
-        text(kept.title).assertIsDisplayed()
+        assertMissingThenDisplayed(text(removed.title), text(kept.title))
         text(added.title).assertDoesNotExist()
         idle {
             assertEquals("Releasebu", search.input.text.toString())
@@ -118,13 +113,11 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         val noMatches = text("No results")
         val unavailable = text("Couldn’t load")
         noMatches.assertDoesNotExist()
-        advance(280)
-        text("Searching messages…").assertIsDisplayed()
+        advanceAndExpect(280) { text("Searching messages…").assertIsDisplayed() }
         idle { preparation = SearchRead.Failed }
         assertDisplayedWithout(unavailable, noMatches)
         idle { remote = Results("Release", messages = SearchRead.Ready(emptyList())) }
-        unavailable.assertDoesNotExist()
-        noMatches.assertIsDisplayed()
+        assertMissingThenDisplayed(unavailable, noMatches)
     }
 
     @Test
@@ -190,8 +183,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         val progress = node(searchProgress)
         val notice = unavailableNotice
         notice.assertDoesNotExist()
-        advance(280)
-        progress.assertIsDisplayed()
+        advanceAndExpect(280) { progress.assertIsDisplayed() }
         assertEquals(top, row.fetchSemanticsNode().boundsInRoot.top)
         idle { list = list.withUpdates(threadsByRecency = listOf(knownChat, missingChat)) }
         assertDisplayed(text(message.content), progress)
@@ -199,8 +191,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         idle {
             val _ = resolved.complete(setOf(otherChat.id))
         }
-        progress.assertDoesNotExist()
-        notice.assertIsDisplayed()
+        assertMissingThenDisplayed(progress, notice)
         idle { assertEquals(1, catchUps) }
         idle {
             list = list.withUpdates(threadsByRecency = listOf(knownChat, missingChat, otherChat))
@@ -228,8 +219,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
             )
         }
         val progress = node(searchProgress)
-        advance(280)
-        progress.assertIsDisplayed()
+        advanceAndExpect(280) { progress.assertIsDisplayed() }
         focusSearchWithIme(ime)
         idle { ime.compose("bu") }
         idle { list = list.withUpdates(confirmedAt = 2, threadsByRecency = listOf(known, indexed)) }
@@ -269,8 +259,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         val feedback = text("Searching messages…")
         query.performTextInput("Release")
         compose.waitForIdle()
-        advance(320)
-        feedback.assertIsDisplayed()
+        advanceAndExpect(320) { feedback.assertIsDisplayed() }
         idle { readClock += 320.milliseconds }
         messages.performClick()
         idle { readClock += 160.milliseconds }
@@ -278,10 +267,8 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         query.assertTextContains("Release")
         messages.assertIsSelected()
         feedback.assertDoesNotExist()
-        advance(64)
-        feedback.assertDoesNotExist()
-        advance(96)
-        feedback.assertIsDisplayed()
+        advanceAndExpect(64) { feedback.assertDoesNotExist() }
+        advanceAndExpect(96) { feedback.assertIsDisplayed() }
     }
 
     @Test
@@ -310,8 +297,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         val result = text(workflow.title)
         query.performTextInput("Release")
         text(message.content).assertIsDisplayed()
-        result.performClick()
-        assertDisplayed("Workflow detail")
+        result.clickAndExpect { assertDisplayed("Workflow detail") }
         restoration.emulateSavedInstanceStateRestore()
         idle {
             remote = loaded.copy(messages = SearchRead.Retrying)
@@ -487,10 +473,8 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
             if (id == SavedStatePolicy.CONVERSATION_STATES)
                 tag("retained_history").performScrollToIndex(70)
         }
-        text("First conversation").performClick()
-        assertDisplayed("History row 0")
-        text("Recent conversation").performClick()
-        assertDisplayed("History row 70")
+        text("First conversation").clickAndExpect { assertDisplayed("History row 0") }
+        text("Recent conversation").clickAndExpect { assertDisplayed("History row 70") }
         restoration.emulateSavedInstanceStateRestore()
         assertDisplayed("History row 70")
         idle { verifySavedState(compose.activity) }
@@ -529,18 +513,6 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         assertDisplayed("Restore browser focus")
         idle { verifySavedState(compose.activity) }
     }
-}
-
-internal fun verifySavedState(activity: ComponentActivity) {
-    val saved = Bundle()
-    val previousState = activity.lifecycle.currentState
-    try {
-        InstrumentationRegistry.getInstrumentation()
-            .callActivityOnSaveInstanceState(activity, saved)
-    } finally {
-        (activity.lifecycle as? LifecycleRegistry)?.currentState = previousState
-    }
-    SavedStatePolicy.verify(saved)
 }
 
 private fun TestImeController.compose(text: String) =

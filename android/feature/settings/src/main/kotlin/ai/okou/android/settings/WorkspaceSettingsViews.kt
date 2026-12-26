@@ -1067,7 +1067,11 @@ private fun ModelAccountRow(
         } else {
             val quotas = account.quotas()
             val currentTime =
-                rememberResetClock(account, account.resetClockDeadlines(quotas), nowMillis)
+                rememberModelAccountResetClock(
+                    account,
+                    account.resetClockDeadlines(quotas),
+                    nowMillis,
+                )
             if (quotas.isEmpty()) {
                 // Unknown usage is one muted row.
                 SettingsDivider(startInset = OkouListDefaults.DividerInset)
@@ -1082,12 +1086,12 @@ private fun ModelAccountRow(
                 // One meter per row, full width, shortest window first (iOS `OkouUsageMeter`).
                 quotas.forEach { quota ->
                     SettingsDivider(startInset = OkouListDefaults.DividerInset)
-                    QuotaView(
+                    ModelAccountQuotaRow(
                         quota,
+                        currentTime,
                         Modifier.fillMaxWidth()
                             .padding(OkouListDefaults.RowContentPadding)
                             .okouAnimateContentSize(),
-                        currentTime,
                     )
                 }
             }
@@ -1233,11 +1237,10 @@ fun modelAccountRemainingLabel(remaining: Double): String {
 
 /** One allowance: what is left and when it resets, on the shared meter. */
 @Composable
-private fun QuotaView(
+fun ModelAccountQuotaRow(
     quota: ModelAccountQuota,
-    modifier: Modifier,
     nowMillis: Long,
-    paired: Boolean = false,
+    modifier: Modifier = Modifier,
 ) {
     val label = modelAccountQuotaLabel(quota)
     val reset = quota.resetAt?.let { quotaResetLabel(it, nowMillis) }
@@ -1247,8 +1250,15 @@ private fun QuotaView(
         return
     }
     // The window is known but its use is not: its name, and when it resets if that much is known.
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(OkouSpace.six)) {
-        Text(label, style = MaterialTheme.typography.bodyLarge)
+    Column(
+        modifier.semantics(mergeDescendants = true) {},
+        verticalArrangement = Arrangement.spacedBy(OkouSpace.six),
+    ) {
+        Text(
+            label,
+            color = LocalOkouColors.current.tokens.foreground,
+            style = MaterialTheme.typography.bodyLarge,
+        )
         SettingsDetailStatus(
             reset ?: stringResource(R.string.settings_quota_unavailable),
             inset = 0.dp,
@@ -1258,10 +1268,10 @@ private fun QuotaView(
 
 /** [nowMillis] for one account's allowance and reset-credit deadlines until the last passes. */
 @Composable
-private fun rememberResetClock(
+fun rememberModelAccountResetClock(
     account: ModelAccountSubscription,
     deadlines: List<Instant>,
-    nowMillis: () -> Long,
+    nowMillis: () -> Long = System::currentTimeMillis,
 ): Long =
     key(account, nowMillis, rememberSystemTimeFormatRevision()) {
         rememberExpiryClock(deadlines, now = { Instant.fromEpochMilliseconds(nowMillis()) })

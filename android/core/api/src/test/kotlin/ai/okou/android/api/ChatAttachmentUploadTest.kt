@@ -1,6 +1,7 @@
 package ai.okou.android.api
 
 import ai.okou.android.*
+import ai.okou.android.chat.ChatAttachmentReference
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -25,187 +26,132 @@ import org.junit.rules.TemporaryFolder
 class ChatAttachmentUploadTest {
     @get:Rule val folder = TemporaryFolder()
 
+    private abstract inner class Upload(val file: File) : Dispatcher() {
+        lateinit var baseUrl: String
+        val completeCalls = AtomicInteger()
+        val progress = CopyOnWriteArrayList<Int>()
+
+        suspend fun withClient(block: suspend Client.() -> Unit) =
+            withMockApiTransport(dispatcher = this) { server, transport ->
+                baseUrl = server.url("/").toString().trimEnd('/')
+                SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
+                    Client(ApiClient(transport), transfers).block()
+                }
+            }
+
+        inner class Client(val api: ApiClient, val transfers: SignedTransferClient) {
+            suspend fun send(
+                size: Long = file.length(),
+                onProgress: (Int) -> Unit = {},
+            ): ChatAttachmentReference =
+                uploadChatAttachment(
+                    api,
+                    transfers,
+                    file,
+                    file.name,
+                    "application/octet-stream",
+                    size,
+                ) { percent ->
+                    progress += percent
+                    onProgress(percent)
+                }
+        }
+
+        fun assertProgress() {
+            assertEquals(0, progress.first())
+            assertEquals(100, progress.last())
+            assertEquals(progress.sorted(), progress.toList())
+        }
+    }
+
+    private inner class SingleUpload(file: File) : Upload(file) {
+        val prepareCalls = AtomicInteger()
+        val putCalls = AtomicInteger()
+        var prepare: (Int) -> MockResponse = { prepared() }
+        var put: (Int) -> MockResponse = { okPut() }
+        var complete: (Int) -> MockResponse = { completed() }
+
+        fun prepared(size: Long = file.length()) =
+            prepareSingleJson(baseUrl, file.name, size).toJsonResponse()
+
+        fun completed() = completeSingleJson(file.name, file.length()).toJsonResponse()
+
+        override fun dispatch(request: RecordedRequest): MockResponse =
+            when (request.requestUrl!!.encodedPath) {
+                "/api/uploads/prepare" -> prepare(prepareCalls.incrementAndGet())
+                "/put/file" -> put(putCalls.incrementAndGet())
+                "/api/uploads/complete" -> complete(completeCalls.incrementAndGet())
+                else -> error("Unexpected path ${request.path}")
+            }
+
+        fun assertCalls(prepare: Int, put: Int, complete: Int) {
+            assertEquals("prepare", prepare, prepareCalls.get())
+            assertEquals("put", put, putCalls.get())
+            assertEquals("complete", complete, completeCalls.get())
+        }
+    }
+
+    private fun okPut() = MockResponse().setResponseCode(204)
+
+    private fun retry(code: Int = 503) =
+        MockResponse().setResponseCode(code).setHeader("Retry-After", "0")
+
     @Test
     fun singlePutRetriesReusePreparedUrlWithoutRepeatingPrepare() = runTest {
         val file = folder.newFile("photo.bin").apply { writeBytes(ByteArray(32) { it.toByte() }) }
-        val prepareCalls = AtomicInteger(0)
-        val putCalls = AtomicInteger(0)
-        val completeCalls = AtomicInteger(0)
-        lateinit var baseUrl: String
-        val dispatcher =
-            object : Dispatcher() {
-                override fun dispatch(request: RecordedRequest): MockResponse =
-                    when (request.requestUrl!!.encodedPath) {
-                        "/api/uploads/prepare" -> {
-                            prepareCalls.incrementAndGet()
-                            prepareSingleJson(baseUrl, file.name, file.length()).toJsonResponse()
-                        }
-                        "/put/file" ->
-                            when (putCalls.incrementAndGet()) {
-                                1 ->
-                                    MockResponse()
-                                        .setResponseCode(503)
-                                        .setHeader("Retry-After", "0")
-                                2 -> MockResponse().setResponseCode(425)
-                                3,
-                                4 ->
-                                    MockResponse()
-                                        .setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
-                                else -> MockResponse().setResponseCode(204)
-                            }
-                        "/api/uploads/complete" -> {
-                            completeCalls.incrementAndGet()
-                            completeSingleJson(file.name, file.length()).toJsonResponse()
-                        }
-                        else -> error("Unexpected path ${request.path}")
-                    }
-            }
-        withMockApiTransport(dispatcher = dispatcher) { server, transport ->
-            baseUrl = server.url("/").toString().trimEnd('/')
-            val api = ApiClient(transport)
-            SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
-                val result =
-                    uploadChatAttachment(
-                        api,
-                        transfers,
-                        file,
-                        file.name,
-                        "application/octet-stream",
-                        file.length(),
-                    ) {}
-                assertEquals(UPLOAD_ID, result.id)
-                assertEquals(file.length(), result.size)
+        val upload = SingleUpload(file)
+        upload.put = { attempt ->
+            when (attempt) {
+                1 -> retry()
+                2 -> MockResponse().setResponseCode(425)
+                3,
+                4 -> MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+                else -> okPut()
             }
         }
-        assertEquals(1, prepareCalls.get())
-        assertEquals(5, putCalls.get())
-        assertEquals(1, completeCalls.get())
+        upload.withClient {
+            val result = send()
+            assertEquals(UPLOAD_ID, result.id)
+            assertEquals(file.length(), result.size)
+        }
+        upload.assertCalls(1, 5, 1)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun permanentTransferAndLocalStagingFailuresFailImmediatelyWithoutRetry() = runTest {
         val file = folder.newFile("forbidden.bin").apply { writeBytes(byteArrayOf(1, 2, 3, 4)) }
-        val prepareCalls = AtomicInteger(0)
-        val putCalls = AtomicInteger(0)
-        val completeCalls = AtomicInteger(0)
-        lateinit var baseUrl: String
-        val dispatcher =
-            object : Dispatcher() {
-                override fun dispatch(request: RecordedRequest): MockResponse =
-                    when (request.requestUrl!!.encodedPath) {
-                        "/api/uploads/prepare" -> {
-                            prepareCalls.incrementAndGet()
-                            val size = if (prepareCalls.get() == 1) 4L else 16L
-                            prepareSingleJson(baseUrl, file.name, size).toJsonResponse()
-                        }
-                        "/put/file" -> {
-                            putCalls.incrementAndGet()
-                            MockResponse().setResponseCode(403)
-                        }
-                        "/api/uploads/complete" -> {
-                            completeCalls.incrementAndGet()
-                            completeSingleJson(file.name, 4L).toJsonResponse()
-                        }
-                        else -> error("Unexpected path ${request.path}")
-                    }
-            }
-        withMockApiTransport(dispatcher = dispatcher) { server, transport ->
-            baseUrl = server.url("/").toString().trimEnd('/')
-            val api = ApiClient(transport)
-            SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
-                val forbidden =
-                    expectFailure<SignedTransferHttpException> {
-                        uploadChatAttachment(
-                            api,
-                            transfers,
-                            file,
-                            file.name,
-                            "application/octet-stream",
-                            4L,
-                        ) {}
-                    }
-                assertEquals(403, forbidden.status)
-                assertEquals(1, prepareCalls.get())
-                assertEquals(1, putCalls.get())
-                assertEquals(0, completeCalls.get())
+        val upload = SingleUpload(file)
+        upload.prepare = { upload.prepared(if (it == 1) 4L else 16L) }
+        upload.put = { MockResponse().setResponseCode(403) }
 
-                val truncated =
-                    expectFailure<IOException> {
-                        uploadChatAttachment(
-                            api,
-                            transfers,
-                            file,
-                            file.name,
-                            "application/octet-stream",
-                            16L,
-                        ) {}
-                    }
-                assertTrue(truncated.message.orEmpty().contains("staging ended early"))
-                assertEquals(2, prepareCalls.get())
-                assertEquals(0, completeCalls.get())
-                assertEquals(0L, testScheduler.currentTime)
-            }
+        upload.withClient {
+            val forbidden = expectFailure<SignedTransferHttpException> { send(4L) }
+            assertEquals(403, forbidden.status)
+            upload.assertCalls(1, 1, 0)
+
+            val truncated = expectFailure<IOException> { send(16L) }
+            assertTrue(truncated.message.orEmpty().contains("staging ended early"))
+            assertEquals(2, upload.prepareCalls.get())
+            assertEquals(0, upload.completeCalls.get())
+            assertEquals(0L, testScheduler.currentTime)
         }
     }
 
     @Test
     fun prepareAndCompleteRetryTransientApiAnd425ErrorsWithoutRepeatingUpload() = runTest {
         val file = folder.newFile("complete.bin").apply { writeBytes(byteArrayOf(7, 8, 9)) }
-        val prepareCalls = AtomicInteger(0)
-        val putCalls = AtomicInteger(0)
-        val completeCalls = AtomicInteger(0)
-        lateinit var baseUrl: String
-        val dispatcher =
-            object : Dispatcher() {
-                override fun dispatch(request: RecordedRequest): MockResponse =
-                    when (request.requestUrl!!.encodedPath) {
-                        "/api/uploads/prepare" ->
-                            if (prepareCalls.incrementAndGet() == 1) {
-                                MockResponse().setResponseCode(503).setHeader("Retry-After", "0")
-                            } else {
-                                prepareSingleJson(baseUrl, file.name, file.length())
-                                    .toJsonResponse()
-                            }
-                        "/put/file" -> {
-                            putCalls.incrementAndGet()
-                            MockResponse().setResponseCode(204)
-                        }
-                        "/api/uploads/complete" ->
-                            when (completeCalls.incrementAndGet()) {
-                                1 ->
-                                    MockResponse()
-                                        .setResponseCode(425)
-                                        .setHeader("Retry-After", "0")
-                                2 ->
-                                    MockResponse()
-                                        .setResponseCode(503)
-                                        .setHeader("Retry-After", "0")
-                                else ->
-                                    completeSingleJson(file.name, file.length()).toJsonResponse()
-                            }
-                        else -> error("Unexpected path ${request.path}")
-                    }
-            }
-        withMockApiTransport(dispatcher = dispatcher) { server, transport ->
-            baseUrl = server.url("/").toString().trimEnd('/')
-            val api = ApiClient(transport)
-            SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
-                val result =
-                    uploadChatAttachment(
-                        api,
-                        transfers,
-                        file,
-                        file.name,
-                        "application/octet-stream",
-                        file.length(),
-                    ) {}
-                assertEquals(UPLOAD_ID, result.id)
+        val upload = SingleUpload(file)
+        upload.prepare = { if (it == 1) retry() else upload.prepared() }
+        upload.complete = {
+            when (it) {
+                1 -> retry(425)
+                2 -> retry()
+                else -> upload.completed()
             }
         }
-        assertEquals(2, prepareCalls.get())
-        assertEquals(1, putCalls.get())
-        assertEquals(3, completeCalls.get())
+        upload.withClient { assertEquals(UPLOAD_ID, send().id) }
+        upload.assertCalls(2, 1, 3)
     }
 
     @Test
@@ -219,63 +165,37 @@ class ChatAttachmentUploadTest {
             val putRelease = CountDownLatch(1)
             val completeEntered = CompletableDeferred<Unit>()
             val completeRelease = CountDownLatch(1)
-            val progressEvents = CopyOnWriteArrayList<Int>()
-            lateinit var baseUrl: String
-            val dispatcher =
-                object : Dispatcher() {
-                    override fun dispatch(request: RecordedRequest): MockResponse =
-                        when (request.requestUrl!!.encodedPath) {
-                            "/api/uploads/prepare" ->
-                                prepareSingleJson(baseUrl, file.name, file.length())
-                                    .toJsonResponse()
-                            "/put/file" -> {
-                                putEntered.complete(Unit)
-                                check(putRelease.await(5, TimeUnit.SECONDS))
-                                MockResponse().setResponseCode(204)
+            val upload = SingleUpload(file)
+            upload.put = {
+                putEntered.complete(Unit)
+                check(putRelease.await(5, TimeUnit.SECONDS))
+                okPut()
+            }
+            upload.complete = {
+                completeEntered.complete(Unit)
+                check(completeRelease.await(5, TimeUnit.SECONDS))
+                upload.completed()
+            }
+            upload.withClient {
+                releaseLatches(putRelease, completeRelease) {
+                    val job =
+                        async(start = CoroutineStart.UNDISPATCHED) {
+                            send {
+                                if (it == expectedInFlightPercent) reachedExpected.complete(Unit)
                             }
-                            "/api/uploads/complete" -> {
-                                completeEntered.complete(Unit)
-                                check(completeRelease.await(5, TimeUnit.SECONDS))
-                                completeSingleJson(file.name, file.length()).toJsonResponse()
-                            }
-                            else -> error("Unexpected path ${request.path}")
                         }
-                }
-            withMockApiTransport(dispatcher = dispatcher) { server, transport ->
-                baseUrl = server.url("/").toString().trimEnd('/')
-                val api = ApiClient(transport)
-                SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
-                    releaseLatches(putRelease, completeRelease) {
-                        val job =
-                            async(start = CoroutineStart.UNDISPATCHED) {
-                                uploadChatAttachment(
-                                    api,
-                                    transfers,
-                                    file,
-                                    file.name,
-                                    "application/octet-stream",
-                                    file.length(),
-                                ) { percent ->
-                                    progressEvents += percent
-                                    if (percent == expectedInFlightPercent) {
-                                        reachedExpected.complete(Unit)
-                                    }
-                                }
-                            }
-                        putEntered.await()
-                        reachedExpected.await()
-                        assertEquals(expectedInFlightPercent, progressEvents.last())
-                        assertFalse(100 in progressEvents)
-                        putRelease.countDown()
+                    putEntered.await()
+                    reachedExpected.await()
+                    assertEquals(expectedInFlightPercent, upload.progress.last())
+                    assertFalse(100 in upload.progress)
+                    putRelease.countDown()
 
-                        completeEntered.await()
-                        assertEquals(100, progressEvents.last())
-                        completeRelease.countDown()
+                    completeEntered.await()
+                    assertEquals(100, upload.progress.last())
+                    completeRelease.countDown()
 
-                        assertEquals(UPLOAD_ID, job.await().id)
-                        assertEquals(0, progressEvents.first())
-                        assertEquals(progressEvents.sorted(), progressEvents.toList())
-                    }
+                    assertEquals(UPLOAD_ID, job.await().id)
+                    upload.assertProgress()
                 }
             }
         }
@@ -284,140 +204,82 @@ class ChatAttachmentUploadTest {
         verifyProgressPhase(empty, expectedInFlightPercent = 0)
     }
 
+    private inner class Multipart(name: String) : Upload(folder.newFile(name)) {
+        private val chunk = 5L * 1024 * 1024
+        val size = chunk + 16L
+        val part1Calls = AtomicInteger()
+        val part2Calls = AtomicInteger()
+        val abortCalls = AtomicInteger()
+        var part1: (Int) -> MockResponse = { retry() }
+        var part2: () -> MockResponse = { okPut() }
+
+        init {
+            RandomAccessFile(file, "rw").use { it.setLength(size) }
+        }
+
+        override fun dispatch(request: RecordedRequest): MockResponse =
+            when (request.requestUrl!!.encodedPath) {
+                "/api/uploads/prepare" ->
+                    prepareMultipartJson(baseUrl, file.name, size, chunk).toJsonResponse()
+                "/put/part1" -> part1(part1Calls.incrementAndGet())
+                "/put/part2" -> {
+                    part2Calls.incrementAndGet()
+                    part2()
+                }
+                "/api/uploads/multipart/complete" -> {
+                    completeCalls.incrementAndGet()
+                    """{"id":"$UPLOAD_ID","url":"$ARTIFACT_URL"}""".toJsonResponse()
+                }
+                "/api/uploads/multipart/abort" -> {
+                    abortCalls.incrementAndGet()
+                    """{"id":"$UPLOAD_ID"}""".toJsonResponse()
+                }
+                else -> error("Unexpected path ${request.path}")
+            }
+    }
+
     @Test
     fun multipartUploadsRunPartsConcurrentlyAndRetryFailedPartWithoutAbort() = runTest {
-        val chunk = 5L * 1024 * 1024
-        val size = chunk + 16L
-        val file = folder.newFile("large.bin")
-        RandomAccessFile(file, "rw").use { it.setLength(size) }
-
+        val upload = Multipart("large.bin")
         val part1Arrived = CountDownLatch(1)
         val part2Arrived = CountDownLatch(1)
-        val part1Calls = AtomicInteger(0)
-        val part2Calls = AtomicInteger(0)
-        val abortCalls = AtomicInteger(0)
-        val completeCalls = AtomicInteger(0)
-        val progressEvents = CopyOnWriteArrayList<Int>()
-        lateinit var baseUrl: String
-        val dispatcher =
-            object : Dispatcher() {
-                override fun dispatch(request: RecordedRequest): MockResponse =
-                    when (request.requestUrl!!.encodedPath) {
-                        "/api/uploads/prepare" ->
-                            prepareMultipartJson(baseUrl, file.name, size, chunk).toJsonResponse()
-                        "/put/part1" ->
-                            if (part1Calls.incrementAndGet() == 1) {
-                                part1Arrived.countDown()
-                                check(part2Arrived.await(5, TimeUnit.SECONDS))
-                                MockResponse().setResponseCode(503).setHeader("Retry-After", "0")
-                            } else {
-                                MockResponse().setResponseCode(204)
-                            }
-                        "/put/part2" -> {
-                            part2Calls.incrementAndGet()
-                            part2Arrived.countDown()
-                            check(part1Arrived.await(5, TimeUnit.SECONDS))
-                            MockResponse().setResponseCode(204)
-                        }
-                        "/api/uploads/multipart/complete" -> {
-                            completeCalls.incrementAndGet()
-                            """{"id":"$UPLOAD_ID","url":"$ARTIFACT_URL"}""".toJsonResponse()
-                        }
-                        "/api/uploads/multipart/abort" -> {
-                            abortCalls.incrementAndGet()
-                            """{"id":"$UPLOAD_ID"}""".toJsonResponse()
-                        }
-                        else -> error("Unexpected path ${request.path}")
-                    }
-            }
-        withMockApiTransport(dispatcher = dispatcher) { server, transport ->
-            baseUrl = server.url("/").toString().trimEnd('/')
-            val api = ApiClient(transport)
-            SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
-                releaseLatches(part1Arrived, part2Arrived) {
-                    val result =
-                        uploadChatAttachment(
-                            api,
-                            transfers,
-                            file,
-                            file.name,
-                            "application/octet-stream",
-                            size,
-                        ) { percent ->
-                            progressEvents += percent
-                        }
-                    assertEquals(UPLOAD_ID, result.id)
-                    assertEquals(size, result.size)
-                }
+        upload.part1 = { attempt ->
+            if (attempt == 1) {
+                part1Arrived.countDown()
+                check(part2Arrived.await(5, TimeUnit.SECONDS))
+                retry()
+            } else okPut()
+        }
+        upload.part2 = {
+            part2Arrived.countDown()
+            check(part1Arrived.await(5, TimeUnit.SECONDS))
+            okPut()
+        }
+        upload.withClient {
+            releaseLatches(part1Arrived, part2Arrived) {
+                val result = send(upload.size)
+                assertEquals(UPLOAD_ID, result.id)
+                assertEquals(upload.size, result.size)
             }
         }
-        assertEquals(2, part1Calls.get())
-        assertEquals(1, part2Calls.get())
-        assertEquals(0, abortCalls.get())
-        assertEquals(1, completeCalls.get())
-        assertEquals(0, progressEvents.first())
-        assertEquals(100, progressEvents.last())
-        assertEquals(progressEvents.sorted(), progressEvents.toList())
+        assertEquals(2, upload.part1Calls.get())
+        assertEquals(1, upload.part2Calls.get())
+        assertEquals(0, upload.abortCalls.get())
+        assertEquals(1, upload.completeCalls.get())
+        upload.assertProgress()
     }
 
     @Test
     fun multipartUploadAbortsWhenPartRetriesExhaust() = runTest {
-        val chunk = 5L * 1024 * 1024
-        val size = chunk + 16L
-        val file = folder.newFile("exhaust.bin")
-        RandomAccessFile(file, "rw").use { it.setLength(size) }
-
-        val part1Calls = AtomicInteger(0)
-        val abortCalls = AtomicInteger(0)
-        val completeCalls = AtomicInteger(0)
-        val progressEvents = CopyOnWriteArrayList<Int>()
-        lateinit var baseUrl: String
-        val dispatcher =
-            object : Dispatcher() {
-                override fun dispatch(request: RecordedRequest): MockResponse =
-                    when (request.requestUrl!!.encodedPath) {
-                        "/api/uploads/prepare" ->
-                            prepareMultipartJson(baseUrl, file.name, size, chunk).toJsonResponse()
-                        "/put/part1" -> {
-                            part1Calls.incrementAndGet()
-                            MockResponse().setResponseCode(503).setHeader("Retry-After", "0")
-                        }
-                        "/put/part2" -> MockResponse().setResponseCode(204)
-                        "/api/uploads/multipart/complete" -> {
-                            completeCalls.incrementAndGet()
-                            """{"id":"$UPLOAD_ID","url":"$ARTIFACT_URL"}""".toJsonResponse()
-                        }
-                        "/api/uploads/multipart/abort" -> {
-                            abortCalls.incrementAndGet()
-                            """{"id":"$UPLOAD_ID"}""".toJsonResponse()
-                        }
-                        else -> error("Unexpected path ${request.path}")
-                    }
-            }
-        withMockApiTransport(dispatcher = dispatcher) { server, transport ->
-            baseUrl = server.url("/").toString().trimEnd('/')
-            val api = ApiClient(transport)
-            SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
-                val error =
-                    expectFailure<SignedTransferHttpException> {
-                        uploadChatAttachment(
-                            api,
-                            transfers,
-                            file,
-                            file.name,
-                            "application/octet-stream",
-                            size,
-                        ) { percent ->
-                            progressEvents += percent
-                        }
-                    }
-                assertEquals(503, error.status)
-            }
+        val upload = Multipart("exhaust.bin")
+        upload.withClient {
+            val error = expectFailure<SignedTransferHttpException> { send(upload.size) }
+            assertEquals(503, error.status)
         }
-        assertEquals(5, part1Calls.get())
-        assertEquals(1, abortCalls.get())
-        assertEquals(0, completeCalls.get())
-        assertFalse(100 in progressEvents)
+        assertEquals(5, upload.part1Calls.get())
+        assertEquals(1, upload.abortCalls.get())
+        assertEquals(0, upload.completeCalls.get())
+        assertFalse(100 in upload.progress)
     }
 
     private fun prepareSingleJson(baseUrl: String, filename: String, size: Long): String =

@@ -18,7 +18,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -177,7 +176,7 @@ internal fun ElicitationActionCard(
                         state,
                         questionLabels,
                         actionsEnabled,
-                        Modifier.focusRequester(focus.requester),
+                        focus.modifier,
                     )
                 else ->
                     InlineElicitationActions(
@@ -217,7 +216,7 @@ private fun ElicitationFormCard(
                 else -> payload.message
             },
         testTag = "elicitation-action-card",
-        modifier = modifier,
+        modifier = modifier.then(focus.focusTracker),
         focusRequester = focus.requester,
         enabled = !state.isCheckingStatus,
         onOpen =

@@ -126,8 +126,7 @@ class ModelUsageSettingsTest {
                 proceed()
             },
         ) { fixture, model, clock ->
-            runCurrent()
-            assertEquals(0, fixture.modelUsageReads.size)
+            expectCurrent { assertEquals(0, fixture.modelUsageReads.size) }
 
             model.show("Asia/Shanghai")
             val loaded = model.state.first { it.data.value != null }
@@ -280,25 +279,23 @@ class ModelUsageSettingsTest {
 
     @Test
     fun retiredOwnerCannotPublishLateUsageAndSessionFailureClearsSnapshots() = runTest {
-        val release = CompletableDeferred<Unit>()
+        val readGate = SuspendGate()
         var authorized = true
-        val entered = CompletableDeferred<Unit>()
         withModelUsage(
-            release,
+            readGate.release,
             isAuthorized = { authorized },
             onSessionFailure = {},
             intercept = { _, _, proceed ->
                 val response = proceed()
-                entered.complete(Unit)
-                release.await()
+                readGate.hold()
                 response
             },
         ) { _, model, _ ->
             model.show("UTC")
-            entered.await()
+            readGate.started.await()
             authorized = false
             model.synchronizeAfterSessionFailure()
-            runStep { release.complete(Unit) }
+            runStep { readGate.release.complete(Unit) }
             assertNull(model.state.value.data.value)
         }
     }
@@ -483,13 +480,12 @@ class ModelUsageSettingsTest {
     @Test
     fun aBillingRefreshSupersedesPagingAndCoalescesFurtherInvalidations() = runTest {
         val pageHeld = CompletableDeferred<Unit>()
-        val refreshHeld = CompletableDeferred<Unit>()
+        val refreshGate = SuspendGate()
         val releasePage = CompletableDeferred<Unit>()
-        val releaseRefresh = CompletableDeferred<Unit>()
         var firstPageReads = 0
         withCreditUsage(
             releasePage,
-            releaseRefresh,
+            refreshGate.release,
             pageSize = 1,
             interceptRecord = { _, _, page, proceed ->
                 val result = proceed()
@@ -497,8 +493,7 @@ class ModelUsageSettingsTest {
                     pageHeld.complete(Unit)
                     withContext(NonCancellable) { releasePage.await() }
                 } else if (page == 1 && ++firstPageReads == 2) {
-                    refreshHeld.complete(Unit)
-                    releaseRefresh.await()
+                    refreshGate.hold()
                 }
                 result.copy(totalCredits = firstPageReads.toDouble())
             },
@@ -513,13 +508,13 @@ class ModelUsageSettingsTest {
             model.loadMore()
             pageHeld.await()
             model.refreshIfVisible()
-            refreshHeld.await()
+            refreshGate.started.await()
             repeat(3) { model.refreshIfVisible() }
             runStep { releasePage.complete(Unit) }
             assertTrue(model.state.value.mySyncPending)
             assertFalse(model.state.value.loadingMore)
             assertEquals(2, model.state.value.myData.value?.rows?.size)
-            releaseRefresh.complete(Unit)
+            refreshGate.release.complete(Unit)
             val latest =
                 model.state.first { it.myData.value?.totalCredits == 3.0 && !it.mySyncPending }
             assertEquals(listOf("t-1", "t-2"), latest.myData.value!!.rows.map { it.threadId })
@@ -627,8 +622,7 @@ class ModelUsageSettingsTest {
             model.loadMore()
             val denied = model.state.first { it.myData.initialFailure }
             assertNull(denied.myData.value)
-            assertFalse(denied.loadingMore)
-            assertFalse(denied.loadMoreFailed)
+            assertAllFalse(denied.loadingMore, denied.loadMoreFailed)
 
             // Reopening within 10 minutes must not restore evicted rows from the memory cache.
             model.hide()

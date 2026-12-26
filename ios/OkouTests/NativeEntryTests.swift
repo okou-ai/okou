@@ -60,6 +60,9 @@ final class NativeEntryTests: XCTestCase {
     input.insertText("third")
     XCTAssertTrue(chat.draft.hasSuffix("first\nsecond\nthird"))
     try sendKey("\r", to: input)
+    // Return has dispatched the send. End editing before yielding so simulator keyboard
+    // layout cannot occupy the main actor during delivery or the next editor's first query.
+    XCTAssertTrue(input.resignFirstResponder())
     try await waitForBusinessResult(watching: chat) { chat.history?.messages.isEmpty == false }
     let messages = fixture.state.value.withLock { $0.accepted.map(\.message.userMessage) }
     XCTAssertEqual(messages.count, 1)
@@ -282,7 +285,8 @@ final class NativeEntryTests: XCTestCase {
     let input = try await focus(chat)
     input.insertText("/rep")
     let suggestions = chat.composer.editor.workflows
-    try await eventually { suggestions.matches.count == 2 }
+    try await waitForBusinessResult { suggestions.matches.count == 2 }
+    XCTAssertEqual(suggestions.matches.map(\.name), ["report", "report"])
     XCTAssertFalse(suggestions.handleKey("\r", in: input))
     XCTAssertEqual(chat.draft, "/rep")
     try sendKey(UIKeyCommand.inputDownArrow, to: input)

@@ -5,6 +5,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,11 +31,35 @@ import org.robolectric.annotation.Config
 class ConnectorAccountNamingSheetTest {
     @get:Rule val compose = createComposeRule()
 
+    private val editor = newGmailEditor()
+    private var confirmedDisplayName by mutableStateOf<String?>("")
+    private var action by mutableStateOf<ConnectorAction?>(null)
+    private var remoteDismissals = 0
+
+    @Composable
+    private fun NamingSheet() {
+        val readFeedback = remember { SnackbarHostState() }
+        val spec =
+            rememberConnectorAccountNamingSheetSpec(
+                editor = editor,
+                connectorName = "Gmail",
+                identity = "gmail@example.com",
+                confirmedDisplayName = confirmedDisplayName,
+                canModify = true,
+                action = action,
+                save = {},
+                skip = {},
+                onRemoteNamed = { remoteDismissals++ },
+                readFeedback = readFeedback,
+            )
+        Column {
+            spec.content(this)
+            spec.actions?.invoke()
+        }
+    }
+
     @Test
     fun composingTextOnNamingSheetSurvivesRemoteReadbackUntilCommitted() {
-        val editor = newGmailEditor()
-        var confirmedDisplayName by mutableStateOf<String?>("")
-        var remoteDismissals = 0
         val connection = AtomicReference<InputConnection?>(null)
         val interceptor = PlatformTextInputInterceptor { request, _ ->
             connection.set(request.createInputConnection(EditorInfo()))
@@ -47,52 +72,29 @@ class ConnectorAccountNamingSheetTest {
         compose.setContent {
             OkouTheme(dark = false) {
                 InterceptPlatformTextInput(interceptor) {
-                    val readFeedback = remember { SnackbarHostState() }
-                    val spec =
-                        rememberConnectorAccountNamingSheetSpec(
-                            editor = editor,
-                            connectorName = "Gmail",
-                            identity = "gmail@example.com",
-                            confirmedDisplayName = confirmedDisplayName,
-                            canModify = true,
-                            action = null,
-                            save = {},
-                            skip = {},
-                            onRemoteNamed = { remoteDismissals++ },
-                            readFeedback = readFeedback,
-                        )
-                    Column {
-                        spec.content(this)
-                        spec.actions?.invoke()
-                    }
+                    NamingSheet()
                 }
             }
         }
         compose.onNodeWithTag("connector-input").performTouchInput { click() }.assertIsFocused()
         compose.waitUntil(5_000) { connection.get() != null }
 
-        // Active IME composition from an untouched field blocks remote auto-dismissal.
-        compose.runOnIdle { assertTrue(checkNotNull(connection.get()).setComposingText("Wo", 1)) }
-        compose.runOnIdle { confirmedDisplayName = "Remote Inbox" }
-        compose.runOnIdle {
-            assertEquals(0, remoteDismissals)
-            assertEquals("Wo", editor.draft.input.text.toString())
-            assertNotNull(editor.draft.input.composition)
+        fun checkComposition(typed: String, remote: String, matchesConfirmed: Boolean) {
+            compose.runOnIdle {
+                assertTrue(checkNotNull(connection.get()).setComposingText(typed, 1))
+            }
+            if (matchesConfirmed) compose.onNodeWithText("Save").assertIsNotEnabled()
+            compose.runOnIdle { confirmedDisplayName = remote }
+            compose.runOnIdle {
+                assertEquals(0, remoteDismissals)
+                assertEquals(typed, editor.draft.input.text.toString())
+                assertNotNull(editor.draft.input.composition)
+            }
+            compose.onNodeWithText("Save").assertIsEnabled()
         }
-        compose.onNodeWithText("Save").assertIsEnabled()
 
-        // Active composition matching the confirmed name still blocks remote dismissal.
-        compose.runOnIdle {
-            assertTrue(checkNotNull(connection.get()).setComposingText("Remote Inbox", 1))
-        }
-        compose.onNodeWithText("Save").assertIsNotEnabled()
-        compose.runOnIdle { confirmedDisplayName = "Remote Inbox 2" }
-        compose.runOnIdle {
-            assertEquals(0, remoteDismissals)
-            assertEquals("Remote Inbox", editor.draft.input.text.toString())
-            assertNotNull(editor.draft.input.composition)
-        }
-        compose.onNodeWithText("Save").assertIsEnabled()
+        checkComposition("Wo", "Remote Inbox", matchesConfirmed = false)
+        checkComposition("Remote Inbox", "Remote Inbox 2", matchesConfirmed = true)
 
         // Committing the latest confirmed name restores pristine remote dismissal.
         compose.runOnIdle {
@@ -111,30 +113,9 @@ class ConnectorAccountNamingSheetTest {
 
     @Test
     fun remoteNameMatchingInputDuringSaveDismissesAfterSaveFails() {
-        val editor = newGmailEditor()
-        var confirmedDisplayName by mutableStateOf<String?>("")
-        var action by mutableStateOf<ConnectorAction?>(null)
-        var remoteDismissals = 0
         compose.setContent {
             OkouTheme(dark = false) {
-                val readFeedback = remember { SnackbarHostState() }
-                val spec =
-                    rememberConnectorAccountNamingSheetSpec(
-                        editor = editor,
-                        connectorName = "Gmail",
-                        identity = "gmail@example.com",
-                        confirmedDisplayName = confirmedDisplayName,
-                        canModify = true,
-                        action = action,
-                        save = {},
-                        skip = {},
-                        onRemoteNamed = { remoteDismissals++ },
-                        readFeedback = readFeedback,
-                    )
-                Column {
-                    spec.content(this)
-                    spec.actions?.invoke()
-                }
+                NamingSheet()
             }
         }
         compose.runOnIdle {

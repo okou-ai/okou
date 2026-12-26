@@ -48,8 +48,8 @@ class StatusChatsWidgetProviderTest {
     ) = WidgetChatRow(threadId, title, state, hasDraft, NOW_MILLIS - minutesAgo * 60_000L)
 
     private fun sampleSnapshot(
-        unreadCount: Int = 1,
-        workingCount: Int = 1,
+        unreadThreadIds: Set<String> = setOf(THREAD_1),
+        workingThreadIds: Set<String> = setOf(THREAD_2),
         chats: List<WidgetChatRow> =
             listOf(
                 row(THREAD_1, "Launch readiness review", 1, ChatState.Unread, hasDraft = true),
@@ -58,18 +58,20 @@ class StatusChatsWidgetProviderTest {
             ),
     ): StatusChatsWidgetSnapshot =
         StatusChatsWidgetSnapshot(
+            version = STATUS_CHATS_SNAPSHOT_VERSION,
             userId = "user-a",
+            sessionId = "session-a",
             workspaceId = "org-a",
-            unreadCount = unreadCount,
-            workingCount = workingCount,
             updatedAtMillis = NOW_MILLIS,
             chats = chats,
+            unreadThreadIds = unreadThreadIds,
+            workingThreadIds = workingThreadIds,
         )
 
     private fun quietSnapshot(): StatusChatsWidgetSnapshot =
         sampleSnapshot(
-            unreadCount = 0,
-            workingCount = 0,
+            unreadThreadIds = emptySet(),
+            workingThreadIds = emptySet(),
             chats = listOf(row(THREAD_3, "Idle chat", 1)),
         )
 
@@ -125,9 +127,9 @@ class StatusChatsWidgetProviderTest {
 
             override suspend fun read(): StatusChatsWidgetSnapshot? = onRead()
 
-            override suspend fun write(snapshot: StatusChatsWidgetSnapshot) = Unit
+            override suspend fun write(snapshot: StatusChatsWidgetSnapshot): Boolean = true
 
-            override suspend fun clear() = Unit
+            override suspend fun clear(): Boolean = true
         }
 
     @Test
@@ -197,7 +199,11 @@ class StatusChatsWidgetProviderTest {
         val emptyView =
             inflateStatus(
                 StatusChatsWidgetSize.SizeList,
-                sampleSnapshot(unreadCount = 0, workingCount = 0, chats = emptyList()),
+                sampleSnapshot(
+                    unreadThreadIds = emptySet(),
+                    workingThreadIds = emptySet(),
+                    chats = emptyList(),
+                ),
             )
         emptyView.assertVisible(R.id.widget_sc_empty)
         emptyView.assertGone(R.id.widget_sc_list, R.id.widget_sc_header_time)

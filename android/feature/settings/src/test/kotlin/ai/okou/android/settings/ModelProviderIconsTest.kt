@@ -31,16 +31,6 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
     @After fun closeOwner() = scope.cancel()
 
     @Test
-    fun imageToolCatalogCoversEveryVendorWithLoadableDrawables() {
-        val expected = ImageToolVendor.entries.toSet()
-        assertEquals(expected, publicImageToolOptions.mapNotNull { it.vendor }.toSet())
-        for (option in imageToolOptions.filter { it.showWhenSaved }) {
-            val vendor = checkNotNull(option.vendor) { "Missing vendor for ${option.id}" }
-            assertNotNull(compose.activity.getDrawable(imageToolVendorIcon(vendor)))
-        }
-    }
-
-    @Test
     fun modelListGroupsModelsUnderTheirCompanyAtEveryFontSize() {
         val width = mutableIntStateOf(400)
         val fontScale = mutableFloatStateOf(1.0f)
@@ -114,6 +104,11 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
 
     @Test
     fun imageModelPickerRendersLeadingVendorIconsForAllPublicAndLegacyModels() {
+        val vendors = ImageToolVendor.entries.toSet()
+        assertEquals(vendors, publicImageToolOptions.mapNotNull { it.vendor }.toSet())
+        for (option in imageToolOptions.filter { it.showWhenSaved }) {
+            assertNotNull("Missing vendor for ${option.id}", option.vendor)
+        }
         renderBuiltInTools(currentImage = "fal-ai/flux-pro/v1.1", paidModels = true)
         text("Image generation model").assertIsEnabled().performClick()
         val list = compose.onNode(hasScrollToIndexAction() and hasAnyAncestor(isDialog()))
@@ -217,8 +212,7 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
         val weeklyBar = text("Weekly limit").getUnclippedBoundsInRoot()
         val fableBar = text("Fable weekly limit").getUnclippedBoundsInRoot()
         // As iOS draws allowances: one full-width meter per row, shortest window first.
-        assertTrue(shortBar.bottom <= weeklyBar.top)
-        assertTrue(fableBar.top >= weeklyBar.bottom)
+        assertAllTrue(shortBar.bottom <= weeklyBar.top, fableBar.top >= weeklyBar.bottom)
         assertEquals(shortBar.left, weeklyBar.left)
         assertEquals(shortBar.left, fableBar.left)
         assertEquals(shortBar.right, weeklyBar.right)

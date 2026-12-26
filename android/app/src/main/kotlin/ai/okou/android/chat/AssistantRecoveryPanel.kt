@@ -11,10 +11,7 @@ import ai.okou.android.designsystem.components.content.ChatCardDetails
 import ai.okou.android.designsystem.components.content.ChatCardHeader
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.rememberShortDateTime
-import ai.okou.android.settings.ModelAccountSubscription
-import ai.okou.android.settings.modelAccountQuotaLabel
-import ai.okou.android.settings.modelAccountRemainingLabel
-import ai.okou.android.settings.quotas
+import ai.okou.android.restoreFocusIfKeyboard
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,17 +24,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -51,7 +46,7 @@ internal fun AssistantRecoveryPanel(
     target: ComposerTarget,
     failure: HistoryMessage,
     restoreOpenModelAccountsFocus: (() -> Unit)? = null,
-    onOpenModelAccounts: ((restoreFocus: Boolean) -> Unit)? = null,
+    onOpenModelAccounts: (() -> Unit)? = null,
     onOpenClaude: (() -> Unit)? = null,
     onOpenCredits: (() -> Unit)? = null,
     onNewChat: (() -> Unit)? = null,
@@ -138,25 +133,22 @@ internal fun AssistantRecoveryPanel(
     }
     if (openModelAccounts != null) {
         val openFocus = remember { FocusRequester() }
-        var openFocused by remember { mutableStateOf(false) }
+        val inputMode = LocalInputModeManager.current
         val restoreFocus = restoreOpenModelAccountsFocus != null
         val onFocusRestored by rememberUpdatedState(restoreOpenModelAccountsFocus)
         LaunchedWhileInteractive(restoreFocus) {
             if (restoreFocus) {
                 withFrameNanos {}
-                if (openFocus.requestFocus()) onFocusRestored?.invoke()
+                if (openFocus.restoreFocusIfKeyboard(inputMode)) onFocusRestored?.invoke()
             }
         }
         ConversationFailureCard(failure) {
             ConversationActionButtons {
                 OkouActionButton(
                     label = stringResource(R.string.recovery_open_model_accounts),
-                    onClick = { if (isCurrentFailure()) openModelAccounts(openFocused) },
+                    onClick = { if (isCurrentFailure()) openModelAccounts() },
                     treatment = OkouActionTreatment.Outline,
-                    modifier =
-                        Modifier.focusRequester(openFocus).onFocusChanged {
-                            openFocused = it.isFocused
-                        },
+                    modifier = Modifier.focusRequester(openFocus),
                 )
             }
         }
@@ -348,7 +340,7 @@ internal fun AssistantRecoveryPanel(
                                         ),
                                     )
                             },
-                            modifier = Modifier.focusRequester(resetFocus.requester),
+                            modifier = resetFocus.modifier,
                             enabled = resetEnabled,
                             treatment = OkouActionTreatment.Outline,
                             layoutLabels = listOf(resetIdleLabel, resetPendingLabel),
@@ -418,35 +410,7 @@ internal fun RecoveryInformation(data: FailureRecoveryData) {
 }
 
 @Composable
-internal fun codexResetFacts(account: ModelAccountSubscription): List<RecoveryFact> {
-    val locale = LocalConfiguration.current.locales[0]
-    val integer = remember(locale) { NumberFormat.getIntegerInstance(locale) }
-    val quotas = remember(account) { account.quotas() }
-    return buildList {
-        account.visibleLabel()?.let {
-            add(RecoveryFact(stringResource(R.string.recovery_account), it))
-        }
-        for (quota in quotas) {
-            quota.remaining?.let {
-                add(RecoveryFact(modelAccountQuotaLabel(quota), modelAccountRemainingLabel(it)))
-            }
-        }
-        recoveryDate(account.subscriptionNextResetAt)?.let {
-            add(RecoveryFact(stringResource(R.string.recovery_reset_time), it))
-        }
-        account.subscriptionResetCredits?.let {
-            add(
-                RecoveryFact(
-                    stringResource(SettingsR.string.settings_account_reset_available),
-                    integer.format(it),
-                ),
-            )
-        }
-    }
-}
-
-@Composable
-private fun recoveryDate(value: String?): String? {
+internal fun recoveryDate(value: String?): String? {
     val time = remember(value) { value?.let { runCatching { chatTime(it) }.getOrNull() } }
     return time?.let { rememberShortDateTime(it) }
 }

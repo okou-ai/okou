@@ -82,8 +82,8 @@ data class ArtifactPreviewEntry(
     val isPdf: Boolean
         get() = knownKind == ArtifactKind.Pdf
 
-    val isHostedPresentation: Boolean
-        get() = knownKind == ArtifactKind.Presentation
+    val isHosted: Boolean
+        get() = knownKind?.isHostedWebKind == true
 
     val isImage: Boolean
         get() = knownKind == ArtifactKind.Image || (item == null && knownKind == null)
@@ -93,7 +93,7 @@ data class ArtifactPreviewEntry(
             when {
                 isVideo -> ArtifactPreviewMode.Video
                 isPdf -> ArtifactPreviewMode.Pdf
-                isHostedPresentation -> ArtifactPreviewMode.Presentation
+                isHosted -> ArtifactPreviewMode.HostedWeb
                 isImage -> ArtifactPreviewMode.Image
                 else -> ArtifactPreviewMode.Standard
             }

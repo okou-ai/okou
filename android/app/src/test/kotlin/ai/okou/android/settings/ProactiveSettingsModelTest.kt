@@ -124,8 +124,7 @@ class ProactiveSettingsModelTest {
     fun morningLoadsIndependentlyAndSuggestionsWritesBothChannelsFromPartial() =
         withProactive({ suggestionsEligible = false }) { api, fixture ->
             val m = proactiveModel(api)
-            runCurrent()
-            assertTrue(fixture.reads.isEmpty())
+            expectCurrent { assertTrue(fixture.reads.isEmpty()) }
             m.show()
             assertEquals(false, m.morning.await { it.confirmed != null }.enabled)
             val unavailable = m.suggestions.await { it.hidden }
@@ -190,8 +189,7 @@ class ProactiveSettingsModelTest {
                 assertEquals(revertedAt, currentTime)
                 assertEquals(false, settled.enabled)
                 assertEquals(listOf(Setting.MorningBrief to true), fixture.writes)
-                runCurrent()
-                assertTrue(notices.value.isEmpty())
+                expectCurrent { assertTrue(notices.value.isEmpty()) }
             }
         }
 
@@ -287,8 +285,7 @@ class ProactiveSettingsModelTest {
                     m.morning.choose(true)
                     write.awaitStarted()
                     oldRead.release.countDown()
-                    write.release.countDown()
-                    m.morning.awaitConfirmed(true)
+                    write.release.signalAndAwait { m.morning.awaitConfirmed(true) }
                     assertTrue(firstRefreshValue.await())
                 }
             }
@@ -351,8 +348,7 @@ class ProactiveSettingsModelTest {
                 m.show()
                 gate.release.countDown()
                 val _ = m.morning.await { it.choice == null }
-                runCurrent()
-                assertTrue(notices.value.isEmpty())
+                expectCurrent { assertTrue(notices.value.isEmpty()) }
             }
         }
 
@@ -481,8 +477,7 @@ class ForYouSourceSettingsTest {
                 model.morningBrief.choose(true)
                 model.morningBrief.awaitConfirmed(true)
 
-                gate.release.countDown()
-                whatsNew.awaitConfirmed(true)
+                gate.release.signalAndAwait { whatsNew.awaitConfirmed(true) }
                 assertEquals(false, offers.state.value.enabled)
                 assertEquals(false, systemUpdates.state.value.enabled)
                 assertEquals(true, model.suggestions.state.value.enabled)
@@ -497,8 +492,7 @@ class ForYouSourceSettingsTest {
                     )
                 assertEquals(expected, fixture.writes)
                 assertTrue(fixture.cardsEnabled)
-                assertFalse(fixture.offers)
-                assertFalse(fixture.systemUpdates)
+                assertAllFalse(fixture.offers, fixture.systemUpdates)
             }
         }
 
@@ -547,8 +541,7 @@ class ForYouSourceSettingsTest {
                 assertNull(otherWorkspace[Setting.Offers].state.value.enabled)
                 assertNull(otherMember[Setting.Offers].state.value.enabled)
 
-                gate.release.countDown()
-                offers.awaitConfirmed(true)
+                gate.release.signalAndAwait { offers.awaitConfirmed(true) }
                 otherWorkspace[Setting.Offers].awaitConfirmed(true)
                 otherMember[Setting.Offers].awaitConfirmed(true)
             }

@@ -166,8 +166,7 @@ class RealtimeRoutingTest : AppFilesFixture() {
         history.uiState.first {
             it.detailPhase == ChatReadPhase.Ready && it.detail?.lastReadAt == CHAT_DATE
         }
-        scope.advanceAndRun(1_000)
-        assertEquals(warmed, warming.state.value)
+        scope.expectAfter(1_000) { assertEquals(warmed, warming.state.value) }
         assertEquals(confirmation, history.uiState.value.confirmation)
         assertEquals(HistoryPhase.Ready, history.uiState.value.phase)
         assertEquals(ChatReadPhase.Ready, model.uiState.value.listPhase)

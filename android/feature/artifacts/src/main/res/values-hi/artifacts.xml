@@ -86,7 +86,6 @@
     <string name="artifact_workspace_viewer_hint">सदस्य देख सकते हैं। आमंत्रित संपादक बदलाव कर सकते हैं।</string>
     <string name="artifact_role_editor_hint">मूल सामग्री में बदलाव कर सकते हैं।</string>
     <string name="artifact_access_changed">ऐक्सेस बदल गया है। मौजूदा सेटिंग जाँचें।</string>
-    <string name="artifact_website_cover_description">वेबसाइट कवर</string>
     <string name="artifact_pdf_load_failed">PDF लोड नहीं हो सका</string>
     <string name="artifact_pdf_open_failed">PDF नहीं खुल सका</string>
     <string name="artifact_pdf_unavailable">PDF उपलब्ध नहीं है</string>
@@ -193,5 +192,4 @@
     <string name="artifact_details_kind">प्रकार</string>
     <string name="artifact_details_created">बनाया गया</string>
     <string name="artifact_details_source">मूल बातचीत</string>
-    <string name="artifact_website_no_cover">इस वेबसाइट के लिए कोई झलक उपलब्ध नहीं है</string>
 </resources>

@@ -53,12 +53,10 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
             }
         }
         val copy = desc("Copy reply")
-        copy.performClick()
-        waitIdle { clipboard.attempts == 1 }
+        copy.clickAndExpect { waitIdle { clipboard.attempts == 1 } }
         assertEquals("Choose", clipboard.clipText())
         compose.runOnIdle { body.value = partial }
-        copy.performClick()
-        compose.waitUntil(5_000) { failure.get() != 0 }
+        copy.clickAndExpect { compose.waitUntil(5_000) { failure.get() != 0 } }
         assertEquals(R.string.conversation_reply_copy_failed, failure.get())
         assertEquals(1, clipboard.attempts)
         assertEquals("Choose", clipboard.clipText())
@@ -115,8 +113,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         }
         val copy = desc("Copy reply")
         waitDesc("Copy reply")
-        copy.performClick()
-        waitIdle { clipboard.attempts == 1 }
+        copy.clickAndExpect { waitIdle { clipboard.attempts == 1 } }
         val confirmation = text("Reply copied")
         if (Build.VERSION.SDK_INT == 32) {
             confirmation.assertIsDisplayed()
@@ -143,8 +140,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
             feedback.currentSnackbarData?.dismiss()
             clipboard.rejection = CancellationException("Copy cancelled")
         }
-        copy.performClick()
-        waitIdle { clipboard.attempts == 3 }
+        copy.clickAndExpect { waitIdle { clipboard.attempts == 3 } }
         assertMissing(failure, confirmation)
     }
 
@@ -269,8 +265,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         assertEquals(8f, (viewportBottom - tagBounds("conversation_jump").bottom).value, 1f)
         tag("conversation_reading_fade").assertIsDisplayed()
         showFeedback(model, feedback, "Could not archive chat")
-        tag("conversation_jump").performClick()
-        waitGone(hasTestTag("conversation_jump"))
+        tag("conversation_jump").clickAndExpect { waitGone(hasTestTag("conversation_jump")) }
         tag("conversation_feedback").assertIsDisplayed()
         assertNoReadingFade()
     }

@@ -130,8 +130,7 @@ internal class ComposerFeedbackDraftTest {
                 CHAT_EVENT,
             )
         assertEquals("repeat word", checkNotNull(ambiguous).quote)
-        assertNull(ambiguous.eventId)
-        assertNull(ambiguous.range)
+        assertAllNull(ambiguous.eventId, ambiguous.range)
 
         val mail = ComposerFeedbackSource.Mail("mail-1", ComposerFeedbackMailStatus.SENT, "sent-1")
         assertEquals(
@@ -293,9 +292,7 @@ internal class ComposerFeedbackDraftTest {
             ),
         )
         val cleared = quoted.cleared()
-        assertFalse(cleared.hasContent)
-        assertFalse(cleared.hasFeedback)
-        assertFalse(cleared.needsSave)
+        assertAllFalse(cleared.hasContent, cleared.hasFeedback, cleared.needsSave)
         val deleted =
             checkNotNull(quoted.withRemovedFeedback(quoted.feedbackBlocks.single().id, null)).first
         assertTrue(deleted.dirty)

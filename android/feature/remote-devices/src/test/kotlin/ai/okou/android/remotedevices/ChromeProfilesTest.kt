@@ -2,12 +2,10 @@ package ai.okou.android.remotedevices
 
 import ai.okou.android.*
 import ai.okou.android.api.*
-import ai.okou.android.api.generated.remotedevices.RemoteDevicesApi
 import ai.okou.android.chat.*
 import java.nio.ByteBuffer
 import kotlin.time.Instant
 import kotlinx.coroutines.test.runTest
-import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,31 +20,8 @@ internal class ChromeProfilesTest {
 
     @Test
     fun denialOnlyRequestsTheProfileListTicketAndNeverGrantsControl() = runTest {
-        MockWebServer().use { server ->
-            ApiTransport(
-                    server.url("/"),
-                    WorkspaceTokenProvider { "test" },
-                    "1.0.0",
-                    allowLoopbackCleartext = true,
-                )
-                .use { api ->
-                    val access = ComputerSessionAccess(api, api.createService<RemoteDevicesApi>())
-                    server.enqueue(
-                        """{"error":{"code":"REMOTE_DEVICE_ACCESS_REQUIRED","message":"Denied"}}"""
-                            .toJsonResponse(403),
-                    )
-                    val failure = runCatching {
-                        access.chromeProfiles(RuntimeEnvironment.getApplication(), id) {}
-                    }
-                        .exceptionOrNull()
-                    assertTrue(failure is ApiFailure.Http && failure.status == 403)
-                    val request = server.requireRequest()
-                    assertEquals("/api/node-tunnel/v3/connect?service=control", request.path)
-                    val expected =
-                        json("""{"connectionId":"$id","services":["svc:chrome-profiles"]}""")
-                    assertEquals(expected, json(request.body.readUtf8()))
-                    assertEquals(1, server.requestCount)
-                }
+        assertDeniedTicket(id, "svc:chrome-profiles") { host ->
+            chromeProfiles(RuntimeEnvironment.getApplication(), host) {}
         }
     }
 
@@ -162,7 +137,14 @@ internal class ChromeProfilesTest {
         assertNull(allowed.chromeProfileGrant(Instant.parse(early)))
         assertNull(allowed.copy(sharedWithMe = true).chromeProfileGrant(now))
         assertNull(allowed.copy(supportsTunnelV3 = false).chromeProfileGrant(now))
-        assertNull(allowed.copy(isAndroidHost = true).chromeProfileGrant(now))
+        assertNull(
+            allowed
+                .copy(
+                    isAndroidHost = true,
+                    connections = listOf(RemoteDeviceConnectionInfo(id, "Pixel", null)),
+                )
+                .chromeProfileGrant(now),
+        )
         assertNull(allowed.copy(connections = listOf(terminalOnly)).chromeProfileGrant(now))
         assertNull(allowed.copy(services = null).chromeProfileGrant(now))
         assertNull(

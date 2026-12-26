@@ -296,8 +296,7 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                 assertNoPlaceholder()
                 releaseResolve.countDown()
                 waitIdle(5_000) { images.get(expectedRequest)?.status == InlineImageStatus.Ready }
-                compose.waitForIdle()
-                assertNoPlaceholder()
+                compose.expectAfterIdle { assertNoPlaceholder() }
                 assertTrue(resolveCalls.get() >= 1)
                 assertEquals(0, imageDownloads.get())
             }
@@ -392,8 +391,7 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                 // Upload completes (reference arrives while local staged file still exists):
                 // stays on the same local composable without switching to ChatAttachmentImage.
                 compose.runOnUiThread { currentAttachment = initial.copy(reference = reference) }
-                compose.waitForIdle()
-                unmergedTag("chat-draft-local-image").assertExists()
+                compose.expectAfterIdle { unmergedTag("chat-draft-local-image").assertExists() }
                 assertEquals(0, resolveCalls.get())
                 // Restored cross-device draft (staged == false -> local == null):
                 // falls back to remote ChatAttachmentImage and loads from server.
@@ -445,8 +443,7 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
             compose.runOnIdle { interactive = true }
             desc("photo.png").assertIsFocused()
             assertEquals(1, restored)
-            text("notes.txt").performClick()
-            assertEquals(1, opened.size)
+            text("notes.txt").clickAndExpect { assertEquals(1, opened.size) }
         }
     }
 

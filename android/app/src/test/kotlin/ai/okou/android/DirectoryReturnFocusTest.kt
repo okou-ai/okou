@@ -355,12 +355,8 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
         // and resets scroll positions to index 0.
         updateAndSettle { keyword = "beta" }
         compose.runOnIdle {
-            assertEquals(null, workflowFocus.pending)
-            assertEquals(null, connectorFocus.pending)
-            assertEquals(null, computersFocus.pending)
-            assertEquals(null, workflowOpening)
-            assertEquals(null, connectorOpening)
-            assertEquals(null, computersOpening)
+            assertAllNull(workflowFocus.pending, connectorFocus.pending, computersFocus.pending)
+            assertAllNull(workflowOpening, connectorOpening, computersOpening)
             assertEquals(0, workflowPos.firstVisibleItemIndex)
             assertEquals(0, connectorPos.firstVisibleItemIndex)
             assertEquals(0, computersPos.firstVisibleItemIndex)
@@ -412,8 +408,7 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
         compose.runOnIdle { assertTrue(listHasFocus) }
 
         val token = compose.runOnIdle { host.acquire() }
-        compose.waitForIdle()
-        assertTrue(host.expanded)
+        compose.expectAfterIdle { assertTrue(host.expanded) }
         assertFalse(listHasFocus)
         assertEquals(0.dp, tag("detail_pane").bounds().left)
         assertMissing("List content")
@@ -584,8 +579,7 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
         }
 
         assertDisplayed("List 0")
-        tag("list_counter").performClick()
-        assertDisplayed("List 1")
+        tag("list_counter").clickAndExpect { assertDisplayed("List 1") }
 
         compose.runOnIdle {
             listWidth = 320
@@ -593,8 +587,7 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
             showDetail = true
         }
         assertDisplayed("List 1", "Detail 0")
-        tag("detail_counter").performClick()
-        assertDisplayed("Detail 1")
+        tag("detail_counter").clickAndExpect { assertDisplayed("Detail 1") }
 
         compose.runOnIdle {
             listWidth = null

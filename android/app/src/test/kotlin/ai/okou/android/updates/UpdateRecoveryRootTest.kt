@@ -79,8 +79,7 @@ internal class UpdateRecoveryRootTest : MainActivityFixture() {
         text("99.0.0").assertExists()
         text("Continue installation").assertDisplayedAndEnabled()
         assertMissing("Allow update installation")
-        assertTrue(app.fixture.downloadedReleases.isEmpty())
-        assertTrue(app.updates.state.value.required)
+        assertAllTrue(app.fixture.downloadedReleases.isEmpty(), app.updates.state.value.required)
     }
 
     @Test
@@ -95,8 +94,7 @@ internal class UpdateRecoveryRootTest : MainActivityFixture() {
         compose.waitUntil(10_000) { app.updates.state.value.problem == UpdateProblem.Install }
         text("Android couldn’t install the update.").scrollAndAssertDisplayed()
         install.assertDisplayedAndEnabled()
-        assertTrue(installer.mySessions.isEmpty())
-        assertTrue(app.cachedFile.isFile)
+        assertAllTrue(installer.mySessions.isEmpty(), app.cachedFile.isFile)
         assertTrue(app.fixture.downloadedReleases.isEmpty())
     }
 

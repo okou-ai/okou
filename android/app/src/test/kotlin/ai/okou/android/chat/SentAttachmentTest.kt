@@ -259,8 +259,7 @@ internal class SentAttachmentTest : ActivityFileFixture() {
                     restoreKey = checkNotNull(openedKey)
                 }
                 text(original.filename).assertHasNoClickAction()
-                compose.waitForIdle()
-                assertNull(restoreKey)
+                compose.expectAfterIdle { assertNull(restoreKey) }
                 tag("message_body_${row.message.id}", useUnmergedTree = true).assertIsFocused()
                 assertEquals(listOf(marked.id), requests.toList())
             }
@@ -400,8 +399,7 @@ internal class SentAttachmentTest : ActivityFileFixture() {
                 waitExists(hasTestTag("artifact_image_loading_skeleton"), useUnmergedTree = true)
                 tag("artifact_image_transform", useUnmergedTree = true).assertDoesNotExist()
                 assertNull(model.observePreview(marked.attachmentPreviewId()).value?.access)
-                viewer.countDown()
-                waitExists(hasText("Try again"))
+                viewer.signalAndAwait { waitExists(hasText("Try again")) }
                 compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
 
                 waitExists(hasContentDescription("Try again"))
@@ -410,8 +408,7 @@ internal class SentAttachmentTest : ActivityFileFixture() {
                 waitIdle("pending thumbnail authorization", 5_000) { requests.size >= 3 }
                 tag(content, useUnmergedTree = true).assertDoesNotExist()
                 tag("chat_attachment_local_image", useUnmergedTree = true).assertDoesNotExist()
-                tile.countDown()
-                waitExists(hasTestTag(content), useUnmergedTree = true)
+                tile.signalAndAwait { waitExists(hasTestTag(content), useUnmergedTree = true) }
                 assertEquals(List(3) { marked.id }, requests.toList())
             }
         }
@@ -423,8 +420,7 @@ internal class SentAttachmentTest : ActivityFileFixture() {
         val thumbnail = hasTestTag("chat_attachment_image_content")
         waitExists(thumbnail, useUnmergedTree = true)
         denied.set(true)
-        desc(marked.filename).performClick()
-        waitExists(hasText("Try again"))
+        desc(marked.filename).clickAndExpect { waitExists(hasText("Try again")) }
         val id = marked.attachmentPreviewId()
         assertNull(model.observePreview(id).value?.access?.save)
         denied.set(false)
@@ -438,8 +434,7 @@ internal class SentAttachmentTest : ActivityFileFixture() {
         val beforeBack = requests.size
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         waitExists(thumbnail, useUnmergedTree = true)
-        assertTrue(beforeBack >= 4)
-        assertTrue(requests.size > beforeBack)
+        assertAllTrue(beforeBack >= 4, requests.size > beforeBack)
         assertEquals(setOf(marked.id), requests.toSet())
     }
 
@@ -498,8 +493,7 @@ internal class SentAttachmentTest : ActivityFileFixture() {
         assertTrue(requests.size > beforeRestore)
         val beforeRetry = requests.size
         denied.set(false)
-        text("Try again").performClick()
-        waitExists(image, useUnmergedTree = true)
+        text("Try again").clickAndExpect { waitExists(image, useUnmergedTree = true) }
         assertTrue(requests.size > beforeRetry)
         val beforeBack = requests.size
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }

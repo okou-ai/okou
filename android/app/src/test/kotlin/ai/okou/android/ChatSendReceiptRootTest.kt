@@ -71,8 +71,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         waitGone(hasTestTag("connector-sheet"))
         assertEquals(TextDisposition.Rejected, receipt(target))
         assertEquals(1, fixture.sendRequests().size)
-        retry.performClick()
-        awaitConversation { fixture.inputs.isNotEmpty() }
+        retry.clickAndExpect { awaitConversation { fixture.inputs.isNotEmpty() } }
         assertEquals(2, fixture.sendRequests().size)
     }
 
@@ -85,8 +84,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             assertTrue(click())
         }
         waitExists(hasText("Settings") and hasClickAction().not())
-        clickBack()
-        waitTag("conversation")
+        clickBackAndExpect { waitTag("conversation") }
     }
 
     @Test
@@ -103,8 +101,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         val notice = node(inFeedback)
         val pending = checkNotNull(editor?.uiState?.value?.entry(ComposerTarget())?.pending)
         assertSlowSendShown(pending.eventId)
-        messageText(pending.eventId, prompt).assertIsDisplayed()
-        destination.assertDoesNotExist()
+        assertDisplayedWithout(messageText(pending.eventId, prompt), destination)
         input.assertContentDescriptionEquals("Message")
         input.performTextInput(newer)
         app.sendGate.countDown()
@@ -127,15 +124,12 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
                 editor?.uiState?.value?.canSend(ComposerTarget()) == true
         }
         notice.assertIsDisplayed()
-        advance(5_500)
-        assertSingleNotice()
+        advanceAndExpect(5_500) { assertSingleNotice() }
         assertEquals(cardBounds, card.bounds())
         input.assertTextContains("$prompt\n\n$newer")
-        assertTrue(fixture.created.isEmpty())
-        assertTrue(fixture.inputs.isEmpty())
+        assertAllTrue(fixture.created.isEmpty(), fixture.inputs.isEmpty())
         clickBack()
-        text("New Message").performClick()
-        input.assertTextContains("$prompt\n\n$newer")
+        text("New Message").clickAndExpect { input.assertTextContains("$prompt\n\n$newer") }
         text(message).assertDoesNotExist()
     }
 
@@ -222,8 +216,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             input.assertTextContains("Keep this newer draft")
             releaseHistory.countDown()
             waitExists(hasText(str(R.string.conversation_run_queued)))
-            messageText(eventId, prompt).assertIsDisplayed()
-            queue.assertDoesNotExist()
+            assertDisplayedWithout(messageText(eventId, prompt), queue)
         }
     }
 
@@ -428,8 +421,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         assertTrue(messageText(replyId, reply).bounds().bottom <= steerBounds.top)
         assertTrue(node(working).bounds().top >= steerBounds.bottom)
         queue.assertDoesNotExist()
-        node(stop).performClick()
-        waitExists(waiting)
+        node(stop).clickAndExpect { waitExists(waiting) }
         bubble.assertIsDisplayed()
         assertMissing(node(stop), queue)
         rows.add(promptEvent(5, steer, claimedId, UUID.randomUUID().toString(), steerId))
@@ -607,8 +599,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         val fileName = "notes.txt"
         val contents = (1..24).joinToString("\n") { "Meeting note $it" }
         withStagedDraftFile(fileName, contents) { _, destination, written ->
-            awaitDescription(fileName).performClick()
-            waitTag("artifact_preview_title")
+            awaitDescription(fileName).clickAndExpect { waitTag("artifact_preview_title") }
             waitExists(hasText(contents))
             text(str(MediaR.string.artifact_open_with)).assertDoesNotExist()
             val moreControl =
@@ -633,8 +624,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         withStagedDraftFile(fileName, contents) { _, _, _ ->
             val personalChat = hasText("Personal chat") and inTag("chat_list")
             waitExists(personalChat)
-            awaitDescription(fileName).performClick()
-            waitTag("artifact_preview_title")
+            awaitDescription(fileName).clickAndExpect { waitTag("artifact_preview_title") }
             waitExists(hasText(contents))
 
             val diagnostic = "Expected workspace draft preview in detail route rather than Dialog"
@@ -643,23 +633,18 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
 
             val expandLabel = str(MediaR.string.artifact_preview_expand)
             val collapseLabel = str(MediaR.string.artifact_preview_collapse)
-            desc(expandLabel).assertDisplayedAndClick()
-            waitDesc(collapseLabel)
+            desc(expandLabel).assertIsDisplayed().clickAndExpect { waitDesc(collapseLabel) }
             tag("chat_list").assertDoesNotExist()
 
-            desc(collapseLabel).performClick()
-            waitDesc(expandLabel)
+            desc(collapseLabel).clickAndExpect { waitDesc(expandLabel) }
             tag("chat_list").assertIsDisplayed()
 
-            desc(str(UiR.string.okou_back)).performClick()
-            awaitPreviewClosed()
+            desc(str(UiR.string.okou_back)).clickAndExpect { awaitPreviewClosed() }
             waitDesc(fileName)
 
             // Reopen preview and switch chats directly from the live list pane.
-            desc(fileName).performClick()
-            waitExists(hasText(contents))
-            node(personalChat).performClick()
-            awaitPreviewClosed()
+            desc(fileName).clickAndExpect { waitExists(hasText(contents)) }
+            node(personalChat).clickAndExpect { awaitPreviewClosed() }
         }
     }
 
@@ -671,16 +656,14 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         val contents = "Draft preview ownership check"
         withStagedDraftFile(fileName, contents) { _, _, _ ->
             val composer = checkNotNull(editor)
-            awaitDescription(fileName).performClick()
-            waitExists(hasText(contents))
+            awaitDescription(fileName).clickAndExpect { waitExists(hasText(contents)) }
             onIdle { assertNotNull(composer.draftPreviewVisit) }
 
             // Opening and closing Settings preserves an active workspace draft preview.
             val settingsLabel = str(R.string.settings)
             compose.openChatListSettings(settings = settingsLabel)
             waitExists(hasText(settingsLabel) and hasClickAction().not())
-            desc(str(UiR.string.okou_back)).performClick()
-            waitExists(hasText(contents))
+            desc(str(UiR.string.okou_back)).clickAndExpect { waitExists(hasText(contents)) }
             onIdle { assertNotNull(composer.draftPreviewVisit) }
 
             // Changing the owning draft key retires the stale visit instead of leaving it queued.
@@ -691,8 +674,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             awaitPreviewClosed(verifyVisitNull = true)
 
             // Reopen and verify a visit targeting another route is also retired immediately.
-            desc(fileName).performClick()
-            waitExists(hasText(contents))
+            desc(fileName).clickAndExpect { waitExists(hasText(contents)) }
             onIdle {
                 val active = checkNotNull(composer.draftPreviewVisit)
                 composer.showDraftPreview(active.copy(targetKey = "thread:stale-chat"))
@@ -725,12 +707,10 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
                 }
                 awaitConversation { resolveGate.started.count == 0L }
 
-                desc(fileName).performClick()
-                waitExists(hasText(contents))
+                desc(fileName).clickAndExpect { waitExists(hasText(contents)) }
                 waitIdle { rootApp.notificationTaps.pending.value == null }
 
-                resolveGate.release.countDown()
-                compose.waitForIdle()
+                resolveGate.release.signalAndAwait { compose.waitForIdle() }
                 text(contents).assertIsDisplayed()
                 text(str(UiR.string.history_missing)).assertDoesNotExist()
                 onIdle { assertNotNull(composer.draftPreviewVisit) }
@@ -835,8 +815,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         withStagedDraftFile(fileName, contents) { _, destination, written ->
             if (openAttachmentList)
                 awaitDescription(str(ComposerR.string.chat_attachment_count, 1)).performClick()
-            awaitDescription(fileName).performClick()
-            waitExists(hasText("Save"))
+            awaitDescription(fileName).clickAndExpect { waitExists(hasText("Save")) }
 
             // The attachment that opened the sheet has the same name, but it is a button.
             val title = node(hasText(fileName) and !hasClickAction())

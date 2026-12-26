@@ -110,6 +110,13 @@ struct ConversationCollectionRow: Equatable, Identifiable {
   }
 }
 
+extension UICollectionView {
+  /// The viewport fills the pane, but only the centered reading column affects wrapping.
+  var conversationRowWidth: CGFloat {
+    ConversationCollectionRow.contentWidth(for: bounds.width)
+  }
+}
+
 struct ConversationCollectionMetrics: Equatable {
   let height: CGFloat
   let offset: CGFloat

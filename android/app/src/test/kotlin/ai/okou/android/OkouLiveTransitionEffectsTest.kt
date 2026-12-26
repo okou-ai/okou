@@ -100,8 +100,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
             // Tapping while the exiting page is still drawing must not trigger exiting controls.
             home.performTouchInput { click() }
             compose.runOnIdle { assertEquals(listOf("detail"), actions) }
-            advance(480)
-            unmergedTag("detail").assertDoesNotExist()
+            advanceAndExpect(480) { unmergedTag("detail").assertDoesNotExist() }
             home.performTouchInput { click() }
             compose.runOnIdle { assertEquals(listOf("detail", "home"), actions) }
         }
@@ -325,8 +324,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
             }
         }
         compose.runOnIdle {
-            assertFalse(resumedNow)
-            assertFalse(activated)
+            assertAllFalse(resumedNow, activated)
             assertEquals(0, oneShotRuns)
             assertEquals(Lifecycle.State.STARTED, nestedLifecycle?.currentState)
         }
@@ -346,8 +344,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
             advanceUntilState(Lifecycle.State.RESUMED)
             assertTrue(resumedStatesWhileInteractive.isNotEmpty())
             assertTrue(resumedStatesWhileInteractive.all { it })
-            assertTrue(resumedNow)
-            assertTrue(activated)
+            assertAllTrue(resumedNow, activated)
             assertEquals(1, oneShotRuns)
             compose.runOnIdle { maxState = Lifecycle.State.STARTED }
             advanceUntilState(Lifecycle.State.STARTED)

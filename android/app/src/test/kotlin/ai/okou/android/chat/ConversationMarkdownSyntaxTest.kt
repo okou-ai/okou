@@ -294,8 +294,7 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
                 Box(Modifier.width(320.dp)) { content() }
             }
         }
-        tag("conversation_find_hit").assertIsDisplayed()
-        unmergedTag("conversation_markdown_quote").assertIsDisplayed()
+        assertDisplayed(tag("conversation_find_hit"), unmergedTag("conversation_markdown_quote"))
         unmergedText("RTL highlighted quote").assertIsDisplayed()
         unmergedNode(hasContentDescription("Completed")).assertIsDisplayed()
     }

@@ -266,9 +266,7 @@ internal class VoiceGestureTest : ComposeRuleFixture {
         val textCenter = textRes(R.string.voice_text).screenCenter()
         val sendCenter = textRes(UiR.string.composer_send).screenCenter()
         shown(R.string.voice_recording)
-        assertTrue(textCenter.x > origin.x)
-        assertTrue(sendCenter.x > origin.x)
-        assertTrue(textCenter.y > origin.y)
+        assertAllTrue(textCenter.x > origin.x, sendCenter.x > origin.x, textCenter.y > origin.y)
         assertTrue(sendCenter.y < origin.y)
         mic.slide(textCenter - origin)
         shown(R.string.voice_release_text)
@@ -287,8 +285,7 @@ internal class VoiceGestureTest : ComposeRuleFixture {
             inset = 196
         }
         val origin = mic.screenCenter()
-        assertTrue(origin.x < oldCenter.x)
-        assertTrue(origin.y < oldCenter.y)
+        assertAllTrue(origin.x < oldCenter.x, origin.y < oldCenter.y)
         mic.touchDown()
         advance(1000)
         assertCenterNear(tag("voice_overlay_mic"), origin)

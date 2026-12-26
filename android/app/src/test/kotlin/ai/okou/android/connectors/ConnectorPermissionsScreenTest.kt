@@ -168,19 +168,9 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
         }
 
     @Test
-    fun transientAccountReadFailureShowsLoadFailureWithoutRetryButton() =
-        withEditor(
-            categorized = false,
-            configure = {
-                it.failAccountReads = true
-                it.accountRetryAfterSeconds = 0
-                it.failChatOverview = true
-            },
-        ) { _, _ ->
-            compose.waitText("Couldn’t load")
-            assertMissing(CONNECT_PROMPT, "Retry", "Apply")
-            desc("Back").assertIsEnabled()
-        }
+    fun transientAccountReadFailureShowsLoadFailureWithoutRetryButton() = checkAccountFailure {
+        it.failChatOverview = true
+    }
 
     @Test
     fun deniedAccountReadsShowPermissionFailureInsteadOfConnectPrompt() =
@@ -205,16 +195,21 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
 
     @Test
     fun overviewDenialWithTransientAccountFailureShowsLoadFailureInsteadOfPermissionDenial() =
+        checkAccountFailure {
+            it.rejectOverviewStatus = 403
+        }
+
+    private fun checkAccountFailure(overview: (ConnectorApiFixture) -> Unit) =
         withEditor(
             categorized = false,
             configure = {
-                it.rejectOverviewStatus = 403
                 it.failAccountReads = true
                 it.accountRetryAfterSeconds = 0
+                overview(it)
             },
         ) { _, _ ->
             compose.waitText("Couldn’t load")
-            assertMissing("Couldn’t load permissions.", CONNECT_PROMPT, "Apply")
+            assertMissing("Couldn’t load permissions.", CONNECT_PROMPT, "Retry", "Apply")
             desc("Back").assertIsEnabled()
         }
 

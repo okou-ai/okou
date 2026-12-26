@@ -176,12 +176,12 @@ internal class WorkspaceNavigationInvariantsTest {
         val licenseDetail =
             Screen.Settings(SettingsDestination.OpenSourceLicenseDetail, baseDepth = 2)
         fun stack(screen: Screen, direct: Boolean = false) =
-            outerStack(
+            testOuterStack(
                 screen = screen,
-                workflowRoute = workflowRoute,
-                workspaceDepth = 2,
-                settingsReturnDirectly = direct,
-                chatFromWorkflows = true,
+                wf = workflowRoute,
+                wsDepth = 2,
+                direct = direct,
+                fromWf = true,
             )
         val stepWfChat = stack(wfChat)
         val stepOverview = stack(overview)
@@ -205,10 +205,10 @@ internal class WorkspaceNavigationInvariantsTest {
         val rootWorkspace = Screen.Workspace(depth = 0)
         val directWorkflow = Screen.DirectWorkflow(workflowDir, depth = 1)
         val wfChatWorkspace = Screen.Workspace(depth = 2)
-        val stepRoot = outerStack(rootWorkspace, workflowDir)
-        val stepWorkflow = outerStack(directWorkflow, workflowDir)
+        val stepRoot = testOuterStack(rootWorkspace, workflowDir)
+        val stepWorkflow = testOuterStack(directWorkflow, workflowDir)
         val stepWorkflowChat =
-            outerStack(wfChatWorkspace, workflowChat, workspaceDepth = 2, chatFromWorkflows = true)
+            testOuterStack(wfChatWorkspace, workflowChat, wsDepth = 2, fromWf = true)
         assertOuterPushPopRoundTrip(stepRoot, stepWorkflow)
         assertEquals(listOf("direct-workflow:wf-1", "workspace"), stepWorkflowChat.map(Screen::key))
         // Singleton `"workspace"` key cannot appear twice in one stack, so stackDirection is null
@@ -239,46 +239,34 @@ internal class WorkspaceNavigationInvariantsTest {
     }
 
     @Test
-    fun compactAndWidePhonePaneBackStacksMaintainStrictPrefixPushPop() {
-        val compactStart = paneStack(Pane.Start, showDetail = false, key = "c1")
-        val compactDetail = paneStack(Pane.Detail, previous = Pane.Start, key = "c1")
-        val compactHubDetail = paneStack(Pane.HubDetail, previous = Pane.Start, key = "c1")
-        assertPanePushPopRoundTrip(compactStart, compactDetail)
-        assertPanePushPopRoundTrip(compactStart, compactHubDetail)
-        val wideBase = paneStack(Pane.Start, listWidth = 320, key = "c1")
-        val wideExpanded =
-            paneStack(Pane.ExpandedCode, listWidth = 320, previous = Pane.Start, key = "c1")
-        val wideStart = wideBase.first()
-        for ((from, to, direction) in
-            listOf(
-                Triple(compactStart.last(), compactDetail.last(), null),
-                Triple(wideStart, compactDetail.last(), Direction.Push),
-                Triple(compactStart.last(), wideStart, Direction.Pop),
-            )) {
-            assertNull("$from -> $to", workspacePhoneTransition(from, to, direction))
-        }
-        assertStackDirections(wideBase.map { it.contentKey }, wideExpanded.map { it.contentKey })
-    }
-
-    @Test
-    fun buildWorkspacePaneBackStackBuildsCompactWideAndExpandedCodeStacks() {
-        val compactStart = listEntry(Pane.Start)
-        val wideStart = listEntry(Pane.Start, wide = true)
-        val wideDetail = detailEntry(Pane.Start, wide = true)
-        for (pane in listOf(Pane.Detail, Pane.HubDetail)) {
-            val stack = paneStack(pane, previous = Pane.Start)
-            assertEquals(pane.toString(), listOf(compactStart, detailEntry(pane)), stack)
-            if (pane == Pane.HubDetail)
-                assertEquals(listOf("list", "detail"), stack.map { it.contentKey })
-        }
-        assertEquals(listOf(compactStart, detailEntry(Pane.HubDetail)), paneStack(Pane.HubDetail))
+    fun compactAndWideStacksKeepEntriesAndTransitionsInSync() {
         val start = Pane.Start
+        val compact = paneStack(start, showDetail = false)
+        assertEquals(listOf(listEntry(start)), compact)
+        val wide = paneStack(start, listWidth = 320)
+        val wideStart = listEntry(start, wide = true)
+        assertEquals(listOf(wideStart, detailEntry(start, wide = true)), wide)
+        assertEquals(listOf(wideStart), paneStack(start, listWidth = 320, showDetail = false))
+
+        for (pane in listOf(Pane.Detail, Pane.HubDetail)) {
+            val stack = paneStack(pane, previous = start)
+            assertEquals(pane.toString(), listOf(listEntry(start), detailEntry(pane)), stack)
+            assertEquals(listOf("list", "detail"), stack.map { it.contentKey })
+            assertPanePushPopRoundTrip(compact, stack)
+            assertNull(workspacePhoneTransition(compact.last(), stack.last(), null))
+            assertNull(workspacePhoneTransition(wide.first(), stack.last(), Direction.Push))
+        }
+        assertNull(workspacePhoneTransition(compact.last(), wide.first(), Direction.Pop))
+        assertEquals(
+            listOf(listEntry(start), detailEntry(Pane.HubDetail)),
+            paneStack(Pane.HubDetail),
+        )
+
         val expanded = Pane.ExpandedCode
         val code = WorkspacePaneEntry.ExpandedCode("chat-1")
-        assertEquals(listOf(wideStart, wideDetail), paneStack(start, listWidth = 320))
-        assertEquals(listOf(wideStart), paneStack(start, listWidth = 320, showDetail = false))
-        val expected = listOf(wideStart, wideDetail, code)
-        assertEquals(expected, paneStack(expanded, listWidth = 320, previous = start))
+        val expandedStack = paneStack(expanded, listWidth = 320, previous = start)
+        assertEquals(wide + code, expandedStack)
+        assertStackDirections(wide.map { it.contentKey }, expandedStack.map { it.contentKey })
         assertEquals(listOf(code), paneStack(expanded, listWidth = 320))
     }
 
@@ -369,32 +357,12 @@ internal class WorkspaceNavigationInvariantsTest {
         findMatchMainRoute: WorkspaceDetailRoute? = null,
     ) = buildDetailBackStack(route.page, route, mainRoute, ancestors, findRoute, findMatchMainRoute)
 
-    private fun outerStack(
-        screen: Screen,
-        workflowRoute: WorkflowsRoute,
-        workspaceDepth: Int = 0,
-        settingsReturnDirectly: Boolean = false,
-        chatFromWorkflows: Boolean = false,
-    ) =
-        buildOuterBackStack(
-            screen = screen,
-            workflowRoute = workflowRoute,
-            workflowOriginSearchOpen = false,
-            searchOpen = false,
-            workflowDepth = 1,
-            workspaceDepth = workspaceDepth,
-            settingsReturnDirectly = settingsReturnDirectly,
-            chatFromWorkflows = chatFromWorkflows,
-            wide = false,
-        )
-
     private fun paneStack(
         pane: Pane,
         listWidth: Int? = null,
         showDetail: Boolean = true,
         previous: Pane? = null,
-        key: String = "chat-1",
-    ) = buildWorkspacePaneBackStack(listWidth, pane, showDetail, key, previous)
+    ) = buildWorkspacePaneBackStack(listWidth, pane, showDetail, "chat-1", previous)
 
     private fun detailStackForLinks(
         target: WorkspaceTarget.Chat,

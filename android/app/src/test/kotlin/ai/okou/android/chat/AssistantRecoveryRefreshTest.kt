@@ -227,9 +227,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
             f.composer.edit(target, "Keep draft on denial")
             f.composer.recover(target, RecoveryApi.FAILURE)
             f.idle()
-            assertTrue(rejected.get())
-            assertTrue(f.remote.inputs.isEmpty())
-            assertTrue(f.remote.resets.isEmpty())
+            assertAllTrue(rejected.get(), f.remote.inputs.isEmpty(), f.remote.resets.isEmpty())
             assertTrue(f.auth.get())
             val expected = if (denyChat) HistoryPhase.Missing else HistoryPhase.Ready
             assertEquals(expected, f.history.uiState.value.phase)
@@ -711,8 +709,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                 f.remote.model = "replacement"
                 val thread = checkNotNull(f.history.uiState.value.thread)
                 f.history.open(thread.copy(selectedModel = "replacement"))
-                release.countDown()
-                delivered.await()
+                release.signalAndAwait { delivered.await() }
                 staleReadJob.join()
                 val replaced =
                     f.recovery.uiState.first {

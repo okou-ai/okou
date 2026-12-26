@@ -323,10 +323,10 @@ fun ArtifactStartupPlaceholder(
                 tag = "artifact_pdf_loading_skeleton",
                 modifier = modifier,
             )
-        ArtifactPreviewMode.Presentation ->
+        ArtifactPreviewMode.HostedWeb ->
             ViewerStartupPlaceholder(
                 loading = loading,
-                ratio = PresentationSkeletonAspectRatio,
+                ratio = HostedWebSkeletonAspectRatio,
                 loadingLabel = R.string.artifact_preview_loading,
                 tag = "artifact_preview_loading",
                 modifier = modifier,

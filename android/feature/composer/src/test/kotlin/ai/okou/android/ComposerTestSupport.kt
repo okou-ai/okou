@@ -4,13 +4,11 @@ package ai.okou.android
 
 import ai.okou.android.chat.DraftComposerFixture
 import android.content.Context
-import android.os.Bundle
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
 import androidx.annotation.StringRes
 import androidx.compose.runtime.*
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
@@ -23,7 +21,6 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.DpRect
-import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -32,9 +29,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.rules.ActivityScenarioRule
-import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.TimeUnit
-import kotlin.math.abs
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.Json
@@ -113,18 +108,6 @@ internal suspend fun TestScope.drainScopeJobs(jobs: Iterable<Job>) {
         runCurrent()
     }
 }
-
-private const val FOCUS_OUTLINE_COLOR_TOLERANCE = 1.01f / 255f
-
-internal fun isColorClose(
-    actual: Color,
-    expected: Color,
-    tolerance: Float = FOCUS_OUTLINE_COLOR_TOLERANCE,
-): Boolean =
-    abs(expected.red - actual.red) <= tolerance &&
-        abs(expected.green - actual.green) <= tolerance &&
-        abs(expected.blue - actual.blue) <= tolerance &&
-        abs(expected.alpha - actual.alpha) <= tolerance
 
 internal fun assertExists(vararg nodes: SemanticsNodeInteraction) = nodes.forEach {
     it.assertExists()
@@ -409,15 +392,3 @@ internal fun httpStatusResponse(code: Int, retryAfter: String? = null): MockResp
     MockResponse().setResponseCode(code).apply {
         if (retryAfter != null) setHeader("Retry-After", retryAfter)
     }
-
-internal fun verifySavedState(activity: ComponentActivity) {
-    val saved = Bundle()
-    val previousState = activity.lifecycle.currentState
-    try {
-        InstrumentationRegistry.getInstrumentation()
-            .callActivityOnSaveInstanceState(activity, saved)
-    } finally {
-        (activity.lifecycle as? LifecycleRegistry)?.currentState = previousState
-    }
-    ai.okou.android.state.SavedStatePolicy.verify(saved)
-}

@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.*
 import ai.okou.android.api.generated.IndicatorsThreadsValue as IndicatorValue
 import ai.okou.android.designsystem.foundations.OkouMotion
@@ -567,7 +566,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
         val scope = CoroutineScope(ownerJob + Dispatchers.Main.immediate)
         val model =
             ConversationHistoryModel(
-                service = StaticConversationHistoryService(events),
+                service = staticHistoryService(events),
                 cache = InMemoryConversationHistoryCache(),
                 parentScope = scope,
                 authorized = { true },
@@ -857,8 +856,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 compose.waitForIdle()
                 compose.mainClock.advanceTimeByFrame()
             }
-            compose.waitForIdle()
-            tag("message_earlier-1").assertExists()
+            compose.expectAfterIdle { tag("message_earlier-1").assertExists() }
             assertEquals(beforeFindExpand, resizeCalls)
         }
     }
@@ -960,6 +958,43 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
         lateinit var shownVisible: List<ConversationTimelineRow>
         lateinit var shownAnchors: Map<Any, String>
 
+        fun executionFor(transcript: HistoryTranscript?, content: ConversationContent) =
+            when {
+                transcript?.execution == HistoryExecution.Running &&
+                    transcript.activeRunId != null -> HistoryExecution.Running
+                content.waitingToStart -> HistoryExecution.Queued
+                else -> null
+            }
+
+        fun activityFor(execution: HistoryExecution?) =
+            when (execution) {
+                HistoryExecution.Running -> R.string.conversation_processing
+                HistoryExecution.Queued -> R.string.conversation_run_queued
+                else -> null
+            }
+
+        fun activeMessageFor(
+            messages: List<ConversationMessage>,
+            activeRun: String?,
+            execution: HistoryExecution?,
+        ) =
+            if (execution == null) null
+            else
+                messages.lastOrNull {
+                    it.message.isUnclaimedPrompt() ||
+                        (execution == HistoryExecution.Running &&
+                            it.message.runId == activeRun &&
+                            (it.message.isOutputReply() || it.message.role == HistoryRole.User))
+                }
+
+        fun visibleRows(incoming: List<ConversationTimelineRow>) =
+            if (hiddenTimeline.value) emptyList()
+            else sharedTimeline.value ?: heldTimeline.value ?: incoming
+
+        fun showLive(vararg messages: HistoryMessage) {
+            live.value = RunOutputState(CHAT_PERSONAL, messages.toList())
+        }
+
         compose.setContent {
             val threadId = activeThread.value
             val transcript = history.value
@@ -968,32 +1003,13 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
             val messages = presentation.messages
             val structuralMessages = messages.structuralMessages()
             val activeRun = transcript?.activeRunId
-            val execution =
-                when {
-                    transcript?.execution == HistoryExecution.Running && activeRun != null ->
-                        HistoryExecution.Running
-                    presentation.waitingToStart -> HistoryExecution.Queued
-                    else -> null
-                }
+            val execution = executionFor(transcript, presentation)
             val activeMessage =
                 remember(structuralMessages, activeRun, execution) {
-                    if (execution == null) null
-                    else
-                        structuralMessages.lastOrNull {
-                            it.message.isUnclaimedPrompt() ||
-                                (execution == HistoryExecution.Running &&
-                                    it.message.runId == activeRun &&
-                                    (it.message.isOutputReply() ||
-                                        it.message.role == HistoryRole.User))
-                        }
+                    activeMessageFor(structuralMessages, activeRun, execution)
                 }
             val replying = activeMessage?.message?.isOutputReply() == true
-            val activity =
-                when (execution) {
-                    HistoryExecution.Running -> R.string.conversation_processing
-                    HistoryExecution.Queued -> R.string.conversation_run_queued
-                    else -> null
-                }
+            val activity = activityFor(execution)
             val summarizeRun = activeRun.takeIf { execution == HistoryExecution.Running }
             val completion = presentation.completion?.takeIf { activity == null }
             val incoming =
@@ -1005,13 +1021,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                     completion = completion,
                     summarizeRun = summarizeRun,
                 )
-            val visible =
-                when {
-                    hiddenTimeline.value -> emptyList()
-                    sharedTimeline.value != null -> checkNotNull(sharedTimeline.value)
-                    heldTimeline.value != null -> checkNotNull(heldTimeline.value)
-                    else -> incoming
-                }
+            val visible = visibleRows(incoming)
             val terminatedRuns =
                 transcript?.terminatedRunIds?.takeIf { remoteAccessVerified.value }.orEmpty()
             val anchors =
@@ -1036,29 +1046,9 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 val fullContent =
                     conversationContent(transcript, output, threadId, emptyList(), emptySet())
                 val activeRun = transcript?.activeRunId
-                val execution =
-                    when {
-                        transcript?.execution == HistoryExecution.Running && activeRun != null ->
-                            HistoryExecution.Running
-                        fullContent.waitingToStart -> HistoryExecution.Queued
-                        else -> null
-                    }
-                val fullActive =
-                    if (execution == null) null
-                    else
-                        fullContent.messages.lastOrNull {
-                            it.message.isUnclaimedPrompt() ||
-                                (execution == HistoryExecution.Running &&
-                                    it.message.runId == activeRun &&
-                                    (it.message.isOutputReply() ||
-                                        it.message.role == HistoryRole.User))
-                        }
-                val activity =
-                    when (execution) {
-                        HistoryExecution.Running -> R.string.conversation_processing
-                        HistoryExecution.Queued -> R.string.conversation_run_queued
-                        else -> null
-                    }
+                val execution = executionFor(transcript, fullContent)
+                val fullActive = activeMessageFor(fullContent.messages, activeRun, execution)
+                val activity = activityFor(execution)
                 val fullIncoming =
                     conversationTimeline(
                         content = fullContent.messages,
@@ -1072,13 +1062,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 assertEquals(fullIncoming, shownIncoming)
                 assertEquals(shownIncoming, fullIncoming)
                 assertEquals(fullIncoming.hashCode(), shownIncoming.hashCode())
-                val fullVisible =
-                    when {
-                        hiddenTimeline.value -> emptyList()
-                        sharedTimeline.value != null -> checkNotNull(sharedTimeline.value)
-                        heldTimeline.value != null -> checkNotNull(heldTimeline.value)
-                        else -> fullIncoming
-                    }
+                val fullVisible = visibleRows(fullIncoming)
                 assertEquals(fullVisible, shownVisible)
                 val terminated =
                     transcript?.terminatedRunIds?.takeIf { remoteAccessVerified.value }.orEmpty()
@@ -1113,7 +1097,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
 
         // First visible chunk changes grouping and updates activity header.
         val visibleFirst = firstBlock.copy(blocks = textBlocks("First"))
-        compose.runOnIdle { live.value = RunOutputState(CHAT_PERSONAL, listOf(visibleFirst)) }
+        compose.runOnIdle { showLive(visibleFirst) }
         val (firstTimeline, firstAnchors) = assertMatchesFull()
         assertFalse((firstTimeline.first() as ConversationActivityRow).showHeader)
         val settledAnchors = mapOf(eventId(8) to run3, eventId(5) to run2, eventId(2) to run1)
@@ -1122,7 +1106,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
         // Text-only updates reuse settled rows, activity row, and anchor map while keeping older
         // snapshots immutable.
         val grownFirst = firstBlock.copy(blocks = textBlocks("First words growing"))
-        compose.runOnIdle { live.value = RunOutputState(CHAT_PERSONAL, listOf(grownFirst)) }
+        compose.runOnIdle { showLive(grownFirst) }
         val (grownTimeline, grownAnchors) = assertMatchesFull()
         assertSame(firstAnchors, grownAnchors)
         assertReusedRows(firstTimeline, grownTimeline)
@@ -1132,13 +1116,13 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
         // New block changes grouping; subsequent dual-block text updates reuse prefix and anchors.
         val secondBlock = testReply("Step 2", id = "live-2", runId = HISTORY_RUN, streaming = true)
         compose.runOnIdle {
-            live.value = RunOutputState(CHAT_PERSONAL, listOf(grownFirst, secondBlock))
+            showLive(grownFirst, secondBlock)
         }
         val (twoBlockTimeline, twoBlockAnchors) = assertMatchesFull()
         val grownFirst2 = grownFirst.copy(blocks = textBlocks("First expanded"))
         val grownSecond = secondBlock.copy(blocks = textBlocks("Step 2 expanded"))
         compose.runOnIdle {
-            live.value = RunOutputState(CHAT_PERSONAL, listOf(grownFirst2, grownSecond))
+            showLive(grownFirst2, grownSecond)
         }
         val (twoBlockAfter, twoBlockAfterAnchors) = assertMatchesFull()
         assertSame(twoBlockAnchors, twoBlockAfterAnchors)
@@ -1155,11 +1139,11 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
             testReply("Steered", id = "live-3", runId = HISTORY_RUN, streaming = true)
         compose.runOnIdle {
             history.value = projectEvents(steerEvents)
-            live.value = RunOutputState(CHAT_PERSONAL, listOf(steeredBlock))
+            showLive(steeredBlock)
         }
         val (steeredTimeline, steeredAnchors) = assertMatchesFull()
         val steeredUpdated = steeredBlock.copy(blocks = textBlocks("Steered answer"))
-        compose.runOnIdle { live.value = RunOutputState(CHAT_PERSONAL, listOf(steeredUpdated)) }
+        compose.runOnIdle { showLive(steeredUpdated) }
         val (steeredAfter, steeredAfterAnchors) = assertMatchesFull()
         assertSame(steeredAnchors, steeredAfterAnchors)
         assertReusedRows(steeredTimeline, steeredAfter)
@@ -1174,7 +1158,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
             assertEquals(HISTORY_RUN, termAnchors[eventId(12)])
             val previousText = termTimeline.reply().message.blocks.single().text
             val retained = steeredUpdated.copy(blocks = textBlocks("Retained after $status"))
-            compose.runOnIdle { live.value = RunOutputState(CHAT_PERSONAL, listOf(retained)) }
+            compose.runOnIdle { showLive(retained) }
             val (termAfter, termAfterAnchors) = assertMatchesFull()
             assertSame(termAnchors, termAfterAnchors)
             assertRetained(termTimeline, previousText)
@@ -1201,20 +1185,18 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
         val retainedEarlier = steeredUpdated.copy(blocks = textBlocks("Retained before follow-up"))
         compose.runOnIdle {
             history.value = projectEvents(failedThenCompleted)
-            live.value = RunOutputState(CHAT_PERSONAL, listOf(retainedEarlier))
+            showLive(retainedEarlier)
         }
         val (withCompletion, withCompletionAnchors) = assertMatchesFull()
         assertTrue(withCompletion.first() is ConversationCompletion)
         val retainedEarlierUpdated =
             retainedEarlier.copy(blocks = textBlocks("Retained before follow-up v2"))
         compose.runOnIdle {
-            live.value = RunOutputState(CHAT_PERSONAL, listOf(retainedEarlierUpdated))
+            showLive(retainedEarlierUpdated)
         }
         val (withCompletionAfter, withCompletionAfterAnchors) = assertMatchesFull()
         assertSame(withCompletionAnchors, withCompletionAfterAnchors)
-        assertSame(withCompletion[0], withCompletionAfter[0])
-        assertSame(withCompletion[1], withCompletionAfter[1])
-        assertSame(withCompletion[2], withCompletionAfter[2])
+        for (index in 0..2) assertSame(withCompletion[index], withCompletionAfter[index])
 
         // Held timeline uses its own captured rows when incoming structure changes, then catches
         // up; holding a same-structure timeline also reuses anchors.
@@ -1224,17 +1206,13 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 completedEvent(13, HISTORY_RUN)
         compose.runOnIdle {
             heldTimeline.value = withCompletion
-            live.value =
-                RunOutputState(
-                    CHAT_PERSONAL,
-                    listOf(retainedEarlier.copy(blocks = textBlocks("Retained while held"))),
-                )
+            showLive(retainedEarlier.copy(blocks = textBlocks("Retained while held")))
         }
         assertSame(withCompletionAfterAnchors, assertMatchesFull().second)
         compose.runOnIdle {
             heldTimeline.value = blankTimeline
             history.value = projectEvents(completedRunEvents)
-            live.value = RunOutputState(CHAT_PERSONAL)
+            showLive()
         }
         val (_, heldBlankAnchors) = assertMatchesFull()
         assertFalse(HISTORY_RUN in heldBlankAnchors.values)
@@ -1318,31 +1296,25 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
             add(promptEvent(seq, runLive, "Live prompt"))
         }
         val liveEventId = eventId(99)
-        val ownerJob = SupervisorJob()
-        val scope = CoroutineScope(ownerJob + Dispatchers.Main.immediate)
         val runUsageService = ConversationRunUsageService { _, runIds ->
             runIds.associateWith { runId ->
                 val credits = if (runId == runLatestSettled) 12L else 7L
                 SettledRunUsage(CanonicalInteger1, credits, CHAT_DATE, emptyList())
             }
         }
-        val model =
-            ConversationHistoryModel(
-                service = StaticConversationHistoryService(events),
-                cache = InMemoryConversationHistoryCache(),
-                parentScope = scope,
-                authorized = { true },
-                onFailure = {},
-                onRead = {},
-                dispatcher = Dispatchers.Main.immediate,
-                runUsageService = runUsageService,
-            )
-        val find = CountingMarkdownFind()
-        val animationScale = mutableFloatStateOf(1f)
-        val codeReading = ConversationCodeReading(mutableStateOf(null))
-        lateinit var interaction: ConversationInteraction
-        try {
+        withStaticHistory(events, runUsageService) { model ->
+            val find = CountingMarkdownFind()
+            val animationScale = mutableFloatStateOf(1f)
+            val codeReading = ConversationCodeReading(mutableStateOf(null))
+            lateinit var interaction: ConversationInteraction
             compose.runWithManualClock {
+                fun awaitFrame(ready: () -> Boolean) =
+                    compose.waitUntil(5_000) {
+                        shadowOf(Looper.getMainLooper()).idle()
+                        compose.mainClock.advanceTimeByFrame()
+                        ready()
+                    }
+
                 compose.runOnUiThread { model.open(chat) }
                 compose.setOkouContent {
                     val routeInteraction = rememberConversationInteraction(CHAT_PERSONAL, 0, null)
@@ -1365,9 +1337,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                         }
                     }
                 }
-                compose.waitUntil(5_000) {
-                    shadowOf(Looper.getMainLooper()).idle()
-                    compose.mainClock.advanceTimeByFrame()
+                awaitFrame {
                     hasAny(hasText("Settled reply 6")) &&
                         hasAny(hasText("Live prompt")) &&
                         hasAny(hasText("12")) &&
@@ -1398,9 +1368,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                     }
                     shadowOf(Looper.getMainLooper())
                         .idleFor(OkouMotion.streamFlushMillis.toLong(), TimeUnit.MILLISECONDS)
-                    compose.waitUntil(5_000) {
-                        shadowOf(Looper.getMainLooper()).idle()
-                        compose.mainClock.advanceTimeByFrame()
+                    awaitFrame {
                         if (expectedText != null) hasAny(hasText(expectedText, substring = true))
                         else
                             compose.runOnUiThread {
@@ -1449,15 +1417,11 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 val usageButton = hasContentDescription("Credit usage") and hasText("12")
                 assertEquals(1, nodeCount(usageButton))
                 node(usageButton).performClick()
-                compose.waitUntil(5_000) {
-                    shadowOf(Looper.getMainLooper()).idle()
-                    compose.mainClock.advanceTimeByFrame()
+                awaitFrame {
                     hasAny(hasText("Credit usage"))
                 }
                 compose.runOnUiThread { interaction.usageRunId = null }
-                compose.waitUntil(5_000) {
-                    shadowOf(Looper.getMainLooper()).idle()
-                    compose.mainClock.advanceTimeByFrame()
+                awaitFrame {
                     !hasAny(hasText("Credit usage"))
                 }
                 assertEquals(
@@ -1467,9 +1431,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
 
                 // Scrolled-up reading position stays anchored while new text streams in below.
                 tag("conversation").performScrollToIndex(6)
-                compose.waitUntil(5_000) {
-                    shadowOf(Looper.getMainLooper()).idle()
-                    compose.mainClock.advanceTimeByFrame()
+                awaitFrame {
                     hasAny(hasTestTag("message_${eventId(11)}"))
                 }
                 val anchorBoundsBefore = tag("message_${eventId(11)}").bounds()
@@ -1481,12 +1443,6 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 shadowOf(Looper.getMainLooper()).idle()
                 compose.mainClock.advanceTimeByFrame()
             }
-        } finally {
-            compose.runOnUiThread {
-                model.close()
-                ownerJob.cancel()
-            }
-            shadowOf(Looper.getMainLooper()).idle()
         }
     }
 
@@ -1591,22 +1547,10 @@ private class InMemoryConversationHistoryCache : ConversationHistoryCache {
     ) = onAccepted()
 }
 
-private class StaticConversationHistoryService(private val events: List<HistoryEvent>) :
-    ConversationHistoryService {
-    override suspend fun historySnapshot(threadId: String): HistorySnapshot =
-        throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
-
-    override suspend fun historyArchive(url: String): List<HistoryEvent> = error("No archive")
-
-    override suspend fun historyRows(threadId: String, cursor: HistoryCursor): HistoryPage {
-        val rows = events.filter { it.seqId > cursor.seqId }
-        val next = rows.lastOrNull()?.let { HistoryCursor(it.id, it.seqId) } ?: cursor
-        return HistoryPage(rows, next, false)
-    }
-
-    override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
-
-    override suspend fun markRead(threadId: String, throughEventId: String?) = ReadState(CHAT_DATE)
+private fun staticHistoryService(events: List<HistoryEvent>) = directHistoryService { _, cursor ->
+    val rows = events.filter { it.seqId > cursor.seqId }
+    val next = rows.lastOrNull()?.let { HistoryCursor(it.id, it.seqId) } ?: cursor
+    HistoryPage(rows, next, false)
 }
 
 @Composable

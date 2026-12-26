@@ -63,8 +63,7 @@ class ConversationSharingTest {
                         transcript = transcript(nextPrompt),
                         generation = 1,
                     )
-                runCurrent()
-                assertNull(owner.visit.value)
+                expectCurrent { assertNull(owner.visit.value) }
                 assertTrue(first.state.value.rows.isEmpty())
                 assertTrue(owner.open(CHAT_IN_PROJECT))
                 val current = checkNotNull(owner.visit.value)
@@ -181,11 +180,9 @@ class ConversationSharingTest {
             assertEquals(ConversationSharePanel.Review, unavailable.panel)
             assertEquals(problem, unavailable.problem)
             if (expectClearedSelection) {
-                assertTrue(unavailable.selected.isEmpty())
-                assertTrue(unavailable.rows.isEmpty())
+                assertAllTrue(unavailable.selected.isEmpty(), unavailable.rows.isEmpty())
             }
-            assertFalse(unavailable.canCreate)
-            assertFalse(unavailable.canSelectAudience)
+            assertAllFalse(unavailable.canCreate, unavailable.canSelectAudience)
             visit.selectAudience(ShareAudience.PUBLIC)
             assertEquals(ShareAudience.PRIVATE, visit.state.value.audience)
             assertEquals(problem, visit.state.value.problem)

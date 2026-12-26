@@ -114,8 +114,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
                 else -> base(request)
             }
         }
-        app.responseGate.countDown()
-        awaitText(fixture.sourceTitle)
+        app.responseGate.signalAndAwait { awaitText(fixture.sourceTitle) }
         openArtifactsHub()
         clickAfter(fixture.summary.title)
         awaitPosterlessVideos(1)
@@ -126,8 +125,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         swipePager(left = true)
         waitExists(hasContentDescription("second-doc.mp4"))
         assertNoPlayer(players)
-        desc("Back to artifact preview").performClick()
-        waitExists(hasText("Launch notes"))
+        desc("Back to artifact preview").clickAndExpect { waitExists(hasText("Launch notes")) }
         assertEquals(0, players.activeCount)
     }
 
@@ -355,8 +353,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         val fixture = ArtifactApiFixture(app.fixture).apply { install() }
         app.fixture.historyReply = reply
         interceptCommands { request, base -> extraHandler(request) ?: base(request) }
-        app.responseGate.countDown()
-        awaitText(fixture.sourceTitle)
+        app.responseGate.signalAndAwait { awaitText(fixture.sourceTitle) }
         text("Review release copy and assets").performClick()
     }
 
@@ -396,11 +393,9 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
                 .toJsonResponse()
         }
         assertMissing(text("Preview only"), desc("Share file"))
-        desc("More actions").performClick()
-        awaitText("Details")
+        desc("More actions").clickAndExpect { awaitText("Details") }
         assertMissing("Open with", "Save file")
-        text("Details").performClick()
-        awaitText("Access")
+        text("Details").clickAndExpect { awaitText("Access") }
         awaitText("Preview only")
         compose.runOnIdle {
             val sheet = checkNotNull(ShadowDialog.getLatestDialog())
@@ -455,8 +450,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         }
         listOf("Expand preview" to "Collapse preview", "Collapse preview" to "Expand preview")
             .forEach { (action, next) ->
-                desc(action).performClick()
-                waitExists(hasContentDescription(next))
+                desc(action).clickAndExpect { waitExists(hasContentDescription(next)) }
                 waitIdle("player ready after $action") { players.current != null }
                 assertEquals(
                     "position after $action",
@@ -491,8 +485,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
                 hasContentDescription("Demo clip.mp4") and inTag("chat-message-attachments")
             waitExists(videoTile)
             assertDisplayed(node(videoTile), text("Voice memo.mp3"))
-            compose.waitForIdle()
-            assertEquals(0, pendingApp.remoteMediaRequests.get())
+            compose.expectAfterIdle { assertEquals(0, pendingApp.remoteMediaRequests.get()) }
             node(videoTile).performClick()
             val videoPlayer = assertLocalPlayer(expectedVideo = true, pendingApp.videoFile)
             swipePager(left = true)
@@ -676,8 +669,7 @@ private fun ArtifactCatalogRootTestFixture.openCatalogVideo(
     fixture: ArtifactApiFixture,
     awaitPlay: Boolean = true,
 ) {
-    app.responseGate.countDown()
-    awaitText(fixture.sourceTitle)
+    app.responseGate.signalAndAwait { awaitText(fixture.sourceTitle) }
     openArtifactsHub()
     selectArtifactFilter("Files")
     clickAfter(fixture.video.title)

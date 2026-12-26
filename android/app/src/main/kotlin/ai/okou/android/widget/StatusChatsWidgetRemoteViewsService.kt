@@ -20,13 +20,11 @@ class StatusChatsWidgetRemoteViewsService : RemoteViewsService() {
 internal class StatusChatsRemoteViewsFactory(
     private val context: Context,
     private val snapshotProvider: () -> StatusChatsWidgetSnapshot? = {
-        val store = (context.applicationContext as? OkouApplication)?.widgetSnapshotStore
-        if (store == null) {
+        val app = context.applicationContext as? OkouApplication
+        if (app == null) {
             null
-        } else if (store.hasCachedValue) {
-            store.peekCached()
         } else {
-            runBlocking(Dispatchers.IO) { store.read() }
+            runBlocking(Dispatchers.IO) { app.widgetSnapshotPublisher.readCurrent() }
         }
     },
     private val clock: () -> Long = System::currentTimeMillis,

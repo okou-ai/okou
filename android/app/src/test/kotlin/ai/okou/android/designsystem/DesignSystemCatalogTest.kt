@@ -80,8 +80,7 @@ internal class DesignSystemCatalogTest : ActivityComposeFixture() {
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Connectors"))
         compose.onNodeWithText("Connectors").performClick()
         compose.onNodeWithText(CatalogPage.Connectors.summary).assertIsDisplayed()
-        compose.onNodeWithContentDescription("Back").performClick()
-        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Back").clickAndSettle()
         compose.onNodeWithText("Connectors").assertIsDisplayed()
     }
 
@@ -91,8 +90,7 @@ internal class DesignSystemCatalogTest : ActivityComposeFixture() {
         compose.onNodeWithText("Color").performClick()
         compose.onNodeWithText("Color tokens").scrollAndClick()
         compose.onNodeWithText(CatalogPage.ColorTokens.summary).assertIsDisplayed()
-        compose.onNodeWithContentDescription("Back").performClick()
-        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Back").clickAndSettle()
         compose.onNodeWithText("Color tokens").assertIsDisplayed()
     }
 
@@ -100,8 +98,7 @@ internal class DesignSystemCatalogTest : ActivityComposeFixture() {
     fun statusAndFeedbackSpecimensPauseBelowStartedAndResume() {
         val maxState = mutableStateOf(Lifecycle.State.RESUMED)
         val scale = mutableFloatStateOf(1f)
-        compose.mainClock.autoAdvance = false
-        try {
+        compose.runWithManualClock {
             compose.setOkouContent {
                 CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
                     ScopedEntryLifecycleOwner(maxState.value) {
@@ -109,35 +106,28 @@ internal class DesignSystemCatalogTest : ActivityComposeFixture() {
                     }
                 }
             }
+            fun capture() = compose.onRoot().captureToImage().asAndroidBitmap()
+
+            fun assertMotion(animated: Boolean) {
+                val before = capture()
+                advanceAndSettle(400)
+                assertEquals(
+                    "Catalog animation at ${maxState.value}",
+                    animated,
+                    !before.sameAs(capture()),
+                )
+            }
+
             advanceAndSettle(400)
-            val activeBefore = compose.onRoot().captureToImage().asAndroidBitmap()
-            advanceAndSettle(400)
-            assertFalse(
-                "Expected catalog running specimens to animate while RESUMED",
-                activeBefore.sameAs(compose.onRoot().captureToImage().asAndroidBitmap()),
-            )
+            assertMotion(animated = true)
 
             onIdle { maxState.value = Lifecycle.State.CREATED }
-            repeat(2) {
-                nextFrameAndSettle()
-            }
-            val paused = compose.onRoot().captureToImage().asAndroidBitmap()
-            advanceAndSettle(400)
-            assertTrue(
-                "Expected catalog running and progress specimens to pause at CREATED",
-                paused.sameAs(compose.onRoot().captureToImage().asAndroidBitmap()),
-            )
+            repeat(2) { nextFrameAndSettle() }
+            assertMotion(animated = false)
 
             onIdle { maxState.value = Lifecycle.State.STARTED }
             advanceAndSettle(400)
-            val resumedBefore = compose.onRoot().captureToImage().asAndroidBitmap()
-            advanceAndSettle(400)
-            assertFalse(
-                "Expected catalog running specimens to resume animating at STARTED",
-                resumedBefore.sameAs(compose.onRoot().captureToImage().asAndroidBitmap()),
-            )
-        } finally {
-            compose.mainClock.autoAdvance = true
+            assertMotion(animated = true)
         }
     }
 }

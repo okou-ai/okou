@@ -310,8 +310,7 @@ internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture(
             rejectEmail = true
             runStep { ws.emailSubscription.visible(true) }
             assertFalse(auth.ok)
-            assertNull(dm.ui.options)
-            assertNull(tools.cat.value)
+            assertAllNull(dm.ui.options, tools.cat.value)
         }
     }
 
@@ -370,8 +369,7 @@ internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture(
             writeError = httpError(401)
             runStep { m.select("claude-test") }
             assertFalse(auth.ok)
-            assertNull(m.ui.options)
-            assertNull(m.ui.pending)
+            assertAllNull(m.ui.options, m.ui.pending)
             checkCatalogError(
                 401,
                 expectedAuth = false,
@@ -419,8 +417,7 @@ internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture(
                 m.foreground(true)
                 m.showConversation(true)
                 assertFalse(auth.ok)
-                assertNull(m.ui.options)
-                assertNull(m.ui.catalogReadStartedAt)
+                assertAllNull(m.ui.options, m.ui.catalogReadStartedAt)
                 catalogError = null
                 auth.ok = true
                 m.showConversation(true)
@@ -499,10 +496,7 @@ internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture(
                     dm.select("claude-test")
                     email.subscribe(!initialSubscribed)
                 }
-                assertEquals(1, toolSaves)
-                assertEquals(1, modelSaves)
-                assertEquals(1, emailSaves)
-                assertEquals(1, proactiveFixture.writes.size)
+                assertEachCount(1, toolSaves, modelSaves, emailSaves, proactiveFixture.writes.size)
                 assertFalse(tools.state.value.savingTools.isEmpty())
                 assertNotNull(dm.ui.pending)
                 assertNotNull(email.state.value.desired)
@@ -512,17 +506,12 @@ internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture(
                 assertFalse(auth.ok)
                 assertNull(tools.cat.value)
                 assertTrue(tools.state.value.savingTools.isEmpty())
-                assertNull(dm.ui.options)
-                assertNull(dm.ui.pending)
+                assertAllNull(dm.ui.options, dm.ui.pending)
                 assertTrue(ws.uiState.value.switching.isEmpty())
-                assertNull(email.state.value.desired)
-                assertNull(proactive.morningBrief.state.value.choice)
+                assertAllNull(email.state.value.desired, proactive.morningBrief.state.value.choice)
                 writeGate.release.countDown()
                 runStep { advanceTimeBy(120_000L) }
-                assertEquals(1, toolSaves)
-                assertEquals(1, modelSaves)
-                assertEquals(1, emailSaves)
-                assertEquals(1, proactiveFixture.writes.size)
+                assertEachCount(1, toolSaves, modelSaves, emailSaves, proactiveFixture.writes.size)
             }
             dm.showSettings(null)
             rejectSwitch401 = false
@@ -648,8 +637,7 @@ internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture(
                 runStep { tools.chooseImage(choice) }
                 assertEquals(choice, tools.state.value.confirmedImage)
             }
-            runCurrent()
-            assertEquals(3, reads)
+            expectCurrent { assertEquals(3, reads) }
             assertEquals(choice, tools.state.value.displayedImage)
         }
     }

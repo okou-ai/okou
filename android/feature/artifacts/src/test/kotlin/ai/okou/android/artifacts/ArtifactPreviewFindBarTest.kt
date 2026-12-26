@@ -255,8 +255,7 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
         compose.text("Find").performClick()
         compose.awaitTag("artifact_find_bar")
         compose.tag("artifact_image_toolbar").assertDoesNotExist()
-        assertTrue(expanded)
-        assertTrue(controller.isOpen)
+        assertAllTrue(expanded, controller.isOpen)
         // First Back closes Find, leaving wide fullscreen expanded.
         compose.pressBack()
         compose.awaitTag("artifact_image_toolbar")

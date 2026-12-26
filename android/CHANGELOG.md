@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.216.0](https://github.com/okou-ai/okou/compare/android-v0.215.0...android-v0.216.0) (2026-12-25)
+
+
+### Features
+
+* **android:** animate chat list row trailing status marks ([#59800](https://github.com/okou-ai/okou/issues/59800)) ([4a47f4d](https://github.com/okou-ai/okou/commit/4a47f4d365e3da3850ae024251160890f96797d8))
+* **android:** unify hosted website and presentation previews in isolated webview ([#59830](https://github.com/okou-ai/okou/issues/59830)) ([e24e8bf](https://github.com/okou-ai/okou/commit/e24e8bf63dd5d4758bbbd6b6ab8d386633e6c7cb))
+
+
+### Bug Fixes
+
+* **android:** clear denied assistant recovery details on in-place refresh ([#59815](https://github.com/okou-ai/okou/issues/59815)) ([4ecff33](https://github.com/okou-ai/okou/commit/4ecff3396024ba6c49fc4e3f557e6c38e96b55bb))
+* **android:** follow custom connector sharing updates after clean selection ([#59845](https://github.com/okou-ai/okou/issues/59845)) ([3e61cf2](https://github.com/okou-ai/okou/commit/3e61cf2e9003563f6e94ff8803f0f92d65b7ea2d))
+* **android:** preserve latest image model choice when plan changes during save ([#59841](https://github.com/okou-ai/okou/issues/59841)) ([809c937](https://github.com/okou-ai/okou/commit/809c937dfd0bbdfbd1c2685acce643f1bef5f72f))
+* **android:** reconcile push-modified widget on authoritative refresh ([#59819](https://github.com/okou-ai/okou/issues/59819)) ([c78190c](https://github.com/okou-ai/okou/commit/c78190c2a523e953263b199852c5ad22a37b1bec))
+* **android:** retry rate-limited launcher shortcut updates ([#59816](https://github.com/okou-ai/okou/issues/59816)) ([a2c5c80](https://github.com/okou-ai/okou/commit/a2c5c80d731ba89f040d95396a25587cda6c8e6d))
+* **android:** serialize home-screen widget updates with publisher state ([#59818](https://github.com/okou-ai/okou/issues/59818)) ([08a5771](https://github.com/okou-ai/okou/commit/08a57711048287ba93b3de73ec2bc2a8cd1709bc))
+
+
+### Refactoring
+
+* **android:** bind computers sessions to the viewer that opened them ([#59822](https://github.com/okou-ai/okou/issues/59822)) ([bae1b33](https://github.com/okou-ai/okou/commit/bae1b33550ca33e0c36dd27e3226a39e51472125))
+* **android:** drive loading mark from shared animation clock and narrow allowlist ([#59790](https://github.com/okou-ai/okou/issues/59790)) ([cea2e02](https://github.com/okou-ai/okou/commit/cea2e028a881173333bf62368cbe5fbf42e1af8e))
+* **android:** isolate conversation state from chat list and composer models ([#59786](https://github.com/okou-ai/okou/issues/59786)) ([4451960](https://github.com/okou-ai/okou/commit/44519609f4a2ff1fceadd45eec376220a2891f92))
+* **android:** keep for you destination verification and chat metadata in sync ([#59820](https://github.com/okou-ai/okou/issues/59820)) ([251b4c9](https://github.com/okou-ai/okou/commit/251b4c95669adb46391bb08aa4ba0fe8a9380c8d))
+* **android:** remove external feature types from conversation rendering ([#59791](https://github.com/okou-ai/okou/issues/59791)) ([13b2eac](https://github.com/okou-ai/okou/commit/13b2eacda3c386181f4ae16f5ba665309a10cb6c))
+* **android:** validate For You source taps against the current suggestion ([#59814](https://github.com/okou-ai/okou/issues/59814)) ([569d086](https://github.com/okou-ai/okou/commit/569d0861ca475effec6f18c95550a3ce8ee8ffd5))
+
+
+### Performance Improvements
+
+* **ci:** decouple mobile design-doc audit and tighten docs/native ci routing ([#59810](https://github.com/okou-ai/okou/issues/59810)) ([7acd92f](https://github.com/okou-ai/okou/commit/7acd92f52bec388b04455bc105fe06ede75a7445))
+
 ## [0.215.0](https://github.com/okou-ai/okou/compare/android-v0.214.16...android-v0.215.0) (2026-12-25)
 
 

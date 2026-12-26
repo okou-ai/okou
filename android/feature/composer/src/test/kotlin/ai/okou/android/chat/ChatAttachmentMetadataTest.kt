@@ -81,13 +81,22 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
 
     @Test
     fun blankDisplayNamePreservesUriLastPathSegmentFallback() {
-        val fromNull = meta("nullname", path = "screenshot.png")
-        assertEquals("screenshot.png", fromNull.filename)
-        assertEquals("image/png", fromNull.contentType)
+        meta("nullname", path = "screenshot.png").assertMetadata("image/png", "screenshot.png")
+        meta("blankname", displayName = "   ", path = "report.pdf")
+            .assertMetadata("application/pdf", "report.pdf")
+    }
 
-        val fromBlank = meta("blankname", displayName = "   ", path = "report.pdf")
-        assertEquals("report.pdf", fromBlank.filename)
-        assertEquals("application/pdf", fromBlank.contentType)
+    private fun stage(
+        initial: DraftChatAttachment,
+        bytes: ByteArray,
+        sniff: Boolean = false,
+    ): DraftChatAttachment {
+        val file = temporary.newFile().apply { writeBytes(bytes) }
+        val size = bytes.size.toLong()
+        return finalizeStagedAttachment(initial, file, size, sniff).also {
+            assertTrue(it.staged)
+            assertEquals(size, it.size)
+        }
     }
 
     @Test
@@ -97,76 +106,42 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
         assertEquals("image/jpeg", resolved.attachment.contentType)
         assertTrue(resolved.sniffStagedImage)
 
-        val pngBytes = encodeTestImage(Bitmap.CompressFormat.PNG)
-        val pngFile = File(temporary.root, "mismatched-png").apply { writeBytes(pngBytes) }
-        val finalizedPng =
-            finalizeStagedAttachment(
+        stage(
                 resolved.attachment,
-                pngFile,
-                pngBytes.size.toLong(),
-                sniffStagedImage = resolved.sniffStagedImage,
+                encodeTestImage(Bitmap.CompressFormat.PNG),
+                resolved.sniffStagedImage,
             )
-        finalizedPng.assertMetadata("image/png", "photo.jpg.png")
+            .assertMetadata("image/png", "photo.jpg.png")
 
         val resolvedPdf = resolvedMeta("pdfkeep", "application/octet-stream", "contract.pdf")
         assertEquals("application/pdf", resolvedPdf.attachment.contentType)
         assertTrue(resolvedPdf.sniffStagedImage)
 
-        val pdfFile =
-            File(temporary.root, "contract").apply { writeBytes("%PDF-1.7".toByteArray()) }
-        val finalizedPdf =
-            finalizeStagedAttachment(
-                resolvedPdf.attachment,
-                pdfFile,
-                pdfFile.length(),
-                sniffStagedImage = resolvedPdf.sniffStagedImage,
-            )
-        finalizedPdf.assertMetadata("application/pdf", "contract.pdf")
+        stage(resolvedPdf.attachment, "%PDF-1.7".toByteArray(), resolvedPdf.sniffStagedImage)
+            .assertMetadata("application/pdf", "contract.pdf")
     }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun finalizeStagedAttachmentSniffsEncodedImageBytesAndNormalizesFilename() {
-        val pngBytes = encodeTestImage(Bitmap.CompressFormat.PNG)
-        val jpegBytes = encodeTestImage(Bitmap.CompressFormat.JPEG)
-
-        val pngFile = File(temporary.root, "staged-png").apply { writeBytes(pngBytes) }
-        val jpegFile = File(temporary.root, "staged-jpg").apply { writeBytes(jpegBytes) }
-
-        val pngInitial = DraftChatAttachment("k1", "42", "application/octet-stream")
-        val pngFinal = finalizeStagedAttachment(pngInitial, pngFile, pngBytes.size.toLong())
-        assertTrue(pngFinal.staged)
-        assertEquals(pngBytes.size.toLong(), pngFinal.size)
-        pngFinal.assertMetadata("image/png", "42.png")
-
-        val jpgInitial = DraftChatAttachment("k2", "clipboard", "application/octet-stream")
-        val jpgFinal = finalizeStagedAttachment(jpgInitial, jpegFile, jpegBytes.size.toLong())
-        assertTrue(jpgFinal.staged)
-        assertEquals(jpegBytes.size.toLong(), jpgFinal.size)
+        fun staged(name: String, bytes: ByteArray) =
+            stage(DraftChatAttachment(name, name, "application/octet-stream"), bytes)
+        staged("42", encodeTestImage(Bitmap.CompressFormat.PNG))
+            .assertMetadata("image/png", "42.png")
+        val jpgFinal = staged("clipboard", encodeTestImage(Bitmap.CompressFormat.JPEG))
         assertEquals("image/jpeg", jpgFinal.contentType)
         assertTrue(jpgFinal.filename == "clipboard.jpg" || jpgFinal.filename == "clipboard.jpeg")
 
         val svgBytes =
             """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect/></svg>"""
                 .toByteArray()
-        val svgFile = File(temporary.root, "staged-svg").apply { writeBytes(svgBytes) }
-        val svgInitial = DraftChatAttachment("k3", "vector", "application/octet-stream")
-        val svgFinal = finalizeStagedAttachment(svgInitial, svgFile, svgBytes.size.toLong())
-        svgFinal.assertMetadata("image/svg+xml", "vector.svg")
+        staged("vector", svgBytes).assertMetadata("image/svg+xml", "vector.svg")
 
         val htmlWithSvg =
             File(temporary.root, "page").apply {
                 writeText("<!DOCTYPE html><html><body><svg></svg></body></html>")
             }
         assertNull(sniffStagedImageMimeType(htmlWithSvg))
-
-        assertEquals("live.heics", normalizeAttachmentFilename("live", "image/heic-sequence"))
-        assertEquals("stream.flv", normalizeAttachmentFilename("stream", "video/x-flv"))
-        assertEquals("capture.m2ts", normalizeAttachmentFilename("capture", "video/mp2t"))
-        assertEquals("capture.m2ts", normalizeAttachmentFilename("capture", "video/mp2ts"))
-        assertEquals("clip.m2ts", normalizeAttachmentFilename("clip.m2ts", "video/mp2ts"))
-        assertEquals("clip.mts", normalizeAttachmentFilename("clip.mts", "video/mp2ts"))
-        assertEquals("voice.opus", normalizeAttachmentFilename("voice", "audio/opus"))
     }
 
     @Test
@@ -191,6 +166,12 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
         fun unchanged(type: String, vararg names: String) {
             for (name in names) assertEquals(name, normalizeAttachmentFilename(name, type))
         }
+        assertEquals("live.heics", normalizeAttachmentFilename("live", "image/heic-sequence"))
+        assertEquals("stream.flv", normalizeAttachmentFilename("stream", "video/x-flv"))
+        assertEquals("capture.m2ts", normalizeAttachmentFilename("capture", "video/mp2t"))
+        assertEquals("capture.m2ts", normalizeAttachmentFilename("capture", "video/mp2ts"))
+        unchanged("video/mp2ts", "clip.m2ts", "clip.mts")
+        assertEquals("voice.opus", normalizeAttachmentFilename("voice", "audio/opus"))
         unchanged("image/jpeg", "photo.jpg", "photo.jpeg")
         unchanged(
             "text/plain",

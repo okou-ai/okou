@@ -777,24 +777,6 @@ class MailReviewStreamingAndTimeoutModelTest {
         assertTrue(fixture.reads.isEmpty())
     }
 
-    private suspend fun MailTestScope.withHeldRead(
-        start: suspend () -> Unit,
-        settle: Boolean = true,
-        whileHeld: suspend () -> Unit,
-    ) {
-        val (started, release) = fixture.holdReadGate()
-        try {
-            step(start)
-            started.await()
-            whileHeld()
-            fixture.beforeRead = {}
-            if (settle) idle { release.complete(Unit) }
-        } finally {
-            fixture.beforeRead = {}
-            release.complete(Unit)
-        }
-    }
-
     private fun MailTestScope.reviewItem(id: String, draftId: String = id) =
         MailReviewItem(draftId, fixture[id].toReviewDraft())
 
@@ -811,10 +793,9 @@ class MailReviewStreamingAndTimeoutModelTest {
         snapshot: MailReviewDraft = fixture[id].toReviewDraft(),
     ) = idle { model.sendBatch(mailBatchId, listOf(id), mapOf(id to snapshot)) }
 
-    private suspend fun MailTestScope.discardReviewedBatch(
-        id: String,
-        snapshot: MailReviewDraft = fixture[id].toReviewDraft(),
-    ) = idle { model.discardBatch(mailBatchId, listOf(id), mapOf(id to snapshot)) }
+    private suspend fun MailTestScope.discardReviewedBatch(id: String) = idle {
+        model.discardBatch(mailBatchId, listOf(id), mapOf(id to fixture[id].toReviewDraft()))
+    }
 
     private fun MailTestScope.reviewOf(id: String) = model.draftReviews.value[id]
 

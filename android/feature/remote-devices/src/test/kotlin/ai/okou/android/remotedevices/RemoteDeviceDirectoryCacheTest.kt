@@ -30,7 +30,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
 
     @Test
     fun freshMemoryCacheSurvivesCloseAndReopenWhileStaleSnapshotExpires() = runHarness { h ->
-        openCatalog(h, listOf(device))
+        openWith(h, device)
         assertEquals(listOf(device), h.ui.devices)
         assertEquals(1, h.service.listCalls)
         assertEquals(listOf("host-1"), h.service.hostCalls)
@@ -88,15 +88,14 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         assertTrue(h.ui.cloudRefreshing)
 
         devicesGate.complete(listOf(device))
-        cloudGate.complete(CloudComputersUsage(limit = 4, active = 0, available = 4))
-        runCurrent()
+        runStep { cloudGate.complete(CloudComputersUsage(limit = 4, active = 0, available = 4)) }
         assertEquals(listOf(device), h.ui.devices)
         assertNotNull(h.ui.cloudUsage)
     }
 
     @Test
     fun foregroundReturnRefreshesOnceAndPauseCancelsInFlightRead() = runHarness { h ->
-        openCatalog(h, listOf(device))
+        openWith(h, device)
         assertEquals(1, h.service.listCalls)
 
         val gate = CompletableDeferred<List<RemoteDeviceItem>>()
@@ -119,7 +118,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
 
     @Test
     fun realtimeInvalidationsRefreshMatchingSlicesOnly() = runHarness { h ->
-        openCatalog(h, listOf(device))
+        openWith(h, device)
         h.assertReads(1)
         assertEquals(1, h.service.hostCalls.size)
 
@@ -140,8 +139,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         // refresh on reentry without background reads, while remoteDevices permission updates
         // invalidate directoryConfirmedAt.
         h.model.setOpen(open = false)
-        h.invalidations.emit(Invalidation(cloudUsage = true, resync = true))
-        runCurrent()
+        runStep { h.invalidations.emit(Invalidation(cloudUsage = true, resync = true)) }
         assertNotNull(h.ui.directoryConfirmedAt)
         assertNotNull(h.ui.cloudConfirmedAt)
         h.assertReads(3)
@@ -157,71 +155,55 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         runHarness { h ->
             val owned = ownedDevice(id = "dev-a", displayName = "Mac A")
             val shared = sharedDevice(id = "dev-b", displayName = "Shared B")
-            openCatalog(h, listOf(owned, shared))
+            openWith(h, owned, shared)
             assertEquals(1, h.service.listCalls)
 
-            val firstStaleRead = CompletableDeferred<List<RemoteDeviceItem>>()
-            val firstTrailingRead = CompletableDeferred<List<RemoteDeviceItem>>()
-            val reentryRead = CompletableDeferred<List<RemoteDeviceItem>>()
-            h.service.listDevicesHandler = {
-                when (h.service.listCalls) {
-                    2 -> firstStaleRead.await()
-                    3 -> firstTrailingRead.await()
-                    else -> reentryRead.await()
+            val devices = listOf(owned, shared)
+            suspend fun startInvalidatedRead(firstCall: Int) = run {
+                val stale = CompletableDeferred<List<RemoteDeviceItem>>()
+                val trailing = CompletableDeferred<List<RemoteDeviceItem>>()
+                val replacement = CompletableDeferred<List<RemoteDeviceItem>>()
+                h.service.listDevicesHandler = {
+                    when (h.service.listCalls) {
+                        firstCall -> stale.await()
+                        firstCall + 1 -> trailing.await()
+                        else -> replacement.await()
+                    }
                 }
+                bounceForeground(h)
+                assertEquals(firstCall, h.service.listCalls)
+                invalidateDevices(h)
+                assertNull(h.ui.directoryConfirmedAt)
+                runStep { stale.complete(devices) }
+                assertEquals(firstCall + 1, h.service.listCalls)
+                assertNull(h.ui.directoryConfirmedAt)
+                assertTrue(h.ui.directoryRefreshing)
+                trailing to replacement
             }
-            bounceForeground(h)
-            assertEquals(2, h.service.listCalls)
 
-            // An invalidation during an in-flight read prevents that earlier read from restoring
-            // freshness; closing while the trailing read is pending still expires the list on
-            // reentry.
-            invalidateDevices(h)
-            assertNull(h.ui.directoryConfirmedAt)
-            runStep { firstStaleRead.complete(listOf(owned, shared)) }
-            assertEquals(3, h.service.listCalls)
-            assertNull(h.ui.directoryConfirmedAt)
-            assertTrue(h.ui.directoryRefreshing)
-
+            // Closing during the trailing read must force a fresh read on reentry.
+            val (_, reentryRead) = startInvalidatedRead(firstCall = 2)
             runStep { h.model.setOpen(open = false) }
             assertNull(h.ui.directoryConfirmedAt)
             openCatalog(h)
             assertNull(h.ui.devices)
             assertTrue(h.ui.directoryRefreshing)
             assertEquals(4, h.service.listCalls)
-            runStep { reentryRead.complete(listOf(owned, shared)) }
+            runStep { reentryRead.complete(devices) }
             assertNotNull(h.ui.directoryConfirmedAt)
 
             // Same mid-read invalidation followed by a visible delete during the trailing read
             // must coalesce a post-delete replacement read and ignore the superseded read.
-            val secondStaleRead = CompletableDeferred<List<RemoteDeviceItem>>()
-            val secondTrailingRead = CompletableDeferred<List<RemoteDeviceItem>>()
-            val replacementRead = CompletableDeferred<List<RemoteDeviceItem>>()
-            h.service.listDevicesHandler = {
-                when (h.service.listCalls) {
-                    5 -> secondStaleRead.await()
-                    6 -> secondTrailingRead.await()
-                    else -> replacementRead.await()
-                }
-            }
-            bounceForeground(h)
-            assertEquals(5, h.service.listCalls)
+            val (secondTrailingRead, replacementRead) = startInvalidatedRead(firstCall = 5)
 
-            invalidateDevices(h)
-            runStep { secondStaleRead.complete(listOf(owned, shared)) }
-            assertEquals(6, h.service.listCalls)
-            assertNull(h.ui.directoryConfirmedAt)
-            assertTrue(h.ui.directoryRefreshing)
-
-            var deleteResult: RemoteDeviceMutationResult? = null
-            runStep { h.model.deleteDevice(owned.id) { deleteResult = it } }
+            val deleteResult = deleteAndRun(h, owned.id)
             assertEquals(RemoteDeviceMutationResult.Succeeded, deleteResult)
             assertEquals(listOf(shared), h.ui.devices)
             assertNull(h.ui.directoryConfirmedAt)
             assertTrue(h.ui.directoryRefreshing)
             assertEquals(7, h.service.listCalls)
 
-            runStep { secondTrailingRead.complete(listOf(owned, shared)) }
+            runStep { secondTrailingRead.complete(devices) }
             assertEquals(listOf(shared), h.ui.devices)
             assertNull(h.ui.directoryConfirmedAt)
 
@@ -232,11 +214,61 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         }
 
     @Test
+    fun openBackgroundedResyncInvalidatesWithoutBackgroundReadAndSurvivesDeleteOnResume() =
+        runHarness { h ->
+            val owned = ownedDevice(id = "dev-a", displayName = "Mac A")
+            val shared = sharedDevice(id = "dev-b", displayName = "Shared B")
+            openWith(h, owned, shared)
+            h.model.setOpen(open = true, catalogOpen = false)
+            h.model.select(owned.id)
+
+            val deleteGate = CompletableDeferred<Unit>()
+            h.service.deleteHandler = { deleteGate.await() }
+            var deleteResult: RemoteDeviceMutationResult? = null
+            runStep { h.model.deleteDevice(owned.id) { deleteResult = it } }
+
+            // Mirrors ChatUpdatesModel emitting resync on resume before foregroundChanged(true).
+            runStep { h.model.foregroundChanged(false) }
+            runStep { h.invalidations.emit(Invalidation(resync = true)) }
+            assertEquals(1, h.service.listCalls)
+            assertEquals(listOf(owned, shared), h.ui.devices)
+            assertNull(h.ui.directoryConfirmedAt)
+            assertFalse(h.ui.directoryRefreshing)
+
+            val resumeRead = CompletableDeferred<List<RemoteDeviceItem>>()
+            val replacementRead = CompletableDeferred<List<RemoteDeviceItem>>()
+            h.service.listDevicesHandler = {
+                if (h.service.listCalls == 2) resumeRead.await() else replacementRead.await()
+            }
+            runStep { h.model.foregroundChanged(true) }
+            assertEquals(2, h.service.listCalls)
+            assertTrue(h.ui.directoryRefreshing)
+            assertNull(h.ui.directoryConfirmedAt)
+
+            runStep { deleteGate.complete(Unit) }
+            assertEquals(RemoteDeviceMutationResult.Succeeded, deleteResult)
+            assertEquals(listOf(shared), h.ui.devices)
+            assertNull(h.ui.directoryConfirmedAt)
+            assertTrue(h.ui.directoryRefreshing)
+            assertEquals(3, h.service.listCalls)
+
+            runStep { resumeRead.complete(listOf(owned, shared)) }
+            assertEquals(listOf(shared), h.ui.devices)
+            assertNull(h.ui.directoryConfirmedAt)
+
+            runStep { replacementRead.complete(emptyList()) }
+            assertEquals(emptyList<RemoteDeviceItem>(), h.ui.devices)
+            assertNotNull(h.ui.directoryConfirmedAt)
+            assertFalse(h.ui.directoryRefreshing)
+            assertEquals(3, h.service.listCalls)
+        }
+
+    @Test
     fun releasesExpireAndRefetchAfterTenMinuteDirectoryTtl() = runHarness { h ->
         var releaseVersion = "1.5.0"
         h.service.releasesHandler = { RemoteDeviceReleasesInfo(desktop = releaseVersion) }
 
-        openCatalog(h, listOf(device))
+        openWith(h, device)
         assertEquals("1.5.0", h.ui.releases?.desktop)
         assertEquals(1, h.service.releaseCalls)
 
@@ -258,7 +290,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
 
     @Test
     fun supersededAndCancelledReadsCannotPublishStaleState() = runHarness { h ->
-        openCatalog(h, listOf(device))
+        openWith(h, device)
 
         // First orgMembers call stays in flight; a forced refresh supersedes it. Even if the
         // cancelled call surfaces a non-cancellation error, it must not clobber the newer read.
@@ -291,11 +323,12 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         }
         bounceForeground(h)
         var deleteResult: RemoteDeviceMutationResult? = null
-        h.model.deleteDevice(device.id) { deleteResult = it }
-        runCurrent()
+        runStep { h.model.deleteDevice(device.id) { deleteResult = it } }
         assertEquals(RemoteDeviceMutationResult.Succeeded, deleteResult)
         assertEquals(emptyList<RemoteDeviceItem>(), h.ui.devices)
         assertNotNull(h.ui.directoryConfirmedAt)
+        assertFalse(h.ui.directoryRefreshing)
+        assertEquals(2, h.service.listCalls)
 
         // Closing cancels an in-flight directory and cloud read; late non-cancellation failures
         // must not publish stale directoryFailure or cloudFailed state.
@@ -310,7 +343,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
 
     @Test
     fun externalChangeInvalidatesCacheAndRefreshesWhenOpen() = runHarness { h ->
-        openCatalog(h, listOf(device))
+        openWith(h, device)
         assertNotNull(h.ui.directoryConfirmedAt)
 
         runStep { h.model.onExternalChange() }
@@ -393,7 +426,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
 
     @Test
     fun forbiddenDirectoryAndCloudRefreshesStopQueuedTrailingReruns() = runHarness { h ->
-        openCatalog(h, listOf(device))
+        openWith(h, device)
         h.assertReads(1)
 
         val directoryGate = CompletableDeferred<List<RemoteDeviceItem>>()
@@ -401,13 +434,11 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         h.service.listDevicesHandler = { directoryGate.await() }
         h.service.cloudUsageHandler = { cloudGate.await() }
 
-        h.invalidations.emit(Invalidation(remoteDevices = true, cloudUsage = true))
-        runCurrent()
+        runStep { h.invalidations.emit(Invalidation(remoteDevices = true, cloudUsage = true)) }
         h.assertReads(2)
 
         // Queue overlapping trailing refreshes while both reads are in flight.
-        h.invalidations.emit(Invalidation(remoteDevices = true, cloudUsage = true))
-        runCurrent()
+        runStep { h.invalidations.emit(Invalidation(remoteDevices = true, cloudUsage = true)) }
 
         val forbidden = httpError(403, "FORBIDDEN", message = "Denied")
         directoryGate.completeExceptionally(forbidden)
@@ -428,7 +459,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         val member = MemberSummary("u-2", "bob@example.com", "Bob", null, "", isAdmin = false)
         h.service.releasesHandler = { RemoteDeviceReleasesInfo(desktop = "1.5.0") }
         h.service.orgMembersHandler = { listOf(member) }
-        openCatalog(h, listOf(device))
+        openWith(h, device)
         h.model.loadOrgMembers()
         openComputerSetup(h)
 
@@ -451,8 +482,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         val siblingCloudGate = CompletableDeferred<CloudComputersUsage>()
         h.service.cloudUsageHandler = { siblingCloudGate.await() }
         h.service.listDevicesHandler = { throw httpError(401, message = "Unauthorized") }
-        h.invalidations.emit(Invalidation(remoteDevices = true, cloudUsage = true))
-        runCurrent()
+        runStep { h.invalidations.emit(Invalidation(remoteDevices = true, cloudUsage = true)) }
 
         siblingCloudGate.complete(CloudComputersUsage(limit = 4, active = 0, available = 4))
         runCurrent()
@@ -528,9 +558,8 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         }
     }
 
-    private fun TestScope.openCatalog(h: Harness, devices: List<RemoteDeviceItem>? = null) {
-        if (devices != null) h.service.listDevicesHandler = { devices }
-        runStep { h.model.setOpen(open = true, catalogOpen = true) }
+    private fun TestScope.openCatalog(h: Harness) = runStep {
+        h.model.setOpen(open = true, catalogOpen = true)
     }
 
     private fun TestScope.bounceForeground(h: Harness) {

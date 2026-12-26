@@ -1,5 +1,6 @@
 package ai.okou.android.widget
 
+import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.projectUnreadChatIds
@@ -15,24 +16,27 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal const val MAX_WIDGET_CHATS = 12
 
 private data class SnapshotContentKey(
     val userId: String,
+    val sessionId: String,
     val workspaceId: String,
-    val unreadCount: Int,
-    val workingCount: Int,
     val chats: List<WidgetChatRow>,
+    val unreadThreadIds: Set<String>,
+    val workingThreadIds: Set<String>,
 )
 
 private fun StatusChatsWidgetSnapshot.contentKey(): SnapshotContentKey =
     SnapshotContentKey(
         userId = userId,
+        sessionId = sessionId,
         workspaceId = workspaceId,
-        unreadCount = unreadCount,
-        workingCount = workingCount,
         chats = chats,
+        unreadThreadIds = unreadThreadIds,
+        workingThreadIds = workingThreadIds,
     )
 
 internal fun projectStatusChatsWidgetSnapshot(
@@ -60,12 +64,14 @@ internal fun projectStatusChatsWidgetSnapshot(
             )
         }
     return StatusChatsWidgetSnapshot(
+        version = STATUS_CHATS_SNAPSHOT_VERSION,
         userId = identity.userId,
+        sessionId = identity.sessionId,
         workspaceId = identity.workspaceId,
-        unreadCount = projection.unreadCount,
-        workingCount = projection.workingCount,
         updatedAtMillis = nowMillis,
         chats = rows,
+        unreadThreadIds = projection.unreadThreadIds,
+        workingThreadIds = projection.workingThreadIds,
     )
 }
 
@@ -126,18 +132,11 @@ internal fun applyPushReceiptToSnapshot(
             }
             .take(MAX_WIDGET_CHATS)
 
-    val nextUnread =
-        if (existing?.state == WidgetChatState.Unread) current.unreadCount
-        else current.unreadCount + 1
-    val nextWorking =
-        if (existing?.state == WidgetChatState.Working) (current.workingCount - 1).coerceAtLeast(0)
-        else current.workingCount
-
     return current.copy(
-        unreadCount = nextUnread,
-        workingCount = nextWorking,
         updatedAtMillis = nowMillis,
         chats = reordered,
+        unreadThreadIds = current.unreadThreadIds + payload.threadId,
+        workingThreadIds = current.workingThreadIds - payload.threadId,
     )
 }
 
@@ -147,10 +146,12 @@ class StatusChatsWidgetPublisher(
     private val onChanged: (StatusChatsWidgetSnapshot?) -> Unit,
     private val clock: () -> Long = System::currentTimeMillis,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val authentication: Authentication? = null,
 ) {
     private val access = Mutex()
     private var lastPublishedKey: SnapshotContentKey? = null
     private var cleared = false
+    private var pendingClear = false
 
     suspend fun publish(
         identity: WorkspaceIdentity,
@@ -188,48 +189,47 @@ class StatusChatsWidgetPublisher(
             val key = snapshot.contentKey()
             access.withLock {
                 currentCoroutineContext().ensureActive()
-                if (!cleared && lastPublishedKey == key) return@withLock
-                store.write(snapshot)
-                lastPublishedKey = key
+                if (!cleared && !pendingClear && lastPublishedKey == key) return@withLock
+                val persisted = store.write(snapshot)
+                lastPublishedKey = if (persisted) key else null
+                if (persisted) pendingClear = false
                 cleared = false
                 onChanged(snapshot)
             }
         }
     }
 
-    suspend fun clear() {
+    suspend fun clear(): Boolean =
         withContext(NonCancellable + ioDispatcher) {
             access.withLock {
-                if (cleared && lastPublishedKey == null) return@withLock
-                store.clear()
-                lastPublishedKey = null
-                cleared = true
-                onChanged(null)
+                if (cleared && !pendingClear && lastPublishedKey == null) return@withLock true
+                clearLocked()
             }
         }
-    }
 
-    suspend fun clearIfMismatch(identity: WorkspaceIdentity) {
+    suspend fun clearIfMismatch(identity: WorkspaceIdentity): Boolean =
         withContext(NonCancellable + ioDispatcher) {
             access.withLock {
-                val current = store.read() ?: return@withLock
-                if (
-                    current.userId == identity.userId && current.workspaceId == identity.workspaceId
-                ) {
-                    return@withLock
+                if (pendingClear) return@withLock clearLocked()
+                val current = store.read()
+                if (current == null) {
+                    return@withLock if (store.hasCachedValue) true else clearLocked()
                 }
-                store.clear()
-                lastPublishedKey = null
-                cleared = true
-                onChanged(null)
+                if (
+                    current.userId == identity.userId &&
+                        current.sessionId == identity.sessionId &&
+                        current.workspaceId == identity.workspaceId
+                ) {
+                    return@withLock true
+                }
+                clearLocked()
             }
         }
-    }
 
     suspend fun onRunPushReceived(payload: AndroidPushPayload): Boolean =
         withContext(ioDispatcher) {
             access.withLock {
-                val current = store.read() ?: return@withLock false
+                val current = readAuthorizedLocked() ?: return@withLock false
                 val updated =
                     applyPushReceiptToSnapshot(
                         current = current,
@@ -237,15 +237,67 @@ class StatusChatsWidgetPublisher(
                         untitledLabel = untitledLabel,
                         nowMillis = clock(),
                     ) ?: return@withLock false
-                store.write(updated)
-                lastPublishedKey = updated.contentKey()
+                val persisted = store.write(updated)
+                lastPublishedKey = if (persisted) updated.contentKey() else null
+                if (persisted) pendingClear = false
                 cleared = false
                 onChanged(updated)
                 true
             }
         }
 
-    suspend fun renderCurrent(render: (StatusChatsWidgetSnapshot?) -> Unit) {
-        withContext(ioDispatcher) { access.withLock { render(store.read()) } }
+    suspend fun renderCurrent(
+        authReadyTimeoutMillis: Long = WIDGET_AUTH_READY_TIMEOUT_MS,
+        render: (StatusChatsWidgetSnapshot?) -> Unit,
+    ) {
+        withContext(ioDispatcher) {
+            awaitAuthentication(authReadyTimeoutMillis)
+            access.withLock { render(readAuthorizedLocked()) }
+        }
     }
+
+    suspend fun readCurrent(
+        authReadyTimeoutMillis: Long = WIDGET_AUTH_READY_TIMEOUT_MS,
+    ): StatusChatsWidgetSnapshot? =
+        withContext(ioDispatcher) {
+            awaitAuthentication(authReadyTimeoutMillis)
+            access.withLock { readAuthorizedLocked() }
+        }
+
+    private suspend fun awaitAuthentication(timeoutMillis: Long) {
+        val auth = authentication ?: return
+        val current = auth.state.value
+        if (!current.initialized && !current.failed) {
+            withTimeoutOrNull(timeoutMillis) { auth.awaitInitialized() }
+        }
+    }
+
+    private suspend fun readAuthorizedLocked(): StatusChatsWidgetSnapshot? {
+        if (pendingClear && store.hasCachedValue && store.peekCached() == null) {
+            clearLocked(notify = false)
+            return null
+        }
+        val auth = authentication
+        if (auth != null) {
+            val beforeRead = auth.state.value
+            if (!beforeRead.initialized || beforeRead.failed) return null
+        }
+        val snapshot = store.read() ?: return null
+        if (auth == null) return snapshot
+        val latestAuth = auth.state.value
+        if (!latestAuth.initialized || latestAuth.failed) return null
+        if (latestAuth.authorizesWidgetSnapshot(snapshot)) return snapshot
+        clearLocked()
+        return null
+    }
+
+    private suspend fun clearLocked(notify: Boolean = true): Boolean =
+        withContext(NonCancellable) {
+            val persisted = store.clear()
+            lastPublishedKey = null
+            cleared = persisted
+            pendingClear = !persisted
+            if (notify) onChanged(null)
+            persisted
+        }
 }

@@ -13,30 +13,50 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ClerkNativeAuthServiceTest {
+    private val activated = mutableListOf<String>()
+    private val browserProviders = mutableListOf<OAuthProvider>()
+    private var oneTapCalls = 0
+
+    private fun completeSignIn(name: String) =
+        ClerkResult.success(
+            OAuthResult(
+                signIn =
+                    SignIn(
+                        id = "sia_$name",
+                        status = SignIn.Status.COMPLETE,
+                        createdSessionId = "sess_$name",
+                    ),
+            ),
+        )
+
+    private fun apiFailure(vararg errors: Error) =
+        ClerkResult.apiFailure(ClerkErrorResponse(errors = errors.toList()))
+
+    private suspend fun unexpectedBrowser(provider: OAuthProvider): Nothing {
+        browserProviders += provider
+        error("Unexpected browser OAuth for $provider")
+    }
+
+    private suspend fun unexpectedOneTap(): Nothing {
+        oneTapCalls++
+        error("Unexpected Google One Tap")
+    }
+
+    private suspend fun activate(id: String): ClerkResult<Any, ClerkErrorResponse> {
+        activated += id
+        return ClerkResult.success(Unit)
+    }
+
     @Test
     fun googleOneTapCompletesSignInAndActivatesSessionWithoutBrowserOAuth() = runTest {
-        val activated = mutableListOf<String>()
-        var browserCalls = 0
         var activeSessionId: String? = null
         val service =
             ClerkNativeAuthService(
                 googleOneTapEnabled = { true },
                 signInWithGoogleOneTap = {
-                    ClerkResult.success(
-                        OAuthResult(
-                            signIn =
-                                SignIn(
-                                    id = "sia_complete",
-                                    status = SignIn.Status.COMPLETE,
-                                    createdSessionId = "sess_google",
-                                ),
-                        ),
-                    )
+                    completeSignIn("google")
                 },
-                signInWithOAuth = {
-                    browserCalls++
-                    error("Browser OAuth should not be called")
-                },
+                signInWithOAuth = ::unexpectedBrowser,
                 currentSessionId = { activeSessionId },
                 activateSession = { sessionId ->
                     activated += sessionId
@@ -47,12 +67,12 @@ class ClerkNativeAuthServiceTest {
 
         assertEquals(NativeAuthResult.Complete, service.startProvider(GoogleProvider))
         assertEquals(listOf("sess_google"), activated)
-        assertEquals(0, browserCalls)
+        assertEquals(emptyList<OAuthProvider>(), browserProviders)
 
         // When Clerk already switched to the created session, setActive is skipped.
         assertEquals(NativeAuthResult.Complete, service.startProvider(GoogleProvider))
         assertEquals(listOf("sess_google"), activated)
-        assertEquals(0, browserCalls)
+        assertEquals(emptyList<OAuthProvider>(), browserProviders)
     }
 
     @Test
@@ -83,17 +103,13 @@ class ClerkNativeAuthServiceTest {
                     ),
                 ),
             )
-        val activated = mutableListOf<String>()
         val service =
             ClerkNativeAuthService(
                 googleOneTapEnabled = { true },
                 signInWithGoogleOneTap = { ClerkResult.success(outcomes.removeFirst()) },
-                signInWithOAuth = { error("Browser OAuth should not be called") },
+                signInWithOAuth = ::unexpectedBrowser,
                 currentSessionId = { null },
-                activateSession = { sessionId ->
-                    activated += sessionId
-                    ClerkResult.success(Unit)
-                },
+                activateSession = ::activate,
             )
 
         assertEquals(
@@ -107,55 +123,35 @@ class ClerkNativeAuthServiceTest {
 
     @Test
     fun googleOneTapCancellationReturnsCancelledWithoutBrowserFallback() = runTest {
-        var browserCalls = 0
         val service =
             ClerkNativeAuthService(
                 googleOneTapEnabled = { true },
                 signInWithGoogleOneTap = {
                     ClerkResult.unknownFailure(IllegalStateException("cancelled"))
                 },
-                signInWithOAuth = {
-                    browserCalls++
-                    error("Browser OAuth should not be called on cancellation")
-                },
+                signInWithOAuth = ::unexpectedBrowser,
                 classifyGoogleOneTapFailure = { GoogleOneTapFailure.Cancelled },
             )
 
         assertEquals(NativeAuthResult.Cancelled, service.startProvider(GoogleProvider))
-        assertEquals(0, browserCalls)
+        assertEquals(emptyList<OAuthProvider>(), browserProviders)
     }
 
     @Test
     fun googleOneTapLocalFallbackInvokesBrowserOAuthAndPropagatesOutcome() = runTest {
-        val browserProviders = mutableListOf<OAuthProvider>()
         val browserResults =
             ArrayDeque<ClerkResult<OAuthResult, ClerkErrorResponse>>(
                 listOf(
-                    ClerkResult.success(
-                        OAuthResult(
-                            signIn =
-                                SignIn(
-                                    id = "sia_browser",
-                                    status = SignIn.Status.COMPLETE,
-                                    createdSessionId = "sess_browser",
-                                ),
-                        ),
-                    ),
-                    ClerkResult.apiFailure(
-                        ClerkErrorResponse(
-                            errors =
-                                listOf(
-                                    Error(
-                                        message = "Browser error",
-                                        longMessage = "Browser OAuth was rejected.",
-                                    ),
-                                ),
+                    completeSignIn("browser"),
+                    apiFailure(
+                        Error(
+                            message = "Browser error",
+                            longMessage = "Browser OAuth was rejected.",
                         ),
                     ),
                     ClerkResult.success(OAuthResult()),
                 ),
             )
-        val activated = mutableListOf<String>()
         val service =
             ClerkNativeAuthService(
                 googleOneTapEnabled = { true },
@@ -168,10 +164,7 @@ class ClerkNativeAuthServiceTest {
                 },
                 classifyGoogleOneTapFailure = { GoogleOneTapFailure.FallbackToOAuth },
                 currentSessionId = { null },
-                activateSession = { sessionId ->
-                    activated += sessionId
-                    ClerkResult.success(Unit)
-                },
+                activateSession = ::activate,
             )
 
         assertEquals(NativeAuthResult.Complete, service.startProvider(GoogleProvider))
@@ -192,30 +185,21 @@ class ClerkNativeAuthServiceTest {
         val failures =
             ArrayDeque<ClerkResult<OAuthResult, ClerkErrorResponse>>(
                 listOf(
-                    ClerkResult.apiFailure(
-                        ClerkErrorResponse(
-                            errors =
-                                listOf(
-                                    Error(
-                                        message = "Account locked",
-                                        longMessage = "Your account is locked.",
-                                        code = "user_locked",
-                                    ),
-                                ),
+                    apiFailure(
+                        Error(
+                            message = "Account locked",
+                            longMessage = "Your account is locked.",
+                            code = "user_locked",
                         ),
                     ),
                     ClerkResult.unknownFailure(IOException("offline")),
                 ),
             )
-        var browserCalls = 0
         val service =
             ClerkNativeAuthService(
                 googleOneTapEnabled = { true },
                 signInWithGoogleOneTap = { failures.removeFirst() },
-                signInWithOAuth = {
-                    browserCalls++
-                    error("Browser OAuth must not run for Clerk API or network failures")
-                },
+                signInWithOAuth = ::unexpectedBrowser,
             )
 
         assertEquals(
@@ -223,32 +207,18 @@ class ClerkNativeAuthServiceTest {
             service.startProvider(GoogleProvider),
         )
         assertEquals(NativeAuthResult.Failed(null), service.startProvider(GoogleProvider))
-        assertEquals(0, browserCalls)
+        assertEquals(emptyList<OAuthProvider>(), browserProviders)
     }
 
     @Test
     fun googleUsesBrowserOAuthDirectlyWhenOneTapIsDisabled() = runTest {
-        var oneTapCalls = 0
-        val browserProviders = mutableListOf<OAuthProvider>()
         val service =
             ClerkNativeAuthService(
                 googleOneTapEnabled = { false },
-                signInWithGoogleOneTap = {
-                    oneTapCalls++
-                    error("Google One Tap must not run when disabled")
-                },
+                signInWithGoogleOneTap = ::unexpectedOneTap,
                 signInWithOAuth = { provider ->
                     browserProviders += provider
-                    ClerkResult.success(
-                        OAuthResult(
-                            signIn =
-                                SignIn(
-                                    id = "sia_google_browser",
-                                    status = SignIn.Status.COMPLETE,
-                                    createdSessionId = "sess_google_browser",
-                                ),
-                        ),
-                    )
+                    completeSignIn("google_browser")
                 },
                 currentSessionId = { "sess_google_browser" },
             )
@@ -260,27 +230,13 @@ class ClerkNativeAuthServiceTest {
 
     @Test
     fun nonGoogleProvidersAlwaysUseBrowserOAuthDirectly() = runTest {
-        var oneTapCalls = 0
-        val browserProviders = mutableListOf<OAuthProvider>()
         val service =
             ClerkNativeAuthService(
                 googleOneTapEnabled = { true },
-                signInWithGoogleOneTap = {
-                    oneTapCalls++
-                    error("Google One Tap must not run for non-Google providers")
-                },
+                signInWithGoogleOneTap = ::unexpectedOneTap,
                 signInWithOAuth = { provider ->
                     browserProviders += provider
-                    ClerkResult.success(
-                        OAuthResult(
-                            signIn =
-                                SignIn(
-                                    id = "sia_${provider.strategy}",
-                                    status = SignIn.Status.COMPLETE,
-                                    createdSessionId = "sess_${provider.strategy}",
-                                ),
-                        ),
-                    )
+                    completeSignIn("${provider.strategy}")
                 },
                 currentSessionId = { null },
                 activateSession = { ClerkResult.success(Unit) },
@@ -326,26 +282,19 @@ class ClerkNativeAuthServiceTest {
         )
 
         val longMessageFailure =
-            ClerkResult.apiFailure(
-                ClerkErrorResponse(
-                    errors = listOf(Error(message = "Short", longMessage = "Detailed message")),
-                ),
-            )
+            apiFailure(Error(message = "Short", longMessage = "Detailed message"))
         assertEquals(
             GoogleOneTapFailure.Failed("Detailed message"),
             classifyClerkGoogleOneTapFailure(longMessageFailure),
         )
 
-        val shortMessageFailure =
-            ClerkResult.apiFailure(
-                ClerkErrorResponse(errors = listOf(Error(message = "Short only"))),
-            )
+        val shortMessageFailure = apiFailure(Error(message = "Short only"))
         assertEquals(
             GoogleOneTapFailure.Failed("Short only"),
             classifyClerkGoogleOneTapFailure(shortMessageFailure),
         )
 
-        val emptyApiFailure = ClerkResult.apiFailure(ClerkErrorResponse(errors = emptyList()))
+        val emptyApiFailure = apiFailure()
         assertEquals(
             GoogleOneTapFailure.Failed(null),
             classifyClerkGoogleOneTapFailure(emptyApiFailure),

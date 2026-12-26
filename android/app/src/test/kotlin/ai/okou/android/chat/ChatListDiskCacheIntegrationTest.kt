@@ -506,8 +506,7 @@ internal class ChatListDiskCacheIntegrationTest : ChatListWorkspaceTestFixture()
                     Thread.currentThread().name.startsWith("DefaultDispatcher") &&
                         holdWrite.compareAndSet(true, false)
                 ) {
-                    entered.complete(Unit)
-                    release.await()
+                    entered.signalAndAwait { release.await() }
                 }
                 true
             }

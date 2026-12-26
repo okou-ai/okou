@@ -229,8 +229,7 @@ class ConnectorConversationModelTest {
                             sibling.phase == Phase.Ready && !sibling.needsPolicyChange
                         } == true
                 }
-            runCurrent()
-            assertEquals(Phase.ApplyFailed, model.entries.value[firstId]?.phase)
+            expectCurrent { assertEquals(Phase.ApplyFailed, model.entries.value[firstId]?.phase) }
             assertEquals(true, settled.getValue(siblingId).permissions.single().allowed)
             fixture.failPermissionReads = true
             realtime.emit(ChatChanges(connectorPermissions = true))
@@ -338,8 +337,7 @@ class ConnectorConversationModelTest {
             assertEquals(Phase.Ready, expired.phase)
             assertEquals(setOf(calendarPermission), expired.permissionsNeedingChange)
             assertNull(expired.selectedDuration)
-            assertEquals(1, fixture.firewallReads.size)
-            assertEquals(1, fixture.firewallWrites.size)
+            assertEachCount(1, fixture.firewallReads.size, fixture.firewallWrites.size)
         }
     }
 
@@ -587,8 +585,7 @@ class ConnectorConversationReceiptTest {
                 runStep { history.record(promptInput(id, "Check meetings")) }
                 assertEquals(Phase.Applying, policy.currentEntry(id)?.phase)
                 policy.deactivate(id)
-                history.value = UiState(thread = testConfirmedChat(CHAT_PERSONAL))
-                runCurrent()
+                runStep { history.value = UiState(thread = testConfirmedChat(CHAT_PERSONAL)) }
             }
             policy.entries.awaitConnectorFollowup(id, Followup.Sent)
             runStep { policy.retryFollowup(id) }
@@ -621,8 +618,7 @@ class ConnectorConversationReceiptTest {
             sendGate.started.await()
             runStep { history.record(promptInput(id, "Continue")) }
             model.deactivate(id)
-            history.value = UiState(thread = testConfirmedChat(CHAT_PERSONAL))
-            runCurrent()
+            runStep { history.value = UiState(thread = testConfirmedChat(CHAT_PERSONAL)) }
             runStep { sendGate.release.complete(Unit) }
             assertEquals(Followup.Sent, model.currentEntry(id)?.followup)
             runStep { model.retryFollowup(id) }
@@ -646,8 +642,7 @@ class ConnectorConversationReceiptTest {
                 model.retryFollowup(id)
                 requestGate.started.await()
                 runStep { history.record(promptInput(id, "Continue")) }
-                history.value = UiState(thread = testConfirmedChat(CHAT_PERSONAL))
-                runCurrent()
+                runStep { history.value = UiState(thread = testConfirmedChat(CHAT_PERSONAL)) }
                 model.deactivate(id)
             }
             model.activate(id, request)
@@ -796,8 +791,7 @@ class ConnectorConversationReceiptTest {
                 assertEquals(2, fixture.firewallReads.size)
             }
             val settled = env.policy.entries.awaitConnectorEntry(id) { it.phase != Phase.Applying }
-            runCurrent()
-            assertEquals(Phase.Applied, settled.phase)
+            expectCurrent { assertEquals(Phase.Applied, settled.phase) }
             assertEquals(Followup.Revoked, settled.followup)
             assertTrue(settled.permissions.all { it.allowed == true })
             // Recheck the batch only if a second write still needs to be made.
@@ -979,8 +973,7 @@ class ConnectorConversationAuthorizationTest {
             server.dispatcher =
                 object : Dispatcher() {
                     override fun dispatch(request: RecordedRequest): MockResponse {
-                        started.countDown()
-                        gate.await(5, TimeUnit.SECONDS)
+                        started.signalAndAwait { gate.await(5, TimeUnit.SECONDS) }
                         return MockResponse().setResponseCode(503)
                     }
                 }
@@ -1054,7 +1047,6 @@ private suspend fun ConnectorApi.denyCalendarAccount(account: String) =
 private fun permissionRequest(
     vararg items: Permission,
     prompt: String? = null,
-    batch: Boolean = items.size > 1,
 ) =
     ConnectorConversationRequest(
         threadId,
@@ -1063,7 +1055,7 @@ private fun permissionRequest(
             items.asList(),
             allow = true,
             duration = PermissionDuration.Hour,
-            batch = batch,
+            batch = items.size > 1,
         ),
     )
 

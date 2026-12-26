@@ -65,13 +65,11 @@ class ArtifactCatalogRefreshTest {
                 started.await()
                 repeat(3) { changes.emit(change) }
                 runCurrent()
-                releaseFirst.countDown()
-                following.await()
+                releaseFirst.signalAndAwait { following.await() }
                 assertTrue(api.cancelledRequests.tryReceive().isFailure)
                 assertEquals(ArtifactCatalogRead.Refreshing, catalog.value.reading)
                 assertEquals("confirmed", catalog.value.page?.items?.single()?.id)
-                assertNull(catalog.value.failedRead)
-                assertNull(catalog.value.refreshFailure)
+                assertAllNull(catalog.value.failedRead, catalog.value.refreshFailure)
                 assertTrue(failures.isEmpty())
 
                 releaseFollowUp.countDown()
@@ -126,8 +124,7 @@ class ArtifactCatalogRefreshTest {
                 runCurrent()
                 val previous = model.observeCatalog(chat).value
                 assertEquals("confirmed", previous.page?.items?.single()?.id)
-                assertNull(previous.reading)
-                assertNull(previous.refreshFailure)
+                assertAllNull(previous.reading, previous.refreshFailure)
                 assertEquals(1, requests.get())
                 assertTrue(api.cancelledRequests.tryReceive().isFailure)
             }
@@ -168,9 +165,7 @@ class ArtifactCatalogRefreshTest {
                 release.countDown()
                 val denied = catalog.first { it.failedRead == ArtifactCatalogFailure.Denied }
                 runCurrent()
-                assertNull(denied.page)
-                assertNull(denied.refreshFailure)
-                assertNull(catalog.value.reading)
+                assertAllNull(denied.page, denied.refreshFailure, catalog.value.reading)
                 assertEquals(1, requests.get())
                 assertTrue(api.cancelledRequests.tryReceive().isFailure)
                 if (status == 401) {
@@ -209,8 +204,7 @@ class ArtifactCatalogRefreshTest {
     fun aNewWorkspaceCursorRetiresTheFailedPage() =
         refreshAfterFailedAppend(ArtifactQuery(), firstPage("changed")) { state ->
             assertEquals("changed", state.page?.nextCursor)
-            assertNull(state.failedRead)
-            assertNull(state.refreshFailure)
+            assertAllNull(state.failedRead, state.refreshFailure)
         }
 
     @Test

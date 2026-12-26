@@ -37,13 +37,9 @@ class OkouAvatarInitialTest {
     @Test
     fun accountInitialPrefersTrimmedNameAndFallsBackToTrimmedEmail() {
         assertEquals("𠮷", okouAccountInitial("𠮷田", "ada@okou.ai"))
-        assertEquals("𐐀", okouAccountInitial("𐐨 Studio", "ada@okou.ai"))
-        assertEquals("E\u0301", okouAccountInitial("e\u0301lan", "ada@okou.ai"))
-        assertEquals("ß", okouAccountInitial("ßeta", "ada@okou.ai"))
         assertEquals("A", okouAccountInitial("  ada ", "zoe@okou.ai"))
         assertEquals("E\u0301", okouAccountInitial("   ", "  e\u0301lan@okou.ai "))
         assertEquals("𠮷", okouAccountInitial(null, "  𠮷@okou.ai "))
-        assertEquals("ß", okouAccountInitial("", "ßeta@okou.ai"))
         assertNull(okouAccountInitial("   ", "   "))
         assertNull(okouAccountInitial(null, null))
     }

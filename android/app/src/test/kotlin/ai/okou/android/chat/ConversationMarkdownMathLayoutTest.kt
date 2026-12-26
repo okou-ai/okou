@@ -268,8 +268,7 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
 
         // Inward drag scrolls the formula without paging.
         mathScroll.performTouchInput { swipeLeft() }
-        compose.waitForIdle()
-        assertEquals(1, settledPage)
+        compose.expectAfterIdle { assertEquals(1, settledPage) }
         assertTrue(range().value() > 0f)
 
         // Dragging/flinging across the far edge in one gesture stays on Page 1.
@@ -279,8 +278,7 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
         }
         compose.waitForIdle()
         mathScroll.performTouchInput { swipeLeft(durationMillis = 120) }
-        compose.waitForIdle()
-        assertEquals(1, settledPage)
+        compose.expectAfterIdle { assertEquals(1, settledPage) }
         assertEquals(range().maxValue(), range().value(), 1f)
 
         // A fresh swipe started at the far edge hands off to Page 2 (narrow formula).
@@ -304,8 +302,7 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
         mathScroll.performSemanticsAction(SemanticsActions.ScrollBy) {
             assertTrue(it(-20_000f, 0f))
         }
-        compose.waitForIdle()
-        assertEquals(0f, range().value(), 1f)
+        compose.expectAfterIdle { assertEquals(0f, range().value(), 1f) }
         mathScroll.performTouchInput { swipeRight() }
         awaitSettled(0)
     }

@@ -22,28 +22,13 @@ class ArtifactLinkAccessTest {
     @Test
     fun backgroundRefreshKeepsConfirmedAccessUsableAndUpdatesSilently() = runTest {
         val id = artifactId(101)
-        val secondGate = LatchGate()
-        val reads = AtomicInteger()
-        withFileEditor(
-            id = id,
-            onFinally = { secondGate.release.countDown() },
-            visibility = {
-                when (reads.incrementAndGet()) {
-                    1 -> filePolicy(id, "private")
-                    else -> {
-                        secondGate.hold(10)
-                        filePolicy(id, "public", "viewer")
-                    }
-                }
-            },
-        ) { editor ->
+        withBlockedReload(id, reload = { filePolicy(id, "public", "viewer") }) { editor, secondGate
+            ->
             val first = editor.refreshReady()
             assertEquals(ArtifactAudience.PRIVATE, first.usable?.audience)
             assertFalse(first.refreshing)
 
-            editor.refresh()
-            testScheduler.runCurrent()
-            assertTrue(secondGate.started.await(10, TimeUnit.SECONDS))
+            startRefresh(editor, secondGate)
             val inFlight = editor.state.value
             assertEquals(ArtifactLinkPhase.Ready, inFlight.phase)
             assertTrue(inFlight.refreshing)
@@ -94,8 +79,7 @@ class ArtifactLinkAccessTest {
                 editor.refreshReady()
                 editor.refresh()
                 val revoked = editor.state.first { it.phase == ArtifactLinkPhase.Unavailable }
-                assertNull(revoked.confirmed)
-                assertNull(revoked.usable)
+                assertAllNull(revoked.confirmed, revoked.usable)
                 assertFalse(revoked.refreshing)
             }
         }
@@ -125,8 +109,7 @@ class ArtifactLinkAccessTest {
 
             editor.refresh()
             val failed = editor.state.first { it.phase == ArtifactLinkPhase.ReadFailed }
-            assertNull(failed.confirmed)
-            assertNull(failed.usable)
+            assertAllNull(failed.confirmed, failed.usable)
             assertFalse(failed.refreshing)
         }
     }
@@ -134,23 +117,11 @@ class ArtifactLinkAccessTest {
     @Test
     fun unconfirmedSaveForcesBlockingReloadOnNextRefresh() = runTest {
         val id = artifactId(105)
-        val secondReadGate = LatchGate()
-        val reads = AtomicInteger()
-        withFileEditor(
-            id = id,
-            onFinally = { secondReadGate.release.countDown() },
-            visibility = { request ->
-                when {
-                    request.method == "PATCH" ->
-                        MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
-                    reads.incrementAndGet() == 1 -> filePolicy(id, "private")
-                    else -> {
-                        secondReadGate.hold(10)
-                        filePolicy(id, "public")
-                    }
-                }
-            },
-        ) { editor ->
+        withBlockedReload(
+            id,
+            reload = { filePolicy(id, "public") },
+            save = { MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST) },
+        ) { editor, secondReadGate ->
             editor.refreshReady()
             editor.select(ArtifactAudience.PUBLIC)
             editor.save()
@@ -158,9 +129,7 @@ class ArtifactLinkAccessTest {
             assertTrue(failed.accessUnconfirmed)
             assertNull(failed.usable)
 
-            editor.refresh()
-            testScheduler.runCurrent()
-            assertTrue(secondReadGate.started.await(10, TimeUnit.SECONDS))
+            startRefresh(editor, secondReadGate)
             val reloading = editor.state.value
             assertEquals(ArtifactLinkPhase.Loading, reloading.phase)
             assertFalse(reloading.refreshing)
@@ -176,27 +145,14 @@ class ArtifactLinkAccessTest {
     @Test
     fun saveCancelsInFlightBackgroundRefreshAndIgnoresStaleResult() = runTest {
         val id = artifactId(106)
-        val refreshGate = LatchGate()
-        val reads = AtomicInteger()
-        withFileEditor(
-            id = id,
-            onFinally = { refreshGate.release.countDown() },
-            visibility = { request ->
-                when {
-                    request.method == "PATCH" -> filePolicy(id, "public")
-                    reads.incrementAndGet() == 1 -> filePolicy(id, "private")
-                    else -> {
-                        refreshGate.hold(10)
-                        filePolicy(id, "private")
-                    }
-                }
-            },
-        ) { editor ->
+        withBlockedReload(
+            id,
+            reload = { filePolicy(id, "private") },
+            save = { filePolicy(id, "public") },
+        ) { editor, refreshGate ->
             editor.refreshReady()
 
-            editor.refresh()
-            testScheduler.runCurrent()
-            assertTrue(refreshGate.started.await(10, TimeUnit.SECONDS))
+            startRefresh(editor, refreshGate)
             assertTrue(editor.state.value.refreshing)
 
             editor.select(ArtifactAudience.PUBLIC)
@@ -234,9 +190,7 @@ class ArtifactLinkAccessTest {
             editor.refreshReady()
 
             // Same server state preserves active draft edit.
-            editor.refresh()
-            testScheduler.runCurrent()
-            assertTrue(refreshGate.started.await(10, TimeUnit.SECONDS))
+            startRefresh(editor, refreshGate)
             editor.selectRole(ArtifactAudienceRole.EDITOR)
             val editorDraft =
                 ArtifactAccessDraft(ArtifactAudience.PUBLIC, ArtifactAudienceRole.EDITOR)
@@ -469,44 +423,57 @@ class ArtifactLinkAccessTest {
 
     @Test
     fun resolveQuoteMetadataSupportsChatAttachmentAndAuthenticatedFileWithoutArtifactId() {
-        val attachmentId =
-            ChatAttachmentReference("file-att-1", "notes.txt", "text/plain").attachmentPreviewId()
-        val attachmentPreview =
-            ArtifactPreviewState(
-                id = attachmentId,
-                item = ArtifactItem(attachmentId, "notes.txt", ArtifactKind.File, null),
-                access =
-                    ArtifactAccess(
-                        url = "https://cdn.okou.io/notes.txt".toHttpUrl(),
-                        type = "text/plain",
-                        name = "notes.txt",
-                        fileId = "file-att-1",
-                    ),
-            )
-        val expected = ArtifactQuoteMetadata(fileId = "file-att-1", filenameSnapshot = "notes.txt")
-        assertEquals(expected, attachmentPreview.resolveQuoteMetadata())
-
-        val authFileLink =
-            "https://app.okou.ai/api/web/file-url?file_id=file-auth-1&filename=report.json"
-        val authFilePreview =
-            ArtifactPreviewState(
-                id = authFileLink,
-                item = ArtifactItem(authFileLink, "report.json", ArtifactKind.File, null),
-                access =
-                    ArtifactAccess(
-                        url = "https://cdn.okou.io/report.json".toHttpUrl(),
-                        type = "application/json",
-                        name = "report.json",
-                        fileId = "file-auth-1",
-                    ),
-            )
-        val expectedValue =
-            ArtifactQuoteMetadata(fileId = "file-auth-1", filenameSnapshot = "report.json")
-        assertEquals(expectedValue, authFilePreview.resolveQuoteMetadata())
+        fun check(id: String, name: String, type: String, fileId: String) {
+            val preview =
+                previewWithAccess(
+                    id,
+                    name,
+                    url = "https://cdn.okou.io/$name",
+                    type = type,
+                    fileId = fileId,
+                )
+            assertEquals(id, ArtifactQuoteMetadata(fileId, name), preview.resolveQuoteMetadata())
+        }
+        val attachment = ChatAttachmentReference("file-att-1", "notes.txt", "text/plain")
+        check(attachment.attachmentPreviewId(), "notes.txt", "text/plain", "file-att-1")
+        val link = "https://app.okou.ai/api/web/file-url?file_id=file-auth-1&filename=report.json"
+        check(link, "report.json", "application/json", "file-auth-1")
     }
 
     private fun artifactId(suffix: Int) =
         "10000000-1000-4000-8000-${suffix.toString().padStart(12, '0')}"
+
+    private fun TestScope.startRefresh(editor: ArtifactLinkEditor, gate: LatchGate) {
+        editor.refresh()
+        testScheduler.runCurrent()
+        assertTrue(gate.started.await(10, TimeUnit.SECONDS))
+    }
+
+    private suspend fun TestScope.withBlockedReload(
+        id: String,
+        reload: () -> MockResponse,
+        save: (() -> MockResponse)? = null,
+        block: suspend (ArtifactLinkEditor, LatchGate) -> Unit,
+    ) {
+        val gate = LatchGate()
+        val reads = AtomicInteger()
+        withFileEditor(
+            id,
+            onFinally = { gate.release.countDown() },
+            visibility = { request ->
+                when {
+                    save != null && request.method == "PATCH" -> save()
+                    reads.incrementAndGet() == 1 -> filePolicy(id, "private")
+                    else -> {
+                        gate.hold(10)
+                        reload()
+                    }
+                }
+            },
+        ) { editor ->
+            block(editor, gate)
+        }
+    }
 
     private suspend fun TestScope.withFileEditor(
         id: String,

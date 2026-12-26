@@ -36,7 +36,7 @@ internal fun BankingConversationCard(
         request = block.request,
         card = card,
         model = model,
-        modifier = modifier,
+        modifier = modifier.then(focus.focusTracker),
         reviewFocusRequester = focus.requester,
         onReview = { focus.open(BankingReview(model, key, block.request)) },
     )

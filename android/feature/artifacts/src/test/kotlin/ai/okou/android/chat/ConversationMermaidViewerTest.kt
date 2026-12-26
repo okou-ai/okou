@@ -133,8 +133,7 @@ internal class ConversationMermaidViewerTest : ArtifactPreviewFixture() {
         runBlocking {
             val preview = checkNotNull(renderer.render(wide).bitmap)
             val larger = checkNotNull(renderer.renderViewer(wide))
-            assertTrue(preview.width <= 2560)
-            assertTrue(larger.width in 2561..4096)
+            assertAllTrue(preview.width <= 2560, larger.width in 2561..4096)
             assertTrue(larger.width * larger.height <= 4_000_000)
             assertSame(preview, renderer.cached(wide)?.bitmap)
         }

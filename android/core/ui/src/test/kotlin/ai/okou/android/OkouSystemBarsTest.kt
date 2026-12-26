@@ -39,7 +39,10 @@ class OkouSystemBarsTest : CoreUiActivityFixture() {
     }
 
     @Test
-    fun phoneSheetWithoutWrappingSurfaceSyncsSystemBarsAndContentColor() {
+    fun phoneSheetWithoutWrappingSurfaceSyncsSystemBarsAndContentColor() =
+        checkSheetTheme(phone = true)
+
+    private fun checkSheetTheme(phone: Boolean) {
         val dark = mutableStateOf(true)
         lateinit var modalWindow: Window
         var observedContent = Color.Unspecified
@@ -47,7 +50,7 @@ class OkouSystemBarsTest : CoreUiActivityFixture() {
         compose.setContent {
             OkouTheme(dark.value) {
                 // Verify SettingsModal never inherits outer LocalContentColor into sheet or bars.
-                CompositionLocalProvider(LocalContentColor provides Color.Black) {
+                val sheet: @Composable () -> Unit = {
                     SettingsSheet(title = "App updates", onDismiss = {}) {
                         CaptureDialogWindow { modalWindow = it }
                         observedContent = LocalContentColor.current
@@ -55,6 +58,12 @@ class OkouSystemBarsTest : CoreUiActivityFixture() {
                         Text("Up to date")
                     }
                 }
+                if (phone)
+                    CompositionLocalProvider(
+                        LocalContentColor provides Color.Black,
+                        content = sheet,
+                    )
+                else sheet()
             }
         }
 
@@ -62,12 +71,12 @@ class OkouSystemBarsTest : CoreUiActivityFixture() {
             val bars = WindowCompat.getInsetsController(modalWindow, modalWindow.decorView)
             assertEquals(lightBars, bars.isAppearanceLightStatusBars)
             assertEquals(lightBars, bars.isAppearanceLightNavigationBars)
-            assertFalse(modalWindow.isNavigationBarContrastEnforced)
+            if (phone) assertFalse(modalWindow.isNavigationBarContrastEnforced)
             assertEquals(expectedOnSurface, observedContent)
         }
 
         assertSheetTheme(lightBars = false)
-        assertNotEquals(Color.Black, observedContent)
+        if (phone) assertNotEquals(Color.Black, observedContent)
         compose.runOnIdle { dark.value = false }
         assertSheetTheme(lightBars = true)
     }
@@ -103,33 +112,7 @@ class OkouSystemBarsTest : CoreUiActivityFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w1180dp-h820dp")
-    fun wideCenteredModalSyncsSystemBarAppearanceAndContentColor() {
-        val dark = mutableStateOf(true)
-        lateinit var modalWindow: Window
-        var observedContent = Color.Unspecified
-        var expectedOnSurface = Color.Unspecified
-        compose.setContent {
-            OkouTheme(dark.value) {
-                SettingsSheet(title = "App updates", onDismiss = {}) {
-                    CaptureDialogWindow { modalWindow = it }
-                    observedContent = LocalContentColor.current
-                    expectedOnSurface = MaterialTheme.colorScheme.onSurface
-                    Text("Up to date")
-                }
-            }
-        }
-
-        fun assertWideTheme(lightBars: Boolean) = compose.runOnIdle {
-            val bars = WindowCompat.getInsetsController(modalWindow, modalWindow.decorView)
-            assertEquals(lightBars, bars.isAppearanceLightStatusBars)
-            assertEquals(lightBars, bars.isAppearanceLightNavigationBars)
-            assertEquals(expectedOnSurface, observedContent)
-        }
-
-        assertWideTheme(lightBars = false)
-        compose.runOnIdle { dark.value = false }
-        assertWideTheme(lightBars = true)
-    }
+    fun wideCenteredModalSyncsSystemBarAppearanceAndContentColor() = checkSheetTheme(phone = false)
 
     @Test
     fun activityEnableOkouEdgeToEdgeFollowsDarkModeWithoutNavBarContrastScrim(): Unit =

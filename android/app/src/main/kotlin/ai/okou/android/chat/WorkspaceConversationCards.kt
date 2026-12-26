@@ -18,8 +18,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.res.painterResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -241,8 +245,14 @@ internal fun ConnectorConversationCard(
         return
     }
     val id = remember(block, messageKey) { connectorConversationId(block, messageKey) }
-    ConnectorConversationCard(id, block.request, stores, modifier) { busy, enabled ->
-        val focus = rememberCardOverlayFocus(cards, id, busy, enabled)
+    var hasFocus by remember(id) { mutableStateOf(false) }
+    ConnectorConversationCard(
+        id,
+        block.request,
+        stores,
+        modifier.onFocusChanged { hasFocus = it.hasFocus },
+    ) { busy, enabled ->
+        val focus = rememberCardOverlayFocus(cards, id, busy, enabled, hasFocus = { hasFocus })
         ConnectorCardFocus(
             requester = focus.requester,
             trackAuthorization = { open ->
@@ -307,7 +317,7 @@ internal fun RemoteDeviceConversationCard(
         request = request,
         cardState = cardState,
         model = model,
-        modifier = modifier,
+        modifier = reviewFocus?.let { modifier.then(it.focusTracker) } ?: modifier,
         reviewFocusRequester = reviewFocus?.requester,
         onReviewBatch = reviewFocus?.let { focus -> { focus.open(RemoteBatch(request)) } },
     )
@@ -340,7 +350,7 @@ internal fun BrowserUserActionConversationCard(
         request = request,
         entry = entry,
         model = model,
-        modifier = modifier,
+        modifier = modifier.then(focus.focusTracker),
         openFocusRequester = focus.requester,
         onOpen = { focus.open(Browser(request)) },
     )

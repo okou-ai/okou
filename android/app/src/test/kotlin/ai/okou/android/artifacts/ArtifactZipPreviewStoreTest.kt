@@ -339,8 +339,7 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
             assertTrue(store.overlays.zipEntryStack.isEmpty())
             assertExtractionDirectoryRemoved(evicted)
 
-            unavailable.value = emptySet()
-            runCurrent()
+            runStep { unavailable.value = emptySet() }
             model.select(null)
             val dismissed = openAndExtract()
             model.select(null)
@@ -521,8 +520,7 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
             model.previewStore.prepareNeighbors(visit, index = 1, ready = true)
             assertNull(model.await<ArtifactContent.PreparedFile>(localId).access?.save)
             assertNull(model.await<ArtifactContent.PreparedFile>(corruptId).access?.save)
-            assertEquals(0, localDownloads.get())
-            assertEquals(0, corruptDownloads.get())
+            assertEachCount(0, localDownloads.get(), corruptDownloads.get())
 
             visit.selectedIndex = 0
             model.select(localId, localItem)
@@ -712,8 +710,7 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
             )
             assertNotNull(model.previewStore.overlays.sqliteTableOverlay)
 
-            unavailable.value = setOf(CHAT_PERSONAL)
-            runCurrent()
+            runStep { unavailable.value = setOf(CHAT_PERSONAL) }
             assertNull(model.previewStore.overlays.sqliteTableOverlay)
         }
     }

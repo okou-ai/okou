@@ -60,13 +60,11 @@ internal class ComposerChromeProfileTest : ChatComposerModelTestFixture() {
             val reopened = openIdle(create, replace = true)
             assertEquals(expected, reopened.uiState.value.draft(existing)?.messageParts())
             service.write = { throw httpError(422) }
-            reopened.send(existing)
-            runCurrent()
+            runStep { reopened.send(existing) }
             val rejected = reopened.messages().single()
             assertEquals(TextDisposition.Rejected, rejected.disposition)
             service.write = { AcceptedInput(CHAT_PERSONAL) }
-            reopened.retryRejectedSend(CHAT_PERSONAL, rejected.eventId)
-            advanceUntilIdle()
+            settleAfter { reopened.retryRejectedSend(CHAT_PERSONAL, rejected.eventId) }
             val original = service.requests.first()
             assertEquals(listOf(original, original), service.requests)
             assertEquals(
@@ -167,8 +165,7 @@ internal class ComposerChromeProfileTest : ChatComposerModelTestFixture() {
             assertEquals(shiftedMention, editedGap.mentions)
             assertEquals(shiftedMention, editedNote.mentions)
             model.edit(existing, editedGap, gap.id)
-            model.edit(existing, editedNote, quote.id)
-            advanceUntilIdle()
+            settleAfter { model.edit(existing, editedNote, quote.id) }
 
             val expected =
                 document(
@@ -188,8 +185,7 @@ internal class ComposerChromeProfileTest : ChatComposerModelTestFixture() {
             assertEquals(shiftedMention, restored.textGaps.first().mentions)
             assertEquals(shiftedMention, restored.feedbackBlocks.single().noteMentions)
 
-            reopened.send(existing)
-            advanceUntilIdle()
+            settleAfter { reopened.send(existing) }
             val sent = service.requests.single()
             val jsonArray = JsonArray(checkNotNull(expected))
             assertEquals(jsonArray, Json.encodeToJsonElement(sent.userMessage).jsonObject["parts"])
@@ -208,8 +204,7 @@ internal class ComposerChromeProfileTest : ChatComposerModelTestFixture() {
             assertEquals(ComposerSync.Unsupported, bodyModel.sync())
             assertEquals("", bodyModel.entry().text)
             assertEquals(bodyDraft, service.drafts.getValue(remote))
-            bodyModel.edit(existing, "Local edit")
-            advanceUntilIdle()
+            settleAfter { bodyModel.edit(existing, "Local edit") }
             assertEquals(ComposerSync.Unsupported, bodyModel.sync())
             assertEquals(bodyDraft, service.drafts.getValue(remote))
 
@@ -222,8 +217,7 @@ internal class ComposerChromeProfileTest : ChatComposerModelTestFixture() {
             assertEquals(ComposerSync.Unsupported, noteModel.sync(noteTarget))
             assertEquals("", noteModel.entry(noteTarget).text)
             assertEquals(noteDraft, service.drafts.getValue(noteRemote))
-            noteModel.edit(noteTarget, "Local edit")
-            advanceUntilIdle()
+            settleAfter { noteModel.edit(noteTarget, "Local edit") }
             assertEquals(ComposerSync.Unsupported, noteModel.sync(noteTarget))
             assertEquals(noteDraft, service.drafts.getValue(noteRemote))
             assertTrue(service.saves.isEmpty())

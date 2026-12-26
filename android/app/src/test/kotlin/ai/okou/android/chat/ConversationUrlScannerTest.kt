@@ -1,10 +1,12 @@
 package ai.okou.android.chat
 
+import ai.okou.android.BuildConfig
 import ai.okou.android.chat.ConnectorConversationAction as CardAction
 import ai.okou.android.chat.ConversationActionBlock as ActionBlock
 import ai.okou.android.chat.ExternalConversationActionBlock as ExternalBlock
 import ai.okou.android.connectors.PermissionDuration
 import java.util.Locale
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.commonmark.node.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -34,6 +36,11 @@ internal abstract class ConversationLinkFixture {
 
     protected fun bareLinks(source: String): List<BareConversationLink> =
         markdownNodes(source).filterIsInstance<BareConversationLink>()
+
+    protected fun assertWebPath(path: String) {
+        val url = if (path.startsWith("/")) "${BuildConfig.WEB_ORIGIN}$path" else path
+        assertEquals(path, ConversationLink.Web(url.toHttpUrl()), conversationLink(path))
+    }
 
     protected fun action(url: String) = classifyConversationActionUrl(url, actionContext)
 
@@ -527,14 +534,23 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
                 "/chats/${threadId.uppercase()}#gmail-attachment",
                 "https://app.okou.ai$relative",
                 "https://pr-42-app.vm7.ai$relative",
-            )) assertEquals(ExternalBlock.GmailAttachment(valid), action(valid))
+            )) {
+            assertEquals(ExternalBlock.GmailAttachment(valid), action(valid))
+            assertWebPath(valid)
+        }
+        for (path in
+            listOf(
+                "/chats/$threadId/#gmail-attachment",
+                "/chats/$threadId?from=chat#gmail-attachment",
+            )) {
+            assertNull(path, action(path))
+            assertWebPath(path)
+        }
 
         for (ignored in
             listOf(
                 "/chats/$otherThreadId#gmail-attachment",
                 "/chats/not-a-uuid#gmail-attachment",
-                "/chats/$threadId/#gmail-attachment",
-                "/chats/$threadId?foo=1#gmail-attachment",
                 "/chats/$threadId?#gmail-attachment",
                 "/chats/$threadId#gmail%2Dattachment",
                 "/chats/$threadId#GMAIL-ATTACHMENT",

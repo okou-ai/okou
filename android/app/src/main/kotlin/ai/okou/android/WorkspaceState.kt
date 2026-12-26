@@ -253,7 +253,7 @@ internal class WorkspaceChromeState(
     var searchEntryFocused by mutableStateOf(false)
     var restoreSearchFocus by mutableStateOf(false)
     var restoreSettingsFocus by mutableStateOf(false)
-    var restoreConversationActionsFocus by mutableStateOf(false)
+    var restoreConversationActionsThreadId by mutableStateOf<String?>(null)
     var composerOverlayDismiss by mutableIntStateOf(0)
     var shareEpoch by mutableIntStateOf(0)
 

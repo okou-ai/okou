@@ -59,8 +59,7 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
             advance(96)
             val during = neighbor.bounds().top
             assertTrue(during < original)
-            advance(200)
-            assertTrue(neighbor.bounds().top < during)
+            advanceAndExpect(200) { assertTrue(neighbor.bounds().top < during) }
             outgoing.assertDoesNotExist()
         }
     }
@@ -320,8 +319,7 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
             val diagnostic = "Expected return: $release, $during, $start"
             assertTrue(diagnostic, release < during && during < start)
             row.swipeLeft(durationMillis = 48)
-            advance(200)
-            assertEquals(start, row.bounds().left)
+            advanceAndExpect(200) { assertEquals(start, row.bounds().left) }
             assertIdleEmpty("Return swipe opened", opened)
         }
         row.tap()
@@ -340,8 +338,7 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
         val start = row.bounds().left
         compose.runWithManualClock {
             row.swipeLeft(40.dp)
-            advance(64)
-            assertTrue(row.bounds().left < start)
+            advanceAndExpect(64) { assertTrue(row.bounds().left < start) }
             row.interruptReturnWithDrag(300) { assertEquals(start, row.bounds().left) }
             assertIdleEmpty("Short swipe return opened", opened)
         }
@@ -612,8 +609,7 @@ internal class ChatListClippedSwipeTest : ChatListInteractionFixture() {
         val state = showProjectPair(pin(), ChatListFilter.Inbox, extraRows = 2)
         // Scroll to the list end, where the pin is the clipped first row.
         chatList().performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, 320f)) }
-        compose.waitForIdle()
-        assertTrue(!chatListState.canScrollForward)
+        compose.expectAfterIdle { assertTrue(!chatListState.canScrollForward) }
         val initialPin = requireClippedItem(MENU_CHAT_C, "pin")
         val pinRow = chatNode(MENU_CHAT_C)
         val pinFrames = ItemFrames(MENU_CHAT_C, active = false)
@@ -886,8 +882,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         setChatListContent(mutableStateOf(networkList(chat(MENU_CHAT_A, "Chat A"))), fontScale = 2f)
         longClickChat(MENU_CHAT_A)
         assertMissing("Rename", "Delete chat")
-        text("Manage chat").scrollAndAssertDisplayed().performClick()
-        assertMissing("Pin chat")
+        text("Manage chat").scrollAndAssertDisplayed().clickAndExpect { assertMissing("Pin chat") }
         assertDisplayed("Rename")
         text("Delete chat").scrollAndAssertDisplayed()
     }
@@ -899,8 +894,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
             val uiState = mutableStateOf(loaded.withUpdates(projectList = ProjectListUiState()))
             setChatListContent(uiState)
             longClickChat(MENU_CHAT_A)
-            text("Manage chat").performClick()
-            assertMissing("Move to project")
+            text("Manage chat").clickAndExpect { assertMissing("Move to project") }
             text("Delete chat").focus().assertIsFocused()
 
             uiState.setOnIdle(loaded)
@@ -913,8 +907,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         val uiState = mutableStateOf(networkList(chat(MENU_CHAT_A, " ")))
         setChatListContent(uiState)
         longClickChat(MENU_CHAT_A)
-        text("Manage chat").performClick()
-        assertDisplayedWithout("Rename", "Status")
+        text("Manage chat").clickAndExpect { assertDisplayedWithout("Rename", "Status") }
         uiState.setOnIdle(networkList(chat(MENU_CHAT_A, " \uFEFF ")))
         assertDisplayedWithout("Rename", "Status")
         uiState.setOnIdle(networkList(chat(MENU_CHAT_A, "Chat A")))
@@ -929,8 +922,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         val pin = text("Pin chat")
         longClickChat(MENU_CHAT_A)
         pin.assertIsDisplayed()
-        text("Manage chat").performClick()
-        assertDisplayed("Rename")
+        text("Manage chat").clickAndExpect { assertDisplayed("Rename") }
         assertClosesWithoutReopening(
             text("Rename"),
             {
@@ -1031,8 +1023,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         val markAllRead = text("Mark all as read")
 
         fun openFilter() {
-            filter.performClick()
-            markAllRead.assertIsDisplayed()
+            filter.clickAndExpect { markAllRead.assertIsDisplayed() }
         }
         assertMissing(desc("Settings"), desc("More actions"))
         openFilter()

@@ -387,8 +387,7 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
                 card.assertIsNotFocused()
             }
             clickThrough(clickableCard, artifactCard)
-            assertEquals(0, cardClicks)
-            assertEquals(0, restored)
+            assertEachCount(0, cardClicks, restored)
             assertTrue(openedArtifacts.isEmpty())
 
             compose.runOnIdle { interactive = true }
@@ -480,8 +479,7 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
         assertTrue(latestDialogHasFlagSecure())
         val submit = node(hasText(submitLabel) and hasClickAction() and inActions)
         submit.assertIsNotEnabled()
-        input.performTextReplacement(secretValue)
-        submit.assertIsEnabled()
+        input.replaceTextAndExpect(secretValue) { submit.assertIsEnabled() }
 
         updateAndSettle { setVisible(false) }
         compose.runOnIdle { setVisible(true) }

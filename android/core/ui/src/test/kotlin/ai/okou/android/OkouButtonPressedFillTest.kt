@@ -56,33 +56,47 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
             }
         }
         compose.waitForIdle()
-        val initialCompositions = contentCompositions
+        val initial = contentCompositions
         assertEquals(okou.floatingControl.toArgb(), sampleFill("floating_surface").toArgb())
+        checkPressedFill(
+            "floating_surface",
+            okou.floatingControl,
+            { contentCompositions },
+            initial = initial,
+            releaseFrames = 20,
+        ) { pressed ->
+            assertEquals(okou.floatingControlPressed.toArgb(), pressed.toArgb())
+        }
+    }
 
-        val surface = compose.onNodeWithTag("floating_surface")
+    private fun checkPressedFill(
+        tag: String,
+        rest: Color,
+        compositions: () -> Int,
+        offset: Dp? = null,
+        initial: Int,
+        releaseFrames: Int = 10,
+        checkPressed: (Color) -> Unit,
+    ) {
+        val surface = compose.onNodeWithTag(tag)
+        fun assertRest() = assertEquals(tag, rest.toArgb(), sampleFill(tag, offset).toArgb())
+        fun settle(previous: Int, frames: Int, duration: Long): Int {
+            compose.drawFrame()
+            val started = compositions()
+            assertTrue(tag, started <= previous + 1)
+            compose.drawFrames(frames)
+            assertEquals(tag, started, compositions())
+            compose.advanceAndSettle(duration)
+            assertEquals(tag, started, compositions())
+            return started
+        }
         compose.withManualClock {
             surface.performTouchInput { down(center) }
-            compose.drawFrame()
-            val compositionsAfterPressStart = contentCompositions
-            assertTrue(compositionsAfterPressStart <= initialCompositions + 1)
-
-            repeat(10) { compose.drawFrame() }
-            assertEquals(compositionsAfterPressStart, contentCompositions)
-            compose.advanceAndSettle(400)
-            assertEquals(compositionsAfterPressStart, contentCompositions)
-            val expected = okou.floatingControlPressed.toArgb()
-            assertEquals(expected, sampleFill("floating_surface").toArgb())
-
+            val pressed = settle(initial, 10, 400)
+            checkPressed(sampleFill(tag, offset))
             surface.performTouchInput { up() }
-            compose.drawFrame()
-            val compositionsAfterReleaseStart = contentCompositions
-            assertTrue(compositionsAfterReleaseStart <= compositionsAfterPressStart + 1)
-
-            repeat(20) { compose.drawFrame() }
-            assertEquals(compositionsAfterReleaseStart, contentCompositions)
-            compose.advanceAndSettle(1_000)
-            assertEquals(compositionsAfterReleaseStart, contentCompositions)
-            assertEquals(okou.floatingControl.toArgb(), sampleFill("floating_surface").toArgb())
+            settle(pressed, releaseFrames, 1000)
+            assertRest()
         }
     }
 
@@ -160,31 +174,11 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
         for ((tag, colors, readCount) in cases) {
             val (restColor, pressedColor) = colors
             assertEquals(tag, restColor.toArgb(), sampleFill(tag, 5.dp).toArgb())
-            val button = compose.onNodeWithTag(tag)
-            compose.withManualClock {
-                val beforePress = readCount()
-                button.performTouchInput { down(center) }
-                compose.drawFrame()
-                val afterPressStart = readCount()
-                assertTrue(tag, afterPressStart <= beforePress + 1)
-
-                repeat(10) { compose.drawFrame() }
-                assertEquals(tag, afterPressStart, readCount())
-                compose.advanceAndSettle(400)
-                assertEquals(tag, afterPressStart, readCount())
-                val message = "$tag reaches its pressed fill"
-                assertTrue(message, sampleFill(tag, 5.dp).sum() <= pressedColor.sum() + 0.01f)
-
-                button.performTouchInput { up() }
-                compose.drawFrame()
-                val afterReleaseStart = readCount()
-                assertTrue(tag, afterReleaseStart <= afterPressStart + 1)
-
-                repeat(10) { compose.drawFrame() }
-                assertEquals(tag, afterReleaseStart, readCount())
-                compose.advanceAndSettle(1_000)
-                assertEquals(tag, afterReleaseStart, readCount())
-                assertEquals(tag, restColor.toArgb(), sampleFill(tag, 5.dp).toArgb())
+            checkPressedFill(tag, restColor, readCount, 5.dp, readCount()) { pressed ->
+                assertTrue(
+                    "$tag reaches its pressed fill",
+                    pressed.sum() <= pressedColor.sum() + 0.01f,
+                )
             }
         }
 

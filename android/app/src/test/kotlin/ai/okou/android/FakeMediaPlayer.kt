@@ -6,10 +6,26 @@ import androidx.annotation.OptIn
 import androidx.media3.common.*
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.*
+import androidx.test.core.app.ApplicationProvider
 import com.google.common.util.concurrent.*
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+
+internal inline fun ComposeRuleFixture.withFakeMediaPlayers(
+    players: FakeMediaPlayerRegistry = FakeMediaPlayerRegistry(),
+    manualClock: Boolean = false,
+    block: (FakeMediaPlayerRegistry) -> Unit,
+) {
+    val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
+    val previous = app.mediaPlayerFactory
+    app.mediaPlayerFactory = players.factory()
+    try {
+        if (manualClock) compose.runWithManualClock { block(players) } else block(players)
+    } finally {
+        app.mediaPlayerFactory = previous
+    }
+}
 
 @OptIn(UnstableApi::class)
 internal class FakeMediaPlayerRegistry(

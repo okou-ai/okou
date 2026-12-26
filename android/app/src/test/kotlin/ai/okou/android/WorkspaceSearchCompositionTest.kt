@@ -74,8 +74,7 @@ internal class WorkspaceSearchCompositionTest : ActivityComposeFixture() {
 
             waitGone(hasText(original))
             if (type == SearchType.All) assertSearchCount("Workflows", 1)
-            text(original).assertDoesNotExist()
-            text(fixture.sharedTitle).assertIsDisplayed()
+            assertMissingThenDisplayed(text(original), text(fixture.sharedTitle))
             tag("chat_search_query").assertTextContains("eleasebu").assertIsFocused()
         }
 

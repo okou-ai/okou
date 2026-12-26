@@ -219,8 +219,7 @@ internal class ForYouRenderingTest : ContentComposeFixture() {
                 }
             }
         }
-        compose.waitForIdle()
-        assertEquals(0, unpinnedIntrinsicCalls)
+        compose.expectAfterIdle { assertEquals(0, unpinnedIntrinsicCalls) }
         assertEquals(256, coldHeightPx)
         val diagnostic = "expected at most one cold-start intrinsic probe, got $coldIntrinsicCalls"
         assertTrue(diagnostic, coldIntrinsicCalls <= 1)
@@ -254,8 +253,7 @@ internal class ForYouRenderingTest : ContentComposeFixture() {
                 }
             }
         }
-        compose.waitForIdle()
-        assertEquals(1, veilCompositions)
+        compose.expectAfterIdle { assertEquals(1, veilCompositions) }
 
         val unveiled = capturePixels("ground")
         val centerY = unveiled.height / 2

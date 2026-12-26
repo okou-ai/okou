@@ -171,8 +171,7 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         val voice = desc("Play voice recording").assertIsDisplayed().assert(hasClickAction())
         val notes = text("Meeting notes").assertIsDisplayed().assertHasNoClickAction()
         val bounds = voice.bounds()
-        assertTrue(bounds.height >= 48.dp)
-        assertTrue(bounds.width <= 272.dp)
+        assertAllTrue(bounds.height >= 48.dp, bounds.width <= 272.dp)
         assertTrue(bounds.bottom <= notes.bounds().top)
     }
 
@@ -211,8 +210,7 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         }
         val compactWidth = tag("message_body_${compact.message.id}").bounds().width
         val widerWidth = tag("message_body_wider-bubble").bounds().width
-        assertTrue(compactWidth < 260.dp)
-        assertTrue(widerWidth > 280.dp)
+        assertAllTrue(compactWidth < 260.dp, widerWidth > 280.dp)
     }
 
     @Test
@@ -470,8 +468,7 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         val messageBounds = compose.onNodeWithTag("message_$id").bounds()
         val cap = messageBounds.width * .85f + 1.dp
         assertTrue(sourceBounds.left >= messageBounds.right - cap)
-        assertTrue(sourceBounds.width <= cap + 8.dp)
-        assertTrue(bubbleBounds.width <= cap)
+        assertAllTrue(sourceBounds.width <= cap + 8.dp, bubbleBounds.width <= cap)
         source.assertTouchHeightIsEqualTo(48.dp)
         val label = "Event trigger · $title"
         val labelBounds = unmergedText(label).bounds()

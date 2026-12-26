@@ -41,12 +41,20 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
         )
 
     @Composable
-    private fun ComputersHub(model: RemoteDeviceDirectoryModel, selected: String? = null) =
-        OkouTheme(false) {
+    private fun ComputersHub(
+        model: RemoteDeviceDirectoryModel,
+        selected: String? = null,
+        dark: Boolean = false,
+        limit: Int? = null,
+        newChat: (suspend (String, String) -> Boolean)? = null,
+    ) =
+        OkouTheme(dark) {
             WorkspaceHubStandalone(
                 initialType = WorkspaceSearchType.Computers,
                 computers = model,
                 initialComputerId = selected,
+                computerLimit = limit,
+                onNewComputerChat = newChat,
                 currentUserId = "user-1",
             )
         }
@@ -58,14 +66,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             CompositionLocalProvider(
                 LocalDensity provides if (largeText) Density(density.density, 2f) else density,
             ) {
-                OkouTheme(largeText) {
-                    WorkspaceHubStandalone(
-                        initialType = WorkspaceSearchType.Computers,
-                        computers = model,
-                        currentUserId = "user-1",
-                        computerLimit = 1,
-                    )
-                }
+                ComputersHub(model, dark = largeText, limit = 1)
             }
         }
         tag("computers-directory").performScrollToNode(hasText(action))
@@ -141,8 +142,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             }
         compose.runWithManualClock {
             clickBack()
-            advance(64)
-            text("Computers").assertExists()
+            advanceAndExpect(64) { text("Computers").assertExists() }
             for ((label, color) in colors) {
                 text(label).assertDoesNotExist()
                 unmergedText(label).assertTextColor(color)
@@ -158,27 +158,20 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
         val device = ownedDevice().copy(supportsResources = true, supportsTunnelV3 = true)
         val model = buildModel(DirectoryStub(listOf(device), HostState.Offline))
         var selected: Pair<String, String>? = null
-        compose.setOkouContent {
-            WorkspaceHubStandalone(
-                initialType = WorkspaceSearchType.Computers,
-                initialComputerId = device.id,
-                computers = model,
-                currentUserId = "user-1",
-                onNewComputerChat = { id, name ->
-                    selected = id to name
-                    false
-                },
-            )
+        compose.setContent {
+            ComputersHub(model, device.id) { id, name ->
+                selected = id to name
+                false
+            }
         }
-        tag("computer-manage").performClick()
-        text("System usage").assertDoesNotExist()
+        tag("computer-manage").clickAndExpect { text("System usage").assertDoesNotExist() }
         text("New chat").performClick()
         text("Couldn’t open a new chat. Try again.").assertExists()
         onIdle { org.junit.Assert.assertEquals(device.id to device.displayName, selected) }
     }
 
     @Test
-    fun linkedPhoneOffersManagementWithoutAComputerChatShortcut() {
+    fun linkedPhoneOffersManagementAndChatShortcut() {
         val phone =
             RemoteDeviceItem(
                 id = "phone",
@@ -188,18 +181,17 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
                 isAndroidHost = true,
             )
         val model = buildModel(DirectoryStub(listOf(phone)))
-        compose.setOkouContent {
-            WorkspaceHubStandalone(
-                initialType = WorkspaceSearchType.Computers,
-                initialComputerId = phone.id,
-                computers = model,
-                currentUserId = "user-1",
-                onNewComputerChat = { _, _ -> true },
-            )
+        var selected: Pair<String, String>? = null
+        compose.setContent {
+            ComputersHub(model, phone.id) { id, name ->
+                selected = id to name
+                true
+            }
         }
         tag("computer-manage").performClick()
-        assertDisplayed("Rename computer", "Delete computer")
-        text("New chat").assertDoesNotExist()
+        assertDisplayed("New chat", "Rename computer", "Delete computer")
+        text("New chat").performClick()
+        onIdle { org.junit.Assert.assertEquals(phone.id to phone.displayName, selected) }
     }
 
     @Test
@@ -216,8 +208,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             .performClick()
         tag("computer-setup").assertDoesNotExist()
         assertDisplayed(tag("computer-detail"), partialText("Screen Recording and Accessibility"))
-        clickBack()
-        tag(computerRowKey("dev-owned")).assertIsDisplayed()
+        clickBackAndExpect { tag(computerRowKey("dev-owned")).assertIsDisplayed() }
     }
 
     @Test
@@ -257,8 +248,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             openSetup(DirectoryStub(), "Connect")
             partialText("You’ve reached the computer limit").assertIsDisplayed()
             assertMissing("Check connection")
-            text("Close").performClick()
-            text("Connect").assertIsFocused()
+            text("Close").clickAndExpect { text("Connect").assertIsFocused() }
         }
 
     @Test
@@ -279,14 +269,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
                     },
                 )
             val model = buildModel(directoryStub)
-            compose.setOkouContent {
-                WorkspaceHubStandalone(
-                    initialType = WorkspaceSearchType.Computers,
-                    computers = model,
-                    initialComputerId = "dev-owned",
-                    currentUserId = "user-1",
-                )
-            }
+            compose.setContent { ComputersHub(model, "dev-owned") }
             compose.waitForIdle()
             tag("computer-manage").performClick()
             text("Rename computer").clickAndSettle()
@@ -306,8 +289,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             tag("computer-rename-input").performTextInput(" Draft")
             compose.waitForIdle()
             secondRenameGate.complete("Studio Pro 2")
-            compose.waitForIdle()
-            tag("computer-rename-input").assertIsDisplayed()
+            compose.expectAfterIdle { tag("computer-rename-input").assertIsDisplayed() }
             tag("computer-rename-input").assertTextContains("Studio Pro 2 Draft")
             // Saving the final edit closes the dialog and restores focus to the menu it came from.
             text("Save").clickAndSettle()
@@ -367,13 +349,11 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
         compose.activityRule.scenario.recreate()
         attachDetail(model)
         text("Alice").assertIsOn()
-        text("Save").performClick()
-        text("Saving…").assertIsNotEnabled()
+        text("Save").clickAndExpect { text("Saving…").assertIsNotEnabled() }
         compose.activityRule.scenario.recreate()
         attachDetail(model)
         text("Saving…").assertIsNotEnabled()
-        reply.complete(Unit)
-        tag("computer-sharing-sheet").assertDoesNotExist()
+        reply.signalAndAwait { tag("computer-sharing-sheet").assertDoesNotExist() }
         assertEquals(listOf(RemoteDeviceSharingAudience.Members(listOf("user-2"))), writes)
     }
 
@@ -656,8 +636,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
                 hasAny(hasTestTag(activeCloudChatRowKey(CHAT_PERSONAL)))
             }
             tag(activeCloudChatRowKey(CHAT_PERSONAL)).clickAndSettle()
-            clickBack()
-            compose.waitForIdle()
+            clickBackAndExpect { compose.waitForIdle() }
             tag(activeCloudChatRowKey(CHAT_PERSONAL)).assertDisplayedAndFocused()
             // Opening the active cloud chat then navigating to an unrelated new chat
             // clears the Computers return chat key instead of replaying stale focus later.
@@ -668,8 +647,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             setPendingEntry(WorkspaceAppEntry(request, inbox))
             compose.waitForIdle()
             setPendingEntry(null)
-            clickBack()
-            compose.waitForIdle()
+            clickBackAndExpect { compose.waitForIdle() }
             tag("workspace_search_entry").assertIsDisplayed().clickAndSettle()
             tag("search_type_Computers").performScrollTo().clickAndSettle()
             tag(activeCloudChatRowKey(CHAT_PERSONAL)).assertIsDisplayed().assertIsNotFocused()

@@ -39,6 +39,7 @@ internal class ForYouApiFixture : Closeable {
     @Volatile var failConsume = false
     @Volatile var failDismiss = false
     @Volatile var missingSource = false
+    @Volatile var hiddenSource = false
     @Volatile var listVisits = 0
     @Volatile var empty = false
     @Volatile var creditReminderDays: Int? = null
@@ -132,8 +133,9 @@ internal class ForYouApiFixture : Closeable {
                     sourceReads += id
                     val title = if (id == CHAT_IN_PROJECT) "Project chat" else "Personal chat"
                     val resolved = if (id == CHAT_IN_PROJECT) CHAT_IN_PROJECT else CHAT_PERSONAL
+                    val hidden = if (hiddenSource) ""","hidden":true""" else ""
                     if (missingSource) MockResponse().setResponseCode(404)
-                    else """{"id":"$resolved","title":"$title"}""".toJsonResponse()
+                    else """{"id":"$resolved","title":"$title"$hidden}""".toJsonResponse()
                 }
                 path == "/api/chat/events" && request.method == "POST" -> {
                     val response = previous(request)

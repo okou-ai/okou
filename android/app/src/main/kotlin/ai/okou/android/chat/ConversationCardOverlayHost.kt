@@ -97,4 +97,5 @@ internal fun rememberCardOverlayFocus(
     key: Any,
     busy: Boolean,
     enabled: Boolean,
-): CardOverlayFocus = rememberCardOverlayFocus(cards.overlays, key, busy, enabled)
+    hasFocus: (() -> Boolean)? = null,
+): CardOverlayFocus = rememberCardOverlayFocus(cards.overlays, key, busy, enabled, hasFocus)

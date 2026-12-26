@@ -294,8 +294,7 @@ internal class GmailTriggerModelTest {
                 history.value = historyWithInput(thread, id)
                 model.awaitCreated(FollowupState.Sent)
                 model.continueChat(card, prompt)
-                assertTrue(accepted.isEmpty())
-                assertTrue(composer.writes.isEmpty())
+                assertAllTrue(accepted.isEmpty(), composer.writes.isEmpty())
                 assertEquals(2, server.requestCount)
             }
         }

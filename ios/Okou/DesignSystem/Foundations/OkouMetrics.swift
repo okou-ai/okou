@@ -142,7 +142,8 @@ enum OkouAvatarSize {
 
 enum OkouMotion {
   static let press = Animation.easeOut(duration: 0.15)
-  static let transition = Animation.easeInOut(duration: 0.25)
+  static let transitionDuration: TimeInterval = 0.25
+  static let transition = Animation.easeInOut(duration: transitionDuration)
   /// A list section folding open or shut (Pinned, a project): a soft spring with no bounce, so
   /// the rows and the chevron settle together.
   static let disclosure = Animation.spring(response: 0.35, dampingFraction: 1)

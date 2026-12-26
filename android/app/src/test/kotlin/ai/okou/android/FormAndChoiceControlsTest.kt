@@ -31,7 +31,6 @@ import androidx.lifecycle.*
 import androidx.lifecycle.viewmodel.*
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
-import kotlin.math.abs
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -172,8 +171,7 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
                         WorkspaceHubStandalone(WorkspaceSearchType.Connectors, connectors = model)
                     }
                     waitAny(hasText("Google Calendar"))
-                    tag("connector-$CONNECTOR_CALENDAR").performClick()
-                    waitAny(hasText("工作日历"))
+                    tag("connector-$CONNECTOR_CALENDAR").clickAndExpect { waitAny(hasText("工作日历")) }
                     text("工作日历").performClick()
                     awaitAnyMatch(hasText("Rename") and isEnabled()).performClick()
                     val input = tag("connector-input")
@@ -181,22 +179,19 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
                     save.assertIsNotEnabled()
                     input.performImeAction()
                     save.assertIsNotEnabled()
-                    input.performTextReplacement("Submitted calendar")
-                    save.assertIsEnabled()
+                    input.replaceTextAndExpect("Submitted calendar") { save.assertIsEnabled() }
                     input.performImeAction()
                     compose.waitUntil(10_000) { fixture.renameRequests.get() == 1 }
                     text("Saving…").assertIsNotEnabled()
                     input.performTextReplacement("工作日历")
                     input.performTextInputSelection(TextRange(0, 2))
-                    releaseRename.countDown()
-                    waitAny(hasText("Save"))
+                    releaseRename.signalAndAwait { waitAny(hasText("Save")) }
                     input
                         .assertTextContains("工作日历")
                         .assertIsFocused()
                         .assertSelection(TextRange(0, 2))
                     save.assertIsEnabled()
-                    input.performTextReplacement("Submitted calendar")
-                    save.assertIsNotEnabled()
+                    input.replaceTextAndExpect("Submitted calendar") { save.assertIsNotEnabled() }
                 }
             } finally {
                 compose.runOnUiThread { store.clear() }
@@ -235,8 +230,7 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
             apiKey.assertHeightIsAtLeast(56.dp).assertRadioButton(selected = false)
             // As on iOS the chosen row has no fill: the radio alone carries the choice.
             assertSameRowGround(oauth, apiKey)
-            apiKey.performClick()
-            apiKey.assertIsSelected()
+            apiKey.clickAndExpect { apiKey.assertIsSelected() }
             oauth.assertIsNotSelected()
             assertSameRowGround(apiKey, oauth)
         }
@@ -332,9 +326,7 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
                 checkSlot.any { x ->
                     (0 until standbyPixels.height).any { y ->
                         val actual = standbyPixels[x, y]
-                        abs(colors.primary.red - actual.red) <= COLOR_TOLERANCE &&
-                            abs(colors.primary.green - actual.green) <= COLOR_TOLERANCE &&
-                            abs(colors.primary.blue - actual.blue) <= COLOR_TOLERANCE
+                        isRgbClose(actual, colors.primary, COLOR_TOLERANCE)
                     }
                 },
             )

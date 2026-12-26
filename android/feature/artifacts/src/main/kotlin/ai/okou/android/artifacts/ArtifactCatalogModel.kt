@@ -77,7 +77,7 @@ data class ArtifactPreviewState(
         get() = isImage || isVideo || isPdf
 
     val isHosted: Boolean
-        get() = item?.kind == ArtifactKind.Presentation
+        get() = resolvedKind?.isHostedWebKind == true
 
     val hasReadResult: Boolean
         get() = access != null || content != null || problem != null
@@ -89,7 +89,7 @@ data class ArtifactPreviewState(
                 content is ArtifactContent.OriginalImage ||
                 content is ArtifactContent.Pdf ||
                 content is ArtifactContent.ReadyFile ||
-                content is ArtifactContent.WebsiteCover
+                content is ArtifactContent.HostedWeb
 }
 
 enum class ArtifactCatalogRead {

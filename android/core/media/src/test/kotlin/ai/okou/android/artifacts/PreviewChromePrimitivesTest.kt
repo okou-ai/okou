@@ -95,7 +95,7 @@ class PreviewChromePrimitivesTest {
                 ArtifactPreviewMode.Image to "artifact_image_loading_skeleton",
                 ArtifactPreviewMode.Video to "artifact_video_loading_skeleton",
                 ArtifactPreviewMode.Pdf to "artifact_pdf_loading_skeleton",
-                ArtifactPreviewMode.Presentation to "artifact_preview_loading",
+                ArtifactPreviewMode.HostedWeb to "artifact_preview_loading",
             )
             .forEach { (previewMode, tagName) ->
                 compose.runOnIdle {

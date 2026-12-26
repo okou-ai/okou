@@ -165,8 +165,7 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
             val check = hasText("Check authorization") and hasClickAction()
             waitAny(check)
             text("Open provider page").assertDisplayedAndEnabled()
-            node(check).performClick()
-            waitAny(hasText("Follow-up sent", substring = true))
+            node(check).clickAndExpect { waitAny(hasText("Follow-up sent", substring = true)) }
             assertEquals("Continue OAuth", sent.single().prompt)
         }
     }
@@ -240,8 +239,7 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
             node(connectButton and onSheet).assertIsEnabled()
             node(hasText("Cancel") and onSheet).performClick()
             waitGone(hasTestTag("connector-sheet"), 5_000)
-            node(connectButton).performClick()
-            waitAny(tokenInput)
+            node(connectButton).clickAndExpect { waitAny(tokenInput) }
             node(connectButton and onSheet).assertIsNotEnabled()
         }
 
@@ -295,8 +293,7 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
                 }
                 waitAny(hasText("Checking request…", substring = true))
                 partialText("Connected").assertDoesNotExist()
-                gate.countDown()
-                waitAny(hasText("Connected", substring = true))
+                gate.signalAndAwait { waitAny(hasText("Connected", substring = true)) }
                 partialText("Checking request…").assertDoesNotExist()
             }
         }

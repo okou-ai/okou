@@ -52,7 +52,7 @@ struct MessageRenderPlan: Sendable {
     case remoteDeviceApproval(ChatRemoteDeviceApprovalAction)
     case result(MessageArtifactBody.Card)
     case diagram(code: String, original: AttributedString)
-    case htmlPreview(code: String?, original: AttributedString)
+    case htmlPreview(code: String?, original: AttributedString, size: MessageHTMLPreviewSize)
     case table(MessageTable)
 
     var hasStableHeight: Bool {
@@ -199,7 +199,8 @@ struct MessageRenderPlan: Sendable {
     let units = blocks.map { block -> Unit in
       switch block {
       case .markdown(let fragment): tableUnits(fragment)
-      case .htmlPreview(let code, let original): .htmlPreview(code: code, original: original)
+      case .htmlPreview(let code, let original):
+        .htmlPreview(code: code, original: original, size: MessageHTMLPreviewSize())
       case .diagram(let code, let original): .diagram(code: code, original: original)
       }
     }

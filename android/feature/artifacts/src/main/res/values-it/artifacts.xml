@@ -86,7 +86,6 @@
     <string name="artifact_workspace_viewer_hint">I membri possono visualizzare l’originale. Gli editor invitati possono modificarlo.</string>
     <string name="artifact_role_editor_hint">Può modificare l’originale.</string>
     <string name="artifact_access_changed">L’accesso è cambiato. Controlla le impostazioni attuali.</string>
-    <string name="artifact_website_cover_description">Copertina del sito web</string>
     <string name="artifact_pdf_load_failed">Impossibile caricare il PDF</string>
     <string name="artifact_pdf_open_failed">Impossibile aprire il PDF</string>
     <string name="artifact_pdf_unavailable">PDF non disponibile</string>
@@ -201,5 +200,4 @@
     <string name="artifact_details_kind">Tipo</string>
     <string name="artifact_details_created">Creato</string>
     <string name="artifact_details_source">Conversazione di origine</string>
-    <string name="artifact_website_no_cover">Nessuna anteprima disponibile per questo sito web</string>
 </resources>

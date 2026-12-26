@@ -163,33 +163,6 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
         }
     }
 
-    private fun dispatchViewport(
-        pdfView: PdfView,
-        firstVisiblePage: Int,
-        visiblePagesCount: Int,
-        pageCount: Int,
-    ) {
-        compose.runOnIdle {
-            val listeners =
-                checkNotNull(
-                        readField(pdfView) { it.name == "onViewportChangedListeners" } as? List<*>,
-                    )
-                    .filterIsInstance<PdfView.OnViewportChangedListener>()
-            assertTrue("Expected PdfViewerState viewport observer", listeners.isNotEmpty())
-            val locations = SparseArray<RectF>(visiblePagesCount.coerceAtLeast(1))
-            var top = 0f
-            val endExclusive = (firstVisiblePage + visiblePagesCount).coerceAtMost(pageCount)
-            for (page in firstVisiblePage until endExclusive) {
-                locations.put(page, RectF(0f, top, 600f, top + 800f))
-                top += 816f
-            }
-            listeners.forEach { listener ->
-                listener.onViewportChanged(firstVisiblePage, visiblePagesCount, locations, 1.0f)
-            }
-        }
-        compose.waitForIdle()
-    }
-
     private fun prepareMenu(pdfView: PdfView): List<ContextMenuComponent> = compose.runOnIdle {
         val preparers =
             checkNotNull(readField(pdfView) { it.name == "selectionMenuItemPreparers" } as? List<*>)
@@ -440,6 +413,7 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
     @Test
     fun densePdfSearchScopesHighlightsAcrossViewportScrollNextPreviousThemeAndClose() {
         val pageCount = 36
+        val pageWidths = List(pageCount) { 600 }
         val hitsPerPage = 4
         val totalHits = pageCount * hitsPerPage
         val darkMode = mutableStateOf(false)
@@ -496,7 +470,7 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
         }
 
         // Scroll away to middle page 20 (neighborhood 19..22) while active hit stays on page 0.
-        dispatchViewport(pdfView, firstVisiblePage = 20, visiblePagesCount = 1, pageCount)
+        dispatchViewport(pdfView, 20, 1, pageWidths, zoom = 1f, pageHeight = 800)
         compose.waitUntil(5_000) {
             readAppliedHighlights().map { it.area.pageNum }.toSet() == setOf(0, 19, 20, 21, 22)
         }
@@ -533,7 +507,7 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
         }
 
         // Re-center viewport at page 20 and confirm only 19..22 + offscreen active page 35 remain.
-        dispatchViewport(pdfView, firstVisiblePage = 20, visiblePagesCount = 1, pageCount)
+        dispatchViewport(pdfView, 20, 1, pageWidths, zoom = 1f, pageHeight = 800)
         compose.waitUntil(5_000) {
             readAppliedHighlights().map { it.area.pageNum }.toSet() == setOf(19, 20, 21, 22, 35)
         }
@@ -851,17 +825,17 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
             // Viewport on middle page with active hit on page 0 visits only 4 visible-neighborhood
             // pages + active page 0 = 200 matches regardless of total page count.
             val middlePage = pageCount / 2
-            matchReads = 0
-            val offscreenHighlights =
+            fun highlights(active: Int) =
                 buildScopedPdfHighlights(
-                    results = finalResults,
-                    activeIndex = 0,
-                    firstVisiblePage = middlePage,
+                    finalResults,
+                    active,
+                    middlePage,
                     visiblePagesCount = 1,
                     pageCount = pageCount,
                 )
-            assertEquals(200, offscreenHighlights.size)
-            assertEquals(200, matchReads)
+            matchReads = 0
+            val offscreenHighlights = highlights(0)
+            assertEachCount(200, offscreenHighlights.size, matchReads)
             assertEquals(0, offscreenHighlights.first().area.pageNum)
             assertEquals(PdfHighlightActiveColor, offscreenHighlights.first().color)
             assertEquals(1, offscreenHighlights.count { it.color == PdfHighlightActiveColor })
@@ -869,16 +843,8 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
             // Active hit inside visible neighborhood deduplicates and visits only 4 pages = 160.
             val middleHitIndex = middlePage * hitsPerPage + 5
             matchReads = 0
-            val overlapHighlights =
-                buildScopedPdfHighlights(
-                    results = finalResults,
-                    activeIndex = middleHitIndex,
-                    firstVisiblePage = middlePage,
-                    visiblePagesCount = 1,
-                    pageCount = pageCount,
-                )
-            assertEquals(160, overlapHighlights.size)
-            assertEquals(160, matchReads)
+            val overlapHighlights = highlights(middleHitIndex)
+            assertEachCount(160, overlapHighlights.size, matchReads)
             assertEquals(1, overlapHighlights.count { it.color == PdfHighlightActiveColor })
             assertEquals(
                 middlePage,
@@ -892,16 +858,8 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
             assertEquals(pageCount - 1, checkNotNull(finalResults.matchAt(prevWrapIdx)).pageNum)
 
             matchReads = 0
-            val tailHighlights =
-                buildScopedPdfHighlights(
-                    results = finalResults,
-                    activeIndex = prevWrapIdx,
-                    firstVisiblePage = middlePage,
-                    visiblePagesCount = 1,
-                    pageCount = pageCount,
-                )
-            assertEquals(200, tailHighlights.size)
-            assertEquals(200, matchReads)
+            val tailHighlights = highlights(prevWrapIdx)
+            assertEachCount(200, tailHighlights.size, matchReads)
             assertEquals(pageCount - 1, tailHighlights.last().area.pageNum)
             assertEquals(PdfHighlightActiveColor, tailHighlights.last().color)
         }
@@ -934,15 +892,17 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
         assertEquals(4, results.size)
         assertEquals(0, matchReads)
 
-        // Active before visible neighborhood: page 5 active (1 rect), then page 800 (1 + 3 rects).
-        val beforeVisible =
+        fun highlights(active: Int, page: Int = 800, count: Int = 1) =
             buildScopedPdfHighlights(
-                results = results,
-                activeIndex = 0,
-                firstVisiblePage = 800,
-                visiblePagesCount = 1,
+                results,
+                activeIndex = active,
+                firstVisiblePage = page,
+                visiblePagesCount = count,
                 pageCount = 1_600,
             )
+
+        // Active before visible neighborhood: page 5 active (1 rect), then page 800 (1 + 3 rects).
+        val beforeVisible = highlights(active = 0)
         assertEquals(listOf(5, 800, 800, 800, 800), beforeVisible.map { it.area.pageNum })
         assertEquals(PdfHighlightActiveColor, beforeVisible[0].color)
         assertTrue(beforeVisible.drop(1).all { it.color == PdfHighlightMatchColor })
@@ -950,14 +910,7 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
 
         // Active after visible neighborhood: page 800 (4 rects), then page 1,595 active (2 rects).
         matchReads = 0
-        val afterVisible =
-            buildScopedPdfHighlights(
-                results = results,
-                activeIndex = 3,
-                firstVisiblePage = 800,
-                visiblePagesCount = 1,
-                pageCount = 1_600,
-            )
+        val afterVisible = highlights(active = 3)
         assertEquals(listOf(800, 800, 800, 800, 1_595, 1_595), afterVisible.map { it.area.pageNum })
         assertTrue(afterVisible.take(4).all { it.color == PdfHighlightMatchColor })
         assertTrue(afterVisible.drop(4).all { it.color == PdfHighlightActiveColor })
@@ -965,14 +918,7 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
 
         // Active inside visible neighborhood: page 800 emitted once, all 3 rects of match 2 active.
         matchReads = 0
-        val overlap =
-            buildScopedPdfHighlights(
-                results = results,
-                activeIndex = 2,
-                firstVisiblePage = 800,
-                visiblePagesCount = 1,
-                pageCount = 1_600,
-            )
+        val overlap = highlights(active = 2)
         assertEquals(listOf(800, 800, 800, 800), overlap.map { it.area.pageNum })
         assertEquals(PdfHighlightMatchColor, overlap[0].color)
         assertTrue(overlap.drop(1).all { it.color == PdfHighlightActiveColor })
@@ -980,51 +926,23 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
 
         // Empty visible neighborhood with offscreen active match visits only the active page.
         matchReads = 0
-        val emptyNeighborhood =
-            buildScopedPdfHighlights(
-                results = results,
-                activeIndex = 3,
-                firstVisiblePage = 300,
-                visiblePagesCount = 1,
-                pageCount = 1_600,
-            )
+        val emptyNeighborhood = highlights(active = 3, page = 300)
         assertEquals(listOf(1_595, 1_595), emptyNeighborhood.map { it.area.pageNum })
         assertTrue(emptyNeighborhood.all { it.color == PdfHighlightActiveColor })
         assertEquals(1, matchReads)
 
         // Out-of-range activeIndex and overflow-prone viewport bounds remain safe.
-        val invalidActive =
-            buildScopedPdfHighlights(
-                results = results,
-                activeIndex = 99,
-                firstVisiblePage = 800,
-                visiblePagesCount = 1,
-                pageCount = 1_600,
-            )
+        val invalidActive = highlights(active = 99)
         assertEquals(4, invalidActive.size)
         assertTrue(invalidActive.all { it.color == PdfHighlightMatchColor })
 
-        val overflowVisibleCount =
-            buildScopedPdfHighlights(
-                results = results,
-                activeIndex = 0,
-                firstVisiblePage = 0,
-                visiblePagesCount = Int.MAX_VALUE,
-                pageCount = 1_600,
-            )
+        val overflowVisibleCount = highlights(active = 0, page = 0, count = Int.MAX_VALUE)
         assertEquals(
             listOf(5, 800, 800, 800, 800, 1_595, 1_595),
             overflowVisibleCount.map { it.area.pageNum },
         )
 
-        val outOfRangeFirstVisible =
-            buildScopedPdfHighlights(
-                results = results,
-                activeIndex = 0,
-                firstVisiblePage = Int.MAX_VALUE,
-                visiblePagesCount = 1,
-                pageCount = 1_600,
-            )
+        val outOfRangeFirstVisible = highlights(active = 0, page = Int.MAX_VALUE)
         assertEquals(listOf(5), outOfRangeFirstVisible.map { it.area.pageNum })
         assertEquals(PdfHighlightActiveColor, outOfRangeFirstVisible.single().color)
     }

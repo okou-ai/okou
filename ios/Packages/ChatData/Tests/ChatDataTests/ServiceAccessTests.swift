@@ -109,4 +109,32 @@ final class ServiceAccessTests: XCTestCase {
     XCTAssertEqual(card.kind, .shell)
     XCTAssertFalse(card.isValid)
   }
+
+  func testAndroidComputerCapabilitiesFollowAdvertisedFlags() throws {
+    let basicData = Data(
+      """
+      {"id":"\(fixtureRun)","displayName":"Pixel","supportsTunnelV3":true,"serviceSessions":true,
+       "connections":[{"id":"\(fixtureRun)","kind":"android","displayName":"Pixel"}]}
+      """.utf8)
+    let basic = ChatComputer(
+      device: try JSONDecoder().decode(ChatRemoteDevice.self, from: basicData))
+    XCTAssertTrue(basic.isAndroid)
+    XCTAssertFalse(basic.supports(.desktop))
+    XCTAssertFalse(basic.supports(.terminal))
+    XCTAssertFalse(basic.supportsResources)
+
+    let capableData = Data(
+      """
+      {"id":"\(fixtureRun)","displayName":"Pixel","supportsTunnelV3":true,"serviceSessions":true,
+       "supportsResources":true,
+       "connections":[{"id":"\(fixtureRun)","kind":"android","displayName":"Pixel",
+         "supportsTerminal":true,"supportsRemoteDesktop":true}]}
+      """.utf8)
+    let capable = ChatComputer(
+      device: try JSONDecoder().decode(ChatRemoteDevice.self, from: capableData))
+    XCTAssertTrue(capable.isAndroid)
+    XCTAssertTrue(capable.supports(.desktop))
+    XCTAssertTrue(capable.supports(.terminal))
+    XCTAssertTrue(capable.supportsResources)
+  }
 }

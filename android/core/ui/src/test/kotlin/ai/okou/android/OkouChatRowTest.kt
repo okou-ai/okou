@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.FloatState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -33,7 +32,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
-import kotlin.math.abs
 import kotlin.math.hypot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -48,27 +46,24 @@ private const val MARK_COLOR_TOLERANCE = 0.04f
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class OkouChatRowTest : CoreUiActivityFixture() {
+    private val animationScale = mutableFloatStateOf(1f)
     private val running = OkouLightColors.running
 
     @Test
     fun workingToUnreadStaggersSwapUnmountsSpinnerEarlyAndPreservesClockContinuity() {
-        val animationScale = mutableFloatStateOf(1f)
         var trailing by mutableStateOf(OkouChatTrailing.Working)
-        var capturedClock: OkouAnimationClock? = null
 
         compose.withManualClock {
-            renderMark(animationScale = animationScale, onClock = { capturedClock = it }) {
+            val clock = renderMark {
                 OkouChatTrailingMark(trailing = trailing)
             }
-            compose.drawFrame()
-            val clock = requireNotNull(capturedClock)
+
             clock.assertSubscribers(1)
             val initial = captureMarkHost()
-            initial.assertPixelColor(36, 36, MARK_HOST_COLOR, "Working spinner center is hollow")
+            initial.assertCenterColor(MARK_HOST_COLOR, "Working spinner center is hollow")
             assertTrue("Initial working spinner ring drawn", initial.hasOuterRingTint())
 
-            compose.mainClock.advanceTimeBy(OkouMotion.runningSpinMillis / 4L)
-            compose.drawFrame()
+            advanceAndDraw(OkouMotion.runningSpinMillis / 4L)
             val frameBeforeSwap = clock.frameMillisState.longValue
             assertTrue("Spinner clock should advance while mounted", frameBeforeSwap > 0L)
 
@@ -82,28 +77,24 @@ class OkouChatRowTest : CoreUiActivityFixture() {
             )
             compose.mainClock.advanceTimeBy(16L)
             val beforeDelay = captureMarkHost()
-            beforeDelay.assertPixelColor(
-                36,
-                36,
+            beforeDelay.assertCenterColor(
                 MARK_HOST_COLOR,
                 "Unread dot stays hidden during 35 ms swap delay",
             )
             clock.assertSubscribers(1)
 
             // Past 65 ms exit and before 150 ms settle: spinner unmounted early, dot fading in.
-            compose.mainClock.advanceTimeBy(80L)
-            compose.drawFrame()
+            advanceAndDraw(80L)
             clock.assertSubscribers(0)
             val midSwap = captureMarkHost()
             assertFalse("Departing spinner ring cleared after 65 ms", midSwap.hasOuterRingTint())
             assertTrue("Incoming unread dot is tinted mid-swap", midSwap.isMidFadeSky(36, 36))
 
             // Settled at 150 ms: full sky unread dot, zero clock subscribers.
-            compose.mainClock.advanceTimeBy(OkouMotion.pressMillis.toLong())
-            compose.drawFrame()
+            advanceAndDraw(OkouMotion.pressMillis.toLong())
             clock.assertSubscribers(0)
             val settledUnread = captureMarkHost()
-            settledUnread.assertPixelColor(36, 36, running, "Settled unread dot center")
+            settledUnread.assertCenterColor(running, "Settled unread dot center")
             assertFalse(
                 "No spinner pixels after settling to unread",
                 settledUnread.hasOuterRingTint(),
@@ -112,14 +103,12 @@ class OkouChatRowTest : CoreUiActivityFixture() {
             // Unread -> Working mounts the spinner after the enter delay and keeps clock continuity
             // when settling at 150 ms.
             stepSnapshot { trailing = OkouChatTrailing.Working }
-            compose.mainClock.advanceTimeBy(96L)
-            compose.drawFrame()
+            advanceAndDraw(96L)
             clock.assertSubscribers(1)
             val frameDuringEnter = clock.frameMillisState.longValue
             assertTrue("Entering spinner should run shared clock", frameDuringEnter > 0L)
 
-            compose.mainClock.advanceTimeBy(OkouMotion.pressMillis.toLong())
-            compose.drawFrame()
+            advanceAndDraw(OkouMotion.pressMillis.toLong())
             clock.assertSubscribers(1)
             assertTrue(
                 "Settling spinner must not reset shared clock",
@@ -134,8 +123,7 @@ class OkouChatRowTest : CoreUiActivityFixture() {
                 "Exiting spinner must keep clock continuity on frame 0",
                 clock.frameMillisState.longValue >= frameBeforeExit,
             )
-            compose.mainClock.advanceTimeBy(OkouMotion.pressMillis + 32L)
-            compose.drawFrame()
+            advanceAndDraw()
             clock.assertSubscribers(0)
             captureMarkHost().assertNoMark("Cleared trailing mark leaves host blank")
         }
@@ -144,7 +132,6 @@ class OkouChatRowTest : CoreUiActivityFixture() {
 
     @Test
     fun chatRowLabelPreservesDynamicSlotOnExitAndHandlesPinnedSwapsAndFontScale() {
-        val animationScale = mutableFloatStateOf(1f)
         var trailing by mutableStateOf(OkouChatTrailing.Unread)
         var direction by mutableStateOf(LayoutDirection.Ltr)
         var density by mutableStateOf(Density(density = 2f, fontScale = 1f))
@@ -173,6 +160,7 @@ class OkouChatRowTest : CoreUiActivityFixture() {
                     }
                 }
             }
+
             compose.drawFrame()
             val clock = requireNotNull(capturedClock)
             clock.assertSubscribers(0)
@@ -181,12 +169,10 @@ class OkouChatRowTest : CoreUiActivityFixture() {
             // Exit retains the trailing slot during the 150 ms fade so text does not overlap,
             // then unmounts the slot on settle and returns the 30 dp width to the title.
             stepSnapshot { trailing = OkouChatTrailing.None }
-            compose.mainClock.advanceTimeBy(64L)
-            compose.drawFrame()
+            advanceAndDraw(64L)
             assertEquals(widthWithUnread, compose.onNodeWithText(longTitle).bounds().width)
 
-            compose.mainClock.advanceTimeBy(OkouMotion.pressMillis.toLong())
-            compose.drawFrame()
+            advanceAndDraw(OkouMotion.pressMillis.toLong())
             val widthWithoutMark = compose.onNodeWithText(longTitle).bounds().width
             val diagnostic =
                 "Settled None should release trailing slot ($widthWithUnread -> $widthWithoutMark)"
@@ -198,21 +184,17 @@ class OkouChatRowTest : CoreUiActivityFixture() {
                 density = Density(density = 2f, fontScale = 2f)
                 trailing = OkouChatTrailing.Pinned
             }
-            compose.mainClock.advanceTimeBy(OkouMotion.pressMillis + 32L)
-            compose.drawFrame()
+            advanceAndDraw()
             clock.assertSubscribers(0)
 
             stepSnapshot { trailing = OkouChatTrailing.Working }
-            compose.mainClock.advanceTimeBy(OkouMotion.pressMillis + 32L)
-            compose.drawFrame()
+            advanceAndDraw()
             clock.assertSubscribers(1)
 
             stepSnapshot { trailing = OkouChatTrailing.Pinned }
-            compose.mainClock.advanceTimeBy(96L)
-            compose.drawFrame()
+            advanceAndDraw(96L)
             clock.assertSubscribers(0)
-            compose.mainClock.advanceTimeBy(OkouMotion.pressMillis.toLong())
-            compose.drawFrame()
+            advanceAndDraw(OkouMotion.pressMillis.toLong())
             clock.assertSubscribers(0)
         }
         compose.waitForIdle()
@@ -220,16 +202,13 @@ class OkouChatRowTest : CoreUiActivityFixture() {
 
     @Test
     fun midFlightInterruptionReversesAndRedirectsSmoothlyWithoutLeaks() {
-        val animationScale = mutableFloatStateOf(1f)
         var trailing by mutableStateOf(OkouChatTrailing.Working)
-        var capturedClock: OkouAnimationClock? = null
 
         compose.withManualClock {
-            renderMark(animationScale = animationScale, onClock = { capturedClock = it }) {
+            val clock = renderMark {
                 OkouChatTrailingMark(trailing = trailing)
             }
-            compose.drawFrame()
-            val clock = requireNotNull(capturedClock)
+
             clock.assertSubscribers(1)
 
             // Redirect Working -> Unread -> None before the 35 ms enter delay: the still-visible
@@ -242,8 +221,7 @@ class OkouChatRowTest : CoreUiActivityFixture() {
                 "Redirected early swap keeps departing spinner visible while exiting",
                 captureMarkHost().hasOuterRingTint(),
             )
-            compose.mainClock.advanceTimeBy(OkouMotion.pressMillis + 32L)
-            compose.drawFrame()
+            advanceAndDraw()
             clock.assertSubscribers(0)
             captureMarkHost().assertNoMark("Redirected exit settles blank")
 
@@ -257,8 +235,7 @@ class OkouChatRowTest : CoreUiActivityFixture() {
             // continuity without resetting, then start Working -> Unread and reverse mid-overlap
             // back to Working, confirming no unread pixels remain.
             stepSnapshot { trailing = OkouChatTrailing.Working }
-            compose.mainClock.advanceTimeBy(OkouMotion.pressMillis + 32L)
-            compose.drawFrame()
+            advanceAndDraw()
             clock.assertSubscribers(1)
             val frameBeforeBounce = clock.frameMillisState.longValue
             stepSnapshot { trailing = OkouChatTrailing.None }
@@ -273,11 +250,10 @@ class OkouChatRowTest : CoreUiActivityFixture() {
             compose.mainClock.advanceTimeBy(48L)
             stepSnapshot { trailing = OkouChatTrailing.Working }
             clock.assertSubscribers(1)
-            compose.mainClock.advanceTimeBy(OkouMotion.pressMillis + 32L)
-            compose.drawFrame()
+            advanceAndDraw()
             clock.assertSubscribers(1)
             val restored = captureMarkHost()
-            restored.assertPixelColor(36, 36, MARK_HOST_COLOR, "Reversed Working center is hollow")
+            restored.assertCenterColor(MARK_HOST_COLOR, "Reversed Working center is hollow")
             assertTrue("Reversed Working spinner ring restored", restored.hasOuterRingTint())
         }
         compose.waitForIdle()
@@ -285,23 +261,20 @@ class OkouChatRowTest : CoreUiActivityFixture() {
 
     @Test
     fun identityChangeAnimateFalseAndReducedMotionSettleImmediately() {
-        val animationScale = mutableFloatStateOf(1f)
         var trailing by mutableStateOf(OkouChatTrailing.Unread)
         var animate by mutableStateOf(true)
         var key by mutableStateOf<Any?>("chat-a")
-        var capturedClock: OkouAnimationClock? = null
 
         compose.withManualClock {
-            renderMark(animationScale = animationScale, onClock = { capturedClock = it }) {
+            val clock = renderMark {
                 OkouChatTrailingMark(
                     trailing = trailing,
                     animate = animate,
                     transitionKey = key,
                 )
             }
-            compose.drawFrame()
-            val clock = requireNotNull(capturedClock)
-            captureMarkHost().assertPixelColor(36, 36, running, "Initial unread settled")
+
+            captureMarkHost().assertCenterColor(running, "Initial unread settled")
 
             // Switching transitionKey settles immediately without playing the old chat's exit.
             stepSnapshot {
@@ -315,7 +288,7 @@ class OkouChatRowTest : CoreUiActivityFixture() {
                 animate = false
                 trailing = OkouChatTrailing.Unread
             }
-            captureMarkHost().assertPixelColor(36, 36, running, "animate=false settles to Unread")
+            captureMarkHost().assertCenterColor(running, "animate=false settles to Unread")
             stepSnapshot { trailing = OkouChatTrailing.None }
             captureMarkHost().assertNoMark("animate=false settles immediately to None")
 
@@ -324,8 +297,7 @@ class OkouChatRowTest : CoreUiActivityFixture() {
                 animate = true
                 trailing = OkouChatTrailing.Unread
             }
-            compose.mainClock.advanceTimeBy(OkouMotion.pressMillis + 32L)
-            compose.drawFrame()
+            advanceAndDraw()
             stepSnapshot { trailing = OkouChatTrailing.None }
             compose.mainClock.advanceTimeBy(48L)
             assertTrue(
@@ -351,13 +323,10 @@ class OkouChatRowTest : CoreUiActivityFixture() {
         compose.drawFrame()
     }
 
-    private fun renderMark(
-        animationScale: FloatState,
-        onClock: (OkouAnimationClock?) -> Unit,
-        content: @Composable () -> Unit,
-    ) = compose.setContent {
-        OkouTheme(dark = false) {
-            onClock(LocalOkouAnimationClock.current)
+    private fun renderMark(content: @Composable () -> Unit): OkouAnimationClock {
+        var clock: OkouAnimationClock? = null
+        compose.setOkouContent {
+            clock = LocalOkouAnimationClock.current
             CompositionLocalProvider(LocalPlatformAnimationScale provides animationScale) {
                 Box(
                     Modifier.testTag("mark_host").size(36.dp).background(MARK_HOST_COLOR),
@@ -367,6 +336,13 @@ class OkouChatRowTest : CoreUiActivityFixture() {
                 }
             }
         }
+        compose.drawFrame()
+        return requireNotNull(clock)
+    }
+
+    private fun advanceAndDraw(millis: Long = OkouMotion.pressMillis + 32L) {
+        compose.mainClock.advanceTimeBy(millis)
+        compose.drawFrame()
     }
 
     private fun captureMarkHost(): PixelMap {
@@ -376,7 +352,9 @@ class OkouChatRowTest : CoreUiActivityFixture() {
         return pixels
     }
 
-    private fun PixelMap.assertPixelColor(x: Int, y: Int, expected: Color, label: String) {
+    private fun PixelMap.assertCenterColor(expected: Color, label: String) {
+        val x = width / 2
+        val y = height / 2
         val actual = this[x, y]
         val diagnostic = "$label at ($x, $y): expected $expected but was $actual"
         assertTrue(diagnostic, colorsNear(actual, expected))
@@ -411,8 +389,5 @@ class OkouChatRowTest : CoreUiActivityFixture() {
     }
 
     private fun colorsNear(actual: Color, expected: Color): Boolean =
-        abs(actual.red - expected.red) <= MARK_COLOR_TOLERANCE &&
-            abs(actual.green - expected.green) <= MARK_COLOR_TOLERANCE &&
-            abs(actual.blue - expected.blue) <= MARK_COLOR_TOLERANCE &&
-            abs(actual.alpha - expected.alpha) <= MARK_COLOR_TOLERANCE
+        isColorClose(actual, expected, MARK_COLOR_TOLERANCE)
 }

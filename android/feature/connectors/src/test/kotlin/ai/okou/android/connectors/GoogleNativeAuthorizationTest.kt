@@ -311,10 +311,8 @@ internal class NativeAuthorizationSheetTest {
             fixture,
             model ->
             assertBrowserFallback(fixture, model, listOf("slack" to null), CONNECTOR_OAUTH_ATTEMPT)
-            assertEquals(0, google.checkCalls.get())
-            assertEquals(0, google.authorizeCalls.get())
-            assertEquals(0, strava.checkCalls.get())
-            assertEquals(0, strava.launchCalls.get())
+            assertEachCount(0, google.checkCalls.get(), google.authorizeCalls.get())
+            assertEachCount(0, strava.checkCalls.get(), strava.launchCalls.get())
         }
     }
 
@@ -387,8 +385,7 @@ internal class NativeAuthorizationSheetTest {
             },
         ) { fixture, model, authorizer ->
             assertGoogleNativeAuthorized(fixture, model, authorizer)
-            assertEquals(1, launchCalls.get())
-            assertEquals(1, authorizer.parseCalls.get())
+            assertEachCount(1, launchCalls.get(), authorizer.parseCalls.get())
         }
     }
 
@@ -420,8 +417,7 @@ internal class NativeAuthorizationSheetTest {
 
             submit.assertIsNotEnabled()
             val toggleBounds = toggle.assertIsDisplayed().getUnclippedBoundsInRoot()
-            assertTrue(toggleBounds.width >= 48.dp)
-            assertTrue(toggleBounds.height >= 48.dp)
+            assertAllTrue(toggleBounds.width >= 48.dp, toggleBounds.height >= 48.dp)
             toggle.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             toggle.assertIsFocused()
             toggle.performClick()

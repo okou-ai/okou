@@ -41,7 +41,7 @@ A linked Android host uses the `smartphone` glyph in the directory and detail
 header. It counts toward the owner's device limit. Show presence, last seen,
 rename, and delete. Show the owner's [agent access policy](#agent-access-policy)
 when provided and offer **Stop network access** while forwarding is active.
-Keep desktop and terminal sessions, New chat, computer updates, and sharing
+Keep desktop and terminal sessions, computer updates, and sharing
 off the phone entry.
 
 ### This phone on Android
@@ -69,8 +69,9 @@ gets local controls. The active workspace is implicit.
   local cutoff time and live connection count. Choosing another duration
   resets the cutoff from now. Going online grants no access. Keep revocation
   available while identifying this phone and afterwards. Offer new access
-  durations only for other devices. Explain that file and LAN access are
-  unavailable on this phone. Omit the local Android version row.
+  durations once this phone's link state is known and healthy. Explain that file
+  and LAN access are unavailable on this phone. Omit the local Android version
+  row.
 - Ask for notification permission on activation. Background sessions show
   status, cutoff and **Go offline** in a private notification. Explain that
   dismissing it takes this phone offline immediately. While starting, show

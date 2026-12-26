@@ -877,6 +877,7 @@ internal fun WorkspaceNavigationEffects(
         chrome.conversations.open(ComposerTarget().key)
         state.workflowOrigin = originNavigation
         chrome.restoreModelAccountsFailureId = null
+        chrome.restoreConversationActionsThreadId = null
         state.navigation =
             state.navigation.copy(
                 target = WorkspaceTarget.NewChat(null),

@@ -319,10 +319,8 @@ internal class AuthenticatedWebScreenTest : ActivityComposeFixture() {
                 "transfer:$destination",
             )
         assertEquals(expected, backend.events)
-        assertTrue(view.settings.javaScriptEnabled)
-        assertTrue(view.settings.domStorageEnabled)
-        assertFalse(view.settings.allowFileAccess)
-        assertFalse(view.settings.allowContentAccess)
+        assertAllTrue(view.settings.javaScriptEnabled, view.settings.domStorageEnabled)
+        assertAllFalse(view.settings.allowFileAccess, view.settings.allowContentAccess)
         assertEquals(WebSettings.MIXED_CONTENT_NEVER_ALLOW, view.settings.mixedContentMode)
         assertTrue(view.settings.supportMultipleWindows())
         // Overflow "Open in browser" uses the safe destination URL, never the Clerk transfer URL.
@@ -439,8 +437,7 @@ internal class AuthenticatedWebScreenTest : ActivityComposeFixture() {
             view.canGoBackOverride = true
             view.installedClient?.onPageFinished(view, destination.toString())
         }
-        compose.waitForIdle()
-        assertEquals(1, view.clearHistoryCalls)
+        compose.expectAfterIdle { assertEquals(1, view.clearHistoryCalls) }
         assertFalse(view.canGoBackOverride)
         onIdleApply {
             view.canGoBackOverride = true
@@ -450,8 +447,7 @@ internal class AuthenticatedWebScreenTest : ActivityComposeFixture() {
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         assertEquals(1, view.goBackCalls)
         assertEquals(0, closedCount)
-        desc("Close").performClick()
-        assertEquals(1, closedCount)
+        desc("Close").clickAndExpect { assertEquals(1, closedCount) }
     }
 
     @Test

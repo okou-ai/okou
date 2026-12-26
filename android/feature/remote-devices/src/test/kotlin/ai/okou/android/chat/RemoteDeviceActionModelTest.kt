@@ -92,8 +92,7 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
             val actualFollowup = reopened.currentState(request, fixture.clock.now()).followup
             assertEquals(Followup.Sent, actualFollowup)
             runStep { reopened.allow(request) }
-            assertEquals(1, fixture.grants.size)
-            assertEquals(1, fixture.sends.size)
+            assertEachCount(1, fixture.grants.size, fixture.sends.size)
         }
 
     @Test
@@ -110,8 +109,7 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
             assertEquals(Followup.Failed, fixture.followup(request))
             assertTrue(fixture.state(request).canContinue)
             assertEquals(listOf(unauthorized), reported)
-            assertEquals(1, fixture.grants.size)
-            assertEquals(1, fixture.sends.size)
+            assertEachCount(1, fixture.grants.size, fixture.sends.size)
             assertTrue(fixture.refreshedChats.isEmpty())
 
             fixture.beforeSend = {}
@@ -149,8 +147,7 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
         withFixture { fixture ->
             fixture.failInitialGrant()
             assertEquals(DirectoryStatus.Ready, fixture.directoryStatus)
-            assertEquals(1, fixture.directoryReads)
-            assertEquals(1, fixture.grants.size)
+            assertEachCount(1, fixture.directoryReads, fixture.grants.size)
             assertTrue(fixture.sends.isEmpty())
 
             fixture.beforeGrant = {}
@@ -218,8 +215,7 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
         assertEquals(listOf(Status.Allowed, Status.Ready), observed.map { it.status })
         assertFalse(observed.last().canContinue)
         assertTrue(observed.last().canAllow)
-        assertEquals(1, duplicate.size)
-        assertEquals(1, fixture.directoryReads)
+        assertEachCount(1, duplicate.size, fixture.directoryReads)
         assertNoWrites(fixture)
     }
 
@@ -513,8 +509,7 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
 
             val legacyDevice = directory.devices[1]
             assertEquals(legacyDeviceId, legacyDevice.id)
-            assertNull(legacyDevice.unifiedAccess)
-            assertNull(legacyDevice.services)
+            assertAllNull(legacyDevice.unifiedAccess, legacyDevice.services)
             assertNull(legacyDevice.resourcePolicy)
             assertEquals(emptyList<String>(), legacyDevice.ownedDesktopHostIds)
             server.assertAuthorizedRequest("GET", "/api/remote-devices/directory")
@@ -684,8 +679,7 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
         assertEquals(2, fixture.directoryReads)
         val idleState = fixture.state(request)
         assertEquals(DirectoryStatus.Initial, idleState.directoryStatus)
-        assertFalse(idleState.directoryFailed)
-        assertFalse(idleState.canAllow)
+        assertAllFalse(idleState.directoryFailed, idleState.canAllow)
 
         fixture.setDirectory(granted = true)
         fixture.activate(request)

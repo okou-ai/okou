@@ -340,8 +340,7 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
         val version =
             strText(UiR.string.updates_installed, app.installedVersion.name, unmerged = true)
                 .displayedBounds()
-        assertTrue(version.top >= title.bottom)
-        assertTrue(status.left >= title.right)
+        assertAllTrue(version.top >= title.bottom, status.left >= title.right)
         assertTrue(status.top >= title.top && status.bottom <= version.bottom)
     }
 
@@ -381,8 +380,7 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
             }
             text("Check versions").focusAndEnter()
             updateDetailText("Checking…").assertIsFocused().assertHasNoClickAction()
-            recheck.complete(Unit)
-            waitForState { it.canDownload }
+            recheck.signalAndAwait { waitForState { it.canDownload } }
             updateDetailText("Download update").assertIsFocused().press(Key.Enter)
             updateDetailText("Preparing…")
                 .assertIsFocused()
@@ -449,10 +447,8 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
             val install = updateDetailText("Continue installation")
             assertEquals(actionBounds, install.displayedBounds())
             assertEquals(titleBounds, title.bounds())
-            install.performClick()
-            assertDisplayed("Allow update installation")
-            text("Later").performClick()
-            assertNoPlatformLaunch()
+            install.clickAndExpect { assertDisplayed("Allow update installation") }
+            text("Later").clickAndExpect { assertNoPlatformLaunch() }
         }
 
     @Test
@@ -778,8 +774,7 @@ internal class RequiredUpdateRootTest : UpdateRootTestFixture() {
         val update = text("Download update")
         text("Update Okou to continue").assertIsDisplayed()
         val bounds = update.displayedBounds()
-        update.performClick()
-        waitForState { it.transfer is UpdateTransfer.Downloading }
+        update.clickAndExpect { waitForState { it.transfer is UpdateTransfer.Downloading } }
         assertEquals(bounds, progress.displayedBounds())
         val diagnostic = "Preparing the download keeps the full-screen action shape"
         assertFalse(diagnostic, progressFillsCorner())
@@ -885,8 +880,7 @@ internal class RequiredUpdateRootTest : UpdateRootTestFixture() {
             text("Retry check").assertEnabledAndClick()
             waitForState { it.check == UpdateCheck.Checking }
             text("Checking…").assertIsDisplayed()
-            retryDiscovery.complete(Unit)
-            waitForState { it.canDownload }
+            retryDiscovery.signalAndAwait { waitForState { it.canDownload } }
             val release = checkNotNull(app.updates.state.value.candidate)
             text("Download update").assertEnabledAndClick()
             onIdle { app.fixture.transfer.completeExceptionally(limited) }

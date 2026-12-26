@@ -5,7 +5,6 @@ import ai.okou.android.chat.ComposerInlineContent
 import ai.okou.android.chat.DraftInput
 import ai.okou.android.chat.FollowUpDraft
 import ai.okou.android.chat.insertConversationFollowup
-import android.os.Parcel
 import android.view.inputmethod.InputConnection
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column
@@ -15,8 +14,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
-import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.testTag
@@ -51,7 +48,7 @@ internal class ComposerSavedStateTest : ActivityFileFixture() {
         val restoration = StateRestorationTester(compose)
         lateinit var holder: T
         restoration.setContent {
-            ThroughParcel {
+            TransformSavedState({ parcelRoundTrip(it, javaClass.classLoader) }) {
                 val current = rememberState()
                 SideEffect { holder = current }
             }
@@ -286,29 +283,5 @@ internal class ComposerSavedStateTest : ActivityFileFixture() {
         }
         draft.assertTextEquals(expected).assertIsFocused()
         onIdle { assertEquals(expected, journal) }
-    }
-
-    @Composable
-    private fun ThroughParcel(content: @Composable () -> Unit) {
-        val parent = checkNotNull(LocalSaveableStateRegistry.current)
-        val registry =
-            remember(parent) {
-                object : SaveableStateRegistry by parent {
-                    override fun registerProvider(key: String, valueProvider: () -> Any?) =
-                        parent.registerProvider(key) { parcelRoundTrip(valueProvider()) }
-                }
-            }
-        CompositionLocalProvider(LocalSaveableStateRegistry provides registry, content = content)
-    }
-
-    private fun parcelRoundTrip(value: Any?): Any? {
-        val parcel = Parcel.obtain()
-        return try {
-            parcel.writeValue(value)
-            parcel.setDataPosition(0)
-            parcel.readValue(javaClass.classLoader)
-        } finally {
-            parcel.recycle()
-        }
     }
 }

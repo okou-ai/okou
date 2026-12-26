@@ -366,8 +366,7 @@ internal class ChatListAutomaticReadModelTest : ChatListWorkspaceTestFixture() {
             assertRead(service, model, 1, unread = false)
             assertFalse(CHAT_IN_PROJECT in model.uiState.value.projectUnreadChatIds())
             service.statusRead = {
-                readbackStarted.complete(Unit)
-                readback.await()
+                readbackStarted.signalAndAwait { readback.await() }
             }
             manualReceipt.complete(ReadState(CHAT_DATE))
             runStep { readbackStarted.await() }
@@ -472,8 +471,7 @@ internal class ChatListAutomaticReadModelTest : ChatListWorkspaceTestFixture() {
                 service.statusRead = { unreadIndicators(CHAT_IN_PROJECT, newerReadAt) }
                 model.refreshIndicators()
                 val next = history.synchronizeNextTerminal()
-                runCurrent()
-                assertTrue(model.isProjectChatUnread())
+                expectCurrent { assertTrue(model.isProjectChatUnread()) }
                 assertEquals(listOf(HISTORY_LAST_EVENT), service.readBoundaries)
                 runStep { reopened.confirmDisplayed(next) }
             }

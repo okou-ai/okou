@@ -132,8 +132,7 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
         service.cardsRead = { cards(suggestion("live", "new-")) }
         load(model)
         assertEquals("new-custom", model.state.value.unverifiedChatId)
-        advanceAndRun(6_000)
-        assertEquals(2, service.cardAttempts)
+        expectAfter(6_000) { assertEquals(2, service.cardAttempts) }
         assertEquals(3, service.sourceAttempts["new-custom"])
         assertNull(model.state.value.refreshFailure)
         assertNotNull(model.state.value.notice)
@@ -273,8 +272,7 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
             assertTrue(submissions.isEmpty())
             assertEquals(1, service.cardAttempts)
             assertEquals(2, service.sourceAttempts[chatId])
-            advanceAndRun(6_000)
-            assertEquals(2, service.cardAttempts)
+            expectAfter(6_000) { assertEquals(2, service.cardAttempts) }
             assertEquals(2, service.sourceAttempts[chatId])
             assertEquals(chatId, model.state.value.unverifiedChatId)
 
@@ -502,11 +500,8 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
         assertTrue(state.readFailed)
         assertEquals(0L, state.unreadCount)
         assertFalse(state.busy)
-        assertNull(state.refreshFailure)
-        assertNull(state.notice)
-        assertNull(state.initialReadStartedAt)
-        assertTrue(state.sourceTitles.isEmpty())
-        assertTrue(state.unavailableSources.isEmpty())
+        assertAllNull(state.refreshFailure, state.notice, state.initialReadStartedAt)
+        assertAllTrue(state.sourceTitles.isEmpty(), state.unavailableSources.isEmpty())
     }
 
     private fun TestScope.seedDeck(
@@ -637,9 +632,15 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
         authorized: () -> Boolean = { true },
         sessionFailure: (Exception, ForYouState) -> Unit = { _, _ -> },
         immediate: Boolean = false,
+        wrapResponses: (ForYouResponses) -> ForYouResponses = { it },
         block: suspend TestScope.(Service, ForYouModel) -> Unit,
     ) =
-        checkWithComposer(authorized, sessionFailure, immediate) { service, model, _ ->
+        checkWithComposer(
+            authorized,
+            sessionFailure,
+            immediate,
+            wrapResponses = wrapResponses,
+        ) { service, model, _ ->
             block(service, model)
         }
 
@@ -650,6 +651,7 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
         onSend: suspend (SendRequestVariant1) -> AcceptedInput = {
             error("No command backend in this fixture")
         },
+        wrapResponses: (ForYouResponses) -> ForYouResponses = { it },
         block: suspend TestScope.(Service, ForYouModel, ChatComposerModel) -> Unit,
     ) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
@@ -709,7 +711,9 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
             model =
                 ForYouModel(
                         service,
-                        CompletableDeferred(WorkspaceForYouResponses(chats, composer)),
+                        CompletableDeferred(
+                            wrapResponses(WorkspaceForYouResponses(chats, composer)),
+                        ),
                         authorized,
                         { error -> sessionFailure(error, model.state.value) },
                     )
@@ -762,17 +766,14 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
             checkSource(model, CHAT_IN_PROJECT)
             assertEquals(1, service.sourceAttempts[CHAT_IN_PROJECT])
             model.visible(false)
-            advanceAndRun(5_000)
-            assertEquals(1, service.sourceAttempts[CHAT_IN_PROJECT])
+            expectAfter(5_000) { assertEquals(1, service.sourceAttempts[CHAT_IN_PROJECT]) }
             // Active Choose action keeps retrying source(id) even if For You hides mid-retry.
             runStep { model.visible(true) }
             val suggestion = model.state.value.current as ForYouCard.Suggestion
             model.act(suggestion.id, Action.Choose(suggestion.content.options.single()))
-            runCurrent()
-            assertEquals(1, service.sourceAttempts[CHAT_PERSONAL])
+            expectCurrent { assertEquals(1, service.sourceAttempts[CHAT_PERSONAL]) }
             model.visible(false)
-            advanceAndRun(3_000)
-            assertEquals(2, service.sourceAttempts[CHAT_PERSONAL])
+            expectAfter(3_000) { assertEquals(2, service.sourceAttempts[CHAT_PERSONAL]) }
             assertEquals(listOf(FIRST_SUGGESTION to "continue"), service.consumedOptions)
             assertTrue(model.state.value.cards.orEmpty().isEmpty())
         }
@@ -812,8 +813,7 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
             withHeldDeck(service, model, resetAttempts = true) { heldSession ->
                 model.load()
                 fail(heldSession, ApiFailure.UpdateRequired(RequiredUpdate("2.0.0")))
-                assertEquals(1, service.cardAttempts)
-                assertEquals(1, sessionFailures.size)
+                assertEachCount(1, service.cardAttempts, sessionFailures.size)
                 assertEvicted(model.state.value)
             }
         }
@@ -931,12 +931,10 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
             }
             cancelAll(staleDeck, staleSummary) {
                 seedDeck(service, model)
-                assertEquals(1, service.cardAttempts)
-                assertEquals(1, service.unreadAttempts)
+                assertEachCount(1, service.cardAttempts, service.unreadAttempts)
                 // Cancel first deck & summary via foreground(false), then start replacement reads.
                 seedDeck(service, model, reopen = true)
-                assertEquals(2, service.cardAttempts)
-                assertEquals(2, service.unreadAttempts)
+                assertEachCount(2, service.cardAttempts, service.unreadAttempts)
                 // Late 403 failures from the cancelled deck and summary must be ignored.
                 val _ = staleDeck.completeExceptionally(httpError(403))
                 fail(staleSummary, httpError(403))
@@ -1032,8 +1030,7 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
             service.cardsRead = { throw httpError(403) }
             load(model)
             assertEvicted(model.state.value)
-            advanceAndRun(10_000)
-            assertEquals(1, service.markAttempts)
+            expectAfter(10_000) { assertEquals(1, service.markAttempts) }
             // Case 2: late NonCancellable markRead 404 after 403 eviction cannot trigger load().
             seedDeck(service, model, "live", unread = 2L, reopen = true)
             val heldMark404 = CompletableDeferred<Unit>()
@@ -1287,5 +1284,258 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
         assertTrue(CHAT_PERSONAL in model.state.value.unavailableSources)
         assertEquals(R.string.for_you_chat_failed, model.state.value.notice?.value?.message)
         assertEquals(2, service.sourceAttempts[CHAT_PERSONAL])
+    }
+
+    @Test
+    fun hiddenDirectionTargetsStayUnverifiedAcrossOpenRefreshAndPreSubmit() =
+        check { service, model ->
+            val submitted = mutableListOf<String?>()
+            val record: SubmitDirection = { _, id -> submitted += id }
+            service.sourceRead = { id ->
+                when (id) {
+                    "hidden-custom" -> ChatThreadMetadata(id, "Task chat", hidden = true)
+                    "denied-custom" -> throw httpError(403)
+                    "missing-custom" -> null
+                    else -> ChatThreadMetadata(id, "Visible chat", hidden = false)
+                }
+            }
+            service.cardsRead = { cards(suggestion("live", "hidden-")) }
+            seedDeck(service, model)
+
+            // Open on hidden target: rejected like 403 without opening or redirecting to New chat.
+            runStep { model.act("live", Action.OpenDirection) }
+            assertNull(model.state.value.direction)
+            assertEquals(setOf("hidden-custom"), model.state.value.unavailableSources)
+            assertFalse("hidden-custom" in model.state.value.sourceTitles)
+            assertEquals(R.string.for_you_chat_failed, model.state.value.notice?.value?.message)
+
+            // Open on denied target matches hidden behavior.
+            service.cardsRead = { cards(suggestion("live", "denied-")) }
+            load(model)
+            runStep { model.act("live", Action.OpenDirection) }
+            assertNull(model.state.value.direction)
+            assertTrue("denied-custom" in model.state.value.unavailableSources)
+            assertEquals(R.string.for_you_chat_failed, model.state.value.notice?.value?.message)
+
+            // Open on confirmed-deleted target redirects to New chat.
+            service.cardsRead = { cards(suggestion("live", "missing-")) }
+            load(model)
+            runStep { model.act("live", Action.OpenDirection) }
+            val missing = checkNotNull(model.state.value.direction)
+            assertNull(missing.chat)
+            assertTrue(missing.verified)
+            model.closeDirection("live")
+
+            // Open on visible target, then refresh to a hidden target.
+            service.cardsRead = { cards(suggestion("live", "visible-")) }
+            load(model)
+            runStep { model.act("live", Action.OpenDirection) }
+            val previous = checkNotNull(model.state.value.direction)
+            assertEquals("visible-custom", previous.chat?.id)
+            assertTrue(previous.verified)
+
+            service.unreadRead = { 2L }
+            service.cardsRead = { cards(suggestion("live", "hidden-"), suggestion("other")) }
+            runStep { model.refresh() }
+            val refreshed = model.state.value
+            assertEquals(listOf("live", "other"), refreshed.cards?.map { it.id })
+            assertEquals(2L, refreshed.unreadCount)
+            assertEquals(setOf("hidden-custom"), refreshed.unavailableSources)
+            assertFalse("hidden-custom" in refreshed.sourceTitles)
+            assertFalse(refreshed.readFailed)
+            assertNull(refreshed.refreshFailure)
+            assertEquals(R.string.for_you_chat_failed, refreshed.notice?.value?.message)
+            val hidden = checkNotNull(refreshed.direction)
+            assertEquals(ChatThreadMetadata("hidden-custom", null), hidden.chat)
+            assertFalse(hidden.verified)
+            assertEquals("hidden-custom", refreshed.unverifiedChatId)
+            for (editor in listOf(previous, hidden)) {
+                model.act("live", Action.SendDirection(editor) { _, _ -> error("Unexpected send") })
+                assertFalse(model.state.value.busy)
+            }
+
+            // Subsequent refresh verifies once unhidden, and pre-submit hidden check aborts send
+            // once without flashing composer_first_send_rejected or re-reading metadata.
+            var targetMeta: () -> ChatThreadMetadata? = {
+                ChatThreadMetadata("hidden-custom", "Restored chat", hidden = false)
+            }
+            service.sourceRead = { id -> if (id == "missing-custom") null else targetMeta() }
+            load(model)
+            val restored = checkNotNull(model.state.value.direction)
+            assertNull(model.state.value.unverifiedChatId)
+            assertEquals("Restored chat", restored.chat?.title)
+            assertTrue(restored.verified)
+            assertTrue("hidden-custom" !in model.state.value.unavailableSources)
+            val attemptsBeforePreSubmit = service.sourceAttempts["hidden-custom"] ?: 0
+
+            targetMeta = { ChatThreadMetadata("hidden-custom", "Task chat", hidden = true) }
+            val hiddenTransitions =
+                recordTransitions(model) {
+                    runStep { model.act("live", Action.SendDirection(restored, record)) }
+                }
+            assertTrue(submitted.isEmpty())
+            assertEquals(attemptsBeforePreSubmit + 1, service.sourceAttempts["hidden-custom"])
+            val notices = hiddenTransitions.mapNotNull { it.notice }.distinctBy { it.order }
+            val messages = notices.map { it.value.message }
+            assertEquals(listOf(R.string.for_you_chat_failed), messages)
+            val afterHidden = checkNotNull(model.state.value.direction)
+            assertEquals(ChatThreadMetadata("hidden-custom", null), afterHidden.chat)
+            assertFalse(afterHidden.verified)
+            assertEquals(setOf("hidden-custom"), model.state.value.unavailableSources)
+            assertFalse("hidden-custom" in model.state.value.sourceTitles)
+            for (editor in listOf(restored, afterHidden)) {
+                runStep { model.act("live", Action.SendDirection(editor, record)) }
+            }
+            assertTrue(submitted.isEmpty())
+
+            // Re-verify, then returning to For You while target is hidden unverifies in place.
+            targetMeta = { ChatThreadMetadata("hidden-custom", "Visible chat", hidden = false) }
+            load(model)
+            assertTrue(checkNotNull(model.state.value.direction).verified)
+            targetMeta = { ChatThreadMetadata("hidden-custom", "Task chat", hidden = true) }
+            model.visible(false)
+            runStep { model.visible(true) }
+            val afterPassiveHidden = checkNotNull(model.state.value.direction)
+            assertEquals(ChatThreadMetadata("hidden-custom", null), afterPassiveHidden.chat)
+            assertFalse(afterPassiveHidden.verified)
+            assertEquals(R.string.for_you_chat_failed, model.state.value.notice?.value?.message)
+
+            // Pre-submit hidden check while deck refresh fails still reports chat failure directly.
+            targetMeta = { ChatThreadMetadata("hidden-custom", "Visible chat", hidden = false) }
+            load(model)
+            val beforeFailedRefresh = checkNotNull(model.state.value.direction)
+            assertTrue(beforeFailedRefresh.verified)
+            val attemptsBeforeFailedRefresh = service.sourceAttempts["hidden-custom"] ?: 0
+            targetMeta = { ChatThreadMetadata("hidden-custom", "Task chat", hidden = true) }
+            service.cardsRead = { throw httpError(400) }
+            runStep { model.act("live", Action.SendDirection(beforeFailedRefresh, record)) }
+            assertTrue(submitted.isEmpty())
+            assertEquals(attemptsBeforeFailedRefresh + 1, service.sourceAttempts["hidden-custom"])
+            val afterFailedRefresh = checkNotNull(model.state.value.direction)
+            assertEquals(ChatThreadMetadata("hidden-custom", null), afterFailedRefresh.chat)
+            assertFalse(afterFailedRefresh.verified)
+            assertEquals(R.string.for_you_chat_failed, model.state.value.notice?.value?.message)
+            service.cardsRead = { cards(suggestion("live", "hidden-")) }
+
+            // Confirmed deletion (404 -> null) on pre-submit redirects to a new chat.
+            targetMeta = { ChatThreadMetadata("hidden-custom", "Visible chat", hidden = false) }
+            load(model)
+            val beforeDeleted = checkNotNull(model.state.value.direction)
+            assertTrue(beforeDeleted.verified)
+            targetMeta = { null }
+            runStep { model.act("live", Action.SendDirection(beforeDeleted, record)) }
+            assertEquals(listOf<String?>(null), submitted)
+
+            // Visible target control submits the existing thread ID.
+            submitted.clear()
+            targetMeta = { ChatThreadMetadata("visible-custom", "Visible chat", hidden = false) }
+            service.cardsRead = { cards(suggestion("second", "visible-")) }
+            load(model)
+            runStep { model.act("second", Action.OpenDirection) }
+            val visibleOpened = checkNotNull(model.state.value.direction)
+            runStep { model.act("second", Action.SendDirection(visibleOpened, record)) }
+            assertEquals(listOf<String?>("visible-custom"), submitted)
+        }
+
+    @Test
+    fun alreadySubmittedDirectionPreservesDestinationAcrossOpenRefreshAndHiddenSource() {
+        var sendStarted = CompletableDeferred<Unit>()
+        var releaseSend = CompletableDeferred<Unit>()
+        val reconciled = mutableListOf<String?>()
+        var currentAttempt =
+            ForYouAttempt(
+                optionId = "custom",
+                pendingEventId = "event-1",
+                pendingThreadId = "hidden-custom",
+            )
+        check(
+            wrapResponses = { delegate ->
+                object : ForYouResponses by delegate {
+                    override suspend fun open(cardId: String) = currentAttempt
+
+                    override fun attempt(cardId: String) = currentAttempt
+
+                    override val sendDirection: SubmitDirection = { _, threadId ->
+                        reconciled += threadId
+                        val _ = sendStarted.complete(Unit)
+                        releaseSend.await()
+                    }
+                }
+            },
+        ) { service, model ->
+            service.sourceRead = { id -> ChatThreadMetadata(id, "Task chat", hidden = true) }
+            service.cardsRead = { cards(suggestion("live", "hidden-")) }
+            seedDeck(service, model)
+
+            // Opening a card with an already-submitted message preserves its original chat without
+            // checking or rejecting it as hidden.
+            cancelAll(releaseSend) {
+                model.act("live", Action.OpenDirection)
+                expectCurrent { assertTrue(sendStarted.isCompleted) }
+                assertNull(service.sourceAttempts["hidden-custom"])
+                assertEquals("hidden-custom", model.state.value.direction?.chat?.id)
+                assertTrue(checkNotNull(model.state.value.direction).verified)
+
+                // Hidden and denied passive checks while submitted cannot clear or unverify it.
+                checkSource(model, "hidden-custom")
+                assertEquals(1, service.sourceAttempts["hidden-custom"])
+                assertEquals(setOf("hidden-custom"), model.state.value.unavailableSources)
+                assertEquals("hidden-custom", model.state.value.direction?.chat?.id)
+                assertTrue(checkNotNull(model.state.value.direction).verified)
+
+                service.sourceRead = { throw httpError(403) }
+                model.visible(false)
+                runStep { model.visible(true) }
+                checkSource(model, "hidden-custom")
+                assertEquals("hidden-custom", model.state.value.direction?.chat?.id)
+                assertTrue(checkNotNull(model.state.value.direction).verified)
+
+                resolve(releaseSend, Unit)
+            }
+            assertEquals(listOf<String?>(null), reconciled)
+
+            // An accepted custom attempt with no pendingEventId also skips hidden target checks.
+            reconciled.clear()
+            service.sourceRead = { id -> ChatThreadMetadata(id, "Task chat", hidden = true) }
+            currentAttempt = ForYouAttempt()
+            service.cardsRead = { cards(suggestion("second", "hidden-")) }
+            load(model)
+            currentAttempt = ForYouAttempt(optionId = "custom", accepted = true)
+            service.sourceAttempts.clear()
+            runStep { model.act("second", Action.OpenDirection) }
+            assertNull(service.sourceAttempts["hidden-custom"])
+            assertEquals(listOf<String?>(null), reconciled)
+            assertTrue(model.state.value.cards.orEmpty().isEmpty())
+
+            // Once a submitted direction to a known-hidden chat is definitively rejected, the
+            // follow-up deck refresh must not keep that hidden target verified.
+            sendStarted = CompletableDeferred()
+            releaseSend = CompletableDeferred()
+            service.sourceRead = { id -> ChatThreadMetadata(id, "Task chat", hidden = true) }
+            currentAttempt = ForYouAttempt()
+            service.cardsRead = { cards(suggestion("third", "hidden-")) }
+            load(model)
+            currentAttempt =
+                ForYouAttempt(
+                    optionId = "custom",
+                    pendingEventId = "event-3",
+                    pendingThreadId = "hidden-custom",
+                )
+            cancelAll(releaseSend) {
+                model.act("third", Action.OpenDirection)
+                expectCurrent { assertTrue(sendStarted.isCompleted) }
+                checkSource(model, "hidden-custom")
+                assertTrue("hidden-custom" in model.state.value.unavailableSources)
+                assertTrue(checkNotNull(model.state.value.direction).verified)
+
+                currentAttempt = ForYouAttempt()
+                fail(releaseSend, IllegalStateException("rejected"))
+            }
+            val afterReject = checkNotNull(model.state.value.direction)
+            assertEquals(ChatThreadMetadata("hidden-custom", null), afterReject.chat)
+            assertFalse(afterReject.verified)
+            assertEquals("hidden-custom", model.state.value.unverifiedChatId)
+            assertEquals(R.string.for_you_chat_failed, model.state.value.notice?.value?.message)
+        }
     }
 }

@@ -30,33 +30,24 @@ internal class OkouRunningSpinnerTest {
 
     @Test
     fun sharedClockTracksSubscribersPausesBelowStartedAndAvoidsRecomposition() {
-        val platformScale = mutableFloatStateOf(1f)
         var maxState by mutableStateOf(Lifecycle.State.RESUMED)
         var count by mutableIntStateOf(0)
-        var capturedClock: OkouAnimationClock? = null
         var spinnerCompositions = 0
 
-        compose.setOkouContent {
-            capturedClock = LocalOkouAnimationClock.current
-            CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
-                ScopedEntryLifecycleOwner(maxState) {
-                    Column {
-                        repeat(count) { index ->
-                            SideEffect { spinnerCompositions++ }
-                            if (index == 0)
-                                OkouActivityBadge(OkouBadgeKind.Running) {
-                                    Box(Modifier.size(20.dp))
-                                }
-                            else OkouRunningSpinner(Modifier.testTag("spinner_$index"))
-                        }
+        val clock = compose.setAnimationContent {
+            ScopedEntryLifecycleOwner(maxState) {
+                Column {
+                    repeat(count) { index ->
+                        SideEffect { spinnerCompositions++ }
+                        if (index == 0)
+                            OkouActivityBadge(OkouBadgeKind.Running) {
+                                Box(Modifier.size(20.dp))
+                            }
+                        else OkouRunningSpinner(Modifier.testTag("spinner_$index"))
                     }
                 }
             }
         }
-
-        compose.waitForIdle()
-        val clock = requireNotNull(capturedClock)
-        clock.assertSubscribers(0)
 
         compose.withManualClock {
             stepSnapshot { count = 3 }
@@ -92,51 +83,29 @@ internal class OkouRunningSpinnerTest {
     }
 
     @Test
-    fun reducedMotionDoesNotSubscribeAndSettlesIdle() {
-        val platformScale = mutableFloatStateOf(0f)
-        var capturedClock: OkouAnimationClock? = null
-
-        compose.setOkouContent {
-            capturedClock = LocalOkouAnimationClock.current
-            CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
-                Column {
-                    OkouRunningSpinner()
-                    OkouActivityBadge(OkouBadgeKind.Running) { Box(Modifier.size(20.dp)) }
-                }
-            }
+    fun reducedMotionDoesNotSubscribeAndSettlesIdle() = compose.checkReducedMotion {
+        Column {
+            OkouRunningSpinner()
+            OkouActivityBadge(OkouBadgeKind.Running) { Box(Modifier.size(20.dp)) }
         }
-
-        compose.waitForIdle()
-        val clock = requireNotNull(capturedClock)
-        clock.assertSubscribers(0)
-        assertEquals(0L, clock.frameMillisState.longValue)
     }
 
     @Test
     fun nestedOkouThemeReusesParentAnimationClockForShimmerAndSpinner() {
-        val platformScale = mutableFloatStateOf(1f)
-        var outerClock: OkouAnimationClock? = null
         var innerClock: OkouAnimationClock? = null
         var active by mutableStateOf(false)
 
-        compose.setOkouContent {
-            outerClock = LocalOkouAnimationClock.current
-            CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
-                OkouTheme(dark = true) {
-                    innerClock = LocalOkouAnimationClock.current
-                    if (active)
-                        Column {
-                            OkouRunningSpinner()
-                            OkouSkeletonBlock(Modifier.size(120.dp, 16.dp))
-                        }
-                }
+        val clock = compose.setAnimationContent {
+            OkouTheme(dark = true) {
+                innerClock = LocalOkouAnimationClock.current
+                if (active)
+                    Column {
+                        OkouRunningSpinner()
+                        OkouSkeletonBlock(Modifier.size(120.dp, 16.dp))
+                    }
             }
         }
-
-        compose.waitForIdle()
-        val clock = requireNotNull(outerClock)
         assertSame(clock, requireNotNull(innerClock))
-        assertEquals(0, clock.subscriberCount)
 
         compose.withManualClock {
             stepSnapshot { active = true }

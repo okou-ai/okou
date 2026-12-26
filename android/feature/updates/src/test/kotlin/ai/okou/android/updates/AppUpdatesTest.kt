@@ -9,6 +9,11 @@ import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 
+internal fun MemoryUpdateStore.assertSaves(attempts: Int, completed: Int = attempts) {
+    assertEquals("attempts", attempts, saveAttempts)
+    assertEquals("completed", completed, saves)
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class AppUpdatesTest {
     @Test
@@ -400,8 +405,7 @@ class AppUpdatesTest {
             service.heldCheck = followUp
             currentTime = 2_000L
             requireNow(owner, newer.version)
-            assertEquals(3, store.saveAttempts)
-            assertEquals(3, store.saves)
+            store.assertSaves(3)
             assertTrue(owner.ui.required)
             assertEquals(newer.version, owner.ui.minimum)
             assertNull(store.record?.target)
@@ -409,13 +413,11 @@ class AppUpdatesTest {
             assertEquals(UpdateTransfer.Idle, owner.ui.transfer)
             service.heldCheck = null
             release(followUp)
-            assertEquals(4, store.saveAttempts)
-            assertEquals(4, store.saves)
+            store.assertSaves(4)
             assertEquals(newer, store.record?.info?.release)
             service.transfer = CompletableDeferred()
             downloadNow(owner, newer)
-            assertEquals(5, store.saveAttempts)
-            assertEquals(5, store.saves)
+            store.assertSaves(5)
             assertEquals(newer, store.record?.target)
             service.transfer.complete(File("verified.apk"))
             advanceUntilIdle()
@@ -471,19 +473,16 @@ class AppUpdatesTest {
             assertTrue(owner.ui.required)
             assertEquals(UpdateCheck.Checked, owner.ui.check)
             assertEquals(UpdateProblem.Storage, owner.ui.problem)
-            assertEquals(2, store.saveAttempts)
-            assertEquals(0, store.saves)
+            store.assertSaves(2, completed = 0)
             assertNull(store.record)
 
             store.fail = false
             requireIdle(owner, null)
-            assertEquals(3, store.saveAttempts)
-            assertEquals(1, store.saves)
+            store.assertSaves(3, completed = 1)
             assertTrue(store.record!!.blocked)
 
             requireIdle(owner, null)
-            assertEquals(3, store.saveAttempts)
-            assertEquals(1, store.saves)
+            store.assertSaves(3, completed = 1)
         }
         withUpdates(store = MemoryUpdateStore(store.record)) { restarted ->
             advanceUntilIdle()
@@ -500,12 +499,10 @@ class AppUpdatesTest {
         val store = MemoryUpdateStore()
         withUpdates(service, store) { owner ->
             checkIdle(owner)
-            assertEquals(1, store.saveAttempts)
-            assertEquals(1, store.saves)
+            store.assertSaves(1)
             store.fail = true
             assertTrue(downloadNow(owner, release))
-            assertEquals(2, store.saveAttempts)
-            assertEquals(1, store.saves)
+            store.assertSaves(2, completed = 1)
             assertNull(store.record?.target)
             assertEquals(UpdateTransfer.Failed, owner.ui.transfer)
             assertEquals(UpdateProblem.Storage, owner.ui.problem)
@@ -517,8 +514,7 @@ class AppUpdatesTest {
             store.fail = false
             service.transfer.complete(File("verified.apk"))
             assertTrue(downloadNow(owner, release))
-            assertEquals(3, store.saveAttempts)
-            assertEquals(2, store.saves)
+            store.assertSaves(3, completed = 2)
             assertEquals(listOf(release), service.downloadedReleases)
             assertEquals(release, store.record?.target)
             assertEquals(UpdateTransfer.Ready(release), owner.ui.transfer)

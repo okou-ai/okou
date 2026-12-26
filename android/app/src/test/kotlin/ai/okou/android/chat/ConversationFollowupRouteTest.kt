@@ -587,8 +587,7 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
                     {},
                 )
         }
-        compose.waitForIdle()
-        choose.assertIsNotEnabled()
+        compose.expectAfterIdle { choose.assertIsNotEnabled() }
         onIdle { assertEquals(1, clicks) }
         compose.runOnUiThread { shareVisit.value = null }
         advanceAndSettle(500)

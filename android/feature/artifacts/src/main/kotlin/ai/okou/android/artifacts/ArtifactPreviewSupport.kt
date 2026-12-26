@@ -78,7 +78,7 @@ fun resolveArtifactPreviewMode(
         kind == ArtifactKind.Image -> ArtifactPreviewMode.Image
         kind?.isVideoKind == true -> ArtifactPreviewMode.Video
         kind == ArtifactKind.Pdf -> ArtifactPreviewMode.Pdf
-        preview?.isHosted == true -> ArtifactPreviewMode.Presentation
+        kind?.isHostedWebKind == true || preview?.isHosted == true -> ArtifactPreviewMode.HostedWeb
         preview?.item == null -> fallbackMode
         else -> ArtifactPreviewMode.Standard
     }
@@ -102,7 +102,9 @@ internal fun artifactPreviewDescription(
                 if (kind == ArtifactKind.Avatar) MediaR.string.artifact_avatar
                 else MediaR.string.artifact_video
             ArtifactPreviewMode.Pdf -> MediaR.string.artifact_pdf
-            ArtifactPreviewMode.Presentation -> MediaR.string.artifact_presentation
+            ArtifactPreviewMode.HostedWeb ->
+                if (kind == ArtifactKind.Website) MediaR.string.artifact_site
+                else MediaR.string.artifact_presentation
             ArtifactPreviewMode.Standard -> MediaR.string.artifact_file
         },
     )
@@ -180,9 +182,9 @@ internal fun ArtifactPreviewViewportBody(
                 selectionQuote = pdfSelectionQuote,
             )
         }
-        ArtifactPreviewMode.Presentation -> {
+        ArtifactPreviewMode.HostedWeb -> {
             val scrollPosition = webScrollPosition ?: rememberSavedInt()
-            PresentationViewerPage(
+            HostedWebViewerPage(
                 preview = source.preview,
                 description = description,
                 modifier = modifier,

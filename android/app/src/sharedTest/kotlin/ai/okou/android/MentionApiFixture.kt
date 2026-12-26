@@ -6,6 +6,7 @@ import ai.okou.android.settings.EnabledFeatureSwitches
 import kotlinx.serialization.json.JsonPrimitive
 
 internal const val MentionDeviceId = "ab825eac-e009-4291-bcc9-79653f4d0a79"
+internal const val MentionPhoneDeviceId = "58163613-31e8-497d-a5e0-408bce1c1045"
 internal const val MentionArtifactId = "eee10041-b45f-47fe-8ca1-ac72f3f67c90"
 internal const val MentionCandidatesPath =
     "/api/chat-threads/$CHAT_IN_PROJECT/artifact-mention-candidates"
@@ -50,7 +51,7 @@ internal fun mentionDevices(title: String, id: String = MentionDeviceId) =
              "accessExpiresAt":null,"connections":[{"id":"host","kind":"desktop","displayName":"Host","lastSeenAt":null}]},
             {"id":"e4aa5c96-d748-480f-8ba1-de99778897ac","displayName":"Spare laptop",
              "accessAllowed":true,"accessExpiresAt":null,"connections":[]},
-            {"id":"58163613-31e8-497d-a5e0-408bce1c1045","displayName":"Spare phone",
+            {"id":"$MentionPhoneDeviceId","displayName":"Spare phone",
              "accessAllowed":false,"accessExpiresAt":null,
              "connections":[{"id":"phone","kind":"android","displayName":"Phone","lastSeenAt":null}]}
         ]}"""

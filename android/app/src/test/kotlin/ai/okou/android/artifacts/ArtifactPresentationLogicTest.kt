@@ -34,28 +34,25 @@ class ArtifactPresentationLogicTest {
             assertEquals("$avatarId@$updatedAt", info.item.catalogImageIdentity)
 
             val preview = ArtifactPreviewState(avatarId, info.item, info = info)
-            assertTrue(preview.isVideo)
-            assertTrue(preview.isFullScreenMedia)
-            assertFalse(preview.isImage)
-            assertFalse(preview.isHosted)
+            assertAllTrue(preview.isVideo, preview.isFullScreenMedia)
+            assertAllFalse(preview.isImage, preview.isHosted)
 
             val entry = ArtifactPreviewEntry(avatarId, info.item.title, item = info.item)
             assertTrue(entry.isVideo)
-            assertFalse(entry.isImage)
-            assertFalse(entry.isHostedPresentation)
+            assertAllFalse(entry.isImage, entry.isHosted)
         }
     }
 
     @Test
-    fun presentationHorizontalTouchCoordinatorRespectsBoundariesVerticalScrollAndPinch() {
-        val coordinator = PresentationHorizontalTouchCoordinator(touchSlopPx = 10f)
+    fun hostedWebHorizontalTouchCoordinatorRespectsBoundariesVerticalScrollAndPinch() {
+        val coordinator = HostedWebHorizontalTouchCoordinator(touchSlopPx = 10f)
         fun down(label: String, left: Boolean, right: Boolean, expected: Boolean) =
             assertEquals("$label down", expected, coordinator.onActionDown(100f, 100f, left, right))
         fun move(
             label: String,
             x: Float,
             expected: Boolean,
-            owner: PresentationTouchOwner? = null,
+            owner: HostedWebTouchOwner? = null,
             y: Float = 100f,
             pointers: Int = 1,
         ) {
@@ -66,44 +63,44 @@ class ArtifactPresentationLogicTest {
 
         // No horizontal overflow: horizontal drags hand off; vertical and pinch stay with WebView.
         down("no-overflow horizontal", false, false, false)
-        move("no-overflow horizontal", 130f, false, PresentationTouchOwner.Pager)
+        move("no-overflow horizontal", 130f, false, HostedWebTouchOwner.Pager)
         end("no-overflow horizontal")
-        assertEquals(PresentationTouchOwner.Undecided, coordinator.owner)
+        assertEquals(HostedWebTouchOwner.Undecided, coordinator.owner)
 
         down("no-overflow vertical", false, false, false)
-        move("no-overflow vertical", 104f, true, PresentationTouchOwner.WebView, y = 130f)
+        move("no-overflow vertical", 104f, true, HostedWebTouchOwner.WebView, y = 130f)
         end("no-overflow vertical")
 
         down("no-overflow pinch", false, false, false)
         assertTrue(coordinator.onPointerDown())
-        assertEquals(PresentationTouchOwner.WebView, coordinator.owner)
+        assertEquals(HostedWebTouchOwner.WebView, coordinator.owner)
         move("no-overflow pinch", 160f, true, pointers = 2)
         end("no-overflow pinch")
 
         // Left edge with right overflow: rightward drag (+dx) hands off; leftward drag (-dx) locks.
         down("left-edge rightward", false, true, true)
-        move("left-edge slop", 105f, true, PresentationTouchOwner.Undecided)
-        move("left-edge handoff", 125f, false, PresentationTouchOwner.Pager)
+        move("left-edge slop", 105f, true, HostedWebTouchOwner.Undecided)
+        move("left-edge handoff", 125f, false, HostedWebTouchOwner.Pager)
         end("left-edge rightward")
 
         down("left-edge leftward", false, true, true)
-        move("left-edge lock", 70f, true, PresentationTouchOwner.WebView)
+        move("left-edge lock", 70f, true, HostedWebTouchOwner.WebView)
         // Reversing direction mid-gesture keeps WebView ownership until gesture end.
-        move("left-edge reverse", 180f, true, PresentationTouchOwner.WebView)
+        move("left-edge reverse", 180f, true, HostedWebTouchOwner.WebView)
         end("left-edge leftward")
 
         // Right edge with left overflow: leftward drag (-dx) hands off; rightward drag (+dx) locks.
         down("right-edge leftward", true, false, true)
-        move("right-edge handoff", 70f, false, PresentationTouchOwner.Pager)
+        move("right-edge handoff", 70f, false, HostedWebTouchOwner.Pager)
         end("right-edge leftward")
 
         down("right-edge rightward", true, false, true)
-        move("right-edge lock", 130f, true, PresentationTouchOwner.WebView)
+        move("right-edge lock", 130f, true, HostedWebTouchOwner.WebView)
         end("right-edge rightward")
 
         // Middle of overflowing content: both directions stay owned by WebView.
         down("middle overflow", true, true, true)
-        move("middle lock", 130f, true, PresentationTouchOwner.WebView)
+        move("middle lock", 130f, true, HostedWebTouchOwner.WebView)
         end("middle overflow")
     }
 

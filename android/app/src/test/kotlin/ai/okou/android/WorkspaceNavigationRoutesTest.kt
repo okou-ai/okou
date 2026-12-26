@@ -275,8 +275,7 @@ internal class WorkspaceNavigationRoutesTest {
         assertEquals(expected, conversationBrowserSessionUrl("thread-1", "https://app.okou.ai/"))
         val encoded = conversationBrowserSessionUrl("../other?x=1#frag", "https://app.okou.ai")
         assertEquals(listOf("browsers", "../other?x=1#frag"), encoded.pathSegments)
-        assertNull(encoded.encodedQuery)
-        assertNull(encoded.fragment)
+        assertAllNull(encoded.encodedQuery, encoded.fragment)
     }
 
     @Test
@@ -353,8 +352,7 @@ internal class WorkspaceNavigationRoutesTest {
 
         val unknownPicker =
             picker(DefaultModelState(record = null, options = options), inheritedState)
-        assertFalse(unknownPicker.selectionKnown)
-        assertFalse(unknownPicker.enabled)
+        assertAllFalse(unknownPicker.selectionKnown, unknownPicker.enabled)
     }
 
     @Test

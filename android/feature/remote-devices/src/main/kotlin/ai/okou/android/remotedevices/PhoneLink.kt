@@ -65,8 +65,11 @@ internal fun PhoneLink?.canManageRemotely(device: RemoteDeviceItem): Boolean =
 
 internal fun PhoneLink?.allowsGrants(device: RemoteDeviceItem): Boolean =
     device.canManage &&
-        canManageRemotely(device) &&
-        (!device.isAndroidHost || this != PhoneLink.Corrupt)
+        (!device.isAndroidHost ||
+            this == null ||
+            (this != PhoneLink.Loading &&
+                this != PhoneLink.ReadFailed &&
+                this != PhoneLink.Corrupt))
 
 private fun RemoteDeviceItem.isOwnedPhone(id: String?): Boolean =
     this.id == id && canManage && isAndroidHost

@@ -164,8 +164,7 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
         val enabledLabel = unmergedText(enabledTitle).bounds()
         // As on iOS, 48 dp is the row's only vertical inset: two lines of text fit inside it.
         // Text that wraps keeps the icon's 28 dp slot and the 12 dp gap after it.
-        assertTrue(enabledLabel.height > 40.dp)
-        assertTrue(enabledOption.height >= 48.dp)
+        assertAllTrue(enabledLabel.height > 40.dp, enabledOption.height >= 48.dp)
         assertTrue(enabledLabel.top >= enabledOption.top)
         assertTrue(enabledLabel.bottom <= enabledOption.bottom)
         assertRowGeometry(enabledOption, enabledLabel, null, 56f)

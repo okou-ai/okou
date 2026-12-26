@@ -1772,6 +1772,13 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
         assertEquals(catalogList, ui.catalog)
     }
 
+    private fun WorkflowTestScope.sharedSummary() =
+        service.summary.copy(
+            id = "shared",
+            visibility = WorkflowSummaryVisibility.PUBLIC,
+            canManage = false,
+        )
+
     private fun WorkflowTestScope.holdListRefresh(
         rows: List<WorkflowSummary>,
         fullCatalog: Boolean,
@@ -1789,12 +1796,7 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
         for (fullCatalog in listOf(true, false)) workflowTest {
             val mine = service.detail
             val before = service.summary.copy(name = "before")
-            val shared =
-                service.summary.copy(
-                    id = "shared",
-                    visibility = WorkflowSummaryVisibility.PUBLIC,
-                    canManage = false,
-                )
+            val shared = sharedSummary()
             val previous = listOf(before, shared)
             service.catalogRead = { previous }
             showDirectory()
@@ -1833,12 +1835,7 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
         for (fullCatalog in listOf(true, false)) {
             workflowTest {
                 val mine = service.summary.copy(name = "earlier", description = "My purpose")
-                val shared =
-                    service.summary.copy(
-                        id = "shared",
-                        visibility = WorkflowSummaryVisibility.PUBLIC,
-                        canManage = false,
-                    )
+                val shared = sharedSummary()
                 val rows = listOf(mine, shared)
                 service.catalogRead = { rows }
                 service.detail =
