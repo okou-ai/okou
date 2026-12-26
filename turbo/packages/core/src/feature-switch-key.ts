@@ -65,4 +65,5 @@ export enum FeatureSwitchKey {
   ImagePreviewMode = "imagePreviewMode",
   ChatRunActivity = "chatRunActivity",
   RunEstimate = "runEstimate",
+  FullBleedPresentationPreview = "fullBleedPresentationPreview",
 }
