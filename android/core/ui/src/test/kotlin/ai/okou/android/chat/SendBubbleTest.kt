@@ -32,6 +32,18 @@ internal class SendBubbleTest {
     }
 
     @Test
+    fun longDraftOpensAGapBeforeTheComposerFinishesFolding() {
+        // Six visible 32 dp lines expand to fourteen. Holding the lower edge at its original
+        // position would leave the message overlapping the card throughout the release.
+        val start = Rect(28f, 452f, 292f, 672f)
+        val end = Rect(62f, 126f, 300f, 602f)
+        val fraction = 0.84f
+        val cardTop = 449f + (666f - 449f) * fraction
+        val frame = sendFrame(start, end, fraction, grows = true)
+        assertTrue(cardTop - frame.bottom in 1f..32f)
+    }
+
+    @Test
     fun tallDraftRevealsTheBeginningAsItsViewportExpands() {
         val start = Rect(28f, 220f, 292f, 320f)
         val end = Rect(62f, -460f, 300f, 180f)

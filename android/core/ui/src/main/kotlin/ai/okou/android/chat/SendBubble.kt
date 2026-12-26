@@ -37,12 +37,16 @@ internal fun sendFrame(start: Rect, end: Rect, fraction: Float, grows: Boolean):
     val width = lerp(start.width, end.width, sendWidthFraction(fraction, grows))
     val height = lerp(start.height, end.height, sendHeightFraction(fraction, grows))
     val top = lerp(start.top, end.top, fraction)
+    val trailing = fraction * fraction
     val left =
         minOf(
-            lerp(start.left, end.left, fraction * fraction),
+            lerp(start.left, end.left, trailing),
             maxOf(start.right, end.right) - width,
         )
-    return Rect(left, top, left + width, minOf(top + height, maxOf(start.bottom, end.bottom)))
+    // A tall draft can fill all the space above the toolbar. Lift its lower edge too so the
+    // composer can separate while the paragraph is still growing.
+    val bottom = lerp(maxOf(start.bottom, end.bottom), end.bottom, trailing)
+    return Rect(left, top, left + width, minOf(top + height, bottom))
 }
 
 /** Reveal earlier lines only as the visible viewport actually grows. */
@@ -100,7 +104,7 @@ internal fun DrawScope.drawSendBubble(
     // the reader moves the transcript back toward the composer.
     val gap = card.top - plate.bottom
     val limit = 32.dp.toPx()
-    if (gap <= 0f || gap >= limit || fraction >= 0.88f) return
+    if (gap <= 0f || gap >= limit || fraction >= 0.95f) return
     val left = maxOf(plate.left + radius, card.left + cardRadius)
     val right = minOf(plate.right - radius, card.right - cardRadius)
     if (right <= left) return
