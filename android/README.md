@@ -367,8 +367,8 @@ Compile SDK is 37.2 and build tools are 37.0.0. The app targets API 37 and suppo
 (Android 9). Java 21 runs the build; app bytecode targets JVM 17.
 These pins align with the Clerk SDK release and are validated together.
 
-Use the repository's Node and pnpm versions for palette verification. On a
-workstation or host where you want local Android builds, install the pinned SDK
+Palette verification uses Python 3 and the two Web stylesheets. For local
+Android builds on a workstation or host, install the pinned SDK
 from the repository root (sandboxes without a preinstalled Android SDK do not
 need to install it—see
 [Local Sandbox Verification](../docs/android/android-testing.md#local-sandbox-verification)):
@@ -511,8 +511,8 @@ explicitly, sets a 6 GiB workflow heap with `-Dorg.gradle.parallel=true` and
 `-Dorg.gradle.workers.max=4` via `GRADLE_OPTS` across all Android CI and Release APK builds
 (`:app` sets `lint.checkReleaseBuilds = false` so `assembleRelease` skips redundant fatal-only
 release lint and R8 runs without lint contention, while `check.sh --ci-lint` enforces full Debug
-lint with `warningsAsErrors = true` across every Android module), and also verifies generated
-palettes using the pinned Node and pnpm toolchain. Only the `release-smoke-apk` and `release-smoke-aab`
+lint with `warningsAsErrors = true` across every Android module).
+Only the `release-smoke-apk` and `release-smoke-aab`
 validation steps enable Parallel GC in the Gradle JVM that runs R8. Publishing, manual builds
 and local builds keep their default collector. CI runs `check.sh --ci-module-tests`,
 three `check.sh --ci-feature-tests --shard <0|1|2>` shards, and `check.sh --ci-lint` on separate runners,
@@ -801,8 +801,7 @@ bash scripts/gradle.sh spotlessApply
 bash scripts/gradle.sh :app:testDebugUnitTest --tests ai.okou.android.BuildMetadataTest
 bash scripts/gradle.sh :app:lintDebug :app:assembleDebug
 bash scripts/gradle.sh --stop
-pnpm --dir scripts/theme install --frozen-lockfile --ignore-scripts
-node scripts/theme/generate.mjs --check
+python3 scripts/sync-design-tokens.py --check
 python3 scripts/gradle.test.py
 python3 scripts/ci-changed.test.py
 python3 scripts/ci-reuse.test.py
@@ -901,8 +900,9 @@ covering `:feature:artifacts:testDebugUnitTest`, `:feature:banking:testDebugUnit
 shard's feature test-count checks. Both `module-tests` and `feature-tests` pass
 `-Pokou.moduleUnitTestForks=2` (capped by Gradle's four-worker pool) on CI and run `--rerun-tests`
 on `push` to `refs/heads/main` so main always executes uncached flake verification while still
-publishing fresh Build Cache entries. The parallel `lint` job verifies the generated palette with pinned Node
-and pnpm, runs the parallel source checks with JDK 21 and the Android SDK, then runs Debug lint for
+publishing fresh Build Cache entries. The `detect` job checks the generated palettes against Web
+before selecting or reusing Android jobs. A CSS-only edit can fail that check without starting
+Gradle. The parallel `lint` job runs the source checks with JDK 21 and the Android SDK, then Debug lint for
 the app and all Android libraries. All three jobs must pass when Android checks are selected.
 CI also runs eight `app-jvm-tests` shards on separate runners with three test JVMs each.
 All eight run the same command with different shard indices; `:app:compileDebugUnitTestKotlin`
@@ -1055,7 +1055,7 @@ matching test in `LocalizedResourcesTest` on APIs 28 and 35. These local tests
 do not establish physical-device IME/rendering or startup budgets.
 MemberPreferencesModelTest covers shared display mode, confirmed and pending
 selections, failed saves, retry, readback and retired work. PaletteColorsTest resolves all sixteen
-mode/palette combinations from the generated Material 3 scheme. MainActivityTest also
+mode/palette combinations and checks the contrast of Okou and Material roles. MainActivityTest also
 exercises pre-Android13 app-language changes through the real Activity.
 SessionModelTest holds workspace responses to exercise preference restoration,
 confirmed persistence and account and workspace isolation. PendingWorkspaceRootTest

@@ -2,6 +2,7 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.*
 import ai.okou.android.chat.ConversationMathAnnotation
+import ai.okou.android.designsystem.foundations.okouColors
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.text.*
@@ -92,10 +93,12 @@ class ArtifactMarkdownFindLogicTest {
         val second = findMarkdownMatches(runs, "hit").runs.last()
         for (palette in OkouColorPalette.entries) {
             for (dark in listOf(false, true)) {
-                val highlight = second.highlight(resolvePalette(palette, dark), index = 2)
+                val colors = okouColors(dark, palette)
+                val highlight = second.highlight(colors, index = 2)
                 assertEquals(4..6, highlight.activeRange)
                 val styles = highlight.text.spanStyles.takeLast(2).map { it.item }
                 assertNotEquals(styles.first().background, styles.last().background)
+                assertEquals(colors.primaryAction, styles.last().background)
                 for (style in styles) {
                     val fg = style.color.luminance()
                     val bg = style.background.luminance()

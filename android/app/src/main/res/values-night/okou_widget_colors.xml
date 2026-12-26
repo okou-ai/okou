@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Okou Default Dark Material 3 roles (aligned with PaletteColorSchemes.kt). -->
+    <!-- Dark widget colors on devices without dynamic color. -->
     <color name="okou_widget_surface_container">#251E17</color>
     <color name="okou_widget_surface_container_low">#211A13</color>
     <color name="okou_widget_surface_container_highest">#3B332B</color>
