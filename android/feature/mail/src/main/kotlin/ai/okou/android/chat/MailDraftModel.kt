@@ -592,10 +592,7 @@ class MailDraftModel(
         if (id in resumedBatches) return
         if (id in visibleBatches) pausedBatches += id
         batchReads[id]?.request?.cancel()
-        if (batchReviewStreams.remove(id)?.also { it.job.cancel() } != null) {
-            batchReviewStarted.remove(id)
-        }
-        clearBatchReviewStreaming(id)
+        cancelBatchReviewStream(id)
     }
 
     fun deactivateBatch(id: String) {
@@ -603,10 +600,7 @@ class MailDraftModel(
         if (id in visibleBatches) return
         pausedBatches.remove(id)
         batchReads[id]?.request?.cancel()
-        if (batchReviewStreams.remove(id)?.also { it.job.cancel() } != null) {
-            batchReviewStarted.remove(id)
-        }
-        clearBatchReviewStreaming(id)
+        cancelBatchReviewStream(id)
         if (
             mutableBatchReviews.value[id]?.checkingGmailReview != true &&
                 mutableBatchActions.value[id]?.busy != true
@@ -1126,10 +1120,15 @@ class MailDraftModel(
 
     private fun batchReadFailure(id: String, error: ApiFailure) {
         val unavailable = error.isMailDraftUnavailable()
+        val clearCached = unavailable || error.isWorkspaceSessionFailure()
+        if (clearCached) {
+            batchReviewNeedsRefresh.remove(id)
+            cancelBatchReviewStream(id)
+        }
         val cached = batchEntries.value[id]?.batch
         val entry =
             BatchEntry(
-                batch = cached.takeUnless { unavailable || error.isWorkspaceSessionFailure() },
+                batch = cached.takeUnless { clearCached },
                 failed = true,
                 unavailable = unavailable,
             )
@@ -1416,7 +1415,11 @@ class MailDraftModel(
     ) {
         val unavailable = error.isMailDraftUnavailable()
         val sessionFailure = error.isWorkspaceSessionFailure()
-        if (unavailable || sessionFailure) batchReads[batchId]?.request?.cancel()
+        if (unavailable || sessionFailure) {
+            batchReads[batchId]?.request?.cancel()
+            batchReviewNeedsRefresh.remove(batchId)
+            batchReviewStreams[batchId]?.refreshPending = false
+        }
         if (unavailable) {
             reviewedSend.close(batchId = batchId)
             batchEntries.update {
@@ -1439,6 +1442,13 @@ class MailDraftModel(
             )
         }
         report(error)
+    }
+
+    private fun cancelBatchReviewStream(id: String) {
+        val stream = batchReviewStreams.remove(id) ?: return
+        batchReviewStarted.remove(id)
+        stream.job.cancel()
+        clearBatchReviewStreaming(id)
     }
 
     private fun clearBatchReviewStreaming(batchId: String) {

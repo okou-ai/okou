@@ -136,18 +136,23 @@ class MailDraftConcurrencyTest {
         assertEquals(listOf(mailBatchId), fixture.batchReads)
     }
 
+    private fun MailTestScope.holdFailingReview(failure: ApiFailure): CompletableDeferred<Unit> {
+        val release = CompletableDeferred<Unit>()
+        fixture.reviewStreamHandler = {
+            flow {
+                release.await()
+                throw failure
+            }
+        }
+        return release
+    }
+
     @Test
     fun reviewAccessLossCancelsTheBatchRefreshWaitingForAPermit() {
         for (failure in listOf(httpError(403), httpError(401))) {
             mailTest {
-                val denied = CompletableDeferred<Unit>()
                 fixture.onSessionFailure = {}
-                fixture.reviewStreamHandler = {
-                    flow {
-                        denied.await()
-                        throw failure
-                    }
-                }
+                val denied = holdFailingReview(failure)
                 step { model.activateBatch(mailBatchId, reviewing = true) }
                 val release = holdReadPermits()
                 step { fixture.emitDraftChange(firstMailId) }
@@ -162,6 +167,49 @@ class MailDraftConcurrencyTest {
                 } else {
                     assertEquals(listOf(failure), fixture.sessionFailures)
                 }
+            }
+        }
+    }
+
+    @Test
+    fun reviewSessionLossDropsTheStreamRefreshQueuedByACompletedBatchRead() = mailTest {
+        fixture.onSessionFailure = {}
+        step { model.activateBatch(mailBatchId, reviewing = true) }
+        val denied = holdFailingReview(httpError(401))
+        resync()
+        resync()
+        assertEquals(3, fixture.batchReads.size)
+        assertEquals(2, fixture.batchReviewStreams.size)
+
+        fixture.reviewStreamHandler = null
+        idle { denied.complete(Unit) }
+        assertEquals(1, fixture.sessionFailures.size)
+        assertEquals(2, fixture.batchReviewStreams.size)
+        assertNull(model.batchMemberReviews.value[mailBatchId]?.get(firstMailId)?.summary)
+
+        resync()
+        assertNotNull(model.batchMemberReviews.value[mailBatchId]?.get(firstMailId)?.summary)
+    }
+
+    @Test
+    fun batchAccessLossStopsTheActiveReviewStream() {
+        for (failure in
+            listOf(httpError(403), ApiFailure.UpdateRequired(RequiredUpdate("0.3.0")))) {
+            mailTest {
+                fixture.onSessionFailure = {}
+                val release = holdFailingReview(httpError(401))
+                step { model.activateBatch(mailBatchId, reviewing = true) }
+                assertTrue(mailBatchId in model.batchReviewStreaming.value)
+
+                fixture.beforeBatch = { throw failure }
+                resync()
+                assertNull(model.batches.value.getValue(mailBatchId).batch)
+                assertFalse(mailBatchId in model.batchReviewStreaming.value)
+                idle { release.complete(Unit) }
+                val expected =
+                    if (failure is ApiFailure.UpdateRequired) listOf(failure) else emptyList()
+                assertEquals(expected, fixture.sessionFailures)
+                assertEquals(listOf(mailBatchId), fixture.batchReviewStreams)
             }
         }
     }
