@@ -4067,49 +4067,56 @@ data class SaveThreadDraft(
 )
 
 @Serializable
-enum class ResetThreadDraftSentVariant2 {
+enum class ConditionalThreadDraftSentVariant2 {
     @SerialName("ifUnchanged") IFUNCHANGED,
+    @SerialName("replaceIfUnchanged") REPLACEIFUNCHANGED,
 }
 
-@Serializable(with = ResetThreadDraftSentSerializer::class)
-sealed interface ResetThreadDraftSent {
-    data class Variant1(val value: Boolean) : ResetThreadDraftSent
+@Serializable(with = ConditionalThreadDraftSentSerializer::class)
+sealed interface ConditionalThreadDraftSent {
+    data class Variant1(val value: Boolean) : ConditionalThreadDraftSent
 
-    data class Variant2(val value: ResetThreadDraftSentVariant2) : ResetThreadDraftSent
+    data class Variant2(val value: ConditionalThreadDraftSentVariant2) : ConditionalThreadDraftSent
 }
 
-object ResetThreadDraftSentSerializer : KSerializer<ResetThreadDraftSent> {
+object ConditionalThreadDraftSentSerializer : KSerializer<ConditionalThreadDraftSent> {
     override val descriptor = JsonPrimitive.serializer().descriptor
 
-    override fun deserialize(decoder: Decoder): ResetThreadDraftSent {
+    override fun deserialize(decoder: Decoder): ConditionalThreadDraftSent {
         val input =
             decoder as? JsonDecoder
-                ?: throw SerializationException("Expected JSON scalar for ResetThreadDraftSent")
+                ?: throw SerializationException(
+                    "Expected JSON scalar for ConditionalThreadDraftSent",
+                )
         val value = input.decodeJsonElement()
         return when {
             (value is JsonPrimitive && !value.isString && value.booleanOrNull != null) ->
-                ResetThreadDraftSent.Variant1(value.boolean)
-            (value is JsonPrimitive && value.isString && value.content == "ifUnchanged") ->
-                ResetThreadDraftSent.Variant2(
+                ConditionalThreadDraftSent.Variant1(value.boolean)
+            (value is JsonPrimitive &&
+                value.isString &&
+                value.content in setOf("ifUnchanged", "replaceIfUnchanged")) ->
+                ConditionalThreadDraftSent.Variant2(
                     input.json.decodeFromJsonElement(
-                        ResetThreadDraftSentVariant2.serializer(),
+                        ConditionalThreadDraftSentVariant2.serializer(),
                         value,
                     ),
                 )
-            else -> throw SerializationException("Unknown ResetThreadDraftSent variant")
+            else -> throw SerializationException("Unknown ConditionalThreadDraftSent variant")
         }
     }
 
-    override fun serialize(encoder: Encoder, value: ResetThreadDraftSent) {
+    override fun serialize(encoder: Encoder, value: ConditionalThreadDraftSent) {
         val output =
             encoder as? JsonEncoder
-                ?: throw SerializationException("Expected JSON scalar for ResetThreadDraftSent")
+                ?: throw SerializationException(
+                    "Expected JSON scalar for ConditionalThreadDraftSent",
+                )
         output.encodeJsonElement(
             when (value) {
-                is ResetThreadDraftSent.Variant1 -> JsonPrimitive(value.value)
-                is ResetThreadDraftSent.Variant2 ->
+                is ConditionalThreadDraftSent.Variant1 -> JsonPrimitive(value.value)
+                is ConditionalThreadDraftSent.Variant2 ->
                     output.json.encodeToJsonElement(
-                        ResetThreadDraftSentVariant2.serializer(),
+                        ConditionalThreadDraftSentVariant2.serializer(),
                         value.value,
                     )
             },
@@ -4118,10 +4125,10 @@ object ResetThreadDraftSentSerializer : KSerializer<ResetThreadDraftSent> {
 }
 
 @Serializable
-data class ResetThreadDraft(
+data class ConditionalThreadDraft(
     val `suggestionPreset`: SaveThreadDraftSuggestionPreset? = null,
     val `sync`: SaveThreadDraftSync? = null,
-    val `sent`: ResetThreadDraftSent? = null,
+    val `sent`: ConditionalThreadDraftSent? = null,
     val `draftUserMessage`: SaveThreadDraftDraftUserMessage?,
     val `draftAttachments`: CanonicalOptional<List<SaveThreadDraftDraftAttachmentsItem>?> =
         CanonicalOptional.Absent,
