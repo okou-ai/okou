@@ -804,6 +804,84 @@ jobs:
           retention-days: 1
       - *report-r2-gradle-cache
 
+  release-cold-comparison:
+    needs: [detect, node]
+    if: >-
+      !cancelled() && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'fix/issue-60166-android-release-timeouts' &&
+      needs.detect.result == 'success' && needs.detect.outputs.needed == 'true' &&
+      (needs.node.result == 'success' ||
+        (needs.node.result == 'skipped' && needs.detect.outputs.node-r2-hit == 'true'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        format: [apk, aab]
+        config: [baseline, smaller-heap, larger-code-cache]
+    steps:
+      - *android-checkout
+      - *android-ci-version
+      - *android-java
+      - *android-gradle
+      - *restore-android-r2
+      - *authorize-release-avd
+      - *android-sdk
+      - *android-kvm
+      - *node-jni
+      - *node-jni-r2
+      - name: Sample aggregate JVM and host counters on the disposable CI runner
+        run: |
+          set -euo pipefail
+          init="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          mkdir -p "$init"
+          cat > "$init/cold-build.gradle" <<'GROOVY'
+          import java.lang.management.ManagementFactory as MF
+          import java.util.concurrent.TimeUnit
+          import javax.management.ObjectName
+
+          def log = org.gradle.api.logging.Logging.getLogger('cold-build')
+          def os = new ObjectName('java.lang:type=OperatingSystem')
+          def timer = new Timer('cold-build', true)
+          def sample = {
+              long ms = MF.runtimeMXBean.uptime
+              long cpu = MF.platformMBeanServer.getAttribute(os, 'ProcessCpuTime')
+              def heap = MF.memoryMXBean.heapMemoryUsage
+              def gc = MF.garbageCollectorMXBeans.collect { it.collectionTime }
+              def jit = MF.compilationMXBean.totalCompilationTime
+              def pools = MF.memoryPoolMXBeans.findAll { it.name.startsWith('CodeHeap') }
+              def code = pools.collect { p -> p.name + '=' + (p.usage.used >> 10) + '/' + (p.usage.max >> 10) }
+              def mem = new File('/proc/meminfo').readLines().findAll { it.startsWith('MemAvailable:') || it.startsWith('SwapFree:') }
+              def swap = new File('/proc/vmstat').readLines().findAll { it.startsWith('pswp') }
+              def threads = MF.threadMXBean
+              def active = threads.getThreadInfo(threads.allThreadIds, 40).count { t ->
+                  t?.threadState == Thread.State.RUNNABLE && t.stackTrace.any { it.className.startsWith('com.android.tools.r8.') }
+              }
+              log.lifecycle("Cold build elapsedMs=$ms cpuMs=${TimeUnit.NANOSECONDS.toMillis(cpu)} gcMs=$gc jitMs=$jit heapMiB=${heap.used >> 20}/${heap.max >> 20} codeKiB=$code r8Runnable=$active $mem $swap")
+              if (ms >= 1200000) timer.cancel()
+          }
+          timer.schedule(sample as TimerTask, 1000L, 45000L)
+          GROOVY
+      - name: Smoke-test a cold optimized build
+        timeout-minutes: 20
+        env:
+          ORG_GRADLE_PROJECT_okouNodeJniDir: ${{ runner.temp }}/node-jni
+          OKOU_AVD_ROOT: ${{ runner.temp }}/okou-release
+          SENTRY_DSN_ANDROID: ${{ vars.SENTRY_DSN_ANDROID }}
+          POSTHOG_KEY: ${{ vars.POSTHOG_KEY }}
+          FORMAT: ${{ matrix.format }}
+          CONFIG: ${{ matrix.config }}
+          GRADLE_OPTS: *r8-gradle-opts
+        run: |
+          set -euo pipefail
+          case "$CONFIG" in
+            smaller-heap) GRADLE_OPTS=${GRADLE_OPTS/-Xmx10g/-Xmx6g} ;;
+            larger-code-cache) GRADLE_OPTS=${GRADLE_OPTS/-Xmx10g/-Xmx10g -XX:ReservedCodeCacheSize=512m} ;;
+          esac
+          export GRADLE_OPTS="$GRADLE_OPTS -Dorg.gradle.caching=false"
+          exec bash android/scripts/test-release.sh --format "$FORMAT" --install-emulator
+
   # Refresh only from a clean main runner that never installs the app. Cache
   # maintenance is outside the Android validation gate.
   release-avd:
