@@ -27,6 +27,7 @@ import ai.okou.android.feature.settings.R
 import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberOkouHaptics
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.state.rememberSavedEnum
 import ai.okou.android.state.rememberSavedKey
 import androidx.compose.foundation.layout.Column
@@ -50,7 +51,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -348,15 +348,20 @@ private fun ModelForm(
     val inputMode = LocalInputModeManager.current
     var placed by remember { mutableStateOf(false) }
     LaunchedWhenInteractive(placed) {
-        if (placed && inputMode.inputMode == InputMode.Keyboard) modelFocus.requestFocus()
+        if (placed) modelFocus.restoreFocusIfKeyboard(inputMode)
     }
     // Capture focus before Compose detaches a hidden control.
-    val restoreFocus = efforts.isEmpty() && effortFocused || fastMultiplier == null && speedFocused
-    LaunchedWhenInteractive(efforts.isEmpty(), fastMultiplier == null, restoreFocus) {
+    val restoreFocus =
+        remember(efforts.isEmpty(), fastMultiplier == null) {
+            efforts.isEmpty() && effortFocused || fastMultiplier == null && speedFocused
+        }
+    LaunchedWhenInteractive(restoreFocus) {
         if (restoreFocus) {
             effortFocused = false
             speedFocused = false
-            if (!modelFocus.requestFocus()) backFocus.requestFocus()
+            if (!modelFocus.restoreFocusIfKeyboard(inputMode)) {
+                backFocus.restoreFocusIfKeyboard(inputMode)
+            }
         }
     }
     SettingsGroup {

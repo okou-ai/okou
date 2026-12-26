@@ -79,6 +79,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -347,7 +348,10 @@ fun WorkspaceToolFilterButton(
     menuItems: @Composable (close: () -> Unit) -> List<WorkspaceMenuItem>,
 ) {
     var menu by remember { mutableStateOf(false) }
+    var focused by remember { mutableStateOf(false) }
     var restoreFocus by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    val input = LocalInputModeManager.current
     val colors = MaterialTheme.colorScheme
     LaunchedEffect(enabled) {
         if (!enabled) {
@@ -364,6 +368,8 @@ fun WorkspaceToolFilterButton(
                 else OkouFloatingControlDefaults.containerColor
             FilledIconButton(
                 onClick = {
+                    if (focused) focusManager.clearFocus()
+                    restoreFocus = true
                     onMenuOpened()
                     menu = true
                 },
@@ -379,6 +385,7 @@ fun WorkspaceToolFilterButton(
                 modifier =
                     Modifier.size(OkouControl.minimumTarget)
                         .focusRequester(focusRequester)
+                        .onFocusChanged { focused = it.isFocused }
                         .testTag(testTag)
                         .semantics { this.stateDescription = stateDescription },
             ) {
@@ -391,7 +398,6 @@ fun WorkspaceToolFilterButton(
         val menuOpen = menu && enabled
         fun close() {
             menu = false
-            restoreFocus = true
         }
         WorkspaceMenu(
             expanded = menuOpen,
@@ -403,7 +409,7 @@ fun WorkspaceToolFilterButton(
     LaunchedWhenInteractive(menu, restoreFocus, enabled) {
         if (!menu && restoreFocus) {
             restoreFocus = false
-            if (enabled) focusRequester.requestFocus()
+            if (enabled) focusRequester.restoreFocusIfKeyboard(input)
         }
     }
 }

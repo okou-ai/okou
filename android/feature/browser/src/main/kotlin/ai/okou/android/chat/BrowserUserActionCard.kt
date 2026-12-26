@@ -8,8 +8,11 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.OkouApprovalDetailRow
 import ai.okou.android.designsystem.components.content.OkouApprovalSection
 import ai.okou.android.feature.browser.R as BrowserR
+import ai.okou.android.restoreFocusIfKeyboard
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -17,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -158,7 +162,7 @@ private fun browserActionNote(entry: BrowserActionEntry): ActionStatusNote? =
     }
 
 @Composable
-private fun BrowserActionButtons(
+internal fun BrowserActionButtons(
     entry: BrowserActionEntry,
     model: BrowserUserActionModel,
     close: () -> Unit,
@@ -190,21 +194,35 @@ private fun BrowserActionButtons(
     val pending =
         if (showCheck) entry.operation == BrowserActionOperation.Reading
         else entry.followup == FollowupState.Sending
-    // The two treatments are separate focus nodes; a finished check hands its focus to Continue.
+    val enabled = interactive && entry.operation == null && (showCheck || entry.canContinue)
+    val input = LocalInputModeManager.current
     val focus = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
-    val keepFocus = remember(showCheck) { focused }
-    LaunchedWhenInteractive(showCheck) { if (keepFocus) focus.requestFocus() }
+    var checked by remember(request) { mutableStateOf(false) }
+    // A tapped check can finish in keyboard mode. A passive refresh only follows existing focus.
+    val keepFocus = remember(showCheck) { focused || checked }
+    if (checked && entry.operation == null) SideEffect { checked = false }
+    LaunchedWhenInteractive(showCheck, enabled = enabled) {
+        if (keepFocus) focus.restoreFocusIfKeyboard(input)
+    }
     ConversationApprovalActions {
-        OkouActionButton(
-            label = if (pending) pendingLabel else idleLabel,
-            onClick = { if (showCheck) model.check(request) else model.continueRequest(request) },
-            modifier = Modifier.focusRequester(focus).onFocusChanged { focused = it.isFocused },
-            enabled = interactive && entry.operation == null && (showCheck || entry.canContinue),
-            // Checking status is not a commit: the web's outline card action.
-            treatment = if (showCheck) OkouActionTreatment.Outline else OkouActionTreatment.Primary,
-            layoutLabels = listOf(idleLabel, pendingLabel),
-            pending = pending,
-        )
+        // Keep focus while checking, but give Continue its own focus target.
+        key(showCheck) {
+            OkouActionButton(
+                label = if (pending) pendingLabel else idleLabel,
+                onClick = {
+                    if (showCheck) {
+                        checked = true
+                        model.check(request)
+                    } else model.continueRequest(request)
+                },
+                modifier = Modifier.focusRequester(focus).onFocusChanged { focused = it.isFocused },
+                enabled = enabled,
+                treatment =
+                    if (showCheck) OkouActionTreatment.Outline else OkouActionTreatment.Primary,
+                layoutLabels = listOf(idleLabel, pendingLabel),
+                pending = pending,
+            )
+        }
     }
 }

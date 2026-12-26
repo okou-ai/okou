@@ -56,14 +56,12 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -529,8 +527,6 @@ class PreviewFindController {
     var pendingRestoreTriggerFocus by mutableStateOf(false)
         private set
 
-    private var restoreTriggerFocusOnClose = false
-
     fun bind(owner: Any, findMode: PreviewFindMode) {
         bindingOwner = owner
         mode = findMode
@@ -543,9 +539,8 @@ class PreviewFindController {
         }
     }
 
-    fun open(restoreTriggerFocus: Boolean = false) {
+    fun open() {
         if (mode == null) return
-        restoreTriggerFocusOnClose = restoreTriggerFocus
         pendingRestoreTriggerFocus = false
         focusOnOpen = true
         isOpen = true
@@ -557,15 +552,13 @@ class PreviewFindController {
         focusOnOpen = false
         resetSearchState()
         if (bindingOwner == null) mode = null
-        if (restoreTriggerFocusOnClose) pendingRestoreTriggerFocus = true
-        restoreTriggerFocusOnClose = false
+        pendingRestoreTriggerFocus = true
     }
 
     fun disable() {
         bindingOwner = null
         mode = null
         pendingRestoreTriggerFocus = false
-        restoreTriggerFocusOnClose = false
         if (!isOpen) return
         isOpen = false
         focusOnOpen = false
@@ -880,11 +873,7 @@ fun PreviewFindToolbarHost(
     resetKey: Any? = null,
     toolbar: @Composable (onFind: (() -> Unit)?) -> Unit,
 ) {
-    val inputModeManager = LocalInputModeManager.current
-    val onFind: (() -> Unit)? =
-        if (find.canFind) {
-            { find.open(restoreTriggerFocus = inputModeManager.inputMode == InputMode.Keyboard) }
-        } else null
+    val onFind = if (find.canFind) find::open else null
     Box(Modifier.fillMaxWidth().contentFade(target = find.isOpen, resetKey = resetKey)) {
         if (find.isOpen && find.mode != null) {
             PreviewFindBar(

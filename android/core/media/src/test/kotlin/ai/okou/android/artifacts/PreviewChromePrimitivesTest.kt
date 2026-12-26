@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
@@ -414,6 +416,94 @@ class PreviewChromePrimitivesTest {
         compose.onNodeWithText(confirm).performClick()
         compose.waitUntil(5_000) { openedConfirmed == true }
         compose.onNodeWithText(title).assertDoesNotExist()
+    }
+
+    @Test
+    fun overflowWaitsForThePanelAndUsesItsDismissalMode() = withKeyboardInput {
+        var mode by mutableStateOf(InputMode.Touch)
+        val input = testInputModeManager({ mode })
+        var panel by mutableStateOf(false)
+        compose.setContent {
+            InteractiveTheme {
+                CompositionLocalProvider(LocalInputModeManager provides input) {
+                    ViewerOverflowMenu(
+                        UiR.string.chat_more_actions,
+                        overflowActions = ViewerOverflowActions(panelOpen = panel),
+                        previewItems = listOf(WorkspaceMenuItem("Details") { panel = true }),
+                    )
+                }
+            }
+        }
+        val more = compose.onNodeWithContentDescription("More actions")
+        for ((opening, returning) in focusReturnModes) {
+            compose.runOnIdle { mode = opening }
+            if (opening == InputMode.Keyboard) {
+                more.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            } else more.assertIsNotFocused()
+            more.performClick()
+            compose.onNodeWithText("Details").performClick()
+            compose.runOnIdle { assertTrue(panel) }
+            more.assertIsNotFocused()
+            compose.runOnIdle {
+                mode = returning
+                panel = false
+            }
+            if (returning == InputMode.Keyboard) more.assertIsFocused()
+            else {
+                more.assertIsNotFocused()
+                compose.runOnIdle { mode = InputMode.Keyboard }
+                more.assertIsNotFocused()
+            }
+        }
+    }
+
+    @Test
+    fun previewBackHandoffUsesModeWhenReplacementBecomesInteractive() = withKeyboardInput {
+        var mode by mutableStateOf(InputMode.Keyboard)
+        val input = testInputModeManager({ mode })
+        var interactive by mutableStateOf(true)
+        var toolbar by mutableIntStateOf(0)
+        val backFocus = ArtifactPreviewBackFocus()
+        compose.setContent {
+            InteractiveTheme(interactive) {
+                CompositionLocalProvider(LocalInputModeManager provides input) {
+                    key(toolbar) {
+                        ImageViewerToolbar(
+                            backLabel = UiR.string.okou_back,
+                            onBack = {},
+                            wide = false,
+                            expanded = false,
+                            onExpand = null,
+                            saveEnabled = false,
+                            onSave = null,
+                            onShare = null,
+                            onSource = null,
+                            startupBackFocus = backFocus,
+                        )
+                    }
+                }
+            }
+        }
+        val back = compose.onNodeWithContentDescription("Back")
+        for ((replacement, returning) in focusReturnModes) {
+            back.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            compose.runOnIdle {
+                mode = replacement
+                interactive = false
+                toolbar++
+            }
+            back.assertIsNotFocused()
+            compose.runOnIdle {
+                mode = returning
+                interactive = true
+            }
+            if (returning == InputMode.Keyboard) back.assertIsFocused()
+            else {
+                back.assertIsNotFocused()
+                compose.runOnIdle { mode = InputMode.Keyboard }
+                back.assertIsNotFocused()
+            }
+        }
     }
 
     private fun withKeyboardInput(block: () -> Unit) =

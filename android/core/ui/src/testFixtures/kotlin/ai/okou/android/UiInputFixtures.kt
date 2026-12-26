@@ -42,6 +42,14 @@ fun testInputModeManager(
 fun keyboardInputModeManager(acceptAllRequests: Boolean = false): InputModeManager =
     testInputModeManager({ InputMode.Keyboard }) { acceptAllRequests || it == InputMode.Keyboard }
 
+val focusReturnModes =
+    listOf(
+        InputMode.Touch to InputMode.Touch,
+        InputMode.Touch to InputMode.Keyboard,
+        InputMode.Keyboard to InputMode.Touch,
+        InputMode.Keyboard to InputMode.Keyboard,
+    )
+
 fun recordingWebOpener(openedInApp: MutableList<Pair<HttpUrl, String>>) =
     AuthenticatedWebOpener(
         canOpen = { it.host == "app.okou.ai" },
