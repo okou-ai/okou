@@ -37,6 +37,7 @@ struct ChatFeedbackComposer: View {
                   HStack(alignment: .top, spacing: OkouSpace.sm) {
                     Text(quote).font(.okou(.subheadline)).foregroundStyle(OkouColor.mutedForeground)
                       .frame(maxWidth: .infinity, alignment: .leading)
+                      .modifier(ForkQuoteViewport())
                       .padding(.leading, OkouSpace.ten)
                       .overlay(alignment: .leading) {
                         Rectangle().fill(OkouColor.borderOnFill).frame(width: 2)
@@ -129,6 +130,36 @@ struct ChatFeedbackComposer: View {
           focusedBlock = blocks.last?.id
         }
       }
+    }
+  }
+}
+
+extension EnvironmentValues {
+  @Entry var scrollsForkQuote = false
+}
+
+/// A long passage can push the toolbar under the iPad keyboard. Scroll just the quoted
+/// text so the remove button and the note stay in place while reading the passage.
+private struct ForkQuoteViewport: ViewModifier {
+  @Environment(\.scrollsForkQuote) private var scrolls
+  @ScaledMetric(relativeTo: .subheadline) private var maximumHeight: CGFloat = 80
+  @State private var textHeight = OkouControl.minimumTarget
+
+  func body(content: Content) -> some View {
+    if scrolls {
+      ScrollView {
+        content
+          .fixedSize(horizontal: false, vertical: true)
+          .onGeometryChange(for: CGFloat.self) {
+            ceil($0.size.height)
+          } action: {
+            textHeight = $0
+          }
+      }
+      .frame(height: min(textHeight, maximumHeight))
+      .scrollBounceBehavior(.basedOnSize)
+    } else {
+      content
     }
   }
 }

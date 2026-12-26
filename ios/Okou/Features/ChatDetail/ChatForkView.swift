@@ -18,6 +18,7 @@ struct ChatForkView: View {
   @State private var confirmsDiscard = false
   @State private var contentHeight: CGFloat = 0
   @State private var navigationInset: CGFloat = 0
+  @State private var settledHeight: CGFloat = 0
   /// The sheet, not workspace navigation, decides when its editor may take focus.
   @State private var presentation = WorkspaceChatPresentation()
 
@@ -48,7 +49,7 @@ struct ChatForkView: View {
     contentHeight > 0 && navigationInset > 0 ? contentHeight + navigationInset : 0
   }
   private var fittedDetent: PresentationDetent {
-    fittedHeight > 0 ? .height(fittedHeight) : .medium
+    settledHeight > 0 ? .height(settledHeight) : .medium
   }
   /// UIKit lifts a fitted sheet above the keyboard. Repeating that inset in SwiftUI moved
   /// the draft against its title during every keyboard transition. A taller draft can reach
@@ -95,6 +96,7 @@ struct ChatForkView: View {
         // A failed or unknown attempt retries the captured message, never an edited body
         // under the same idempotency key. The error banner owns the explicit retry.
         .disabled(attempt.hasPendingAttempt || needsUpgrade)
+        .environment(\.scrollsForkQuote, UIDevice.current.userInterfaceIdiom == .pad)
       }
       .fixedSize(horizontal: false, vertical: true)
       // Measure intrinsic content separately from the native navigation container.
@@ -136,14 +138,19 @@ struct ChatForkView: View {
       ForkDismissObserver(onAttempt: requestDismiss, onPresented: finishPresenting)
     }
     .task(id: fittedHeight) {
-      // A keyboard that opens before the fitted height settles resizes the sheet again
-      // while it is still presenting, so native focus waits for a stable measurement.
-      guard fittedHeight > 0, !presentation.allowsFocus else { return }
+      // The bar, quote and editor settle in separate layout passes. Publishing every
+      // measurement as a detent can feed intermediate sizes back into sheet layout.
+      let height = fittedHeight
+      guard height > 0, height != settledHeight else { return }
       do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
-      guard !Task.isCancelled else { return }
-      presentation.appear()
+      guard !Task.isCancelled, height == fittedHeight else { return }
+      settledHeight = height
     }
-    .presentationDetents([fittedDetent], selection: .constant(fittedDetent))
+    .presentationDetents([fittedDetent])
+    .onChange(of: settledHeight) {
+      // Apply the fitted detent before focus brings up the keyboard.
+      if !presentation.allowsFocus { presentation.appear() }
+    }
     .presentationContentInteraction(.scrolls)
     .presentationDragIndicator(.visible)
     .okouSheetBackground(OkouColor.background)
