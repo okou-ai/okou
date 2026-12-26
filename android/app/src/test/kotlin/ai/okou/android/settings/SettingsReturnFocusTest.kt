@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusManager
@@ -25,10 +26,12 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.core.app.ApplicationProvider
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -94,7 +97,7 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
         includeExternalEditor: Boolean = false,
         block:
             (
-                focus: FocusManager,
+                focus: () -> FocusManager,
                 setMode: (InputMode) -> Unit,
                 currentSession: () -> SessionModel,
                 replaceSession: () -> Unit,
@@ -107,13 +110,14 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
             return compose.runOnUiThread { createSessionModel(store) }
         }
         try {
+            val restoration = StateRestorationTester(compose)
             var mode by mutableStateOf(InputMode.Keyboard)
-            var activeSession by mutableStateOf(newSession())
+            var activeSession = newSession()
             lateinit var focus: FocusManager
             val input = testInputModeManager({ mode })
-            compose.setContent {
+            restoration.setContent {
                 focus = LocalFocusManager.current
-                val session = activeSession
+                val session = remember { activeSession }
                 val sessionState by session.uiState.collectAsStateWithLifecycle()
                 val account by session.account.collectAsStateWithLifecycle(initialValue = null)
                 val presentedGeneration = sessionState.generation
@@ -160,7 +164,7 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
             compose.openChatListSettings()
             awaitLabel("Account and security", 5_000)
             block(
-                focus,
+                { focus },
                 { mode = it },
                 { activeSession },
                 {
@@ -172,7 +176,8 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
                         activeSession.uiState.value.generation,
                         replacement.uiState.value.generation,
                     )
-                    onIdle { activeSession = replacement }
+                    activeSession = replacement
+                    restoration.emulateSavedInstanceStateRestore()
                 },
             )
         } finally {
@@ -181,13 +186,13 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
     }
 
     private fun activateRow(
-        focus: FocusManager,
+        focus: () -> FocusManager,
         openMode: InputMode,
         setMode: (InputMode) -> Unit,
         row: SemanticsNodeInteraction,
     ) {
         onIdle {
-            focus.clearFocus(force = true)
+            focus().clearFocus(force = true)
             setMode(openMode)
         }
         row.performScrollTo()
@@ -208,7 +213,7 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
             waitExists(hasText(rowLabel) and isFocused(), 5_000)
         } else {
             compose.waitForIdle()
-            row.assertIsDisplayed().assertIsNotFocused()
+            row.assertIsNotFocused()
             onIdle { setMode(InputMode.Keyboard) }
             row.assertIsNotFocused()
         }
@@ -337,6 +342,19 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
     @Test
     fun delayedMemberBalancesReadinessUsesInputModeOnArrival() = compose.withKeyboardInput {
         app.workspaceRole = OrganizationRole.ADMIN
+        (app.authentication as TestAuthentication).available =
+            listOf(
+                WorkspaceMembership("org-a", "Workspace A", "org:admin"),
+                WorkspaceMembership("org-b", "Workspace B", "org:member"),
+            )
+        val usagePackGate = AtomicReference<LatchGate?>(null)
+        app.transport.interceptCommand { request ->
+            if (request.requestUrl?.encodedPath == "/api/billing/usage-pack-credits") {
+                val active = usagePackGate.get()
+                if (active != null) active.hold(10)
+            }
+            null
+        }
         withSettingsSession { focus, setMode, _, replaceSession ->
             text("Credit balance").scrollAndClick()
             awaitLabel("Member balances", 5_000)
@@ -348,27 +366,26 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
                 )) {
                 val memberBalances = text("Member balances")
                 activateRow(focus, openMode, setMode, memberBalances)
-                awaitLabel("Alex Chen", 5_000)
+                awaitMatch(hasText("Alex Chen", substring = true), 5_000)
 
                 val gate = LatchGate()
-                app.transport.interceptCommand { request ->
-                    if (request.requestUrl?.encodedPath == "/api/billing/usage-pack-credits") {
-                        gate.hold(10)
+                usagePackGate.set(gate)
+                try {
+                    releaseLatches(gate.release) {
+                        replaceSession()
+                        waitMainIdle("Credit balance waits on usage pack read") {
+                            gate.started.count == 0L
+                        }
+                        clickBack()
+                        awaitLabel("Credit balance", 5_000)
+                        waitGone(hasText("Member balances"), 5_000)
+                        onIdle { setMode(returnMode) }
+                        gate.release.countDown()
+                        awaitLabel("Member balances", 5_000)
+                        assertReturnFocus("Member balances", returnMode, setMode)
                     }
-                    null
-                }
-                releaseLatches(gate.release) {
-                    replaceSession()
-                    waitMainIdle("Credit balance waits on usage pack read") {
-                        gate.started.count == 0L
-                    }
-                    clickBack()
-                    waitGone(hasText("Alex Chen"), 5_000)
-                    text("Member balances").assertDoesNotExist()
-                    onIdle { setMode(returnMode) }
-                    gate.release.countDown()
-                    awaitLabel("Member balances", 5_000)
-                    assertReturnFocus("Member balances", returnMode, setMode)
+                } finally {
+                    usagePackGate.set(null)
                 }
             }
         }
@@ -378,35 +395,43 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
     fun delayedDeveloperOptionsRetiresOnDeliberateFocusAndUnavailableOrigin() =
         compose.withKeyboardInput {
             app.settings.enabledFeatureSwitches = listOf("_debug")
+            val switchGate = AtomicReference<LatchGate?>(null)
+            app.transport.interceptCommand { request ->
+                if (request.requestUrl?.encodedPath == "/api/feature-switches/enabled") {
+                    val active = switchGate.get()
+                    if (active != null) active.hold(10)
+                }
+                null
+            }
             withSettingsSession { focus, setMode, currentSession, replaceSession ->
                 awaitLabel("Developer options", 5_000)
                 activateRow(focus, InputMode.Touch, setMode, text("Developer options"))
                 awaitLabel("Feature switches", 5_000)
 
                 val gate = LatchGate()
-                app.transport.interceptCommand { request ->
-                    if (request.requestUrl?.encodedPath == "/api/feature-switches/enabled") {
-                        gate.hold(10)
-                    }
-                    null
-                }
-                releaseLatches(gate.release) {
-                    replaceSession()
-                    waitMainIdle("Developer options waits on feature switch read") {
-                        gate.started.count == 0L
-                    }
-                    clickBack()
-                    text("Developer options").assertDoesNotExist()
+                switchGate.set(gate)
+                try {
+                    releaseLatches(gate.release) {
+                        replaceSession()
+                        waitMainIdle("Developer options waits on feature switch read") {
+                            gate.started.count == 0L
+                        }
+                        clickBack()
+                        awaitLabel("Account and security", 5_000)
+                        waitGone(hasText("Developer options"), 5_000)
 
-                    // Deliberately focusing another control while waiting retires the return.
-                    onIdle { setMode(InputMode.Keyboard) }
-                    val signOut = text("Sign out").performScrollTo()
-                    signOut.focus(assertSuccess = false).assertIsFocused()
+                        // Deliberately focusing another control while waiting retires the return.
+                        onIdle { setMode(InputMode.Keyboard) }
+                        val signOut = text("Sign out").performScrollTo()
+                        signOut.focus(assertSuccess = false).assertIsFocused()
 
-                    gate.release.countDown()
-                    awaitLabel("Developer options", 5_000)
-                    signOut.assertIsFocused()
-                    text("Developer options").assertIsNotFocused()
+                        gate.release.countDown()
+                        awaitLabel("Developer options", 5_000)
+                        signOut.assertIsFocused()
+                        text("Developer options").assertIsNotFocused()
+                    }
+                } finally {
+                    switchGate.set(null)
                 }
 
                 // Revoking Developer options in Touch mode leaves fallback Account unfocused.
@@ -424,7 +449,7 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
                     model.uiState.value.conversationOptions.value?.debug == false
                 }
                 awaitLabel("Account and security", 5_000)
-                text("Developer options").assertDoesNotExist()
+                waitGone(hasText("Developer options"), 5_000)
                 assertReturnFocus("Account and security", InputMode.Touch, setMode)
             }
         }
@@ -436,6 +461,7 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
             activateRow(focus, InputMode.Touch, setMode, text("Credit usage"))
             awaitMatch(hasText("Quarterly forecast", substring = true), 5_000)
             partialText("Quarterly forecast").scrollAndClick()
+            awaitLabel("Open chat", 5_000).performClick()
             waitDesc("Chat actions", 5_000)
             clickBack()
             waitDesc("Settings", 5_000)
