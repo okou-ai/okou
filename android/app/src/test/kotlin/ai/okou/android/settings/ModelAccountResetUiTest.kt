@@ -505,7 +505,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
                 if (openMode == InputMode.Keyboard) {
                     reset.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
                 } else {
-                    editor.performClick().assertIsFocused()
+                    editor.focus(assertSuccess = false).assertIsFocused()
                     reset.assertIsNotFocused().performClick()
                 }
                 text("Cancel").assertIsDisplayed()
