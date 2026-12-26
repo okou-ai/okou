@@ -18,12 +18,10 @@ import { projects$ } from "../projects/projects.ts";
 import {
   gitProjectId$,
   setupGitPanel$,
+  selectGitDetail$,
   folderKey,
 } from "../projects/project-git.ts";
-import {
-  gitSelection$,
-  syncGitDetail$,
-} from "../projects/project-git-review.ts";
+import { gitSelection$ } from "../projects/project-git-review.ts";
 import { resetQueueQuantity$ } from "../queue-page/queue-panel-state.ts";
 import { detach, Reason, resetSignal } from "../utils.ts";
 import { createThreadMetaLookup } from "./chat-thread-event-sourcing.ts";
@@ -226,7 +224,7 @@ export const syncPanel$ = command(({ get, set }, parent: AbortSignal) => {
     set(selectGalleryImage$, signal);
   }
   if (id === "local") {
-    set(syncGitDetail$, signal);
+    set(selectGitDetail$);
   }
   if (id === "mail" || id === "mail-batch") {
     detach(set(selectMailPanel$, signal), Reason.Daemon);

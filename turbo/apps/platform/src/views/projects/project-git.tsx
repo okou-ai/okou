@@ -1,4 +1,3 @@
-import { NodeTunnelError } from "@okouai/core/node-tunnel/session";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import type { Project } from "@okouai/api-contracts/validators/projects";
 import { Collapsible } from "@base-ui/react/collapsible";
@@ -11,12 +10,7 @@ import {
   SegmentControlItem,
   Skeleton,
 } from "@okouai/ui";
-import {
-  useGet,
-  useLastLoadable,
-  useLoadableState,
-  useSet,
-} from "ccstate-react";
+import { useGet, useSet } from "ccstate-react";
 import {
   FileDiff,
   GitBranch,
@@ -41,8 +35,8 @@ import { projects$ } from "../../signals/projects/projects.ts";
 import {
   folderKey,
   gitSummaries$,
-  gitPanelReader$,
-  type Reader,
+  gitPanelStatus$,
+  gitDetail$,
   type GitStatus,
   type GitStatusError,
   type GitSummary,
@@ -50,7 +44,6 @@ import {
 import {
   hasChange,
   gitSelection$,
-  gitDetail$,
   selectGitFile$,
   type FileChoice,
   type ChangeKind,
@@ -401,18 +394,6 @@ function ReviewChangesBody({
   return null;
 }
 
-function resolveGitStatus(
-  result: ReturnType<typeof useLastLoadable<GitStatus | GitStatusError>>,
-): GitStatus | GitStatusError | null {
-  if (result.state === "hasData") {
-    return result.data;
-  }
-  if (result.state === "hasError") {
-    return result.error instanceof NodeTunnelError ? "offline" : "failed";
-  }
-  return null;
-}
-
 function ReviewHeader({
   project,
   status,
@@ -473,10 +454,12 @@ function ReviewHeader({
   );
 }
 
-function Review({ project, reader }: { project: Project; reader: Reader }) {
-  const result = useLastLoadable(reader.status$);
-  const loading = useLoadableState(reader.status$) === "loading";
-  const status = resolveGitStatus(result);
+function Review({ project }: { project: Project }) {
+  const panel = useGet(gitPanelStatus$);
+  if (!panel) {
+    return <LoadingChanges />;
+  }
+  const { status, loading } = panel;
   const ready = typeof status === "object" ? status : null;
 
   return (
@@ -567,7 +550,6 @@ export function ProjectGitPanel({
   const project = useGet(projects$).find((p) => {
     return p.id === projectId;
   });
-  const reader = useGet(gitPanelReader$);
   if (!project?.path || !project.connectionId) {
     return (
       <>
@@ -592,11 +574,7 @@ export function ProjectGitPanel({
   return (
     <>
       {header(project.name)}
-      {reader ? (
-        <Review key={folderKey(project)} reader={reader} project={project} />
-      ) : (
-        <LoadingChanges />
-      )}
+      <Review key={folderKey(project)} project={project} />
     </>
   );
 }
@@ -661,15 +639,15 @@ function FileDetail({ choice }: { choice: FileChoice }) {
 
 function FilePreview({ raw }: { raw: boolean }) {
   const { t } = useTranslation();
-  const result = useLastLoadable(gitDetail$);
+  const result = useGet(gitDetail$);
   return (
     <div
-      aria-busy={result.state === "loading"}
+      aria-busy={result === undefined}
       className="min-h-0 flex-1 overflow-auto text-xs"
     >
-      {result.state === "loading" ? (
+      {result === undefined ? (
         <LoadingChanges />
-      ) : result.state === "hasError" || !result.data ? (
+      ) : !result ? (
         <div className="px-4">
           <LoadErrorRow
             message={t(($) => {
@@ -677,15 +655,15 @@ function FilePreview({ raw }: { raw: boolean }) {
             })}
           />
         </div>
-      ) : result.data.patch ? (
-        <PatchPreview signals={result.data.patch} />
-      ) : result.data.diff ? (
+      ) : result.patch ? (
+        <PatchPreview signals={result.patch} />
+      ) : result.diff ? (
         <pre className="m-0! p-3 whitespace-pre-wrap! wrap-anywhere!">
-          {result.data.diff}
+          {result.diff}
         </pre>
-      ) : result.data.tree ? (
+      ) : result.tree ? (
         <MarkdownEventBody
-          tree={result.data.tree}
+          tree={result.tree}
           mediaPreview={false}
           className={cn(
             "[&_pre]:rounded-none! [&_pre]:border-0! [&_pre]:bg-transparent! [&_pre]:text-xs!",
