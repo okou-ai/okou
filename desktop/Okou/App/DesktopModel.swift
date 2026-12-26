@@ -9,7 +9,14 @@ struct DesktopConfiguration: Decodable {
   let platformUrl: URL
   let clerkPublishableKey: String
   let product: String
-  var apiURL: URL { ServiceOrigin.api(for: platformUrl) }
+  var isDevelopmentPreview: Bool {
+    Bundle.main.bundleIdentifier == "ai.okou.desktop.dev" && clerkPublishableKey.hasPrefix("pk_test_")
+  }
+  var usePreviewGateway: Bool {
+    guard isDevelopmentPreview, let host = platformUrl.host else { return false }
+    return ProcessInfo.processInfo.environment["OKOU_PREVIEW_API_GATEWAY_FOR"] == host
+  }
+  var apiURL: URL { ServiceOrigin.api(for: platformUrl, usePreviewGateway: usePreviewGateway) }
   static func load() throws -> DesktopConfiguration {
     guard let url = Bundle.main.url(forResource: "desktop-runtime-config", withExtension: "json")
     else {
@@ -101,6 +108,8 @@ final class DesktopModel: ObservableObject {
   let version: String
   let deviceName = Host.current().localizedName ?? ProcessInfo.processInfo.hostName
   private var host: HostRuntime!
+  private let chat: DesktopChat
+  private let clerkSession = ClerkSessionSource()
   private var sessionCoordinator: DesktopSessionCoordinator!
   private var wantsOnline: Bool { sessionCoordinator.wantsOnline }
   private var sessionStarted = false
@@ -174,12 +183,12 @@ final class DesktopModel: ObservableObject {
       appVersion: version)
     chromeNode = node
     var previewCredential: String?
-    if Bundle.main.bundleIdentifier == "ai.okou.desktop.dev",
-      configuration.clerkPublishableKey.hasPrefix("pk_test_")
-    {
+    if configuration.isDevelopmentPreview {
       previewCredential = ProcessInfo.processInfo.environment["OKOU_PREVIEW_API_BYPASS"]
       unsetenv("OKOU_PREVIEW_API_BYPASS")
     }
+    chat = DesktopChat(
+      previewCredential: previewCredential, usePreviewGateway: configuration.usePreviewGateway)
     api = APIClient(
       baseURL: configuration.apiURL, version: version, previewCredential: previewCredential)
     let installationId = try preferences.installationId
@@ -225,11 +234,12 @@ final class DesktopModel: ObservableObject {
         self.didChange?()
       })
     sessionCoordinator = DesktopSessionCoordinator(
-      source: ClerkSessionSource(), api: api,
+      source: clerkSession, api: api,
       stopHost: { [weak self] in await self?.host.stop() },
       onChange: { [weak self] state in
         guard let self else { return }
         let identityChanged = self.lastSessionIdentity != state.identity
+        if identityChanged || !state.canAuthenticateHost { self.chat.stop() }
         let lostComputers = self.computersAvailable && !state.computersAvailable
         self.computersAvailable = state.computersAvailable
         if identityChanged || lostComputers || !state.canAuthenticateHost {
@@ -497,7 +507,34 @@ final class DesktopModel: ObservableObject {
       }
     }
   }
+  /// Only the Status page button changes destination. The menu still opens Desktop.
+  func openOkou(project: DesktopOnboarding?, onOpened: @escaping () -> Void) {
+    guard let identity = sessionCoordinator.state.webChatIdentity else {
+      if let project {
+        project.openOkou()
+      } else if NSWorkspace.shared.open(configuration.platformUrl) {
+        onOpened()
+      } else {
+        error = String(localized: "Couldn’t open Okou. Check your default browser and try again.")
+      }
+      return
+    }
+    func openChat(_ destination: URL, _ didOpen: @escaping () -> Void) {
+      chat.open(
+        identity: identity, destination: destination, source: clerkSession,
+        onOpened: didOpen,
+        onFailure: { [weak self] in
+          self?.error = String(localized: "Couldn’t open the Okou chat window.")
+        })
+    }
+    if let project {
+      project.openOkou(inChat: openChat)
+    } else {
+      openChat(configuration.platformUrl, onOpened)
+    }
+  }
   func signOut() {
+    chat.stop()
     computers.reset()
     perform {
       self.showWorkspaces = false
@@ -512,6 +549,7 @@ final class DesktopModel: ObservableObject {
     }
   }
   func switchWorkspace() {
+    chat.stop()
     computers.reset()
     perform {
       self.sessionCoordinator.setOnlineIntent(false)
@@ -748,6 +786,7 @@ final class DesktopModel: ObservableObject {
     }
   }
   func shutdown() async {
+    chat.stop()
     onboarding?.stop()
     onboarding = nil
     computers.reset()

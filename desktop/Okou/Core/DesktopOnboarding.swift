@@ -245,13 +245,27 @@ public final class DesktopOnboarding {
     }
   }
 
-  public func openOkou() {
-    guard !expired, !finished, currentHost() != nil, folder == nil || imported else { return }
-    guard open(destination ?? platform) else {
+  public func openOkou(inChat: ((URL, @escaping () -> Void) -> Void)? = nil) {
+    guard !expired, !finished, let host = currentHost(), folder == nil || imported else { return }
+    let url = destination ?? platform
+    if let inChat {
+      // Only a ready window for the same setup may consume the pending project.
+      inChat(url) { [weak self] in
+        guard let self, !self.expired, !self.finished, self.currentHost() == host,
+          (self.destination ?? self.platform) == url else { return }
+        self.finishSetup()
+      }
+      return
+    }
+    guard open(url) else {
       projectError = String(
         localized: "Couldn’t open Okou. Check your default browser and try again.")
       return
     }
+    finishSetup()
+  }
+
+  private func finishSetup() {
     do {
       try preferences.set(["desktopSetup": .null, "connectionGuideShown": .bool(true)])
       finished = true

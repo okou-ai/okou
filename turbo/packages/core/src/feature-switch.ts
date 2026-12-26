@@ -197,6 +197,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Send committed template usage to PostHog.",
     enabled: true,
   },
+  [FeatureSwitchKey.DesktopWebChat]: {
+    maintainer: "lancy@okou.ai",
+    description:
+      "Open Okou in a signed-in window from the Mac Desktop status page.",
+    enabled: false,
+  },
   [FeatureSwitchKey.DesktopOnboarding]: {
     maintainer: "lancy@okou.ai",
     description:

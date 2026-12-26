@@ -184,6 +184,8 @@ jobs:
       - name: Verify background link focus in Chrome for Testing
         if: github.event_name == 'pull_request'
         run: node --test turbo/apps/desktop-browser-extension/tests/focus.mjs
+      - name: Test chat window isolation and refresh policy
+        run: node --test desktop/Chat/policy.test.cjs
 
       - name: Test native Desktop runtime
         run: swift test --package-path desktop --cache-path "$PWD/desktop/.swiftpm-cache" -j 4 --parallel --num-workers 2

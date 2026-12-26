@@ -121,7 +121,7 @@ private func replySessionRequest(_ connection: SessionURLProtocol) {
         "enabled": .array(org == "org_a"
           ? [
             .string("_debug"), .string("_geminiAntigravity"), .string("okouChromeExtension"),
-            .string("desktopComputers"), .string("desktopOnboarding"),
+            .string("desktopComputers"), .string("desktopOnboarding"), .string("desktopWebChat"),
           ]
           : []),
       ]))
@@ -170,10 +170,12 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     XCTAssertFalse(view.state.onboardingAvailable)
     XCTAssertFalse(view.state.computersAvailable)
     XCTAssertFalse(view.state.chromeAvailable)
+    XCTAssertNil(view.state.webChatIdentity)
     await coordinator.start()
     XCTAssertTrue(view.state.onboardingAvailable)
     XCTAssertTrue(view.state.computersAvailable)
     XCTAssertTrue(view.state.chromeAvailable)
+    XCTAssertEqual(view.state.webChatIdentity?.organizationId, "org_a")
 
     SessionURLProtocol.boundary.set { connection in
       if connection.request.url!.path == "/api/feature-switches/enabled" {
@@ -186,6 +188,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     XCTAssertFalse(view.state.onboardingAvailable)
     XCTAssertFalse(view.state.computersAvailable)
     XCTAssertFalse(view.state.chromeAvailable)
+    XCTAssertNil(view.state.webChatIdentity)
     XCTAssertTrue(view.state.developerToolsAvailable)
     XCTAssertTrue(view.state.canAuthenticateHost)
     let token = try await coordinator.token(forceRefresh: false)
@@ -201,6 +204,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     await coordinator.synchronize()
     XCTAssertTrue(view.state.computersAvailable)
     XCTAssertTrue(view.state.chromeAvailable)
+    XCTAssertEqual(view.state.webChatIdentity?.organizationId, "org_a")
     await coordinator.stop()
   }
 

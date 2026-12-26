@@ -307,6 +307,7 @@ interface CreateComposerSignalsOptions {
   readonly draft: {
     readonly signals: DraftSignals;
     readonly load$: ComposerDraftSignals["load$"];
+    readonly hasUnsavedChanges$: Computed<boolean> | undefined;
     readonly save$: ComposerDraftSignals["save$"];
   };
   readonly eventSignals: Pick<
@@ -698,7 +699,13 @@ export function createComposerSignals(
     uploadAttachment$: draft.uploadAttachment$,
     saveDraft$: options.draft.save$,
   });
-  const lifecycle = createComposerLifecycleRef(taskChips, googleDrivePicker);
+  const lifecycle = createComposerLifecycleRef({
+    taskChips,
+    googleDrivePicker,
+    options,
+    submission,
+    voice,
+  });
   const draftSignals = composerDraftSignals(
     workflowComposer,
     options.draft,
@@ -765,18 +772,49 @@ export function createComposerSignals(
   };
 }
 
-function createComposerLifecycleRef(
-  taskChips: ComposerTaskChipsSignals,
-  googleDrivePicker: GoogleDrivePickerSignals,
-) {
+function createComposerLifecycleRef({
+  taskChips,
+  googleDrivePicker,
+  options,
+  submission,
+  voice,
+}: {
+  taskChips: ComposerTaskChipsSignals;
+  googleDrivePicker: GoogleDrivePickerSignals;
+  options: CreateComposerSignalsOptions;
+  submission: Pick<ComposerSubmissionSignals, "currentInvocation$">;
+  voice: ComposerVoiceInputSignals;
+}) {
+  const idle$ = command(async ({ get }, signal: AbortSignal) => {
+    const [sending, recording] = await Promise.all([
+      get(options.eventSignals.sending$),
+      get(voice.state$),
+    ]);
+    signal.throwIfAborted();
+    const { signals, hasUnsavedChanges$ } = options.draft;
+    return (
+      !sending &&
+      !get(submission.currentInvocation$) &&
+      !!hasUnsavedChanges$ &&
+      !get(hasUnsavedChanges$) &&
+      get(signals.attachments$).length === 0 &&
+      get(signals.voiceClipIds$).length === 0 &&
+      !get(voice.pendingAction$) &&
+      recording.status === "idle"
+    );
+  });
   let root: HTMLElement | null = null;
   const setLifecycleRef$ = onRef<HTMLElement>(
     command(({ set }, element: HTMLElement, signal: AbortSignal) => {
       root = element;
       set(taskChips.home.layout.mount$, element, signal);
+      const unregister = window.okouDesktop?.onRefreshCheck(() => {
+        return set(idle$, signal);
+      });
       signal.addEventListener(
         "abort",
         () => {
+          unregister?.();
           if (root === element) {
             root = null;
           }

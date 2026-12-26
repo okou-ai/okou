@@ -19,6 +19,7 @@ export enum FeatureSwitchKey {
   HolidayTemplates = "holidayTemplates",
   NewYear = "newyear",
   ComposerWebsiteCategories = "composerWebsiteCategories",
+  DesktopWebChat = "desktopWebChat",
   DesktopOnboarding = "desktopOnboarding",
   DesktopComputers = "desktopComputers",
   OkouChromeExtension = "okouChromeExtension",

@@ -2,8 +2,23 @@
 
 Native SwiftUI/AppKit application for Apple silicon Macs running macOS 14 or
 later. The app hosts Computer Use and account/permission settings. Authentication
-uses Clerk's native macOS SDK; the app has no browser-login alternative, chat,
-PWA, MCP, filesystem sharing, or plugin runtime.
+uses Clerk's native macOS SDK.
+
+## Open Okou
+
+The Status page opens the configured Web app in the default browser. With
+`desktopWebChat` enabled for the verified workspace, the same button launches
+one sandboxed Electron window on demand. The menu item still opens the native
+window. Closing chat leaves the host running. Switch accounts and workspaces
+in Desktop. The Web window cannot control the native host.
+
+The helper uses an in-memory partition and redeems a single-use Clerk transfer
+over a private pipe. Never log the transfer URL. Command-R refreshes the Web
+app. A hidden, idle window can reload a new Web version after ten minutes.
+Sparkle updates the enclosing app, including the bundled Electron runtime.
+
+Run `node --test desktop/Chat/policy.test.cjs` for the navigation, identity
+and refresh policy. The packaged smoke test starts the sandbox offline.
 
 ## First Mac setup
 
@@ -21,9 +36,10 @@ connection guide keep the regular Status view.
 - **Import local project** remembers one folder for this account and workspace
   across a macOS permission restart. When online, Desktop reuses a project for
   the same Mac and path or creates one with that binding. This links a folder
-  rather than uploading its contents. **Open Okou** opens its project composer
-  in the browser, or Home without a folder. Sign in to the same workspace in
-  the browser if prompted. The user sends the first message.
+  rather than uploading its contents. **Open Okou** opens its project composer,
+  or Home without a folder. The button uses the browser by default and the
+  signed-in chat window when `desktopWebChat` is enabled. A pending import
+  stays available until the window is ready. The user sends the first message.
 
 ## Native remote desktop
 
@@ -123,6 +139,10 @@ clipboard until you click **Copy to this Mac**.
 For protected PR previews, the development app accepts the test environment's
 `OKOU_PREVIEW_API_BYPASS` at launch. It is used only for API requests to the
 configured preview host. Never bundle the value or pass it in arguments.
+For a preview with an active public API route, set
+`OKOU_PREVIEW_API_GATEWAY_FOR` to the exact App hostname at launch. Okou Dev
+then derives the matching public API for both the native client and chat window.
+Other previews keep the direct Worker URL. The setting cannot specify an upstream.
 
 ## Okou Chrome Extension
 

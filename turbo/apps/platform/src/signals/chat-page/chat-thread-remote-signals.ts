@@ -685,16 +685,16 @@ export function createDraftSync(draft: DraftSignals, threadId: string | null) {
       if (threadId === null) {
         const client = get(apiClient$)(composerDraftContract);
         await accept(client.patch({ body, fetchOptions }), [204], signal);
-        return;
+      } else {
+        const direction =
+          body.draftUserMessage && get(draft.suggestionDirection$);
+        if (direction?.direction_type === "preset") {
+          body.suggestionPreset = direction;
+        }
+        const client = get(apiClient$)(chatThreadByIdContract);
+        const args = { params: { id: threadId }, body, fetchOptions };
+        await accept(client.patch(args), [204], signal);
       }
-      const direction =
-        body.draftUserMessage && get(draft.suggestionDirection$);
-      if (direction?.direction_type === "preset") {
-        body.suggestionPreset = direction;
-      }
-      const client = get(apiClient$)(chatThreadByIdContract);
-      const params = { id: threadId };
-      await accept(client.patch({ params, body, fetchOptions }), [204], signal);
       signal.throwIfAborted();
       if (changes === get(changes$)) {
         set(dirty$, false);

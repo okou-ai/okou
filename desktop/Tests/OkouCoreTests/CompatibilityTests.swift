@@ -16,6 +16,17 @@ final class CompatibilityTests: XCTestCase {
       ("http://localhost:3002", "http://localhost:3002"),
     ] { XCTAssertEqual(ServiceOrigin.api(for: URL(string: source)!).absoluteString, expected) }
   }
+  func testPreviewGatewayPreservesTheAppReferenceAndProductionOrigin() throws {
+    for (source, expected) in [
+      ("https://pr-42-app.omby.ai", "https://pr-42-api.omby.ai"),
+      ("https://staging-app.omby.ai", "https://staging-api.omby.ai"),
+      ("https://pr-42-app-okou-app-preview.vm0.workers.dev", "https://pr-42-api.omby.ai"),
+      ("https://app.okou.ai", "https://api.okou.ai"),
+    ] {
+      let url = try XCTUnwrap(URL(string: source))
+      XCTAssertEqual(ServiceOrigin.api(for: url, usePreviewGateway: true).absoluteString, expected)
+    }
+  }
   func testPreviewCredentialIsIsolatedToTheConfiguredAPIRoutes() throws {
     let api = try XCTUnwrap(URL(string: "https://okou-api-preview-pr-42.vm0.workers.dev"))
     func header(_ url: URL, origin: URL, credential: String? = "test") -> String? {
@@ -27,10 +38,19 @@ final class CompatibilityTests: XCTestCase {
     XCTAssertEqual(header(directory, origin: api), "test")
     XCTAssertNil(header(directory, origin: api, credential: nil))
     XCTAssertNil(header(api.appendingPathComponent("elsewhere"), origin: api))
+    let canary = try XCTUnwrap(URL(string: "https://pr-59648-api.omby.ai"))
+    let staged = try XCTUnwrap(URL(string: "https://staging-api.omby.ai"))
+    let canaryAuth = canary.appendingPathComponent("api/auth/me")
+    XCTAssertEqual(header(canaryAuth, origin: canary), "test")
+    XCTAssertEqual(header(staged.appendingPathComponent("api/auth/me"), origin: staged), "test")
+    XCTAssertNil(header(canaryAuth, origin: staged))
+    XCTAssertNil(header(canaryAuth, origin: api))
     let other = try XCTUnwrap(URL(string: "https://okou-api-preview-pr-43.vm0.workers.dev/api/auth/me"))
     XCTAssertNil(header(other, origin: api))
     for value in [
       "https://api.okou.ai", "http://okou-api-preview-pr-42.vm0.workers.dev",
+      "https://pr-0-api.omby.ai", "https://pr-01-api.omby.ai", "https://pr-42-api.omby.ai:8443",
+      "https://pr-42-api.omby.ai.example.org", "https://user@pr-42-api.omby.ai",
       "https://okou-api-preview-pr-42.vm0.workers.dev.example.org",
     ] {
       let origin = try XCTUnwrap(URL(string: value))

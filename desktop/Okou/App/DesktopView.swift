@@ -315,13 +315,7 @@ struct DesktopView: View {
 
   private var openOkouButton: some View {
     Button {
-      if let setup = pendingProject {
-        setup.openOkou()
-      } else if NSWorkspace.shared.open(model.configuration.platformUrl) {
-        showConnectionGuide = false
-      } else {
-        model.error = String(localized: "Couldn’t open Okou. Check your default browser and try again.")
-      }
+      model.openOkou(project: pendingProject) { showConnectionGuide = false }
     } label: {
       HStack(spacing: 8) {
         Text("Open Okou")

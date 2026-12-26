@@ -1,3 +1,4 @@
+import { managedByDesktop } from "../../lib/desktop-chat.ts";
 import { command, computed } from "ccstate";
 import { delay } from "signal-timers";
 import { workflowAutomationsContract } from "@okouai/api-contracts/client/workflows";
@@ -104,6 +105,9 @@ export const switchAutomationEventWorkspace$ = command(
     signal.throwIfAborted();
     const target = get(automationEventTarget$);
     if (access.status !== "switchWorkspace" || !target) {
+      return;
+    }
+    if (managedByDesktop()) {
       return;
     }
     const clerk = await get(clerk$);

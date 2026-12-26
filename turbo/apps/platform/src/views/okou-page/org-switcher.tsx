@@ -1,3 +1,4 @@
+import { managedByDesktop } from "../../lib/desktop-chat.ts";
 import { useGet, useLastLoadable, useLastResolved } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
@@ -149,6 +150,9 @@ export function WorkspaceMenuItems({
           <DropdownMenuItem
             key={membership.organization.id}
             onClick={() => {
+              if (managedByDesktop()) {
+                return;
+              }
               onSwitch(membership.organization.id);
             }}
             className="min-w-0 gap-3 px-3"

@@ -1,0 +1,76 @@
+"use strict";
+
+function secure(url) {
+  if (!URL.canParse(url)) return false;
+  const parsed = new URL(url);
+  return parsed.protocol === "https:" && !parsed.username && !parsed.password;
+}
+
+function internal(url, origin) {
+  return secure(url) && new URL(url).origin === origin;
+}
+
+function trustedFrame(event, contents, origin) {
+  return (
+    event.sender === contents &&
+    !!event.senderFrame &&
+    event.senderFrame === contents.mainFrame &&
+    internal(event.senderFrame.url, origin)
+  );
+}
+
+function acceptsIdentity(config, userId, orgId) {
+  return (
+    !!userId && !!orgId && config.userId === userId && config.orgId === orgId
+  );
+}
+
+// Clerk can redirect through its own origin until the first verified load.
+function canNavigate(url, origin, signInOrigin) {
+  return (
+    internal(url, origin) || (!!signInOrigin && internal(url, signInOrigin))
+  );
+}
+
+// Mirror ServiceOrigin.authorizePreview. The native owner only supplies a
+// test credential in Okou Dev. Match the exact app/API preview pair as well.
+function previewAPI(origin, url, usePreviewGateway = false) {
+  const match =
+    /^https:\/\/(staging|pr-[1-9][0-9]*)-app(?:\.omby\.ai|-okou-app-preview\.vm0\.workers\.dev)$/.exec(
+      origin,
+    );
+  return (
+    !!match &&
+    ((usePreviewGateway === true &&
+      internal(url, "https://" + match[1] + "-api.omby.ai")) ||
+      internal(
+        url,
+        "https://okou-api-preview-" + match[1] + ".vm0.workers.dev",
+      )) &&
+    new URL(url).pathname.startsWith("/api/")
+  );
+}
+
+function canRefresh({ hiddenSince, now, visible, safe }) {
+  return (
+    safe && !visible && hiddenSince !== null && now - hiddenSince >= 600_000
+  );
+}
+
+function isNewVersion(html, current) {
+  const version = html.match(
+    /<meta\s+name=["']okou-app-version["']\s+content=["']([\d.]+)["']/i,
+  )?.[1];
+  return !!version && !!current && version !== current;
+}
+
+module.exports = {
+  secure,
+  internal,
+  trustedFrame,
+  acceptsIdentity,
+  previewAPI,
+  canNavigate,
+  canRefresh,
+  isNewVersion,
+};
