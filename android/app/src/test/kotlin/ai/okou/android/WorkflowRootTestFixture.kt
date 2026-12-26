@@ -73,6 +73,20 @@ internal abstract class WorkflowRootTestFixture : MainActivityFixture() {
         }
     }
 
+    protected inline fun withGate(
+        install: (() -> Unit) -> Unit,
+        block: (CountDownLatch) -> Unit,
+    ): Unit = withGateResult(install, block)
+
+    protected inline fun <T> withGateResult(
+        install: (() -> Unit) -> Unit,
+        block: (CountDownLatch) -> T,
+    ): T {
+        val requestGate = LatchGate()
+        install { requestGate.hold() }
+        return releaseLatchesResult(requestGate.release) { block(requestGate.started) }
+    }
+
     protected fun openWorkflowsHub() {
         tag("workspace_search_entry").performClick()
         selectTab("Workflows")
@@ -119,8 +133,6 @@ internal abstract class WorkflowRootTestFixture : MainActivityFixture() {
     protected fun scrollToRule(id: String) {
         node(hasScrollToIndexAction() and inTag("workflow_detail")).performScrollToKey(id)
     }
-
-    protected fun withHardwareKeyboard(run: () -> Unit) = compose.withKeyboardInput(block = run)
 
     protected fun SemanticsNodeInteraction.pressEnter() = focus().assertIsFocused().press(Key.Enter)
 

@@ -92,7 +92,8 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
     }
 
     @Test
-    fun backDuringChildEntryRestoresTheOriginatingSettingsRow() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun backDuringChildEntryRestoresTheOriginatingSettingsRow() {
         openSettings()
         waitIdle("Workspace ready before pausing the clock") { sessionReady() != null }
         val row = text("Open source licenses").performScrollTo()
@@ -127,7 +128,8 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
     }
 
     @Test
-    fun emailHelpOpensTheProfileAndRestoresKeyboardFocusOnDismissal() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun emailHelpOpensTheProfileAndRestoresKeyboardFocusOnDismissal() {
         app.settings.emailDelivery = "no-email"
         openSettings()
         val row = text("Email updates").performScrollTo()
@@ -393,37 +395,37 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
     }
 
     @Test
+    @KeyboardInput
     fun openModelAccountsFromReconnectFailureCardReturnsDirectlyWithDraftIntact() {
         app.settings.onlyGoogleAi = true
-        compose.withKeyboardInput {
-            openRecoveryFailure("reconnect_required")
-            await("Open Subscriptions")
-            val settingsModel = settingsModel()
-            waitMainIdle("Conversation debug switch read settles") {
-                app.settings.featureSwitchReads.get() > 0 &&
-                    settingsModel.uiState.value.conversationOptions.value?.debug == false
-            }
-            val readsBefore = app.settings.featureSwitchReads.get()
-            tag("message_input").performTextInput("Draft to preserve")
-            text("Open Subscriptions").clickAndExpect { await("google-personal@example.com") }
-            assertMissing("No subscriptions connected")
-            assertDisplayed("Google AI")
-            assertEquals(readsBefore, app.settings.featureSwitchReads.get())
-            clickBack()
-            waitExists(hasText("Open Subscriptions") and isFocused())
-            val openAction = text("Open Subscriptions").assertIsDisplayed()
-            assertDisplayedWithout("Draft to preserve", "Default model")
-            openAction.press(Key.Enter)
-            await("google-personal@example.com")
-            compose.pressBackAndExpect { waitExists(hasText("Open Subscriptions") and isFocused()) }
-            assertDisplayed("Draft to preserve")
-            clickBackAndExpect { waitDesc("Settings") }
-            compose.openChatListSettings()
-            openSection("Subscriptions")
-            await("google-personal@example.com")
-            clickBackAndExpect { assertDisplayed("Default model") }
-            assertMissing(str(SettingsR.string.settings_developer_options))
+
+        openRecoveryFailure("reconnect_required")
+        await("Open Subscriptions")
+        val settingsModel = settingsModel()
+        waitMainIdle("Conversation debug switch read settles") {
+            app.settings.featureSwitchReads.get() > 0 &&
+                settingsModel.uiState.value.conversationOptions.value?.debug == false
         }
+        val readsBefore = app.settings.featureSwitchReads.get()
+        tag("message_input").performTextInput("Draft to preserve")
+        text("Open Subscriptions").clickAndExpect { await("google-personal@example.com") }
+        assertMissing("No subscriptions connected")
+        assertDisplayed("Google AI")
+        assertEquals(readsBefore, app.settings.featureSwitchReads.get())
+        clickBack()
+        waitExists(hasText("Open Subscriptions") and isFocused())
+        val openAction = text("Open Subscriptions").assertIsDisplayed()
+        assertDisplayedWithout("Draft to preserve", "Default model")
+        openAction.press(Key.Enter)
+        await("google-personal@example.com")
+        compose.pressBackAndExpect { waitExists(hasText("Open Subscriptions") and isFocused()) }
+        assertDisplayed("Draft to preserve")
+        clickBackAndExpect { waitDesc("Settings") }
+        compose.openChatListSettings()
+        openSection("Subscriptions")
+        await("google-personal@example.com")
+        clickBackAndExpect { assertDisplayed("Default model") }
+        assertMissing(str(SettingsR.string.settings_developer_options))
     }
 
     @Test
@@ -543,62 +545,62 @@ internal class DeveloperOptionsRootTest : SettingsFeedbackRootFixture() {
     }
 
     @Test
+    @KeyboardInput
     fun debugSwitchEnabledOpensDeveloperOptionsRestoresFocusAndExitsWhenRevoked() {
         val commitSha =
             app.assets.open("build_commit_sha.txt").bufferedReader().use { it.readLine() }
         app.settings.enabledFeatureSwitches = listOf("_debug")
-        compose.withKeyboardInput {
-            openSettings()
-            val model = settingsModel()
-            waitMainIdle("Debug option read enables Developer options") {
-                model.uiState.value.conversationOptions.value?.debug == true
-            }
-            val developerRow = hasText(str(SettingsR.string.settings_developer_options))
-            awaitMatch(developerRow).performScrollTo().focus().assertIsFocused().press(Key.Enter)
-            await(str(SettingsR.string.settings_developer_build_commit))
-            assertDisplayed(commitSha)
-            text("Push diagnostics").scrollAndAssertDisplayed()
-            text("Registration result").scrollAndAssertDisplayed()
-            text("Push handling").scrollAndAssertDisplayed()
-            clickBackAndExpect { waitExists(developerRow and isFocused()) }
-            node(developerRow).assertIsFocused().press(Key.Enter)
-            await(commitSha)
-            app.settings.enabledFeatureSwitches = emptyList()
-            compose.runOnIdle {
-                model.visible(null)
-                model.visible(SettingsDestination.DeveloperOptions)
-            }
-            waitMainIdle("Revoked debug switch refreshes to disabled") {
-                model.uiState.value.conversationOptions.value?.debug == false
-            }
-            await(str(SettingsR.string.settings_default_model))
-            node(developerRow).assertDoesNotExist()
-            assertMissing(commitSha)
-            assertMissing("Run debug logs")
+
+        openSettings()
+        val model = settingsModel()
+        waitMainIdle("Debug option read enables Developer options") {
+            model.uiState.value.conversationOptions.value?.debug == true
         }
+        val developerRow = hasText(str(SettingsR.string.settings_developer_options))
+        awaitMatch(developerRow).performScrollTo().focus().assertIsFocused().press(Key.Enter)
+        await(str(SettingsR.string.settings_developer_build_commit))
+        assertDisplayed(commitSha)
+        text("Push diagnostics").scrollAndAssertDisplayed()
+        text("Registration result").scrollAndAssertDisplayed()
+        text("Push handling").scrollAndAssertDisplayed()
+        clickBackAndExpect { waitExists(developerRow and isFocused()) }
+        node(developerRow).assertIsFocused().press(Key.Enter)
+        await(commitSha)
+        app.settings.enabledFeatureSwitches = emptyList()
+        compose.runOnIdle {
+            model.visible(null)
+            model.visible(SettingsDestination.DeveloperOptions)
+        }
+        waitMainIdle("Revoked debug switch refreshes to disabled") {
+            model.uiState.value.conversationOptions.value?.debug == false
+        }
+        await(str(SettingsR.string.settings_default_model))
+        node(developerRow).assertDoesNotExist()
+        assertMissing(commitSha)
+        assertMissing("Run debug logs")
     }
 
     @Test
+    @KeyboardInput
     fun searchFiltersDynamicCatalogAndResetCancellationKeepsServerSettings() {
         app.settings.enabledFeatureSwitches = listOf("_debug", "remoteDevices")
-        compose.withKeyboardInput {
-            openFeatureSwitches(keyboard = true)
-            desc("Search feature switches").performTextInput("future")
-            text("futureFeature").assertExists()
-            assertMissing("_debug")
-            desc("Clear search").performClick()
-            desc("Search feature switches").assertIsFocused()
-            text("_debug").assertExists()
-            text("Maintainer: All maintainers").scrollAndClick()
-            text("liangyou@okou.ai").clickAndExpect { assertMissing("_debug") }
-            text("futureFeature").assertExists()
-            clickThrough(desc("More actions"), text("Reset all"))
-            assertDisplayed("Reset all feature switches?")
-            text("Cancel").clickAndExpect { assertEquals(0, app.settings.featureResets.get()) }
-            clickBackAndExpect { assertExists(text("Build commit"), text("Push diagnostics")) }
-            waitExists(hasText("Feature switches") and isFocused())
-            clickBackAndExpect { waitExists(hasText("Developer options") and isFocused()) }
-        }
+
+        openFeatureSwitches(keyboard = true)
+        desc("Search feature switches").performTextInput("future")
+        text("futureFeature").assertExists()
+        assertMissing("_debug")
+        desc("Clear search").performClick()
+        desc("Search feature switches").assertIsFocused()
+        text("_debug").assertExists()
+        text("Maintainer: All maintainers").scrollAndClick()
+        text("liangyou@okou.ai").clickAndExpect { assertMissing("_debug") }
+        text("futureFeature").assertExists()
+        clickThrough(desc("More actions"), text("Reset all"))
+        assertDisplayed("Reset all feature switches?")
+        text("Cancel").clickAndExpect { assertEquals(0, app.settings.featureResets.get()) }
+        clickBackAndExpect { assertExists(text("Build commit"), text("Push diagnostics")) }
+        waitExists(hasText("Feature switches") and isFocused())
+        clickBackAndExpect { waitExists(hasText("Developer options") and isFocused()) }
     }
 
     @Test

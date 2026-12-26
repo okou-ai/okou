@@ -118,17 +118,19 @@ job time with build and device setup time in view. See the
 
 ### Configure MainActivity Before Launch
 
-The Compose rule starts `MainActivity` before the test runs. For a fixed font
-size, add `fontScale = 2f` (or the size under test) to the method's Robolectric
-`@Config` alongside its qualifiers. For keyboard-only scenarios, group them
-under a rule with `ComposeUiTestConfig(inputMode = InputMode.Keyboard)`. Keep
-the touch default for touch scenarios. Exercise a mode change or recreation
-after establishing the state whose behavior or restoration is under test.
+The Compose rule starts the Activity before the test runs. In app JVM tests
+using `MainActivityFixture`, `ActivityComposeFixture` or their subclasses,
+add `@KeyboardInput` alongside `@Test` to start in keyboard mode. Unannotated
+methods start in touch mode. JUnit applies the launch rule after constructing
+the fixture, so access `compose` from setup or the test, or use a lazy property.
+A custom Compose rule can set `ComposeUiTestConfig(inputMode = InputMode.Keyboard)`
+directly.
 
-The [startup check](../../android/README.md#test-wait-check) flags direct
-whole-test setup wrappers in the app's MainActivity fixtures. Remove a
-resolved method from the keyboard baseline in the same change. New tests
-must configure their initial input mode on the rule.
+For a fixed font size, put `fontScale = 2f` (or the size under test) on the
+method's Robolectric `@Config` alongside its qualifiers. Exercise a mode change
+or recreation after establishing the state whose behavior or restoration is
+under test. The [startup check](../../android/README.md#test-wait-check)
+covers test methods and shared setup helpers.
 
 ### Choosing a Test Wait
 

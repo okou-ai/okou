@@ -95,23 +95,23 @@ internal class ModelUsageUiTest : MainActivityFixture() {
     }
 
     @Test
-    fun navigateToModelUsageUsesMemberTimezoneSwitchesRangesAndRestoresKeyboardFocus() =
-        compose.withKeyboardInput {
-            openModelUsage(keyboard = true)
-            assertEquals(listOf("today" to "Asia/Tokyo"), app.fixture.modelUsageReads.toList())
-            assertDisplayed("Total tokens", "170K", "Cache hit rate", "65.5%")
-            text("Claude Sonnet 4").scrollAndAssertDisplayed()
-            text("GPT-5.4").scrollAndAssertDisplayed()
+    @KeyboardInput
+    fun navigateToModelUsageUsesMemberTimezoneSwitchesRangesAndRestoresKeyboardFocus() {
+        openModelUsage(keyboard = true)
+        assertEquals(listOf("today" to "Asia/Tokyo"), app.fixture.modelUsageReads.toList())
+        assertDisplayed("Total tokens", "170K", "Cache hit rate", "65.5%")
+        text("Claude Sonnet 4").scrollAndAssertDisplayed()
+        text("GPT-5.4").scrollAndAssertDisplayed()
 
-            text("Last 7 days").scrollAndClick()
-            compose.waitUntil(10_000) {
-                app.fixture.modelUsageReads.any { it == ("7d" to "Asia/Tokyo") }
-            }
-            text("Last 7 days").assertIsSelected()
-
-            back()
-            waitExists(hasText("Model usage") and isFocused())
+        text("Last 7 days").scrollAndClick()
+        compose.waitUntil(10_000) {
+            app.fixture.modelUsageReads.any { it == ("7d" to "Asia/Tokyo") }
         }
+        text("Last 7 days").assertIsSelected()
+
+        back()
+        waitExists(hasText("Model usage") and isFocused())
+    }
 
     @Test
     fun rejectedTimezoneKeepsTodaysTokyoUsageWithoutReloading() {
@@ -174,37 +174,37 @@ internal class ModelUsageUiTest : MainActivityFixture() {
     }
 
     @Test
-    fun chartKeyboardSelectionShowsInlineDetailStripAndModelRowHighlights() =
-        compose.withKeyboardInput {
-            openModelUsage(keyboard = true)
-            val chart = desc("Today: 170K tokens").performScrollTo()
-            chart.focus()
-            chart.press(Key.DirectionRight)
+    @KeyboardInput
+    fun chartKeyboardSelectionShowsInlineDetailStripAndModelRowHighlights() {
+        openModelUsage(keyboard = true)
+        val chart = desc("Today: 170K tokens").performScrollTo()
+        chart.focus()
+        chart.press(Key.DirectionRight)
 
-            awaitText("09:00", timeoutMillis = 5_000)
-            partialText("90K tokens").assertIsDisplayed()
+        awaitText("09:00", timeoutMillis = 5_000)
+        partialText("90K tokens").assertIsDisplayed()
 
-            // Closing the detail strip via keyboard returns focus to the chart.
-            val close = desc("Close")
-            close.focus()
-            close.assertIsFocused().press(Key.Enter)
-            assertMissing("09:00")
-            desc("Today: 170K tokens").assertIsFocused()
+        // Closing the detail strip via keyboard returns focus to the chart.
+        val close = desc("Close")
+        close.focus()
+        close.assertIsFocused().press(Key.Enter)
+        assertMissing("09:00")
+        desc("Today: 170K tokens").assertIsFocused()
 
-            // Escape while focused inside the detail strip also dismisses and returns focus to the
-            // chart.
-            desc("Today: 170K tokens").press(Key.DirectionRight)
-            awaitText("09:00", timeoutMillis = 5_000)
-            val closeAgain = desc("Close")
-            closeAgain.focus()
-            closeAgain.assertIsFocused().press(Key.Escape)
-            assertMissing("09:00")
-            desc("Today: 170K tokens").assertIsFocused()
+        // Escape while focused inside the detail strip also dismisses and returns focus to the
+        // chart.
+        desc("Today: 170K tokens").press(Key.DirectionRight)
+        awaitText("09:00", timeoutMillis = 5_000)
+        val closeAgain = desc("Close")
+        closeAgain.focus()
+        closeAgain.assertIsFocused().press(Key.Escape)
+        assertMissing("09:00")
+        desc("Today: 170K tokens").assertIsFocused()
 
-            val claudeRow = text("Claude Sonnet 4").performScrollTo()
-            claudeRow.clickAndExpect { claudeRow.assertIsSelected() }
-            claudeRow.performClick()
-        }
+        val claudeRow = text("Claude Sonnet 4").performScrollTo()
+        claudeRow.clickAndExpect { claudeRow.assertIsSelected() }
+        claudeRow.performClick()
+    }
 
     @Test
     fun http404AutoExitsToOverviewAndHidesModelUsageRow() {

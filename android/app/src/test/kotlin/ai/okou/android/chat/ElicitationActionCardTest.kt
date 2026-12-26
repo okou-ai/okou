@@ -77,7 +77,8 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
     }
 
     @Test
-    fun submitFocusesFirstInvalidFieldInSheet() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun submitFocusesFirstInvalidFieldInSheet() {
         val extraFields = """"confirm":{"type":"boolean","title":"Confirm request"}"""
         val form = nameForm(extraFields = extraFields, extraRequired = """"confirm"""")
         render { ElicitationActionCard(form) }
@@ -150,7 +151,8 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
     }
 
     @Test
-    fun closingTheSheetReturnsKeyboardFocusToItsCard() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun closingTheSheetReturnsKeyboardFocusToItsCard() {
         render { ElicitationActionCard(nameForm(required = false)) }
         await(openableCard)
         val card = node(openableCard)
@@ -305,26 +307,21 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
     }
 
     @Test
-    fun inlinePendingActionSwapsOnlyTriggeredButtonAndRetainsSingleFocus() =
-        compose.withKeyboardInput {
-            withHeldSend {
-                render { ElicitationActionCard(approvalChoiceForm()) }
-                awaitCardText("Allow once").performClick()
-                node(hasText("Decline to answer") and hasClickAction()).focusAndClick()
-                val submittingButton = hasText("Submitting…") and hasClickAction()
-                await(submittingButton)
-                compose.onAllNodesWithText("Submitting…").assertCountEquals(1)
-                node(submittingButton)
-                    .assertIsNotEnabled()
-                    .assertIsFocused()
-                    .assert(politeLiveRegion)
-                listOf("Submit", "Cancel request").forEach {
-                    node(hasText(it) and hasClickAction())
-                        .assertIsNotEnabled()
-                        .assert(isNotFocusable())
-                }
+    @KeyboardInput
+    fun inlinePendingActionSwapsOnlyTriggeredButtonAndRetainsSingleFocus() {
+        withHeldSend {
+            render { ElicitationActionCard(approvalChoiceForm()) }
+            awaitCardText("Allow once").performClick()
+            node(hasText("Decline to answer") and hasClickAction()).focusAndClick()
+            val submittingButton = hasText("Submitting…") and hasClickAction()
+            await(submittingButton)
+            compose.onAllNodesWithText("Submitting…").assertCountEquals(1)
+            node(submittingButton).assertIsNotEnabled().assertIsFocused().assert(politeLiveRegion)
+            listOf("Submit", "Cancel request").forEach {
+                node(hasText(it) and hasClickAction()).assertIsNotEnabled().assert(isNotFocusable())
             }
         }
+    }
 
     @Test
     fun sheetBackedSubmitShowsItsProgressOnTheCard(): Unit = withHeldSend {

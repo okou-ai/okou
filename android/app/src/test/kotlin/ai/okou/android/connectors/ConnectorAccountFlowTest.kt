@@ -77,7 +77,8 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun directoryControlsKeepKeyboardFocusWhenCachedResultsRefresh() = withKeyboard {
+    @KeyboardInput
+    fun directoryControlsKeepKeyboardFocusWhenCachedResultsRefresh() {
         withCalendar { fixture, model ->
             // The hero card keeps 20dp under its actions; the Accounts heading follows 16dp below.
             val addTouch = text("Add account").fetchSemanticsNode().touchBoundsInRoot
@@ -123,7 +124,8 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun emptyConnectedScopeReturnsFocusToTheFilter() = withKeyboard {
+    @KeyboardInput
+    fun emptyConnectedScopeReturnsFocusToTheFilter() {
         withDirectory(awaitCalendar = true, configure = { it.removeAllAccounts() }) { _, _ ->
             filter("Connected only")
             compose.waitText("No accounts connected yet")
@@ -134,7 +136,8 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun wideDirectoryChangesKeepTheSelectedPreviewUntilTheDetailResponds() = withKeyboard {
+    @KeyboardInput
+    fun wideDirectoryChangesKeepTheSelectedPreviewUntilTheDetailResponds() {
         val restoration = StateRestorationTester(compose)
         withDirectory(
             listWidth = 180,
@@ -323,7 +326,8 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun reauthorizationKeepsTheSelectedAccountFromLoadingThroughReturn() = withKeyboard {
+    @KeyboardInput
+    fun reauthorizationKeepsTheSelectedAccountFromLoadingThroughReturn() {
         withDirectory(awaitCalendar = true) { fixture, _ ->
             val updatePermissions = sheet("Update permissions")
             withLatch({ fixture.detailReplyGate = it }) {
@@ -479,7 +483,8 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
         }
 
     @Test
-    fun disconnectKeepsFeedbackInTheConfirmationAndReturnsToTheSelectedAccount() = withKeyboard {
+    @KeyboardInput
+    fun disconnectKeepsFeedbackInTheConfirmationAndReturnsToTheSelectedAccount() {
         withCalendar { fixture, _ ->
             awaitNode(hasText("Add account") and isEnabled())
             click("工作日历")
@@ -534,8 +539,6 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             if (awaitCalendar) compose.waitText("Google Calendar")
             exercise(fixture, model)
         }
-
-    private fun withKeyboard(exercise: () -> Unit) = compose.withKeyboardInput(block = exercise)
 }
 
 @Config(qualifiers = "en-rUS-w412dp-h892dp", application = TestOkouApplication::class)

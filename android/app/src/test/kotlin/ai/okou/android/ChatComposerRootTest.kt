@@ -535,6 +535,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
+    @KeyboardInput
     @Config(application = DraftModelRootApplication::class)
     fun newChatUsesItsDraftModelAndAdvancedOptionsOnFirstSend() {
         val app = draftApp
@@ -542,31 +543,30 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         cleanupApplication = app
         app.contextGate.countDown()
         app.sendGate.countDown()
-        withTouchMode(false) {
-            compose.activityRule.scenario.recreate()
-            text("New Message").performClick()
-            val editor = input()
-            editor.performTextInput("Use my draft model")
-            editor.assertIsFocused()
-            waitExists(modelMark("GPT 5.6 Sol") and isEnabled())
-            openModelPicker()
-            val fast = tag("chat-model-speed")
-            assertModel("GPT 5.6 Sol")
-            partialText("2.75×").assertExists()
-            assertSpeed("Standard")
-            chooseSpeed("Fast")
-            assertSpeed("Fast")
-            chooseModel("Claude Sonnet 5")
-            assertEffort("High")
-            fast.gone()
-            chooseModel("GPT 5.6 Sol")
-            assertSpeed("Standard")
-            chooseEffort("High")
-            chooseSpeed("Fast")
-            closeModelPicker()
-            editor.assertIsFocused().assertTextContains("Use my draft model")
-            node(modelMark("GPT 5.6 Sol")).shown()
-        }
+
+        text("New Message").performClick()
+        val editor = input()
+        editor.performTextInput("Use my draft model")
+        editor.assertIsFocused()
+        waitExists(modelMark("GPT 5.6 Sol") and isEnabled())
+        openModelPicker()
+        val fast = tag("chat-model-speed")
+        assertModel("GPT 5.6 Sol")
+        partialText("2.75×").assertExists()
+        assertSpeed("Standard")
+        chooseSpeed("Fast")
+        assertSpeed("Fast")
+        chooseModel("Claude Sonnet 5")
+        assertEffort("High")
+        fast.gone()
+        chooseModel("GPT 5.6 Sol")
+        assertSpeed("Standard")
+        chooseEffort("High")
+        chooseSpeed("Fast")
+        closeModelPicker()
+        editor.assertIsFocused().assertTextContains("Use my draft model")
+        node(modelMark("GPT 5.6 Sol")).shown()
+
         sendButton().clickAndExpect { awaitConversation { app.fixture.inputs.isNotEmpty() } }
         val req = app.fixture.created.single()
         assertEquals("gpt-test", req["model"]?.jsonPrimitive?.content)
@@ -601,37 +601,37 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
+    @KeyboardInput
     @Config(application = DraftModelRootApplication::class)
     fun restoredModelPickerWaitsForCatalogAndItsListFocusesTheDraftChoice() {
         val app = draftApp
         cleanupApplication = app
         app.contextGate.countDown()
         val catalogGate = LatchGate()
-        withTouchMode(false) {
-            try {
-                val scenario = compose.activityRule.scenario
-                scenario.recreate()
-                text("New Message").performClick()
-                captureOwners()
-                openModelPicker()
-                chooseModel("Claude Sonnet 5")
-                awaitDurable()
-                app.modelFixture.beforeCatalogReturn = { catalogGate.hold() }
-                onIdle { compose.activity.viewModelStore.clear() }
-                scenario.recreate()
-                waitExists(hasTestTag("model-picker"))
-                captureOwners()
-                assertTrue(catalogGate.started.await(5, TimeUnit.SECONDS))
-                tag("chat-model-list").gone()
-                catalogGate.release.signalAndAwait { waitExists(modelRow("Claude Sonnet 5")) }
-                tag("chat-model-list").performClick()
-                val claude = hasText("Claude Sonnet 5") and isSelectable()
-                waitExists(claude and isFocused())
-                node(claude).assertIsSelected().shown()
-            } finally {
-                catalogGate.release.countDown()
-                app.modelFixture.beforeCatalogReturn = null
-            }
+
+        try {
+            val scenario = compose.activityRule.scenario
+
+            text("New Message").performClick()
+            captureOwners()
+            openModelPicker()
+            chooseModel("Claude Sonnet 5")
+            awaitDurable()
+            app.modelFixture.beforeCatalogReturn = { catalogGate.hold() }
+            onIdle { compose.activity.viewModelStore.clear() }
+            scenario.recreate()
+            waitExists(hasTestTag("model-picker"))
+            captureOwners()
+            assertTrue(catalogGate.started.await(5, TimeUnit.SECONDS))
+            tag("chat-model-list").gone()
+            catalogGate.release.signalAndAwait { waitExists(modelRow("Claude Sonnet 5")) }
+            tag("chat-model-list").performClick()
+            val claude = hasText("Claude Sonnet 5") and isSelectable()
+            waitExists(claude and isFocused())
+            node(claude).assertIsSelected().shown()
+        } finally {
+            catalogGate.release.countDown()
+            app.modelFixture.beforeCatalogReturn = null
         }
     }
 
@@ -1113,6 +1113,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
+    @KeyboardInput
     fun skippingAutomationTransfersFocusAndLeavesTheManualPromptInTheTranscript() {
         val app = rootApp
         val api = app.fixture.chats
@@ -1165,56 +1166,53 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             } else null
         }
 
-        withTouchMode(false) {
-            releaseLatches(historyRequestedGate.release) {
-                app.contextGate.countDown()
-                recreate()
-                openPersonalChat()
-                val ready = readySession()
-                val history = ready.history
-                awaitConversation { history.uiState.value.phase == HistoryPhase.Ready }
-                messageText(manualId, manualText).shown()
-                desc(str(ConversationR.string.conversation_queue_count, 2)).shown()
-                tag("open_conversation_queue").performClick()
-                val skipLabel = str(ConversationR.string.conversation_skip_automation)
-                val skip =
-                    desc("$skipLabel, $skipName")
-                        .assertIsEnabled()
-                        .focus(assertSuccess = false)
-                        .assertIsFocused()
-                holdHistory.set(true)
-                onIdle { history.refresh() }
-                awaitConversation { historyRequestedGate.started.count == 0L }
-                skip.performClick()
-                tag("message_$skipId").gone()
-                messageText(automationId, workflowName).shown()
-                tag("message_$automationId").assertIsFocused()
-                awaitConversation { ready.controls.uiState.value.pending.isEmpty() }
-                assertEquals(skipId, skips.single().str("revokesEventId"))
-                assertTrue(skipId in history.uiState.value.transcript?.pendingInputIds.orEmpty())
-                messageText(automationId, workflowName).shown()
-                tag("message_$automationId").assertIsFocused()
-                historyRequestedGate.release.countDown()
-                awaitConversation {
-                    history.uiState.value.transcript?.pendingInputIds ==
-                        setOf(manualId, automationId)
-                }
-                clickQueueBack()
-                desc(str(ConversationR.string.conversation_queue_count, 1)).shown()
-                tag("open_conversation_queue")
+        releaseLatches(historyRequestedGate.release) {
+            app.contextGate.countDown()
+
+            openPersonalChat()
+            val ready = readySession()
+            val history = ready.history
+            awaitConversation { history.uiState.value.phase == HistoryPhase.Ready }
+            messageText(manualId, manualText).shown()
+            desc(str(ConversationR.string.conversation_queue_count, 2)).shown()
+            tag("open_conversation_queue").performClick()
+            val skipLabel = str(ConversationR.string.conversation_skip_automation)
+            val skip =
+                desc("$skipLabel, $skipName")
+                    .assertIsEnabled()
                     .focus(assertSuccess = false)
                     .assertIsFocused()
-                    .press(Key.Enter)
-                desc("$skipLabel, $workflowName").performClick()
-                awaitConversation {
-                    history.uiState.value.transcript?.pendingInputIds == setOf(manualId)
-                }
-                val emptyQueue = "No queued items"
-                text(emptyQueue).shown()
-                clickQueueBack(hasText(emptyQueue))
-                tag("conversation").assertIsFocused()
-                messageText(manualId, manualText).shown()
+            holdHistory.set(true)
+            onIdle { history.refresh() }
+            awaitConversation { historyRequestedGate.started.count == 0L }
+            skip.performClick()
+            tag("message_$skipId").gone()
+            messageText(automationId, workflowName).shown()
+            tag("message_$automationId").assertIsFocused()
+            awaitConversation { ready.controls.uiState.value.pending.isEmpty() }
+            assertEquals(skipId, skips.single().str("revokesEventId"))
+            assertTrue(skipId in history.uiState.value.transcript?.pendingInputIds.orEmpty())
+            messageText(automationId, workflowName).shown()
+            tag("message_$automationId").assertIsFocused()
+            historyRequestedGate.release.countDown()
+            awaitConversation {
+                history.uiState.value.transcript?.pendingInputIds == setOf(manualId, automationId)
             }
+            clickQueueBack()
+            desc(str(ConversationR.string.conversation_queue_count, 1)).shown()
+            tag("open_conversation_queue")
+                .focus(assertSuccess = false)
+                .assertIsFocused()
+                .press(Key.Enter)
+            desc("$skipLabel, $workflowName").performClick()
+            awaitConversation {
+                history.uiState.value.transcript?.pendingInputIds == setOf(manualId)
+            }
+            val emptyQueue = "No queued items"
+            text(emptyQueue).shown()
+            clickQueueBack(hasText(emptyQueue))
+            tag("conversation").assertIsFocused()
+            messageText(manualId, manualText).shown()
         }
     }
 

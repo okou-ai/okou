@@ -138,43 +138,43 @@ internal class DefaultModelSettingTest : ActivityFileFixture() {
         }
 
     @Test
-    fun anUnavailableSavedModelCanBeResetToAutoWithoutClosingThePicker() =
-        compose.withKeyboardInput {
-            val accounts = FocusRequester()
-            withSettingFixture(
-                configureFixture = { onlyAuto = true },
-                seedRecord =
-                    DefaultModelRecord(
-                        confirmed = Preference("gpt-test", ModelServiceTier.PRIORITY, emptyMap()),
-                        confirmedLabel = "GPT 5.6 Sol",
-                    ),
-                content = { model, snackbar ->
-                    Column {
-                        DefaultModelSetting(model, snackbar, {}, accounts)
-                        SettingsRow(
-                            "Subscriptions",
-                            leading = {},
-                            modifier = Modifier.focusRequester(accounts),
-                            onClick = {},
-                        )
-                    }
-                },
-            ) {
-                awaitLoaded()
-                val entry = text("Default model")
-                text("GPT 5.6 Sol").assertIsDisplayed()
-                entry.focus().assertIsFocused().press(Key.Enter)
-                val row = tag("chat-model-list")
-                row.assertIsFocused().assertTextContains("gpt-test").performClick()
-                selectable("Okou").assertIsNotSelected().assertIsFocused().performClick()
-                awaitSave(1, "Auto preference is confirmed")
-                assertEquals(JsonNull, fixture.writes.single()["selectedModel"])
-                assertEquals(JsonNull, fixture.writes.single()["serviceTier"])
-                row.assertTextContains("Okou").assertIsFocused()
-                clickBackAndExpect { entry.assertDoesNotExist() }
-                text("Subscriptions").assertIsFocused()
-            }
+    @KeyboardInput
+    fun anUnavailableSavedModelCanBeResetToAutoWithoutClosingThePicker() {
+        val accounts = FocusRequester()
+        withSettingFixture(
+            configureFixture = { onlyAuto = true },
+            seedRecord =
+                DefaultModelRecord(
+                    confirmed = Preference("gpt-test", ModelServiceTier.PRIORITY, emptyMap()),
+                    confirmedLabel = "GPT 5.6 Sol",
+                ),
+            content = { model, snackbar ->
+                Column {
+                    DefaultModelSetting(model, snackbar, {}, accounts)
+                    SettingsRow(
+                        "Subscriptions",
+                        leading = {},
+                        modifier = Modifier.focusRequester(accounts),
+                        onClick = {},
+                    )
+                }
+            },
+        ) {
+            awaitLoaded()
+            val entry = text("Default model")
+            text("GPT 5.6 Sol").assertIsDisplayed()
+            entry.focus().assertIsFocused().press(Key.Enter)
+            val row = tag("chat-model-list")
+            row.assertIsFocused().assertTextContains("gpt-test").performClick()
+            selectable("Okou").assertIsNotSelected().assertIsFocused().performClick()
+            awaitSave(1, "Auto preference is confirmed")
+            assertEquals(JsonNull, fixture.writes.single()["selectedModel"])
+            assertEquals(JsonNull, fixture.writes.single()["serviceTier"])
+            row.assertTextContains("Okou").assertIsFocused()
+            clickBackAndExpect { entry.assertDoesNotExist() }
+            text("Subscriptions").assertIsFocused()
         }
+    }
 
     @Test
     fun pickerKeepsCachedChoicesEditableDuringCatalogRefresh() =
@@ -293,28 +293,27 @@ internal class DefaultModelSettingTest : ActivityFileFixture() {
         }
 
     @Test
-    @Config(qualifiers = "de-rDE-w320dp-h780dp")
+    @Config(fontScale = 2f, qualifiers = "de-rDE-w320dp-h780dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun initialReadKeepsTheDescriptionInPlaceAtLargeFont() =
-        withEmailSubscriptionSheet(fontScale = 2f) {
-            advance(300)
-            val loading = desc(str(SettingsR.string.settings_email_refreshing))
-            val description = text(str(SettingsR.string.settings_email_scope))
-            val before = description.displayedBounds()
-            val placeholder = loading.displayedBounds()
-            text(str(SettingsR.string.settings_email_receive)).assertDoesNotExist()
-            onIdle { read.complete(Unit) }
-            val row = switch().assertIsDisplayed().assertIsOff().assertIsEnabled()
-            assertEquals(placeholder, row.bounds())
-            assertEquals(before, description.bounds())
-            loading.assertDoesNotExist()
-        }
+    fun initialReadKeepsTheDescriptionInPlaceAtLargeFont() = withEmailSubscriptionSheet {
+        advance(300)
+        val loading = desc(str(SettingsR.string.settings_email_refreshing))
+        val description = text(str(SettingsR.string.settings_email_scope))
+        val before = description.displayedBounds()
+        val placeholder = loading.displayedBounds()
+        text(str(SettingsR.string.settings_email_receive)).assertDoesNotExist()
+        onIdle { read.complete(Unit) }
+        val row = switch().assertIsDisplayed().assertIsOff().assertIsEnabled()
+        assertEquals(placeholder, row.bounds())
+        assertEquals(before, description.bounds())
+        loading.assertDoesNotExist()
+    }
 
     @Test
-    @Config(qualifiers = "en-rUS-w640dp-h360dp")
+    @Config(fontScale = 2f, qualifiers = "en-rUS-w640dp-h360dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun compactPanelUsesTheFullHeaderWidthAndAlignsTheDescriptionAndSwitch() =
-        withEmailSubscriptionSheet(fontScale = 2f, completeRead = true) {
+        withEmailSubscriptionSheet(completeRead = true) {
             val bar = tag("compact-panel-top-app-bar").bounds()
             val description = text(str(SettingsR.string.settings_email_scope)).displayedBounds()
             val toggle = switch().displayedBounds()
@@ -327,10 +326,10 @@ internal class DefaultModelSettingTest : ActivityFileFixture() {
         }
 
     @Test
-    @Config(qualifiers = "de-rDE-w320dp-h780dp")
+    @Config(fontScale = 2f, qualifiers = "de-rDE-w320dp-h780dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun optimisticToggleStaysEnabledSilentlyAndShowsPanelSnackbarOnFailure() =
-        withEmailSubscriptionSheet(fontScale = 2f, completeRead = true) {
+        withEmailSubscriptionSheet(completeRead = true) {
             val row = switch().assertIsOff().assertIsEnabled()
             val before = row.bounds()
             val failed = failedNotice()
@@ -375,59 +374,53 @@ internal class DefaultModelSettingTest : ActivityFileFixture() {
     }
 
     private fun withEmailSubscriptionSheet(
-        fontScale: Float? = null,
         completeRead: Boolean = false,
         block: EmailSheetFixture.() -> Unit,
     ) {
-        fun run() {
-            ChatListApiFixture().use { api ->
-                val owner = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-                val read = CompletableDeferred<Unit>().apply { if (completeRead) complete(Unit) }
-                val write = CompletableDeferred<Unit>()
-                val notices = mutableListOf<SettingsNotice>()
-                val sheet = EmailSheetFixture(read, write, notices)
-                try {
-                    val service =
-                        object : WorkspaceSession by api.service {
-                            override suspend fun emailSubscription(): EmailSubscription {
-                                read.await()
-                                return EmailSubscription(
-                                    false,
-                                    "qa@x.test",
-                                    EmailDeliveryStatus.AVAILABLE,
-                                )
-                            }
-
-                            override suspend fun updateEmailSubscription(
-                                subscribed: Boolean,
-                            ): EmailSubscriptionUpdate {
-                                check(subscribed)
-                                write.await()
-                                throw httpError(400)
-                            }
+        ChatListApiFixture().use { api ->
+            val owner = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+            val read = CompletableDeferred<Unit>().apply { if (completeRead) complete(Unit) }
+            val write = CompletableDeferred<Unit>()
+            val notices = mutableListOf<SettingsNotice>()
+            val sheet = EmailSheetFixture(read, write, notices)
+            try {
+                val service =
+                    object : WorkspaceSession by api.service {
+                        override suspend fun emailSubscription(): EmailSubscription {
+                            read.await()
+                            return EmailSubscription(
+                                false,
+                                "qa@x.test",
+                                EmailDeliveryStatus.AVAILABLE,
+                            )
                         }
-                    val model =
-                        EmailSubscriptionSettings(
-                            owner,
-                            service,
-                            api.identity,
-                            cache = null,
-                            authorized = { true },
-                            onSessionFailure = {},
-                            nowMillis = System::currentTimeMillis,
-                            notice = notices::add,
-                        )
-                    compose.setOkouContent { EmailSubscriptionSetting(model) {} }
-                    text(str(SettingsR.string.settings_email_updates)).performClick()
-                    sheet.block()
-                } finally {
-                    owner.cancel()
-                }
+
+                        override suspend fun updateEmailSubscription(
+                            subscribed: Boolean,
+                        ): EmailSubscriptionUpdate {
+                            check(subscribed)
+                            write.await()
+                            throw httpError(400)
+                        }
+                    }
+                val model =
+                    EmailSubscriptionSettings(
+                        owner,
+                        service,
+                        api.identity,
+                        cache = null,
+                        authorized = { true },
+                        onSessionFailure = {},
+                        nowMillis = System::currentTimeMillis,
+                        notice = notices::add,
+                    )
+                compose.setOkouContent { EmailSubscriptionSetting(model) {} }
+                text(str(SettingsR.string.settings_email_updates)).performClick()
+                sheet.block()
+            } finally {
+                owner.cancel()
             }
         }
-        if (fontScale != null)
-            withTestFontScale(fontScale, { compose.activityRule.scenario.recreate() }, ::run)
-        else run()
     }
 
     private inner class SettingFixture(

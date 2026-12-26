@@ -108,7 +108,8 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
     }
 
     @Test
-    fun sourceReturnRestoresSourceButtonFocusAfterPredictiveBackCommit() = withHardwareKeyboard {
+    @KeyboardInput
+    fun sourceReturnRestoresSourceButtonFocusAfterPredictiveBackCommit() {
         openFeed()
         val source = sourceChip
         source.performScrollTo().focus(assertSuccess = false)
@@ -140,30 +141,30 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
     }
 
     @Test
-    fun onlyTheFrontCardIsShownAndKeyboardFocusMovesToTheNextCardOnceHandled() =
-        withHardwareKeyboard {
-            openFeed()
-            val firstTitle = text(FIRST_SUGGESTION_TITLE)
-            firstTitle.assertIsFocused()
-            // One card stands in front: the next card is not composed behind it, and a
-            // sideways swipe leaves the front card and its focus in place without reading on.
-            unmergedText(NEXT_SUGGESTION_TITLE).assertDoesNotExist()
-            tag("for_you_card_title").performTouchInput { swipeLeft() }
-            firstTitle.assertDisplayedAndFocused()
-            compose.waitUntil(10_000) { feed.reads == listOf(FIRST_SUGGESTION) }
-            unmergedText(NEXT_SUGGESTION_TITLE).assertDoesNotExist()
-            // Handling the card from the keyboard brings the next one to the front and moves
-            // keyboard focus to its title.
-            dockDismiss.focus(assertSuccess = false)
-            dockDismiss.assertIsFocused().press(Key.Enter)
-            val later = text(label(R.string.for_you_later)).performScrollTo()
-            later.focus(assertSuccess = false)
-            later.assertIsFocused().press(Key.Enter)
-            awaitText(NEXT_SUGGESTION_TITLE)
-            compose.waitUntil(10_000) { feed.reads == listOf(FIRST_SUGGESTION, NEXT_SUGGESTION) }
-            text(NEXT_SUGGESTION_TITLE).assertIsFocused()
-            firstTitle.assertDoesNotExist()
-        }
+    @KeyboardInput
+    fun onlyTheFrontCardIsShownAndKeyboardFocusMovesToTheNextCardOnceHandled() {
+        openFeed()
+        val firstTitle = text(FIRST_SUGGESTION_TITLE)
+        firstTitle.assertIsFocused()
+        // One card stands in front: the next card is not composed behind it, and a
+        // sideways swipe leaves the front card and its focus in place without reading on.
+        unmergedText(NEXT_SUGGESTION_TITLE).assertDoesNotExist()
+        tag("for_you_card_title").performTouchInput { swipeLeft() }
+        firstTitle.assertDisplayedAndFocused()
+        compose.waitUntil(10_000) { feed.reads == listOf(FIRST_SUGGESTION) }
+        unmergedText(NEXT_SUGGESTION_TITLE).assertDoesNotExist()
+        // Handling the card from the keyboard brings the next one to the front and moves
+        // keyboard focus to its title.
+        dockDismiss.focus(assertSuccess = false)
+        dockDismiss.assertIsFocused().press(Key.Enter)
+        val later = text(label(R.string.for_you_later)).performScrollTo()
+        later.focus(assertSuccess = false)
+        later.assertIsFocused().press(Key.Enter)
+        awaitText(NEXT_SUGGESTION_TITLE)
+        compose.waitUntil(10_000) { feed.reads == listOf(FIRST_SUGGESTION, NEXT_SUGGESTION) }
+        text(NEXT_SUGGESTION_TITLE).assertIsFocused()
+        firstTitle.assertDoesNotExist()
+    }
 
     @Test
     fun unavailableDestinationCheckLeavesTheDirectionUnsentAndEditable() {
@@ -905,7 +906,8 @@ internal class ForYouRootTest : ForYouRootFixture() {
     }
 
     @Test
-    fun feedbackRestoresFocusAndReusesReceiptIdAfterFailure() = withHardwareKeyboard {
+    @KeyboardInput
+    fun feedbackRestoresFocusAndReusesReceiptIdAfterFailure() {
         val fixture = feed
         fixture.failFeedback = true
         openFeed()

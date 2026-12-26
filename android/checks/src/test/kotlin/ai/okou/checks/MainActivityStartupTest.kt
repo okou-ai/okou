@@ -22,11 +22,7 @@ class MainActivityStartupTest {
                 .map { it.invariantSeparatorsPath to psi.createFile(it.readText()) }
                 .toList()
         check(sources.isNotEmpty()) { "No app JVM tests found" }
-        val baseline =
-            checkNotNull(javaClass.getResourceAsStream("/main-activity-keyboard-startup.txt"))
-                .bufferedReader()
-                .useLines { it.toSet() }
-        val errors = startupViolations(sources, baseline)
+        val errors = startupViolations(sources)
         assertTrue(errors.joinToString("\n"), errors.isEmpty())
     }
 
@@ -61,14 +57,13 @@ class MainActivityStartupTest {
     }
 
     @Test
-    fun allowsTransitionsOptOutsAndHelpersOutsideTheMainActivityFixture() {
+    fun allowsConfiguredLaunchesAndActualTransitions() {
         val errors =
             checkSource(
                 """
                     @Test fun restore() { edit(); compose.activityRule.scenario.recreate(); checkDraft() }
                     @Test fun change() { openDetails(); withFontScale(2f) { checkScroll() } }
                     @Test fun switch() { openMenu(); compose.withKeyboardInput { checkFocus() } }
-                    @Test fun combined() = withKeyboardMode(recreate = false) { withLargeText { checkFocus() } }
                     @Test fun optedOut() = compose.withKeyboardInput(false) { checkFocus() }
                     @Test fun dynamic() = withKeyboardMode(recreate = shouldRestart) { checkFocus() }
                     @Test fun variableScale() = withLargeText(scale) { checkBounds() }
@@ -79,48 +74,138 @@ class MainActivityStartupTest {
                     @Test fun other() = otherRule.withKeyboardInput { checkFocus() }
                     @Test fun otherMember() = this.otherRule.withKeyboardInput { checkFocus() }
                     @Test fun example() = show("withHardwareKeyboard {}") // withLargeText {}
-                    fun helper() = withLargeText { checkBounds() }
+                    @Test @KeyboardInput fun configured() { openMenu(); recreate(); checkFocus() }
+                    @Test fun changeMode() { openMenu(); withTouchMode(false) { recreate() } }
+                    @Test fun otherActivity() = withTouchMode(false) { other.recreate() }
                 """,
             )
         assertTrue(errors.toString(), errors.isEmpty())
-        val other =
-            psi.createFile(
-                """
-                    class Other : ActivityComposeFixture() {
-                        @Test fun another() = compose.withKeyboardInput { checkFocus() }
-                    }
-                """,
-            )
-        assertTrue(startupViolations(listOf("Other.kt" to other), emptySet()).isEmpty())
     }
 
     @Test
-    fun keyboardExceptionsCannotMoveToAnotherCaseOrCoverAFontRestart() {
-        val allowed = setOf("ai.okou.android.updates.Example.existing")
-        val original = "@Test fun existing() = withKeyboardMode { checkFocus() }"
-        assertTrue(checkSource(original, allowed).isEmpty())
-        val resolved = checkSource("@Test fun existing() = checkFocus()", allowed)
-        assertTrue("Example.existing" in resolved.single())
-        val swap = checkSource(original.replace("existing", "replacement"), allowed)
-        assertEquals(2, swap.size)
-        assertTrue("Example.replacement" in swap.first())
-        assertTrue("Example.existing" in swap.last())
-        val changed = checkSource("@Test fun existing() = withLargeText { checkBounds() }", allowed)
-        assertEquals(2, changed.size)
-        assertTrue("@Config(fontScale" in changed.first())
-        assertTrue("Example.existing" in changed.last())
+    fun reportsStartupWrappersInHelpersAndComponentActivityTests() {
+        val file =
+            psi.createFile(
+                """
+                fun launch(block: () -> Unit) = withTouchMode(false) {
+                    compose.activityRule.scenario.recreate()
+                    block()
+                }
+                class Example : ActivityComposeFixture() {
+                    @Test fun direct() = compose.withKeyboardInput { checkFocus() }
+                    private fun indirect() = withKeyboardMode { checkFocus() }
+                    @Test fun nested() = withTestFontScale(2f) { withHardwareKeyboard { checkFocus() } }
+                    @Test fun combined() = withKeyboardMode(recreate = false) { withLargeText { checkFocus() } }
+                    @Test fun font() = withTouchMode(false) { withTestFontScale(2f, ::recreate) { checkSize() } }
+                    @Test fun optedOut() = compose.withKeyboardInput(false) { checkFocus() }
+                }
+                """
+                    .trimIndent(),
+            )
+        val errors = startupViolations(listOf("Component.kt" to file))
+        assertEquals(
+            listOf(
+                "launch",
+                "Example.direct",
+                "Example.indirect",
+                "Example.nested",
+                "Example.combined",
+                "Example.font",
+            ),
+            errors.map { it.substringAfter(": ").substringBefore(" recreates") },
+        )
+        assertTrue(errors.last().contains("@Config(fontScale"))
     }
 
-    private fun checkSource(body: String, baseline: Set<String> = emptySet()): List<String> {
+    @Test
+    fun reportsStartupInsideAHelperThatReleasesLatchesAndRestoresDisplaySettings() {
+        val errors =
+            checkSource(
+                """
+                private fun setup(touchMode: Boolean, scale: Float?, block: () -> Unit) =
+                    releaseLatches(gate) {
+                        val original = RuntimeEnvironment.getFontScale()
+                        withTouchMode(touchMode) {
+                            try {
+                                if (scale != null) RuntimeEnvironment.setFontScale(scale)
+                                recreate()
+                                block()
+                            } finally {
+                                RuntimeEnvironment.setFontScale(original)
+                            }
+                        }
+                    }
+            """,
+            )
+        assertTrue(errors.toString(), "Example.setup recreates" in errors.single())
+    }
+
+    @Test
+    fun requiresTheKeyboardAnnotationOnTheTestThatJUnitLaunches() {
+        val errors =
+            checkSource(
+                """
+                    @KeyboardInput @Before fun prepare() = setup()
+                    @KeyboardInput private fun helper() = checkFocus()
+                    @org.junit.Test @KeyboardInput fun keyboard() = helper()
+                    @Test fun touch() = helper()
+                """,
+            )
+        assertEquals(2, errors.size)
+        assertTrue(errors[0], "Example.prepare" in errors[0] && "@Test" in errors[0])
+        assertTrue(errors[1], "Example.helper" in errors[1] && "@Test" in errors[1])
+    }
+
+    @Test
+    fun checksTheFirstRestartInsideTheModeOrScaleWrapper() {
+        val errors =
+            checkSource(
+                """
+                    @Test fun keyboard() = withTouchMode(false) {
+                        releaseLatches(gate) { compose.activityRule.scenario.recreate(); checkFocus() }
+                    }
+                    @Test fun font() = withTestFontScale(2f) {
+                        try { recreate(); checkSize() } finally { release() }
+                    }
+                    @Test fun local() = withTouchMode(false) {
+                        val scenario = compose.activityRule.scenario
+                        scenario.recreate()
+                        checkFocus()
+                    }
+                    @Test fun unrelated() = withTouchMode(false) {
+                        val scenario = other.activityRule.scenario
+                        scenario.recreate()
+                    }
+                    @Test fun restore() = withTouchMode(false) {
+                        releaseLatches(gate) { edit(); recreate(); checkDraft() }
+                    }
+                    @Test fun resize() = withTestFontScale(2f) { edit(); recreate(); checkDraft() }
+                """,
+            )
+        assertEquals(3, errors.size)
+        assertTrue(errors[0], "Example.keyboard" in errors[0] && "@KeyboardInput" in errors[0])
+        assertTrue(errors[1], "Example.font" in errors[1] && "@Config" in errors[1])
+        assertTrue(errors[2], "Example.local" in errors[2] && "@KeyboardInput" in errors[2])
+    }
+
+    @Test
+    fun rejectsKeyboardAnnotationWithoutTheLaunchRule() {
+        val other =
+            psi.createFile("class Other { @Test @KeyboardInput fun ignored() = checkFocus() }")
+        val error = startupViolations(listOf("Other.kt" to other)).single()
+        assertTrue(error, "Other.ignored needs an ActivityLaunchFixture" in error)
+    }
+
+    private fun checkSource(body: String): List<String> {
         val test =
             psi.createFile(
                 "package ai.okou.android.updates\nclass Example : Fixture() {\n${body.trimIndent()}\n}",
             )
         val fixture =
             psi.createFile(
-                "package ai.okou.android.updates\nabstract class Fixture : MainActivityComposeFixture",
+                "package ai.okou.android.updates\nabstract class Fixture : ActivityLaunchFixture<MainActivity>()",
             )
-        return startupViolations(listOf("Test.kt" to test, "Fixture.kt" to fixture), baseline)
+        return startupViolations(listOf("Test.kt" to test, "Fixture.kt" to fixture))
     }
 
     companion object {

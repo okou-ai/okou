@@ -45,6 +45,8 @@ import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
 import okhttp3.mockwebserver.MockResponse
@@ -52,6 +54,7 @@ import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
+import org.junit.rules.TestRule
 import org.junit.runner.RunWith
 import org.junit.runners.model.MultipleFailureException
 import org.robolectric.*
@@ -357,18 +360,37 @@ internal interface MainActivityComposeFixture : ComposeRuleFixture {
     override val compose: AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActivity>
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
-internal abstract class ActivityComposeFixture : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
-}
+@Target(AnnotationTarget.FUNCTION) internal annotation class KeyboardInput
 
 @RunWith(RobolectricTestRunner::class)
-internal abstract class MainActivityFixture(
-    composeConfig: ComposeUiTestConfig = ComposeUiTestConfig(),
-) : MainActivityComposeFixture {
-    @get:Rule override val compose = createAndroidComposeRule<MainActivity>(composeConfig)
+internal abstract class ActivityLaunchFixture<A : ComponentActivity>(
+    private val createRule:
+        (ComposeUiTestConfig) -> AndroidComposeTestRule<ActivityScenarioRule<A>, A>,
+) : ComposeRuleFixture {
+    protected open val composeEffectContext: CoroutineContext = EmptyCoroutineContext
+
+    final override lateinit var compose: AndroidComposeTestRule<ActivityScenarioRule<A>, A>
+        private set
+
+    // JUnit supplies the method annotations when applying rules, before @Before and Activity
+    // launch.
+    @get:Rule
+    val launchActivity = TestRule { base, description ->
+        val mode =
+            if (description.getAnnotation(KeyboardInput::class.java) != null) InputMode.Keyboard
+            else InputMode.Touch
+        compose = createRule(ComposeUiTestConfig(composeEffectContext, inputMode = mode))
+        compose.apply(base, description)
+    }
 }
+
+@Config(sdk = [35])
+internal abstract class ActivityComposeFixture :
+    ActivityLaunchFixture<ComponentActivity>({ createAndroidComposeRule<ComponentActivity>(it) })
+
+internal abstract class MainActivityFixture :
+    ActivityLaunchFixture<MainActivity>({ createAndroidComposeRule<MainActivity>(it) }),
+    MainActivityComposeFixture
 
 abstract class SettingsTestApplication : TestOkouApplication() {
     internal val transport = ChatListApiFixture()
@@ -407,13 +429,10 @@ abstract class AppFilesFixture {
     @get:Rule val temporary = TemporaryFolder()
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
-internal abstract class ActivityFileFixture : ComposeRuleFixture, DraftComposerFixture {
+internal abstract class ActivityFileFixture : ActivityComposeFixture(), DraftComposerFixture {
     override val draftContext
         get() = compose.activity
 
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule override val temporary = TemporaryFolder()
 }
 
@@ -479,13 +498,6 @@ internal fun hasFindMatchCount(count: Int): Matcher =
     stateDesc(if (count == 1) "1 matching message" else "$count matching messages")
 
 internal val WorkspaceKeyboardInputModeManager = keyboardInputModeManager()
-
-internal inline fun <A : ComponentActivity> AndroidComposeTestRule<ActivityScenarioRule<A>, A>
-    .withKeyboardInput(recreate: Boolean = true, block: () -> Unit) =
-    withTouchMode(false) {
-        if (recreate) activityRule.scenario.recreate()
-        block()
-    }
 
 internal inline fun withTestFontScale(
     scale: Float,
@@ -891,12 +903,6 @@ internal fun ComposeContentTestRule.setOkouContent(
 
 internal fun MainActivityComposeFixture.assertFontScale(scale: Float) =
     assertEquals(scale, compose.activity.resources.configuration.fontScale, 0f)
-
-internal inline fun MainActivityComposeFixture.withLargeText(scale: Float = 2f, block: () -> Unit) =
-    withTestFontScale(scale, recreate = { compose.activityRule.scenario.recreate() }) {
-        assertFontScale(scale)
-        block()
-    }
 
 @Composable
 internal fun TestChatListScreen(

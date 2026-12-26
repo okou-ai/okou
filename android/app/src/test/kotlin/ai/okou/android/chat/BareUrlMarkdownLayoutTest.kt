@@ -693,45 +693,43 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
         verifyMissingInlineLinkFocus("msg_focus_touch", keyboardMode = false)
 
     @Test
+    @KeyboardInput
     fun missingInlineLinkFocusFallsBackToReplyBodyInKeyboardMode() =
         verifyMissingInlineLinkFocus("msg_focus_keyboard", keyboardMode = true)
 
     private fun verifyMissingInlineLinkFocus(messageId: String, keyboardMode: Boolean) {
-        val run: () -> Unit = {
-            var replyText by
-                mutableStateOf("/artifacts/artifacts2.md\n\n[Open again](/artifacts/artifacts2.md)")
-            var linkRestoreKey by mutableStateOf<String?>(null)
-            var clickedLinkKey: String? = null
-            compose.setOkouContent {
-                val row: @Composable () -> Unit = {
-                    val replyMessage = assistantMessage(messageId, replyText, runId = "run_1")
-                    ConversationMessageRow(
-                        ConversationMessage(replyMessage),
-                        artifacts = testArtifactActions().toConversationPresentation(),
-                        links =
-                            ConversationLinkActions(
-                                { _, key -> clickedLinkKey = key },
-                                linkRestoreKey,
-                                { linkRestoreKey = null },
-                            ),
-                        actionContext = actionContext,
-                        externalActions = WorkspaceExternalActions(),
-                    )
-                }
-                if (keyboardMode) Box(Modifier.width(360.dp)) { row() } else row()
+        var replyText by
+            mutableStateOf("/artifacts/artifacts2.md\n\n[Open again](/artifacts/artifacts2.md)")
+        var linkRestoreKey by mutableStateOf<String?>(null)
+        var clickedLinkKey: String? = null
+        compose.setOkouContent {
+            val row: @Composable () -> Unit = {
+                val replyMessage = assistantMessage(messageId, replyText, runId = "run_1")
+                ConversationMessageRow(
+                    ConversationMessage(replyMessage),
+                    artifacts = testArtifactActions().toConversationPresentation(),
+                    links =
+                        ConversationLinkActions(
+                            { _, key -> clickedLinkKey = key },
+                            linkRestoreKey,
+                            { linkRestoreKey = null },
+                        ),
+                    actionContext = actionContext,
+                    externalActions = WorkspaceExternalActions(),
+                )
             }
-            text("Open again").performFirstLinkClick()
-            val savedKey = checkNotNull(clickedLinkKey)
-            onIdle {
-                replyText = "Updated reply without inline links."
-                linkRestoreKey = savedKey
-            }
-            waitExists(hasText("Updated reply without inline links."), 5_000)
-            compose.expectAfterIdle { assertNull(linkRestoreKey) }
-            if (keyboardMode)
-                unmergedNode(isFocused() and inTag("message_$messageId")).assertIsFocused()
+            if (keyboardMode) Box(Modifier.width(360.dp)) { row() } else row()
         }
-        if (keyboardMode) compose.withKeyboardInput(block = run) else run()
+        text("Open again").performFirstLinkClick()
+        val savedKey = checkNotNull(clickedLinkKey)
+        onIdle {
+            replyText = "Updated reply without inline links."
+            linkRestoreKey = savedKey
+        }
+        waitExists(hasText("Updated reply without inline links."), 5_000)
+        compose.expectAfterIdle { assertNull(linkRestoreKey) }
+        if (keyboardMode)
+            unmergedNode(isFocused() and inTag("message_$messageId")).assertIsFocused()
     }
 
     @Test

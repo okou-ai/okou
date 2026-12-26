@@ -86,7 +86,8 @@ internal class ComposerOptionsReturnFocusTest : ActivityFileFixture() {
         rowMatcher: SemanticsMatcher,
         draft: EditableComposerDraft = EditableComposerDraft(),
         mentionSource: ComposerMentions? = null,
-    ) = compose.withKeyboardInput {
+    ) {
+
         withDraftComposer(
             draft = draft,
             wrapService = { service ->
@@ -151,18 +152,22 @@ internal class ComposerOptionsReturnFocusTest : ActivityFileFixture() {
     }
 
     @Test
+    @KeyboardInput
     fun modelRowReturnUsesCurrentInputMode() =
         verifyOptionRowFourModes(hasTestTag("chat-options-model"))
 
     @Test
+    @KeyboardInput
     fun templatesRowReturnUsesCurrentInputMode() =
         verifyOptionRowFourModes(hasText("Templates") and hasClickAction())
 
     @Test
+    @KeyboardInput
     fun visualizationRowReturnUsesCurrentInputMode() =
         verifyOptionRowFourModes(hasText("Visualization") and hasClickAction())
 
     @Test
+    @KeyboardInput
     fun chromeProfilesRowReturnUsesCurrentInputMode() =
         verifyOptionRowFourModes(
             hasText("Chrome profiles") and hasClickAction(),
@@ -171,102 +176,101 @@ internal class ComposerOptionsReturnFocusTest : ActivityFileFixture() {
         )
 
     @Test
-    fun composerOptionsTriggerUsesCurrentInputModeWhenEditorWasUnfocused() =
-        withTouchMode(true) {
-            // Keep platform touch mode on so clearing focus does not auto-focus message_input
-            // while LocalInputModeManager exercises all four open/return mode combinations.
-            compose.activityRule.scenario.recreate()
-            withDraftComposer { model ->
-                var mode by mutableStateOf(InputMode.Keyboard)
-                lateinit var focus: FocusManager
-                val input = testInputModeManager({ mode })
-                compose.runOnUiThread { model.open(target) }
-                compose.setOkouContent {
-                    focus = LocalFocusManager.current
-                    CompositionLocalProvider(LocalInputModeManager provides input) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                            ChatComposerField(model, target)
-                        }
-                    }
-                }
+    fun composerOptionsTriggerUsesCurrentInputModeWhenEditorWasUnfocused() {
+        // Keep platform touch mode on so clearing focus does not auto-focus message_input
+        // while LocalInputModeManager exercises all four open/return mode combinations.
 
-                val trigger = tag("chat-options-button")
-                val editor = tag("message_input")
-                waitExists(hasTestTag("chat-options-button") and isEnabled())
-                for ((openMode, returnMode) in modeCombinations) {
-                    compose.runOnIdle {
-                        mode = openMode
-                        focus.clearFocus(force = true)
-                    }
-                    editor.assertIsNotFocused()
-                    if (openMode == InputMode.Keyboard) {
-                        trigger.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
-                    } else {
-                        trigger.assertIsNotFocused().performClick()
-                    }
-                    waitTag("connector-sheet")
-                    compose.runOnIdle { mode = returnMode }
-                    dismissByDragHandle()
-                    waitGone(hasTestTag("connector-sheet"))
-                    compose.expectAfterIdle { editor.assertIsNotFocused() }
-                    if (returnMode == InputMode.Keyboard) {
-                        trigger.assertIsFocused()
-                    } else {
-                        trigger.assertIsNotFocused()
-                        compose.runOnIdle { mode = InputMode.Keyboard }
-                        trigger.assertIsNotFocused()
+        withDraftComposer { model ->
+            var mode by mutableStateOf(InputMode.Keyboard)
+            lateinit var focus: FocusManager
+            val input = testInputModeManager({ mode })
+            compose.runOnUiThread { model.open(target) }
+            compose.setOkouContent {
+                focus = LocalFocusManager.current
+                CompositionLocalProvider(LocalInputModeManager provides input) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                        ChatComposerField(model, target)
                     }
                 }
             }
+
+            val trigger = tag("chat-options-button")
+            val editor = tag("message_input")
+            waitExists(hasTestTag("chat-options-button") and isEnabled())
+            for ((openMode, returnMode) in modeCombinations) {
+                compose.runOnIdle {
+                    mode = openMode
+                    focus.clearFocus(force = true)
+                }
+                editor.assertIsNotFocused()
+                if (openMode == InputMode.Keyboard) {
+                    trigger.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
+                } else {
+                    trigger.assertIsNotFocused().performClick()
+                }
+                waitTag("connector-sheet")
+                compose.runOnIdle { mode = returnMode }
+                dismissByDragHandle()
+                waitGone(hasTestTag("connector-sheet"))
+                compose.expectAfterIdle { editor.assertIsNotFocused() }
+                if (returnMode == InputMode.Keyboard) {
+                    trigger.assertIsFocused()
+                } else {
+                    trigger.assertIsNotFocused()
+                    compose.runOnIdle { mode = InputMode.Keyboard }
+                    trigger.assertIsNotFocused()
+                }
+            }
         }
+    }
 
     @Test
-    fun composerOptionsReturnPreservesEditorFocusSelectionAndImeInBothModes() =
-        compose.withKeyboardInput {
-            withDraftComposer { model ->
-                var mode by mutableStateOf(InputMode.Touch)
-                var keyboardShows = 0
-                val keyboardController =
-                    object : SoftwareKeyboardController {
-                        override fun show() {
-                            keyboardShows++
-                        }
+    @KeyboardInput
+    fun composerOptionsReturnPreservesEditorFocusSelectionAndImeInBothModes() {
+        withDraftComposer { model ->
+            var mode by mutableStateOf(InputMode.Touch)
+            var keyboardShows = 0
+            val keyboardController =
+                object : SoftwareKeyboardController {
+                    override fun show() {
+                        keyboardShows++
+                    }
 
-                        override fun hide() {}
-                    }
-                val input = testInputModeManager({ mode })
-                compose.runOnUiThread { model.open(target) }
-                compose.setOkouContent {
-                    CompositionLocalProvider(
-                        LocalInputModeManager provides input,
-                        LocalSoftwareKeyboardController provides keyboardController,
-                    ) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                            ChatComposerField(model, target)
-                        }
-                    }
+                    override fun hide() {}
                 }
-
-                waitExists(hasTestTag("message_input") and isEnabled())
-                val editor = tag("message_input")
-                editor.performClick().assertIsFocused().performTextInput("Release checklist")
-                editor.performTextInputSelection(TextRange(3, 10))
-                dispatchActivityIme(visible = true)
-
-                for (returnMode in listOf(InputMode.Touch, InputMode.Keyboard)) {
-                    val showsBefore = keyboardShows
-                    tag("chat-options-button").clickAndExpect { waitTag("connector-sheet") }
-                    compose.runOnIdle { mode = returnMode }
-                    dismissByDragHandle()
-                    waitGone(hasTestTag("connector-sheet"))
-                    compose.waitForIdle()
-                    editor.assertTextContains("Release checklist").assertIsFocused()
-                    assertEquals(TextRange(3, 10), editor.selectionRange())
-                    assertEquals(showsBefore + 1, keyboardShows)
-                    tag("chat-options-button").assertIsNotFocused()
+            val input = testInputModeManager({ mode })
+            compose.runOnUiThread { model.open(target) }
+            compose.setOkouContent {
+                CompositionLocalProvider(
+                    LocalInputModeManager provides input,
+                    LocalSoftwareKeyboardController provides keyboardController,
+                ) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                        ChatComposerField(model, target)
+                    }
                 }
             }
+
+            waitExists(hasTestTag("message_input") and isEnabled())
+            val editor = tag("message_input")
+            editor.performClick().assertIsFocused().performTextInput("Release checklist")
+            editor.performTextInputSelection(TextRange(3, 10))
+            dispatchActivityIme(visible = true)
+
+            for (returnMode in listOf(InputMode.Touch, InputMode.Keyboard)) {
+                val showsBefore = keyboardShows
+                tag("chat-options-button").clickAndExpect { waitTag("connector-sheet") }
+                compose.runOnIdle { mode = returnMode }
+                dismissByDragHandle()
+                waitGone(hasTestTag("connector-sheet"))
+                compose.waitForIdle()
+                editor.assertTextContains("Release checklist").assertIsFocused()
+                assertEquals(TextRange(3, 10), editor.selectionRange())
+                assertEquals(showsBefore + 1, keyboardShows)
+                tag("chat-options-button").assertIsNotFocused()
+            }
         }
+    }
 
     private fun dispatchActivityIme(visible: Boolean) {
         val ime = WindowInsets.Type.ime()

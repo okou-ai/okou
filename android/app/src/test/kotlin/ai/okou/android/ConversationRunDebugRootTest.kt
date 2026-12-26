@@ -386,22 +386,22 @@ internal class ConversationRunDebugRootTest : SettingsRootFixture() {
     }
 
     @Test
-    fun unavailableFallbackShowsConversationSnackbarAndRestoresKeyboardFocus() =
-        compose.withKeyboardInput(recreate = true) {
-            app.inAppAuthWebSupported = false
-            openPersonalChat(hasText("Native history reply"))
-            val chatActions = desc("Chat actions")
-            chatActions.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
-            waitExists(hasText("Open browser"))
-            compose.waitForIdle()
-            withCheckedActivities(app) {
-                text("Open browser").focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
+    @KeyboardInput
+    fun unavailableFallbackShowsConversationSnackbarAndRestoresKeyboardFocus() {
+        app.inAppAuthWebSupported = false
+        openPersonalChat(hasText("Native history reply"))
+        val chatActions = desc("Chat actions")
+        chatActions.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
+        waitExists(hasText("Open browser"))
+        compose.waitForIdle()
+        withCheckedActivities(app) {
+            text("Open browser").focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
 
-                val notice = hasText("Couldn’t open a browser.") and inTag("conversation_feedback")
-                awaitMatch(notice).assertIsDisplayed()
-                chatActions.assertIsFocused()
-            }
+            val notice = hasText("Couldn’t open a browser.") and inTag("conversation_feedback")
+            awaitMatch(notice).assertIsDisplayed()
+            chatActions.assertIsFocused()
         }
+    }
 
     private fun openPersonalChat(expected: SemanticsMatcher) {
         app.fixtureReady.signalAndAwait { awaitAndClickText("Personal chat") }

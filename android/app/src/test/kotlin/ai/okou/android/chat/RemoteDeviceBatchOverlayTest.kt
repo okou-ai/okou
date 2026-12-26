@@ -99,6 +99,7 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
     }
 
     @Test
+    @KeyboardInput
     fun batchSheetRestoresKeyboardFocusAndRetainsPendingAllowAndContinueStates() {
         val approveGate = CompletableDeferred<Unit>()
         val firstSendGate = CompletableDeferred<Unit>()
@@ -106,52 +107,51 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
         var execAction = RemoteDevicePolicyAction.ASK
         val recordedDurations = mutableListOf<RemoteDeviceDuration>()
         var failFirstSend = true
-        compose.withKeyboardInput {
-            completeOnExit(approveGate, firstSendGate, retrySendGate) {
-                val request = batchRequest(followup = "Continue")
-                val service =
-                    remoteDeviceService(
-                        directory = { DirectorySnapshot(listOf(batchHost(execAction))) },
-                    ) { _, _, _, duration ->
-                        recordedDurations += duration
-                        approveGate.await()
-                        execAction = RemoteDevicePolicyAction.ALLOW
-                    }
-                val composer = TestComposer {
-                    if (failFirstSend) {
-                        failFirstSend = false
-                        firstSendGate.await()
-                        throw ApiFailure.Network(ConnectException("Offline"))
-                    }
-                    retrySendGate.await()
-                    AcceptedInput(threadId, "2026-11-18T00:00:00.000Z")
+
+        completeOnExit(approveGate, firstSendGate, retrySendGate) {
+            val request = batchRequest(followup = "Continue")
+            val service =
+                remoteDeviceService(
+                    directory = { DirectorySnapshot(listOf(batchHost(execAction))) },
+                ) { _, _, _, duration ->
+                    recordedDurations += duration
+                    approveGate.await()
+                    execAction = RemoteDevicePolicyAction.ALLOW
                 }
-                setHostedContent(service = service, composer = composer) {
-                    RemoteDeviceConversationCard(request)
+            val composer = TestComposer {
+                if (failFirstSend) {
+                    failFirstSend = false
+                    firstSendGate.await()
+                    throw ApiFailure.Network(ConnectException("Offline"))
                 }
-                compose.waitUntilAtLeastOneExists(openableCard, 5_000)
-                node(openableCard).assertIsDisplayed().focusAndClick()
-                closeSheet()
-                node(openableCard).assertIsFocused().performClick()
-                clickThrough(sheetText("1 hour"), text("24 hours"))
-                sheetText("Allow").focusAndClick()
-                sheetText("Allowing access…").assertIsNotEnabled().assertIsFocused()
-                onClose().assertIsNotEnabled()
-                approveGate.signalAndAwait { waitForText("Sending…") }
-                sheetText("Sending…").assertIsNotEnabled().assertIsFocused()
-                onClose().assertIsNotEnabled()
-                firstSendGate.signalAndAwait { waitForText("Continue") }
-                val followupFailed =
-                    compose.activity.getString(
-                        UiR.string.conversation_action_access_followup_failed,
-                    )
-                sheetText(followupFailed).assertIsDisplayed()
-                sheetText("Continue").assertIsEnabled().assertIsFocused().performClick()
-                sheetText("Sending…").assertIsNotEnabled().assertIsFocused()
-                retrySendGate.signalAndAwait { waitForText("Follow-up sent") }
-                tag("remote_device_batch_sheet").assertDoesNotExist()
-                assertEquals(listOf(RemoteDeviceDuration.HOURS_24), recordedDurations)
+                retrySendGate.await()
+                AcceptedInput(threadId, "2026-11-18T00:00:00.000Z")
             }
+            setHostedContent(service = service, composer = composer) {
+                RemoteDeviceConversationCard(request)
+            }
+            compose.waitUntilAtLeastOneExists(openableCard, 5_000)
+            node(openableCard).assertIsDisplayed().focusAndClick()
+            closeSheet()
+            node(openableCard).assertIsFocused().performClick()
+            clickThrough(sheetText("1 hour"), text("24 hours"))
+            sheetText("Allow").focusAndClick()
+            sheetText("Allowing access…").assertIsNotEnabled().assertIsFocused()
+            onClose().assertIsNotEnabled()
+            approveGate.signalAndAwait { waitForText("Sending…") }
+            sheetText("Sending…").assertIsNotEnabled().assertIsFocused()
+            onClose().assertIsNotEnabled()
+            firstSendGate.signalAndAwait { waitForText("Continue") }
+            val followupFailed =
+                compose.activity.getString(
+                    UiR.string.conversation_action_access_followup_failed,
+                )
+            sheetText(followupFailed).assertIsDisplayed()
+            sheetText("Continue").assertIsEnabled().assertIsFocused().performClick()
+            sheetText("Sending…").assertIsNotEnabled().assertIsFocused()
+            retrySendGate.signalAndAwait { waitForText("Follow-up sent") }
+            tag("remote_device_batch_sheet").assertDoesNotExist()
+            assertEquals(listOf(RemoteDeviceDuration.HOURS_24), recordedDurations)
         }
     }
 
@@ -229,63 +229,62 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
     }
 
     @Test
+    @KeyboardInput
     fun batchSheetDismissAfterFollowupFailureReturnsFocusToTheCardAndSurfacesDirectoryErrors() {
         var execAction = RemoteDevicePolicyAction.ASK
         var failDirectory = false
-        compose.withKeyboardInput {
-            val request = batchRequest(followup = "Continue")
-            val service =
-                remoteDeviceService(
-                    directory = {
-                        if (failDirectory) throw ApiFailure.IncompatibleResponse()
-                        DirectorySnapshot(listOf(batchHost(execAction)))
-                    },
-                    approveService = { _, _, _, _ -> execAction = RemoteDevicePolicyAction.ALLOW },
-                )
-            val composer = TestComposer { throw ApiFailure.Network(ConnectException("Offline")) }
-            setHostedContent(service, composer, changes) { RemoteDeviceConversationCard(request) }
-            compose.waitUntilAtLeastOneExists(openableCard, 5_000)
-            node(openableCard).assertIsDisplayed().focusAndClick()
-            tag("remote_device_batch_sheet").assertIsDisplayed()
-            // Directory refresh failure while sheet is open surfaces check-failed over Access
-            // allowed.
-            compose.emitUnitChange(changes) { execAction = RemoteDevicePolicyAction.ALLOW }
-            compose.onAllNodes(hasText("Access allowed") and inSheet).assertCountEquals(2)
-            sheetText("Continue").assertIsEnabled()
-            compose.emitUnitChange(changes) { failDirectory = true }
-            val checkFailed =
-                compose.activity.getString(UiR.string.conversation_action_check_failed)
-            sheetText(checkFailed).assertIsDisplayed()
-            sheetText("Continue").assertIsNotEnabled()
-            // Recover, approve with failing follow-up, then dismiss -> focus returns to the card.
-            compose.emitUnitChange(changes) {
-                failDirectory = false
-                execAction = RemoteDevicePolicyAction.ASK
-            }
-            sheetText("Allow").assertIsEnabled().clickAndExpect { waitForText("Continue") }
-            closeSheet()
-            node(openableCard).assertDisplayedAndFocused()
+
+        val request = batchRequest(followup = "Continue")
+        val service =
+            remoteDeviceService(
+                directory = {
+                    if (failDirectory) throw ApiFailure.IncompatibleResponse()
+                    DirectorySnapshot(listOf(batchHost(execAction)))
+                },
+                approveService = { _, _, _, _ -> execAction = RemoteDevicePolicyAction.ALLOW },
+            )
+        val composer = TestComposer { throw ApiFailure.Network(ConnectException("Offline")) }
+        setHostedContent(service, composer, changes) { RemoteDeviceConversationCard(request) }
+        compose.waitUntilAtLeastOneExists(openableCard, 5_000)
+        node(openableCard).assertIsDisplayed().focusAndClick()
+        tag("remote_device_batch_sheet").assertIsDisplayed()
+        // Directory refresh failure while sheet is open surfaces check-failed over Access
+        // allowed.
+        compose.emitUnitChange(changes) { execAction = RemoteDevicePolicyAction.ALLOW }
+        compose.onAllNodes(hasText("Access allowed") and inSheet).assertCountEquals(2)
+        sheetText("Continue").assertIsEnabled()
+        compose.emitUnitChange(changes) { failDirectory = true }
+        val checkFailed = compose.activity.getString(UiR.string.conversation_action_check_failed)
+        sheetText(checkFailed).assertIsDisplayed()
+        sheetText("Continue").assertIsNotEnabled()
+        // Recover, approve with failing follow-up, then dismiss -> focus returns to the card.
+        compose.emitUnitChange(changes) {
+            failDirectory = false
+            execAction = RemoteDevicePolicyAction.ASK
         }
+        sheetText("Allow").assertIsEnabled().clickAndExpect { waitForText("Continue") }
+        closeSheet()
+        node(openableCard).assertDisplayedAndFocused()
     }
 
     @Test
+    @KeyboardInput
     fun keyboardApprovalOfFollowupFreeBatchClosesOverlayWithoutUnattachedFocusCrash() {
         var execAction = RemoteDevicePolicyAction.ASK
-        compose.withKeyboardInput {
-            val request = batchRequest(followup = null)
-            val service =
-                remoteDeviceService(
-                    directory = { DirectorySnapshot(listOf(batchHost(execAction))) },
-                    approveService = { _, _, _, _ -> execAction = RemoteDevicePolicyAction.ALLOW },
-                )
-            setHostedContent(service) { RemoteDeviceConversationCard(request) }
-            compose.waitUntilAtLeastOneExists(openableCard, 5_000)
-            node(openableCard).assertIsDisplayed().focusAndClick()
-            tag("remote_device_batch_sheet").assertIsDisplayed()
-            sheetText("Allow").assertEnabledAndClick()
-            tag("remote_device_batch_sheet").assertDoesNotExist()
-            onCard("Access allowed").assertIsDisplayed()
-        }
+
+        val request = batchRequest(followup = null)
+        val service =
+            remoteDeviceService(
+                directory = { DirectorySnapshot(listOf(batchHost(execAction))) },
+                approveService = { _, _, _, _ -> execAction = RemoteDevicePolicyAction.ALLOW },
+            )
+        setHostedContent(service) { RemoteDeviceConversationCard(request) }
+        compose.waitUntilAtLeastOneExists(openableCard, 5_000)
+        node(openableCard).assertIsDisplayed().focusAndClick()
+        tag("remote_device_batch_sheet").assertIsDisplayed()
+        sheetText("Allow").assertEnabledAndClick()
+        tag("remote_device_batch_sheet").assertDoesNotExist()
+        onCard("Access allowed").assertIsDisplayed()
     }
 
     private fun openCard() {

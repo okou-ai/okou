@@ -146,25 +146,26 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
     }
 
     @Test
+    @KeyboardInput
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun returningAfterANewReplyFocusesTheSameLinkWhenTextAroundACardRejoins() {
         val clip = "/artifacts/recording1.mp4"
-        compose.withKeyboardInput(recreate = true) {
-            withReply("Preparing", "[Info](https://example.org) [Clip]($clip) [Replay]($clip)") {
-                partialText("Replay").performFirstLinkClick()
-                val (visit, key) = awaitVisit(listOf(clip), 0)
-                assertEquals("Replay", visit.entries.single().description)
-                compose.runOnIdle {
-                    replies += reply("final", "Ready")
-                    linkRestoreKey = key.removePrefix("link/")
-                }
-                assertRestoredLinkFocused(hasText("Info Clip Replay"), index = 1)
+
+        withReply("Preparing", "[Info](https://example.org) [Clip]($clip) [Replay]($clip)") {
+            partialText("Replay").performFirstLinkClick()
+            val (visit, key) = awaitVisit(listOf(clip), 0)
+            assertEquals("Replay", visit.entries.single().description)
+            compose.runOnIdle {
+                replies += reply("final", "Ready")
+                linkRestoreKey = key.removePrefix("link/")
             }
+            assertRestoredLinkFocused(hasText("Info Clip Replay"), index = 1)
         }
     }
 
     @Test
-    fun newReplyRefocusesMovedCardWithoutExpandingEarlierMessages() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun newReplyRefocusesMovedCardWithoutExpandingEarlierMessages() {
         val clip = "/artifacts/recording1.mp4"
         val chart = "/artifacts/frames0001.png"
         ChatListApiFixture().use { api ->
@@ -182,7 +183,8 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun movedCardUsesTheArtifactEvenIfTheFooterKeptAnEarlierLink() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun movedCardUsesTheArtifactEvenIfTheFooterKeptAnEarlierLink() {
         val clip = "/artifacts/recording1.mp4"
         val excerpt = "$clip#t=30"
         ChatListApiFixture().use { api ->
@@ -200,7 +202,8 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun siblingCardsWithTheSameStringHashReturnToTheirOwnControl() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun siblingCardsWithTheSameStringHashReturnToTheirOwnControl() {
         val first = "/artifacts/recordinan.mp4"
         val second = "/artifacts/recordinc0.mp4"
         ChatListApiFixture().use { api ->
@@ -299,22 +302,22 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
     }
 
     @Test
+    @KeyboardInput
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun changingClockFormatWhilePreviewIsOpenKeepsFocusOnTheOriginalVideo() {
         val clip = "/artifacts/clip000001.mp4"
         val other = "/artifacts/clip000002.mp4"
         val time = """<time datetime="2026-02-02T18:30:00Z">start</time>"""
-        compose.withKeyboardInput(recreate = true) {
-            withReply("Preparing", "| Clips |\n| --- |\n| $time [A]($clip) [B]($other) |") {
-                text("6:30 PM A B").performFirstLinkClick()
-                val (_, key) = awaitVisit(listOf(clip, other), 0)
-                compose.runOnIdle { clock = clock.copy(pattern = "HH:mm") }
-                // B now occupies A's old position in the displayed text.
-                val cell = hasText("18:30 A B")
-                waitExists(cell, 5_000)
-                compose.runOnIdle { linkRestoreKey = key.removePrefix("link/") }
-                assertRestoredLinkFocused(cell, index = 0)
-            }
+
+        withReply("Preparing", "| Clips |\n| --- |\n| $time [A]($clip) [B]($other) |") {
+            text("6:30 PM A B").performFirstLinkClick()
+            val (_, key) = awaitVisit(listOf(clip, other), 0)
+            compose.runOnIdle { clock = clock.copy(pattern = "HH:mm") }
+            // B now occupies A's old position in the displayed text.
+            val cell = hasText("18:30 A B")
+            waitExists(cell, 5_000)
+            compose.runOnIdle { linkRestoreKey = key.removePrefix("link/") }
+            assertRestoredLinkFocused(cell, index = 0)
         }
     }
 

@@ -96,23 +96,22 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
         }
 
     @Test
-    @Config(qualifiers = "en-rUS-w320dp-h450dp-night")
-    fun shortDarkWindowAtLargeTypeKeepsSearchAndOverflowReachable() =
-        withTestFontScale(2f, recreate = { compose.activityRule.scenario.recreate() }) {
-            withEditor(dark = true) { _, _ ->
-                compose.waitText("Calendar")
-                desc("Search permissions").assertIsDisplayed()
-                tag(PERMS_LIST).performScrollToNode(hasText("Apply"))
-                val apply = text("Apply").assertIsDisplayed().assertIsNotEnabled()
-                val applyConfig = apply.fetchSemanticsNode().config
-                val diagnostic = "Idle disabled Apply must not advertise a pending live region"
-                assertFalse(diagnostic, SemanticsProperties.LiveRegion in applyConfig)
-                val message = "Idle disabled Apply must not remain focusable as a pending control"
-                assertFalse(message, SemanticsActions.RequestFocus in applyConfig)
-                tag(PERMS_LIST).performScrollToNode(hasText("Reset"))
-                text("Reset").assertIsDisplayed().assertIsNotEnabled()
-            }
+    @Config(fontScale = 2f, qualifiers = "en-rUS-w320dp-h450dp-night")
+    fun shortDarkWindowAtLargeTypeKeepsSearchAndOverflowReachable() {
+        withEditor(dark = true) { _, _ ->
+            compose.waitText("Calendar")
+            desc("Search permissions").assertIsDisplayed()
+            tag(PERMS_LIST).performScrollToNode(hasText("Apply"))
+            val apply = text("Apply").assertIsDisplayed().assertIsNotEnabled()
+            val applyConfig = apply.fetchSemanticsNode().config
+            val diagnostic = "Idle disabled Apply must not advertise a pending live region"
+            assertFalse(diagnostic, SemanticsProperties.LiveRegion in applyConfig)
+            val message = "Idle disabled Apply must not remain focusable as a pending control"
+            assertFalse(message, SemanticsActions.RequestFocus in applyConfig)
+            tag(PERMS_LIST).performScrollToNode(hasText("Reset"))
+            text("Reset").assertIsDisplayed().assertIsNotEnabled()
         }
+    }
 
     @Test fun refreshFailureOverlaysTheListBottomAbovePinnedActions() = assertBottomReadFeedback()
 

@@ -10,7 +10,6 @@ import ai.okou.android.politeLiveRegion
 import ai.okou.android.remotedevices.RemoteDeviceItem
 import ai.okou.android.runWithManualClock
 import ai.okou.android.state.*
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
@@ -20,7 +19,6 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import kotlin.time.*
@@ -34,13 +32,9 @@ import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
-internal abstract class WorkspaceSearchScreenTestFixture : ComposeRuleFixture {
+internal abstract class WorkspaceSearchScreenTestFixture : ActivityComposeFixture() {
     protected val animationScale = mutableFloatStateOf(1f)
-    @get:Rule
-    override val compose =
-        createAndroidComposeRule<ComponentActivity>(
-            ComposeUiTestConfig(TestMotionDurationScale(animationScale)),
-        )
+    override val composeEffectContext = TestMotionDurationScale(animationScale)
 
     protected fun typeTab(type: String) = tag("search_type_$type")
 
@@ -388,7 +382,8 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
     }
 
     @Test
-    fun returningFromARemovedArtifactFocusesTheNearestArtifactResult() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun returningFromARemovedArtifactFocusesTheNearestArtifactResult() {
         val search = ChatSearchState("Release")
         val first = artifactHit("plan", "Release plan")
         val opened = artifactHit("report", "Release report")
@@ -450,44 +445,42 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
     }
 
     @Test
-    @Config(qualifiers = "b+zh+Hans-w320dp-h800dp")
+    @Config(fontScale = 2f, qualifiers = "b+zh+Hans-w320dp-h800dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun darkEmptyStateAtTwoHundredPercentFitsLocalizedText() =
-        withTestFontScale(2f, recreate = { compose.activityRule.scenario.recreate() }) {
-            assertEquals(2f, compose.activity.resources.configuration.fontScale, 0f)
-            setSearchContent(
-                ChatSearchState("发布", type = WorkspaceSearchType.Messages),
-                remote = { remoteResults("发布", messages = ready()) },
-                width = { 320.dp },
-                dark = { true },
+    fun darkEmptyStateAtTwoHundredPercentFitsLocalizedText() {
+        assertEquals(2f, compose.activity.resources.configuration.fontScale, 0f)
+        setSearchContent(
+            ChatSearchState("发布", type = WorkspaceSearchType.Messages),
+            remote = { remoteResults("发布", messages = ready()) },
+            width = { 320.dp },
+            dark = { true },
+        )
+        val labels =
+            listOf(
+                UiR.string.chat_search_no_results,
+                R.string.chat_search_no_results_messages,
+                R.string.chat_search_all_types,
             )
-            val labels =
-                listOf(
-                    UiR.string.chat_search_no_results,
-                    R.string.chat_search_no_results_messages,
-                    R.string.chat_search_all_types,
+        val bounds = labels.map { id ->
+            val label = compose.activity.getString(id)
+            val node = unmergedText(label).assertIsDisplayed()
+            val layout = node.textLayoutResult()
+            assertFalse("$label overflowed vertically", layout.didOverflowHeight)
+            for (line in 0 until layout.lineCount) {
+                assertFalse("$label was ellipsized", layout.isLineEllipsized(line))
+                assertTrue(
+                    "$label extends beyond its measured text bounds",
+                    layout.getLineRight(line) - layout.getLineLeft(line) <= layout.size.width + 1f,
                 )
-            val bounds = labels.map { id ->
-                val label = compose.activity.getString(id)
-                val node = unmergedText(label).assertIsDisplayed()
-                val layout = node.textLayoutResult()
-                assertFalse("$label overflowed vertically", layout.didOverflowHeight)
-                for (line in 0 until layout.lineCount) {
-                    assertFalse("$label was ellipsized", layout.isLineEllipsized(line))
-                    assertTrue(
-                        "$label extends beyond its measured text bounds",
-                        layout.getLineRight(line) - layout.getLineLeft(line) <=
-                            layout.size.width + 1f,
-                    )
-                }
-                val visible = node.fetchSemanticsNode().boundsInRoot
-                assertEquals("$label was clipped", layout.size.width.toFloat(), visible.width, 1f)
-                assertEquals("$label was clipped", layout.size.height.toFloat(), visible.height, 1f)
-                node.bounds()
             }
-            assertTrue(bounds.all { it.left >= 16.dp && it.right <= 304.dp })
-            assertTrue(bounds.zipWithNext().all { (a, b) -> a.bottom <= b.top })
+            val visible = node.fetchSemanticsNode().boundsInRoot
+            assertEquals("$label was clipped", layout.size.width.toFloat(), visible.width, 1f)
+            assertEquals("$label was clipped", layout.size.height.toFloat(), visible.height, 1f)
+            node.bounds()
         }
+        assertTrue(bounds.all { it.left >= 16.dp && it.right <= 304.dp })
+        assertTrue(bounds.zipWithNext().all { (a, b) -> a.bottom <= b.top })
+    }
 
     @Test
     fun categoriesFollowTheIosOrderBeforeTheAndroidOnlyOnes() {
@@ -689,8 +682,9 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
     }
 
     @Test
+    @KeyboardInput
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun shortcutsKeepTheKeywordAndMoveFocusToTheDestinationFilter() = compose.withKeyboardInput {
+    fun shortcutsKeepTheKeywordAndMoveFocusToTheDestinationFilter() {
         val search = ChatSearchState("Launch")
         val chats = List(5) { confirmedChat("chat-$it", "Archive note $it") }
         val messages = List(5) { messageHit("chat-$it", it.toLong(), "Launch message $it") }
@@ -764,8 +758,9 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
     }
 
     @Test
+    @KeyboardInput
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun aKeyboardFocusedFilterStaysVisibleWhenThePaneNarrows() = compose.withKeyboardInput {
+    fun aKeyboardFocusedFilterStaysVisibleWhenThePaneNarrows() {
         val search = ChatSearchState()
         var width by mutableStateOf(280.dp)
         setSearchContent(search, width = { width })

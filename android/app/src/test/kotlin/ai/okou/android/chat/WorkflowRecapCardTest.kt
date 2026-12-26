@@ -123,7 +123,8 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun keyboardReturnFocusesTheWorkflowHeaderBeforeItsConfirmation() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun keyboardReturnFocusesTheWorkflowHeaderBeforeItsConfirmation() {
         returningHeader().assertIsFocused()
     }
 
@@ -146,7 +147,8 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun appendingAConfirmationKeepsKeyboardFocusOnTheCard() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun appendingAConfirmationKeepsKeyboardFocusOnTheCard() {
         val card = recapEvent(1)
         val row = mutableStateOf(reply(card))
         val links = testLinkActions()
@@ -160,8 +162,9 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
     }
 
     @Test
+    @KeyboardInput
     @Config(qualifiers = "en-rUS-w420dp-h1220dp")
-    fun replacingTheFirstSaveKeepsFocusOnTheOtherWorkflow() = compose.withKeyboardInput {
+    fun replacingTheFirstSaveKeepsFocusOnTheOtherWorkflow() {
         val first = recapEvent(1)
         val content = checkNotNull(first.content)
         val second =

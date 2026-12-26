@@ -174,31 +174,31 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
-    fun keyboardCompletionAndExplicitPickerShareTheCatalogInAnExistingChat() =
-        compose.withKeyboardInput {
-            val recent = CountDownLatch(1)
-            releaseLatches(recent) {
-                val (app, _) =
-                    startWorkflows(releaseSend = true) { it.beforeRecent = { recent.await() } }
-                val input = openChat(personal = true)
-                input.performClick().performTextInput("/")
-                val initialBounds = awaitLabel("/daily-digest", 8_000).bounds()
-                recent.signalAndAwait { awaitRecentLoaded() }
-                assertMissing("Recently used")
-                assertEquals(initialBounds, text("/daily-digest").bounds())
-                input.performTextInput("r")
-                input.replaceTextAndExpect("/") { await("Recently used") }
-                input.selectNextSuggestion()
-                input.assertTextContains("/review-changes ").assertIsFocused()
-                input.performTextInput("Keep this text")
-                input.performTextInput(" /daily")
-                awaitLabel("/daily-digest", 8_000).assertDisplayedAndClick()
-                input
-                    .assertTextContains("/review-changes Keep this text /daily-digest ")
-                    .assertIsFocused()
-                assertTrue(app.fixture.inputs.isEmpty())
-            }
+    @KeyboardInput
+    fun keyboardCompletionAndExplicitPickerShareTheCatalogInAnExistingChat() {
+        val recent = CountDownLatch(1)
+        releaseLatches(recent) {
+            val (app, _) =
+                startWorkflows(releaseSend = true) { it.beforeRecent = { recent.await() } }
+            val input = openChat(personal = true)
+            input.performClick().performTextInput("/")
+            val initialBounds = awaitLabel("/daily-digest", 8_000).bounds()
+            recent.signalAndAwait { awaitRecentLoaded() }
+            assertMissing("Recently used")
+            assertEquals(initialBounds, text("/daily-digest").bounds())
+            input.performTextInput("r")
+            input.replaceTextAndExpect("/") { await("Recently used") }
+            input.selectNextSuggestion()
+            input.assertTextContains("/review-changes ").assertIsFocused()
+            input.performTextInput("Keep this text")
+            input.performTextInput(" /daily")
+            awaitLabel("/daily-digest", 8_000).assertDisplayedAndClick()
+            input
+                .assertTextContains("/review-changes Keep this text /daily-digest ")
+                .assertIsFocused()
+            assertTrue(app.fixture.inputs.isEmpty())
         }
+    }
 
     @Test
     @Config(qualifiers = "en-rUS-w600dp-h180dp")

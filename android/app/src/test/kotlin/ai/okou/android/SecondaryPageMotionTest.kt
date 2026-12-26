@@ -14,7 +14,7 @@ import org.robolectric.annotation.*
 internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
     private val motion = TestMotionDurationScale()
 
-    override val composeConfig = ComposeUiTestConfig(motion)
+    override val composeEffectContext = motion
 
     @Test
     fun findSlidesInsideDetailPaneWhileNavigatingAndChangingImeInsets() {

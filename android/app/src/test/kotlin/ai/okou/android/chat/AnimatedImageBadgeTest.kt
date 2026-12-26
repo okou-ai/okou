@@ -620,7 +620,8 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
         }
 
     @Test
-    fun keyboardFocusDrawsInsetOutlineOnImageAndFileAttachments() = withNonTouchAttachments {
+    @KeyboardInput
+    fun keyboardFocusDrawsInsetOutlineOnImageAndFileAttachments() = withAttachments {
         assertFocusOutlineOn(
             desc("photo.png"),
             "Expected keyboard focus outline pixels on sent image attachment",
@@ -632,11 +633,12 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
     }
 
     @Test
+    @KeyboardInput
     fun nonInteractiveDestinationSuppressesAttachmentFocusRestorationAndClicks() {
         val opened = mutableListOf<String>()
         var restored = 0
         var interactive by mutableStateOf(false)
-        withNonTouchAttachments(
+        withAttachments(
             interactive = { interactive },
             actions =
                 artifactActions(
@@ -762,11 +764,12 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
         compose.onAllNodesWithTag("chat_attachment_image_placeholder").assertCountEquals(0)
     }
 
-    private fun withNonTouchAttachments(
+    private fun withAttachments(
         interactive: () -> Boolean = { true },
         actions: ChatArtifactActions = artifactActions(),
         block: () -> Unit,
-    ) = compose.withKeyboardInput {
+    ) {
+
         val png = testPngBytes()
         val imageFile = File(temporary.root, "photo.png").apply { writeBytes(png) }
         val imageAttachment = imageRef("img-1", "photo.png", "image/png", png)

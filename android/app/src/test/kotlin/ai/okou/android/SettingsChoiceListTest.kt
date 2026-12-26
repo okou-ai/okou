@@ -43,7 +43,7 @@ import org.robolectric.annotation.*
 
 @Config(qualifiers = "en-rUS-w360dp-h480dp")
 internal class SettingsChoiceListTest : ActivityComposeFixture() {
-    private val restoration = StateRestorationTester(compose)
+    private val restoration by lazy { StateRestorationTester(compose) }
     private val windowWidth = mutableIntStateOf(360)
     private val windowHeight = mutableIntStateOf(480)
 
@@ -460,8 +460,9 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w480dp-h180dp")
-    fun shortModelPickerKeepsItsSelectionAndOffersKeyboardBackAtLargeTextSize() = largeText {
+    @Config(fontScale = 2f, qualifiers = "en-rUS-w480dp-h180dp")
+    fun shortModelPickerKeepsItsSelectionAndOffersKeyboardBackAtLargeTextSize() {
+        assertEquals(2f, compose.activity.resources.configuration.fontScale, 0f)
         val selected = mutableStateOf<String?>("model-12")
         val open = mutableStateOf(true)
         val choices =
@@ -534,9 +535,10 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
         }
 
     @Test
-    @Config(qualifiers = "en-rUS-w320dp-h180dp")
+    @Config(fontScale = 2f, qualifiers = "en-rUS-w320dp-h180dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun ultraShortModelSaveFeedbackKeepsBackUncoveredAndScrollsChoicesAndNotice() = largeText {
+    fun ultraShortModelSaveFeedbackKeepsBackUncoveredAndScrollsChoicesAndNotice() {
+        assertEquals(2f, compose.activity.resources.configuration.fontScale, 0f)
         var dismissed = false
         showModelSaveFeedback(dismiss = { dismissed = true }) { label, fail ->
             val failure = fail(false)
@@ -780,10 +782,4 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
             failure
         }
     }
-
-    private fun largeText(block: () -> Unit) =
-        withTestFontScale(2f, recreate = { compose.activityRule.scenario.recreate() }) {
-            assertEquals(2f, compose.activity.resources.configuration.fontScale, 0f)
-            block()
-        }
 }

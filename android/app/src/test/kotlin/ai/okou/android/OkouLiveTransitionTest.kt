@@ -480,207 +480,204 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
     }
 
     @Test
-    fun inactiveLayerDefersTriggerFindHighlightAndDraftAttachmentSideEffects() =
-        compose.withKeyboardInput {
-            withComposerModels { viewModels, journal ->
-                var triggerRestored by mutableStateOf(0)
-                var highlightReveals = 0
-                var imageFocusRestored by mutableStateOf(0)
-                val findTarget = ConversationFindTarget("msg-1", null)
-                val reference = ChatAttachmentReference("file-1", "photo.png", "image/png")
-                val attachment =
-                    DraftChatAttachment("att-1", "photo.png", "image/png", reference = reference)
-                val composer = viewModels.createComposer(TestChatComposerService(), journal)
-                renderNav {
-                    Column(Modifier.fillMaxSize()) {
-                        ConversationTriggerSource(
-                            "msg-1",
-                            HistoryTriggerOrigin.Workflow(
-                                "Morning brief",
-                                "wf-1",
-                                WorkflowTriggerKind.Scheduled,
-                            ),
-                            ConversationLinkActions(
-                                { _, _ -> },
-                                restoreKey =
-                                    if (triggerRestored == 0) "trigger_source_msg-1" else null,
-                                restored = { triggerRestored++ },
-                            ),
-                        )
-                        val modifier =
-                            Modifier.size(48.dp)
-                                .conversationFindHighlight(
-                                    ConversationFindHighlight(findTarget, { highlightReveals++ }),
-                                )
-                        Box(modifier)
-                        val previews = remember {
-                            object : ComposerAttachmentPreviews {
-                                override val openUploaded: (ChatAttachmentReference) -> Unit = {}
-                            }
-                        }
-                        ChatDraftAttachments(
-                            model = composer,
-                            attachments = listOf(attachment),
-                            progress = emptyMap(),
-                            reselect = {},
-                            previews = previews,
-                            openLocalPreview = {},
-                            restoreImage = if (imageFocusRestored == 0) attachment.key else null,
-                            onImageFocusRestored = { imageFocusRestored++ },
-                        )
-                    }
-                }
-                fun assertCounts(expected: Int) {
-                    assertEquals(expected, triggerRestored)
-                    assertEquals(expected, highlightReveals)
-                    assertEquals(expected, imageFocusRestored)
-                }
-                dragCancelThenCommit({ assertCounts(0) }) { onIdle { assertCounts(1) } }
-            }
-        }
-
-    @Test
-    fun imageViewerPageRestoresFailureAndUnavailableFocusAfterEntryFocus() =
-        compose.withKeyboardInput {
-            var interactive by mutableStateOf(true)
-            var restorePending by mutableStateOf(false)
-            var localFile by mutableStateOf<LocalFileState?>(null)
-            var restored = 0
-            val item = ArtifactItem("img-1", "Photo", ArtifactKind.Image, null)
-            val preview = ArtifactPreviewState("img-1", item, problem = ArtifactProblem.Temporary)
-            renderStaticLayer("Image viewer layer", { interactive }) {
+    @KeyboardInput
+    fun inactiveLayerDefersTriggerFindHighlightAndDraftAttachmentSideEffects() {
+        withComposerModels { viewModels, journal ->
+            var triggerRestored by mutableStateOf(0)
+            var highlightReveals = 0
+            var imageFocusRestored by mutableStateOf(0)
+            val findTarget = ConversationFindTarget("msg-1", null)
+            val reference = ChatAttachmentReference("file-1", "photo.png", "image/png")
+            val attachment =
+                DraftChatAttachment("att-1", "photo.png", "image/png", reference = reference)
+            val composer = viewModels.createComposer(TestChatComposerService(), journal)
+            renderNav {
                 Column(Modifier.fillMaxSize()) {
-                    Button({}, Modifier.testTag("sibling")) { Text("Sibling") }
-                    ImageViewerPage(
-                        localFile?.let(ViewerMediaSource::Local)
-                            ?: ViewerMediaSource.Artifact(preview, model = null),
-                        "Photo",
-                        zoom = null,
-                        viewer = null,
-                        modifier = Modifier.size(360.dp, 400.dp),
-                        animationScale = 0f,
-                        pagingFocus =
-                            ViewerPagingFocus(
-                                listOf(CustomAccessibilityAction("Next") { true }),
-                                focusForPaging = true,
-                                onViewportFocusRestored =
-                                    if (restorePending) {
-                                        {
-                                            restorePending = false
-                                            restored++
-                                        }
-                                    } else null,
-                            ),
+                    ConversationTriggerSource(
+                        "msg-1",
+                        HistoryTriggerOrigin.Workflow(
+                            "Morning brief",
+                            "wf-1",
+                            WorkflowTriggerKind.Scheduled,
+                        ),
+                        ConversationLinkActions(
+                            { _, _ -> },
+                            restoreKey = if (triggerRestored == 0) "trigger_source_msg-1" else null,
+                            restored = { triggerRestored++ },
+                        ),
+                    )
+                    val modifier =
+                        Modifier.size(48.dp)
+                            .conversationFindHighlight(
+                                ConversationFindHighlight(findTarget, { highlightReveals++ }),
+                            )
+                    Box(modifier)
+                    val previews = remember {
+                        object : ComposerAttachmentPreviews {
+                            override val openUploaded: (ChatAttachmentReference) -> Unit = {}
+                        }
+                    }
+                    ChatDraftAttachments(
+                        model = composer,
+                        attachments = listOf(attachment),
+                        progress = emptyMap(),
+                        reselect = {},
+                        previews = previews,
+                        openLocalPreview = {},
+                        restoreImage = if (imageFocusRestored == 0) attachment.key else null,
+                        onImageFocusRestored = { imageFocusRestored++ },
                     )
                 }
             }
-            val unavailable =
-                desc(compose.activity.getString(MediaR.string.artifact_image_unavailable))
-            val photo = desc("Photo")
-            val sibling = tag("sibling")
-            fun focusSibling() {
-                sibling.focus()
-                sibling.assertIsFocused()
+            fun assertCounts(expected: Int) {
+                assertEquals(expected, triggerRestored)
+                assertEquals(expected, highlightReveals)
+                assertEquals(expected, imageFocusRestored)
             }
-            photo.assertIsFocused()
-            focusSibling()
-            photo.assertIsNotFocused()
-            // Cancelling a transition must not re-run initial entry focus.
-            cycleInactive { interactive = it }
-            photo.assertIsNotFocused()
-            // Returning from source onto an already-mounted failed page must still restore focus.
-            updateAndSettle {
-                interactive = false
-                restorePending = true
-            }
-            onIdle { assertEquals(0, restored) }
-            updateAndSettle { interactive = true }
-            onIdle { assertEquals(1, restored) }
-            photo.assertIsFocused()
-            // Becoming unavailable later moves focus once without re-stealing on later cycles.
-            focusSibling()
-            updateAndSettle { localFile = LocalFileState.Unavailable }
-            unavailable.assertIsFocused()
-            focusSibling()
-            cycleInactive { interactive = it }
-            val _ = unavailable.assertIsNotFocused()
+            dragCancelThenCommit({ assertCounts(0) }) { onIdle { assertCounts(1) } }
         }
+    }
 
     @Test
+    @KeyboardInput
+    fun imageViewerPageRestoresFailureAndUnavailableFocusAfterEntryFocus() {
+        var interactive by mutableStateOf(true)
+        var restorePending by mutableStateOf(false)
+        var localFile by mutableStateOf<LocalFileState?>(null)
+        var restored = 0
+        val item = ArtifactItem("img-1", "Photo", ArtifactKind.Image, null)
+        val preview = ArtifactPreviewState("img-1", item, problem = ArtifactProblem.Temporary)
+        renderStaticLayer("Image viewer layer", { interactive }) {
+            Column(Modifier.fillMaxSize()) {
+                Button({}, Modifier.testTag("sibling")) { Text("Sibling") }
+                ImageViewerPage(
+                    localFile?.let(ViewerMediaSource::Local)
+                        ?: ViewerMediaSource.Artifact(preview, model = null),
+                    "Photo",
+                    zoom = null,
+                    viewer = null,
+                    modifier = Modifier.size(360.dp, 400.dp),
+                    animationScale = 0f,
+                    pagingFocus =
+                        ViewerPagingFocus(
+                            listOf(CustomAccessibilityAction("Next") { true }),
+                            focusForPaging = true,
+                            onViewportFocusRestored =
+                                if (restorePending) {
+                                    {
+                                        restorePending = false
+                                        restored++
+                                    }
+                                } else null,
+                        ),
+                )
+            }
+        }
+        val unavailable = desc(compose.activity.getString(MediaR.string.artifact_image_unavailable))
+        val photo = desc("Photo")
+        val sibling = tag("sibling")
+        fun focusSibling() {
+            sibling.focus()
+            sibling.assertIsFocused()
+        }
+        photo.assertIsFocused()
+        focusSibling()
+        photo.assertIsNotFocused()
+        // Cancelling a transition must not re-run initial entry focus.
+        cycleInactive { interactive = it }
+        photo.assertIsNotFocused()
+        // Returning from source onto an already-mounted failed page must still restore focus.
+        updateAndSettle {
+            interactive = false
+            restorePending = true
+        }
+        onIdle { assertEquals(0, restored) }
+        updateAndSettle { interactive = true }
+        onIdle { assertEquals(1, restored) }
+        photo.assertIsFocused()
+        // Becoming unavailable later moves focus once without re-stealing on later cycles.
+        focusSibling()
+        updateAndSettle { localFile = LocalFileState.Unavailable }
+        unavailable.assertIsFocused()
+        focusSibling()
+        cycleInactive { interactive = it }
+        val _ = unavailable.assertIsNotFocused()
+    }
+
+    @Test
+    @KeyboardInput
     fun documentSequenceStillRestoresMissingSourceFocusAfterEntryFocus() {
-        compose.withKeyboardInput {
-            withViewModels { viewModels ->
-                ChatListApiFixture().use { api ->
-                    val fixture = ArtifactApiFixture(api)
-                    fixture.install()
-                    val visit =
-                        ArtifactPreviewVisit(
-                            threadId = null,
-                            entries =
-                                listOf(fixture.summary, fixture.checklist).map { doc ->
-                                    ArtifactPreviewEntry(
-                                        doc.id,
-                                        doc.title,
-                                        item =
-                                            ArtifactItem(
-                                                doc.id,
-                                                doc.title,
-                                                ArtifactKind.File,
-                                                null,
-                                            ),
-                                    )
-                                },
-                            start = 0,
+        withViewModels { viewModels ->
+            ChatListApiFixture().use { api ->
+                val fixture = ArtifactApiFixture(api)
+                fixture.install()
+                val visit =
+                    ArtifactPreviewVisit(
+                        threadId = null,
+                        entries =
+                            listOf(fixture.summary, fixture.checklist).map { doc ->
+                                ArtifactPreviewEntry(
+                                    doc.id,
+                                    doc.title,
+                                    item =
+                                        ArtifactItem(
+                                            doc.id,
+                                            doc.title,
+                                            ArtifactKind.File,
+                                            null,
+                                        ),
+                                )
+                            },
+                        start = 0,
+                    )
+                val model = compose.runOnUiThread {
+                    viewModels
+                        .own(
+                            "catalog",
+                            ArtifactCatalogModel(api.service.artifacts) {
+                                throw AssertionError(it)
+                            },
                         )
-                    val model = compose.runOnUiThread {
-                        viewModels
-                            .own(
-                                "catalog",
-                                ArtifactCatalogModel(api.service.artifacts) {
-                                    throw AssertionError(it)
-                                },
-                            )
-                            .apply {
-                                setActive(true, showCatalog = false)
-                                showArtifactVisit(visit)
-                            }
-                    }
-                    val page = ArtifactPageState(selectedId = fixture.summary.id)
-                    var interactive by mutableStateOf(true)
-                    val layerName = "Document sequence layer"
-                    renderStaticLayer(layerName, { interactive }, useOkouTheme = true) {
-                        val contract = ActivityResultContracts.StartActivityForResult()
-                        val saveLauncher = rememberLauncherForActivityResult(contract) {}
-                        ArtifactDocumentHost(
-                            model,
-                            visit,
-                            false,
-                            {},
-                            UiR.string.okou_back,
-                            page,
-                            saveLauncher,
-                            actions = rememberArtifactPreviewActions(onSource = {}),
-                        )
-                    }
-                    waitMainIdle(5_000) {
-                        model.observePreview(fixture.summary.id).value?.info != null
-                    }
-                    val summaryNode = desc(fixture.summary.title)
-                    summaryNode.assertIsFocused()
-                    // Clearing focus while inactive must not re-trigger entry focus on return.
-                    cycleInactive { interactive = it }
-                    summaryNode.assertIsNotFocused()
-                    // Source return with a missing source still restores viewport focus and
-                    // finishes.
-                    updateAndSettle {
-                        interactive = false
-                        page.restoreSourceArtifactId = fixture.summary.id
-                    }
-                    onIdle { assertEquals(fixture.summary.id, page.restoreSourceArtifactId) }
-                    updateAndSettle { interactive = true }
-                    summaryNode.assertIsFocused()
-                    onIdle { assertNull(page.restoreSourceArtifactId) }
+                        .apply {
+                            setActive(true, showCatalog = false)
+                            showArtifactVisit(visit)
+                        }
                 }
+                val page = ArtifactPageState(selectedId = fixture.summary.id)
+                var interactive by mutableStateOf(true)
+                val layerName = "Document sequence layer"
+                renderStaticLayer(layerName, { interactive }, useOkouTheme = true) {
+                    val contract = ActivityResultContracts.StartActivityForResult()
+                    val saveLauncher = rememberLauncherForActivityResult(contract) {}
+                    ArtifactDocumentHost(
+                        model,
+                        visit,
+                        false,
+                        {},
+                        UiR.string.okou_back,
+                        page,
+                        saveLauncher,
+                        actions = rememberArtifactPreviewActions(onSource = {}),
+                    )
+                }
+                waitMainIdle(5_000) {
+                    model.observePreview(fixture.summary.id).value?.info != null
+                }
+                val summaryNode = desc(fixture.summary.title)
+                summaryNode.assertIsFocused()
+                // Clearing focus while inactive must not re-trigger entry focus on return.
+                cycleInactive { interactive = it }
+                summaryNode.assertIsNotFocused()
+                // Source return with a missing source still restores viewport focus and
+                // finishes.
+                updateAndSettle {
+                    interactive = false
+                    page.restoreSourceArtifactId = fixture.summary.id
+                }
+                onIdle { assertEquals(fixture.summary.id, page.restoreSourceArtifactId) }
+                updateAndSettle { interactive = true }
+                summaryNode.assertIsFocused()
+                onIdle { assertNull(page.restoreSourceArtifactId) }
             }
         }
     }
@@ -735,7 +732,8 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
     }
 
     @Test
-    fun inactiveUnderlayDefersWorkflowCreateFallbackFocus() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun inactiveUnderlayDefersWorkflowCreateFallbackFocus() {
         val fallbackFocus = FocusRequester()
         val filterFocus = FocusRequester()
         var restoreCreateFocus by mutableStateOf(true)

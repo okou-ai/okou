@@ -587,34 +587,34 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun focusedTriggerRetainsFocusWhenBecomingUnavailableWithoutGrabbingUnfocusedTrigger() =
-        compose.withKeyboardInput {
-            val focusedId = HISTORY_RUN
-            val unfocusedId = "22222222-2222-4222-8222-222222222222"
-            val focusedEntry = workflowTriggerMessage(focusedId, "First", "First body")
-            val unfocusedEntry = workflowTriggerMessage(unfocusedId, "Second", "Second body")
-            val available = mutableStateOf(true)
-            compose.setOkouContent {
-                Column(Modifier.width(412.dp).padding(horizontal = 24.dp)) {
-                    val links = triggerLinks(available = { available.value })
-                    ConversationMessageRow(focusedEntry, links = links)
-                    ConversationMessageRow(unfocusedEntry, links = links)
-                    Box(Modifier.size(16.dp).focusable().testTag("other_focus"))
-                }
+    @KeyboardInput
+    fun focusedTriggerRetainsFocusWhenBecomingUnavailableWithoutGrabbingUnfocusedTrigger() {
+        val focusedId = HISTORY_RUN
+        val unfocusedId = "22222222-2222-4222-8222-222222222222"
+        val focusedEntry = workflowTriggerMessage(focusedId, "First", "First body")
+        val unfocusedEntry = workflowTriggerMessage(unfocusedId, "Second", "Second body")
+        val available = mutableStateOf(true)
+        compose.setOkouContent {
+            Column(Modifier.width(412.dp).padding(horizontal = 24.dp)) {
+                val links = triggerLinks(available = { available.value })
+                ConversationMessageRow(focusedEntry, links = links)
+                ConversationMessageRow(unfocusedEntry, links = links)
+                Box(Modifier.size(16.dp).focusable().testTag("other_focus"))
             }
-            val focusedTag = "trigger_source_$focusedId"
-            val unfocusedTag = "trigger_source_$unfocusedId"
-            val focusedNode = tag(focusedTag)
-            val unfocusedNode = tag(unfocusedTag)
-            focusedNode.focus(assertSuccess = false).assertIsFocused()
-            unfocusedNode.assertIsNotFocused()
-            onIdle { available.value = false }
-            node(hasTestTag(focusedTag) and hasClickAction()).assertDoesNotExist()
-            focusedNode.assertIsFocused()
-            unfocusedNode.assert(isNotFocusable())
-            tag("other_focus").focus(assertSuccess = false).assertIsFocused()
-            focusedNode.assert(isNotFocusable())
         }
+        val focusedTag = "trigger_source_$focusedId"
+        val unfocusedTag = "trigger_source_$unfocusedId"
+        val focusedNode = tag(focusedTag)
+        val unfocusedNode = tag(unfocusedTag)
+        focusedNode.focus(assertSuccess = false).assertIsFocused()
+        unfocusedNode.assertIsNotFocused()
+        onIdle { available.value = false }
+        node(hasTestTag(focusedTag) and hasClickAction()).assertDoesNotExist()
+        focusedNode.assertIsFocused()
+        unfocusedNode.assert(isNotFocusable())
+        tag("other_focus").focus(assertSuccess = false).assertIsFocused()
+        focusedNode.assert(isNotFocusable())
+    }
 
     @Test
     fun narrowEndAlignedInlineActionAlignsContentToEndEdgeWithinMinimumTouchWidth() {

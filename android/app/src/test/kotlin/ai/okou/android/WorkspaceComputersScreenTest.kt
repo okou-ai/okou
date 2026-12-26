@@ -658,52 +658,52 @@ internal class WorkspaceComputerInteractionsTest : WorkspaceComputersScreenFixtu
     }
 
     @Test
-    fun updateActionRequiresConfirmedOnlineAndUsesSharedDialogForUnavailableProbe() =
-        compose.withKeyboardInput {
-            val presenceGate = CompletableDeferred<RemoteDeviceHostPresence>()
-            val model =
-                buildModel(
-                    screenDirectoryService(
-                        devices = listOf(ownedDevice()),
-                        hostPresenceHandler = { presenceGate.await() },
-                    ),
-                )
-            mountHub(computers = model, initialComputerId = "dev-owned")
-            // While host presence is Checking, remote Update stays disabled to avoid a false
-            // offline notice.
-            tag("computer-update-button").assertIsDisplayed().assertIsNotEnabled()
-            // Unconfirmed presence (503) uses the single-action informational dialog with
-            // non-question title instead of claiming the computer is online for remote update.
-            presenceGate.completeExceptionally(httpError(503, message = "Unavailable"))
-            tag("computer-update-button").assertEnabledAndClick()
-            assertDisplayed(
-                text("Update Mac Studio"),
-                tag("computer-update-info-dialog"),
-                text("This computer must be online to update remotely."),
+    @KeyboardInput
+    fun updateActionRequiresConfirmedOnlineAndUsesSharedDialogForUnavailableProbe() {
+        val presenceGate = CompletableDeferred<RemoteDeviceHostPresence>()
+        val model =
+            buildModel(
+                screenDirectoryService(
+                    devices = listOf(ownedDevice()),
+                    hostPresenceHandler = { presenceGate.await() },
+                ),
             )
-            assertMissing(text("Update Mac Studio?"), dialogText("Cancel"))
-            dialogText("Close").clickAndExpect { tag("computer-update-button").assertIsFocused() }
-        }
+        mountHub(computers = model, initialComputerId = "dev-owned")
+        // While host presence is Checking, remote Update stays disabled to avoid a false
+        // offline notice.
+        tag("computer-update-button").assertIsDisplayed().assertIsNotEnabled()
+        // Unconfirmed presence (503) uses the single-action informational dialog with
+        // non-question title instead of claiming the computer is online for remote update.
+        presenceGate.completeExceptionally(httpError(503, message = "Unavailable"))
+        tag("computer-update-button").assertEnabledAndClick()
+        assertDisplayed(
+            text("Update Mac Studio"),
+            tag("computer-update-info-dialog"),
+            text("This computer must be online to update remotely."),
+        )
+        assertMissing(text("Update Mac Studio?"), dialogText("Cancel"))
+        dialogText("Close").clickAndExpect { tag("computer-update-button").assertIsFocused() }
+    }
 
     @Test
-    fun onlineUpdateUsesConfirmationDialogDisablesOnActionLossAndRestoresFocusOnCancel() =
-        compose.withKeyboardInput {
-            val actionsEnabled = mutableStateOf(true)
-            mountHub(
-                computers = buildModel(screenDirectoryService(devices = listOf(ownedDevice()))),
-                initialComputerId = "dev-owned",
-                actionsEnabled = { actionsEnabled.value },
-            )
-            tag("computer-update-button").assertEnabledAndClick()
-            val restartWarning =
-                "Active sessions on this computer may briefly interrupt while it restarts."
-            assertDisplayed("Update Mac Studio?", restartWarning)
-            dialogText("Update").assertIsEnabled()
-            onIdle { actionsEnabled.value = false }
-            dialogText("Update").assertIsNotEnabled()
-            onIdle { actionsEnabled.value = true }
-            dialogText("Cancel").clickAndExpect { tag("computer-update-button").assertIsFocused() }
-        }
+    @KeyboardInput
+    fun onlineUpdateUsesConfirmationDialogDisablesOnActionLossAndRestoresFocusOnCancel() {
+        val actionsEnabled = mutableStateOf(true)
+        mountHub(
+            computers = buildModel(screenDirectoryService(devices = listOf(ownedDevice()))),
+            initialComputerId = "dev-owned",
+            actionsEnabled = { actionsEnabled.value },
+        )
+        tag("computer-update-button").assertEnabledAndClick()
+        val restartWarning =
+            "Active sessions on this computer may briefly interrupt while it restarts."
+        assertDisplayed("Update Mac Studio?", restartWarning)
+        dialogText("Update").assertIsEnabled()
+        onIdle { actionsEnabled.value = false }
+        dialogText("Update").assertIsNotEnabled()
+        onIdle { actionsEnabled.value = true }
+        dialogText("Cancel").clickAndExpect { tag("computer-update-button").assertIsFocused() }
+    }
 
     @Test
     fun missingComputerDetailShowsDedicatedUnavailableNotice() {

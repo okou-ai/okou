@@ -422,168 +422,166 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
     }
 
     @Test
+    @KeyboardInput
     fun keyboardFocusReturnsOnCancelAndTransfersToAccountRowWhenLastCreditExhausts() {
         val codex = account()
         val state = mutableStateOf(accountsState(codex))
         fun setCredits(credits: Long) = onIdle {
             state.value = accountsState(codex.copy(subscriptionResetCredits = credits))
         }
-        compose.withKeyboardInput {
-            setModelAccounts(
-                state = { state.value },
-                resetAccount = { state.value = state.value.copy(resetting = setOf(it.id)) },
-            )
-            val accountRow = text("active@example.test")
-            val resetButton = text("Reset usage")
-            fun tabFromAccountToReset() {
-                accountRow.assertIsFocused().press(Key.Tab)
-                desc("More actions for ChatGPT, active@example.test")
-                    .assertIsFocused()
-                    .press(Key.Tab)
-                resetButton.assertIsFocused()
+
+        setModelAccounts(
+            state = { state.value },
+            resetAccount = { state.value = state.value.copy(resetting = setOf(it.id)) },
+        )
+        val accountRow = text("active@example.test")
+        val resetButton = text("Reset usage")
+        fun tabFromAccountToReset() {
+            accountRow.assertIsFocused().press(Key.Tab)
+            desc("More actions for ChatGPT, active@example.test").assertIsFocused().press(Key.Tab)
+            resetButton.assertIsFocused()
+        }
+        accountRow.focus()
+        tabFromAccountToReset()
+        // Open confirmation and cancel -> focus remains on Reset usage.
+        resetButton.press(Key.Enter)
+        text("Cancel").clickAndExpect { resetButton.assertIsFocused() }
+        // Open confirmation and confirm (2 -> 1) -> focus returns to Reset usage.
+        resetButton.press(Key.Enter)
+        confirmResetDialog()
+        text("Resetting…").assertExists()
+        setCredits(1L)
+        resetButton.assertIsEnabled().assertIsFocused()
+        // Open confirmation and confirm (1 -> 0) -> focus transfers to the account row.
+        resetButton.press(Key.Enter)
+        confirmResetDialog()
+        text("Resetting…").assertExists()
+        setCredits(0L)
+        resetButton.assertDoesNotExist()
+        accountRow.assertIsFocused()
+        // If Reset usage is focused directly (no dialog open) and a background refresh drops
+        // credits to 0, focus still transfers cleanly to the account row on detach.
+        setCredits(1L)
+        tabFromAccountToReset()
+        setCredits(0L)
+        resetButton.assertDoesNotExist()
+        accountRow.assertIsFocused()
+    }
+
+    @Test
+    @KeyboardInput
+    fun resetUsesCurrentInputModeAfterCancelAndAfterSpendingTheLastCredit() {
+        val account = account(resetCredits = 1L)
+        var state by mutableStateOf(accountsState(account))
+        var mode by mutableStateOf(InputMode.Touch)
+        var windowFocused by mutableStateOf(true)
+        val input = testInputModeManager({ mode })
+        compose.setOkouContent {
+            val window = LocalWindowInfo.current
+            CompositionLocalProvider(
+                LocalInputModeManager provides input,
+                LocalWindowInfo provides
+                    object : WindowInfo by window {
+                        override val isWindowFocused: Boolean
+                            get() = windowFocused
+                    },
+            ) {
+                Column {
+                    BasicTextField(rememberTextFieldState("Draft"), Modifier.testTag("editor"))
+                    TestModelAccounts(
+                        state,
+                        resetAccount = { state = state.copy(resetting = setOf(it.id)) },
+                    )
+                }
             }
-            accountRow.focus()
-            tabFromAccountToReset()
-            // Open confirmation and cancel -> focus remains on Reset usage.
-            resetButton.press(Key.Enter)
-            text("Cancel").clickAndExpect { resetButton.assertIsFocused() }
-            // Open confirmation and confirm (2 -> 1) -> focus returns to Reset usage.
-            resetButton.press(Key.Enter)
-            confirmResetDialog()
-            text("Resetting…").assertExists()
-            setCredits(1L)
-            resetButton.assertIsEnabled().assertIsFocused()
-            // Open confirmation and confirm (1 -> 0) -> focus transfers to the account row.
-            resetButton.press(Key.Enter)
-            confirmResetDialog()
-            text("Resetting…").assertExists()
-            setCredits(0L)
-            resetButton.assertDoesNotExist()
-            accountRow.assertIsFocused()
-            // If Reset usage is focused directly (no dialog open) and a background refresh drops
-            // credits to 0, focus still transfers cleanly to the account row on detach.
-            setCredits(1L)
-            tabFromAccountToReset()
-            setCredits(0L)
-            resetButton.assertDoesNotExist()
-            accountRow.assertIsFocused()
+        }
+        val editor = tag("editor")
+        val reset = text("Reset usage")
+        val row = text("active@example.test")
+        fun open(openMode: InputMode) {
+            onIdle { mode = openMode }
+            if (openMode == InputMode.Keyboard) {
+                reset.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
+            } else {
+                editor.focus(assertSuccess = false).assertIsFocused()
+                reset.assertIsNotFocused().performClick()
+            }
+            text("Cancel").assertIsDisplayed()
+        }
+        fun assertReturn(target: SemanticsNodeInteraction, returnMode: InputMode) {
+            if (returnMode == InputMode.Keyboard) {
+                target.assertIsFocused()
+            } else {
+                target.assertIsNotFocused()
+                onIdle { mode = InputMode.Keyboard }
+                target.assertIsNotFocused()
+            }
+        }
+        val modes = listOf(InputMode.Touch, InputMode.Keyboard)
+        for (openMode in modes) {
+            for (returnMode in modes) {
+                open(openMode)
+                onIdle { windowFocused = false }
+                text("Cancel").performClick()
+                text("Cancel").assertDoesNotExist()
+                reset.assertIsNotFocused()
+                onIdle {
+                    mode = returnMode
+                    windowFocused = true
+                }
+                assertReturn(reset, returnMode)
+                if (openMode == InputMode.Touch && returnMode == InputMode.Touch) {
+                    editor.assertIsFocused()
+                }
+
+                open(openMode)
+                confirmResetDialog()
+                text("Resetting…").assertIsNotFocused()
+                onIdle { mode = returnMode }
+                row.assertIsNotFocused()
+                onIdle { state = accountsState(account.copy(subscriptionResetCredits = 0L)) }
+                reset.assertDoesNotExist()
+                assertReturn(row, returnMode)
+                onIdle { state = accountsState(account) }
+                reset.assertIsNotFocused()
+            }
         }
     }
 
     @Test
-    fun resetUsesCurrentInputModeAfterCancelAndAfterSpendingTheLastCredit() =
-        compose.withKeyboardInput {
-            val account = account(resetCredits = 1L)
-            var state by mutableStateOf(accountsState(account))
-            var mode by mutableStateOf(InputMode.Touch)
-            var windowFocused by mutableStateOf(true)
-            val input = testInputModeManager({ mode })
-            compose.setOkouContent {
-                val window = LocalWindowInfo.current
-                CompositionLocalProvider(
-                    LocalInputModeManager provides input,
-                    LocalWindowInfo provides
-                        object : WindowInfo by window {
-                            override val isWindowFocused: Boolean
-                                get() = windowFocused
-                        },
-                ) {
-                    Column {
-                        BasicTextField(rememberTextFieldState("Draft"), Modifier.testTag("editor"))
-                        TestModelAccounts(
-                            state,
-                            resetAccount = { state = state.copy(resetting = setOf(it.id)) },
-                        )
-                    }
-                }
-            }
-            val editor = tag("editor")
-            val reset = text("Reset usage")
-            val row = text("active@example.test")
-            fun open(openMode: InputMode) {
-                onIdle { mode = openMode }
-                if (openMode == InputMode.Keyboard) {
-                    reset.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
-                } else {
-                    editor.focus(assertSuccess = false).assertIsFocused()
-                    reset.assertIsNotFocused().performClick()
-                }
-                text("Cancel").assertIsDisplayed()
-            }
-            fun assertReturn(target: SemanticsNodeInteraction, returnMode: InputMode) {
-                if (returnMode == InputMode.Keyboard) {
-                    target.assertIsFocused()
-                } else {
-                    target.assertIsNotFocused()
-                    onIdle { mode = InputMode.Keyboard }
-                    target.assertIsNotFocused()
-                }
-            }
-            val modes = listOf(InputMode.Touch, InputMode.Keyboard)
-            for (openMode in modes) {
-                for (returnMode in modes) {
-                    open(openMode)
-                    onIdle { windowFocused = false }
-                    text("Cancel").performClick()
-                    text("Cancel").assertDoesNotExist()
-                    reset.assertIsNotFocused()
-                    onIdle {
-                        mode = returnMode
-                        windowFocused = true
-                    }
-                    assertReturn(reset, returnMode)
-                    if (openMode == InputMode.Touch && returnMode == InputMode.Touch) {
-                        editor.assertIsFocused()
-                    }
+    @KeyboardInput
+    fun resetReturnFollowsReconnectButRetiresOnAccountRemovalOrSettingsExit() {
+        val account = account()
+        var state by mutableStateOf(accountsState(account))
+        var interactive by mutableStateOf(true)
+        setModelAccounts(
+            state = { state },
+            interactive = { interactive },
+            resetAccount = { state = state.copy(resetting = setOf(it.id)) },
+        )
+        val reset = text("Reset usage")
+        reset.focus().press(Key.Enter)
+        text("Cancel").assertIsDisplayed()
+        onIdle { state = accountsState() }
+        text("Cancel").assertDoesNotExist()
+        onIdle { state = accountsState(account) }
+        reset.assertIsNotFocused()
 
-                    open(openMode)
-                    confirmResetDialog()
-                    text("Resetting…").assertIsNotFocused()
-                    onIdle { mode = returnMode }
-                    row.assertIsNotFocused()
-                    onIdle { state = accountsState(account.copy(subscriptionResetCredits = 0L)) }
-                    reset.assertDoesNotExist()
-                    assertReturn(row, returnMode)
-                    onIdle { state = accountsState(account) }
-                    reset.assertIsNotFocused()
-                }
-            }
-        }
+        reset.focus().press(Key.Enter)
+        confirmResetDialog()
+        text("Resetting…").assertExists()
+        onIdle { interactive = false }
+        onIdle { state = accountsState(account) }
+        reset.assertIsNotFocused()
+        onIdle { interactive = true }
+        reset.assertIsNotFocused()
 
-    @Test
-    fun resetReturnFollowsReconnectButRetiresOnAccountRemovalOrSettingsExit() =
-        compose.withKeyboardInput {
-            val account = account()
-            var state by mutableStateOf(accountsState(account))
-            var interactive by mutableStateOf(true)
-            setModelAccounts(
-                state = { state },
-                interactive = { interactive },
-                resetAccount = { state = state.copy(resetting = setOf(it.id)) },
-            )
-            val reset = text("Reset usage")
-            reset.focus().press(Key.Enter)
-            text("Cancel").assertIsDisplayed()
-            onIdle { state = accountsState() }
-            text("Cancel").assertDoesNotExist()
-            onIdle { state = accountsState(account) }
-            reset.assertIsNotFocused()
-
-            reset.focus().press(Key.Enter)
-            confirmResetDialog()
-            text("Resetting…").assertExists()
-            onIdle { interactive = false }
-            onIdle { state = accountsState(account) }
-            reset.assertIsNotFocused()
-            onIdle { interactive = true }
-            reset.assertIsNotFocused()
-
-            reset.focus().press(Key.Enter)
-            text("Cancel").assertIsDisplayed()
-            onIdle { state = accountsState(account.copy(needsReconnect = true)) }
-            text("Cancel").assertDoesNotExist()
-            text("Reconnect").assertIsFocused()
-        }
+        reset.focus().press(Key.Enter)
+        text("Cancel").assertIsDisplayed()
+        onIdle { state = accountsState(account.copy(needsReconnect = true)) }
+        text("Cancel").assertDoesNotExist()
+        text("Reconnect").assertIsFocused()
+    }
 
     @Test
     fun settingsFeedbackShowsNoticesForNothingToResetNoCreditAndFailure() =

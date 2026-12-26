@@ -34,70 +34,70 @@ class WorkspaceChooserApplication : TestOkouApplication() {
 )
 internal class WorkspaceChooserRootTest : MainActivityFixture() {
     @Test
-    fun settingsOpensOnTheCurrentWorkspaceAndRestoresTheTrigger() =
-        compose.withKeyboardInput(recreate = true) {
-            waitAvatar(CURRENT_WORKSPACE)
-            desc("Settings").performClick()
-            // The row under the Workspace header, not the option in its menu.
-            val trigger = node(hasText(CURRENT_WORKSPACE) and !isSelectable())
-            trigger.focusAndEnter()
-            val current = awaitCurrentOption()
-            val target = option(TARGET_WORKSPACE)
-            current.assertDisplayedAndFocused().assertIsSelected()
-            option("Workspace 0").assertIsNotDisplayed()
-            current.press(Key.DirectionDown)
-            target.assertIsFocused().assertIsNotSelected()
-            current.assertIsSelected()
-            target.press(Key.DirectionUp)
-            current.assertIsFocused().press(Key.Enter)
-            text(label(R.string.auth_switch_workspace)).assertDoesNotExist()
-            trigger.assertIsFocused()
-        }
+    @KeyboardInput
+    fun settingsOpensOnTheCurrentWorkspaceAndRestoresTheTrigger() {
+        waitAvatar(CURRENT_WORKSPACE)
+        desc("Settings").performClick()
+        // The row under the Workspace header, not the option in its menu.
+        val trigger = node(hasText(CURRENT_WORKSPACE) and !isSelectable())
+        trigger.focusAndEnter()
+        val current = awaitCurrentOption()
+        val target = option(TARGET_WORKSPACE)
+        current.assertDisplayedAndFocused().assertIsSelected()
+        option("Workspace 0").assertIsNotDisplayed()
+        current.press(Key.DirectionDown)
+        target.assertIsFocused().assertIsNotSelected()
+        current.assertIsSelected()
+        target.press(Key.DirectionUp)
+        current.assertIsFocused().press(Key.Enter)
+        text(label(R.string.auth_switch_workspace)).assertDoesNotExist()
+        trigger.assertIsFocused()
+    }
 
     @Test
-    fun pendingKeepsTheRowWidthAndFailureStaysVisibleWithKeyboardFocus() =
-        compose.withKeyboardInput(recreate = true) {
-            val allowFailure = CompletableDeferred<Unit>()
-            val avatar = waitAvatar(CURRENT_WORKSPACE)
-            val authentication = auth()
-            val select = authentication.selectAction
-            var attempts = 0
-            compose.runOnIdle {
-                authentication.selectAction = { session, id ->
-                    if (++attempts == 1) {
-                        allowFailure.await()
-                        error("Fixture rejected activation")
-                    }
-                    select(session, id)
+    @KeyboardInput
+    fun pendingKeepsTheRowWidthAndFailureStaysVisibleWithKeyboardFocus() {
+        val allowFailure = CompletableDeferred<Unit>()
+        val avatar = waitAvatar(CURRENT_WORKSPACE)
+        val authentication = auth()
+        val select = authentication.selectAction
+        var attempts = 0
+        compose.runOnIdle {
+            authentication.selectAction = { session, id ->
+                if (++attempts == 1) {
+                    allowFailure.await()
+                    error("Fixture rejected activation")
                 }
-            }
-            try {
-                avatar.focusAndEnter()
-                val current = awaitCurrentOption()
-                val target = option(TARGET_WORKSPACE)
-                current.assertIsFocused().press(Key.DirectionDown)
-                val targetLabel = unmergedText(TARGET_WORKSPACE)
-                val initialBounds = targetLabel.bounds()
-                target.assertIsFocused().press(Key.Enter)
-                val matcher = hasContentDescription(label(R.string.auth_switch_workspace_pending))
-                compose.waitUntilExactlyOneExists(matcher, 5_000)
-                current.assertIsSelected().assertIsNotEnabled()
-                target.assertIsNotSelected().assertIsNotEnabled()
-                val pendingBounds = targetLabel.bounds()
-                val expectedLeft = initialBounds.right - initialBounds.left
-                assertEquals(expectedLeft, pendingBounds.right - pendingBounds.left)
-                allowFailure.complete(Unit)
-                awaitLabel(label(R.string.auth_switch_workspace_failed), 5_000).assertIsDisplayed()
-                option("Workspace 47").assertIsNotDisplayed()
-                current.assertIsSelected()
-                target.assertIsFocused().press(Key.Enter)
-                waitAvatar(TARGET_WORKSPACE).assertIsFocused()
-                compose.runOnIdle { assertEquals(2, attempts) }
-            } finally {
-                allowFailure.complete(Unit)
-                compose.runOnUiThread { authentication.selectAction = select }
+                select(session, id)
             }
         }
+        try {
+            avatar.focusAndEnter()
+            val current = awaitCurrentOption()
+            val target = option(TARGET_WORKSPACE)
+            current.assertIsFocused().press(Key.DirectionDown)
+            val targetLabel = unmergedText(TARGET_WORKSPACE)
+            val initialBounds = targetLabel.bounds()
+            target.assertIsFocused().press(Key.Enter)
+            val matcher = hasContentDescription(label(R.string.auth_switch_workspace_pending))
+            compose.waitUntilExactlyOneExists(matcher, 5_000)
+            current.assertIsSelected().assertIsNotEnabled()
+            target.assertIsNotSelected().assertIsNotEnabled()
+            val pendingBounds = targetLabel.bounds()
+            val expectedLeft = initialBounds.right - initialBounds.left
+            assertEquals(expectedLeft, pendingBounds.right - pendingBounds.left)
+            allowFailure.complete(Unit)
+            awaitLabel(label(R.string.auth_switch_workspace_failed), 5_000).assertIsDisplayed()
+            option("Workspace 47").assertIsNotDisplayed()
+            current.assertIsSelected()
+            target.assertIsFocused().press(Key.Enter)
+            waitAvatar(TARGET_WORKSPACE).assertIsFocused()
+            compose.runOnIdle { assertEquals(2, attempts) }
+        } finally {
+            allowFailure.complete(Unit)
+            compose.runOnUiThread { authentication.selectAction = select }
+        }
+    }
 
     @Test
     fun chooserRefreshesPendingInvitationsJoinsAndCreatesWorkspaces() {

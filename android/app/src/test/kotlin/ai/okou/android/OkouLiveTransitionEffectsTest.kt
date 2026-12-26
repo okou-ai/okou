@@ -528,56 +528,56 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
     }
 
     @Test
-    fun videoViewerDoesNotStealFocusOnInteractivityReversalAfterPreservedEntry() =
-        compose.withKeyboardInput {
-            var interactive by mutableStateOf(true)
-            var preserve by mutableStateOf(false)
-            var mountRead = false
-            val preview =
-                ArtifactPreviewState(
-                    id = "video-1",
-                    item = ArtifactItem("video-1", "Clip", ArtifactKind.Video, null),
-                    problem = ArtifactProblem.Unavailable,
+    @KeyboardInput
+    fun videoViewerDoesNotStealFocusOnInteractivityReversalAfterPreservedEntry() {
+        var interactive by mutableStateOf(true)
+        var preserve by mutableStateOf(false)
+        var mountRead = false
+        val preview =
+            ArtifactPreviewState(
+                id = "video-1",
+                item = ArtifactItem("video-1", "Clip", ArtifactKind.Video, null),
+                problem = ArtifactProblem.Unavailable,
+            )
+        renderStaticLayer("Video viewer layer", { interactive }) {
+            Column(Modifier.fillMaxSize()) {
+                Button({}, Modifier.testTag("sibling")) { Text("Sibling") }
+                VideoViewerPage(
+                    source = ViewerMediaSource.Artifact(preview, model = null),
+                    description = "Clip",
+                    modifier = Modifier.size(360.dp, 400.dp),
+                    active = true,
+                    paging = false,
+                    autoPlay = false,
+                    animationScale = 0f,
+                    pagingFocus =
+                        ViewerPagingFocus(
+                            actions = listOf(CustomAccessibilityAction("Next") { true }),
+                            focusForPaging = true,
+                            preserveEntryFocus = {
+                                // Simulate focus reservation changing between mount and
+                                // effect.
+                                if (!mountRead) {
+                                    mountRead = true
+                                    false
+                                } else {
+                                    preserve
+                                }
+                            },
+                        ),
                 )
-            renderStaticLayer("Video viewer layer", { interactive }) {
-                Column(Modifier.fillMaxSize()) {
-                    Button({}, Modifier.testTag("sibling")) { Text("Sibling") }
-                    VideoViewerPage(
-                        source = ViewerMediaSource.Artifact(preview, model = null),
-                        description = "Clip",
-                        modifier = Modifier.size(360.dp, 400.dp),
-                        active = true,
-                        paging = false,
-                        autoPlay = false,
-                        animationScale = 0f,
-                        pagingFocus =
-                            ViewerPagingFocus(
-                                actions = listOf(CustomAccessibilityAction("Next") { true }),
-                                focusForPaging = true,
-                                preserveEntryFocus = {
-                                    // Simulate focus reservation changing between mount and
-                                    // effect.
-                                    if (!mountRead) {
-                                        mountRead = true
-                                        false
-                                    } else {
-                                        preserve
-                                    }
-                                },
-                            ),
-                    )
-                }
             }
-            updateAndSettle { preserve = true }
-            tag("sibling").focus().assertIsFocused()
-
-            updateAndSettle {
-                preserve = false
-                interactive = false
-            }
-            updateAndSettle { interactive = true }
-            val _ = desc("Clip").assertIsNotFocused()
         }
+        updateAndSettle { preserve = true }
+        tag("sibling").focus().assertIsFocused()
+
+        updateAndSettle {
+            preserve = false
+            interactive = false
+        }
+        updateAndSettle { interactive = true }
+        val _ = desc("Clip").assertIsNotFocused()
+    }
 
     @Test
     fun twoPaneBreakpointCrossingKeepsDetailLiveSurfaceUninterruptedAndRespectsGenuineExits() {

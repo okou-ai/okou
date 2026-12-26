@@ -245,7 +245,7 @@ internal class MailAppIntegrationTest : MailAppPanelFixture() {
             }
         }
 
-    private fun checkReconnectFocus(deleteDraft: Boolean) = compose.withKeyboardInput {
+    private fun checkReconnectFocus(deleteDraft: Boolean) {
         withConnectorAuthorization({
             it.addAccount("gmail", CONNECTOR_GMAIL_ACCOUNT, "Draft mailbox")
         }) { _, authorization ->
@@ -270,10 +270,12 @@ internal class MailAppIntegrationTest : MailAppPanelFixture() {
     }
 
     @Test
+    @KeyboardInput
     fun closingReconnectSheetRestoresKeyboardFocusToReconnectButton() =
         checkReconnectFocus(deleteDraft = false)
 
     @Test
+    @KeyboardInput
     fun closingReconnectSheetAfterDraftDeletedSkipsUnattachedFocusRestore() =
         checkReconnectFocus(deleteDraft = true)
 }

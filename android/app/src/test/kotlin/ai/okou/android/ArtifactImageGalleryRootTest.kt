@@ -391,7 +391,8 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun removedResourceReturnsKeyboardFocusToTheNextArtifact() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun removedResourceReturnsKeyboardFocusToTheNextArtifact() {
         val fixture = installGallery()
         val opened = fixture.galleryImages.first()
         openChatResources(fixture, opened.title, awaitImg = true)
@@ -405,14 +406,16 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    @KeyboardInput
     fun chatResourcesHandsOffFocusWhenAnInFlightRefreshRemovesTheOpeningRow() =
         verifyResourceFocusAfterRefresh(moveFocus = false)
 
     @Test
+    @KeyboardInput
     fun chatResourcesKeepsManualFocusWhenAnInFlightRefreshRemovesTheOpeningRow() =
         verifyResourceFocusAfterRefresh(moveFocus = true)
 
-    private fun verifyResourceFocusAfterRefresh(moveFocus: Boolean) = compose.withKeyboardInput {
+    private fun verifyResourceFocusAfterRefresh(moveFocus: Boolean) {
         val releaseRefresh = CountDownLatch(1)
         releaseLatches(releaseRefresh) {
             val fixture = installGallery()
