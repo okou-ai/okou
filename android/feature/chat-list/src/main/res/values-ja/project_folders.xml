@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="composer_use_project">このプロジェクトを使用</string>
+    <string name="composer_create_on_first_send">最初のメッセージを送信するとプロジェクトが作成されます。</string>
+    <string name="project_folder">パソコンのフォルダ</string>
+    <string name="project_folder_optional">任意</string>
+    <string name="project_folder_choose_computer">パソコンを選択</string>
+    <string name="project_folder_choose">フォルダを選択</string>
+    <string name="project_folder_my">自分のパソコン</string>
+    <string name="project_folder_shared">自分と共有中</string>
+    <string name="project_folder_search">パソコンを検索</string>
+    <string name="project_folder_loading">読み込み中…</string>
+    <string name="project_folder_offline">オフライン</string>
+    <string name="project_folder_none">利用できるパソコンがありません。フォルダなしでプロジェクトを作成できます。</string>
+    <string name="project_folder_load_computers">パソコンを読み込めませんでした。</string>
+    <string name="project_folder_path">フォルダのパス</string>
+    <string name="project_folder_open">フォルダを開く</string>
+    <string name="project_folder_up">親フォルダ</string>
+    <string name="project_folder_select">「%1$s」を選択</string>
+    <string name="project_folder_clear">フォルダの選択を解除</string>
+    <string name="project_folder_empty">サブフォルダはありません</string>
+    <string name="project_folder_truncated">一部のフォルダが表示されていない可能性があります。他のフォルダはパスを入力して開けます。</string>
+    <string name="project_folder_permanent">作成後にフォルダを変更または解除することはできません。</string>
+    <string name="project_folder_discard">プロジェクト名とフォルダの選択が破棄されます。</string>
+    <string name="project_folder_access">アクセス権がありません。他のパソコンを選ぶかフォルダの選択を解除してください。</string>
+    <string name="project_folder_denied">フォルダを開く権限がありません。</string>
+    <string name="project_folder_missing">フォルダが見つかりません。パスを確認してください。</string>
+    <string name="project_folder_disconnected">読み込めません。接続を確認して再試行してください。</string>
+    <string name="project_folder_unsupported">パソコンのOkouを更新してください。</string>
+    <string name="project_folder_invalid">このパスは使用できません。他のフォルダを選択してください。</string>
+</resources>

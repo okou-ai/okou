@@ -340,6 +340,7 @@ fun <P : Any> SettingsSheet(
     secure: Boolean = false,
     contentHandlesHorizontalPadding: Boolean = false,
     containerColor: Color = OkouSheetDefaults.containerColor,
+    confirmBack: (() -> Boolean)? = confirmDismiss,
     content: @Composable ColumnScope.(P) -> Unit,
 ) {
     // A popup host can stay unmounted until its first message arrives.
@@ -389,6 +390,7 @@ fun <P : Any> SettingsSheet(
         dismissible = dismissible,
         fullScreen = fullScreen,
         confirmDismiss = confirmDismiss,
+        confirmBack = confirmBack,
         snackbar =
             modalFeedback?.let {
                 { width, above ->

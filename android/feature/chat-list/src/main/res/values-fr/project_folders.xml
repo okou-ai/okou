@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="composer_use_project">Utiliser ce projet</string>
+    <string name="composer_create_on_first_send">Le projet sera créé à l’envoi de votre premier message.</string>
+    <string name="project_folder">Dossier sur l’ordinateur</string>
+    <string name="project_folder_optional">Facultatif</string>
+    <string name="project_folder_choose_computer">Choisir un ordinateur</string>
+    <string name="project_folder_choose">Choisir un dossier</string>
+    <string name="project_folder_my">Mes ordinateurs</string>
+    <string name="project_folder_shared">Partagés avec moi</string>
+    <string name="project_folder_search">Rechercher un ordinateur</string>
+    <string name="project_folder_loading">Chargement…</string>
+    <string name="project_folder_offline">Hors ligne</string>
+    <string name="project_folder_none">Aucun ordinateur disponible. Vous pouvez créer un projet sans dossier.</string>
+    <string name="project_folder_load_computers">Impossible de charger les ordinateurs.</string>
+    <string name="project_folder_path">Chemin du dossier</string>
+    <string name="project_folder_open">Ouvrir le dossier</string>
+    <string name="project_folder_up">Dossier parent</string>
+    <string name="project_folder_select">Choisir « %1$s »</string>
+    <string name="project_folder_clear">Effacer le choix du dossier</string>
+    <string name="project_folder_empty">Aucun sous-dossier</string>
+    <string name="project_folder_truncated">Certains dossiers peuvent manquer. Saisissez un chemin pour en ouvrir un autre.</string>
+    <string name="project_folder_permanent">Après la création du projet, vous ne pourrez plus changer ni retirer le dossier.</string>
+    <string name="project_folder_discard">Le nom du projet et le choix du dossier seront perdus.</string>
+    <string name="project_folder_access">Accès perdu. Choisissez un autre ordinateur ou effacez le choix du dossier.</string>
+    <string name="project_folder_denied">Vous n’avez pas accès à ce dossier.</string>
+    <string name="project_folder_missing">Dossier introuvable. Vérifiez le chemin.</string>
+    <string name="project_folder_disconnected">Lecture impossible. Vérifiez la connexion et réessayez.</string>
+    <string name="project_folder_unsupported">Mettez à jour Okou sur cet ordinateur pour parcourir les dossiers.</string>
+    <string name="project_folder_invalid">Chemin non valide. Choisissez un autre dossier.</string>
+</resources>

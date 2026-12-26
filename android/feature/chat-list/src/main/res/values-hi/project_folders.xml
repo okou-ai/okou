@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="composer_use_project">इस प्रोजेक्ट का उपयोग करें</string>
+    <string name="composer_create_on_first_send">आपका पहला संदेश भेजते ही प्रोजेक्ट बन जाएगा।</string>
+    <string name="project_folder">कंप्यूटर का फ़ोल्डर</string>
+    <string name="project_folder_optional">वैकल्पिक</string>
+    <string name="project_folder_choose_computer">कंप्यूटर चुनें</string>
+    <string name="project_folder_choose">फ़ोल्डर चुनें</string>
+    <string name="project_folder_my">मेरे कंप्यूटर</string>
+    <string name="project_folder_shared">मेरे साथ शेयर किए गए</string>
+    <string name="project_folder_search">कंप्यूटर खोजें</string>
+    <string name="project_folder_loading">लोड हो रहा है…</string>
+    <string name="project_folder_offline">ऑफ़लाइन</string>
+    <string name="project_folder_none">कोई कंप्यूटर उपलब्ध नहीं है। आप बिना फ़ोल्डर के प्रोजेक्ट बना सकते हैं।</string>
+    <string name="project_folder_load_computers">कंप्यूटर लोड नहीं हो सके।</string>
+    <string name="project_folder_path">फ़ोल्डर पथ</string>
+    <string name="project_folder_open">फ़ोल्डर खोलें</string>
+    <string name="project_folder_up">पैरेंट फ़ोल्डर</string>
+    <string name="project_folder_select">“%1$s” चुनें</string>
+    <string name="project_folder_clear">फ़ोल्डर का चयन हटाएँ</string>
+    <string name="project_folder_empty">कोई सबफ़ोल्डर नहीं</string>
+    <string name="project_folder_truncated">कुछ फ़ोल्डर शायद न दिखें। कोई और फ़ोल्डर खोलने के लिए पथ डालें।</string>
+    <string name="project_folder_permanent">प्रोजेक्ट बनाने के बाद आप फ़ोल्डर बदल या हटा नहीं सकते।</string>
+    <string name="project_folder_discard">प्रोजेक्ट का नाम और फ़ोल्डर का चयन हट जाएगा।</string>
+    <string name="project_folder_access">अब इस कंप्यूटर की अनुमति नहीं है। दूसरा चुनें या फ़ोल्डर का चयन हटाएँ।</string>
+    <string name="project_folder_denied">इस फ़ोल्डर को खोलने की अनुमति नहीं है।</string>
+    <string name="project_folder_missing">फ़ोल्डर नहीं मिला। पथ जाँचें।</string>
+    <string name="project_folder_disconnected">फ़ोल्डर पढ़े नहीं जा सके। कनेक्शन जाँचकर फिर प्रयास करें।</string>
+    <string name="project_folder_unsupported">फ़ोल्डर देखने के लिए कंप्यूटर पर Okou अपडेट करें।</string>
+    <string name="project_folder_invalid">इस पथ का उपयोग नहीं हो सकता। दूसरा फ़ोल्डर चुनें।</string>
+</resources>

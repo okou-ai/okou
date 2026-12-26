@@ -85,6 +85,7 @@ fun RenameTextField(
     placeholder: String? = null,
     submit: (() -> Unit)? = null,
     inputTransformation: InputTransformation? = null,
+    focusOnOpen: Boolean = true,
 ) {
     val focus = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
@@ -115,7 +116,7 @@ fun RenameTextField(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = inputVerticalPadding),
     )
     LaunchedEffect(input) {
-        focus.requestFocus()
+        if (focusOnOpen) focus.requestFocus()
         // Window teardown can collapse a selection after the editor has lost focus.
         input.restoreFormSelection(retainedSelection())
         input.collectFocusedSelection({ focused }, retainSelection)

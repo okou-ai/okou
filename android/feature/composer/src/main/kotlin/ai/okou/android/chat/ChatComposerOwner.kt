@@ -1665,6 +1665,8 @@ internal class ChatComposerOwner(
                                         SendRequestVariant4DestinationVariant3Kind.NEW_PROJECT,
                                         newProjectOperationId(store.wallMillis()),
                                         choice.projectName,
+                                        connectionId = choice.folder?.connectionId,
+                                        path = choice.folder?.path,
                                     )
                                 choice.projectId != null ->
                                     SendRequestVariant4DestinationVariant2(

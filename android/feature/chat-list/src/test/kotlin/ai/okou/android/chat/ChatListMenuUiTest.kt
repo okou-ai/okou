@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue as IndicatorValue
+import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -507,6 +508,225 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
             text("Create").performScrollTo().assertIsDisplayed().performClick()
             compose.runOnIdle { assertEquals("Field notes", submitted) }
         }
+
+    @Test
+    fun failedBrowseBlocksThePreviousFolderUntilRetryThenClearKeepsTheInferredName() {
+        val editor = ProjectCreationEditor(restoreFocus = false)
+        val reads = mutableListOf<String?>()
+        val computer =
+            ProjectComputer(
+                "host",
+                "Studio",
+                true,
+                false,
+                ai.okou.android.core.ui.R.drawable.okou_ic_computer,
+            )
+        val computers =
+            ProjectComputers(listOf(computer), failed = false, denied = false, retry = {}) {
+                host,
+                path ->
+                assertEquals("host", host)
+                val firstAtlasRead = path == "/home/Atlas" && path !in reads
+                reads += path
+                when {
+                    firstAtlasRead -> FolderRead.Failure.Disconnected
+                    path == null || path == "/home" ->
+                        FolderRead.Listing("/home", "/", "/home", listOf("/home/Atlas"), false)
+                    else -> FolderRead.Listing(path, "/home", "/home", emptyList(), false)
+                }
+            }
+        compose.setOkouContent {
+            CreateProjectDialog(editor, null, computers = computers, create = {}, dismiss = {})
+        }
+        text("Computer folder").performClick()
+        text("Studio").performClick()
+        text("Select “home”").assertIsEnabled()
+        text("Atlas").performClick()
+        text("Select “home”").assertIsNotEnabled()
+        text("Try again").performClick()
+        text("No subfolders").assertIsDisplayed()
+        text("Select “Atlas”").assertIsEnabled()
+        text("~").performClick()
+        text("Atlas").performClick()
+        text("Select “Atlas”").performClick()
+        desc("Project name").assertTextContains("Atlas").assertIsNotFocused()
+        text("~/Atlas").assertIsDisplayed()
+        text("You can’t change or remove the folder after creating the project.")
+            .assertIsDisplayed()
+        desc("Clear folder").performClick()
+        desc("Project name").assertTextContains("Atlas")
+        onIdle {
+            assertNull(editor.folder)
+            assertEquals(listOf(null, "/home/Atlas", "/home/Atlas", "/home", "/home/Atlas"), reads)
+        }
+    }
+
+    @Test
+    fun incompleteListingAllowsOpeningAnExactPathWithoutSelectingItsTrimmedSibling() {
+        val editor = ProjectCreationEditor(restoreFocus = false)
+        val computer =
+            ProjectComputer(
+                "host",
+                "Studio",
+                false,
+                false,
+                ai.okou.android.core.ui.R.drawable.okou_ic_computer,
+            )
+        val computers =
+            ProjectComputers(listOf(computer), false, false, {}) { _, path ->
+                if (path == null) FolderRead.Listing("/home", "/", "/home", emptyList(), true)
+                else FolderRead.Listing(path, "/home", "/home", emptyList(), false)
+            }
+        compose.setOkouContent {
+            CreateProjectDialog(editor, null, computers = computers, create = {}, dismiss = {})
+        }
+        text("Computer folder").performClick()
+        text("Studio").performClick()
+        text("Some folders may be missing. Enter a path to open another folder.")
+            .assertIsDisplayed()
+        text("No subfolders").assertDoesNotExist()
+        desc("Folder path").performClick()
+        desc("Folder path").performTextReplacement("/home/Atlas ")
+        text("Open folder").performClick()
+        text("Select “Atlas ”").assertIsNotEnabled()
+        text("This path can’t be used for a project. Choose another folder.").assertIsDisplayed()
+    }
+
+    @Test
+    fun draftProjectConfirmsTheFolderWithoutChangingAnEnteredName() {
+        val editor = ProjectCreationEditor(restoreFocus = false, initialName = "Field notes")
+        val computer =
+            ProjectComputer(
+                "studio",
+                "Studio",
+                false,
+                false,
+                ai.okou.android.core.ui.R.drawable.okou_ic_computer,
+            )
+        val computers =
+            ProjectComputers(listOf(computer), false, false, {}) { _, _ ->
+                FolderRead.Listing("/home/Atlas", "/home", "/home", emptyList(), false)
+            }
+        var selected: Pair<String, ProjectFolder?>? = null
+        compose.setOkouContent {
+            ProjectDestinationDialog(
+                editor,
+                computers,
+                selectedName = null,
+                selectedFolder = null,
+                select = { name, folder -> selected = name to folder },
+                dismiss = {},
+            )
+        }
+        text("Use this name").assertIsEnabled()
+        text("Computer folder").performClick()
+        text("Studio").performClick()
+        text("Select “Atlas”").performClick()
+        text("~/Atlas").assertIsDisplayed()
+        text("The project will be created when you send your first message.").assertExists()
+        onIdle { assertNull(selected) }
+        text("Use this project").performClick()
+        onIdle {
+            assertEquals(
+                "Field notes" to ProjectFolder("studio", "/home/Atlas", "/home", "Studio"),
+                selected,
+            )
+        }
+    }
+
+    @Test
+    fun aShareRevokedDuringCreationHidesThePathAndKeepsTheName() {
+        val store = ViewModelStore()
+        try {
+            val service =
+                FakeChatListService().apply {
+                    createProjectWrite = { throw httpError(404) }
+                }
+            val chats = store.testModel {
+                listOnlyModel(
+                    service = service,
+                    cache = InMemoryChatListCache(),
+                    identity =
+                        WorkspaceIdentity(
+                            "https://api.okou.ai/",
+                            "user-a",
+                            "session-a",
+                            "org-a",
+                            "member",
+                        ),
+                    dispatcher = Dispatchers.Unconfined,
+                    readDetail = { null },
+                )
+            }
+            val names = store.testModel { WorkspaceNamePresentation() }
+            names.openProjectCreation(restoreFocus = false)
+            val computer =
+                ProjectComputer(
+                    "host",
+                    "Studio",
+                    true,
+                    false,
+                    ai.okou.android.core.ui.R.drawable.okou_ic_computer,
+                )
+            var devices by mutableStateOf(listOf(computer))
+            compose.setOkouContent {
+                ProjectCreationHost(
+                    chats,
+                    names,
+                    null,
+                    chats.uiState.collectAsState(),
+                    workspaceReady = true,
+                ) {
+                    ProjectComputers(
+                        devices,
+                        failed = false,
+                        denied = false,
+                        retry = { devices = emptyList() },
+                    ) { _, _ ->
+                        FolderRead.Listing("/home/Atlas", "/home", "/home", emptyList(), false)
+                    }
+                }
+            }
+            desc("Project name").performTextReplacement("Field notes")
+            text("Computer folder").performClick()
+            text("Studio").performClick()
+            text("Select “Atlas”").performClick()
+            text("~/Atlas").assertIsDisplayed()
+            text("Create").performClick()
+            text("~/Atlas").assertDoesNotExist()
+            text("Create").assertIsNotEnabled()
+            desc("Clear folder").performClick()
+            desc("Project name").assertTextContains("Field notes")
+            text("Create").assertIsEnabled()
+        } finally {
+            store.clear()
+        }
+    }
+
+    @Test
+    fun revokedFolderCannotBeSubmittedOrSilentlyDropped() {
+        val editor = ProjectCreationEditor(restoreFocus = false, initialName = "Field notes")
+        editor.selectFolder(ProjectFolder("host", "/private", "/home", "Studio"))
+        val computers =
+            ProjectComputers(emptyList(), failed = false, denied = false, retry = {}) { _, _ ->
+                error("Revoked computer cannot be opened")
+            }
+        var submitted: String? = null
+        compose.setOkouContent {
+            CreateProjectDialog(
+                editor,
+                null,
+                computers = computers,
+                create = { submitted = it },
+                dismiss = {},
+            )
+        }
+        text("/private").assertDoesNotExist()
+        text("Create").assertIsNotEnabled()
+        desc("Clear folder").performClick()
+        text("Create").assertIsEnabled().performClick()
+        onIdle { assertEquals("Field notes", submitted) }
+    }
 
     @Test
     fun projectDeleteDialogHostDisablesWhileBusyAndClosesWhenHidden() {

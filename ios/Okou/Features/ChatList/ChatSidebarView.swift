@@ -62,11 +62,11 @@ struct ChatSidebarView: View {
 
   private struct ProjectEditor {
     let dialog: OkouNameDialog.Request
-    /// The Project being renamed; nil names a new one.
-    let projectID: String?
+    let projectID: String
   }
 
   @State private var projectEditor: ProjectEditor?
+  @State private var creatingProject = false
   @State private var membershipThread: ChatThread?
   @State private var deletingProject: ChatProject?
   @State private var projectAction: Task<Void, Never>?
@@ -202,6 +202,10 @@ struct ChatSidebarView: View {
       ).frame(width: 0, height: 0)
     }
     .chatProjectMembershipPicker(workspace: store, thread: $membershipThread)
+    .sheet(isPresented: $creatingProject) {
+      ChatProjectSheet(workspace: store, thread: nil)
+        .id(ObjectIdentifier(store))
+    }
     .alert(
       "Delete project?",
       isPresented: Binding(
@@ -269,7 +273,11 @@ struct ChatSidebarView: View {
       threadFilter: threadFilter,
       hasUnreadChats: hasUnreadForMarkAll == true, markingAllRead: listStatus.markingAllRead,
       updatingChats: !mutations.updatingThreads.isEmpty, needsUpgrade: actionStatus.needsUpgrade,
-      newProject: { showEditor(creationEditor) })
+      newProject: showNewProject)
+  }
+
+  private func showNewProject() {
+    creatingProject = true
   }
 
   /// For you is always the list's first row, whatever the chats below it are doing.
@@ -418,27 +426,12 @@ struct ChatSidebarView: View {
       projectID: project.id)
   }
 
-  /// A new Project joins the end of the Projects, unfolded, as the web's Create Project does.
-  private var creationEditor: ProjectEditor {
-    ProjectEditor(
-      dialog: OkouNameDialog.Request(
-        title: String(localized: "New project"),
-        placeholder: String(localized: "Project name"), name: "",
-        maximumLength: 120, accessibilityIdentifier: "project-name"),
-      projectID: nil)
-  }
-
   private func saveProjectName(_ name: String) {
     guard let request = projectEditor else { return }
     projectEditor = nil
     projectAction?.cancel()
     projectAction = Task {
-      let saved =
-        if let projectID = request.projectID {
-          await store.projects.rename(projectID, name: name)
-        } else {
-          await store.projects.create(name: name) != nil
-        }
+      let saved = await store.projects.rename(request.projectID, name: name)
       guard !Task.isCancelled, !saved else { return }
       projectEditor = ProjectEditor(
         dialog: OkouNameDialog.Request(

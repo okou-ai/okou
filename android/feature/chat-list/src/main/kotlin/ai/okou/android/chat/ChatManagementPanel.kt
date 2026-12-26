@@ -8,6 +8,7 @@ import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSheetScroll
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.chatlist.R
+import ai.okou.android.okouFormFooterAllowance
 import ai.okou.android.settingsRowClickable
 import ai.okou.android.state.rememberSavedKey
 import androidx.annotation.StringRes
@@ -44,34 +45,45 @@ internal class EditorPage(
     @param:StringRes val title: Int,
     val scroll: SettingsSheetScroll = SettingsSheetScroll.Body,
     val dismissible: Boolean = true,
+    val depth: Int? = null,
     val feedback: SettingsSheetFeedback? = null,
+    val hasFormStatus: Boolean = false,
     val actions: (@Composable () -> Unit)? = null,
     val content: @Composable () -> Unit,
 )
 
 @Composable
-internal fun EditorPanel(page: EditorPage, dismiss: () -> Unit, back: (() -> Unit)? = null) {
+internal fun EditorPanel(
+    page: EditorPage,
+    dismiss: () -> Unit,
+    back: (() -> Unit)? = null,
+    confirmDismiss: (() -> Boolean)? = null,
+) {
     val rootScroll = rememberScrollState()
     SettingsSheet(
         page = page,
         pageKey = { it.title },
         pageDepth = {
-            when {
-                back != null -> 1
-                it.title == UiR.string.chat_manage -> 0
-                else -> null
-            }
+            it.depth
+                ?: when {
+                    back != null -> 1
+                    it.title == UiR.string.chat_manage -> 0
+                    else -> null
+                }
         },
         pageScroll = { it.scroll },
         pageRetainedScroll = { if (it.title == UiR.string.chat_manage) rootScroll else null },
         title = stringResource(page.title),
         onDismiss = dismiss,
+        confirmDismiss = confirmDismiss,
+        confirmBack = null,
         onBack = back,
         dismissible = page.dismissible,
         animateSize = true,
         pinActions = true,
         actionSpacing = OkouFormLayout.GroupGap,
         feedback = page.feedback,
+        actionStatusHeight = if (page.hasFormStatus) okouFormFooterAllowance() else 0.dp,
         actions = page.actions,
     ) {
         it.content()

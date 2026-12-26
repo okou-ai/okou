@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="composer_use_project">이 프로젝트 사용</string>
+    <string name="composer_create_on_first_send">첫 메시지를 보낼 때 프로젝트가 생성됩니다.</string>
+    <string name="project_folder">컴퓨터 폴더</string>
+    <string name="project_folder_optional">선택 사항</string>
+    <string name="project_folder_choose_computer">컴퓨터 선택</string>
+    <string name="project_folder_choose">폴더 선택</string>
+    <string name="project_folder_my">내 컴퓨터</string>
+    <string name="project_folder_shared">나와 공유됨</string>
+    <string name="project_folder_search">컴퓨터 검색</string>
+    <string name="project_folder_loading">불러오는 중…</string>
+    <string name="project_folder_offline">오프라인</string>
+    <string name="project_folder_none">사용 가능한 컴퓨터가 없습니다. 폴더 없이도 프로젝트를 만들 수 있습니다.</string>
+    <string name="project_folder_load_computers">컴퓨터를 불러올 수 없습니다.</string>
+    <string name="project_folder_path">폴더 경로</string>
+    <string name="project_folder_open">폴더 열기</string>
+    <string name="project_folder_up">상위 폴더</string>
+    <string name="project_folder_select">“%1$s” 선택</string>
+    <string name="project_folder_clear">폴더 선택 해제</string>
+    <string name="project_folder_empty">하위 폴더 없음</string>
+    <string name="project_folder_truncated">일부 폴더가 표시되지 않을 수 있습니다. 다른 폴더는 경로를 입력해 여세요.</string>
+    <string name="project_folder_permanent">프로젝트를 만든 후에는 폴더를 변경하거나 해제할 수 없습니다.</string>
+    <string name="project_folder_discard">프로젝트 이름 및 폴더 선택이 취소됩니다.</string>
+    <string name="project_folder_access">컴퓨터에 접근할 수 없습니다. 다른 컴퓨터를 선택하거나 폴더 선택을 해제하세요.</string>
+    <string name="project_folder_denied">폴더를 열 권한이 없습니다.</string>
+    <string name="project_folder_missing">폴더를 찾을 수 없습니다. 경로를 확인하세요.</string>
+    <string name="project_folder_disconnected">폴더를 읽을 수 없습니다. 연결을 확인하고 다시 시도하세요.</string>
+    <string name="project_folder_unsupported">폴더를 탐색하려면 컴퓨터의 Okou를 업데이트하세요.</string>
+    <string name="project_folder_invalid">이 경로를 사용할 수 없습니다. 다른 폴더를 선택하세요.</string>
+</resources>

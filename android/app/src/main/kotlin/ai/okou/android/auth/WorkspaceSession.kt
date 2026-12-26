@@ -12,6 +12,7 @@ import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.api.generated.ChatMessageSearchResponseResultsItemMatchedMessageRole
 import ai.okou.android.api.generated.CreateConversationShareRequest
+import ai.okou.android.api.generated.CreateProjectRequest
 import ai.okou.android.api.generated.CreateThreadRequest
 import ai.okou.android.api.generated.FollowupSuggestionFollowupKind
 import ai.okou.android.api.generated.FollowupSuggestionStatus
@@ -696,8 +697,8 @@ private constructor(
     override suspend fun deleteThread(threadId: String, eventId: String) =
         api.deleteThread(threadId, eventId)
 
-    override suspend fun createProject(projectId: String, name: String, fromThreadId: String?) =
-        api.createProject(projectId, name, fromThreadId).asConfirmedProject(projectId)
+    override suspend fun createProject(request: CreateProjectRequest) =
+        api.createProject(request).asConfirmedProject(request.id)
 
     override suspend fun projectDetail(projectId: String) =
         api.projectDetail(projectId).asConfirmedProject(projectId)

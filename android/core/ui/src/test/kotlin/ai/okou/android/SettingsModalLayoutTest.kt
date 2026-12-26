@@ -941,10 +941,16 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
     @Test
     fun wideCenteredModalSeparatesOutsideDismissAndEscapeFromSystemBack() {
         val modal = ModalState()
+        val allowDismiss = mutableStateOf(false)
         lateinit var window: Window
         compose.setOkouContent {
             if (modal.open.value)
-                SettingsModal(onDismiss = modal.onDismiss, onBack = modal.onBack()) { centered ->
+                SettingsModal(
+                    onDismiss = modal.onDismiss,
+                    onBack = modal.onBack(),
+                    confirmDismiss = { allowDismiss.value },
+                    confirmBack = null,
+                ) { centered ->
                     check(centered)
                     CaptureDialogWindow { window = it }
                     Text(
@@ -962,7 +968,10 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
         compose.runOnIdle { assertSame(initialDialog, ShadowDialog.getLatestDialog()) }
 
         // Outside tap and hardware Escape both invoke onDismiss rather than onBack.
-        compose.runOnIdle { modal.subpage.value = true }
+        compose.runOnIdle {
+            allowDismiss.value = true
+            modal.subpage.value = true
+        }
         text("Subpage").assertIsDisplayed()
         tapOutside(window)
         tag("modal-content").assertDoesNotExist()

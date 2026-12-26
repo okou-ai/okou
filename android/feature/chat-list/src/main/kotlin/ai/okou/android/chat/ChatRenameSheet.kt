@@ -11,7 +11,6 @@ import ai.okou.android.normalizedRenameName
 import ai.okou.android.restoreFocusIfKeyboard
 import androidx.annotation.StringRes
 import androidx.compose.foundation.text.input.InputTransformation
-import androidx.compose.foundation.text.input.maxLengthReject
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
@@ -20,11 +19,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-
-const val ComposerProjectNameInputLimit = 256
-
-private val ComposerProjectNameInput =
-    InputTransformation.maxLengthReject(ComposerProjectNameInputLimit)
 
 internal enum class RenameStatus {
     Editing,
@@ -192,81 +186,7 @@ internal fun RenameProjectDialog(
     }
 }
 
-/** Names a new project for the first-send destination without creating it immediately. */
-@Composable
-fun CreateProjectNameDialog(
-    editor: ProjectCreationEditor,
-    create: (String) -> Unit,
-    dismiss: () -> Unit,
-) {
-    CreateProjectDialog(
-        editor = editor,
-        phase = null,
-        create = create,
-        dismiss = dismiss,
-        useNameOnly = true,
-    )
-}
-
-/** iOS names a new project in the same dialog. */
-@Composable
-internal fun CreateProjectDialog(
-    editor: ProjectCreationEditor,
-    phase: ProjectCreatePhase?,
-    canSubmit: Boolean = true,
-    create: (String) -> Unit,
-    dismiss: () -> Unit,
-    useNameOnly: Boolean = false,
-) {
-    val busy = phase?.inProgress == true || phase == ProjectCreatePhase.Confirmed
-    val field = editor.field
-    val confirmEnabled = canSubmit && !busy && field.input.text.isNotBlank()
-    val failed = phase == ProjectCreatePhase.Rejected || phase == ProjectCreatePhase.Unconfirmed
-    val notice =
-        when {
-            failed -> R.string.chat_project_create_failed
-            phase == ProjectCreatePhase.Checking -> R.string.chat_project_create_checking_status
-            else -> null
-        }
-    val idleLabel =
-        stringResource(
-            when {
-                useNameOnly -> R.string.composer_use_project_name
-                editor.fromThreadId != null -> R.string.chat_project_create_and_move
-                else -> UiR.string.okou_action_create
-            },
-        )
-    val creatingLabel = stringResource(UiR.string.okou_action_creating)
-    val checkingLabel = stringResource(UiR.string.chat_project_checking)
-    val submit: () -> Unit = {
-        if (confirmEnabled) field.submitProjectName()?.let(create)
-    }
-    OkouConfirmationDialog(
-        title = stringResource(R.string.chat_project_create),
-        confirm = idleLabel,
-        onDismiss = dismiss,
-        onConfirm = submit,
-        confirmEnabled = confirmEnabled,
-        dismissEnabled = !busy,
-        pendingConfirmLabel =
-            if (phase == ProjectCreatePhase.Checking) checkingLabel else creatingLabel,
-        confirmPending = busy,
-    ) {
-        WorkspaceNameFormBody(
-            field,
-            stringResource(R.string.chat_project_name),
-            readOnly = busy,
-            validation = projectNameError(field),
-            projectName = true,
-            notice = notice,
-            noticeIsError = failed,
-            submit = submit,
-            inputTransformation = ComposerProjectNameInput.takeIf { useNameOnly },
-        )
-    }
-}
-
-private fun projectNameError(field: WorkspaceNameField): RenameFieldError? =
+internal fun projectNameError(field: WorkspaceNameField): RenameFieldError? =
     if (
         field.overlongSubmission != null &&
             field.overlongSubmission == normalizedRenameName(field.input.text)
@@ -275,7 +195,7 @@ private fun projectNameError(field: WorkspaceNameField): RenameFieldError? =
     else null
 
 @Composable
-private fun WorkspaceNameFormBody(
+internal fun WorkspaceNameFormBody(
     field: WorkspaceNameField,
     label: String,
     readOnly: Boolean,
@@ -286,6 +206,8 @@ private fun WorkspaceNameFormBody(
     submit: () -> Unit,
     saveFailure: String? = null,
     inputTransformation: InputTransformation? = null,
+    showLabel: Boolean = false,
+    focusOnOpen: Boolean = true,
 ) {
     val requiredMessage = stringResource(UiR.string.okou_name_required)
     val lengthMessage =
@@ -304,8 +226,9 @@ private fun WorkspaceNameFormBody(
         retainSelection = { field.focusedSelection = it },
         readOnly = readOnly,
         modifier = Modifier.testTag("name_dialog_field"),
-        // The dialog's title says what is named; the field only prompts for it, as on iOS.
-        placeholder = label,
+        showLabel = showLabel,
+        focusOnOpen = focusOnOpen,
+        placeholder = label.takeUnless { showLabel },
         message = validationMessage ?: notice?.let { stringResource(it) },
         hasError = validationMessage != null || noticeIsError,
         supportReferences = listOfNotNull(requiredMessage, lengthMessage, saveFailure),

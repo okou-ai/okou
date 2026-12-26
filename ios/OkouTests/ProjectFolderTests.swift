@@ -1,0 +1,141 @@
+import ChatData
+import ChatDataTestSupport
+import Foundation
+import Synchronization
+import XCTest
+
+@testable import Okou
+
+@MainActor
+final class ProjectFolderTests: XCTestCase {
+  func testOnlyConfirmedAbsoluteFoldersCanBecomeBindings() throws {
+    let host = UUID()
+    for path in [
+      "", "relative", "~/Project", "/x\n", "/a\rb", "/a\0b", "/Atlas ", "/Atlas\u{FEFF}",
+      "/" + String(repeating: "😀", count: 512)
+    ] {
+      XCTAssertNil(ChatProjectFolder(connectionID: host, path: path))
+    }
+    var draft = ProjectCreationDraft()
+    let folder = try XCTUnwrap(ChatProjectFolder(connectionID: host, path: "/Users/you/Atlas"))
+    draft.select(folder, on: "Mac", home: "/Users/you")
+    XCTAssertEqual(draft.displayPath, "~/Atlas")
+    XCTAssertEqual(draft.name, "Atlas")
+    draft.name = "Field notes"
+    let root = try XCTUnwrap(ChatProjectFolder(connectionID: host, path: "/"))
+    draft.select(root, on: "Mac", home: "/Users/you")
+    XCTAssertEqual(draft.name, "Field notes")
+    draft.revoke(host)
+    XCTAssertFalse(draft.canCreate)
+    draft.clearFolder()
+    XCTAssertTrue(draft.canCreate)
+    XCTAssertNil(draft.folder)
+    XCTAssertEqual(draft.name, "Field notes")
+  }
+
+  func testFolderRowsAndBindingsKeepDistinctBytesForEquivalentNames() throws {
+    let host = UUID()
+    let first = ComputerFolderListing.Directory(name: "é", path: "/é")
+    let second = ComputerFolderListing.Directory(name: "e\u{301}", path: "/e\u{301}")
+    XCTAssertEqual(first.path, second.path)
+    XCTAssertNotEqual(first.id, second.id)
+    XCTAssertNotEqual(
+      try XCTUnwrap(ChatProjectFolder(connectionID: host, path: first.path)),
+      try XCTUnwrap(ChatProjectFolder(connectionID: host, path: second.path)))
+  }
+
+  func testBrowseRequestsHomeAndEncodesOnePath() throws {
+    let initial = try ComputerFileSearch.directoryRequest(nil)
+    XCTAssertTrue(
+      try XCTUnwrap(String(data: initial, encoding: .utf8)).hasPrefix(
+        "GET /v1/fs/list HTTP/1.1\r\n"))
+    let request = try ComputerFileSearch.directoryRequest("/a b+c&d/中 ")
+    XCTAssertTrue(
+      try XCTUnwrap(String(data: request, encoding: .utf8)).hasPrefix(
+        "GET /v1/fs/list?path=/a%20b%2Bc%26d/%E4%B8%AD%20 HTTP/1.1\r\n"))
+  }
+
+  func testDirectoryResponseRetainsParentAndTruncationAndReportsReadFailure() throws {
+    let body =
+      #"{"path":"/home","parentPath":"/","homePath":"/home","directories":[{"name":"Atlas","path":"/home/Atlas"}],"truncated":true}"#
+    let response = "HTTP/1.1 200 OK\r\nContent-Length: \(body.utf8.count)\r\n\r\n" + body
+    let result = try ComputerFileSearch.listing(from: Data(response.utf8))
+    XCTAssertEqual(result.directories.map(\.path), ["/home/Atlas"])
+    XCTAssertEqual(result.parentPath, "/")
+    XCTAssertTrue(result.truncated)
+    let failures: [(Int, FolderReadError)] = [
+      (400, .invalidPath), (403, .denied), (404, .missing), (409, .invalidPath)
+    ]
+    for (status, expected) in failures {
+      let failure = Data("HTTP/1.1 \(status) Error\r\nContent-Length: 0\r\n\r\n".utf8)
+      XCTAssertThrowsError(try ComputerFileSearch.listing(from: failure)) { error in
+        XCTAssertEqual(error as? FolderReadError, expected)
+      }
+    }
+    XCTAssertThrowsError(try ComputerFileSearch.listing(from: Data(response.utf8.dropLast())))
+  }
+
+  func testMissingBoundProjectTargetRefreshesTheSelectedComputer() async throws {
+    let host = UUID()
+    let shared = Mutex(true)
+    let fixture = workspaceStoreFixture { request in
+      if matchesChatRequest(request, method: "GET", path: "/api/remote-devices/directory") {
+        guard shared.withLock({ $0 }) else { return .init(body: #"{"devices":[]}"#) }
+        return .init(
+          body: """
+            {"devices":[{"id":"\(host)","displayName":"Studio","sharedWithMe":true,
+            "connections":[{"id":"\(host)","kind":"standalone","displayName":"Studio"}]}]}
+            """)
+      }
+      guard matchesChatRequest(request, method: "POST", path: "/api/projects") else {
+        throw URLError(.unsupportedURL)
+      }
+      shared.withLock { $0 = false }
+      return .init(
+        status: 404, body: #"{"error":{"code":"NOT_FOUND","message":"Project not found"}}"#)
+    }
+    let workspace = fixture.workspace()
+    defer { workspace.close() }
+    let resources = workspace.settingsResources
+    let computers = resources.remoteDevices.computers
+    let before = try await resources.store.get(computers).value
+    XCTAssertEqual(before.shared.first?.computer.connection?.id, host)
+    let folder = try XCTUnwrap(ChatProjectFolder(connectionID: host, path: "/home/Atlas"))
+    let created = await workspace.projects.create(
+      name: "Field notes", fromThreadID: storeThreadID, folder: folder)
+    XCTAssertNil(created)
+    let after = try await resources.store.get(computers).value
+    XCTAssertTrue(after.shared.isEmpty)
+  }
+
+  func testAnExplicitRetryUsesTheSameIDOnlyForTheSameConnectionAndPath() async throws {
+    let ids = ProjectAttempts()
+    let fixture = workspaceStoreFixture { request in
+      guard matchesChatRequest(request, method: "POST", path: "/api/projects") else {
+        throw URLError(.unsupportedURL)
+      }
+      let fields = try JSONDecoder().decode([String: String].self, from: chatRequestBody(request))
+      let id = try XCTUnwrap(fields["id"])
+      ids.value.withLock { $0.append(id) }
+      return .init(status: 400, body: #"{"error":{"message":"Rejected"}}"#)
+    }
+    let workspace = fixture.workspace()
+    defer { workspace.close() }
+    let host = UUID()
+    let first = try XCTUnwrap(ChatProjectFolder(connectionID: host, path: "/one"))
+    let other = try XCTUnwrap(ChatProjectFolder(connectionID: host, path: "/two"))
+    let switched = try XCTUnwrap(ChatProjectFolder(connectionID: UUID(), path: "/two"))
+    for folder in [first, first, other, switched] {
+      let result = await workspace.projects.create(name: "Design", folder: folder)
+      XCTAssertNil(result)
+    }
+    let writes = ids.value.withLock { $0 }
+    XCTAssertEqual(writes.count, 4)
+    XCTAssertEqual(writes.first, writes.dropFirst().first)
+    XCTAssertEqual(Set(writes).count, 3)
+  }
+}
+
+private final class ProjectAttempts: Sendable {
+  let value = Mutex<[String]>([])
+}

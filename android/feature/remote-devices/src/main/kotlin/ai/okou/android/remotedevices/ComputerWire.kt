@@ -179,7 +179,15 @@ internal suspend fun ComputerStream.requestMetadata() {
 }
 
 // The node closes this stream after its single JSON response.
-internal suspend fun readNodeJson(readChunk: suspend () -> ByteArray, maxBytes: Int): String? {
+internal suspend fun readNodeJson(readChunk: suspend () -> ByteArray, maxBytes: Int): String? =
+    readNodeResponse(readChunk, maxBytes)?.takeIf { it.status == 200 }?.body
+
+internal data class NodeResponse(val status: Int, val body: String)
+
+internal suspend fun readNodeResponse(
+    readChunk: suspend () -> ByteArray,
+    maxBytes: Int,
+): NodeResponse? {
     val response = ByteArrayOutputStream()
     while (true) {
         val chunk = readChunk()
@@ -189,9 +197,9 @@ internal suspend fun readNodeJson(readChunk: suspend () -> ByteArray, maxBytes: 
     }
     val http = response.toByteArray().decodeToString(throwOnInvalidSequence = true)
     val status = http.substringBefore("\r\n").split(' ', limit = 3)
-    if (status.first() !in listOf("HTTP/1.0", "HTTP/1.1") || status.getOrNull(1) != "200")
-        return null
-    return http.substringAfter("\r\n\r\n", missingDelimiterValue = "")
+    if (status.first() !in listOf("HTTP/1.0", "HTTP/1.1")) return null
+    val code = status.getOrNull(1)?.toIntOrNull() ?: return null
+    return NodeResponse(code, http.substringAfter("\r\n\r\n", missingDelimiterValue = ""))
 }
 
 internal suspend fun readMacHost(readChunk: suspend () -> ByteArray): Boolean {

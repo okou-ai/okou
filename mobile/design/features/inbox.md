@@ -453,27 +453,41 @@ silent while preserving in-memory state.
 - **Concurrency:** Pending deletion of one Project blocks only conflicting
   actions on that same Project and hides `Move to project` for its member chats
   until settled, leaving other Projects editable.
-- **Create & rename:** Trim ends and require nonblank input across both
-  platforms; enforce `<= 120` characters on Project names (`New project` and
-  `Rename project`), with no `120`-character client cap on chat titles.
-  - **Android:** `New project` and `Rename project` use the
-    [shared dialog](../shared/components.md#menus-panels-and-confirmation-dialogs)
-    over one outlined field, focused on open, prompting `Project name`
-    (`Project name must be 120 characters or fewer.`), while `Rename chat` opens
-    as a [nested page](#manage-chat) inside `Manage chat` prompting `Chat title`
-    without the `120`-character Project cap. The
-    keyboard's Done submits. Standalone creation shows `Creating…` /
-    `Checking…`, keeps the name on failure (`Couldn’t create the project. Your
-    name is kept.`), replays with the same Project identity if the same trimmed
-    name is resubmitted after an uncertain result, and on confirmation switches
-    to `Chats`, expands the new Project, scrolls to it, and restores keyboard
-    focus to its header. Rename shows `Saving…` and `Couldn’t save. Your changes
-    are kept.` on failure.
-  - **iOS:** `New project`, `Rename project`, and `Rename` (alert title
-    `Rename chat`, placeholder `Chat title`) use a native alert dialog—enforcing
-    the `120`-character cap on `Project name` only—and reopen with the entered
-    name and error message if saving fails. A newly created Project joins the
-    end of the Projects list expanded.
+- **New project** in Inbox and `Create and move` share a
+  [mixed form](../shared/components.md#mixed-form-sheets) with `Project name`
+  and an optional `Computer folder` row. Android uses the adaptive panel and iOS
+  uses an inset-grouped sheet. Opening the form requires no computer access.
+  Trim the name and require 1–120 UTF-16 code units.
+  - Open the folder row to search accessible personal and shared computers.
+    Show offline computers disabled. Use the computer's file service without
+    enabling Agent access. Start at its home directory (`~`) or reopen the
+    selected folder. Make ancestors in the current path tappable and include
+    a parent row and subfolders. If the list is truncated, show an incomplete
+    list notice even when there are no results. Show the empty state only for
+    a complete listing. While a directory is loading or a read error is shown,
+    disable selection of the previous directory. Allow retrying or opening a
+    different folder. Send a typed path as entered, preserving spaces. It must
+    open successfully before the returned path can be selected.
+  - Entering a folder only browses. Select the current folder explicitly to
+    return to the form without reopening the keyboard. Back inside the picker
+    preserves the previous choice.
+    Show the computer and path, a clear action, and a warning that the binding
+    cannot change after creation. Suggest a name from the folder only when the
+    name is blank. Changing or clearing the folder preserves an entered name.
+    Ask before discarding unsaved edits.
+  - On access loss, hide the path and block creation until the user chooses a
+    folder with access or clears it. Submit the computer and absolute path
+    together, or omit both. Preserve the draft on failure. Reuse a pending
+    creation ID only for the same trimmed name, source chat and binding.
+  - Android shows `Creating…` / `Checking…`. Standalone success switches to
+    `Chats`, expands the new Project, scrolls to it and restores keyboard focus
+    to its header. On iOS the new Project joins the list expanded.
+- **Rename** trims input, requires a nonblank name and applies the same length
+  limit to Projects only. Android keeps the single-field
+  [dialog](../shared/components.md#menus-panels-and-confirmation-dialogs) for
+  `Rename project` and the [nested page](#manage-chat) for `Rename chat`. Done
+  submits. Show `Saving…` and keep edits on failure. iOS uses a native alert
+  for either rename and reopens it with the name and error on failure.
 - **Delete Project:** Uses the
   [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs)
   (`"Delete project?"` / `"Your chats will be kept and moved out of this
@@ -498,9 +512,9 @@ actions on the same object and rolling back failed unconfirmed projections.
     focus there for keyboard navigation. Global pin order stays intact across
     moves and Project deletions.
   - **iOS:** Opens a modal picker listing workspace Projects with
-    `Search projects`, `New project` (`folder-plus`, creating and moving the
-    chat via the native name dialog), and `Remove from project` (`folder-minus`)
-    when the chat belongs to a Project.
+    `Search projects`, `New project` (`folder-plus`, opening the same creation
+    form to create and move atomically), and `Remove from project`
+    (`folder-minus`) when the chat belongs to a Project.
 - **Delete chat:** Requires destructive confirmation (`"Delete chat?"` /
   destructive `Delete`, explaining that running tasks stop immediately, linked
   automations pause, and the action cannot be undone). Leaves an open deleted

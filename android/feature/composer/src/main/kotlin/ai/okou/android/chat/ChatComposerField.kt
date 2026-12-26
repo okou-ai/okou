@@ -539,6 +539,7 @@ fun ChatComposerField(
     )
     destinationPicker?.Overlay(
         selected = selectedDestination,
+        unavailable = entry.destinationUnavailable,
         visible =
             canChooseDestination &&
                 state.hasDraft &&

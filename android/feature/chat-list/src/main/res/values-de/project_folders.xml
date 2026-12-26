@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="composer_use_project">Dieses Projekt verwenden</string>
+    <string name="composer_create_on_first_send">Das Projekt wird erstellt, wenn du deine erste Nachricht sendest.</string>
+    <string name="project_folder">Ordner auf dem Computer</string>
+    <string name="project_folder_optional">Optional</string>
+    <string name="project_folder_choose_computer">Computer auswählen</string>
+    <string name="project_folder_choose">Ordner auswählen</string>
+    <string name="project_folder_my">Meine Computer</string>
+    <string name="project_folder_shared">Mit mir geteilt</string>
+    <string name="project_folder_search">Computer suchen</string>
+    <string name="project_folder_loading">Wird geladen…</string>
+    <string name="project_folder_offline">Offline</string>
+    <string name="project_folder_none">Kein Computer verfügbar. Du kannst ein Projekt ohne Ordner erstellen.</string>
+    <string name="project_folder_load_computers">Computer konnten nicht geladen werden.</string>
+    <string name="project_folder_path">Ordnerpfad</string>
+    <string name="project_folder_open">Ordner öffnen</string>
+    <string name="project_folder_up">Übergeordneter Ordner</string>
+    <string name="project_folder_select">„%1$s“ auswählen</string>
+    <string name="project_folder_clear">Ordnerauswahl aufheben</string>
+    <string name="project_folder_empty">Keine Unterordner</string>
+    <string name="project_folder_truncated">Möglicherweise fehlen einige Ordner. Gib einen Pfad ein, um einen anderen Ordner zu öffnen.</string>
+    <string name="project_folder_permanent">Nach dem Erstellen kannst du den Ordner nicht ändern oder entfernen.</string>
+    <string name="project_folder_discard">Projektname und Ordnerauswahl werden verworfen.</string>
+    <string name="project_folder_access">Kein Zugriff mehr. Wähle einen anderen Computer oder hebe die Ordnerauswahl auf.</string>
+    <string name="project_folder_denied">Keine Berechtigung für diesen Ordner.</string>
+    <string name="project_folder_missing">Ordner nicht gefunden. Überprüfe den Pfad.</string>
+    <string name="project_folder_disconnected">Ordner konnten nicht gelesen werden. Prüfe die Verbindung und versuche es erneut.</string>
+    <string name="project_folder_unsupported">Aktualisiere Okou auf dem Computer, um Ordner zu durchsuchen.</string>
+    <string name="project_folder_invalid">Pfad nicht zulässig. Wähle einen anderen Ordner.</string>
+</resources>

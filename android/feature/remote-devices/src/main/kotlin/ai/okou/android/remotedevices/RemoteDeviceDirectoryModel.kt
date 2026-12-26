@@ -13,6 +13,7 @@ import ai.okou.android.isFreshMemorySnapshot
 import ai.okou.android.markContentReadStart
 import ai.okou.android.nextPaneFeedbackOrder
 import ai.okou.android.normalizedRenameName
+import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -210,6 +211,7 @@ class RemoteDeviceDirectoryModel(
     private var open = false
     private var catalogOpen = false
     private var catalogInScope = false
+    private var folderPickerOnly = false
     private var accessAtReadStart = 0
     private var directoryInvalidationVersion = 0L
     private var invalidationVersionAtReadStart = 0L
@@ -437,7 +439,32 @@ class RemoteDeviceDirectoryModel(
             }
         }
 
-    private suspend fun withComputer(
+    suspend fun listFolders(context: Context, hostId: String, path: String?): ComputerFolderResult {
+        val device =
+            uiState.value.devices?.firstOrNull { it.folderHost?.id == hostId }
+                ?: return ComputerFolderResult.Failure.Access
+        return try {
+            withComputer(
+                device.id,
+                { it.folderHost?.id?.takeIf { host -> host == hostId } },
+                interactive = false,
+                ownsContext = { open },
+            ) { access, host, checkOwner ->
+                val result = access.listDirectories(context, host, path, checkOwner)
+                checkOwner()
+                result
+            }
+        } catch (failure: SessionException) {
+            when (failure.failure) {
+                ViewerFailure.Access -> ComputerFolderResult.Failure.Access
+                ViewerFailure.Offline -> ComputerFolderResult.Failure.Offline
+                ViewerFailure.Unsupported -> ComputerFolderResult.Failure.Unsupported
+                ViewerFailure.Disconnected -> ComputerFolderResult.Failure.Disconnected
+            }
+        }
+    }
+
+    private suspend fun <T> withComputer(
         deviceId: String,
         resolve: RemoteDeviceDirectoryUiState.(RemoteDeviceItem) -> String?,
         interactive: Boolean = true,
@@ -445,8 +472,8 @@ class RemoteDeviceDirectoryModel(
         checkActiveOwner: (String) -> Boolean = { ownsContext() },
         beforeReverify: (String) -> Unit = {},
         afterReverify: () -> Unit = {},
-        use: suspend (ComputerSessionAccess, String, suspend () -> Unit) -> Unit,
-    ) {
+        use: suspend (ComputerSessionAccess, String, suspend () -> Unit) -> T,
+    ): T {
         fun resolveCurrentHost(owns: () -> Boolean): String {
             val state = uiState.value
             val device = state.deviceById(deviceId)
@@ -481,7 +508,7 @@ class RemoteDeviceDirectoryModel(
                     throw SessionException(ViewerFailure.Disconnected)
                 }
             }
-            use(access, host, checkOwner)
+            return use(access, host, checkOwner)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -595,8 +622,11 @@ class RemoteDeviceDirectoryModel(
         open: Boolean,
         catalogOpen: Boolean = open,
         catalogInScope: Boolean = catalogOpen,
+        folderPickerOnly: Boolean = false,
     ) {
-        if (open && authorized()) phone?.prepare()
+        val leavingPicker = this.folderPickerOnly && !folderPickerOnly
+        this.folderPickerOnly = open && folderPickerOnly
+        if (open && !folderPickerOnly && authorized()) phone?.prepare()
         val wasOpen = this.open
         val wasCatalogOpen = this.catalogOpen
         val wasActive = wasOpen && foreground
@@ -625,10 +655,9 @@ class RemoteDeviceDirectoryModel(
             cancelActiveReads()
             return
         }
-        if (!wasActive) {
-            directoryRead.refresh()
-            refreshReleasesIfNeeded()
-        } else if (wasCatalogActive && !nowCatalogActive) {
+        if (!wasActive) directoryRead.refresh()
+        if (!folderPickerOnly && (!wasActive || leavingPicker)) refreshReleasesIfNeeded()
+        if (wasCatalogActive && !nowCatalogActive) {
             cancelCloudRead()
         }
         if (nowCatalogActive && !wasCatalogActive) {
@@ -658,7 +687,7 @@ class RemoteDeviceDirectoryModel(
             if (catalogOpen) {
                 cloudRead.refresh()
             }
-            refreshReleasesIfNeeded()
+            if (!folderPickerOnly) refreshReleasesIfNeeded()
         }
     }
 
@@ -1127,6 +1156,12 @@ class RemoteDeviceDirectoryModel(
         val skipHostIds = takeCheckedHostIdsForLoadedDirectory()
         if (catalogOpen) {
             refreshOwnedHostPresences(devices, skipHostIds)
+        } else if (folderPickerOnly) {
+            for (device in devices) {
+                if (device.sharedWithMe) continue
+                val host = device.folderHost ?: continue
+                if (host.id !in skipHostIds) launchHostPresenceProbe(host)
+            }
         } else {
             val targetIds = setOfNotNull(selectedDeviceId, viewer.page.value?.attempt?.deviceId)
             for (device in devices) {

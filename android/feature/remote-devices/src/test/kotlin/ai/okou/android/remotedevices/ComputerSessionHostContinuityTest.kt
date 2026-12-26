@@ -83,6 +83,13 @@ internal class ComputerSessionHostContinuityTest {
             checkOwner: suspend () -> Unit,
         ): List<ChromeProfile> = emptyList()
 
+        override suspend fun listDirectories(
+            context: Context,
+            host: String,
+            path: String?,
+            checkOwner: suspend () -> Unit,
+        ): ComputerFolderResult = error("Unexpected directory read")
+
         override suspend fun searchWorkspaceFiles(
             context: Context,
             host: String,
