@@ -119,7 +119,7 @@ final class ConversationCollectionContent<Content: View> {
     if let prepared, matchesContent(prepared) {
       showContent(prepared, in: cell)
       if let height = prepared.observation.height {
-        didObserveHeight(height, measurement)
+        observeHeight(height, in: cell, measurement: measurement)
       }
     } else {
       prepared?.view.removeFromSuperview()
@@ -139,16 +139,31 @@ final class ConversationCollectionContent<Content: View> {
     }
   }
 
+  private func observeHeight(
+    _ height: CGFloat, in cell: MessageSelectionCell, measurement: Measurement
+  ) {
+    // The native handle extends past the action gap. Let it draw into the clear space above
+    // the icons, but keep oversized content clipped while the collection resizes its row.
+    if case .message(_, _, _, _, _, _, .usageRow, _) = measurement.row.content,
+      input()?.measurements[measurement.row.id] == measurement
+    {
+      cell.clipsToBounds = height > measurement.height
+    }
+    didObserveHeight(height, measurement)
+  }
+
   private func messageConfiguration(
     _ row: ConversationCollectionRow, _ measurement: Measurement,
     _ observation: CellHeightObservation, source: ConversationCollectionView<Content>
   ) -> some UIContentConfiguration {
     let content = source.content(row, source.anchor)
     let scrollActivity = scrollActivity
+    // A reconfigured cell needs its own first reading even when its height hasn't changed.
+    let observationID = ObjectIdentifier(observation)
     let heightReader = MessageHeightReader { [weak self] height in
       observation.height = height
-      guard observation.cell?.representedRowID == row.id else { return }
-      self?.didObserveHeight(height, measurement)
+      guard let cell = observation.cell, cell.representedRowID == row.id else { return }
+      self?.observeHeight(height, in: cell, measurement: measurement)
     }
     return UIHostingConfiguration {
       content
@@ -156,7 +171,7 @@ final class ConversationCollectionContent<Content: View> {
         .fixedSize(horizontal: false, vertical: true)
         // SwiftUI can evaluate this preference on its asynchronous display thread.
         .backgroundPreferenceValue(MessagePreparationPending.self) { @Sendable pending in
-          if !pending { heightReader }
+          if !pending { heightReader.id(observationID) }
         }
         .frame(height: measurement.height, alignment: .topLeading)
         .environment(\.okouAvatarScrollActivity, scrollActivity)
