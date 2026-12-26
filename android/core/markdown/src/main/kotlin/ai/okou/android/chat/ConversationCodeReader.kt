@@ -74,7 +74,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -421,13 +420,11 @@ fun FullCodePage(
     val backFocus = remember { FocusRequester() }
     val input = LocalInputModeManager.current
     var expansionFocused by remember { mutableStateOf(false) }
-    LaunchedWhenInteractive(backFocus) {
-        if (input.inputMode == InputMode.Keyboard) backFocus.requestFocus()
-    }
+    LaunchedWhenInteractive(backFocus) { backFocus.restoreFocusIfKeyboard(input) }
     LaunchedWhenInteractive(wide, expansionFocused) {
         if (!wide && expansionFocused) {
             expansionFocused = false
-            backFocus.requestFocus()
+            backFocus.restoreFocusIfKeyboard(input)
         }
     }
     LaunchedEffect(expanded) { state.afterMove() }

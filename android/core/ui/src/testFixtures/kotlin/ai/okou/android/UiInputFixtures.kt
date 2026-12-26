@@ -5,12 +5,16 @@ import ai.okou.android.web.AuthenticatedWebOpener
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import androidx.annotation.RequiresApi
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.*
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.PlatformTextInputInterceptor
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlin.math.abs
@@ -41,6 +45,33 @@ fun testInputModeManager(
 
 fun keyboardInputModeManager(acceptAllRequests: Boolean = false): InputModeManager =
     testInputModeManager({ InputMode.Keyboard }) { acceptAllRequests || it == InputMode.Keyboard }
+
+val focusReturnModes =
+    listOf(
+        InputMode.Touch to InputMode.Touch,
+        InputMode.Touch to InputMode.Keyboard,
+        InputMode.Keyboard to InputMode.Touch,
+        InputMode.Keyboard to InputMode.Keyboard,
+    )
+
+@Composable
+fun FocusReturnTestContent(
+    mode: InputMode,
+    interactive: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    // Apply the mode with the replacement, before which the outgoing control still owns focus.
+    val input = remember(mode) { testInputModeManager({ mode }) }
+    Column {
+        // Give Android a default focus target distinct from the return target.
+        Button(onClick = {}) { Text("Anchor") }
+        CompositionLocalProvider(
+            LocalInputModeManager provides input,
+            LocalDestinationInteractive provides interactive,
+            content = content,
+        )
+    }
+}
 
 fun recordingWebOpener(openedInApp: MutableList<Pair<HttpUrl, String>>) =
     AuthenticatedWebOpener(

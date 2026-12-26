@@ -27,6 +27,8 @@ import ai.okou.android.feature.settings.R
 import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberOkouHaptics
+import ai.okou.android.rememberSettingsMenuFocus
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.state.rememberSavedEnum
 import ai.okou.android.state.rememberSavedKey
 import androidx.compose.foundation.layout.Column
@@ -49,8 +51,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -342,23 +342,14 @@ private fun ModelForm(
     val efforts = model?.efforts.orEmpty()
     val fastMultiplier = model?.fastMultiplier
     val modelFocus = remember { FocusRequester() }
-    var effortFocused by remember { mutableStateOf(false) }
-    var speedFocused by remember { mutableStateOf(false) }
     // With a hardware keyboard the form opens on its first row, and a pick comes back to it.
     val inputMode = LocalInputModeManager.current
     var placed by remember { mutableStateOf(false) }
     LaunchedWhenInteractive(placed) {
-        if (placed && inputMode.inputMode == InputMode.Keyboard) modelFocus.requestFocus()
+        if (placed) modelFocus.restoreFocusIfKeyboard(inputMode)
     }
-    // Capture focus before Compose detaches a hidden control.
-    val restoreFocus = efforts.isEmpty() && effortFocused || fastMultiplier == null && speedFocused
-    LaunchedWhenInteractive(efforts.isEmpty(), fastMultiplier == null, restoreFocus) {
-        if (restoreFocus) {
-            effortFocused = false
-            speedFocused = false
-            if (!modelFocus.requestFocus()) backFocus.requestFocus()
-        }
-    }
+    val effortFocus = rememberSettingsMenuFocus(efforts.isNotEmpty(), modelFocus, backFocus)
+    val speedFocus = rememberSettingsMenuFocus(fastMultiplier != null, modelFocus, backFocus)
     SettingsGroup {
         OkouValueRow(
             stringResource(R.string.settings_model_row),
@@ -390,9 +381,8 @@ private fun ModelForm(
                 selected = effort.takeIf { it in efforts } ?: model.defaultEffort ?: efforts[0],
                 optionLabel = { stringResource(it.title) },
                 onSelect = selectEffort,
-                modifier =
-                    Modifier.onFocusChanged { effortFocused = it.isFocused }
-                        .testTag("chat-model-effort"),
+                modifier = Modifier.testTag("chat-model-effort"),
+                focusState = effortFocus,
                 contentPadding = OkouListDefaults.RowContentPadding,
             )
         }
@@ -404,9 +394,8 @@ private fun ModelForm(
                 selected = speed,
                 optionLabel = { stringResource(it.title) },
                 onSelect = { selectFast(it == ModelSpeed.Fast) },
-                modifier =
-                    Modifier.onFocusChanged { speedFocused = it.isFocused }
-                        .testTag("chat-model-speed"),
+                modifier = Modifier.testTag("chat-model-speed"),
+                focusState = speedFocus,
                 contentPadding = OkouListDefaults.RowContentPadding,
             )
         }

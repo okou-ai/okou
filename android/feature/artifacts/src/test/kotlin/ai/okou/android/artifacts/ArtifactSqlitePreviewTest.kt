@@ -11,6 +11,7 @@ import android.text.format.Formatter
 import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
 import androidx.compose.runtime.*
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -496,29 +497,45 @@ internal class ArtifactSqlitePreviewTest : ArtifactPreviewFixture() {
     }
 
     @Test
-    fun tableDetailFindDismissalRestoresTriggerFocusInKeyboardMode() {
-        val keyboardInput = keyboardInputModeManager()
+    fun tableDetailFindRestoresTriggerFocusUsingDismissalMode() {
+        var mode by mutableStateOf(InputMode.Touch)
         withTouchMode(false) {
             compose.activityRule.scenario.recreate()
             renderTablePage(
                 "focus.sqlite",
                 tableSchema("focus_tbl", col("name")),
                 rows = listOf(listOf(txt("Alpha")), listOf(txt("Beta"))),
-                inputMode = keyboardInput,
+                inputMode = testInputModeManager({ mode }),
             )
 
             compose.awaitTag("artifact_sqlite_find_button")
             val findButton = compose.tag("artifact_sqlite_find_button")
-            findButton.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-            findButton.performKeyInput { pressKey(Key.Enter) }
+            for ((opening, returning) in focusReturnModes) {
+                compose.runOnIdle { mode = opening }
+                if (opening == InputMode.Keyboard) {
+                    findButton
+                        .performSemanticsAction(SemanticsActions.RequestFocus)
+                        .assertIsFocused()
+                    findButton.performKeyInput { pressKey(Key.Enter) }
+                } else findButton.assertIsNotFocused().performClick()
 
-            compose.awaitTag("artifact_find_input")
-            val findInput = compose.tag("artifact_find_input")
-            compose.waitUntilAsserts { findInput.assertIsFocused() }
-            findInput.performKeyInput { pressKey(Key.Escape) }
+                compose.awaitTag("artifact_find_input")
+                val findInput = compose.tag("artifact_find_input")
+                compose.waitUntilAsserts { findInput.assertIsFocused() }
+                compose.runOnIdle { mode = returning }
+                if (returning == InputMode.Keyboard)
+                    findInput.performKeyInput { pressKey(Key.Escape) }
+                else closeFind()
 
-            compose.awaitTag("artifact_sqlite_find_button")
-            compose.waitUntilAsserts { findButton.assertIsFocused() }
+                compose.awaitTag("artifact_sqlite_find_button")
+                if (returning == InputMode.Keyboard) {
+                    compose.waitUntilAsserts { findButton.assertIsFocused() }
+                } else {
+                    findButton.assertIsNotFocused()
+                    compose.runOnIdle { mode = InputMode.Keyboard }
+                    findButton.assertIsNotFocused()
+                }
+            }
         }
     }
 

@@ -66,6 +66,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -635,18 +636,21 @@ fun ViewerOverflowMenu(
     var expanded by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
     var restoreFocus by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    val input = LocalInputModeManager.current
     val panelOpen = overflowActions.panelOpen
     LaunchedWhenInteractive(expanded, panelOpen, restoreFocus) {
         if (!expanded && !panelOpen && restoreFocus) {
             restoreFocus = false
-            focus.requestFocus()
+            focus.restoreFocusIfKeyboard(input)
         }
     }
     Box(modifier) {
         IconButton(
             colors = IconButtonDefaults.iconButtonColors(contentColor = iconColor),
             onClick = {
-                restoreFocus = focused
+                if (focused) focusManager.clearFocus()
+                restoreFocus = true
                 overflowActions.onOpen()
                 expanded = true
             },
