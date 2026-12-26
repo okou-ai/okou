@@ -8,18 +8,16 @@ import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 
 /** One per server draft, shared by Home and Project. Only the journal survives process death. */
-class DraftSyncSession {
+class DraftSyncSession(private val isThread: Boolean = false) {
     private data class Submission(val eventId: String, val localRevision: Long)
 
     private var submission: Submission? = null
-    private var awaitingReplacement = false
     private var patchBase: ComposerDraft? = null
     private var unconfirmedPatch: Write.Patch? = null
     private var lastAcceptedEventId: String? = null
     var readable = false
 
     private fun loaded(document: ComposerDraft) {
-        awaitingReplacement = false
         pendingPatch(null)
         patchBase = document.takeUnless { it["sync"] is JsonObject }
     }
@@ -46,8 +44,7 @@ class DraftSyncSession {
 
     fun submit(draft: EditableComposerDraft, eventId: String): EditableComposerDraft {
         submission =
-            if (awaitingReplacement || protocol(draft) == Protocol.Unread) null
-            else Submission(eventId, draft.revision)
+            if (protocol(draft) == Protocol.Unread) null else Submission(eventId, draft.revision)
         return draft.cleared()
     }
 
@@ -90,31 +87,40 @@ class DraftSyncSession {
             else document.editableContent()
         if (remote == null) return null
         val submitted =
-            sameBase &&
-                (local.resetAfterSend || pendingEventId != null && isSubmitting(pendingEventId))
-        // The plain editor may have independent edits while a forwarded draft is paused.
-        // Only an explicit handoff can combine the two, and only for an unseen document.
+            local.resetAfterSend || pendingEventId != null && isSubmitting(pendingEventId)
+        // An edit started in a blank thread editor is independent of the incoming draft.
+        // Diffing both against the submitted text can delete characters from both.
+        val independentInput = isThread && snapshot != null && (submitted || local.sync == null)
+        // A forwarded document still requires an explicit handoff before it can be combined.
         val separateEdits =
             local.dirty &&
                 !sameBase &&
                 local.structuredParts == null &&
-                remote.structuredParts != null
-        val useRemote = !submitted && (!local.dirty || separateEdits)
+                (independentInput || remote.structuredParts != null)
+        val useRemote = separateEdits || (!local.dirty && !(submitted && sameBase))
         val destination =
-            if (useRemote) local.copy(resetAfterSend = false).refreshed(remote, snapshot)
-            else
-                local.copy(
-                    sync = document.syncForEdit(local),
-                    resetAfterSend = sameBase && local.resetAfterSend,
-                )
+            when {
+                separateEdits ->
+                    EditableComposerDraft(revision = local.revision).refreshed(remote, snapshot)
+                useRemote -> local.copy(resetAfterSend = false).refreshed(remote, snapshot)
+                else ->
+                    local.copy(
+                        sync = document.syncForEdit(local),
+                        resetAfterSend = sameBase && local.resetAfterSend,
+                    )
+            }
         val updated =
-            if (suggestion == null) destination
-            else
-                destination.prependSuggestion(
-                    suggestion,
-                    if (useRemote) document.messageParts() else null,
-                    local.takeIf { separateEdits },
-                ) ?: return null
+            when {
+                suggestion != null ->
+                    destination.prependSuggestion(
+                        suggestion,
+                        if (useRemote) document.messageParts() else null,
+                        local.takeIf { separateEdits },
+                    ) ?: return null
+                separateEdits && local.hasContent ->
+                    destination.appendFollowUp(local).copy(dirty = true)
+                else -> destination
+            }
         // A rejected handoff must not advance the baseline or acknowledge a pending PATCH.
         loaded(document)
         if (!sameBase) submission = null
@@ -127,7 +133,7 @@ class DraftSyncSession {
     ): EditableComposerDraft {
         submission = null
         return original
-            .mergeRejectedWith(current)
+            .appendFollowUp(current)
             .copy(
                 dirty = true,
                 revision = current.revision + 1,
@@ -195,20 +201,14 @@ class DraftSyncSession {
         val snapshot = Json.encodeToJsonElement(confirmed.sync).jsonObject
         // A stale reset returns the other writer's snapshot even in the same epoch.
         // A merged autosave instead returns our own branch for the next local edit.
-        val newEpoch = snapshot["epoch"] != sent.sync?.get("epoch")
-        awaitingReplacement = confirmed.refresh && (write == Write.Reset || newEpoch)
-        if (awaitingReplacement) submission = null
+        val superseded =
+            confirmed.refresh &&
+                (write == Write.Reset || snapshot["epoch"] != sent.sync?.get("epoch"))
+        if (superseded) submission = null
         val edited = current.revision != sent.revision
         return current.copy(
-            sync =
-                when {
-                    !awaitingReplacement -> snapshot
-                    // Edits can start while the reread is in flight. Keep their merge base
-                    // without letting another send claim the superseded draft.
-                    !newEpoch -> current.sync
-                    else -> null
-                },
-            resetAfterSend = current.resetAfterSend && !sent.resetAfterSend && !awaitingReplacement,
+            sync = snapshot.takeUnless { superseded },
+            resetAfterSend = current.resetAfterSend && !sent.resetAfterSend && !superseded,
             dirty = current.dirty && (edited || (sent.resetAfterSend && current.hasContent)),
         )
     }

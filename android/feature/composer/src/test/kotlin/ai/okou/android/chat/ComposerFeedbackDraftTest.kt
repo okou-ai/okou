@@ -266,7 +266,7 @@ internal class ComposerFeedbackDraftTest {
     }
 
     @Test
-    fun mergeRejectedWithPreservesQuotesGapsAndMentionsFromBothDrafts() {
+    fun appendFollowUpPreservesQuotesGapsAndMentionsFromBothDrafts() {
         val rejected =
             Draft(
                 feedbackBlocks = listOf(ComposerFeedbackBlock("fb-1", "Rejected quote", "Note 1")),
@@ -274,7 +274,7 @@ internal class ComposerFeedbackDraftTest {
             )
         val newerMention = mentionAt(4, chat)
         val currentDraft = Draft("New ${chat.displayToken()}", mentions = listOf(newerMention))
-        val merged = rejected.mergeRejectedWith(currentDraft)
+        val merged = rejected.appendFollowUp(currentDraft)
         assertEquals("Rejected quote", merged.feedbackBlocks.single().quote)
         assertEquals("End\n\nNew ${chat.displayToken()}", merged.textGaps[1].text)
         assertEquals(listOf(newerMention.shiftedBy("End\n\n".length)), merged.textGaps[1].mentions)

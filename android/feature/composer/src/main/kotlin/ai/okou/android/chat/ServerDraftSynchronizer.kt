@@ -74,8 +74,8 @@ internal class ServerDraftSynchronizer(
     fun session(key: String) =
         sessions.getOrPut(key) {
             // A pending first send can move to a new workspace owner within the same process.
-            val resumed = if (key == "new:") state.value.journal?.followUp?.sync else null
-            resumed ?: DraftSyncSession()
+            if (key == "new:") state.value.journal?.followUp?.sync ?: DraftSyncSession()
+            else DraftSyncSession(isThread = true)
         }
 
     // Resolve ownership here, while the pending event and its draft session are in sync.
@@ -276,10 +276,9 @@ internal class ServerDraftSynchronizer(
         val marker =
             if (receipt?.refresh == true) {
                 refresh = true
-                // Retire the old marker on a superseded write. A list read started
-                // during the write can already describe the replacement.
-                if (reset || updated.sync == null)
-                    SavedDraftMarker(hasContent = false, order = started)
+                // A superseded signed write drops its base. Retire the old marker, but let
+                // a list read started during the write describe the next draft immediately.
+                if (updated.sync == null) SavedDraftMarker(hasContent = false, order = started)
                 else null
             } else SavedDraftMarker(!reset && draft.hasContent)
         target.publishDraft(changed, marker)

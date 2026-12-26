@@ -522,7 +522,7 @@ internal fun EditableComposerDraft.sendPromptText(
         }
 }
 
-internal fun EditableComposerDraft.mergeRejectedWith(
+internal fun EditableComposerDraft.appendFollowUp(
     currentDraft: EditableComposerDraft,
 ): EditableComposerDraft {
     if (!currentDraft.hasContent) return this

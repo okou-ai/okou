@@ -1830,9 +1830,13 @@ In an existing chat, the signed reset uses the private composer endpoint with
 The server checks that version at commit time. A retry can clear the same
 version after a refresh. Local edits before retry detach the original send.
 If another device saved a replacement, even with identical text, Android
-rereads it without retrying the clear. A follow-up typed during the retry
-or the reread keeps its original merge base within the same epoch. Sending
-that follow-up before the reread completes leaves the replacement alone.
+drops the superseded snapshot and rereads the draft. Input started in the
+blank thread editor is independent of the submitted message. Android shows
+the replacement first, appends the local input after a blank line and saves
+both against the replacement's snapshot. The same rule applies to unsynced
+input without a snapshot on the first signed read, including after a restart.
+Sending before the read completes leaves the unseen draft alone. Edits to a
+loaded draft keep their own base.
 
 Without a signed version, Android compares the message parts and uploaded files with
 the last successful read or PATCH in memory. A changed document cancels
