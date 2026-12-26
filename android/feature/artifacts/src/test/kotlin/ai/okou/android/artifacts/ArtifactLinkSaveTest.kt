@@ -9,6 +9,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -221,6 +222,40 @@ class ArtifactLinkSaveTest {
                 val settled = favorite.state.first { it.phase != ArtifactLinkPhase.Loading }
                 assertEquals(ArtifactAudience.PRIVATE, settled.usable?.audience)
                 assertEquals(failed.draft, settled.draft)
+            }
+        }
+    }
+
+    @Test
+    fun refreshKeepsTheRoleDraftAfterAnUnconfirmedFileOrSiteSave() = runTest {
+        val site = ArtifactLinkSource.SiteAlias("fixture", siteId, id)
+        val file = ArtifactLinkSource.File(id)
+        for (source in listOf(site, file)) {
+            ArtifactsTestApi().use { api ->
+                val patches = AtomicInteger()
+                api.onPath("/api/host/sites/fixture/url") { siteUrlResponse(siteId) }
+                api.onVisibility(id) { request ->
+                    when {
+                        request.method == "PATCH" -> {
+                            patches.incrementAndGet()
+                            MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+                        }
+                        source == file -> filePolicy(id, "public", "viewer")
+                        else -> sitePolicy(id, "public", "viewer", address)
+                    }
+                }
+                val cache = ArtifactLinkCache(api.artifacts.links, backgroundScope, {})
+                val editor = cache.editor(source)
+                editor.load()
+                editor.selectRole(ArtifactAudienceRole.EDITOR)
+                val failed = editor.saveExpectingFailure()
+                assertTrue(failed.accessUnconfirmed)
+
+                assertEquals(ArtifactAudienceRole.VIEWER, editor.load().audienceRole)
+                val recovered = editor.state.value
+                assertEquals(failed.draft, recovered.draft)
+                assertTrue(recovered.canSave)
+                assertEquals(1, patches.get())
             }
         }
     }

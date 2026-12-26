@@ -81,9 +81,11 @@ class ArtifactLinkAccessTest {
                 },
             ) { editor ->
                 editor.refreshReady()
+                editor.select(ArtifactAudience.PRIVATE)
+                assertTrue(editor.state.value.canSave)
                 editor.refresh()
                 val revoked = editor.state.first { it.phase == ArtifactLinkPhase.Unavailable }
-                assertAllNull(revoked.confirmed, revoked.usable)
+                assertAllNull(revoked.confirmed, revoked.usable, revoked.draft)
                 assertFalse(revoked.refreshing)
             }
         }
@@ -110,10 +112,12 @@ class ArtifactLinkAccessTest {
             val editor = editor(api, source)
             val initial = editor.refreshReady()
             assertEquals("https://launch.example.com/", initial.usable?.address?.toString())
+            editor.selectRole(ArtifactAudienceRole.EDITOR)
+            assertTrue(editor.state.value.canSave)
 
             editor.refresh()
             val failed = editor.state.first { it.phase == ArtifactLinkPhase.ReadFailed }
-            assertAllNull(failed.confirmed, failed.usable)
+            assertAllNull(failed.confirmed, failed.usable, failed.draft)
             assertFalse(failed.refreshing)
         }
     }

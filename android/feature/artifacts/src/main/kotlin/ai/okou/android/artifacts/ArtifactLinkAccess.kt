@@ -113,9 +113,8 @@ internal sealed interface ArtifactLinkUpdate {
     ) : ArtifactLinkUpdate
 }
 
-private val ArtifactLink.siteKey: ArtifactPolicyKey?
-    get() =
-        if (siteId != null && artifactId != null) ArtifactPolicyKey(artifactId, siteId) else null
+private val ArtifactLink.managedKey: ArtifactPolicyKey?
+    get() = if (canManage && artifactId != null) ArtifactPolicyKey(artifactId, siteId) else null
 
 class ArtifactLinkAccess
 internal constructor(
@@ -194,7 +193,7 @@ internal constructor(
         onSiteUpdate: SitePolicyListener,
         isCurrent: () -> Boolean,
     ): ArtifactLinkUpdate {
-        val key = ArtifactPolicyKey(checkNotNull(confirmed.artifactId), confirmed.siteId)
+        val key = checkNotNull(confirmed.managedKey)
         // Publish only the final observation, never a precheck between write attempts.
         var observation: SitePolicy? = null
         val saved =
@@ -530,9 +529,8 @@ internal constructor(
     fun refresh() {
         val current = mutable.value
         if (current.busy || current.phase == ArtifactLinkPhase.Loading || current.refreshing) return
-        val background = current.usable != null
         mutable.value =
-            if (background) current.copy(refreshing = true)
+            if (current.usable != null) current.copy(refreshing = true)
             else current.copy(phase = ArtifactLinkPhase.Loading, refreshing = false)
         val requestGeneration = ++generation
         val confirm = beginLinkLookup(source)
@@ -541,7 +539,7 @@ internal constructor(
                 val link = retryArtifactOperation {
                     access.read(source, onSiteUpdate) { key ->
                         if (generation != requestGeneration) return@read
-                        val cached = mutable.value.confirmed?.siteKey
+                        val cached = mutable.value.confirmed?.managedKey
                         if (cached != null && cached != key)
                             mutable.value = ArtifactLinkState(ArtifactLinkPhase.Loading)
                         if (key != null) confirm(key.artifactId)
@@ -549,11 +547,7 @@ internal constructor(
                 }
                 if (generation != requestGeneration) return@launch
                 link.artifactId?.let(confirm)
-                val latest = mutable.value
-                val keepDraft =
-                    if (link.siteId == null) background
-                    else link.siteKey == latest.confirmed?.siteKey
-                val draft = if (keepDraft) latest.refreshedDraft(link) else link.draftFor()
+                val draft = mutable.value.refreshedDraft(link)
                 mutable.value = ArtifactLinkState(ArtifactLinkPhase.Ready, link, draft)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -742,13 +736,10 @@ internal constructor(
 
     private fun ArtifactLinkState.refreshedDraft(link: ArtifactLink): ArtifactAccessDraft {
         val localDraft = draft
-        if (
-            !link.canManage ||
-                confirmed == null ||
-                localDraft == null ||
-                localDraft == confirmed.draftFor()
-        )
+        if (confirmed == null || localDraft == null || localDraft == confirmed.draftFor())
             return link.draftFor()
+        val key = link.managedKey
+        if (key == null || key != confirmed.managedKey) return link.draftFor()
         val base = link.draftFor(localDraft.audience)
         val keepRole =
             link.audienceRole != null &&
