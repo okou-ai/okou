@@ -36,7 +36,7 @@ internal class ComputerToolsTest {
         viewer.open("dev-1", ComputerMode.Desktop)
         val old = checkNotNull(viewer.page.value).attempt
         old.desktop.control = false
-        viewer.open("dev-1", ComputerMode.Desktop, CaptureLimit.Qhd)
+        viewer.open("dev-1", ComputerMode.Desktop, limit = CaptureLimit.Qhd)
         val next = checkNotNull(viewer.page.value).attempt
         assertTrue(next !== old)
         assertEquals(CaptureLimit.Qhd, next.desktop.resolution)

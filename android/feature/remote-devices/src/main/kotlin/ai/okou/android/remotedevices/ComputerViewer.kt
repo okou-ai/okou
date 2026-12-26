@@ -46,7 +46,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -80,22 +79,6 @@ private val ComputerMode.icon: Int
         if (this == ComputerMode.Desktop) R.drawable.okou_ic_desktop_windows
         else UiR.drawable.okou_ic_terminal
 
-/**
- * The remote session a page has open. It belongs to the page and not to the computer's card, so a
- * list can scroll or refresh under the viewer.
- */
-@Composable
-internal fun rememberComputerSessions(
-    model: RemoteDeviceDirectoryModel?,
-    origin: ComputerSessionOrigin,
-    enabled: Boolean,
-): ComputerViewerState {
-    val interactive = enabled && LocalDestinationInteractive.current
-    val viewer = remember(model, origin, interactive) { ComputerViewerState(origin) }
-    DisposableEffect(viewer) { onDispose { viewer.close() } }
-    return viewer
-}
-
 /** The sessions the computer offers now. While its first check runs they are listed but wait. */
 internal fun RemoteDeviceDirectoryUiState.offeredSessions(
     device: RemoteDeviceItem,
@@ -119,7 +102,7 @@ internal fun RemoteDeviceDirectoryUiState.offeredSessions(
 internal fun ComputerSessionActions(
     device: RemoteDeviceItem,
     state: RemoteDeviceDirectoryUiState,
-    sessions: ComputerViewerState,
+    onOpen: (ComputerMode) -> Unit,
     enabled: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -131,7 +114,7 @@ internal fun ComputerSessionActions(
             mode = mode,
             filled = mode == ComputerMode.Desktop,
             enabled = ready && state.sessionHost(device, mode) != null,
-            onClick = { sessions.open(device.id, mode) },
+            onClick = { onOpen(mode) },
             modifier = m,
         )
     }
@@ -152,15 +135,13 @@ internal fun ComputerSessionActions(
     }
 }
 
-/** Shows the session that [sessions] has open, over the page that hosts it. */
+/** Shows the active remote session owned by [model] over the workspace. */
 @Composable
-internal fun ComputerSessionHost(
-    model: RemoteDeviceDirectoryModel,
-    state: RemoteDeviceDirectoryUiState,
-    sessions: ComputerViewerState,
-) {
+fun ComputerSessionHost(model: RemoteDeviceDirectoryModel) {
+    val sessions = model.viewer
+    val page = key(model) { sessions.page.collectAsStateWithLifecycle().value } ?: return
+    val state = key(model) { model.uiState.collectAsStateWithLifecycle().value }
     val resumed = rememberDestinationResumed()
-    val page = key(sessions) { sessions.page.collectAsStateWithLifecycle().value } ?: return
     val attempt = page.attempt
     val mode = attempt.mode
     val device = state.deviceById(attempt.deviceId)
@@ -253,7 +234,9 @@ private fun ComputerViewer(
                 ViewerMenu(
                     switch = null,
                     (session as? DesktopSession)?.takeIf { active != null },
-                    onResolution = { viewer.open(device.id, ComputerMode.Desktop, it) },
+                    onResolution = {
+                        viewer.open(device.id, ComputerMode.Desktop, attempt.origin, it)
+                    },
                 )
             },
         )
@@ -270,7 +253,7 @@ private fun ComputerViewer(
                             )
                         },
                 selection = mode,
-                onSelect = { if (it != mode) viewer.open(device.id, it) },
+                onSelect = { if (it != mode) viewer.open(device.id, it, attempt.origin) },
                 modifier = Modifier.padding(horizontal = OkouSpace.lg, vertical = OkouSpace.sm),
             )
         }
@@ -290,10 +273,10 @@ private fun ComputerViewer(
                         mode == ComputerMode.Desktop &&
                             attempt.desktop.resolution != CaptureLimit.FullHd
                     )
-                        ({ viewer.open(device.id, mode, CaptureLimit.FullHd) })
+                        ({ viewer.open(device.id, mode, attempt.origin, CaptureLimit.FullHd) })
                     else null,
             ) {
-                viewer.open(device.id, mode)
+                viewer.open(device.id, mode, attempt.origin)
             }
             return@Column
         }
@@ -302,7 +285,6 @@ private fun ComputerViewer(
         LaunchedEffect(attempt) {
             viewer.connect(attempt) { acquired ->
                 model.withSession(
-                    viewer = viewer,
                     attempt = attempt,
                     session = session,
                     onHost = acquired,

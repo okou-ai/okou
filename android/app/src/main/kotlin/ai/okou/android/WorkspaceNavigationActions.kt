@@ -419,6 +419,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         chrome.computersReturnFocus.cancel()
         chrome.computersPosition.requestScrollToItem(0)
         state.computersDirectory.reset()
+        models.computers?.closeSession()
         models.computers?.select(null)
         chrome.workflowOpeningRow = null
         chrome.workflowReturnFocus.cancel()

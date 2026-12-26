@@ -24,6 +24,7 @@ import ai.okou.android.chat.workflowRecapConnectorNames
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.feature.settings.R as SettingsR
+import ai.okou.android.remotedevices.ComputerSessionHost
 import ai.okou.android.settings.OpenSourceLicenseDetail
 import ai.okou.android.settings.OpenSourceLicensesList
 import ai.okou.android.settings.OpenSourceLicensesReadStatus
@@ -469,6 +470,7 @@ internal fun WorkspaceOverlayHost(
         isActive = actions::isProjectDraftTargetActive,
         onRecovered = actions::handOffRecoveredProjectDraft,
     )
+    models.computers?.let { ComputerSessionHost(it) }
     // Workflow pages also show feedback from chat operations.
     if (chats != null) {
         val names = models.namePresentation

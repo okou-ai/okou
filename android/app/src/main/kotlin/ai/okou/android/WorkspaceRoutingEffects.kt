@@ -524,6 +524,7 @@ internal fun WorkspaceHubVisibilityEffects(state: WorkspaceState) {
         computers,
         hub.computersHubOpen,
         hub.computersDirectoryVisible,
+        hub.computersCatalogOpen,
         state.computersDirectory,
     )
     WorkspaceSearchLifecycleEffect(
@@ -1513,11 +1514,12 @@ internal fun WorkspaceComputersLifecycle(
     computers: RemoteDeviceDirectoryModel?,
     open: Boolean,
     catalogOpen: Boolean,
+    catalogInScope: Boolean,
     directory: ComputersDirectoryState,
 ) {
     ComputersVisibilityLifecycle(computers, open, directory)
-    LaunchedEffect(computers, open, catalogOpen) {
-        computers?.setOpen(open, catalogOpen)
+    LaunchedEffect(computers, open, catalogOpen, catalogInScope) {
+        computers?.setOpen(open, catalogOpen, catalogInScope)
     }
     if (open) {
         val activity = LocalActivity.current

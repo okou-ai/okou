@@ -1,6 +1,10 @@
 package ai.okou.android.remotedevices
 
 import android.content.Context
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -116,17 +120,17 @@ internal class ComputerSessionOwnershipTest : RemoteDeviceDirectoryFixture() {
 
     private fun TestScope.launchSession(
         h: Harness,
-        viewer: ComputerViewerState,
         deviceId: String,
         mode: ComputerMode,
+        origin: ComputerSessionOrigin,
     ): Pair<ComputerViewerState.Attempt, Job> {
-        viewer.open(deviceId, mode)
+        val viewer = h.model.viewer
+        h.model.openSession(deviceId, mode, origin)
         val attempt = checkNotNull(viewer.page.value).attempt
         val job =
             launch(start = CoroutineStart.UNDISPATCHED) {
                 viewer.connect(attempt) { acquired ->
                     h.model.withSession(
-                        viewer = viewer,
                         attempt = attempt,
                         session = sessionFor(attempt),
                         onHost = acquired,
@@ -155,10 +159,10 @@ internal class ComputerSessionOwnershipTest : RemoteDeviceDirectoryFixture() {
             h.service.listDevicesHandler = { listOf(owned, shared, other) }
             runStep { h.model.setOpen(open = true, catalogOpen = true) }
 
-            val viewer = ComputerViewerState(ComputerSessionOrigin.Catalog)
+            val viewer = h.model.viewer
 
             val (ownedDesktop, ownedDesktopJob) =
-                launchSession(h, viewer, owned.id, ComputerMode.Desktop)
+                launchSession(h, owned.id, ComputerMode.Desktop, ComputerSessionOrigin.Catalog)
             assertEquals("host-desktop", (viewer.page.value as ComputerViewerState.Active).host)
             assertSame(ownedDesktop, viewer.page.value?.attempt)
             assertNotNull(h.ui.recentAccess[owned.id])
@@ -166,14 +170,16 @@ internal class ComputerSessionOwnershipTest : RemoteDeviceDirectoryFixture() {
             runCurrent()
             assertTrue(ownedDesktopJob.isCancelled)
 
-            val (_, ownedTerminalJob) = launchSession(h, viewer, owned.id, ComputerMode.Terminal)
+            val (_, ownedTerminalJob) =
+                launchSession(h, owned.id, ComputerMode.Terminal, ComputerSessionOrigin.Catalog)
             assertEquals("host-terminal", (viewer.page.value as ComputerViewerState.Active).host)
             viewer.close()
             runCurrent()
             assertTrue(ownedTerminalJob.isCancelled)
 
             // Shared devices connect from the list without owner presence probes.
-            val (_, sharedDesktopJob) = launchSession(h, viewer, shared.id, ComputerMode.Desktop)
+            val (_, sharedDesktopJob) =
+                launchSession(h, shared.id, ComputerMode.Desktop, ComputerSessionOrigin.Catalog)
             assertEquals("shared-desktop", (viewer.page.value as ComputerViewerState.Active).host)
             viewer.close()
             runCurrent()
@@ -181,7 +187,8 @@ internal class ComputerSessionOwnershipTest : RemoteDeviceDirectoryFixture() {
 
             // Selecting another device in wide layout does not block a Catalog viewer.
             runStep { h.model.select(other.id) }
-            val (_, sharedTerminalJob) = launchSession(h, viewer, shared.id, ComputerMode.Terminal)
+            val (_, sharedTerminalJob) =
+                launchSession(h, shared.id, ComputerMode.Terminal, ComputerSessionOrigin.Catalog)
             assertEquals("shared-terminal", (viewer.page.value as ComputerViewerState.Active).host)
             viewer.close()
             runCurrent()
@@ -210,12 +217,13 @@ internal class ComputerSessionOwnershipTest : RemoteDeviceDirectoryFixture() {
         h.service.listDevicesHandler = { listOf(device, other) }
         runStep { h.model.setOpen(open = true, catalogOpen = true) }
 
-        val detailViewer = ComputerViewerState(ComputerSessionOrigin.Detail)
-        val (_, noSelectionJob) = launchSession(h, detailViewer, device.id, ComputerMode.Desktop)
+        val viewer = h.model.viewer
+        val (_, noSelectionJob) =
+            launchSession(h, device.id, ComputerMode.Desktop, ComputerSessionOrigin.Detail)
         assertTrue(noSelectionJob.isCompleted)
         assertEquals(
             ViewerFailure.Access,
-            (detailViewer.page.value as ComputerViewerState.Recovery).reason,
+            (viewer.page.value as ComputerViewerState.Recovery).reason,
         )
 
         val resourceNoSelection = runCatching {
@@ -226,11 +234,11 @@ internal class ComputerSessionOwnershipTest : RemoteDeviceDirectoryFixture() {
 
         runStep { h.model.select(other.id) }
         val (_, wrongSelectionJob) =
-            launchSession(h, detailViewer, device.id, ComputerMode.Terminal)
+            launchSession(h, device.id, ComputerMode.Terminal, ComputerSessionOrigin.Detail)
         assertTrue(wrongSelectionJob.isCompleted)
         assertEquals(
             ViewerFailure.Access,
-            (detailViewer.page.value as ComputerViewerState.Recovery).reason,
+            (viewer.page.value as ComputerViewerState.Recovery).reason,
         )
         val resourceWrongSelection = runCatching {
             h.model.observeResources(device.id) {}
@@ -246,25 +254,26 @@ internal class ComputerSessionOwnershipTest : RemoteDeviceDirectoryFixture() {
             h.model.setOpen(open = true, catalogOpen = false)
             h.model.select(device.id)
         }
-        val catalogViewer = ComputerViewerState(ComputerSessionOrigin.Catalog)
-        val (_, closedCatalogJob) = launchSession(h, catalogViewer, device.id, ComputerMode.Desktop)
+        val (_, closedCatalogJob) =
+            launchSession(h, device.id, ComputerMode.Desktop, ComputerSessionOrigin.Catalog)
         assertTrue(closedCatalogJob.isCompleted)
         assertEquals(
             ViewerFailure.Access,
-            (catalogViewer.page.value as ComputerViewerState.Recovery).reason,
+            (viewer.page.value as ComputerViewerState.Recovery).reason,
         )
         assertEquals(0, h.service.reverifyCalls)
 
-        val (_, detailDesktopJob) = launchSession(h, detailViewer, device.id, ComputerMode.Desktop)
-        assertEquals("host-desktop", (detailViewer.page.value as ComputerViewerState.Active).host)
-        detailViewer.close()
+        val (_, detailDesktopJob) =
+            launchSession(h, device.id, ComputerMode.Desktop, ComputerSessionOrigin.Detail)
+        assertEquals("host-desktop", (viewer.page.value as ComputerViewerState.Active).host)
+        viewer.close()
         runCurrent()
         assertTrue(detailDesktopJob.isCancelled)
 
         val (_, detailTerminalJob) =
-            launchSession(h, detailViewer, device.id, ComputerMode.Terminal)
-        assertEquals("host-terminal", (detailViewer.page.value as ComputerViewerState.Active).host)
-        detailViewer.close()
+            launchSession(h, device.id, ComputerMode.Terminal, ComputerSessionOrigin.Detail)
+        assertEquals("host-terminal", (viewer.page.value as ComputerViewerState.Active).host)
+        viewer.close()
         runCurrent()
         assertTrue(detailTerminalJob.isCancelled)
 
@@ -298,19 +307,19 @@ internal class ComputerSessionOwnershipTest : RemoteDeviceDirectoryFixture() {
         h.service.listDevicesHandler = { listOf(device) }
         runStep { h.model.setOpen(open = true, catalogOpen = true) }
 
-        val listViewer = ComputerViewerState(ComputerSessionOrigin.Catalog)
+        val viewer = h.model.viewer
         val (firstList, firstListJob) =
-            launchSession(h, listViewer, device.id, ComputerMode.Terminal)
+            launchSession(h, device.id, ComputerMode.Terminal, ComputerSessionOrigin.Catalog)
         assertTrue(firstListJob.isCompleted)
         assertEquals(
             ViewerFailure.Disconnected,
-            (listViewer.page.value as ComputerViewerState.Recovery).reason,
+            (viewer.page.value as ComputerViewerState.Recovery).reason,
         )
         val (retryList, retryListJob) =
-            launchSession(h, listViewer, device.id, ComputerMode.Terminal)
+            launchSession(h, device.id, ComputerMode.Terminal, ComputerSessionOrigin.Catalog)
         assertSame(firstList.history, retryList.history)
-        assertEquals("host-terminal", (listViewer.page.value as ComputerViewerState.Active).host)
-        listViewer.close()
+        assertEquals("host-terminal", (viewer.page.value as ComputerViewerState.Active).host)
+        viewer.close()
         runCurrent()
         assertTrue(retryListJob.isCancelled)
 
@@ -319,19 +328,18 @@ internal class ComputerSessionOwnershipTest : RemoteDeviceDirectoryFixture() {
             h.model.setOpen(open = true, catalogOpen = false)
             h.model.select(device.id)
         }
-        val detailViewer = ComputerViewerState(ComputerSessionOrigin.Detail)
         val (firstDetail, firstDetailJob) =
-            launchSession(h, detailViewer, device.id, ComputerMode.Desktop)
+            launchSession(h, device.id, ComputerMode.Desktop, ComputerSessionOrigin.Detail)
         assertTrue(firstDetailJob.isCompleted)
         assertEquals(
             ViewerFailure.Disconnected,
-            (detailViewer.page.value as ComputerViewerState.Recovery).reason,
+            (viewer.page.value as ComputerViewerState.Recovery).reason,
         )
         val (retryDetail, retryDetailJob) =
-            launchSession(h, detailViewer, device.id, ComputerMode.Desktop)
+            launchSession(h, device.id, ComputerMode.Desktop, ComputerSessionOrigin.Detail)
         assertSame(firstDetail.desktop, retryDetail.desktop)
-        assertEquals("host-desktop", (detailViewer.page.value as ComputerViewerState.Active).host)
-        detailViewer.close()
+        assertEquals("host-desktop", (viewer.page.value as ComputerViewerState.Active).host)
+        viewer.close()
         runCurrent()
         assertTrue(retryDetailJob.isCancelled)
 
@@ -358,8 +366,9 @@ internal class ComputerSessionOwnershipTest : RemoteDeviceDirectoryFixture() {
             h.service.reverifyHandler = { reverifyGate.await() }
             runStep { h.model.setOpen(open = true, catalogOpen = true) }
 
-            val viewer = ComputerViewerState(ComputerSessionOrigin.Catalog)
-            val (_, job) = launchSession(h, viewer, device.id, ComputerMode.Desktop)
+            val viewer = h.model.viewer
+            val (_, job) =
+                launchSession(h, device.id, ComputerMode.Desktop, ComputerSessionOrigin.Catalog)
             assertTrue(viewer.page.value is ComputerViewerState.Verifying)
             assertEquals(1, h.service.reverifyCalls)
 
@@ -380,7 +389,8 @@ internal class ComputerSessionOwnershipTest : RemoteDeviceDirectoryFixture() {
 
             // Closing while still backgrounded after reverification cancels without dialing.
             reverifyGate = CompletableDeferred()
-            val (_, backgroundJob) = launchSession(h, viewer, device.id, ComputerMode.Terminal)
+            val (_, backgroundJob) =
+                launchSession(h, device.id, ComputerMode.Terminal, ComputerSessionOrigin.Catalog)
             runStep { h.model.foregroundChanged(false) }
             reverifyGate.complete(Unit)
             runCurrent()
@@ -395,7 +405,7 @@ internal class ComputerSessionOwnershipTest : RemoteDeviceDirectoryFixture() {
             // Starting while backgrounded fails closed as Disconnected rather than Access.
             val reverifyCountBefore = h.service.reverifyCalls
             val (_, startedWhileBackgrounded) =
-                launchSession(h, viewer, device.id, ComputerMode.Terminal)
+                launchSession(h, device.id, ComputerMode.Terminal, ComputerSessionOrigin.Catalog)
             assertTrue(startedWhileBackgrounded.isCompleted)
             assertEquals(
                 ViewerFailure.Disconnected,
@@ -406,7 +416,8 @@ internal class ComputerSessionOwnershipTest : RemoteDeviceDirectoryFixture() {
             // Backgrounding an active session also recovers as Disconnected.
             h.service.reverifyHandler = {}
             runStep { h.model.foregroundChanged(true) }
-            val (_, activeJob) = launchSession(h, viewer, device.id, ComputerMode.Terminal)
+            val (_, activeJob) =
+                launchSession(h, device.id, ComputerMode.Terminal, ComputerSessionOrigin.Catalog)
             assertEquals("host-terminal", (viewer.page.value as ComputerViewerState.Active).host)
             runStep { h.model.foregroundChanged(false) }
             assertTrue(activeJob.isCancelled)
@@ -426,9 +437,9 @@ internal class ComputerSessionOwnershipTest : RemoteDeviceDirectoryFixture() {
         h.service.reverifyHandler = { reverifyGate.await() }
         runStep { h.model.setOpen(open = true, catalogOpen = true) }
 
-        val viewer = ComputerViewerState(ComputerSessionOrigin.Catalog)
+        val viewer = h.model.viewer
         val (dismissedAttempt, dismissedJob) =
-            launchSession(h, viewer, device.id, ComputerMode.Desktop)
+            launchSession(h, device.id, ComputerMode.Desktop, ComputerSessionOrigin.Catalog)
         assertEquals(1, h.service.reverifyCalls)
 
         viewer.close()
@@ -439,7 +450,7 @@ internal class ComputerSessionOwnershipTest : RemoteDeviceDirectoryFixture() {
 
         // A stale attempt passed directly to withSession cannot reverify or dial.
         val staleFailure = runCatching {
-            h.model.withSession(viewer, dismissedAttempt, DesktopSession(), onHost = {})
+            h.model.withSession(dismissedAttempt, DesktopSession(), onHost = {})
         }
             .exceptionOrNull()
         assertEquals(ViewerFailure.Access, (staleFailure as? SessionException)?.failure)
@@ -447,11 +458,12 @@ internal class ComputerSessionOwnershipTest : RemoteDeviceDirectoryFixture() {
 
         // Replacing an active Desktop attempt with Terminal cancels Desktop and activates Terminal.
         h.service.reverifyHandler = {}
-        val (_, desktopJob) = launchSession(h, viewer, device.id, ComputerMode.Desktop)
+        val (_, desktopJob) =
+            launchSession(h, device.id, ComputerMode.Desktop, ComputerSessionOrigin.Catalog)
         assertEquals("host-desktop", (viewer.page.value as ComputerViewerState.Active).host)
 
         val (terminalAttempt, terminalJob) =
-            launchSession(h, viewer, device.id, ComputerMode.Terminal)
+            launchSession(h, device.id, ComputerMode.Terminal, ComputerSessionOrigin.Catalog)
         assertTrue(desktopJob.isCancelled)
         assertSame(terminalAttempt, (viewer.page.value as ComputerViewerState.Active).attempt)
         assertEquals("host-terminal", (viewer.page.value as ComputerViewerState.Active).host)
@@ -475,16 +487,16 @@ internal class ComputerSessionOwnershipTest : RemoteDeviceDirectoryFixture() {
         // Losing workspace authorization while suspended in reverify stops before connecting.
         val reverifyGate = CompletableDeferred<Unit>()
         h.service.reverifyHandler = { reverifyGate.await() }
-        val catalogViewer = ComputerViewerState(ComputerSessionOrigin.Catalog)
+        val viewer = h.model.viewer
         val (_, unauthorizedReverifyJob) =
-            launchSession(h, catalogViewer, device.id, ComputerMode.Desktop)
+            launchSession(h, device.id, ComputerMode.Desktop, ComputerSessionOrigin.Catalog)
         h.authorized = false
         reverifyGate.complete(Unit)
         runCurrent()
         assertTrue(unauthorizedReverifyJob.isCompleted)
         assertEquals(
             ViewerFailure.Access,
-            (catalogViewer.page.value as ComputerViewerState.Recovery).reason,
+            (viewer.page.value as ComputerViewerState.Recovery).reason,
         )
         assertTrue(recording.sessionCalls.isEmpty())
 
@@ -500,7 +512,8 @@ internal class ComputerSessionOwnershipTest : RemoteDeviceDirectoryFixture() {
             onAuthorized()
             awaitCancellation()
         }
-        val (_, midConnectJob) = launchSession(h, catalogViewer, device.id, ComputerMode.Desktop)
+        val (_, midConnectJob) =
+            launchSession(h, device.id, ComputerMode.Desktop, ComputerSessionOrigin.Catalog)
         assertEquals(1, recording.sessionCalls.size)
         h.authorized = false
         checkGate.complete(Unit)
@@ -509,7 +522,7 @@ internal class ComputerSessionOwnershipTest : RemoteDeviceDirectoryFixture() {
         assertEquals(0, authorizedCalls)
         assertEquals(
             ViewerFailure.Access,
-            (catalogViewer.page.value as ComputerViewerState.Recovery).reason,
+            (viewer.page.value as ComputerViewerState.Recovery).reason,
         )
 
         // Leaving catalog retires and cancels an active Catalog session.
@@ -519,28 +532,30 @@ internal class ComputerSessionOwnershipTest : RemoteDeviceDirectoryFixture() {
             onAuthorized()
             awaitCancellation()
         }
-        val (_, activeCatalogJob) = launchSession(h, catalogViewer, device.id, ComputerMode.Desktop)
-        assertTrue(catalogViewer.page.value is ComputerViewerState.Active)
+        val (_, activeCatalogJob) =
+            launchSession(h, device.id, ComputerMode.Desktop, ComputerSessionOrigin.Catalog)
+        assertTrue(viewer.page.value is ComputerViewerState.Active)
         runStep { h.model.setOpen(open = true, catalogOpen = false) }
         assertTrue(activeCatalogJob.isCancelled)
-        assertNull(catalogViewer.page.value)
+        assertNull(viewer.page.value)
 
         // Switching detail selection retires and cancels an active Detail session.
         runStep { h.model.select(device.id) }
-        val detailViewer = ComputerViewerState(ComputerSessionOrigin.Detail)
-        val (_, activeDetailJob) = launchSession(h, detailViewer, device.id, ComputerMode.Terminal)
-        assertTrue(detailViewer.page.value is ComputerViewerState.Active)
+        val (_, activeDetailJob) =
+            launchSession(h, device.id, ComputerMode.Terminal, ComputerSessionOrigin.Detail)
+        assertTrue(viewer.page.value is ComputerViewerState.Active)
         runStep { h.model.select(other.id) }
         assertTrue(activeDetailJob.isCancelled)
-        assertNull(detailViewer.page.value)
+        assertNull(viewer.page.value)
 
         // Closing Computers retires and cancels an active session.
         runStep { h.model.select(device.id) }
-        val (_, closingJob) = launchSession(h, detailViewer, device.id, ComputerMode.Desktop)
-        assertTrue(detailViewer.page.value is ComputerViewerState.Active)
+        val (_, closingJob) =
+            launchSession(h, device.id, ComputerMode.Desktop, ComputerSessionOrigin.Detail)
+        assertTrue(viewer.page.value is ComputerViewerState.Active)
         runStep { h.model.setOpen(open = false) }
         assertTrue(closingJob.isCancelled)
-        assertNull(detailViewer.page.value)
+        assertNull(viewer.page.value)
     }
 
     @Test
@@ -565,10 +580,11 @@ internal class ComputerSessionOwnershipTest : RemoteDeviceDirectoryFixture() {
         }
         runStep { h.model.setOpen(open = true, catalogOpen = true) }
 
-        val viewer = ComputerViewerState(ComputerSessionOrigin.Catalog)
+        val viewer = h.model.viewer
 
         // Host going offline stops an active session with Offline recovery.
-        val (_, offlineJob) = launchSession(h, viewer, owned.id, ComputerMode.Desktop)
+        val (_, offlineJob) =
+            launchSession(h, owned.id, ComputerMode.Desktop, ComputerSessionOrigin.Catalog)
         assertEquals("host-desktop", (viewer.page.value as ComputerViewerState.Active).host)
         desktopPresence = RemoteDeviceHostLiveState.Offline
         runStep { h.model.checkConnection(owned.id) }
@@ -579,7 +595,8 @@ internal class ComputerSessionOwnershipTest : RemoteDeviceDirectoryFixture() {
         )
 
         // Host changing on directory update stops an active session with Disconnected recovery.
-        val (_, activeHostChangeJob) = launchSession(h, viewer, shared.id, ComputerMode.Desktop)
+        val (_, activeHostChangeJob) =
+            launchSession(h, shared.id, ComputerMode.Desktop, ComputerSessionOrigin.Catalog)
         assertEquals("shared-1", (viewer.page.value as ComputerViewerState.Active).host)
         devices =
             listOf(
@@ -608,7 +625,8 @@ internal class ComputerSessionOwnershipTest : RemoteDeviceDirectoryFixture() {
         val reverifyGate = CompletableDeferred<Unit>()
         h.service.reverifyHandler = { reverifyGate.await() }
         val callsBefore = recording.sessionCalls.size
-        val (_, suspendedHostChangeJob) = launchSession(h, viewer, shared.id, ComputerMode.Desktop)
+        val (_, suspendedHostChangeJob) =
+            launchSession(h, shared.id, ComputerMode.Desktop, ComputerSessionOrigin.Catalog)
         devices =
             listOf(
                 owned,
@@ -637,7 +655,8 @@ internal class ComputerSessionOwnershipTest : RemoteDeviceDirectoryFixture() {
 
         // Losing mode capability retires and cancels the active viewer.
         h.service.reverifyHandler = {}
-        val (_, modeRemovedJob) = launchSession(h, viewer, shared.id, ComputerMode.Desktop)
+        val (_, modeRemovedJob) =
+            launchSession(h, shared.id, ComputerMode.Desktop, ComputerSessionOrigin.Catalog)
         assertEquals("shared-3", (viewer.page.value as ComputerViewerState.Active).host)
         devices =
             listOf(
@@ -660,11 +679,156 @@ internal class ComputerSessionOwnershipTest : RemoteDeviceDirectoryFixture() {
         assertNull(viewer.page.value)
 
         // Removing the device retires and cancels the active viewer.
-        val (_, deviceRemovedJob) = launchSession(h, viewer, shared.id, ComputerMode.Terminal)
+        val (_, deviceRemovedJob) =
+            launchSession(h, shared.id, ComputerMode.Terminal, ComputerSessionOrigin.Catalog)
         assertEquals("shared-3", (viewer.page.value as ComputerViewerState.Active).host)
         devices = listOf(owned)
         invalidateDevices(h)
         assertTrue(deviceRemovedJob.isCancelled)
         assertNull(viewer.page.value)
+    }
+
+    @Test
+    fun catalogAndDetailSessionsSurviveHiddenCatalogPaneAcrossWideCompactTransitions() =
+        runHarness { h ->
+            val target = sessionDevice(id = "dev-target")
+            val other =
+                sessionDevice(id = "dev-other", desktopHost = "other-d", terminalHost = "other-t")
+            val recording = RecordingSessionAccess()
+            h.service.sessions = recording
+            h.service.listDevicesHandler = { listOf(target, other) }
+            runStep {
+                h.model.setOpen(open = true, catalogOpen = true, catalogInScope = true)
+                h.model.select(other.id)
+            }
+
+            // Wide -> compact hides the catalog list pane behind another selected detail while
+            // staying in the Computers tab: the Catalog session stays active.
+            val (catalogAttempt, catalogJob) =
+                launchSession(h, target.id, ComputerMode.Desktop, ComputerSessionOrigin.Catalog)
+            assertEquals(
+                "host-desktop",
+                (h.model.viewer.page.value as ComputerViewerState.Active).host,
+            )
+
+            runStep { h.model.setOpen(open = true, catalogOpen = false, catalogInScope = true) }
+            assertTrue(catalogJob.isActive)
+            assertSame(
+                catalogAttempt,
+                (h.model.viewer.page.value as ComputerViewerState.Active).attempt,
+            )
+
+            runStep { h.model.setOpen(open = true, catalogOpen = true, catalogInScope = true) }
+            assertTrue(catalogJob.isActive)
+            assertSame(
+                catalogAttempt,
+                (h.model.viewer.page.value as ComputerViewerState.Active).attempt,
+            )
+
+            // Leaving the Computers tab (for example to All search with a keyword) retires Catalog.
+            runStep { h.model.setOpen(open = true, catalogOpen = false, catalogInScope = false) }
+            assertTrue(catalogJob.isCancelled)
+            assertNull(h.model.viewer.page.value)
+
+            // Detail session survives compact <-> wide catalog visibility transitions.
+            runStep {
+                h.model.setOpen(open = true, catalogOpen = false, catalogInScope = true)
+                h.model.select(target.id)
+            }
+            val (detailAttempt, detailJob) =
+                launchSession(h, target.id, ComputerMode.Terminal, ComputerSessionOrigin.Detail)
+            assertEquals(
+                "host-terminal",
+                (h.model.viewer.page.value as ComputerViewerState.Active).host,
+            )
+
+            runStep { h.model.setOpen(open = true, catalogOpen = true, catalogInScope = true) }
+            assertTrue(detailJob.isActive)
+            assertSame(
+                detailAttempt,
+                (h.model.viewer.page.value as ComputerViewerState.Active).attempt,
+            )
+
+            runStep { h.model.setOpen(open = true, catalogOpen = false, catalogInScope = true) }
+            assertTrue(detailJob.isActive)
+            assertSame(
+                detailAttempt,
+                (h.model.viewer.page.value as ComputerViewerState.Active).attempt,
+            )
+
+            // Switching detail selection retires the Detail session.
+            runStep { h.model.select(other.id) }
+            assertTrue(detailJob.isCancelled)
+            assertNull(h.model.viewer.page.value)
+        }
+
+    @Test
+    fun recoveryViewerRetiresOnScopeExitDetailSwitchRemovalAndModelClear() = runHarness { h ->
+        val device = sessionDevice(id = "dev-1")
+        val other =
+            sessionDevice(id = "dev-other", desktopHost = "other-d", terminalHost = "other-t")
+        var devices = listOf(device, other)
+        val recording = RecordingSessionAccess()
+        h.service.sessions = recording
+        h.service.listDevicesHandler = { devices }
+        runStep {
+            h.model.setOpen(open = true, catalogOpen = true, catalogInScope = true)
+            h.model.select(device.id)
+        }
+
+        // Pause moves an active Detail session into Recovery (emptying activeSessions).
+        launchSession(h, device.id, ComputerMode.Desktop, ComputerSessionOrigin.Detail)
+        runStep { h.model.foregroundChanged(false) }
+        assertTrue(h.model.viewer.page.value is ComputerViewerState.Recovery)
+
+        // Switching selected detail retires the Recovery viewer.
+        runStep { h.model.select(other.id) }
+        assertNull(h.model.viewer.page.value)
+
+        // Leaving catalog scope retires a Catalog Recovery viewer.
+        runStep { h.model.foregroundChanged(true) }
+        launchSession(h, device.id, ComputerMode.Desktop, ComputerSessionOrigin.Catalog)
+        runStep { h.model.foregroundChanged(false) }
+        assertTrue(h.model.viewer.page.value is ComputerViewerState.Recovery)
+        runStep { h.model.setOpen(open = true, catalogOpen = false, catalogInScope = false) }
+        assertNull(h.model.viewer.page.value)
+
+        // Removing the device retires a Recovery viewer.
+        runStep {
+            h.model.setOpen(open = true, catalogOpen = true, catalogInScope = true)
+            h.model.foregroundChanged(true)
+        }
+        launchSession(h, device.id, ComputerMode.Terminal, ComputerSessionOrigin.Catalog)
+        runStep { h.model.foregroundChanged(false) }
+        assertTrue(h.model.viewer.page.value is ComputerViewerState.Recovery)
+        runStep { h.model.foregroundChanged(true) }
+        devices = listOf(other)
+        invalidateDevices(h)
+        assertNull(h.model.viewer.page.value)
+
+        // Closing Computers and clearing the ViewModel retire Recovery viewers.
+        launchSession(h, other.id, ComputerMode.Terminal, ComputerSessionOrigin.Catalog)
+        runStep { h.model.foregroundChanged(false) }
+        assertTrue(h.model.viewer.page.value is ComputerViewerState.Recovery)
+        runStep { h.model.setOpen(open = false) }
+        assertNull(h.model.viewer.page.value)
+
+        val store = ViewModelStore()
+        val factory = viewModelFactory {
+            initializer {
+                RemoteDeviceDirectoryModel(
+                    service = h.service,
+                    authorized = { true },
+                    snapshotClock = h.clock,
+                    onSessionFailure = {},
+                )
+            }
+        }
+        val clearedModel = ViewModelProvider(store, factory)[RemoteDeviceDirectoryModel::class.java]
+        runStep { clearedModel.setOpen(open = true, catalogOpen = true) }
+        clearedModel.openSession(other.id, ComputerMode.Desktop, ComputerSessionOrigin.Catalog)
+        assertTrue(clearedModel.viewer.page.value is ComputerViewerState.Verifying)
+        store.clear()
+        assertNull(clearedModel.viewer.page.value)
     }
 }

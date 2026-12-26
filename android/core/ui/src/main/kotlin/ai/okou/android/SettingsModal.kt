@@ -108,8 +108,7 @@ fun SettingsModal(
             content,
         )
     }
-    if (forceDark && !LocalOkouDarkMode.current) OkouTheme(dark = true, content = modal)
-    else modal()
+    if (forceDark) OkouTheme(dark = true, content = modal) else modal()
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

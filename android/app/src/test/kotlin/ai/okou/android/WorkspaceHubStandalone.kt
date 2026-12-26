@@ -228,8 +228,10 @@ internal fun WorkspaceHubStandalone(
         computers,
         computersOpen,
         computersDirectoryVisible,
+        computersCatalogOpen,
         computersDirectory,
     )
+    if (computers != null) ComputerSessionHost(computers)
 
     var pendingConnectorEditorExit by remember { mutableStateOf<(() -> Unit)?>(null) }
     var restoreCreateCustomFocus by remember { mutableStateOf(false) }
