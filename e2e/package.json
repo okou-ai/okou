@@ -25,6 +25,6 @@
     "@mswjs/interceptors": "0.41.3",
     "@playwright/test": "^1.66.0",
     "standardwebhooks": "1.4.2",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   }
 }
