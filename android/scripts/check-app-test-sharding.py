@@ -541,7 +541,7 @@ def assign_lpt_shards(
 def discover_expected_test_classes(test_dir: Path) -> set[str]:
     """Return all top-level concrete @Test-bearing classes in src/test/kotlin/*Test.kt."""
     expected: set[str] = set()
-    for path in sorted(test_dir.rglob("*Test.kt")):
+    for path in sorted(p for p in test_dir.rglob("*Test.kt") if p.is_file()):
         rel = path.relative_to(test_dir).as_posix()
         parsed = parse_kotlin_file(path, rel)
         for decl in parsed.top_decls:
@@ -563,9 +563,17 @@ def check_static(app_dir: Path) -> tuple[list[str], str]:
     if not test_dir.is_dir():
         return [f"Missing unit test directory: {test_dir}"], ""
 
-    test_files = sorted(test_dir.rglob("*Test.kt"))
-    helper_files = [p for p in sorted(test_dir.rglob("*.kt")) if not p.name.endswith("Test.kt")]
-    shared_files = sorted(shared_dir.rglob("*.kt")) if shared_dir.is_dir() else []
+    test_files = sorted(p for p in test_dir.rglob("*Test.kt") if p.is_file())
+    helper_files = [
+        p
+        for p in sorted(test_dir.rglob("*.kt"))
+        if p.is_file() and not p.name.endswith("Test.kt")
+    ]
+    shared_files = (
+        sorted(p for p in shared_dir.rglob("*.kt") if p.is_file())
+        if shared_dir.is_dir()
+        else []
+    )
 
     if not test_files:
         return [f"No *Test.kt files found under {test_dir}"], ""
