@@ -326,7 +326,7 @@ async fn serves_meta_over_the_tunnel_and_enforces_ticket_scope() {
             "svc:fs",
             format!(
                 "GET /v1/fs/search?workspace={}&q=cargo.toml HTTP/1.1\r\n\r\n",
-                env!("CARGO_MANIFEST_DIR")
+                encoded_path(env!("CARGO_MANIFEST_DIR"))
             ),
         )
         .await;
@@ -1187,6 +1187,11 @@ async fn reauth_extends_the_ticket_for_the_same_subject() {
     assert_eq!(reply, Control::ReauthOk { ticket_exp: exp });
 }
 
+fn encoded_path(path: impl AsRef<std::path::Path>) -> String {
+    let path = path.as_ref().to_str().unwrap();
+    url::form_urlencoded::byte_serialize(path.as_bytes()).collect()
+}
+
 async fn service_http(node: &Node, target: &str, request: &str) -> String {
     let mut client = Client::connect(node).await;
     client.hello(&ticket(&[target]), "cli").await;
@@ -1240,17 +1245,15 @@ async fn fs_shared_request_contract_preserves_the_last_committed_file() {
         .replace(r#""{root}""#, &json!(dir.path()).to_string())
         .replace(r#""{root}/Reports""#, &json!(reports).to_string());
     let cases: Vec<Case> = serde_json::from_str(&fixture).unwrap();
-    let encode =
-        |path: &str| url::form_urlencoded::byte_serialize(path.as_bytes()).collect::<String>();
-    let root = encode(dir.path().to_str().unwrap());
+    let root = encoded_path(dir.path());
     let mut child = String::new();
     let mut file = String::new();
     for case in cases {
         let request = case
             .request
             .replace("{root}", &root)
-            .replace("{child}", &encode(&child))
-            .replace("{file}", &encode(&file));
+            .replace("{child}", &encoded_path(&child))
+            .replace("{file}", &encoded_path(&file));
         let response = client.http("svc:fs", request.clone()).await;
         assert!(
             response.starts_with(&format!("HTTP/1.1 {}", case.status)),
@@ -1295,8 +1298,8 @@ async fn fs_preserves_names_and_distinguishes_missing_from_invalid_paths() {
     let node = start_node().await;
     let mut client = Client::connect(&node).await;
     client.hello(&ticket(&["svc:fs"]), "web").await;
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().display();
+    let dir = tempfile::Builder::new().prefix("A+B & ").tempdir().unwrap();
+    let root = encoded_path(dir.path());
     let child = dir.path().join("Reports ");
     std::fs::create_dir(&child).unwrap();
     std::fs::write(child.join("note"), "body").unwrap();
@@ -1350,7 +1353,7 @@ async fn fs_upload_follows_parent_links_and_rejects_destination_links() {
     for (path, status) in [(&note, 204), (&link, 400), (&alias, 400)] {
         let request = format!(
             "PUT /v1/fs/write?path={} HTTP/1.1\r\nContent-Length: 4\r\n\r\nnote",
-            path.display()
+            encoded_path(path)
         );
         let response = client.http("svc:fs", request).await;
         assert!(
@@ -1377,7 +1380,7 @@ async fn fs_search_requires_a_readable_workspace_even_on_a_cache_hit() {
         std::fs::write(root.join("note"), "").unwrap();
         let search = format!(
             "GET /v1/fs/search?workspace={}&q=note HTTP/1.1\r\n\r\n",
-            root.display()
+            encoded_path(root)
         );
         if warm {
             let hit = client.http("svc:fs", search.clone()).await;
@@ -1404,7 +1407,7 @@ async fn fs_upload_does_not_replace_a_different_file_on_invalid_utf8() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("note\u{fffd} +");
     std::fs::write(&path, "previous").unwrap();
-    let root = dir.path().display();
+    let root = encoded_path(dir.path());
     let request =
         format!("PUT /v1/fs/write?path={root}/note%FF+%2B HTTP/1.1\r\nContent-Length: 0\r\n\r\n");
     let response = service_http(&node, "svc:fs", &request).await;
@@ -1426,10 +1429,10 @@ async fn fs_write_then_ranged_read_round_trips_a_long_filename() {
     // A valid 255-byte name leaves no room for a temporary suffix.
     let path = dir.path().join(format!("{}.txt", "n".repeat(251)));
     std::fs::write(&path, "previous").unwrap();
+    let encoded = encoded_path(&path);
     let write = service_http(&node, "svc:fs",
         &format!(
-            "PUT /v1/fs/write?path={} HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n",
-            path.display()
+            "PUT /v1/fs/write?path={encoded} HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n"
         ),
     )
     .await;
@@ -1438,10 +1441,7 @@ async fn fs_write_then_ranged_read_round_trips_a_long_filename() {
     let read = service_http(
         &node,
         "svc:fs",
-        &format!(
-            "GET /v1/fs/read?path={} HTTP/1.1\r\nRange: bytes=6-\r\n\r\n",
-            path.display()
-        ),
+        &format!("GET /v1/fs/read?path={encoded} HTTP/1.1\r\nRange: bytes=6-\r\n\r\n"),
     )
     .await;
     assert!(read.starts_with("HTTP/1.1 206"), "{read}");
@@ -1591,7 +1591,7 @@ async fn fs_flushes_416_and_rejects_special_file_reads_and_writes() {
         "svc:fs",
         &format!(
             "GET /v1/fs/read?path={} HTTP/1.1\r\nRange: bytes=99-100\r\n\r\n",
-            file_path.display()
+            encoded_path(&file_path)
         ),
     )
     .await;
@@ -1607,7 +1607,7 @@ async fn fs_flushes_416_and_rejects_special_file_reads_and_writes() {
     let _listener = UnixListener::bind(&socket).unwrap();
     for path in [&fifo_path, &socket] {
         for route in ["GET /v1/fs/read", "PUT /v1/fs/write"] {
-            let request = format!("{route}?path={} HTTP/1.1\r\n\r\n", path.display());
+            let request = format!("{route}?path={} HTTP/1.1\r\n\r\n", encoded_path(path));
             let response = tokio::time::timeout(
                 Duration::from_secs(2),
                 service_http(&node, "svc:fs", &request),
@@ -1668,7 +1668,7 @@ async fn http_handlers_return_400_and_413_for_malformed_or_oversized_bodies() {
         let resp = service_http(&node, "svc:fs",
             &format!(
                 "PUT /v1/fs/write?path={} HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n{bad_chunked}",
-                write_path.display()
+                encoded_path(&write_path)
             ),
         )
         .await;
@@ -1785,7 +1785,7 @@ async fn upgrade_endpoints_reject_invalid_requests_and_support_chunked_exec() {
     raw_range.extend_from_slice(
         format!(
             "GET /v1/fs/read?path={} HTTP/1.1\r\nRange: bytes=0-",
-            sample_path.display()
+            encoded_path(&sample_path)
         )
         .as_bytes(),
     );
@@ -1965,7 +1965,7 @@ async fn browser_reviews_project_git_changes_over_fs() {
     let query = |op: &str, extra: &str| {
         format!(
             "GET /v1/fs/git/{op}?path={}{extra} HTTP/1.1\r\n\r\n",
-            sub.display()
+            encoded_path(&sub)
         )
     };
     let decode = |response: String| {
@@ -2027,7 +2027,7 @@ async fn browser_reviews_project_git_limits_over_fs() {
     let request = |op: &str, extra: &str| {
         format!(
             "GET /v1/fs/git/{op}?path={}{extra} HTTP/1.1\r\n\r\n",
-            repo.display()
+            encoded_path(repo)
         )
     };
     let status = || request("status", "");
@@ -2090,7 +2090,7 @@ async fn fs_and_git_endpoints_expand_tilde_paths() {
     client.hello(&ticket(&["svc:fs"]), "web").await;
 
     let temp = tempfile::tempdir_in(std::env::temp_dir()).unwrap();
-    let dir_name = temp.path().file_name().unwrap().to_str().unwrap();
+    let dir_name = encoded_path(temp.path().file_name().unwrap());
     let repo = temp.path().join("project");
     std::fs::create_dir(&repo).unwrap();
     let git = |args: &[&str]| {
@@ -2172,7 +2172,7 @@ async fn fs_and_git_endpoints_expand_tilde_paths() {
                 "svc:fs",
                 format!(
                     "GET /v1/fs/search?workspace={}&q=written HTTP/1.1\r\n\r\n",
-                    repo.display()
+                    encoded_path(&repo)
                 ),
             )
             .await,
