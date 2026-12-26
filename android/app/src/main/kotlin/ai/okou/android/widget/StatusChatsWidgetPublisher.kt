@@ -190,11 +190,7 @@ class StatusChatsWidgetPublisher(
             access.withLock {
                 currentCoroutineContext().ensureActive()
                 if (!cleared && !pendingClear && lastPublishedKey == key) return@withLock
-                val persisted = store.write(snapshot)
-                lastPublishedKey = if (persisted) key else null
-                if (persisted) pendingClear = false
-                cleared = false
-                onChanged(snapshot)
+                writeLocked(snapshot, key)
             }
         }
     }
@@ -229,6 +225,7 @@ class StatusChatsWidgetPublisher(
     suspend fun onRunPushReceived(payload: AndroidPushPayload): Boolean =
         withContext(ioDispatcher) {
             access.withLock {
+                currentCoroutineContext().ensureActive()
                 val current = readAuthorizedLocked() ?: return@withLock false
                 val updated =
                     applyPushReceiptToSnapshot(
@@ -237,11 +234,7 @@ class StatusChatsWidgetPublisher(
                         untitledLabel = untitledLabel,
                         nowMillis = clock(),
                     ) ?: return@withLock false
-                val persisted = store.write(updated)
-                lastPublishedKey = if (persisted) updated.contentKey() else null
-                if (persisted) pendingClear = false
-                cleared = false
-                onChanged(updated)
+                writeLocked(updated)
                 true
             }
         }
@@ -273,7 +266,7 @@ class StatusChatsWidgetPublisher(
     }
 
     private suspend fun readAuthorizedLocked(): StatusChatsWidgetSnapshot? {
-        if (pendingClear && store.hasCachedValue && store.peekCached() == null) {
+        if (pendingClear && store.peekCached() == null) {
             clearLocked(notify = false)
             return null
         }
@@ -289,6 +282,19 @@ class StatusChatsWidgetPublisher(
         if (latestAuth.authorizesWidgetSnapshot(snapshot)) return snapshot
         clearLocked()
         return null
+    }
+
+    private suspend fun writeLocked(
+        snapshot: StatusChatsWidgetSnapshot,
+        key: SnapshotContentKey = snapshot.contentKey(),
+    ) {
+        currentCoroutineContext().ensureActive()
+        lastPublishedKey = null
+        cleared = false
+        val persisted = store.write(snapshot)
+        lastPublishedKey = if (persisted) key else null
+        if (persisted) pendingClear = false
+        onChanged(snapshot)
     }
 
     private suspend fun clearLocked(notify: Boolean = true): Boolean =

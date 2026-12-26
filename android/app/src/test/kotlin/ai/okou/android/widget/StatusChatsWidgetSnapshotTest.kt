@@ -677,6 +677,199 @@ class StatusChatsWidgetSnapshotTest {
         assertEquals(1, refreshes.size)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun cancelledPushAndPublishKeepDeduplicationCacheAndClearConsistent() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val idleA = confirmedThread()
+        val stateB =
+            ChatListUiState(
+                threads = listOf(homeSurfaceChat("t2", "11:00:00", title = "Beta")),
+                confirmedAt = 2_000L,
+            )
+
+        // 1. Real DataStoreWidgetSnapshotStore: push cancelled before DataStore commits must
+        // propagate cancellation, not leak into cached reads, reconcile on next confirmation,
+        // and skip redundant writes once synchronized.
+        val file = temp.newFolder().resolve("widget-cancel-push.preferences_pb")
+        withFaultStore(file) { faultStore, snapshotStore ->
+            val auth = TestAuthentication(testAuthenticationState())
+            val refreshes = mutableListOf<StatusChatsWidgetSnapshot?>()
+            var clock = 1_000L
+            val subject =
+                publisher(
+                    snapshotStore,
+                    onChanged = { refreshes += it },
+                    clock = { clock },
+                    ioDispatcher = dispatcher,
+                    authentication = auth,
+                )
+
+            subject.publish(identity, idleA)
+            assertEquals(1, faultStore.updateCalls)
+            assertEquals(listOf(0), refreshes.map { it?.unreadCount })
+
+            val pushGate = SuspendGate()
+            faultStore.beforeUpdate = { call -> if (call == 2) pushGate.hold() }
+            clock = 2_000L
+            var pushCancelled = false
+            val pushJob = launch {
+                try {
+                    subject.onRunPushReceived(
+                        payload(threadId = "t-archived", title = "Archived B"),
+                    )
+                } catch (cancelled: CancellationException) {
+                    pushCancelled = true
+                    throw cancelled
+                }
+            }
+            pushGate.started.await()
+            pushJob.cancel()
+            pushJob.join()
+            faultStore.beforeUpdate = {}
+
+            assertTrue(pushCancelled)
+            assertEquals(2, faultStore.updateCalls)
+            assertEquals(listOf(0), refreshes.map { it?.unreadCount })
+            assertFalse(snapshotStore.hasCachedValue)
+            assertNull(snapshotStore.peekCached())
+
+            // Intermediate renderCurrent reads persisted A, never the uncommitted cancelled push.
+            var midRender: StatusChatsWidgetSnapshot? = null
+            subject.renderCurrent { midRender = it }
+            assertEquals(listOf("t1"), midRender?.chats?.map { it.threadId })
+            assertEquals(0, midRender?.unreadCount)
+
+            // First equivalent confirmation writes A; the second is skipped as redundant.
+            clock = 3_000L
+            subject.publish(identity, idleA)
+            clock = 4_000L
+            subject.publish(identity, idleA)
+
+            assertEquals(3, faultStore.updateCalls)
+            assertEquals(listOf(0, 0), refreshes.map { it?.unreadCount })
+            var finalRender: StatusChatsWidgetSnapshot? = null
+            subject.renderCurrent { finalRender = it }
+            assertEquals(listOf("t1"), finalRender?.chats?.map { it.threadId })
+            assertEquals(0, finalRender?.unreadCount)
+        }
+        withStore(file) { fresh ->
+            val persisted = checkNotNull(fresh.read())
+            assertEquals(listOf("t1"), persisted.chats.map { it.threadId })
+            assertEquals(0, persisted.unreadCount)
+        }
+
+        // 2. Store whose cache mutates before cancellation: previously published key A must not
+        // cause subsequent confirmations of A (or clear) to skip after cancelled push/publish.
+        val cacheStore = InMemoryWidgetSnapshotStore()
+        val cacheRefreshes = mutableListOf<StatusChatsWidgetSnapshot?>()
+        val cachePublisher =
+            publisher(cacheStore, onChanged = { cacheRefreshes += it }, ioDispatcher = dispatcher)
+        cachePublisher.publish(identity, idleA)
+        assertEquals(1, cacheStore.writeCount)
+        assertEquals(listOf(0), cacheRefreshes.map { it?.unreadCount })
+
+        val pushCacheGate = SuspendGate()
+        cacheStore.afterCacheUpdate = { pushCacheGate.hold() }
+        var cachePushCancelled = false
+        val cachePushJob = launch {
+            try {
+                cachePublisher.onRunPushReceived(
+                    payload(threadId = "t-archived", title = "Archived B"),
+                )
+            } catch (cancelled: CancellationException) {
+                cachePushCancelled = true
+                throw cancelled
+            }
+        }
+        pushCacheGate.started.await()
+        cachePushJob.cancel()
+        cachePushJob.join()
+        cacheStore.afterCacheUpdate = {}
+
+        assertTrue(cachePushCancelled)
+        assertEquals(2, cacheStore.writeCount)
+        assertEquals(listOf(0), cacheRefreshes.map { it?.unreadCount })
+        assertEquals(listOf("t-archived", "t1"), cacheStore.read()?.chats?.map { it.threadId })
+        assertEquals(1, cacheStore.read()?.unreadCount)
+
+        cachePublisher.publish(identity, idleA)
+        cachePublisher.publish(identity, idleA)
+        assertEquals(3, cacheStore.writeCount)
+        assertEquals(listOf(0, 0), cacheRefreshes.map { it?.unreadCount })
+        var reconciledPushRender: StatusChatsWidgetSnapshot? = null
+        cachePublisher.renderCurrent { reconciledPushRender = it }
+        assertEquals(listOf("t1"), reconciledPushRender?.chats?.map { it.threadId })
+        assertEquals(0, reconciledPushRender?.unreadCount)
+
+        // Regular publish cancelled after cache mutation also invalidates lastPublishedKey.
+        val publishCacheGate = SuspendGate()
+        cacheStore.afterCacheUpdate = { publishCacheGate.hold() }
+        var publishCancelled = false
+        val publishJob = launch {
+            try {
+                cachePublisher.publish(identity, stateB)
+            } catch (cancelled: CancellationException) {
+                publishCancelled = true
+                throw cancelled
+            }
+        }
+        publishCacheGate.started.await()
+        publishJob.cancel()
+        publishJob.join()
+        cacheStore.afterCacheUpdate = {}
+
+        assertTrue(publishCancelled)
+        assertEquals(4, cacheStore.writeCount)
+        assertEquals(listOf("t2"), cacheStore.read()?.chats?.map { it.threadId })
+
+        cachePublisher.publish(identity, idleA)
+        cachePublisher.publish(identity, idleA)
+        assertEquals(5, cacheStore.writeCount)
+        assertEquals(listOf("t1"), cacheStore.read()?.chats?.map { it.threadId })
+        assertEquals(3, cacheRefreshes.size)
+
+        // Cancelled publish after a completed clear must not leave clear() skipping the wipe.
+        assertTrue(cachePublisher.clear())
+        assertEquals(1, cacheStore.clearCount)
+        val afterClearGate = SuspendGate()
+        cacheStore.afterCacheUpdate = { afterClearGate.hold() }
+        val publishAfterClear = launch { cachePublisher.publish(identity, idleA) }
+        afterClearGate.started.await()
+        publishAfterClear.cancel()
+        publishAfterClear.join()
+        cacheStore.afterCacheUpdate = {}
+        assertEquals(listOf("t1"), cacheStore.read()?.chats?.map { it.threadId })
+
+        assertTrue(cachePublisher.clear())
+        assertEquals(2, cacheStore.clearCount)
+        assertNull(cacheStore.read())
+        assertNull(cacheRefreshes.last())
+
+        // 3. Failed clear followed by a cancelled write on DataStoreWidgetSnapshotStore still
+        // retries the pending disk wipe instead of resurrecting pre-clear disk state.
+        val pendingClearFile = temp.newFolder().resolve("cancel-after-clear.preferences_pb")
+        withFaultStore(pendingClearFile) { faultStore, snapshotStore ->
+            val subject = publisher(snapshotStore, ioDispatcher = dispatcher)
+            subject.publish(identity, idleA)
+            faultStore.failWrites = true
+            assertFalse(subject.clear())
+            faultStore.failWrites = false
+
+            val retryGate = SuspendGate()
+            faultStore.beforeUpdate = { retryGate.hold() }
+            val cancelledWrite = launch { subject.publish(identity, stateB) }
+            retryGate.started.await()
+            cancelledWrite.cancel()
+            cancelledWrite.join()
+            faultStore.beforeUpdate = {}
+
+            assertFalse(snapshotStore.hasCachedValue)
+            assertNull(subject.readCurrent())
+        }
+        withStore(pendingClearFile) { fresh -> assertNull(fresh.read()) }
+    }
+
     @Test
     fun dataStorePersistsRoundTripRecoversCorruptFileAndClears() = runTest {
         val file = temp.newFolder().resolve("status-chats-widget.preferences_pb")
@@ -1288,6 +1481,7 @@ internal class FaultInjectingDataStore(private val delegate: DataStore<Preferenc
     DataStore<Preferences> {
     @Volatile var failReads = false
     @Volatile var failWrites = false
+    @Volatile var beforeUpdate: suspend (Int) -> Unit = {}
     var updateCalls = 0
         private set
 
@@ -1299,7 +1493,8 @@ internal class FaultInjectingDataStore(private val delegate: DataStore<Preferenc
     override suspend fun updateData(
         transform: suspend (Preferences) -> Preferences,
     ): Preferences {
-        updateCalls++
+        val call = ++updateCalls
+        beforeUpdate(call)
         if (failWrites) throw IOException("Injected write failure")
         return delegate.updateData(transform)
     }
@@ -1309,6 +1504,7 @@ internal class InMemoryWidgetSnapshotStore(
     private val beforeWrite: suspend (StatusChatsWidgetSnapshot) -> Unit = {},
 ) : WidgetSnapshotStore {
     @Volatile private var current: StatusChatsWidgetSnapshot? = null
+    @Volatile var afterCacheUpdate: suspend (StatusChatsWidgetSnapshot) -> Unit = {}
     var writeCount = 0
     var clearCount = 0
 
@@ -1322,6 +1518,7 @@ internal class InMemoryWidgetSnapshotStore(
         beforeWrite(snapshot)
         current = snapshot
         writeCount++
+        afterCacheUpdate(snapshot)
         return true
     }
 
