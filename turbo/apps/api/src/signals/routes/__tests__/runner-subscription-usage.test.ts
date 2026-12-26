@@ -1610,6 +1610,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     expect(reconnecting).toMatchObject({
       needsReconnect: true,
       planType: "plus",
+      workspaceName: "Acme",
       subscriptionUsageCachedAt: null,
     });
     expect(reconnecting?.subscriptionUsage).toBeUndefined();
@@ -1617,6 +1618,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
       {
         needsReconnect: true,
         planType: "plus",
+        workspaceName: "Acme",
       },
     );
   });
@@ -2889,7 +2891,7 @@ async function setupAntigravityRunEnvironment() {
   };
 }
 
-async function connectAntigravityAccount(
+async function connectAntigravityProvider(
   actor: ApiTestUser,
   options: {
     readonly googleId: string;
@@ -2898,7 +2900,7 @@ async function connectAntigravityAccount(
     readonly modelProviderId?: string;
     readonly failInitialCloudCode?: boolean;
   },
-): Promise<string> {
+) {
   server.use(
     http.post("https://oauth2.googleapis.com/token", async ({ request }) => {
       const form = new URLSearchParams(await request.text());
@@ -2960,7 +2962,20 @@ async function connectAntigravityAccount(
     }),
     [200],
   );
-  return completed.body.provider.id;
+  return completed.body.provider;
+}
+
+async function connectAntigravityAccount(
+  actor: ApiTestUser,
+  options: {
+    readonly googleId: string;
+    readonly email: string;
+    readonly mode?: "add" | "reconnect";
+    readonly modelProviderId?: string;
+    readonly failInitialCloudCode?: boolean;
+  },
+): Promise<string> {
+  return (await connectAntigravityProvider(actor, options)).id;
 }
 
 async function launchAntigravityRun(
@@ -3531,24 +3546,15 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
 
     // A third member connecting without initial Cloud Code metadata receives shared free on upsert.
     const thirdEnv = await setupAntigravityRunEnvironment();
-    const thirdAccountId = await connectAntigravityAccount(thirdEnv.actor, {
+    const thirdProvider = await connectAntigravityProvider(thirdEnv.actor, {
       googleId,
       email,
       failInitialCloudCode: true,
     });
+    expect(thirdProvider).toMatchObject({ planType: "free" });
     await expect(
-      listPersonalProvider(thirdEnv.actor, thirdAccountId),
+      listPersonalProvider(thirdEnv.actor, thirdProvider.id),
     ).resolves.toMatchObject({ planType: "free" });
-
-    // Member A's loadCodeAssist success must not suppress Member B's 403.
-    await expect(
-      publishUsage(secondRun.execution.firewallToken, {
-        accountId: secondAccountId,
-        endpoint: "antigravity_load_code_assist",
-        observedAtMs: start + 1000,
-        httpStatus: 403,
-      }),
-    ).resolves.toStrictEqual({ status: "auth_rejected" });
 
     // An older profile report from Member B advances B's auth clock without reverting shared free.
     await expect(
@@ -3566,6 +3572,7 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
     await expect(
       listSubscription(secondEnv.actor, secondAccountId),
     ).resolves.toMatchObject({ planType: "free" });
+    // With no 403 cooldown active, B's own profileObservedAtMs suppresses an older 403...
     await expect(
       publishUsage(secondRun.execution.firewallToken, {
         accountId: secondAccountId,
@@ -3574,6 +3581,15 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
         httpStatus: 403,
       }),
     ).resolves.toStrictEqual({ status: "ignored" });
+    // ...while Member A's fresher loadCodeAssist success (start + 2000) must not suppress B's 403.
+    await expect(
+      publishUsage(secondRun.execution.firewallToken, {
+        accountId: secondAccountId,
+        endpoint: "antigravity_load_code_assist",
+        observedAtMs: start + 1800,
+        httpStatus: 403,
+      }),
+    ).resolves.toStrictEqual({ status: "auth_rejected" });
 
     // Ineligible payloads do not clear the shared planType.
     mockNow(start + 3000);

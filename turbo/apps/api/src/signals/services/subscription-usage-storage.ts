@@ -58,7 +58,7 @@ export function matchesCodexMemberDigest(
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
-export function resetColumns() {
+function resetColumns() {
   return {
     subscriptionResetPeriod: usage.subscriptionResetPeriod,
     subscriptionNextResetAt: usage.subscriptionNextResetAt,
