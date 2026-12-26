@@ -81,11 +81,10 @@ class ImageViewerAnimatedTest {
         val requests = CopyOnWriteArrayList<Boolean>()
         val repeatCounts = CopyOnWriteArrayList<Int>()
         val animatables = CopyOnWriteArrayList<FakeAnimatableDrawable>()
-        private val gated =
-            GatedAnimatedImageDecoderFactory { result ->
-                decoderProbes.incrementAndGet()
-                isAnimatedSource(result)
-            }
+        private val gated = GatedAnimatedImageDecoderFactory { result ->
+            decoderProbes.incrementAndGet()
+            isAnimatedSource(result)
+        }
 
         fun classify(file: File): AnimatedImageClassification {
             viewerProbes.incrementAndGet()

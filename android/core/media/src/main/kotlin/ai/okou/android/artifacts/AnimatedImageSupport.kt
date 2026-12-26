@@ -134,9 +134,12 @@ class GatedAnimatedImageDecoderFactory(
  */
 fun verifyAnimatedImage(file: File): VerifiedAnimatedImage? = classifyAnimatedImage(file).verified
 
+internal fun classifyAnimatedImage(file: File): AnimatedImageClassification =
+    classifyAnimatedImage(file, ::isAnimatedImage)
+
 internal fun classifyAnimatedImage(
     file: File,
-    probe: (File) -> Boolean = ::isAnimatedImage,
+    probe: (File) -> Boolean,
 ): AnimatedImageClassification {
     val before = readAnimatedImageIdentity(file) ?: return AnimatedImageClassification.Static
     if (!probe(file)) return AnimatedImageClassification.Static

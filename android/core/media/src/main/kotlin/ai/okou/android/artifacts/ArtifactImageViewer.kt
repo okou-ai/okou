@@ -377,13 +377,12 @@ fun ImageViewerPage(
         if (skeleton && data != null) {
             key(data) { produceState(4f / 3f) { value = viewerImageRatio(data) ?: value }.value }
         } else 4f / 3f
-    fun retryWithReload(readAgain: (() -> Unit)?): (() -> Unit)? =
-        readAgain?.let { action ->
-            {
-                attempt++
-                action()
-            }
+    fun retryWithReload(readAgain: (() -> Unit)?): (() -> Unit)? = readAgain?.let { action ->
+        {
+            attempt++
+            action()
         }
+    }
     ImageViewport(
         hasImage = image != null,
         problem = problem,

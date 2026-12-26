@@ -520,10 +520,7 @@ class ArtifactImageFilesTest {
 
         val avifVerified = checkNotNull(classifyAnimatedImage(avifFile, probe = { true }).verified)
         val avifRequest =
-            ImageRequest.Builder(context)
-                .data(avifFile)
-                .allowAnimatedImage(avifVerified)
-                .build()
+            ImageRequest.Builder(context).data(avifFile).allowAnimatedImage(avifVerified).build()
         val avifOptions = optionsFor(avifRequest)
         var avifProbes = 0
         val osAnimatedFactory = GatedAnimatedImageDecoderFactory {
