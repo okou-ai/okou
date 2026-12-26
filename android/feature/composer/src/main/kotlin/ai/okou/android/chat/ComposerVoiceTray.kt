@@ -100,7 +100,10 @@ fun ComposerVoiceTray(
                 isLive = tray.live,
             )
             if (tray.canSend) {
-                WithButtonFocusOutline(okou.onPrimaryAction) {
+                WithButtonFocusOutline(
+                    okou.onPrimaryAction,
+                    rippleColor = okou.primaryActionLabel,
+                ) {
                     FilledIconButton(
                         onClick = onSend,
                         enabled = enabled,
