@@ -22,18 +22,20 @@ internal const val FileLimit = 64 * TextLimit
 internal const val ClipboardBlock = 64 * 1024
 internal val PngMagic = byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10)
 
-internal fun clipboardName(name: String): ByteArray {
-    val bytes = name.encodeToByteArray(throwOnInvalidSequence = true)
-    require(bytes.size in 1..255 && !name.startsWith('.') && name.isNotBlank())
-    require(
+private fun isSupportedClipboardName(name: String): Boolean =
+    !name.startsWith('.') &&
+        name.isNotBlank() &&
         name.none {
             it == '/' ||
                 it == '\\' ||
                 it.isISOControl() ||
                 it in '\u202a'..'\u202e' ||
                 it in '\u2066'..'\u2069'
-        },
-    )
+        }
+
+internal fun clipboardName(name: String): ByteArray {
+    val bytes = name.encodeToByteArray(throwOnInvalidSequence = true)
+    require(bytes.size in 1..255 && isSupportedClipboardName(name))
     return bytes
 }
 
@@ -259,8 +261,7 @@ private suspend fun ComputerStream.readClipboardOffer(kind: Int, size: Int): Cli
             val length = body.int
             require(length in 0..FileLimit)
             val name = body.array().decodeToString(8, size, throwOnInvalidSequence = true)
-            clipboardName(name)
-            ClipboardOffer.File(id, length, name)
+            if (isSupportedClipboardName(name)) ClipboardOffer.File(id, length, name) else null
         }
         else -> error("Invalid clipboard frame")
     }

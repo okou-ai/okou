@@ -3,6 +3,7 @@
 package ai.okou.android.remotedevices
 
 import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -58,6 +59,12 @@ internal class DesktopClipboardTest {
         runStep { stream.frame(kind, body) }
     }
 
+    private fun fileOffer(id: Int, length: Int, name: ByteArray): ByteArray =
+        ByteBuffer.allocate(8).putInt(id).putInt(length).array() + name
+
+    private fun fileOffer(id: Int, length: Int, name: String): ByteArray =
+        fileOffer(id, length, name.encodeToByteArray())
+
     @Test
     fun helperUsesTheActiveDesktopGrantAndDoesNotRequestAnotherTicket() = runTest {
         val wire = WireFixture()
@@ -107,6 +114,9 @@ internal class DesktopClipboardTest {
         stream.frame(8)
         receiveFrame(stream, 1, "new".encodeToByteArray())
         assertEquals(TransferStatus.Busy, exchange.state.value.status)
+        stream.frame(8)
+        receiveFrame(stream, 3, fileOffer(9, 2, ".env"))
+        assertEquals(TransferStatus.Busy, exchange.state.value.status)
         receiveFrame(stream, 6, ByteArray(4))
         assertEquals(TransferStatus.Sent, exchange.state.value.status)
         assertNull(exchange.state.value.offer)
@@ -142,8 +152,7 @@ internal class DesktopClipboardTest {
         receiveFrame(stream, 1, "private".encodeToByteArray())
         val stale = exchange.state.value
         stream.frame(8)
-        val body = ByteBuffer.allocate(8).putInt(7).putInt(2).array() + "a.txt".encodeToByteArray()
-        stream.frame(3, body)
+        stream.frame(3, fileOffer(7, 2, "a.txt"))
         runCurrent()
         runStep { exchange.request(phone, stale, receive = true) }
         assertNull(phone.received)
@@ -216,6 +225,43 @@ internal class DesktopClipboardTest {
     }
 
     @Test
+    fun unsupportedFilenameClearsOfferAndAllowsLaterValidOffersWithoutRetry() = runTest {
+        val control = MutableStateFlow<Any?>(Any())
+        val serving = launch { clipboard.run(stream, control) }
+        stream.frame(11)
+        receiveFrame(stream, 1, "before".encodeToByteArray())
+        val exchange = checkNotNull(clipboard.exchange.value)
+        assertEquals("before", (exchange.state.value.offer as ClipboardOffer.Text).value)
+
+        // An unsupported filename clears the previous offer even without a preceding kind 8.
+        receiveFrame(stream, 3, fileOffer(1, 2, ".gitignore"))
+        assertEquals(TransferStatus.Ready, exchange.state.value.status)
+        assertNull(exchange.state.value.offer)
+
+        // Host sequence: kind 8, kind 3 (.env, 2 bytes), kind 8, kind 1 (valid text).
+        stream.frame(8)
+        receiveFrame(stream, 3, fileOffer(2, 2, ".env"))
+        assertEquals(TransferStatus.Ready, exchange.state.value.status)
+        assertNull(exchange.state.value.offer)
+        assertTrue(stream.sent.sent.isEmpty())
+
+        val unsafeNames = listOf("../private", " ", "a\\b", "Icon\r", "a\u0000b", "a\u202eb")
+        for ((index, unsafe) in unsafeNames.withIndex()) {
+            receiveFrame(stream, 3, fileOffer(3 + index, 1, unsafe))
+            assertEquals(TransferStatus.Ready, exchange.state.value.status)
+            assertNull(exchange.state.value.offer)
+        }
+
+        stream.frame(8)
+        receiveFrame(stream, 1, "after".encodeToByteArray())
+        assertEquals(TransferStatus.Ready, exchange.state.value.status)
+        assertEquals("after", (exchange.state.value.offer as ClipboardOffer.Text).value)
+        assertTrue(stream.sent.sent.isEmpty())
+        assertEquals(1, stream.opens)
+        serving.cancelAndJoin()
+    }
+
+    @Test
     fun rejectsUnsafeNamesUnsolicitedFilesAndInvalidLengthsBeforeAllocation() = runTest {
         for (name in listOf("", "../private", ".hidden", "a\\b", "a\u0000b", "x".repeat(256))) {
             assertTrue(runCatching { clipboardName(name) }.isFailure)
@@ -224,7 +270,14 @@ internal class DesktopClipboardTest {
         assertTrue(runCatching { stream.sendClipboardText("我".repeat(TextLimit / 2)) }.isFailure)
         assertTrue(stream.sent.isEmpty())
         for ((kind, length) in
-            listOf(1 to TextLimit + 1, 2 to PngLimit + 1, 3 to 264, 5 to FileLimit, 6 to 4)) {
+            listOf(
+                1 to TextLimit + 1,
+                2 to PngLimit + 1,
+                3 to 8,
+                3 to 264,
+                5 to FileLimit,
+                6 to 4,
+            )) {
             val wire =
                 WireFixture(
                     ByteBuffer.allocate(10)
@@ -235,7 +288,26 @@ internal class DesktopClipboardTest {
                         .array(),
                 )
             val error = runCatching { ClipboardExchange { true }.serve(wire) }.exceptionOrNull()
-            assertTrue(error is IllegalStateException || error is IllegalArgumentException)
+            assertTrue(error is IllegalStateException)
+            assertTrue(wire.sent.isEmpty())
+        }
+        for ((body, expectedType) in
+            listOf(
+                fileOffer(1, FileLimit + 1, "ok.txt") to IllegalArgumentException::class.java,
+                fileOffer(2, -1, "ok.txt") to IllegalArgumentException::class.java,
+                fileOffer(3, 1, byteArrayOf(-1)) to CharacterCodingException::class.java,
+            )) {
+            val channel = Stream()
+            var error: Throwable? = null
+            val serving = launch {
+                error = runCatching { ClipboardExchange { true }.serve(channel) }.exceptionOrNull()
+            }
+            channel.frame(9)
+            receiveFrame(channel, 3, body)
+            assertTrue(serving.isCompleted)
+            serving.join()
+            assertTrue(expectedType.isInstance(error))
+            assertTrue(channel.sent.sent.isEmpty())
         }
     }
 }
