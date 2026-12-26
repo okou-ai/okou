@@ -1,14 +1,17 @@
 package ai.okou.android.updates
 
 import ai.okou.android.*
+import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.auth.*
 import android.content.pm.PackageInstaller
 import android.os.Build
 import androidx.compose.ui.test.*
+import androidx.test.core.app.ActivityScenario
 import java.io.*
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.*
 import org.junit.Assert.*
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.*
 import org.robolectric.shadows.ShadowPackageInstaller
@@ -174,5 +177,74 @@ internal class UpdateRecoveryRootTest : MainActivityFixture() {
         assertEquals(listOf(app.latest), app.fixture.downloadedReleases)
         text("Preparing…").assertIsDisplayed().assertHasNoClickAction()
         assertTrue(app.updates.state.value.required)
+    }
+}
+
+@Config(sdk = [35], qualifiers = "en-rUS", application = TestOkouApplication::class)
+internal class RejectedUpdateRecoveryRootTest : EmptyComposeFixture() {
+    @Test
+    fun recreatedUpdaterKeepsRejectedPackageUnavailableUntilAReplacementArrives() {
+        val app = RuntimeEnvironment.getApplication() as TestOkouApplication
+        val rejected = updateRelease("99.1.0")
+        val replacement = updateRelease("99.2.0")
+        val store = MemoryUpdateStore()
+        val initialService = ControlledUpdates().apply { response = UpdateInfo(null, rejected) }
+        AppUpdates(initialService, store, app.installedVersion.name, Build.VERSION.SDK_INT).use {
+            initial ->
+            initial.requireUpdate(RequiredUpdate(rejected.version))
+            waitMainIdle { initial.state.value.canDownload }
+            assertTrue(initial.download(rejected))
+            waitMainIdle { initial.state.value.transfer is UpdateTransfer.Downloading }
+            initialService.transfer.completeExceptionally(UpdateException(UpdateProblem.Identity))
+            waitMainIdle { store.record?.rejected == UpdateRejection(rejected) }
+        }
+
+        val recreatedService = ControlledUpdates().apply { response = UpdateInfo(null, rejected) }
+        AppUpdates(recreatedService, store, app.installedVersion.name, Build.VERSION.SDK_INT).use {
+            recreated ->
+            app.updateOwner = recreated
+            try {
+                ActivityScenario.launch(MainActivity::class.java).use {
+                    compose.waitUntil(10_000) {
+                        !recreated.state.value.preparing &&
+                            recreated.state.value.problem == UpdateProblem.Identity
+                    }
+                    text("This package can’t update this installation of Okou.")
+                        .scrollAndAssertDisplayed()
+                    text("Retry check").assertDisplayedAndEnabled()
+                    assertMissing("Download update", "Retry download")
+                    assertFalse(recreated.state.value.canDownload)
+                    assertFalse(recreated.download(rejected))
+                    assertEquals(0, recreatedService.checks)
+                    assertTrue(recreatedService.downloadedReleases.isEmpty())
+
+                    onIdle { recreatedService.failCheck = true }
+                    text("Retry check").performClick()
+                    text("Couldn’t check for updates.").scrollAndAssertDisplayed()
+                    text("This package can’t update this installation of Okou.")
+                        .scrollAndAssertDisplayed()
+                    text("Retry check").assertIsEnabled()
+                    assertMissing("Download update", "Retry download")
+
+                    onIdle { recreatedService.failCheck = false }
+                    text("Retry check").performClick()
+                    text("Couldn’t check for updates.").assertDoesNotExist()
+                    text("This package can’t update this installation of Okou.")
+                        .scrollAndAssertDisplayed()
+                    text("Retry check").assertIsEnabled()
+                    assertFalse(recreated.download(rejected))
+                    assertTrue(recreatedService.downloadedReleases.isEmpty())
+
+                    onIdle { recreatedService.response = UpdateInfo(null, replacement) }
+                    text("Retry check").assertEnabledAndClick()
+                    compose.waitUntil(10_000) { recreated.state.value.canDownload }
+                    text("99.2.0").scrollAndAssertDisplayed()
+                    text("Download update").assertIsEnabled()
+                    assertTrue(recreatedService.downloadedReleases.isEmpty())
+                }
+            } finally {
+                app.updateOwner = null
+            }
+        }
     }
 }

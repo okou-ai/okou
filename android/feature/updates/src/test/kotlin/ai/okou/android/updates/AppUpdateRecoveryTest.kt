@@ -314,4 +314,269 @@ class AppUpdateRecoveryTest {
             assertEquals(candidate, restarted.ui.candidate)
         }
     }
+
+    @Test
+    fun identityRejectionSurvivesRecreationBeforeAndAfterSameOfferCheck() = runTest {
+        val release = updateRelease()
+        val rejection = UpdateRejection(release)
+        for (recheckBeforeRestart in listOf(false, true)) {
+            val store = MemoryUpdateStore()
+            val original = ControlledUpdates().apply { response = UpdateInfo(null, release) }
+            createOwner(original, store).use { owner ->
+                startWindow(owner)
+                assertTrue(owner.download(release))
+                runCurrent()
+                original.transfer.completeExceptionally(UpdateException(UpdateProblem.Identity))
+                runCurrent()
+                assertEquals(UpdateTransfer.Failed, owner.ui.transfer)
+                assertEquals(UpdateProblem.Identity, owner.ui.problem)
+                assertFalse(owner.ui.canDownload)
+                assertNull(store.record?.target)
+                assertEquals(rejection, store.record?.rejected)
+
+                if (recheckBeforeRestart) {
+                    owner.check()
+                    runCurrent()
+                    assertEquals(UpdateCheck.Checked, owner.ui.check)
+                    assertEquals(UpdateTransfer.Failed, owner.ui.transfer)
+                    assertEquals(UpdateProblem.Identity, owner.ui.problem)
+                    assertFalse(owner.ui.canDownload)
+                    assertNull(store.record?.target)
+                    assertEquals(rejection, store.record?.rejected)
+                }
+            }
+
+            val recreated = ControlledUpdates().apply { response = UpdateInfo(null, release) }
+            createOwner(recreated, store).use { owner ->
+                startWindow(owner)
+                assertEquals(0, recreated.checks)
+                assertEquals(UpdateCheck.Checked, owner.ui.check)
+                assertEquals(UpdateTransfer.Failed, owner.ui.transfer)
+                assertEquals(UpdateProblem.Identity, owner.ui.problem)
+                assertFalse(owner.ui.canDownload)
+                assertFalse(owner.download(release))
+                runCurrent()
+                assertTrue(recreated.downloadedReleases.isEmpty())
+
+                recreated.failCheck = true
+                owner.check()
+                runCurrent()
+                assertEquals(UpdateCheck.Failed, owner.ui.check)
+                assertEquals(UpdateTransfer.Failed, owner.ui.transfer)
+                assertEquals(UpdateProblem.Identity, owner.ui.problem)
+                assertFalse(owner.ui.canDownload)
+                assertFalse(owner.download(release))
+                runCurrent()
+                assertTrue(recreated.downloadedReleases.isEmpty())
+
+                recreated.failCheck = false
+                owner.check()
+                runCurrent()
+                assertEquals(UpdateCheck.Checked, owner.ui.check)
+                assertEquals(UpdateTransfer.Failed, owner.ui.transfer)
+                assertEquals(UpdateProblem.Identity, owner.ui.problem)
+                assertFalse(owner.ui.canDownload)
+                assertFalse(owner.download(release))
+                runCurrent()
+                assertTrue(recreated.downloadedReleases.isEmpty())
+            }
+        }
+
+        val staleRecord =
+            UpdateRecord(
+                "0.12.0",
+                UpdateInfo(null, release),
+                checkedAt = 1_000_000L,
+                target = release,
+                rejected = rejection,
+            )
+        val staleService = ControlledUpdates().apply { downloaded = File("stale.apk") }
+        createOwner(staleService, MemoryUpdateStore(staleRecord)).use { owner ->
+            runCurrent()
+            assertTrue(staleService.recoveredReleases.isEmpty())
+            assertEquals(UpdateTransfer.Failed, owner.ui.transfer)
+            assertEquals(UpdateProblem.Identity, owner.ui.problem)
+            assertFalse(owner.ui.canDownload)
+            assertFalse(owner.ui.canInstall)
+            assertNull(owner.installationFile(release))
+            assertFalse(owner.download(release))
+        }
+    }
+
+    @Test
+    fun replacementReleaseOrChangedInstalledVersionAllowsDownloadAfterRejection() = runTest {
+        val rejected = updateRelease()
+        val digest = "b".repeat(64)
+        val sameVersionDifferentHash =
+            rejected.copy(
+                sha256 = digest,
+                url = "https://static.okou.io/android-updates/releases/0.13.0/$digest.apk",
+            )
+        val saved =
+            UpdateRecord(
+                "0.12.0",
+                UpdateInfo(null, rejected),
+                checkedAt = 1_000_000L,
+                rejected = UpdateRejection(rejected),
+            )
+        for (replacement in listOf(updateRelease("0.14.0"), sameVersionDifferentHash)) {
+            val service = ControlledUpdates().apply { response = UpdateInfo(null, replacement) }
+            createOwner(service, MemoryUpdateStore(saved)).use { owner ->
+                runCurrent()
+                assertEquals(UpdateProblem.Identity, owner.ui.problem)
+                assertFalse(owner.ui.canDownload)
+
+                owner.check()
+                runCurrent()
+                assertEquals(UpdateCheck.Checked, owner.ui.check)
+                assertEquals(UpdateTransfer.Idle, owner.ui.transfer)
+                assertNull(owner.ui.problem)
+                assertTrue(owner.ui.canDownload)
+
+                service.response = UpdateInfo(null, rejected)
+                owner.check()
+                runCurrent()
+                assertEquals(UpdateTransfer.Failed, owner.ui.transfer)
+                assertEquals(UpdateProblem.Identity, owner.ui.problem)
+                assertFalse(owner.ui.canDownload)
+                assertFalse(owner.download(rejected))
+
+                service.response = UpdateInfo(null, replacement)
+                owner.check()
+                runCurrent()
+                assertTrue(owner.ui.canDownload)
+                service.transfer.complete(File("replacement.apk"))
+                assertTrue(owner.download(replacement))
+                runCurrent()
+                assertEquals(UpdateTransfer.Ready(replacement), owner.ui.transfer)
+                assertTrue(owner.ui.canInstall)
+                assertEquals(listOf(replacement), service.downloadedReleases)
+            }
+        }
+
+        val upgradedService =
+            ControlledUpdates().apply {
+                response = UpdateInfo(null, rejected)
+                transfer.complete(File("verified.apk"))
+            }
+        createOwner(upgradedService, MemoryUpdateStore(saved), version = "0.12.1").use { owner ->
+            startWindow(owner)
+            assertNull(owner.ui.rejected)
+            assertNull(owner.ui.problem)
+            assertTrue(owner.ui.canDownload)
+            assertTrue(owner.download(rejected))
+            runCurrent()
+            assertEquals(UpdateTransfer.Ready(rejected), owner.ui.transfer)
+            assertEquals(listOf(rejected), upgradedService.downloadedReleases)
+        }
+    }
+
+    @Test
+    fun ordinaryInterruptedTransferStaysRetryableAfterRecreation() = runTest {
+        val release = updateRelease()
+        val store = MemoryUpdateStore()
+        val original = ControlledUpdates().apply { response = UpdateInfo(null, release) }
+        createOwner(original, store).use { owner ->
+            startWindow(owner)
+            assertTrue(owner.download(release))
+            runCurrent()
+            original.transfer.completeExceptionally(IOException("network"))
+            runCurrent()
+            assertEquals(UpdateTransfer.Failed, owner.ui.transfer)
+            assertEquals(UpdateProblem.Download, owner.ui.problem)
+            assertEquals(release, store.record?.target)
+            assertNull(store.record?.rejected)
+        }
+
+        val recreated =
+            ControlledUpdates().apply {
+                response = UpdateInfo(null, release)
+                transfer.complete(File("verified.apk"))
+            }
+        createOwner(recreated, store).use { owner ->
+            runCurrent()
+            assertEquals(UpdateTransfer.Interrupted, owner.ui.transfer)
+            assertEquals(UpdateProblem.Interrupted, owner.ui.problem)
+            assertTrue(owner.ui.canDownload)
+            assertTrue(owner.download(release))
+            runCurrent()
+            assertEquals(UpdateTransfer.Ready(release), owner.ui.transfer)
+            assertEquals(listOf(release), recreated.downloadedReleases)
+        }
+    }
+
+    @Test
+    fun recoveryAndInstallIdentityRejectionsPersistAcrossRecreation() = runTest {
+        val release = updateRelease()
+        val rejection = UpdateRejection(release)
+        val startupStore =
+            MemoryUpdateStore(
+                UpdateRecord(
+                    "0.12.0",
+                    UpdateInfo(null, release),
+                    checkedAt = 1_000_000L,
+                    target = release,
+                ),
+            )
+        val failingRecovery = ControlledUpdates().apply { recoverFailure = UpdateProblem.Identity }
+        createOwner(failingRecovery, startupStore).use { owner ->
+            runCurrent()
+            assertEquals(UpdateTransfer.Failed, owner.ui.transfer)
+            assertEquals(UpdateProblem.Identity, owner.ui.problem)
+            assertFalse(owner.ui.canDownload)
+            assertNull(startupStore.record?.target)
+            assertEquals(rejection, startupStore.record?.rejected)
+        }
+        val afterRecovery = ControlledUpdates().apply { response = UpdateInfo(null, release) }
+        createOwner(afterRecovery, startupStore).use { owner ->
+            runCurrent()
+            assertEquals(UpdateTransfer.Failed, owner.ui.transfer)
+            assertEquals(UpdateProblem.Identity, owner.ui.problem)
+            assertFalse(owner.ui.canDownload)
+            assertFalse(owner.download(release))
+            runCurrent()
+            assertTrue(afterRecovery.downloadedReleases.isEmpty())
+        }
+
+        val installStore = MemoryUpdateStore()
+        val installService =
+            ControlledUpdates().apply {
+                response = UpdateInfo(null, release)
+                transfer.complete(File("cached.apk"))
+            }
+        createOwner(installService, installStore).use { owner ->
+            startWindow(owner)
+            assertTrue(owner.download(release))
+            runCurrent()
+            assertEquals(UpdateTransfer.Ready(release), owner.ui.transfer)
+            // Cancelling the install caller while persistence is in flight must not drop the save.
+            owner.installation.install(release)
+            runCurrent()
+            val heldSave = CompletableDeferred<Unit>()
+            installStore.heldSave = heldSave
+            installService.recoverFailure = UpdateProblem.Identity
+            val caller = launch { assertNull(owner.installationFile(release)) }
+            runCurrent()
+            assertEquals(UpdateTransfer.Failed, owner.ui.transfer)
+            assertEquals(UpdateProblem.Identity, owner.ui.problem)
+            assertNull(owner.installation.attempt)
+            caller.cancel()
+            runCurrent()
+            assertNull(installStore.record?.rejected)
+            installStore.heldSave = null
+            release(heldSave)
+            assertNull(installStore.record?.target)
+            assertEquals(rejection, installStore.record?.rejected)
+        }
+        val afterInstall = ControlledUpdates().apply { response = UpdateInfo(null, release) }
+        createOwner(afterInstall, installStore).use { owner ->
+            runCurrent()
+            assertEquals(UpdateTransfer.Failed, owner.ui.transfer)
+            assertEquals(UpdateProblem.Identity, owner.ui.problem)
+            assertFalse(owner.ui.canDownload)
+            assertFalse(owner.download(release))
+            runCurrent()
+            assertTrue(afterInstall.downloadedReleases.isEmpty())
+        }
+    }
 }

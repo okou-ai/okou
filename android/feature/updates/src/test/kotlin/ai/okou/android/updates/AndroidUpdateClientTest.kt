@@ -214,6 +214,9 @@ class AndroidUpdateClientTest {
             assertEquals(record, store.load())
             stateFile.writeText(stateFile.readText().replaceFirst("{", "{\"deferred\":\"0.13.0\","))
             assertEquals(record, store.load())
+            val rejected = record.copy(target = null, rejected = UpdateRejection("0.13.0", digest))
+            store.save(rejected)
+            assertEquals(rejected, store.load())
             stateFile.writeBytes(ByteArray(131_073))
             expectFailure<java.io.IOException>("Expected bounded read") { store.load() }
         }
