@@ -231,49 +231,118 @@ private fun ElicitationStringFormat.accepts(value: String): Boolean =
             isoDateTime.matchEntire(value)?.let { validElicitationDate(it.groupValues[1]) } == true
     }
 
+private const val ForbiddenOpaqueHostChars = "\u0000 <>[\\]^|"
+private const val ForbiddenDomainExtraChars = "<>^|"
+
 private fun validElicitationUri(value: String): Boolean {
-    // Like Zod's URL check, accept absolute URLs, including opaque schemes such as mailto.
-    val normalized = value.trim { it <= ' ' }.replace("\t", "").replace("\n", "").replace("\r", "")
+    // Match Zod's url(): ECMAScript trim, then WHATWG C0/space trim and tab/newline removal.
+    val trimmed = value.trimElicitation().trim { it <= ' ' }
+    val normalized = trimmed.replace("\t", "").replace("\n", "").replace("\r", "")
     val parts = uriScheme.matchEntire(normalized) ?: return false
     val scheme = parts.groupValues[1].lowercase(Locale.ROOT)
     val target = parts.groupValues[2]
     return when (scheme) {
         "http",
-        "https" -> validNetworkElicitationUri(normalized)
+        "https",
         "ftp",
         "ws",
-        "wss" -> validNetworkElicitationUri("http:$target")
-        "file" -> {
-            if (!target.startsWith("//")) return true
-            val authority =
-                target.substring(2).substringBefore('/').substringBefore('?').substringBefore('#')
-            if (authority.isEmpty()) return true
-            val url = "http:$target".toHttpUrlOrNull() ?: return false
-            !authority.substringAfterLast(']').contains(':') &&
-                url.username.isEmpty() &&
-                url.password.isEmpty() &&
-                validNetworkElicitationHost(url.host)
-        }
-        else -> {
-            // Opaque paths and paths without authority have no host to validate.
-            if (!target.startsWith("//")) return true
-            val host =
-                target.substring(2).substringBefore('/').substringBefore('?').substringBefore('#')
-            host.isEmpty() || "http://$host/".toHttpUrlOrNull() != null
-        }
+        "wss" -> validNetworkElicitationTarget(target)
+        "file" -> validFileElicitationTarget(target)
+        else -> validNonSpecialElicitationTarget(target)
     }
 }
 
-private fun validNetworkElicitationUri(value: String): Boolean {
-    val host = value.toHttpUrlOrNull()?.host ?: return false
-    return validNetworkElicitationHost(host)
+private fun isSpecialSlash(ch: Char): Boolean = ch == '/' || ch == '\\'
+
+private fun isWindowsDriveLetter(value: String): Boolean {
+    if (value.length != 2) return false
+    val drive = value[0]
+    val separator = value[1]
+    return (drive in 'A'..'Z' || drive in 'a'..'z') && (separator == ':' || separator == '|')
+}
+
+private fun validNetworkElicitationTarget(target: String): Boolean {
+    val start = target.indexOfFirst { !isSpecialSlash(it) }
+    if (start < 0) return false
+    val authority = target.substring(start).takeWhile { it !in "/\\?#" }
+    val hostPort = authority.substringAfterLast('@')
+    return validHostAndPort(hostPort, ::validSpecialElicitationHost)
+}
+
+private fun validFileElicitationTarget(target: String): Boolean {
+    if (target.length < 2 || !isSpecialSlash(target[0]) || !isSpecialSlash(target[1])) return true
+    val authority = target.substring(2).takeWhile { it !in "/\\?#" }
+    if (authority.isEmpty() || isWindowsDriveLetter(authority)) return true
+    return validSpecialElicitationHost(authority)
+}
+
+private fun validNonSpecialElicitationTarget(target: String): Boolean {
+    if (!target.startsWith("//")) return true
+    val authority = target.substring(2).takeWhile { it !in "/?#" }
+    if (authority.isEmpty()) return true
+    val hostPort = authority.substringAfterLast('@')
+    return validHostAndPort(hostPort, ::validOpaqueElicitationHost)
+}
+
+private fun validHostAndPort(hostPort: String, validHost: (String) -> Boolean): Boolean {
+    if (hostPort.isEmpty()) return false
+    val (host, port) =
+        if (hostPort.startsWith('[')) {
+            val end = hostPort.indexOf(']')
+            if (end < 0) return false
+            val rest = hostPort.substring(end + 1)
+            val parsedPort =
+                when {
+                    rest.isEmpty() -> null
+                    rest.startsWith(':') -> rest.substring(1)
+                    else -> return false
+                }
+            hostPort.substring(0, end + 1) to parsedPort
+        } else {
+            val colon = hostPort.indexOf(':')
+            if (colon < 0) hostPort to null
+            else hostPort.substring(0, colon) to hostPort.substring(colon + 1)
+        }
+    return (port == null || isValidElicitationPort(port)) && validHost(host)
+}
+
+private fun isValidElicitationPort(port: String): Boolean {
+    var value = 0
+    for (ch in port) {
+        if (ch !in '0'..'9') return false
+        value = value * 10 + (ch - '0')
+        if (value > 65535) return false
+    }
+    return true
+}
+
+private fun validSpecialElicitationHost(host: String): Boolean {
+    if (host.isEmpty() || '@' in host) return false
+    val bracketed = host.startsWith('[')
+    if (bracketed) {
+        if (!host.endsWith(']')) return false
+    } else if (':' in host) {
+        return false
+    }
+    val canonical = "http://$host/".toHttpUrlOrNull()?.host ?: return false
+    if (bracketed) return true
+    return canonical.none { it in ForbiddenDomainExtraChars } &&
+        validNetworkElicitationHost(canonical)
+}
+
+private fun validOpaqueElicitationHost(host: String): Boolean {
+    if (host.isEmpty()) return false
+    if (host.startsWith('[')) {
+        return host.endsWith(']') && "http://$host/".toHttpUrlOrNull() != null
+    }
+    return host.none { it in ForbiddenOpaqueHostChars }
 }
 
 private fun validNetworkElicitationHost(host: String): Boolean {
     val parts = host.removeSuffix(".").split('.')
     val last = parts.last()
     // The Web URL parser interprets a numeric final host segment as IPv4.
-    if (!last.all { it in '0'..'9' } && ipv4Number(last) == null) return true
+    if (last.isEmpty() || (!last.all { it in '0'..'9' } && ipv4Number(last) == null)) return true
     if (parts.size > 4) return false
     val numbers = parts.map { ipv4Number(it) ?: return false }
     val lastLimit = 1L shl (8 * (5 - parts.size))
