@@ -680,6 +680,11 @@ export function createComposerSignals(
       saveDraft$: options.draft.save$,
     },
     workflowComposer.editor,
+    options.threadId
+      ? "empty_thread"
+      : options.project?.projectId
+        ? "project"
+        : "home",
   );
   const voice = createComposerVoiceInput(options, workflowComposer);
   const submission = createComposerSubmissionSignals(
