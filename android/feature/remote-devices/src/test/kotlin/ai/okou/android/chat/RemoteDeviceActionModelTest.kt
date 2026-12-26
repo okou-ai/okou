@@ -960,34 +960,124 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
     }
 
     @Test
-    fun forbidden403EvictsCachedDirectoryAndStopsPendingRefreshes() = runFixture { fixture ->
-        fixture.setExecPolicy()
-        val single = serviceRequest(DeviceService.CONTROL)
-        val batch = batchRequest(single)
-        fixture.activate(single, batch)
-        assertTrue(fixture.state(single).canAllow)
-        assertTrue(fixture.state(batch).canAllow)
+    fun cancelledRefreshCannotEnableGrantsFromAnOlderDirectory() = runFixture { fixture ->
+        fixture.activate(request)
+        assertTrue(fixture.state(request).canAllow)
+        fixture.readDirectory = { throw CancellationException("Refresh cancelled") }
+        fixture.emitDirectoryChange()
+        assertFalse(fixture.state(request).canAllow)
 
-        val directoryGate = CompletableDeferred<Unit>()
-        var directoryCalls = 0
+        fixture.setDirectory("Confirmed")
+        fixture.emitDirectoryChange()
+        assertTrue(fixture.state(request).canAllow)
+        assertEquals("Confirmed", fixture.state(request).deviceName)
+    }
+
+    @Test
+    fun directoryRetryCoversInvalidationsDuringBackoff() = runFixture { fixture ->
+        val times = mutableListOf<Long>()
         fixture.readDirectory = {
-            directoryCalls++
-            directoryGate.await()
-            throw httpError(403)
+            times += testScheduler.currentTime
+            if (times.size == 1) throw networkError()
+            fixture.directory("Recovered")
         }
-        fixture.emitDirectoryChange()
-        fixture.run()
-        // Overlapping invalidation during in-flight 403 must be dropped once 403 settles.
-        fixture.emitDirectoryChange()
-        directoryGate.complete(Unit)
-        fixture.run()
 
-        assertEquals(1, directoryCalls)
-        assertEquals(DirectoryStatus.Failed, fixture.directoryStatus)
-        assertFalse(fixture.state(single).hasLoadedDirectory)
-        assertFalse(fixture.state(single).canAllow)
-        assertFalse(fixture.state(batch).hasLoadedDirectory)
-        assertFalse(fixture.state(batch).canAllow)
+        fixture.activate(request)
+        fixture.advance(1_000L)
+        fixture.emitDirectoryChange()
+        fixture.advance(2_000L)
+
+        assertEquals(listOf(0L, 3_000L), times)
+        assertEquals("Recovered", fixture.state(request).deviceName)
+        assertTrue(fixture.state(request).canAllow)
+    }
+
+    @Test
+    fun directoryInvalidationDoesNotRestartRateLimitedReads() = runFixture { fixture ->
+        val times = mutableListOf<Long>()
+        fixture.readDirectory = {
+            times += testScheduler.currentTime
+            throw httpError(429, retryAfter = 9)
+        }
+
+        fixture.activate(request)
+        fixture.advance(1_000L)
+        fixture.emitDirectoryChange()
+        advanceUntilIdle()
+
+        assertEquals(listOf(0L, 9_000L, 18_000L), times)
+        assertTrue(fixture.state(request).directoryFailed)
+    }
+
+    @Test
+    fun invalidationsAfterRetryDispatchKeepGrantsDisabledUntilOneFollowUpSettles() =
+        runFixture { fixture ->
+            val times = mutableListOf<Long>()
+            val retry = SuspendGate()
+            val followUp = SuspendGate()
+            fixture.readDirectory = {
+                times += testScheduler.currentTime
+                when (times.size) {
+                    1 -> throw networkError()
+                    2 -> retry.hold()
+                    else -> followUp.hold()
+                }
+                fixture.directory("Desktop ${times.size}")
+            }
+            completeOnExit(retry.release, followUp.release) {
+                fixture.activate(request)
+                fixture.advance(3_500L)
+                assertTrue(retry.started.isCompleted)
+                repeat(2) { fixture.emitDirectoryChange() }
+                runStep { retry.release.complete(Unit) }
+                assertTrue(followUp.started.isCompleted)
+                assertEquals(DirectoryStatus.Loading, fixture.directoryStatus)
+                assertFalse(fixture.state(request).canAllow)
+            }
+            runCurrent()
+            assertEquals(listOf(0L, 3_000L, 3_500L), times)
+            assertEquals("Desktop 3", fixture.state(request).deviceName)
+            assertTrue(fixture.state(request).canAllow)
+        }
+
+    @Test
+    fun authorizationLossEvictsCachedDirectoryAndStopsPendingRefreshes() {
+        val forbidden = httpError(403)
+        val update = ApiFailure.UpdateRequired(RequiredUpdate("0.4.0"))
+        for (failure in listOf(forbidden, httpError(401), update)) {
+            runFixture { fixture ->
+                fixture.setExecPolicy()
+                val single = serviceRequest(DeviceService.CONTROL)
+                val batch = batchRequest(single)
+                fixture.activate(single, batch)
+                assertTrue(fixture.state(single).canAllow)
+                assertTrue(fixture.state(batch).canAllow)
+
+                val sessions = mutableListOf<ApiFailure>()
+                fixture.onSessionFailure = { sessions += it }
+                val times = mutableListOf<Long>()
+                val gate = SuspendGate()
+                fixture.readDirectory = {
+                    times += testScheduler.currentTime
+                    gate.hold()
+                    throw failure
+                }
+                completeOnExit(gate.release) {
+                    fixture.emitDirectoryChange()
+                    fixture.advance(1_000L)
+                    fixture.emitDirectoryChange()
+                }
+                advanceUntilIdle()
+
+                assertEquals(listOf(0L), times)
+                assertEquals(if (failure === forbidden) emptyList() else listOf(failure), sessions)
+                assertEquals(DirectoryStatus.Failed, fixture.directoryStatus)
+                assertFalse(fixture.state(single).hasLoadedDirectory)
+                assertFalse(fixture.state(single).canAllow)
+                assertFalse(fixture.state(batch).hasLoadedDirectory)
+                assertFalse(fixture.state(batch).canAllow)
+            }
+        }
     }
 
     @Test

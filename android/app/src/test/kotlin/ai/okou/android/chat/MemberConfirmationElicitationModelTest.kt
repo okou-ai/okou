@@ -626,22 +626,23 @@ internal class MemberConfirmationElicitationModelTest : MemberConfirmationModelT
     }
 
     @Test
-    fun loadMemberConfirmationRetriesTransientFailureBeforeSucceeding() = runWithModel {
-        var attempts = 0
+    fun memberFormRetryCoversResyncDuringBackoff() = runWithModel {
+        val times = mutableListOf<Long>()
         val loaded = memberPayload()
         onRead {
-            if (++attempts == 1) httpFail(503)
+            times += scope.testScheduler.currentTime
+            if (times.size == 1) networkFail("offline")
             pendingMemberForm(loaded)
         }
         activate()
-        assertEquals(1, attempts)
+        advanceTimeBy(1_000L)
+        resync()
+        assertEquals(listOf(0L), times)
         assertEquals(Loading, card().memberConfirmation)
 
-        advanceTimeBy(3_000L)
-        runCurrent()
-        assertEquals(2, attempts)
-        val pending = card().memberConfirmation as Pending
-        assertEquals(loaded, pending.payload)
+        scope.advanceAndRun(2_000L)
+        assertEquals(listOf(0L, 3_000L), times)
+        assertEquals(loaded, (card().memberConfirmation as Pending).payload)
     }
 
     @Test
@@ -696,6 +697,103 @@ internal class MemberConfirmationRefreshModelTest : MemberConfirmationModelTestF
             fields = """"reason":{"type":"string","title":"Reason"}""",
             required = """"reason"""",
         )
+
+    @Test
+    fun resyncDoesNotRestartRateLimitedFormReads() = runWithModel {
+        val times = mutableListOf<Long>()
+        onRead {
+            times += scope.testScheduler.currentTime
+            throw httpError(429, retryAfter = 9)
+        }
+        activate()
+        advanceTimeBy(1_000L)
+        resync()
+        scope.advanceUntilIdle()
+
+        assertEquals(listOf(0L, 9_000L, 18_000L), times)
+        assertEquals(LoadFailed, card().memberConfirmation)
+    }
+
+    @Test
+    fun resyncAfterRetryDispatchPicksUpOneNewAnswer() = runWithModel {
+        val times = mutableListOf<Long>()
+        val retry = SuspendGate()
+        val callback = Confirmation("Saved elsewhere", refused = false)
+        onRead {
+            times += scope.testScheduler.currentTime
+            when (times.size) {
+                1 -> networkFail("offline")
+                2 -> {
+                    retry.hold()
+                    pendingMemberForm()
+                }
+                else -> answeredMemberForm(callback)
+            }
+        }
+        completeOnExit(retry.release) {
+            activate()
+            advanceTimeBy(3_500L)
+            assertTrue(retry.started.isCompleted)
+            repeat(2) { resync() }
+        }
+        runCurrent()
+
+        assertEquals(listOf(0L, 3_000L, 3_500L), times)
+        assertEquals(Answered(memberPayload(), callback.toElicitation()), card().memberConfirmation)
+        assertTrue(backend.answers.isEmpty())
+    }
+
+    @Test
+    fun memberDenialOrSessionLossStopsAQueuedResync() {
+        val update = ApiFailure.UpdateRequired(RequiredUpdate("0.4.0"))
+        for (failure in
+            listOf(httpError(403), httpError(404), httpError(410), httpError(401), update)) {
+            val sessions = mutableListOf<ApiFailure>()
+            runWithModel(onSessionFailure = { sessions += it }) {
+                val gate = SuspendGate()
+                val times = mutableListOf<Long>()
+                onRead {
+                    times += scope.testScheduler.currentTime
+                    gate.hold()
+                    throw failure
+                }
+                completeOnExit(gate.release) {
+                    activate()
+                    advanceTimeBy(1_000L)
+                    resync()
+                }
+                scope.advanceUntilIdle()
+
+                assertEquals(listOf(0L), times)
+                if (failure is ApiFailure.Http && failure.status != 401) {
+                    assertEquals(Unavailable, card().memberConfirmation)
+                    assertTrue(sessions.isEmpty())
+                } else {
+                    assertEquals(Unloaded, card().memberConfirmation)
+                    assertEquals(listOf(failure), sessions)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun resyncDuringReceiptBackoffDoesNotRestartTheAnsweredForm() = runWithModel {
+        val times = mutableListOf<Long>()
+        onRead { answeredMemberForm(Confirmation("Saved elsewhere", refused = false)) }
+        composer.observe = { _, _ ->
+            times += scope.testScheduler.currentTime
+            throw httpError(429, retryAfter = 9)
+        }
+        activate()
+        advanceTimeBy(1_000L)
+        resync()
+        scope.advanceUntilIdle()
+
+        assertEquals(1, backend.reads.size)
+        assertEquals(listOf(0L, 9_000L, 18_000L), times)
+        assertEquals(LoadFailed, card().memberConfirmation)
+        assertTrue(backend.answers.isEmpty())
+    }
 
     @Test
     fun resyncAndResumeAfterLastCopyLeavesRecheckPendingAndCloseEditorWhenExpired() {
@@ -840,7 +938,23 @@ internal class MemberConfirmationRefreshModelTest : MemberConfirmationModelTestF
             val input = checkNotNull(card().editor?.textInputs?.get("reason"))
 
             onRead { answeredMemberForm(callback, formPayload) }
-            resync()
+            val receipt = SuspendGate()
+            composer.observe = { threadId, eventId ->
+                receipt.hold()
+                InputObservation(threadId, eventId, null)
+            }
+            completeOnExit(receipt.release) {
+                resync()
+                assertTrue(receipt.started.isCompleted)
+                assertEquals(Loading, card().memberConfirmation)
+                assertNull(card().editor)
+                assertEquals("", input.state.text.toString())
+                submit()
+                resync()
+                assertTrue(backend.answers.isEmpty())
+                assertTrue(composer.writes.isEmpty())
+            }
+            runCurrent()
             val answered = card()
             assertEquals(2, backend.reads.size)
             assertEquals(1, composer.observations.size)
@@ -850,7 +964,6 @@ internal class MemberConfirmationRefreshModelTest : MemberConfirmationModelTestF
             )
             assertEquals(Idle, answered.entry)
             assertNull(answered.editor)
-            assertEquals("", input.state.text.toString())
 
             // Answered confirmations are not re-read via readForm on resync or resume.
             resync()

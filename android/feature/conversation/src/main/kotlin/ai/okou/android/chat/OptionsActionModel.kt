@@ -76,7 +76,7 @@ class OptionsActionModel(
     private val jobs = ConversationCardTracker<OptionsReceiptKey>(scope)
     private var retired = false
     private val statusReads =
-        InputStatusReads<OptionsReceiptKey>(
+        InputStatusReads<OptionsReceiptKey, ConversationInputObservation>(
             scope = scope,
             history = history,
             canRead = ::canReadStatus,
