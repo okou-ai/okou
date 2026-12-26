@@ -3,6 +3,7 @@ package ai.okou.android.artifacts
 import ai.okou.android.LatchGate
 import ai.okou.android.releaseLatches
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
@@ -42,17 +43,67 @@ class ArtifactLinkEvictionTest {
         assertEquals(ArtifactLinkState(), favorite)
     }
 
-    private suspend fun TestScope.evictDuringSave(
-        response: MockResponse,
-    ): Pair<ArtifactLinkState, ArtifactLinkState> =
-        ArtifactsTestApi().use { api ->
-            val gate = LatchGate()
-            api.onPath("/api/host/sites/fixture/url") { siteUrlResponse(siteId) }
+    @Test
+    fun evictionDuringRolePrecheckDiscardsThePendingRoleChange() = runTest {
+        val patches = AtomicInteger()
+        val (favorite, catalog) =
+            evictDuringSave(ArtifactAudience.PUBLIC) { api, writer, gate ->
+                api.onVisibility(artifactId) { request ->
+                    if (request.method == "PATCH") {
+                        patches.incrementAndGet()
+                        sitePolicy(artifactId, "public", "editor", address)
+                    } else {
+                        gate.hold(5)
+                        sitePolicy(artifactId, "public", "viewer", address)
+                    }
+                }
+                writer.selectRole(ArtifactAudienceRole.EDITOR)
+            }
+        assertEquals(0, patches.get())
+        assertEquals(ArtifactAudienceRole.VIEWER, catalog.usable?.audienceRole)
+        assertEquals(ArtifactLinkState(), favorite)
+    }
+
+    @Test
+    fun rateLimitedSaveIsNotRetriedAfterEviction() = runTest {
+        val patches = AtomicInteger()
+        val (favorite, catalog) =
+            evictDuringSave(ArtifactAudience.PRIVATE) { api, writer, gate ->
+                api.onVisibility(artifactId) { request ->
+                    if (request.method != "PATCH")
+                        sitePolicy(artifactId, "private", "viewer", address)
+                    else if (patches.incrementAndGet() == 1) {
+                        gate.hold(5)
+                        MockResponse().setResponseCode(429).setHeader("Retry-After", "0")
+                    } else sitePolicy(artifactId, "public", "viewer", address)
+                }
+                writer.select(ArtifactAudience.PUBLIC)
+            }
+        assertEquals(1, patches.get())
+        assertEquals(ArtifactAudience.PRIVATE, catalog.usable?.audience)
+        assertEquals(ArtifactLinkState(), favorite)
+    }
+
+    private suspend fun TestScope.evictDuringSave(response: MockResponse) =
+        evictDuringSave(ArtifactAudience.PRIVATE) { api, writer, gate ->
             api.onVisibility(artifactId) { request ->
                 if (request.method == "PATCH") {
                     gate.hold(5)
                     response
                 } else sitePolicy(artifactId, "private", "viewer", address)
+            }
+            writer.select(ArtifactAudience.PUBLIC)
+        }
+
+    private suspend fun TestScope.evictDuringSave(
+        initial: ArtifactAudience,
+        prepare: (ArtifactsTestApi, ArtifactLinkEditor, LatchGate) -> Unit,
+    ): Pair<ArtifactLinkState, ArtifactLinkState> =
+        ArtifactsTestApi().use { api ->
+            val gate = LatchGate()
+            api.onPath("/api/host/sites/fixture/url") { siteUrlResponse(siteId) }
+            api.onVisibility(artifactId) {
+                sitePolicy(artifactId, initial.name.lowercase(), "viewer", address)
             }
             // Wait for the write to finish even when its editor no longer reports a busy state.
             val (favorite, catalog) =
@@ -71,10 +122,10 @@ class ArtifactLinkEvictionTest {
                     for (editor in listOf(writer, peer)) {
                         editor.refresh()
                         val ready = editor.state.first { it.phase != ArtifactLinkPhase.Loading }
-                        assertEquals(ArtifactAudience.PRIVATE, ready.usable?.audience)
+                        assertEquals(initial, ready.usable?.audience)
                     }
                     releaseLatches(gate.release) {
-                        writer.select(ArtifactAudience.PUBLIC)
+                        prepare(api, writer, gate)
                         writer.save()
                         testScheduler.runCurrent()
                         assertTrue(gate.started.await(5, TimeUnit.SECONDS))

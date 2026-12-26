@@ -180,7 +180,7 @@ internal constructor(
                     // A denial can discard this draft even if another read restores access.
                     if (!isCurrent()) throw CancellationException()
                     policy.checkWriteAccess()
-                    writeAudience(key.artifactId, confirmed, draft) {
+                    writeAudience(key.artifactId, confirmed, draft, isCurrent) {
                         policy.invalidate()
                         accessUnconfirmed = true
                     }
@@ -205,8 +205,13 @@ internal constructor(
         artifactId: String,
         confirmed: ArtifactLink,
         draft: ArtifactAccessDraft,
+        isCurrent: () -> Boolean,
         onUnconfirmed: () -> Unit,
     ): ArtifactVisibility {
+        fun ensureCurrent() {
+            if (!isCurrent()) throw CancellationException()
+        }
+
         val update =
             ArtifactVisibilityUpdate(
                 ArtifactVisibilityUpdateVisibility.valueOf(draft.audience.name),
@@ -217,11 +222,15 @@ internal constructor(
                     },
             )
         var safeToRetry = true
-        return retryArtifactOperation(canRetry = { safeToRetry }) {
+        return retryArtifactOperation(canRetry = { safeToRetry && isCurrent() }) {
             if (draft.audience == confirmed.audience) {
                 // Older servers can ignore expectedVisibility, and it never checks the role.
                 // Recheck both before each role-only attempt, including retries after backoff.
-                val latest = transport.read(service) { artifactVisibility(it, artifactId) }
+                val latest =
+                    transport.read(service) {
+                        ensureCurrent()
+                        artifactVisibility(it, artifactId)
+                    }
                 if (
                     draft == confirmed.draftFor() ||
                         latest.visibility.name != confirmed.audience.name ||
@@ -230,7 +239,11 @@ internal constructor(
                     return@retryArtifactOperation latest
             }
             try {
-                transport.write(service) { updateArtifactVisibility(it, artifactId, update) }
+                transport.write(service) {
+                    // The draft can be discarded during a precheck, backoff or token lookup.
+                    ensureCurrent()
+                    updateArtifactVisibility(it, artifactId, update)
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -482,7 +495,8 @@ internal constructor(
     private val mutable = MutableStateFlow(ArtifactLinkState())
     val state = mutable.asStateFlow()
     private var readJob: Job? = null
-    private var generation = 0L
+    // Updated by the editor owner and checked on the transport dispatcher before each request.
+    @Volatile private var generation = 0L
 
     fun refresh() {
         val current = mutable.value
@@ -608,7 +622,7 @@ internal constructor(
             val key = ArtifactPolicyKey(checkNotNull(confirmed.artifactId), confirmed.siteId)
             val result =
                 access.update(key, confirmed, draft) {
-                    generation == requestGeneration && mutable.value.busy
+                    mutable.value.busy && generation == requestGeneration
                 }
             // The site policy outlives the preview that initiated the write.
             publishSiteUpdate(key, result)
