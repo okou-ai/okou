@@ -34,6 +34,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -115,7 +116,7 @@ private data class CreditUsageRowDetail(
 )
 
 @Composable
-fun CreditUsagePage(
+fun ColumnScope.CreditUsagePage(
     workspaceName: String,
     model: CreditUsageSettings?,
     timezone: String,
@@ -192,7 +193,7 @@ fun CreditUsagePage(
 }
 
 @Composable
-internal fun CreditUsageContent(
+internal fun ColumnScope.CreditUsageContent(
     workspaceName: String,
     state: CreditUsageState,
     showTeamTab: Boolean,

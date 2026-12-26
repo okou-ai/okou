@@ -209,7 +209,7 @@ internal class CreditBalanceLayoutTest : SettingsLayoutFixture() {
     }
 
     @Composable
-    private fun MemberBalances(
+    private fun ColumnScope.MemberBalances(
         state: CreditBalanceState = sampleState(pausedAutoRecharge = false),
     ) =
         MemberCreditBalancesPage(

@@ -73,7 +73,10 @@ with destructive `Sign out` last.
     (`bodyLarge` title, footnote `OnSurfaceVariant` supporting text, `20dp` icon
     in the `28dp` slot, `15dp` vertical padding), `bodyLarge` `TrailingValue`
     before a `16dp` chevron (stacking below title at narrow widths or large text
-    sizes), and no icon slot on iconless rows.
+    sizes), and no icon slot on iconless rows. On Subscriptions, Credit balance
+    and Member balances, the workspace note comes first in the same scrolling
+    column as the sections and cards below it. Each block takes its full height
+    as text wraps or placeholders give way to content.
   - **Dividers & chips:** One hairline between consecutive rows of a card from
     the title's edge to the card's edge (after the `28dp` icon slot, after the
     `40dp` mark, or at `16dp` when iconless; none above the first or below the
@@ -308,6 +311,10 @@ ID is absent).
 - Verify `Contact support`, `Security & privacy`, `Open Okou on web`, and
   `Version` display (including selectable version on iOS and missing-app
   fallbacks on Android).
+- On Android, open Subscriptions, Credit balance and Member balances from Settings.
+  Verify that the workspace note, headings and cards stay vertically separated
+  while loading and after data arrives, including at `320dp` with `200%` text.
+  Scroll to the last group and check focus on return from Member balances.
 - On Android: verify profile entry and focus restoration from both account rows
   (including Back during entry, tall-screen spacing, Security/Manage account
   full-height layout, pause/resume recovery, and `320dp` / `200%` text); verify

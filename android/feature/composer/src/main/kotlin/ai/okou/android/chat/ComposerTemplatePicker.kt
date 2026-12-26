@@ -18,6 +18,7 @@ import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.state.ComposerOptionsPresentation
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -221,7 +222,7 @@ private fun TemplateStatus(label: Int) {
 }
 
 @Composable
-internal fun ComposerTemplateSettings(
+internal fun ColumnScope.ComposerTemplateSettings(
     item: ComposerTemplate?,
     loading: Boolean,
     selection: ComposerOptionsPresentation,

@@ -61,6 +61,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -442,7 +443,7 @@ fun settingsRefreshError(
 }
 
 @Composable
-fun WorkspaceSettingsDataPage(
+fun ColumnScope.WorkspaceSettingsDataPage(
     destination: SettingsDestination,
     workspace: String,
     model: WorkspaceSettingsModel?,
@@ -526,11 +527,11 @@ fun githubCommitUrl(commitSha: String): HttpUrl =
     GITHUB_COMMIT_BASE_URL.toHttpUrl().newBuilder().addPathSegment(commitSha).build()
 
 @Composable
-fun DeveloperOptionsPage(
+fun ColumnScope.DeveloperOptionsPage(
     snackbar: SnackbarHostState,
     commitSha: String = PackagedBuildCommit.read(LocalContext.current.assets),
     preferences: MemberPreferencesModel? = null,
-    pushDiagnostics: @Composable (() -> Unit)? = null,
+    pushDiagnostics: (@Composable ColumnScope.() -> Unit)? = null,
     featureSwitches: @Composable (() -> Unit)? = null,
 ) {
     val commitUrl = remember(commitSha) { githubCommitUrl(commitSha) }
@@ -547,7 +548,7 @@ fun DeveloperOptionsPage(
     }
     featureSwitches?.invoke()
     RunDebugLogs(preferences)
-    pushDiagnostics?.invoke()
+    pushDiagnostics?.invoke(this)
 }
 
 @Composable
@@ -726,7 +727,7 @@ internal val ModelAccountProvider.title: Int
         }
 
 @Composable
-fun ModelAccounts(
+fun ColumnScope.ModelAccounts(
     workspace: String,
     state: WorkspaceSettingsState,
     viewportHeight: Dp,

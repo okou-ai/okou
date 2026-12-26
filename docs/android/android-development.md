@@ -173,6 +173,18 @@ Use the [external link rule](../../mobile/design/shared/layout-and-navigation.md
 for third-party browser launches and external OAuth, keeping provider
 credentials in the browser's session and verifying outcomes by server receipt.
 
+When a composable emits several Settings sections or a workspace note and
+groups as siblings, declare it on `ColumnScope` and carry that receiver through
+content slots. A component that owns its vertical layout can instead place its
+children in a single column. A `Box` places siblings on top of each other, even
+when its content calls just one function.
+
+The Kotlin PSI check in `:checks:test` looks for top-level composables where
+a direct `SettingsSection` or `SettingsDetailStatus` precedes another recognized
+settings block, including inside an `if`, `when` or `for`. It matches names in
+source and stops at calls, so it cannot infer layout through arbitrary helpers
+or nested layouts. Exercise the actual page host when testing geometry.
+
 ### Authenticated In-App WebView
 
 First-party `WEB_ORIGIN` destinations that require the signed-in Okou web

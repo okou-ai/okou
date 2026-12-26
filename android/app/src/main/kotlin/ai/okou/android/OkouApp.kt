@@ -41,7 +41,6 @@ import ai.okou.android.share.IncomingShare
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkspaceTarget
 import ai.okou.android.workflows.WorkflowModel
-import androidx.compose.foundation.ScrollState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -57,7 +56,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.TimeZone
@@ -113,16 +111,7 @@ internal data class OkouAppConfig(
 
 @Stable
 internal data class OkouAppHost(
-    val settingsContent:
-        @Composable
-        (
-            SettingsDestination,
-            viewportHeight: Dp,
-            scroll: ScrollState,
-            open: (SettingsDestination) -> Unit,
-            close: () -> Unit,
-            openChat: suspend (String) -> String?,
-        ) -> Unit,
+    val settingsContent: SettingsPageContent,
     val workspaceAvatar: @Composable (() -> Unit)? = null,
     val startupRecovery: @Composable (() -> Unit)? = null,
     val settingsProgress: @Composable (SettingsDestination) -> Unit = {},
