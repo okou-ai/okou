@@ -147,6 +147,11 @@ list readiness.
 
 ### Loading and empty states
 
+The inbox is empty only when there are no visible Projects and no visible
+chats outside Projects. A Project counts even when collapsed or empty. When
+only Projects remain, the list ends there without a divider, empty message
+or `Show archived chats` row.
+
 Each state is one quiet line on the titles' edge under For You, with no
 illustration:
 

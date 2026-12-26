@@ -140,7 +140,6 @@ struct ChatSidebarView: View {
           .listRowBackground(Color.clear)
       } else if case .hasData(let presentation) = presentation {
         threadSection(presentation)
-        // The inbox explains itself inside the section, below its projects.
         if !presentation.isInbox && presentation.isEmpty && listError == nil
           && actionStatus.error == nil
         {
@@ -314,9 +313,7 @@ struct ChatSidebarView: View {
           }
         }
       }
-      let inboxEmpty =
-        contents.isInbox && chats.isEmpty && listError == nil && actionStatus.error == nil
-      if !contents.projects.isEmpty && (!chats.isEmpty || inboxEmpty) {
+      if !contents.projects.isEmpty && !chats.isEmpty {
         // A hairline closes the projects, so their chats never run into the list below.
         OkouListDivider()
           .listRowInsets(
@@ -332,9 +329,7 @@ struct ChatSidebarView: View {
           thread, showsStatusColumn: !contents.projects.isEmpty || chats.showsStatusColumn,
           pinNeighbors: contents.pinNeighbors(of: thread.id))
       }
-      // The inbox explains an empty list below any projects: its archived chats are one
-      // filter away, and without any it waits for the first chat.
-      if inboxEmpty {
+      if contents.isInbox && contents.isEmpty && listError == nil && actionStatus.error == nil {
         Text(
           contents.hasHiddenArchivedChats ? "Your inbox is empty" : "Your chats will appear here."
         )

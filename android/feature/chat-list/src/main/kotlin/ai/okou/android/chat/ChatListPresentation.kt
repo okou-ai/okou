@@ -123,13 +123,8 @@ internal data class ChatListSection(
     val firstRow: Int,
     val collapsed: Boolean,
     val provisionalChats: List<ProvisionalChat>,
-    /**
-     * As on iOS, a hairline closes the projects before the first chats outside them, or before the
-     * inbox's empty line. It has its own lazy item ahead of this section's rows.
-     */
+    /** Places the divider before the first chat outside Projects. */
     val closesProjects: Boolean = false,
-    /** The inbox has projects but no chats of its own, so it says so below their hairline. */
-    val showsInboxEmptyLine: Boolean = false,
 ) {
     val firstChatRow: Int
         get() = if (group.project == null) firstRow else firstRow + 1
@@ -151,8 +146,6 @@ internal fun chatListSections(
     groups: List<ChatListGroup>,
     expandedProjectIds: Set<String>,
     provisionalByProject: Map<String?, List<ProvisionalChat>> = emptyMap(),
-    hasConfirmedChatList: Boolean,
-    inbox: Boolean = false,
 ): List<ChatListSection> {
     var row = 0
     val sections = groups.map { group ->
@@ -162,20 +155,11 @@ internal fun chatListSections(
         row = section.firstChatRow + section.childRowCount
         section
     }
-    val firstChats = sections.indexOfFirst { it.group.project == null && it.childRowCount > 0 }
-    val ownChats = sections.lastIndex.takeIf { sections.lastOrNull()?.group?.projectId == null }
-    val emptyInbox =
-        inbox &&
-            hasConfirmedChatList &&
-            firstChats < 0 &&
-            ownChats != null &&
-            sections.any { it.group.project != null }
-    val closing = if (emptyInbox) ownChats else firstChats
+    val closing = sections.indexOfFirst { it.group.project == null && it.childRowCount > 0 }
     if (closing <= 0) return sections
     if (sections.subList(0, closing).none { it.group.project != null }) return sections
     return sections.mapIndexed { index, section ->
-        if (index == closing) section.copy(closesProjects = true, showsInboxEmptyLine = emptyInbox)
-        else section
+        if (index == closing) section.copy(closesProjects = true) else section
     }
 }
 
