@@ -12,7 +12,9 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -82,7 +84,10 @@ internal interface NativeAuthService {
  * rotation, so a code already sent and a provider's page still open keep their attempt.
  */
 @Stable
-internal class NativeAuthModel(val service: NativeAuthService) : ViewModel() {
+internal class NativeAuthModel(
+    val service: NativeAuthService,
+    private val elapsedRealtime: () -> Long = SystemClock::elapsedRealtime,
+) : ViewModel() {
     enum class Step {
         Options,
         Code,
@@ -145,8 +150,7 @@ internal class NativeAuthModel(val service: NativeAuthService) : ViewModel() {
     /** The page is shown again: after a sign-out it starts over. */
     fun shown() {
         if (!completed) return
-        completed = false
-        isWorking = false
+        retireOperation()
         reset()
         email.clearText()
     }
@@ -170,6 +174,7 @@ internal class NativeAuthModel(val service: NativeAuthService) : ViewModel() {
 
     fun usePassword() {
         if (!canUsePassword || isWorking) return
+        completed = false
         code.clearText()
         error = null
         step = Step.Password
@@ -196,10 +201,11 @@ internal class NativeAuthModel(val service: NativeAuthService) : ViewModel() {
     }
 
     fun resendCode() {
-        if (SystemClock.elapsedRealtime() >= resendAvailableAt) run { service.resendCode() }
+        if (elapsedRealtime() >= resendAvailableAt) run { service.resendCode() }
     }
 
     private fun reset() {
+        completed = false
         service.reset()
         code.clearText()
         password.clearText()
@@ -213,16 +219,36 @@ internal class NativeAuthModel(val service: NativeAuthService) : ViewModel() {
         step = Step.Options
     }
 
+    private fun retireOperation() {
+        val active = operation
+        operation = null
+        isWorking = false
+        active?.cancel()
+    }
+
     private fun run(request: suspend () -> NativeAuthResult) {
         if (isWorking) return
+        completed = false
         error = null
         isWorking = true
-        operation = viewModelScope.launch {
-            show(request())
-            // The session replaces this page; its controls stay busy until it does.
-            if (completed) delay(CompletionPatience)
-            isWorking = false
-        }
+        val job =
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
+                val owner = currentCoroutineContext()[Job]
+                try {
+                    val result = request()
+                    if (operation !== owner) return@launch
+                    show(result)
+                    // The session replaces this page; its controls stay busy until it does.
+                    if (result == NativeAuthResult.Complete) delay(CompletionPatience)
+                } finally {
+                    if (operation === owner) {
+                        operation = null
+                        isWorking = false
+                    }
+                }
+            }
+        operation = job
+        job.start()
     }
 
     private fun show(result: NativeAuthResult) {
@@ -234,7 +260,7 @@ internal class NativeAuthModel(val service: NativeAuthService) : ViewModel() {
             is NativeAuthResult.Code -> {
                 code.clearText()
                 canUsePassword = result.canUsePassword
-                resendAvailableAt = SystemClock.elapsedRealtime() + ResendDelay.inWholeMilliseconds
+                resendAvailableAt = elapsedRealtime() + ResendDelay.inWholeMilliseconds
                 step = Step.Code
             }
             NativeAuthResult.Password -> step = Step.Password

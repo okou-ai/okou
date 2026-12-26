@@ -253,7 +253,7 @@ rejections serialize credential renewal and reuse the replacement from Clerk.
 
 Run `bash android/scripts/check.sh`, instrumentation assembly and release assembly.
 Host tests cover the first-party native sign-in flow (`NativeAuthenticationTest`,
-`ClerkNativeAuthServiceTest`),
+`NativeAuthModelTest`, `ClerkNativeAuthServiceTest`),
 list first display and cached rows with held startup responses,
 canonical initialization/write conditions,
 membership/access changes, replacement, failed/retried bootstrap, late token/API
