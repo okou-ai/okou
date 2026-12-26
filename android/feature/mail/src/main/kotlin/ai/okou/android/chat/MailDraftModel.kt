@@ -293,8 +293,11 @@ class MailDraftModel(
         val gmailReviewCheckFailed: Boolean = false,
     )
 
+    // A replacement dialog can show the same draft after access is restored.
+    class DeleteConfirmation(val draft: MailDraft)
+
     data class DraftReviewState(
-        val deleteConfirmation: MailDraft? = null,
+        val deleteConfirmation: DeleteConfirmation? = null,
         val attachmentPreview: MailDraftAttachment? = null,
     )
 
@@ -680,8 +683,17 @@ class MailDraftModel(
         targetIds: Collection<String>,
         selectAll: Boolean,
     ) {
+        if (batchId !in reviewingBatches || mutableBatchActions.value[batchId]?.busy == true) return
+        if (selectAll) {
+            // A checkbox tap can arrive after a refresh removed the row's eligibility.
+            val index = currentBatchIndex(batchId) ?: return
+            for (id in targetIds) {
+                val row = batchRowReview(batchId, id)
+                if (!index.memberOf(id).canWriteBatchMember(row, Write.Send)) return
+            }
+        }
         clearBatchActionResult(batchId)
-        updateBatchReview(batchId) {
+        updateExistingBatchReview(batchId) {
             val next =
                 if (selectAll) it.selectedIds + targetIds else it.selectedIds - targetIds.toSet()
             if (it.checkingGmailReview || next == it.selectedIds) it
@@ -798,14 +810,27 @@ class MailDraftModel(
     }
 
     internal fun openDeleteConfirmation(id: String, draft: MailDraft) {
-        updateDraftReview(id) { it.copy(deleteConfirmation = draft) }
+        val entry = mutable.value[id] ?: return
+        if (!entry.canDelete || entry.draft != draft) return
+        updateDraftReview(id) { it.copy(deleteConfirmation = DeleteConfirmation(draft)) }
     }
 
-    internal fun dismissDeleteConfirmation(id: String) {
+    internal fun answerDeleteConfirmation(
+        id: String,
+        dialog: DeleteConfirmation,
+        confirmed: Boolean,
+    ) {
+        if (mutableDraftReviews.value[id]?.deleteConfirmation !== dialog) return
+        if (confirmed) delete(id, dialog.draft) else dismissDeleteConfirmation(id)
+    }
+
+    private fun dismissDeleteConfirmation(id: String) {
         updateExistingDraftReview(id) { it.copy(deleteConfirmation = null) }
     }
 
     internal fun openAttachmentPreview(id: String, attachment: MailDraftAttachment) {
+        val draft = mutable.value[id]?.draft ?: return
+        if (!draft.canPreview(attachment)) return
         updateDraftReview(id) { it.copy(attachmentPreview = attachment) }
     }
 
@@ -873,6 +898,12 @@ class MailDraftModel(
         }
     }
 
+    private fun MailDraft.canPreview(attachment: MailDraftAttachment): Boolean =
+        detailAvailable &&
+            !needsReconnect &&
+            status != MailDraftStatus.DELETED &&
+            attachment in attachments
+
     private fun reconcileDraftReview(id: String) {
         val current = mutableDraftReviews.value[id] ?: return
         val attachment = current.attachmentPreview ?: return
@@ -891,12 +922,7 @@ class MailDraftModel(
             return
         }
         if (draft == null) return
-        val valid =
-            draft.detailAvailable &&
-                !draft.needsReconnect &&
-                draft.status != MailDraftStatus.DELETED &&
-                attachment in draft.attachments
-        if (!valid) {
+        if (!draft.canPreview(attachment)) {
             updateExistingDraftReview(id) { it.copy(attachmentPreview = null) }
         }
     }

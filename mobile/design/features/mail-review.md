@@ -231,7 +231,8 @@ that stops being ready.
     disables on loading, failed-summary, queued, sending, reconnect-required,
     recipientless, or unconfirmed rows and during active bulk actions. Shows a
     `Select all ready` tri-state checkbox row when `Drafts` is non-empty outside
-    the `Sent` filter.
+    the `Sent` filter. Ignore a delayed checkbox or Select all tap if any
+    draft it would select is no longer ready. Recovery requires a fresh tap.
   - **Pinned batch footer:** Visible whenever drafts remain, a bulk action is
     running, a bulk outcome notice is shown, or a capability check failed.
     Places a tonal destructive `Discard` (red label) before filled `Send` /
@@ -341,7 +342,10 @@ that stops being ready.
     (including replaced Gmail drafts) for review before proceeding. Discarding
     requires confirmation (`Discard this draft?` for ordinary drafts; Google
     approval for reviewed Gmail drafts); Outlook deletes verify by reading back
-    the original draft before showing `Discarded`. Show `Sending…`,
+    the original draft before showing `Discarded`. Losing read access closes
+    the discard dialog and attachment preview. Ignore delayed taps on the
+    unavailable draft. An old dialog cannot confirm or dismiss a new one,
+    even if the same draft becomes readable again. Show `Sending…`,
     `Discarding…`, or `Deleting…` from preflight through resolution, locking
     both writes while in progress, queued, or unconfirmed.
     - `Queued` drafts display `Queued to send shortly. Status updates

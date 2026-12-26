@@ -549,8 +549,9 @@ class MailReviewStreamingAndTimeoutModelTest {
 
         // Delete confirmation hoists in model and clears on dismiss or delete.
         model.openDeleteConfirmation(firstMailId, draftWithAttachment)
-        assertEquals(draftWithAttachment, reviewOf(firstMailId)?.deleteConfirmation)
-        model.dismissDeleteConfirmation(firstMailId)
+        val dialog = checkNotNull(reviewOf(firstMailId)?.deleteConfirmation)
+        assertEquals(draftWithAttachment, dialog.draft)
+        model.answerDeleteConfirmation(firstMailId, dialog, confirmed = false)
         assertNull(reviewOf(firstMailId))
 
         // Attachment preview clears automatically when draft requires reconnect.
@@ -658,6 +659,8 @@ class MailReviewStreamingAndTimeoutModelTest {
                 emit(reviewItem(preSelectedKeptId, preSelectedKeptId.uppercase()))
                 // Duplicate identical delivery must keep the same summary cleanly.
                 emit(reviewItem(preSelectedKeptId, preSelectedKeptId))
+                emit(reviewItem(statusChangedBounceId))
+                emit(reviewItem(preSelectedPrunedId))
                 // Stale DRAFT summary for a terminal SENT row must preserve SENT.
                 emit(
                     MailReviewItem(
@@ -713,6 +716,10 @@ class MailReviewStreamingAndTimeoutModelTest {
             model.toggleBatchSelection(mailBatchId, statusChangedBounceId, checked = true)
             model.toggleBatchSelection(mailBatchId, preSelectedKeptId, checked = true)
             model.toggleBatchSelection(mailBatchId, preSelectedPrunedId, checked = true)
+            assertEquals(
+                setOf(statusChangedBounceId, preSelectedKeptId, preSelectedPrunedId),
+                model.batchReviews.value[mailBatchId]?.selectedIds,
+            )
 
             idle { releaseTail.complete(Unit) }
 

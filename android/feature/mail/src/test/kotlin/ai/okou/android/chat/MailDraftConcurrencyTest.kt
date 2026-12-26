@@ -165,7 +165,7 @@ class MailRefreshConcurrencyTest {
         model.openDeleteConfirmation(firstMailId, draft)
         fixture.readFailure = ApiFailure.Network(IOException())
         refreshIdle(firstMailId)
-        assertEquals(draft, model.draftReviews.value[firstMailId]?.deleteConfirmation)
+        assertEquals(draft, model.draftReviews.value[firstMailId]?.deleteConfirmation?.draft)
 
         fixture.readFailure = httpError(404)
         refreshIdle(firstMailId)
@@ -178,6 +178,78 @@ class MailRefreshConcurrencyTest {
         fixture.readFailure = ApiFailure.UpdateRequired(RequiredUpdate("0.3.0"))
         refreshIdle(firstMailId)
         assertNull(model.draftReviews.value[firstMailId])
+    }
+
+    @Test
+    fun lateDraftClicksCannotRestoreClearedReviewState() = mailTest {
+        val attachment = MailDraftAttachment("notes.txt", "text/plain", 32L, "part")
+        val shown = outlookDraft().copy(attachments = listOf(attachment))
+        fixture[firstMailId] = shown
+        activateReviewing(firstMailId)
+
+        fixture.readFailure = httpError(403)
+        refreshIdle(firstMailId)
+        assertTrue(entryOf(firstMailId).unavailable)
+        model.openDeleteConfirmation(firstMailId, shown)
+        model.openAttachmentPreview(firstMailId, attachment)
+        assertNull(model.draftReviews.value[firstMailId])
+
+        fixture.readFailure = null
+        refreshIdle(firstMailId)
+        assertNull(model.draftReviews.value[firstMailId])
+        model.openAttachmentPreview(firstMailId, attachment)
+        assertEquals(attachment, model.draftReviews.value[firstMailId]?.attachmentPreview)
+    }
+
+    @Test
+    fun revokedDiscardDialogCannotDeleteTheRecoveredDraftOrDismissItsReplacement() = mailTest {
+        val shown = outlookDraft()
+        fixture[firstMailId] = shown
+        activateReviewing(firstMailId)
+        fun openDialog(): MailDraftModel.DeleteConfirmation {
+            model.openDeleteConfirmation(firstMailId, shown)
+            return checkNotNull(model.draftReviews.value[firstMailId]?.deleteConfirmation)
+        }
+
+        val old = openDialog()
+        fixture.readFailure = httpError(403)
+        refreshIdle(firstMailId)
+        fixture.readFailure = null
+        refreshIdle(firstMailId)
+        idle { model.answerDeleteConfirmation(firstMailId, old, confirmed = true) }
+        assertTrue(fixture.deletes.isEmpty())
+
+        val current = openDialog()
+        model.answerDeleteConfirmation(firstMailId, old, confirmed = false)
+        idle { model.answerDeleteConfirmation(firstMailId, old, confirmed = true) }
+        assertSame(current, model.draftReviews.value[firstMailId]?.deleteConfirmation)
+        assertTrue(fixture.deletes.isEmpty())
+        idle { model.answerDeleteConfirmation(firstMailId, current, confirmed = true) }
+        assertEquals(listOf(firstMailId), fixture.deletes)
+        assertNull(model.draftReviews.value[firstMailId])
+    }
+
+    @Test
+    fun lateCheckboxClicksCannotSelectAnUnavailableDraftForLaterRecovery() {
+        for (selectAll in listOf(false, true)) {
+            mailTest {
+                activateWithBatch(firstMailId, reviewingBatch = true)
+                val shown = listOf(firstMailId, secondMailId)
+                model.toggleBatchSelection(mailBatchId, secondMailId, checked = true)
+                fixture.readFailure = httpError(403)
+                refreshIdle(firstMailId)
+
+                if (selectAll) model.toggleBatchSelectAll(mailBatchId, shown, selectAll = true)
+                else model.toggleBatchSelection(mailBatchId, firstMailId, checked = true)
+
+                fixture.readFailure = null
+                fixture[firstMailId] = mailDraft().copy(to = listOf("new@example.com"))
+                refreshIdle(firstMailId)
+                assertRecoveryRequiresReselection()
+                model.toggleBatchSelectAll(mailBatchId, shown, selectAll = true)
+                assertEquals(shown.toSet(), model.batchReviews.value[mailBatchId]?.selectedIds)
+            }
+        }
     }
 
     @Test
@@ -230,7 +302,7 @@ class MailRefreshConcurrencyTest {
         }
         idle { model.activateBatch("failed", reviewing = true) }
         assertEquals(original, entryOf(firstMailId).draft)
-        assertEquals(original, model.draftReviews.value[firstMailId]?.deleteConfirmation)
+        assertEquals(original, model.draftReviews.value[firstMailId]?.deleteConfirmation?.draft)
 
         val ids = listOf(firstMailId, secondMailId)
         model.toggleBatchSelectAll(mailBatchId, ids, selectAll = true)

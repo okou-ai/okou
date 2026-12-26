@@ -1313,16 +1313,16 @@ fun MailReviewPanel(
             }
         }
     }
-    deleteConfirmation?.let { reviewed ->
+    deleteConfirmation?.let { dialog ->
         if (id != null) {
             OkouConfirmationDialog(
                 title = stringResource(MailR.string.mail_review_delete_title),
                 confirm = stringResource(MailR.string.mail_review_discard),
-                onDismiss = { model.dismissDeleteConfirmation(id) },
-                onConfirm = { model.delete(id, reviewed) },
+                onDismiss = { model.answerDeleteConfirmation(id, dialog, confirmed = false) },
+                onConfirm = { model.answerDeleteConfirmation(id, dialog, confirmed = true) },
                 destructive = true,
                 confirmEnabled =
-                    draftStatusAllowsWrite && entry?.canDelete == true && draft == reviewed,
+                    draftStatusAllowsWrite && entry?.canDelete == true && draft == dialog.draft,
             ) {
                 Text(stringResource(MailR.string.mail_review_delete_description))
             }
