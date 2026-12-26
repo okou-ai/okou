@@ -166,7 +166,42 @@ class CheckAppTestShardingTest(unittest.TestCase):
             self.assertIn("BadConcreteRunner.kt", joined)
             self.assertIn("BadSharedTest.kt", joined)
 
-    def test_rejects_stale_unsorted_and_invalid_weights(self) -> None:
+    def test_ignores_stale_weights_while_auditing_lpt_partitions(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            app_dir = self._make_app(
+                Path(tmp),
+                {
+                    "src/test/kotlin/ai/okou/android/ATest.kt": (
+                        "package ai.okou.android\nimport org.junit.Test\nclass ATest { @Test fun a() {} }\n"
+                    ),
+                    "src/test/kotlin/ai/okou/android/BTest.kt": (
+                        "package ai.okou.android\nimport org.junit.Test\nclass BTest { @Test fun b() {} }\n"
+                    ),
+                },
+                weights=(
+                    "ai/okou/android/ATest.kt=10.0\n"
+                    "ai/okou/android/BTest.kt=5.0\n"
+                    "ai/okou/android/MissingTest.kt=30.0\n"
+                ),
+            )
+            errors, summary = MOD.check_static(app_dir)
+            self.assertEqual(errors, [])
+            self.assertIn("2 weighted files (1 stale ignored)", summary)
+            self.assertIn("LPT est skew: 2s=2.00x", summary)
+
+            shards, loads = MOD.assign_lpt_shards(
+                ["ai/okou/android/ATest.kt", "ai/okou/android/BTest.kt"],
+                {
+                    "ai/okou/android/ATest.kt": 100,
+                    "ai/okou/android/BTest.kt": 50,
+                    "ai/okou/android/MissingTest.kt": 300,
+                },
+                shard_count=2,
+            )
+            self.assertEqual(shards, [["ai/okou/android/ATest.kt"], ["ai/okou/android/BTest.kt"]])
+            self.assertEqual(loads, [100, 50])
+
+    def test_rejects_unsorted_duplicate_and_malformed_weights(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             app_dir = self._make_app(
                 Path(tmp),
@@ -182,14 +217,23 @@ class CheckAppTestShardingTest(unittest.TestCase):
                     "ai/okou/android/BTest.kt=5.0\n"
                     "ai/okou/android/ATest.kt=10.0\n"
                     "ai/okou/android/MissingTest.kt=3.0\n"
-                    "ai/okou/android/BTest.kt=1.25\n"
+                    "ai/okou/android/MissingTest.kt=4.0\n"
+                    "ai/okou/android/TestHelper.kt=2.0\n"
+                    "/ai/okou/android/LeadingSlashTest.kt=2.0\n"
+                    "ai\\okou\\android\\BackslashTest.kt=2.0\n"
+                    "ai/okou/android/InvalidPrecisionTest.kt=1.25\n"
+                    "ai/okou/android/ZeroWeightTest.kt=0\n"
                 ),
             )
             errors, _ = MOD.check_static(app_dir)
             joined = "\n".join(errors)
-            self.assertIn("duplicate", joined)
+            self.assertIn("duplicate shard weight entry for ai/okou/android/MissingTest.kt", joined)
             self.assertIn("sorted alphabetically", joined)
-            self.assertIn("MissingTest.kt", joined)
+            self.assertIn("invalid *Test.kt relative path 'ai/okou/android/TestHelper.kt'", joined)
+            self.assertIn("invalid *Test.kt relative path '/ai/okou/android/LeadingSlashTest.kt'", joined)
+            self.assertIn("BackslashTest.kt", joined)
+            self.assertIn("InvalidPrecisionTest.kt", joined)
+            self.assertIn("must be > 0", joined)
 
     def test_lpt_partition_balances_deterministically(self) -> None:
         paths = [f"ai/okou/android/T{i:02d}Test.kt" for i in range(12)]
