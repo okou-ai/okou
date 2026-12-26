@@ -130,6 +130,7 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
         fixture.rejectSend = true
         val input = open(existingChat = true)
         input.performClick().performTextInput("@wee")
+        waitExists(computer)
         awaitMatch(artifact).performClick()
         input.press(Key.Backspace)
         input.assertRawDraft("Weekly")
@@ -152,6 +153,7 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
     fun remoteReplacementWithIdenticalTextKeepsItsNewIdAcrossReopen() {
         val input = open()
         input.performClick().performTextInput("@wee")
+        waitExists(computer)
         awaitMatch(artifact).performClick()
         awaitConversation {
             fixture.drafts[workspacePath]?.editableContent()?.mentions?.singleOrNull()?.target ==
@@ -192,6 +194,7 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
         waitExists(hasTestTag("composer_gap_${draft.textGaps[1].id}") and isEnabled())
         gap.performClick().performTextInputSelection(TextRange(8))
         gap.performTextInput("@wee")
+        waitExists(computer)
         awaitMatch(artifact).clickAndExpect { gap.assertIsFocused() }
         val note = tag("composer_quote_note_${draft.feedbackBlocks.first().id}")
         note.performClick().performTextInput("@wee")
@@ -316,7 +319,7 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
             node(artifact).assertIsDisplayed()
             destination(null)
             waitGone(artifact)
-            node(computer).assertIsDisplayed()
+            awaitMatch(computer).assertIsDisplayed()
             fixture.chats.interceptCommandPath(MentionCandidatesPath, "GET") {
                 mentionArtifacts("Weekly", project = CHAT_PERSONAL)
             }
