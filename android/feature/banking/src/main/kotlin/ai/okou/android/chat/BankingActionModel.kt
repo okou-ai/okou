@@ -1,10 +1,10 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.isAllowedTransportUrl
 import ai.okou.android.api.isAuthorizationLostFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
-import ai.okou.android.api.readWithBoundedRetry
 import java.util.UUID
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -194,7 +194,19 @@ class BankingActionModel(
     }
 
     private val visible = VisibleConversationCards<BankingCardKey>()
-    private val reads = ConversationCardTracker<Unit>(scope)
+    private var refreshAfterWrite = false
+    private val statusRead =
+        CoalescedRead(
+            scope = scope,
+            canRead = { visible.isNotEmpty() && !mutable.value.busy },
+            onStart = { mutable.update { it.copy(reading = true, failed = false) } },
+            read = service::status,
+            onSuccess = { publish(it) },
+            onFailure = { error, _ ->
+                if (error !is ApiFailure) throw error
+                failure(error, reading = true)
+            },
+        )
 
     fun onChatChanges(changes: ChatChanges) {
         if (changes.resync || changes.bankingAccess) refresh()
@@ -219,27 +231,15 @@ class BankingActionModel(
             }
             pruneContinuations()
         }
-        if (visible.isEmpty()) reads.cancel(Unit)
+        if (visible.isEmpty()) {
+            refreshAfterWrite = false
+            statusRead.cancel()
+        }
     }
 
     fun refresh() {
         if (visible.isEmpty()) return
-        reads.launchCoalesced(
-            Unit,
-            busy = mutable.value.busy,
-            shouldContinue = { visible.isNotEmpty() },
-        ) {
-            mutable.update { it.copy(reading = true, failed = false) }
-            try {
-                val result =
-                    readWithBoundedRetry({ isActive && visible.isNotEmpty() }) { service.status() }
-                ensureActive()
-                publish(result)
-            } catch (error: ApiFailure) {
-                ensureActive()
-                failure(error, reading = true)
-            }
-        }
+        if (mutable.value.busy) refreshAfterWrite = true else statusRead.refresh()
     }
 
     private fun checkExpiry() {
@@ -417,7 +417,7 @@ class BankingActionModel(
     ): Boolean {
         val current = mutable.value
         if (current.busy || current.disabled || current.status == null) return false
-        reads.cancel(Unit)
+        statusRead.cancel()
         mutable.update {
             it.copy(
                 activeWrite = write,
@@ -573,6 +573,8 @@ class BankingActionModel(
     }
 
     private fun finish(needsRefresh: Boolean) {
+        val refreshRequested = needsRefresh || refreshAfterWrite
+        refreshAfterWrite = false
         mutable.update {
             it.copy(
                 activeWrite = null,
@@ -580,8 +582,7 @@ class BankingActionModel(
                 activeConnectInstitutionId = null,
             )
         }
-        if (!scope.isActive || mutable.value.disabled) return
-        if (needsRefresh || reads.takePending(Unit)) refresh()
+        if (refreshRequested && scope.isActive && !mutable.value.disabled) refresh()
     }
 
     private fun setContinuation(key: BankingCardKey, phase: FollowupState) {
@@ -637,7 +638,7 @@ class BankingActionModel(
                 connectLaunch = it.connectLaunch.takeUnless { clearCached },
             )
         }
-        if (clearCached) reads.clearPending(Unit)
+        if (clearCached) refreshAfterWrite = false
         if (sessionFailure) onSessionFailure(error)
     }
 }

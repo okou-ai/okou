@@ -16,17 +16,17 @@ import kotlinx.coroutines.launch
  * retry delays, recoverable failure publication waits for any queued follow-up read to settle, and
  * recorded transcript receipts cancel active reads immediately.
  */
-internal class InputStatusReads<K : Any>(
+internal class InputStatusReads<K : Any, T : Any>(
     private val scope: CoroutineScope,
     private val history: StateFlow<ConversationUiState>,
     private val canRead: (K) -> Boolean,
-    private val read: suspend (K) -> ConversationInputObservation,
-    private val onSuccess: (K, ConversationInputObservation) -> Unit,
+    private val read: suspend (K) -> T?,
+    private val onSuccess: (K, T) -> Unit,
     private val onFailure: (K, unavailable: Boolean) -> Unit,
     private val onSessionFailure: (ApiFailure) -> Unit,
     private val onFinish: (K) -> Unit,
 ) {
-    private val reads = mutableMapOf<K, CoalescedRead<ConversationInputObservation>>()
+    private val reads = mutableMapOf<K, CoalescedRead<T>>()
     private var receiptWatcher: Job? = null
 
     fun isRunning(key: K): Boolean = reads[key]?.running == true
@@ -57,8 +57,8 @@ internal class InputStatusReads<K : Any>(
         active.forEach { it.cancel() }
     }
 
-    private fun createSlot(key: K): CoalescedRead<ConversationInputObservation> {
-        lateinit var slot: CoalescedRead<ConversationInputObservation>
+    private fun createSlot(key: K): CoalescedRead<T> {
+        lateinit var slot: CoalescedRead<T>
         slot =
             CoalescedRead(
                 scope = scope,
