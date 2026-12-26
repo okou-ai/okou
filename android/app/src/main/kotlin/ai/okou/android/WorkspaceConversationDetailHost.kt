@@ -1027,8 +1027,7 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                     ForYouScreen(
                         forYou,
                         forYouState,
-                        chrome.forYouPositions,
-                        editorState = chrome.forYouEditorState,
+                        chrome.forYouPages,
                         wide = listWidth != null,
                         compactEditor = detailBarMetrics.compactForYouEditor,
                         scene = forYouScene,

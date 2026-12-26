@@ -364,8 +364,10 @@ internal abstract class ActivityComposeFixture : ComposeRuleFixture {
 }
 
 @RunWith(RobolectricTestRunner::class)
-internal abstract class MainActivityFixture : MainActivityComposeFixture {
-    @get:Rule override val compose = createAndroidComposeRule<MainActivity>()
+internal abstract class MainActivityFixture(
+    composeConfig: ComposeUiTestConfig = ComposeUiTestConfig(),
+) : MainActivityComposeFixture {
+    @get:Rule override val compose = createAndroidComposeRule<MainActivity>(composeConfig)
 }
 
 abstract class SettingsTestApplication : TestOkouApplication() {

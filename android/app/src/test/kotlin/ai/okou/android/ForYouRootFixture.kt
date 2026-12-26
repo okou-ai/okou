@@ -59,7 +59,9 @@ class ForYouRootApplication : TestOkouApplication() {
 }
 
 @Config(sdk = [35], application = ForYouRootApplication::class)
-internal abstract class ForYouRootFixture : MainActivityFixture() {
+internal abstract class ForYouRootFixture(
+    composeConfig: ComposeUiTestConfig = ComposeUiTestConfig(),
+) : MainActivityFixture(composeConfig) {
     protected val application
         get() = RuntimeEnvironment.getApplication() as ForYouRootApplication
 

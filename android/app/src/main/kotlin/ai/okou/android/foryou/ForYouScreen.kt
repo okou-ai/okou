@@ -34,8 +34,6 @@ import ai.okou.android.rememberReducedMotion
 import ai.okou.android.rememberShortDateTime
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackResult
-import ai.okou.android.state.ForYouFocusReturn
-import ai.okou.android.state.RecentPageState
 import ai.okou.android.state.rememberSavedNullableEnum
 import android.os.SystemClock
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
@@ -255,8 +253,7 @@ private const val PanelBias = 0.4f
 internal fun ForYouScreen(
     model: ForYouModel,
     stateInput: State<ForYouState>,
-    cardPositions: RecentPageState,
-    editorState: RecentPageState,
+    pages: ForYouPageState,
     wide: Boolean,
     compactEditor: Boolean,
     scene: ForYouScene,
@@ -380,7 +377,7 @@ internal fun ForYouScreen(
                         maxHeight,
                         retry = model::load,
                     ) { front, selected ->
-                        cardPositions.Content(front.id) {
+                        pages.cardPositions.Content(front.id) {
                             // Each card keeps its own focus return, so a handled card's return
                             // never lands on the next; the dock sets the front card's.
                             val focusReturn = rememberSavedNullableEnum<ForYouFocusReturn>()
@@ -482,7 +479,7 @@ internal fun ForYouScreen(
                     },
                 ) {
                     if (written != null) {
-                        editorState.Content(written.cardId) {
+                        pages.editorState.Content(written.cardId) {
                             ForYouDirectionEditor(
                                 written,
                                 direction != null,

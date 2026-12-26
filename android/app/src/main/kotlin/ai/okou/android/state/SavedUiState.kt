@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -31,9 +30,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.SaveableStateHolder
-import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -74,20 +71,6 @@ internal enum class SearchRoute {
 @Composable
 internal fun rememberWorkspacePresentationState(): SaveableStateHolder =
     rememberSaveableStateHolder()
-
-internal enum class ForYouFocusReturn {
-    Source,
-    Feedback,
-    Direction,
-}
-
-@Composable
-internal fun rememberForYouCardPositions() =
-    rememberRecentPageState(SavedStatePolicy.FOR_YOU_CARD_STATES, saveOnlyOpened = true)
-
-@Composable
-internal fun rememberForYouEditorState() =
-    rememberRecentPageState(SavedStatePolicy.FOR_YOU_CARD_STATES)
 
 internal sealed interface ComposerDestinationPanel {
     data object Picker : ComposerDestinationPanel
@@ -882,64 +865,6 @@ private fun restoreWorkflowsRoute(fields: Map<*, *>): WorkflowsRoute {
     )
 }
 
-internal class SavedUiIds(private val state: MutableState<List<String>>, private val limit: Int) {
-    val lastId: String?
-        get() = state.value.lastOrNull()
-
-    operator fun contains(id: String): Boolean = id in state.value
-
-    fun record(id: String): List<String> {
-        val next = (state.value - id) + id
-        val evicted = next.dropLast(limit)
-        state.value = next.takeLast(limit)
-        return evicted
-    }
-}
-
-@Composable
-private fun rememberUiIds(limit: Int): SavedUiIds {
-    val state = rememberSaveable { mutableStateOf(emptyList<String>()) }
-    return remember(state, limit) { SavedUiIds(state, limit) }
-}
-
-internal class RecentPageState(
-    private val holder: SaveableStateHolder,
-    private val recent: SavedUiIds,
-    private val saveOnlyOpened: Boolean,
-) {
-    val lastId: String?
-        get() = recent.lastId
-
-    fun open(id: String): List<String> = recent.record(id).onEach(::remove)
-
-    fun remove(id: String) {
-        holder.removeState(id)
-    }
-
-    @Composable
-    fun Content(id: String, content: @Composable () -> Unit) {
-        if (saveOnlyOpened) {
-            holder.SaveableStateProvider(id) {
-                val registry = checkNotNull(LocalSaveableStateRegistry.current)
-                val openedRegistry =
-                    remember(registry, recent, id) {
-                        object : SaveableStateRegistry by registry {
-                            // A page can be composed before the user selects it.
-                            override fun registerProvider(key: String, valueProvider: () -> Any?) =
-                                registry.registerProvider(key) {
-                                    if (id in recent) valueProvider() else null
-                                }
-                        }
-                    }
-                CompositionLocalProvider(
-                    LocalSaveableStateRegistry provides openedRegistry,
-                    content = content,
-                )
-            }
-        } else holder.SaveableStateProvider(id, content)
-    }
-}
-
 internal class ConversationUiState(
     private val pages: RecentPageState,
     private val composerSlots: MutableState<Map<String, String>>,
@@ -1008,13 +933,4 @@ internal fun rememberConversationUiState(): ConversationUiState {
             mutableStateOf(emptyMap())
         }
     return remember(pages, composerSlots) { ConversationUiState(pages, composerSlots) }
-}
-
-@Composable
-private fun rememberRecentPageState(limit: Int, saveOnlyOpened: Boolean = false): RecentPageState {
-    val holder = rememberSaveableStateHolder()
-    val recent = rememberUiIds(limit)
-    return remember(holder, recent, saveOnlyOpened) {
-        RecentPageState(holder, recent, saveOnlyOpened)
-    }
 }

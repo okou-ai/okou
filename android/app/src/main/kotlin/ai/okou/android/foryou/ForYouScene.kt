@@ -1,9 +1,9 @@
 package ai.okou.android.foryou
 
 import ai.okou.android.R
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouSpace
-import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.rememberReducedMotion
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.padding
@@ -117,7 +117,7 @@ internal fun Modifier.forYouGround(scene: ForYouScene): Modifier {
     val ground = okou.groupedBackground
     val warmth = okou.tokens.brandSubtle
     val canvas = MaterialTheme.colorScheme.background
-    val texture = painterResource(ConversationR.drawable.okou_thinking_texture)
+    val texture = painterResource(UiR.drawable.okou_thinking_texture)
     val ink = remember(okou.primaryAction) { ColorFilter.tint(okou.primaryAction) }
     val inkAlpha = if (okou.dark) NightInk else DayInk
     val brushCache = remember(texture) { CornerBrushCache() }

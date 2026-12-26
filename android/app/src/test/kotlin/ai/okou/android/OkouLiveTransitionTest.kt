@@ -456,8 +456,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                         ForYouScreen(
                             model = forYou,
                             stateInput = state,
-                            cardPositions = rememberForYouCardPositions(),
-                            editorState = rememberForYouEditorState(),
+                            pages = rememberForYouPageState(),
                             wide = false,
                             compactEditor = false,
                             scene = rememberForYouScene(state),

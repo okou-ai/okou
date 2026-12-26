@@ -45,7 +45,9 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.feature.remotedevices.R as RemoteDevicesR
 import ai.okou.android.foryou.ForYouModel
+import ai.okou.android.foryou.ForYouPageState
 import ai.okou.android.foryou.ForYouState
+import ai.okou.android.foryou.rememberForYouPageState
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryModel
 import ai.okou.android.settings.DefaultModelSettings
@@ -63,7 +65,6 @@ import ai.okou.android.state.ConversationUiState
 import ai.okou.android.state.DirectoryOpeningRow
 import ai.okou.android.state.HubArtifactNavigation
 import ai.okou.android.state.HubArtifactVisit
-import ai.okou.android.state.RecentPageState
 import ai.okou.android.state.RetainedExternalImagePreview
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkflowChatReturn
@@ -84,8 +85,6 @@ import ai.okou.android.state.rememberConversationUiState
 import ai.okou.android.state.rememberDirectoryOpeningRow
 import ai.okou.android.state.rememberDirectoryReturnFocus
 import ai.okou.android.state.rememberDismissedComposerOptions
-import ai.okou.android.state.rememberForYouCardPositions
-import ai.okou.android.state.rememberForYouEditorState
 import ai.okou.android.state.rememberHubArtifactNavigation
 import ai.okou.android.state.rememberRecoveryNewChatOrigin
 import ai.okou.android.state.rememberSavedBoolean
@@ -230,8 +229,7 @@ internal class WorkspaceConversationScopedState {
 @Stable
 internal class WorkspaceChromeState(
     val conversations: ConversationUiState,
-    val forYouPositions: RecentPageState,
-    val forYouEditorState: RecentPageState,
+    val forYouPages: ForYouPageState,
     val listPositions: List<LazyListState>,
     val settingsPosition: ScrollState,
     val developerOptionsPosition: ScrollState,
@@ -760,8 +758,7 @@ internal fun rememberWorkspaceState(
     cancelNotificationRouting: () -> Unit,
 ): WorkspaceState {
     val navigationState = rememberWorkspaceNavigation(initialTarget = initialTarget)
-    val forYouPositions = rememberForYouCardPositions()
-    val forYouEditorState = rememberForYouEditorState()
+    val forYouPages = rememberForYouPageState()
     val restoreForYouEntryState = rememberSavedBoolean()
     val linkReturnsState = rememberConversationLinkReturns()
     val recoveryNewChatOriginState = rememberRecoveryNewChatOrigin()
@@ -859,8 +856,7 @@ internal fun rememberWorkspaceState(
         val chrome =
             WorkspaceChromeState(
                 conversations = conversations,
-                forYouPositions = forYouPositions,
-                forYouEditorState = forYouEditorState,
+                forYouPages = forYouPages,
                 listPositions = listPositions,
                 settingsPosition = settingsPosition,
                 developerOptionsPosition = developerOptionsPosition,
