@@ -510,7 +510,7 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
         }
 
     @Test
-    fun browseSelectAndClearProjectFolderKeepsTheInferredName() {
+    fun failedBrowseBlocksThePreviousFolderUntilRetryThenClearKeepsTheInferredName() {
         val editor = ProjectCreationEditor(restoreFocus = false)
         val reads = mutableListOf<String?>()
         val computer =
@@ -526,18 +526,26 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
                 host,
                 path ->
                 assertEquals("host", host)
+                val firstAtlasRead = path == "/home/Atlas" && path !in reads
                 reads += path
-                if (path == null || path == "/home")
-                    FolderRead.Listing("/home", "/", "/home", listOf("/home/Atlas"), false)
-                else FolderRead.Listing(path, "/home", "/home", emptyList(), false)
+                when {
+                    firstAtlasRead -> FolderRead.Failure.Disconnected
+                    path == null || path == "/home" ->
+                        FolderRead.Listing("/home", "/", "/home", listOf("/home/Atlas"), false)
+                    else -> FolderRead.Listing(path, "/home", "/home", emptyList(), false)
+                }
             }
         compose.setOkouContent {
             CreateProjectDialog(editor, null, computers = computers, create = {}, dismiss = {})
         }
         text("Computer folder").performClick()
         text("Studio").performClick()
+        text("Select “home”").assertIsEnabled()
         text("Atlas").performClick()
+        text("Select “home”").assertIsNotEnabled()
+        text("Try again").performClick()
         text("No subfolders").assertIsDisplayed()
+        text("Select “Atlas”").assertIsEnabled()
         text("~").performClick()
         text("Atlas").performClick()
         text("Select “Atlas”").performClick()
@@ -549,7 +557,7 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
         desc("Project name").assertTextContains("Atlas")
         onIdle {
             assertNull(editor.folder)
-            assertEquals(listOf(null, "/home/Atlas", "/home", "/home/Atlas"), reads)
+            assertEquals(listOf(null, "/home/Atlas", "/home/Atlas", "/home", "/home/Atlas"), reads)
         }
     }
 

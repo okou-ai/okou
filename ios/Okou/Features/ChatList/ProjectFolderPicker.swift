@@ -307,7 +307,7 @@ struct ProjectDirectoryPicker: View {
       let component = selection.path.split(separator: "/").last.map { String($0) } ?? "/"
       Button(computerText("Select “\(component)”")) { choose(selection, listing.homePath) }
         .buttonStyle(OkouButtonStyle(isPrimary: true, isCapsule: true))
-        .disabled(request != nil)
+        .disabled(request != nil || failure != nil)
         .padding(OkouSpace.lg)
     }
   }

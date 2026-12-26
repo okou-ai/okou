@@ -178,7 +178,7 @@ internal fun directoryPage(
     val error = if (missing) FolderRead.Failure.Access else page.error
     val editing = page.editing && !missing
     val enabled = pending == null && ready && error != FolderRead.Failure.Access
-    val canSelect = enabled && (listing?.path?.validProjectPath() == true)
+    val canSelect = enabled && error == null && listing?.path?.validProjectPath() == true
     val keyboard = LocalSoftwareKeyboardController.current
     val canOpen = enabled && page.input.text.isNotBlank()
     val open: () -> Unit = {
