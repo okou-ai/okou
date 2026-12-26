@@ -141,6 +141,54 @@ class MainActivityStartupTest {
     }
 
     @Test
+    fun requiresTheKeyboardAnnotationOnTheTestThatJUnitLaunches() {
+        val errors =
+            checkSource(
+                """
+                    @KeyboardInput @Before fun prepare() = setup()
+                    @KeyboardInput private fun helper() = checkFocus()
+                    @org.junit.Test @KeyboardInput fun keyboard() = helper()
+                    @Test fun touch() = helper()
+                """,
+            )
+        assertEquals(2, errors.size)
+        assertTrue(errors[0], "Example.prepare" in errors[0] && "@Test" in errors[0])
+        assertTrue(errors[1], "Example.helper" in errors[1] && "@Test" in errors[1])
+    }
+
+    @Test
+    fun checksTheFirstRestartInsideTheModeOrScaleWrapper() {
+        val errors =
+            checkSource(
+                """
+                    @Test fun keyboard() = withTouchMode(false) {
+                        releaseLatches(gate) { compose.activityRule.scenario.recreate(); checkFocus() }
+                    }
+                    @Test fun font() = withTestFontScale(2f) {
+                        try { recreate(); checkSize() } finally { release() }
+                    }
+                    @Test fun local() = withTouchMode(false) {
+                        val scenario = compose.activityRule.scenario
+                        scenario.recreate()
+                        checkFocus()
+                    }
+                    @Test fun unrelated() = withTouchMode(false) {
+                        val scenario = other.activityRule.scenario
+                        scenario.recreate()
+                    }
+                    @Test fun restore() = withTouchMode(false) {
+                        releaseLatches(gate) { edit(); recreate(); checkDraft() }
+                    }
+                    @Test fun resize() = withTestFontScale(2f) { edit(); recreate(); checkDraft() }
+                """,
+            )
+        assertEquals(3, errors.size)
+        assertTrue(errors[0], "Example.keyboard" in errors[0] && "@KeyboardInput" in errors[0])
+        assertTrue(errors[1], "Example.font" in errors[1] && "@Config" in errors[1])
+        assertTrue(errors[2], "Example.local" in errors[2] && "@KeyboardInput" in errors[2])
+    }
+
+    @Test
     fun rejectsKeyboardAnnotationWithoutTheLaunchRule() {
         val other =
             psi.createFile("class Other { @Test @KeyboardInput fun ignored() = checkFocus() }")

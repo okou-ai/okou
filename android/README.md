@@ -648,7 +648,8 @@ Review those transitions manually.
 `MainActivityStartupTest` checks app JVM test methods and helpers for keyboard
 and fixed-scale setup that recreates the Activity. Use `@KeyboardInput` with
 the app's launch fixtures and set fixed font sizes on Robolectric's `@Config`.
-The check also flags `@KeyboardInput` on fixtures that do not apply it.
+The check also flags `@KeyboardInput` on helpers, lifecycle methods, or tests
+whose fixtures do not apply it. Only the JUnit test method selects the mode.
 It recognizes whole-body wrappers and common nested setup patterns by syntax.
 Review arbitrary helper chains and mid-test transitions manually.
 

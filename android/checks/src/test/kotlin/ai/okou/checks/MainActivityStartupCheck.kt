@@ -24,21 +24,20 @@ internal fun startupViolations(sources: List<Pair<String, KtFile>>): List<String
         }
 
         fun check(method: KtNamedFunction, usesRule: Boolean) {
-            if (
-                !usesRule &&
-                    method.annotationEntries.any { it.shortName?.asString() == "KeyboardInput" }
-            ) {
+            fun annotated(name: String) =
+                method.annotationEntries.any { it.shortName?.asString() == name }
+            if (annotated("KeyboardInput") && (!usesRule || !annotated("Test"))) {
                 report(
                     method,
                     method.textOffset,
-                    "needs an ActivityLaunchFixture for @KeyboardInput",
+                    "needs an ActivityLaunchFixture and @KeyboardInput on the @Test method",
                 )
             }
             val call = method.bodyExpression.setupCall() ?: return
             val advice =
                 when (call.setup()) {
                     Setup.KEYBOARD ->
-                        "Use @KeyboardInput or InputMode.Keyboard for keyboard tests and the default for touch"
+                        "Use @KeyboardInput on the @Test method or InputMode.Keyboard on the rule, and the default for touch"
                     Setup.FONT -> "Set @Config(fontScale = ...) on the test"
                     null -> return
                 }
@@ -81,6 +80,34 @@ private enum class Setup {
     FONT,
 }
 
+private fun KtCallExpression.trailingBlock() =
+    lambdaArguments.singleOrNull()?.getLambdaExpression()?.bodyExpression
+
+// Cleanup wrappers leave the first action unchanged. Stop at any scenario action.
+private fun KtBlockExpression?.startsWithRestart(): Boolean {
+    val first = this?.statements?.firstOrNull() ?: return false
+    if (first is KtTryExpression) return first.tryBlock.startsWithRestart()
+    if (
+        first is KtProperty &&
+            !first.isVar &&
+            first.initializer?.text == "compose.activityRule.scenario"
+    ) {
+        return statements.getOrNull(1)?.text == "${first.name}.recreate()"
+    }
+    if (first is KtCallExpression) {
+        when (first.calleeExpression?.text) {
+            "releaseLatches",
+            "releaseLatchesResult" -> return first.trailingBlock().startsWithRestart()
+        }
+    }
+    // Some keyboard helpers set the font scale before restarting.
+    val setter = if (first is KtIfExpression) first.then else first
+    val call = (setter as? KtDotQualifiedExpression)?.selectorExpression as? KtCallExpression
+    return if (call?.calleeExpression?.text == "setFontScale")
+        statements.getOrNull(1).isActivityRestart()
+    else first.isActivityRestart()
+}
+
 private fun KtCallExpression.setup(): Setup? {
     fun argument(name: String, position: Int): KtExpression? {
         val args = valueArgumentList?.arguments ?: return null
@@ -90,22 +117,12 @@ private fun KtCallExpression.setup(): Setup? {
         return KtPsiUtil.deparenthesize(arg?.getArgumentExpression())
     }
 
-    val body = lambdaArguments.singleOrNull()?.getLambdaExpression()?.bodyExpression
+    val body = trailingBlock()
     return when ((calleeExpression as? KtNameReferenceExpression)?.getReferencedName()) {
-        "withTouchMode" -> {
-            val guarded = body?.statements?.singleOrNull() as? KtTryExpression
-            val steps = (guarded?.tryBlock ?: body)?.statements.orEmpty()
-            // Some helpers set the font scale before restarting, then restore it in finally.
-            val first = steps.firstOrNull()
-            val setter = if (first is KtIfExpression) first.then else first
-            val setsScale = (setter as? KtDotQualifiedExpression)?.selectorExpression
-            val restart =
-                if ((setsScale as? KtCallExpression)?.calleeExpression?.text == "setFontScale")
-                    steps.getOrNull(1)
-                else first
-            if (restart.isActivityRestart()) Setup.KEYBOARD else body.setupCall()?.setup()
-        }
+        "withTouchMode" ->
+            if (body.startsWithRestart()) Setup.KEYBOARD else body.setupCall()?.setup()
         "releaseLatches",
+        "releaseLatchesResult",
         "withQualifiers" ->
             body?.statements?.dropWhile { it is KtProperty }?.singleOrNull().setupCall()?.setup()
         "withKeyboardInput",
@@ -130,7 +147,7 @@ private fun KtCallExpression.setup(): Setup? {
         "withTestFontScale" ->
             if (
                 argument("scale", 0) is KtConstantExpression &&
-                    argument("recreate", 1).recreatesActivity()
+                    (argument("recreate", 1).recreatesActivity() || body.startsWithRestart())
             )
                 Setup.FONT
             else body.setupCall()?.setup()
