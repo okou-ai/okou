@@ -9,6 +9,7 @@ import ai.okou.android.designsystem.components.content.OkouApprovalDetailRow
 import ai.okou.android.designsystem.components.content.OkouApprovalSection
 import ai.okou.android.feature.browser.R as BrowserR
 import ai.okou.android.restoreFocusIfKeyboard
+import androidx.compose.foundation.focusGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -20,7 +21,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -90,10 +90,12 @@ fun BrowserUserActionCard(
             },
     ) { close ->
         val loaded = entry ?: return@ConversationApprovalCard
+        var sheetFocused by remember { mutableStateOf(false) }
         ConversationApprovalSheet(
             title = loaded.action?.title ?: stringResource(BrowserR.string.browser_input_title),
             onDismiss = close,
-            footer = { BrowserActionButtons(loaded, model, close) },
+            modifier = Modifier.onFocusChanged { sheetFocused = it.hasFocus }.focusGroup(),
+            footer = { BrowserActionButtons(loaded, model, sheetFocused, close) },
         ) {
             note?.let { ConversationApprovalStatus(it) }
             loaded.action?.let { BrowserActionFacts(it) }
@@ -166,6 +168,7 @@ private fun browserActionNote(entry: BrowserActionEntry): ActionStatusNote? =
 internal fun BrowserActionButtons(
     entry: BrowserActionEntry,
     model: BrowserUserActionModel,
+    sheetFocused: Boolean,
     close: () -> Unit,
 ) {
     val request = entry.request
@@ -200,8 +203,8 @@ internal fun BrowserActionButtons(
     val focus = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
     var checkRequested by remember(request) { mutableStateOf(false) }
-    // A tapped check can finish in keyboard mode. A passive refresh only follows existing focus.
-    val keepFocus = remember(showCheck) { focused || checkRequested }
+    // A tap can finish in keyboard mode. Don't take focus from another control in the sheet.
+    val keepFocus = remember(showCheck) { focused || (checkRequested && !sheetFocused) }
     if (checkRequested && entry.operation == null) SideEffect { checkRequested = false }
     LaunchedWhenInteractive(showCheck, enabled = enabled) {
         if (keepFocus) focus.restoreFocusIfKeyboard(input)
@@ -217,14 +220,7 @@ internal fun BrowserActionButtons(
                         model.check(request)
                     } else model.continueRequest(request)
                 },
-                modifier =
-                    Modifier.focusRequester(focus).onFocusChanged {
-                        // Touch clears button focus even if the user has not navigated away.
-                        if (focused && !it.isFocused && input.inputMode == InputMode.Keyboard) {
-                            checkRequested = false
-                        }
-                        focused = it.isFocused
-                    },
+                modifier = Modifier.focusRequester(focus).onFocusChanged { focused = it.isFocused },
                 enabled = enabled,
                 treatment =
                     if (showCheck) OkouActionTreatment.Outline else OkouActionTreatment.Primary,

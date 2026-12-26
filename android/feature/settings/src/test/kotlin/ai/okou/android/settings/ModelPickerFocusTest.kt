@@ -13,28 +13,60 @@ import androidx.compose.ui.test.*
 import org.junit.Test
 
 internal class ModelPickerFocusTest : SettingsLayoutFixture() {
+    private var mode by mutableStateOf(InputMode.Keyboard)
+    private var interactive by mutableStateOf(true)
+    private val model =
+        DefaultModelChoice(
+            id = "model",
+            label = "Test model",
+            canSelect = true,
+            efforts = listOf(ModelEffort.MEDIUM, ModelEffort.HIGH),
+            defaultEffort = ModelEffort.MEDIUM,
+            fastMultiplier = 2.0,
+        )
+
+    private var choice by mutableStateOf(model)
+    private val modelRow
+        get() = compose.onNodeWithTag("chat-model-list")
+
     @Test fun hiddenEffortReturnsToModelUsingCurrentMode() = checkPickerReturn("chat-model-effort")
 
     @Test fun hiddenSpeedReturnsToModelUsingCurrentMode() = checkPickerReturn("chat-model-speed")
 
-    private fun checkPickerReturn(tag: String) =
+    @Test
+    fun eachFocusedPickerReturnsToModelWhenBothDisappearInSuccession() = withModel {
+        val speed = compose.onNodeWithTag("chat-model-speed")
+        val effort = compose.onNodeWithTag("chat-model-effort")
+        speed.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        compose.runOnIdle { choice = model.copy(fastMultiplier = null) }
+        speed.assertDoesNotExist()
+        modelRow.assertIsFocused()
+
+        effort.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        compose.runOnIdle { choice = choice.copy(efforts = emptyList()) }
+        effort.assertDoesNotExist()
+        modelRow.assertIsFocused()
+    }
+
+    @Test
+    fun hidingTheOtherPickerDoesNotDiscardAPendingReturn() = withModel {
+        val speed = compose.onNodeWithTag("chat-model-speed")
+        speed.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        compose.runOnIdle {
+            interactive = false
+            choice = model.copy(fastMultiplier = null)
+        }
+        speed.assertDoesNotExist()
+        compose.runOnIdle { choice = choice.copy(efforts = emptyList()) }
+        compose.onNodeWithTag("chat-model-effort").assertDoesNotExist()
+        modelRow.assertIsNotFocused()
+        compose.runOnIdle { interactive = true }
+        modelRow.assertIsFocused()
+    }
+
+    private fun withModel(test: () -> Unit) =
         withTouchMode(false) {
             compose.activityRule.scenario.recreate()
-            var mode by mutableStateOf(InputMode.Keyboard)
-            var interactive by mutableStateOf(true)
-            val model =
-                DefaultModelChoice(
-                    id = "model",
-                    label = "Test model",
-                    canSelect = true,
-                    efforts = listOf(ModelEffort.MEDIUM, ModelEffort.HIGH),
-                    defaultEffort = ModelEffort.MEDIUM,
-                    fastMultiplier = 2.0,
-                )
-            val reduced =
-                if (tag == "chat-model-effort") model.copy(efforts = emptyList())
-                else model.copy(fastMultiplier = null)
-            var choice by mutableStateOf(model)
             compose.setContent {
                 OkouTheme {
                     FocusReturnTestContent(mode, interactive) {
@@ -59,29 +91,35 @@ internal class ModelPickerFocusTest : SettingsLayoutFixture() {
                 }
             }
 
-            val picker = compose.onNodeWithTag(tag)
-            val modelRow = compose.onNodeWithTag("chat-model-list")
-            for ((replacement, returning) in focusReturnModes) {
-                compose.runOnIdle { choice = model }
-                picker.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-                compose.runOnIdle {
-                    mode = replacement
-                    choice = reduced
-                    interactive = false
-                }
-                picker.assertDoesNotExist()
+            test()
+        }
+
+    private fun checkPickerReturn(tag: String) = withModel {
+        val reduced =
+            if (tag == "chat-model-effort") model.copy(efforts = emptyList())
+            else model.copy(fastMultiplier = null)
+        val picker = compose.onNodeWithTag(tag)
+        for ((replacement, returning) in focusReturnModes) {
+            compose.runOnIdle { choice = model }
+            picker.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            compose.runOnIdle {
+                mode = replacement
+                choice = reduced
+                interactive = false
+            }
+            picker.assertDoesNotExist()
+            modelRow.assertIsNotFocused()
+            compose.runOnIdle { mode = returning }
+            modelRow.assertIsNotFocused()
+            compose.runOnIdle { interactive = true }
+            if (returning == InputMode.Keyboard) modelRow.assertIsFocused()
+            else {
                 modelRow.assertIsNotFocused()
-                compose.runOnIdle { mode = returning }
+                text("Back").assertIsNotFocused()
+                compose.runOnIdle { mode = InputMode.Keyboard }
                 modelRow.assertIsNotFocused()
-                compose.runOnIdle { interactive = true }
-                if (returning == InputMode.Keyboard) modelRow.assertIsFocused()
-                else {
-                    modelRow.assertIsNotFocused()
-                    text("Back").assertIsNotFocused()
-                    compose.runOnIdle { mode = InputMode.Keyboard }
-                    modelRow.assertIsNotFocused()
-                    text("Back").assertIsNotFocused()
-                }
+                text("Back").assertIsNotFocused()
             }
         }
+    }
 }

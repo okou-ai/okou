@@ -2,10 +2,13 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.chat.BrowserUserActionState as ActionState
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
@@ -60,6 +63,18 @@ class BrowserActionFocusTest {
     @Test
     fun finishingCheckLeavesFocusOnCloseAfterUserMovesAway() = withActions {
         startKeyboardCheck()
+        finishCheckWithCloseFocused()
+    }
+
+    @Test
+    fun tappedCheckLeavesFocusOnCloseAfterKeyboardNavigation() = withActions {
+        compose.onNodeWithText("Check status").assertIsNotFocused().performClick()
+        compose.onNodeWithText("Checking…").assertIsNotFocused()
+        compose.runOnIdle { mode = InputMode.Keyboard }
+        finishCheckWithCloseFocused()
+    }
+
+    private fun finishCheckWithCloseFocused() {
         val close = compose.onNodeWithText("Close")
         close.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         completeCheck(InputMode.Keyboard)
@@ -98,9 +113,12 @@ class BrowserActionFocusTest {
             compose.setContent {
                 OkouTheme {
                     CompositionLocalProvider(LocalInputModeManager provides input) {
-                        Column {
+                        var sheetFocused by remember { mutableStateOf(false) }
+                        Column(
+                            Modifier.onFocusChanged { sheetFocused = it.hasFocus }.focusGroup(),
+                        ) {
                             Button(onClick = {}) { Text("Close") }
-                            key(response) { CheckButtons(api, response) }
+                            key(response) { CheckButtons(api, response, sheetFocused) }
                         }
                     }
                 }
@@ -112,6 +130,7 @@ class BrowserActionFocusTest {
     private fun CheckButtons(
         api: BrowserUserActionTestFixture,
         result: CompletableDeferred<BrowserUserAction>,
+        sheetFocused: Boolean,
     ) {
         val scope = rememberCoroutineScope()
         val model = remember {
@@ -130,7 +149,7 @@ class BrowserActionFocusTest {
             BrowserUserActionModel(service, api.continuation, {}, { throw it }, scope)
         }
         model.activeEntry(browserInputRequest)?.let { entry ->
-            BrowserActionButtons(entry, model, close = {})
+            BrowserActionButtons(entry, model, sheetFocused, close = {})
         }
     }
 }

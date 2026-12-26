@@ -342,28 +342,19 @@ private fun ModelForm(
     val efforts = model?.efforts.orEmpty()
     val fastMultiplier = model?.fastMultiplier
     val modelFocus = remember { FocusRequester() }
-    var effortFocused by remember { mutableStateOf(false) }
-    var speedFocused by remember { mutableStateOf(false) }
     // With a hardware keyboard the form opens on its first row, and a pick comes back to it.
     val inputMode = LocalInputModeManager.current
     var placed by remember { mutableStateOf(false) }
     LaunchedWhenInteractive(placed) {
         if (placed) modelFocus.restoreFocusIfKeyboard(inputMode)
     }
-    // Capture focus before Compose detaches a hidden control.
-    val restoreFocus =
-        remember(efforts.isEmpty(), fastMultiplier == null) {
-            efforts.isEmpty() && effortFocused || fastMultiplier == null && speedFocused
-        }
-    LaunchedWhenInteractive(restoreFocus) {
-        if (restoreFocus) {
-            effortFocused = false
-            speedFocused = false
-            if (!modelFocus.restoreFocusIfKeyboard(inputMode)) {
-                backFocus.restoreFocusIfKeyboard(inputMode)
-            }
+    fun returnToModel() {
+        if (!modelFocus.restoreFocusIfKeyboard(inputMode)) {
+            backFocus.restoreFocusIfKeyboard(inputMode)
         }
     }
+    val effortFocus = Modifier.pickerFocus(efforts.isNotEmpty(), ::returnToModel)
+    val speedFocus = Modifier.pickerFocus(fastMultiplier != null, ::returnToModel)
     SettingsGroup {
         OkouValueRow(
             stringResource(R.string.settings_model_row),
@@ -395,9 +386,7 @@ private fun ModelForm(
                 selected = effort.takeIf { it in efforts } ?: model.defaultEffort ?: efforts[0],
                 optionLabel = { stringResource(it.title) },
                 onSelect = selectEffort,
-                modifier =
-                    Modifier.onFocusChanged { effortFocused = it.isFocused }
-                        .testTag("chat-model-effort"),
+                modifier = effortFocus.testTag("chat-model-effort"),
                 contentPadding = OkouListDefaults.RowContentPadding,
             )
         }
@@ -409,9 +398,7 @@ private fun ModelForm(
                 selected = speed,
                 optionLabel = { stringResource(it.title) },
                 onSelect = { selectFast(it == ModelSpeed.Fast) },
-                modifier =
-                    Modifier.onFocusChanged { speedFocused = it.isFocused }
-                        .testTag("chat-model-speed"),
+                modifier = speedFocus.testTag("chat-model-speed"),
                 contentPadding = OkouListDefaults.RowContentPadding,
             )
         }
@@ -424,6 +411,18 @@ private fun ModelForm(
                 .format(usage)
         OkouSectionNote(stringResource(R.string.settings_model_fast_usage, value))
     }
+}
+
+// Each picker can disappear independently. Capture its focus before Compose detaches it.
+@Composable
+private fun Modifier.pickerFocus(visible: Boolean, onHidden: () -> Unit): Modifier {
+    var focused by remember { mutableStateOf(false) }
+    val restore = remember(visible) { !visible && focused }
+    LaunchedWhenInteractive(visible, enabled = restore) {
+        focused = false
+        onHidden()
+    }
+    return onFocusChanged { focused = it.isFocused }
 }
 
 /** Okou's own models first and without a header, then each company's under its mark. */
