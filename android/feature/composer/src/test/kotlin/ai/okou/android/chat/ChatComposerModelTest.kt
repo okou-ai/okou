@@ -132,6 +132,31 @@ internal abstract class ChatComposerModelTestFixture : AppFilesFixture() {
         replacing: String? = null,
     ) = addAttachments(draftInput(draftKey, source), uris, replacing)
 
+    protected class StorageGate {
+        private var holdNextRead = false
+        private var resumeRead: (() -> Unit)? = null
+
+        fun holdingNextRead(start: () -> Unit, duringHold: () -> Unit) {
+            holdNextRead = true
+            start()
+            try {
+                duringHold()
+            } finally {
+                checkNotNull(resumeRead).invoke()
+            }
+        }
+
+        fun wrap(dispatcher: CoroutineDispatcher) =
+            object : CoroutineDispatcher() {
+                override fun dispatch(context: CoroutineContext, block: Runnable) {
+                    if (holdNextRead) {
+                        holdNextRead = false
+                        resumeRead = { dispatcher.dispatch(context, block) }
+                    } else dispatcher.dispatch(context, block)
+                }
+            }
+    }
+
     protected class Service : ChatComposerService {
         override suspend fun projectSkills(
             projectId: String,
@@ -1678,31 +1703,6 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             val expected = result.map { it.reference?.part() }
             assertEquals(expected, service.requests.single().userMessage.parts.drop(1))
         }
-
-    private class StorageGate {
-        private var holdNextRead = false
-        private var resumeRead: (() -> Unit)? = null
-
-        fun holdingNextRead(start: () -> Unit, duringHold: () -> Unit) {
-            holdNextRead = true
-            start()
-            try {
-                duringHold()
-            } finally {
-                checkNotNull(resumeRead).invoke()
-            }
-        }
-
-        fun wrap(dispatcher: CoroutineDispatcher) =
-            object : CoroutineDispatcher() {
-                override fun dispatch(context: CoroutineContext, block: Runnable) {
-                    if (holdNextRead) {
-                        holdNextRead = false
-                        resumeRead = { dispatcher.dispatch(context, block) }
-                    } else dispatcher.dispatch(context, block)
-                }
-            }
-    }
 
     private data class HeldFirstInput(
         val model: ChatComposerModel,

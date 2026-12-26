@@ -510,6 +510,38 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @Config(qualifiers = "en-rUS")
+internal class ChatComposerShareOrderingTest : ChatComposerModelTestFixture() {
+    @Test
+    fun textOnlyShareWaitsBehindInFlightAttachmentShareInArrivalOrder() {
+        val gate = StorageGate()
+        check(storageDispatcher = gate::wrap) { service, store, create ->
+            service.enableAttachments()
+            val firstUri = store.registerAttachment("first.png", "first-image")
+            val composer = openIdle(create, Target())
+
+            gate.holdingNextRead(
+                start = { runStep { composer.receiveShare("First share", listOf(firstUri)) } },
+            ) {
+                runStep { composer.receiveShare("Second share", emptyList()) }
+                assertEquals("", composer.uiState.value.entry(Target()).text)
+                assertTrue(composer.uiState.value.attachments(Target()).isEmpty())
+                assertFalse(composer.uiState.value.canSend(Target()))
+            }
+
+            val ready = composer.uiState.first { it.canSend(Target()) }
+            advanceUntilIdle()
+            assertEquals("First share\n\nSecond share", ready.entry(Target()).text)
+            assertEquals(listOf("first.png"), ready.attachments(Target()).map { it.filename })
+            assertEquals(
+                "First share\n\nSecond share",
+                service.drafts[ServerDraftTarget()]?.plainText(),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@Config(qualifiers = "en-rUS")
 internal class ChatComposerReceiveContentProbeReuseTest : ChatComposerModelTestFixture() {
     private fun AttachmentMetadataProvider.assertReads(types: Int, streams: Int, queries: Int) {
         assertEquals("getType", types, getTypeCalls.get())
