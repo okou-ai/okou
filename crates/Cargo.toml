@@ -132,7 +132,7 @@ jsonwebtoken = { version = "12", default-features = false }
 js-sys = { version = "0.3", default-features = false }
 libc = { version = "0.2", default-features = false }
 log = { version = "0.4", default-features = false }
-netlink-packet-core = { version = "0.9", default-features = false }
+netlink-packet-core = { version = "1.0", default-features = false }
 netlink-packet-route = { version = "0.34", default-features = false }
 netlink-proto = { version = "0.14", default-features = false }
 nix = { version = "0.32", default-features = false }
