@@ -606,7 +606,7 @@ class BrowserSessionModelTest {
             assertEquals(2, inFlightReads)
             setReceipt(id = inFlightId)
             release(holdInFlightRead, settle = true)
-            assertEquals(authEntry(Sent, inFlightId), observed(inFlight))
+            assertEquals(AuthEntry(Authorized, followup = Sent), observed(inFlight))
         }
     }
 

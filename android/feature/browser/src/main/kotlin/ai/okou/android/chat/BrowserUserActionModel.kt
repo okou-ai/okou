@@ -1,8 +1,9 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.isWorkspaceSessionFailure
-import ai.okou.android.api.readWithBoundedRetry
+import ai.okou.android.api.targetUnavailable
 import ai.okou.android.chat.BrowserUserActionState as ActionState
 import android.net.Uri
 import java.io.IOException
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 
 enum class BrowserActionOperation {
     Reading,
@@ -123,10 +125,11 @@ class BrowserUserActionModel(
     private val continuation: ConversationActionContinuation,
     private val onAccepted: (String) -> Unit,
     private val onSessionFailure: (ApiFailure) -> Unit,
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
 ) {
     private val entries = MutableStateFlow<Map<String, BrowserActionEntry>>(emptyMap())
     private val jobs = ConversationCardTracker<BrowserUserActionRequest>(scope)
+    private val reads = mutableMapOf<BrowserUserActionRequest, CoalescedRead<BrowserUserAction>>()
     private val returnedFiles = mutableMapOf<String, Pair<String, List<Uri>>>()
     private var retired = false
 
@@ -204,10 +207,7 @@ class BrowserUserActionModel(
 
     fun deactivate(request: BrowserUserActionRequest) {
         if (!jobs.deactivate(request)) return
-        if (current(request)?.operation == BrowserActionOperation.Reading) {
-            jobs.cancel(request)
-            update(request) { it.copy(operation = null) }
-        }
+        reads.remove(request)?.cancel()
         prune(request)
     }
 
@@ -493,7 +493,7 @@ class BrowserUserActionModel(
         clearEditor: Boolean = false,
         action: suspend CoroutineScope.() -> Unit,
     ) {
-        if (retired || current(request) == null) return
+        if (retired || current(request) == null || reads[request]?.running == true) return
         jobs.launchExclusive(
             key = request,
             onStarted = {
@@ -504,9 +504,6 @@ class BrowserUserActionModel(
             onFinally = {
                 if (!retired) {
                     update(request) { it.copy(operation = null) }
-                    returnedFiles.remove(request.token)?.let { (key, uris) ->
-                        pickFiles(request, key, uris)
-                    }
                     prune(request)
                     drainInvalidation(request)
                 }
@@ -516,7 +513,7 @@ class BrowserUserActionModel(
     }
 
     private fun refresh(request: BrowserUserActionRequest) {
-        if (retired || !jobs.isVisible(request)) return
+        if (retired || !scope.isActive || !jobs.isVisible(request)) return
         val current = entries.value[request.token]
         if (current?.request != request) {
             if (current != null) {
@@ -533,29 +530,54 @@ class BrowserUserActionModel(
             jobs.requestPending(request)
             return
         }
-        run(request, BrowserActionOperation.Reading) {
+        val read = reads.getOrPut(request) { createRead(request) }
+        if (!read.running) {
             update(request) {
-                if (it.problem == BrowserActionProblem.ReadFailed) it.copy(problem = null) else it
-            }
-            try {
-                val action =
-                    readWithBoundedRetry({ jobs.isVisible(request) }) { service.read(request) }
-                currentCoroutineContext().ensureActive()
-                publishAction(request, action)
-            } catch (error: ApiFailure) {
-                currentCoroutineContext().ensureActive()
-                if (
-                    !surfaceAccessFailure(request, error) &&
-                        currentEntry(request)?.isSettled != true
-                ) {
-                    update(request) { it.copy(problem = BrowserActionProblem.ReadFailed) }
-                }
-            } catch (_: BrowserActionMismatch) {
-                currentCoroutineContext().ensureActive()
-                unavailable(request)
+                it.copy(
+                    operation = BrowserActionOperation.Reading,
+                    problem =
+                        it.problem.takeUnless { problem ->
+                            problem == BrowserActionProblem.ReadFailed
+                        },
+                )
             }
         }
+        read.refresh()
     }
+
+    private fun createRead(request: BrowserUserActionRequest) =
+        CoalescedRead(
+            scope = scope,
+            canRead = {
+                !retired && jobs.isVisible(request) && current(request)?.isSettled == false
+            },
+            read = { service.read(request) },
+            onSuccess = { publishAction(request, it) },
+            onFailure = { error, _ ->
+                when (error) {
+                    is BrowserActionMismatch -> unavailable(request)
+                    is ApiFailure ->
+                        if (
+                            !surfaceAccessFailure(request, error) &&
+                                currentEntry(request)?.isSettled != true
+                        ) {
+                            update(request) { it.copy(problem = BrowserActionProblem.ReadFailed) }
+                        }
+                    else -> throw error
+                }
+            },
+            isAccessDenied = Exception::isBrowserActionUnavailable,
+            onFinish = {
+                if (!retired) {
+                    update(request) { it.copy(operation = null) }
+                    if (jobs.isVisible(request)) {
+                        returnedFiles.remove(request.token)?.let { (key, uris) ->
+                            pickFiles(request, key, uris)
+                        }
+                    }
+                }
+            },
+        )
 
     private fun publishAction(request: BrowserUserActionRequest, action: BrowserUserAction) {
         val callback = action.callback()
@@ -605,14 +627,7 @@ class BrowserUserActionModel(
                     }
                     return
                 }
-                if (surfaceAccessFailure(request, error)) {
-                    if (current(request)?.terminalProblem != true) {
-                        update(request) {
-                            it.copy(editor = null, problem = BrowserActionProblem.WriteFailed)
-                        }
-                    }
-                    return
-                }
+                if (surfaceAccessFailure(request, error)) return
                 val conflict = error is ApiFailure.Http && error.status == 409
                 update(request) {
                     it.copy(
@@ -659,59 +674,58 @@ class BrowserUserActionModel(
             if (settled == FollowupState.Sent) onAccepted(request.threadId)
         } catch (error: ApiFailure) {
             currentCoroutineContext().ensureActive()
+            if (surfaceSessionFailure(request, error)) return
             val settled =
                 continuation.recorded(request.threadId, callback.clientEventId)?.toFollowupState()
                     ?: FollowupState.Failed
             update(request) { it.copy(followup = settled) }
-            if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
         }
+    }
+
+    private fun surfaceSessionFailure(
+        request: BrowserUserActionRequest,
+        error: ApiFailure,
+    ): Boolean {
+        if (!error.isWorkspaceSessionFailure()) return false
+        unavailable(request)
+        onSessionFailure(error)
+        return true
     }
 
     private fun surfaceAccessFailure(
         request: BrowserUserActionRequest,
         error: ApiFailure,
     ): Boolean {
-        if (error.isWorkspaceSessionFailure()) {
-            onSessionFailure(error)
-            return true
-        }
-        if (error !is ApiFailure.Http) return false
-        return when {
-            error.status == 410 -> {
-                update(request) {
-                    it.copy(
-                        editor = null,
-                        followup = FollowupState.Idle,
-                        problem = BrowserActionProblem.Expired,
-                    )
-                }
-                true
-            }
-            error.status == 403 ||
-                error.status == 404 ||
-                error.code == "BROWSER_USER_ACTION_UNAVAILABLE" -> {
-                unavailable(request)
-                true
-            }
-            else -> false
-        }
+        if (surfaceSessionFailure(request, error)) return true
+        if (!error.isBrowserActionUnavailable()) return false
+        unavailable(request, expired = error is ApiFailure.Http && error.status == 410)
+        return true
     }
 
-    private fun unavailable(request: BrowserUserActionRequest) {
+    private fun unavailable(request: BrowserUserActionRequest, expired: Boolean = false) {
+        jobs.clearPending(request)
+        returnedFiles.remove(request.token)
         update(request) {
             BrowserActionEntry(
                 request,
-                operation = it.operation,
-                problem = BrowserActionProblem.Unavailable,
+                problem =
+                    if (expired) BrowserActionProblem.Expired else BrowserActionProblem.Unavailable,
             )
         }
     }
 
     fun clear() {
         retired = true
+        reads.values.forEach { it.cancel() }
+        reads.clear()
         jobs.clear()
         val previous = entries.getAndUpdate { emptyMap() }
         previous.values.forEach { it.editor?.clearTextInputs() }
         returnedFiles.clear()
     }
 }
+
+private fun Exception.isBrowserActionUnavailable(): Boolean =
+    this is BrowserActionMismatch ||
+        this is ApiFailure.Http &&
+            (targetUnavailable() || code == "BROWSER_USER_ACTION_UNAVAILABLE")
