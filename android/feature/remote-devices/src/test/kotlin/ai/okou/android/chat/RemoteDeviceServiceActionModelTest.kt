@@ -543,7 +543,10 @@ internal class RemoteDeviceDirectoryOrderingTest : RemoteDeviceActionFixture() {
 
                 fun assertReadyDirectory() {
                     assertEquals(5, fixture.directoryReads)
-                    assertEquals(3L, fixture.model.state.value.lastPublishedEpoch)
+                    assertEquals(
+                        fixture.directoryReads.toLong(),
+                        fixture.model.state.value.lastPublishedEpoch,
+                    )
                     assertEquals(DirectoryStatus.Ready, fixture.directoryStatus)
                     assertEquals("B2", fixture.state(cardB).deviceName)
                     assertTrue(fixture.state(cardB).canAllow)
@@ -601,6 +604,44 @@ internal class RemoteDeviceDirectoryOrderingTest : RemoteDeviceActionFixture() {
             verifyOrder(newerReadFirst = true)
             verifyOrder(newerReadFirst = false)
         }
+
+    private suspend fun Fixture.retryPostApprovalReadAfterBackgroundRefresh(
+        retry: () -> RemoteDeviceDirectorySnapshot,
+    ) {
+        readDirectory = {
+            when (directoryReads) {
+                1 -> pendingDirectory()
+                2 -> throw httpError(503)
+                3 -> afterFirstApproval(WireAction.ASK)
+                else -> retry()
+            }
+        }
+        activate(cardA, cardB)
+        allow(cardA)
+        advance(1_000L)
+        emitDirectoryChange()
+        assertEquals("B2", state(cardB).deviceName)
+        assertTrue(state(cardB).canAllow)
+        advance(2_000L)
+        assertEquals(4, directoryReads)
+        assertEquals(1, serviceGrants.size)
+        assertTrue(sends.isEmpty())
+    }
+
+    @Test
+    fun postApprovalRetrySeesRevokedGrantBeforeSendingFollowup() = runFixture { fixture ->
+        fixture.retryPostApprovalReadAfterBackgroundRefresh { pendingDirectory() }
+        assertEquals(Status.Ready, fixture.status(cardA))
+        assertTrue(fixture.state(cardA).canAllow)
+    }
+
+    @Test
+    fun postApprovalRetryDenialEvictsDirectoryLoadedDuringBackoff() = runFixture { fixture ->
+        fixture.retryPostApprovalReadAfterBackgroundRefresh { throw httpError(403) }
+        assertEquals(DirectoryStatus.Failed, fixture.directoryStatus)
+        assertFalse(fixture.state(cardA).hasLoadedDirectory)
+        assertFalse(fixture.state(cardB).canAllow)
+    }
 
     @Test
     fun supersededDirectoryDenialDoesNotDropAChangeAfterGrant() = runFixture { fixture ->

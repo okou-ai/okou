@@ -352,10 +352,14 @@ class RemoteDeviceActionModel(
     }
 
     private suspend fun refreshDirectoryNow(): Map<String, RemoteDeviceDirectoryEntry>? {
-        val epoch = directoryEpoch.incrementAndGet()
+        var epoch = 0L
         val fetched =
             try {
-                readWithBoundedRetry({ scope.isActive }) { remoteDevices.remoteDeviceDirectory() }
+                readWithBoundedRetry({ scope.isActive }) {
+                        // A retry starts after any background refresh issued during backoff.
+                        epoch = directoryEpoch.incrementAndGet()
+                        remoteDevices.remoteDeviceDirectory()
+                    }
                     .devices
                     .associateBy { it.id }
             } catch (failure: ApiFailure) {
