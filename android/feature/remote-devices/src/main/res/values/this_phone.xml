@@ -2,6 +2,7 @@
 <resources>
     <string name="phone_title">This phone</string>
     <string name="phone_local_name">%1$s · This phone</string>
+    <string name="phone_quota_included">%1$d / %2$d · includes this phone</string>
     <string name="phone_entry">Go online from this phone</string>
     <string name="phone_start">Go online</string>
     <string name="phone_stop">Go offline</string>

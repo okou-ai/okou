@@ -2,6 +2,7 @@
 <resources>
     <string name="phone_title">Dieses Smartphone</string>
     <string name="phone_local_name">%1$s · Dieses Smartphone</string>
+    <string name="phone_quota_included">%1$d / %2$d · inkl. dieses Smartphone</string>
     <string name="phone_entry">Mit diesem Smartphone online gehen</string>
     <string name="phone_start">Online gehen</string>
     <string name="phone_stop">Offline gehen</string>

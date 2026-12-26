@@ -2,6 +2,7 @@
 <resources>
     <string name="phone_title">Ponsel ini</string>
     <string name="phone_local_name">%1$s · Ponsel ini</string>
+    <string name="phone_quota_included">%1$d / %2$d · termasuk ponsel ini</string>
     <string name="phone_entry">Hubungkan ponsel ini</string>
     <string name="phone_start">Hubungkan</string>
     <string name="phone_stop">Putuskan</string>

@@ -2,6 +2,7 @@
 <resources>
     <string name="phone_title">这台手机</string>
     <string name="phone_local_name">%1$s · 本机</string>
+    <string name="phone_quota_included">%1$d / %2$d · 含本机</string>
     <string name="phone_entry">让这台手机上线</string>
     <string name="phone_start">上线</string>
     <string name="phone_stop">下线</string>

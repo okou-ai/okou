@@ -156,6 +156,14 @@ internal class ComputerSetupTest : RemoteDeviceDirectoryFixture() {
             R.drawable.okou_computer_server,
             ownedDevice(software = software(RemoteDeviceSoftwareProduct.NODE)).picture(),
         )
+        assertEquals(
+            R.drawable.okou_computer_phone,
+            ownedDevice(software = null).copy(isAndroidHost = true).picture(),
+        )
+        assertEquals(
+            R.drawable.okou_computer_phone,
+            sharedDevice().copy(isAndroidHost = true).picture(),
+        )
         assertEquals(R.drawable.okou_computer_display, ownedDevice(software = null).picture())
         assertEquals(R.drawable.okou_computer_display, sharedDevice().picture())
     }

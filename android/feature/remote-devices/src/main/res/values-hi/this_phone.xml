@@ -2,6 +2,7 @@
 <resources>
     <string name="phone_title">यह फ़ोन</string>
     <string name="phone_local_name">%1$s · यह फ़ोन</string>
+    <string name="phone_quota_included">%1$d / %2$d · यह फ़ोन शामिल</string>
     <string name="phone_entry">इस फ़ोन को ऑनलाइन करें</string>
     <string name="phone_start">ऑनलाइन करें</string>
     <string name="phone_stop">ऑफ़लाइन करें</string>

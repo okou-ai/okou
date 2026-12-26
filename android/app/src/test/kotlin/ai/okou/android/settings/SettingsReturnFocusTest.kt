@@ -112,6 +112,9 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
         try {
             val restoration = StateRestorationTester(compose)
             var mode by mutableStateOf(InputMode.Keyboard)
+            app.transport.interceptCommandPath("/api/v2/models") {
+                SETTINGS_MODEL_CATALOG.toJsonResponse()
+            }
             var activeSession = newSession()
             lateinit var focus: FocusManager
             val input = testInputModeManager({ mode })
@@ -163,6 +166,13 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
             }
             compose.openChatListSettings()
             awaitLabel("Account and security", 5_000)
+            val ready = checkNotNull(activeSession.uiState.value.ready)
+            waitMainIdle("Settings overview reads settle") {
+                ready.settings.defaultModel.state.value.let {
+                    it.options != null && it.record != null
+                } && ready.settings.uiState.value.conversationOptions.value != null
+            }
+            compose.waitForIdle()
             block(
                 { focus },
                 { mode = it },
@@ -510,5 +520,10 @@ internal class SettingsReturnFocusTest : ActivityComposeFixture() {
             onIdle { setMode(InputMode.Keyboard) }
             text("Email updates").assertIsNotFocused()
         }
+    }
+
+    private companion object {
+        const val SETTINGS_MODEL_CATALOG =
+            """{"preference":{"selectedModel":null,"serviceTier":null,"modelSettings":{},"selectedImageModel":null},"models":[{"id":"auto","name":"Okou","shortName":"Okou","provider":"built-in"},{"id":"gpt-test","name":"GPT Test","shortName":"GPT Test","provider":"codex"}]}"""
     }
 }
