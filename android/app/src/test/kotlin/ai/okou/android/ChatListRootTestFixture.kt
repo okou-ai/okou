@@ -11,6 +11,7 @@ import java.util.concurrent.atomic.*
 import kotlinx.coroutines.*
 import okhttp3.mockwebserver.*
 import org.junit.*
+import org.junit.Assert.assertEquals
 import org.junit.runner.RunWith
 import org.robolectric.*
 import org.robolectric.annotation.*
@@ -132,6 +133,23 @@ internal fun SemanticsNodeInteraction.secondaryClick(): SemanticsNodeInteraction
 internal fun SemanticsNodeInteraction.longPress(): SemanticsNodeInteraction = performTouchInput {
     longClick()
 }
+
+internal fun ChatApi.installProjectMoveCommand(
+    events: MutableList<Pair<Long, String>> = rowEventTail(),
+): Unit =
+    interceptCommandPath("/api/chat-threads/$CHAT_PERSONAL/project", "PUT") { request ->
+        val body = request.jsonBody()
+        assertEquals(CHAT_PROJECT, body.str("projectId"))
+        events +=
+            24L to
+                chatEventWire(
+                    body.str("eventId"),
+                    24,
+                    kind = "project_updated",
+                    extra = ",\"projectId\":\"$CHAT_PROJECT\"",
+                )
+        """{"threadId":"$CHAT_PERSONAL","projectId":"$CHAT_PROJECT"}""".toJsonResponse()
+    }
 
 internal fun RecordedRequest.queryParam(name: String) = requestUrl?.queryParameter(name)
 

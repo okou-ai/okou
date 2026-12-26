@@ -797,8 +797,9 @@ syncs.
   `Skip this automation` in one grouped card with inset dividers, `No queued
   items` when empty). While Queue is open, route the conversation Snackbar into
   the panel, ignore late Send and Retry taps, and preserve the draft and
-  remaining time across open/close. Skipping removes the item optimistically
-  (`Couldn’t skip the automation.` on failure).
+  remaining time across open/close. On dismissal, return keyboard focus to
+  `Queue` or to the conversation timeline if the queue emptied. Skipping removes
+  the item optimistically (`Couldn’t skip the automation.` on failure).
 
 ## Verification
 
@@ -849,6 +850,9 @@ syncs.
     templates around quotes), system share into empty vs. non-empty drafts,
     `Fork chat` adaptive panel, and Automation `Queue` badge/panel skip and
     `Stop` error recovery.
+  - Open and dismiss `Queue` with each combination of touch and keyboard.
+    Check the button and the empty-queue timeline fallback. A touch return
+    leaves both unfocused, including after switching back to the keyboard.
 - On iOS:
   - Verify Liquid Glass `44pt` capsule / `28pt` open composer, trailing model
     mark (brand icon + `circle-alert` badge + draft-until-`Done` sheet),

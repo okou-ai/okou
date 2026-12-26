@@ -1360,10 +1360,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
                 from.id,
                 destination,
                 fromConversation = from.fromConversation,
-            ) == true &&
-                state.showChatList &&
-                destination != null &&
-                platform.returnInputMode.inputMode == InputMode.Keyboard
+            ) == true && state.showChatList && destination != null
         ) {
             chrome.moveFocus = ProjectMoveFocus(from.id, destination)
             return true
