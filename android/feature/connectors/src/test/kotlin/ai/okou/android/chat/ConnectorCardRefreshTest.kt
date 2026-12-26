@@ -264,6 +264,48 @@ internal class ConnectorCardRefreshTest : ConnectorModelTestFixture() {
     }
 
     @Test
+    fun lateCustomAuthorizationAfterDenialRequiresConfirmation() = withAuthorization { api, auth ->
+        val connector = billingConnector("20000000-0000-4000-8000-000000000002")
+        val accountId = "30000000-0000-4000-8000-000000000002"
+        api.addCustomConnector(connector)
+        api.addCustomAccount(
+            accountId,
+            connector.id,
+            reconnectReason = "configuration_incomplete",
+            missingRequiredFields = listOf("api_key"),
+        )
+        val action = Action.CustomConnect(connector.slug)
+        val id = "connect"
+        auth.activate(id, ConnectorConversationRequest("thread", "Continue", action))
+        val ready = auth.entries.first { it[id]?.phase == Phase.Ready }.getValue(id)
+        assertTrue(auth.openAuthorization(id, ready))
+
+        val gate = SuspendGate()
+        api.onToken = { gate.hold() }
+        auth.customAuthorization.submitValues(mapOf("api_key" to "fixture-value"))
+        gate.started.await()
+        try {
+            api.onToken = { throw httpError(403) }
+            auth.onChatChanges(resync)
+            val denied = auth.entries.first { it[id]?.phase == Phase.Unavailable }.getValue(id)
+            assertNull(denied.review)
+            assertNull(denied.verifiedConnectionId)
+            assertEquals(accountId, auth.authorizing.value?.connectionId)
+            assertEquals(connector.id, auth.authorizing.value?.customTarget?.id)
+        } finally {
+            api.onToken = null
+            gate.release.complete(Unit)
+        }
+
+        val _ = auth.authorizing.first { it == null }
+        val restored = auth.entries.first { it[id]?.phase != Phase.Reading }.getValue(id)
+        assertEquals(Phase.Ready, restored.phase)
+        assertEquals(FollowupState.Idle, restored.followup)
+        assertTrue(auth.currentCard(id).reuseAccount)
+        assertEquals(1, api.customValuesWrites.size)
+    }
+
+    @Test
     fun denialWhenRetryingAFollowupClearsTheVerifiedAccount() = withAuthorization { api, auth ->
         val action = Action.Authorize(CONNECTOR_MANUAL_EXAMPLE, null)
         auth.activate("auth", ConnectorConversationRequest("thread", "Continue", action))
