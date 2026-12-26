@@ -1127,37 +1127,131 @@ class MailDraftBulkModelTest {
     }
 
     @Test
-    fun sequentialBulkDiscardRechecksMemberAvailabilityBeforeEachDelete() = mailTest {
-        val first = mailDraft("First gmail")
-        val second = mailDraft("Second gmail")
-        fixture.setDrafts(firstMailId to first, secondMailId to second)
-        idle { model.activateBatch(mailBatchId, reviewing = true) }
-        assertTrue(fixture.reads.isEmpty())
+    fun openingAQueuedDiscardKeepsBothIndividualWritesBlocked() = mailTest {
+        fixture[secondMailId] = outlookDraft()
+        withFirstDeleteHeld {
+            assertTrue(fixture.reads.isEmpty())
+            activateReviewing(secondMailId)
+            val second = fixture[secondMailId]
+            assertEquals(second, entryOf(secondMailId).draft)
+            assertLocked(secondMailId, noError = true)
 
-        val deleteGate = SuspendGate()
-        completeOnExit(deleteGate.release) {
-            fixture.beforeDelete = {
-                if (fixture.deletes.lastOrNull() == firstMailId) deleteGate.hold()
-            }
-            step { selectAndConfirmBatch(MailDraftModel.Write.Delete, firstMailId, secondMailId) }
-            deleteGate.started.await()
+            step { model.send(secondMailId, second) }
+            step { model.delete(secondMailId, second) }
+            assertEquals(listOf(secondMailId), fixture.reads)
+            assertTrue(fixture.sends.isEmpty())
             assertEquals(listOf(firstMailId), fixture.deletes)
+        }
+        assertEquals(listOf(firstMailId, secondMailId), fixture.deletes)
+        assertEquals(Status.DELETED, statusOf(secondMailId))
+        assertEquals(2, batchResult().discarded)
+    }
 
-            // While the first delete is in flight (replacement stream deferred because busy),
-            // a batch resync marks the second member unavailable.
+    @Test
+    fun stoppingBeforeAQueuedDiscardReleasesTheOpenedDraftForRetry() = mailTest {
+        fixture.deleteFailure = { if (it == firstMailId) httpError(429) else null }
+        withFirstDeleteHeld {
+            activateReviewing(secondMailId)
+            assertLocked(secondMailId, noError = true)
+        }
+        assertEquals(listOf(firstMailId), fixture.deletes)
+        batchResult().assertFields(rateLimited = true, notStarted = 2)
+        assertEditable(secondMailId)
+        sendCurrent(secondMailId)
+        assertEquals(listOf(secondMailId), fixture.sends)
+        assertEquals(Status.SENT, statusOf(secondMailId))
+    }
+
+    @Test
+    fun aSecondBatchCannotWriteAnUnopenedDraftQueuedForDiscard() = mailTest {
+        val otherBatch = "aa9b63e4-1b2c-41c3-8b45-3fc523c23119"
+        withFirstDeleteHeld {
+            idle { model.activateBatch(otherBatch, reviewing = true) }
+            val row = checkNotNull(model.batchMemberReviews.value[otherBatch]?.get(secondMailId))
+            assertAllFalse(row.canSend, row.canDelete)
+            idle { model.sendBatch(otherBatch, listOf(secondMailId)) }
+            idle { model.discardBatch(otherBatch, listOf(secondMailId)) }
+            assertTrue(fixture.batchSends.isEmpty())
+            assertEquals(listOf(firstMailId), fixture.deletes)
+        }
+        assertEquals(listOf(firstMailId, secondMailId), fixture.deletes)
+        assertTrue(fixture.reads.isEmpty())
+    }
+
+    @Test
+    fun aLateFirstDetailReadCannotRestoreADiscardedDraft() = mailTest {
+        val read = SuspendGate()
+        completeOnExit(read.release) {
+            fixture.beforeRead = { read.hold() }
+            withFirstDeleteHeld {
+                activate(secondMailId)
+                read.started.await()
+            }
+            assertEquals(2, batchResult().discarded)
+            idle { read.release.complete(Unit) }
+            assertLocked(secondMailId, status = Status.DELETED)
+        }
+    }
+
+    @Test
+    fun aReadStartedBeforeOutlookDeleteCannotConfirmItsOutcome() = mailTest {
+        val second = outlookDraft()
+        fixture[secondMailId] = second
+        val detail = SuspendGate()
+        val verification = SuspendGate()
+        completeOnExit(detail.release, verification.release) {
+            fixture.onGet = {
+                if (secondMailId in fixture.deletes) {
+                    verification.hold()
+                    throw httpError(429)
+                }
+                detail.hold()
+                second
+            }
+            withFirstDeleteHeld {
+                activate(secondMailId)
+                detail.started.await()
+            }
+            verification.started.await()
+            step { detail.release.complete(Unit) }
+            idle { verification.release.complete(Unit) }
+            batchResult().assertFields(discarded = 1, awaitingConfirmation = 1)
+            assertLocked(secondMailId, error = MailError.DeleteUnconfirmed)
+        }
+    }
+
+    private suspend fun MailTestScope.withFirstDeleteHeld(whileHeld: suspend () -> Unit) {
+        idle { model.activateBatch(mailBatchId, reviewing = true) }
+        val firstDelete = SuspendGate()
+        completeOnExit(firstDelete.release) {
+            fixture.beforeDelete = { if (fixture.deletes.last() == firstMailId) firstDelete.hold() }
+            step { selectAndConfirmBatch(MailDraftModel.Write.Delete, firstMailId, secondMailId) }
+            firstDelete.started.await()
+            assertEquals(listOf(firstMailId), fixture.deletes)
+            whileHeld()
+            idle { firstDelete.release.complete(Unit) }
+        }
+    }
+
+    @Test
+    fun sequentialBulkDiscardRechecksMemberAvailabilityBeforeEachDelete() = mailTest {
+        withFirstDeleteHeld {
+            assertTrue(fixture.reads.isEmpty())
             fixture.unavailableBatchMembers = setOf(secondMailId)
             step { fixture.changes.emit(ChatChanges(resync = true)) }
-
-            idle { deleteGate.release.complete(Unit) }
-            assertEquals(listOf(firstMailId), fixture.deletes)
-            batchResult()
-                .assertFields(
-                    discarded = 1,
-                    skipped = 1,
-                    clearedIds = setOf(firstMailId, secondMailId),
-                )
-            assertTrue(fixture.reads.isEmpty())
         }
+        assertEquals(listOf(firstMailId), fixture.deletes)
+        batchResult()
+            .assertFields(
+                discarded = 1,
+                skipped = 1,
+                clearedIds = setOf(firstMailId, secondMailId),
+            )
+        assertTrue(fixture.reads.isEmpty())
+        fixture.unavailableBatchMembers = emptySet()
+        idle { fixture.changes.emit(ChatChanges(resync = true)) }
+        assertEquals(1, discardBatch(secondMailId).discarded)
+        assertEquals(listOf(firstMailId, secondMailId), fixture.deletes)
     }
 
     @Test

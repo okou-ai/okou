@@ -418,7 +418,8 @@ class MailDraftModel(
     internal val gmailReviews = reviewedSend.reviews
     private val gmailReads = mutableMapOf<String, Job>()
     private val openReviews = mutableSetOf<String>()
-    private val batchReservations = mutableSetOf<String>()
+    // A batch can own a draft before its detail or a second batch's summary has loaded.
+    private val activeWrites = mutableMapOf<String, Write>()
     private var checkpoint: GmailBatchSelection? = null
 
     internal fun chooseGmail(review: GmailReview, choice: GmailChoice) =
@@ -1437,6 +1438,7 @@ class MailDraftModel(
         val pendingWrite = unconfirmedWrites[memberId]
         val survivingOutlookDraft =
             pendingWrite == PendingWrite.OutlookDeleteAcknowledged &&
+                memberId !in activeWrites &&
                 summary.status == MailDraftStatus.DRAFT
         val queuedSend =
             pendingWrite == PendingWrite.Send && summary.status == MailDraftStatus.QUEUED
@@ -1461,7 +1463,7 @@ class MailDraftModel(
                 unavailable = false,
                 failed = false,
                 error = error,
-                writing = null,
+                writing = activeWrites[memberId],
             ),
         )
         syncBatchMemberStatus(
@@ -1745,7 +1747,7 @@ class MailDraftModel(
                     }
         syncBatchMember(id, summary, survivingOutlookDraft, error)
         if (drafts.isVisible(id) || id in mutable.value || isPinnedByBatchSendCheck(id)) {
-            put(id, Entry(draft, error, writing = existing?.writing))
+            put(id, Entry(draft, error, writing = activeWrites[id]))
         } else {
             pruneBatchReviewSelectionsForDraft(id)
             reconcileDraftReview(id)
@@ -1791,7 +1793,7 @@ class MailDraftModel(
                         unavailable = false,
                         failed = false,
                         error = rowError,
-                        writing = existing?.writing,
+                        writing = activeWrites[id],
                     )
                 val nextMembers = currentMembers.put(id, next)
                 if (nextMembers !== currentMembers) {
@@ -1899,7 +1901,15 @@ class MailDraftModel(
             existing.copy(summary = updatedSummary, error = error)
         }
         syncBatchMemberStatus(id, status)
-        val existing = mutable.value[id] ?: return
+        val existing = mutable.value[id]
+        if (existing == null) {
+            // A first detail read started while queued can still return the pre-write draft.
+            if (id in draftReads) {
+                cancelRead(id)
+                refresh(id)
+            }
+            return
+        }
         val draft = existing.draft
         val updatedDraft =
             draft?.copy(
@@ -1997,7 +2007,7 @@ class MailDraftModel(
 
     private inline fun updateFailedDraft(id: String, change: (Entry) -> Entry) {
         if (drafts.isVisible(id) || id in mutable.value || isPinnedByBatchSendCheck(id)) {
-            put(id, change(mutable.value[id] ?: Entry()))
+            put(id, change(mutable.value[id] ?: Entry(writing = activeWrites[id])))
         } else {
             pruneBatchReviewSelectionsForDraft(id)
             reconcileDraftReview(id)
@@ -2060,7 +2070,7 @@ class MailDraftModel(
             val current = batchRowReview(batchId, id)
             val expected = reviewed[id]
             if (
-                id !in batchReservations &&
+                id !in activeWrites &&
                     member.canWriteBatchMember(current, Write.Send, expected = expected)
             ) {
                 activeIds += id
@@ -2104,15 +2114,9 @@ class MailDraftModel(
         val confirmed = activeIds.associateWith {
             reviewed[it] ?: batchRowReview(batchId, it)?.summary
         }
-        if (sequential) batchReservations += activeIds
-        for (id in activeIds) {
-            mutable.value[id]?.let { put(id, it.copy(writing = Write.Send, error = null)) }
-            if (sequential)
-                updateAllBatchMemberReviews(id) { it.copy(writing = Write.Send, error = null) }
-            else
-                updateBatchMemberReview(batchId, id) { it.copy(writing = Write.Send, error = null) }
-            cancelRead(id)
-            if (!sequential) unconfirmedWrites[id] = PendingWrite.Send
+        beginWrites(activeIds, Write.Send)
+        if (!sequential) {
+            for (id in activeIds) unconfirmedWrites[id] = PendingWrite.Send
         }
         mutableBatchActions.update {
             it +
@@ -2298,14 +2302,12 @@ class MailDraftModel(
                     }
                 }
             } finally {
-                if (sequential) {
-                    batchReservations.removeAll(activeIds.toSet())
-                    if (
+                if (
+                    sequential &&
                         batchReviewGeneration(batchId) == generation &&
-                            checkpoint?.batchId == batchId
-                    )
-                        checkpoint = null
-                }
+                        checkpoint?.batchId == batchId
+                )
+                    checkpoint = null
                 for (id in activeIds) {
                     finishWrite(
                         id,
@@ -2458,7 +2460,7 @@ class MailDraftModel(
             val current = batchRowReview(batchId, id)
             val expected = reviewed[id]
             if (
-                id !in batchReservations &&
+                id !in activeWrites &&
                     member.canWriteBatchMember(current, Write.Delete, expected = expected)
             ) {
                 activeIds += id
@@ -2492,11 +2494,7 @@ class MailDraftModel(
             batchReviewNeedsRefresh += batchId
             clearBatchReviewStreaming(batchId)
         }
-        for (id in activeIds) {
-            mutable.value[id]?.let { put(id, it.copy(writing = Write.Delete, error = null)) }
-            updateBatchMemberReview(batchId, id) { it.copy(writing = Write.Delete, error = null) }
-            cancelRead(id)
-        }
+        beginWrites(activeIds, Write.Delete)
         mutableBatchActions.update {
             it +
                 (batchId to
@@ -2518,7 +2516,7 @@ class MailDraftModel(
             var index = 0
             try {
                 while (index < activeIds.size) {
-                    val id = activeIds[index]
+                    val id = activeIds[index++]
                     val member = currentBatchMember(batchId, id)
                     val current = batchRowReview(batchId, id)
                     val summary = current?.summary
@@ -2534,7 +2532,6 @@ class MailDraftModel(
                         skipped++
                         clearedIds += id
                         finishWrite(id)
-                        index++
                         updateBatchProgress(batchId, index, activeIds.size)
                         continue
                     }
@@ -2578,6 +2575,8 @@ class MailDraftModel(
                             service.delete(id)
                         }
                         if (summary.provider == MailDraftProvider.OUTLOOK) {
+                            // Only a read started after the acknowledgement can verify the delete.
+                            cancelRead(id)
                             unconfirmedWrites[id] = PendingWrite.OutlookDeleteAcknowledged
                             try {
                                 val verified = permits.withPermit { service.get(id) }
@@ -2676,7 +2675,6 @@ class MailDraftModel(
                     } finally {
                         finishWrite(id, allowPendingRefresh = allowPendingRefresh)
                     }
-                    index++
                     if (stopLoop) {
                         notStarted += activeIds.size - index
                         break
@@ -2758,7 +2756,18 @@ class MailDraftModel(
         pruneBatchReviewSelections()
     }
 
+    private fun beginWrites(ids: List<String>, action: Write) {
+        for (id in ids) activeWrites[id] = action
+        for (id in ids) {
+            mutable.value[id]?.let { put(id, it.copy(writing = action, error = null)) }
+            updateAllBatchMemberReviews(id) { it.copy(writing = action, error = null) }
+            cancelRead(id)
+        }
+    }
+
     private fun finishWrite(id: String, allowPendingRefresh: Boolean = true) {
+        // A full write response supersedes any detail read started during the write.
+        if (id in draftReads && mutable.value[id]?.draft != null) cancelRead(id)
         val unconfirmed = unconfirmedWrites[id]
         mutable.update { entries ->
             if (!drafts.isVisible(id)) entries - id
@@ -2775,6 +2784,7 @@ class MailDraftModel(
         updateAllBatchMemberReviews(id) {
             it.copy(writing = null, error = unconfirmed?.unconfirmedError ?: it.error)
         }
+        activeWrites.remove(id)
         pruneBatchReviewSelectionsForDraft(id)
         if (drafts.takePending(id) && allowPendingRefresh) refresh(id)
     }
@@ -2786,14 +2796,12 @@ class MailDraftModel(
             current.draft != reviewed ||
                 !allowed ||
                 id in mutableRetrying.value ||
-                id in batchReservations
+                id in activeWrites
         )
             return
         if (sending || reviewed.gmailReview != null) openReviews += id
         val writing = if (sending) Write.Send else Write.Delete
-        put(id, current.copy(writing = writing, error = null))
-        updateAllBatchMemberReviews(id) { it.copy(writing = writing, error = null) }
-        cancelRead(id)
+        beginWrites(listOf(id), writing)
         scope.launch {
             var gmailReview = false
             try {

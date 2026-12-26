@@ -263,7 +263,10 @@ that stops being ready.
     Trash` noting sent emails are unaffected), deletes selected drafts
     sequentially with live progress (`Discarding X of Y…`, preserving Outlook
     post-delete verification), and stops early on provider rate limits or
-    auth/session failures. Per-row outcomes: `Failed` (`Error`),
+    auth/session failures. Queued drafts still open on demand. From confirmation
+    until each draft is resolved or released, its Send and Discard actions are
+    disabled in detail and across other batches. After an early stop, eligible
+    drafts that never started can be retried. Per-row outcomes: `Failed` (`Error`),
     `Outcome unknown`, `Rate limited`, `No recipients` (`OnSurfaceVariant`).
 - **iOS:**
   - **Segmented controls & inline expansion:** Presents a full-height approval
