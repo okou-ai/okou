@@ -1845,8 +1845,11 @@ The private composer PUT checks that version again at commit time with
 `sent: "replaceIfUnchanged"`. A match saves the new input in the same epoch.
 On a conflict the server keeps the winning draft and Android rereads it with
 the latest input still pending, including after a failed read and restart.
-A reread that already contains the complete follow-up confirms a lost save
-response without duplicating the input.
+A recovery read can finish before a save whose response was lost. While the
+version remains unchanged, Android remembers those attempts in memory. If the
+next version matches a complete attempted draft, Android continues from that
+version with any newer typing. After restart only the journaled draft is
+available for comparison.
 
 When another device replaces the original before the read or the commit,
 Android shows the saved draft first, appends the independent input after a

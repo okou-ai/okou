@@ -20,6 +20,7 @@ class DraftSyncSession(private val isThread: Boolean = false) {
     private var submission: Submission? = null
     private var patchBase: ComposerDraft? = null
     private var unconfirmedWrite: Write.Replacement? = null
+    private val uncertainReplacements = mutableMapOf<Long, EditableComposerDraft>()
     private var lastAcceptedEventId: String? = null
     var readable = false
 
@@ -39,6 +40,7 @@ class DraftSyncSession(private val isThread: Boolean = false) {
         get() = sync.takeUnless { isThread && resetAfterSend }
 
     fun submit(draft: EditableComposerDraft, eventId: String): EditableComposerDraft {
+        uncertainReplacements.clear()
         // Only a restored signed snapshot or a successful read can identify a saved draft.
         val base = draft.editBase
         submission =
@@ -65,6 +67,26 @@ class DraftSyncSession(private val isThread: Boolean = false) {
         this["draftAttachments"] == document["draftAttachments"] &&
             messageParts() == document.messageParts()
 
+    private fun EditableComposerDraft.confirmedReplacement(
+        document: ComposerDraft,
+        snapshot: JsonObject?,
+    ): EditableComposerDraft? {
+        if (!replaceIfUnchanged || snapshot == null) return null
+        // A read can overtake a PUT whose receipt was lost. Until the version changes,
+        // any of those attempts could still win, even if a newer retry loses.
+        (unconfirmedWrite as? Write.ReplaceIfUnchanged)?.draft?.let {
+            uncertainReplacements[it.revision] = it
+        }
+        if (!snapshot.follows(checkNotNull(sync))) return null
+        // After restart only the durable draft is available.
+        return uncertainReplacements.values
+            .ifEmpty { listOf(this) }
+            .lastOrNull {
+                it.attachments.all { file -> file.reference != null } &&
+                    it.draftDocument().matches(document)
+            }
+    }
+
     fun read(
         current: EditableComposerDraft,
         document: ComposerDraft,
@@ -77,20 +99,14 @@ class DraftSyncSession(private val isThread: Boolean = false) {
             (unconfirmedWrite as? Write.Patch)?.takeIf {
                 snapshot == null && it.draft.draftDocument().matches(document)
             }
-        // Compare the attempted replacement, even if the user kept typing while its
-        // receipt was lost. After restart only the durable draft is available.
-        val attempted = unconfirmedWrite?.draft ?: current
+        val replacement = current.confirmedReplacement(document, snapshot)
         val local =
             when {
                 confirmed != null -> current.acknowledged(confirmed)
-                current.replaceIfUnchanged &&
-                    snapshot != null &&
-                    snapshot.follows(checkNotNull(attempted.sync)) &&
-                    attempted.attachments.all { it.reference != null } &&
-                    attempted.draftDocument().matches(document) ->
+                replacement != null ->
                     current.copy(
                         sync = snapshot,
-                        dirty = current.revision != attempted.revision,
+                        dirty = current.revision != replacement.revision,
                         replaceIfUnchanged = false,
                     )
                 else -> current
@@ -146,6 +162,7 @@ class DraftSyncSession(private val isThread: Boolean = false) {
             }
         // A rejected handoff must not advance the baseline or acknowledge a pending PATCH.
         loaded(document)
+        if (!updated.replaceIfUnchanged) uncertainReplacements.clear()
         if (!sameBase || (!keepSubmitted && local.dirty)) submission = null
         return updated
     }
@@ -242,8 +259,11 @@ class DraftSyncSession(private val isThread: Boolean = false) {
             loaded(write.draft.draftDocument())
             return current.acknowledged(write)
         }
-        if (write is Write.ReplaceIfUnchanged) pendingWrite(null)
         val confirmed = checkNotNull(receipt)
+        if (write is Write.ReplaceIfUnchanged) {
+            pendingWrite(null)
+            if (!confirmed.refresh) uncertainReplacements.clear()
+        }
         val base = checkNotNull(sent.sync)
         val snapshot = Json.encodeToJsonElement(confirmed.sync).jsonObject
         // An autosave already in flight at submission can advance the clear by one revision.
@@ -261,10 +281,12 @@ class DraftSyncSession(private val isThread: Boolean = false) {
         if (superseded) {
             submission = null
             readable = false
-            // A stale replacement committed nothing. Keep the latest input independent
-            // until a successful read can join it with the winning draft.
-            if (current.replaceIfUnchanged)
+            // The rejected attempt committed nothing. A previous one might still own
+            // the winning version, so retain its base for the next read.
+            if (current.replaceIfUnchanged) {
+                if (uncertainReplacements.isNotEmpty()) return current
                 return current.copy(sync = null, replaceIfUnchanged = false)
+            }
         } else if (isThread && current.sync == null) {
             // This save started before Send. Its receipt belongs to the frozen submission.
             submission = submission?.copy(threadSnapshot = snapshot)
