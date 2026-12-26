@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.135.2](https://github.com/okou-ai/okou/compare/ios-v0.135.1...ios-v0.135.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **ios:** keep the last selection handle visible above reply actions ([#59938](https://github.com/okou-ai/okou/issues/59938)) ([120682e](https://github.com/okou-ai/okou/commit/120682e9f409c7a9a861e8165867d75097c9a254))
+* **ios:** use minimal window controls on iPad ([#59941](https://github.com/okou-ai/okou/issues/59941)) ([fb33114](https://github.com/okou-ai/okou/commit/fb33114cb60fd42441a0aa16d7720390824aa931))
+
 ## [0.135.1](https://github.com/okou-ai/okou/compare/ios-v0.135.0...ios-v0.135.1) (2026-12-26)
 
 

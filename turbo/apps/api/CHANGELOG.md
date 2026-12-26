@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.115.16](https://github.com/okou-ai/okou/compare/api-v3.115.15...api-v3.115.16) (2026-12-26)
+
+
+### Refactoring
+
+* **local-agent:** remove legacy hook-based local-agent stack ([#59744](https://github.com/okou-ai/okou/issues/59744)) ([585b8cd](https://github.com/okou-ai/okou/commit/585b8cd4b28e52eb8fa80f13b2d99f548057ac44))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.111.2
+    * @okouai/core bumped to 8.1039.1
+    * @okouai/db bumped to 3.53.12
+    * @okouai/pi-agent-runtime bumped to 1.59.68
+
 ## [3.115.15](https://github.com/okou-ai/okou/compare/api-v3.115.14...api-v3.115.15) (2026-12-26)
 
 

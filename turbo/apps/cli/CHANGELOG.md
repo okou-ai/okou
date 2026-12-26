@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.64.2](https://github.com/okou-ai/okou/compare/cli-v11.64.1...cli-v11.64.2) (2026-12-26)
+
+
+### Refactoring
+
+* **local-agent:** remove legacy hook-based local-agent stack ([#59744](https://github.com/okou-ai/okou/issues/59744)) ([585b8cd](https://github.com/okou-ai/okou/commit/585b8cd4b28e52eb8fa80f13b2d99f548057ac44))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.111.2
+    * @okouai/core bumped to 8.1039.1
+    * @okouai/pi-agent-runtime bumped to 1.59.68
+
 ## [11.64.1](https://github.com/okou-ai/okou/compare/cli-v11.64.0...cli-v11.64.1) (2026-12-26)
 
 

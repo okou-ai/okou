@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.218.1](https://github.com/okou-ai/okou/compare/android-v0.218.0...android-v0.218.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **android:** clear cached codex reset account data on read access loss ([#59934](https://github.com/okou-ai/okou/issues/59934)) ([8b2bda4](https://github.com/okou-ai/okou/commit/8b2bda440d0058b68f43a4947dd02aebe502c440))
+* **android:** show matching claude model renewal time on failed replies ([#59931](https://github.com/okou-ai/okou/issues/59931)) ([e54b3b6](https://github.com/okou-ai/okou/commit/e54b3b63494b3ca08e557804e53521b5c79fdf49))
+
+
+### Refactoring
+
+* **android:** hoist remote session ownership out of panes ([#59936](https://github.com/okou-ai/okou/issues/59936)) ([ddcc0bb](https://github.com/okou-ai/okou/commit/ddcc0bb3974b4e9e642c0eac134c321b3e5680fc))
+
+
+### Performance Improvements
+
+* **android:** bypass serial node job via direct r2 restore and speed up instrumentation ([#59933](https://github.com/okou-ai/okou/issues/59933)) ([6d52df1](https://github.com/okou-ai/okou/commit/6d52df1de638bce9f98913ce538bcae655d67d02))
+* **android:** enable r2 gradle build cache for core and feature jvm tests ([#59929](https://github.com/okou-ai/okou/issues/59929)) ([8716f35](https://github.com/okou-ai/okou/commit/8716f35d25f45f0a593155472f2f3fb5c12cfa2f))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.218.0](https://github.com/okou-ai/okou/compare/android-v0.217.0...android-v0.218.0) (2026-12-26)
 
 
