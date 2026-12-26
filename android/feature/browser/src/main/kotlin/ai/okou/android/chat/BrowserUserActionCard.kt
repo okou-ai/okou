@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -218,7 +219,10 @@ internal fun BrowserActionButtons(
                 },
                 modifier =
                     Modifier.focusRequester(focus).onFocusChanged {
-                        if (focused && !it.isFocused) checkRequested = false
+                        // Touch clears button focus even if the user has not navigated away.
+                        if (focused && !it.isFocused && input.inputMode == InputMode.Keyboard) {
+                            checkRequested = false
+                        }
                         focused = it.isFocused
                     },
                 enabled = enabled,

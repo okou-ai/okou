@@ -59,6 +59,24 @@ class BrowserActionFocusTest {
 
     @Test
     fun finishingCheckLeavesFocusOnCloseAfterUserMovesAway() = withActions {
+        startKeyboardCheck()
+        val close = compose.onNodeWithText("Close")
+        close.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        completeCheck(InputMode.Keyboard)
+        compose.onNodeWithText("Continue").assertIsNotFocused()
+        close.assertIsFocused()
+    }
+
+    @Test
+    fun temporaryTouchModeDoesNotCancelAPendingCheckReturn() = withActions {
+        startKeyboardCheck()
+        compose.runOnIdle { mode = InputMode.Touch }
+        compose.onNodeWithText("Checking…").assertIsNotFocused()
+        completeCheck(InputMode.Keyboard)
+        compose.onNodeWithText("Continue").assertIsFocused()
+    }
+
+    private fun startKeyboardCheck() {
         compose.runOnIdle { mode = InputMode.Keyboard }
         compose
             .onNodeWithText("Check status")
@@ -66,11 +84,6 @@ class BrowserActionFocusTest {
             .assertIsFocused()
             .performClick()
         compose.onNodeWithText("Checking…").assertIsFocused()
-        val close = compose.onNodeWithText("Close")
-        close.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-        completeCheck(InputMode.Keyboard)
-        compose.onNodeWithText("Continue").assertIsNotFocused()
-        close.assertIsFocused()
     }
 
     private fun completeCheck(returning: InputMode) {
