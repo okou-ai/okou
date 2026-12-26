@@ -253,8 +253,9 @@ class RemoteDeviceActionModel(
         pruneInactive(request.key)
     }
 
-    private fun hasVisibleRequest(): Boolean =
-        visible.any { !mutable.value.isPermanentlyUnavailable(it) }
+    private fun hasVisibleRequest(): Boolean = visible.any {
+        !mutable.value.isPermanentlyUnavailable(it)
+    }
 
     private fun syncHostPresence(refresh: Boolean = false) {
         val snapshot = mutable.value
