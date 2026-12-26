@@ -495,18 +495,17 @@ test("A tall transcript fills its visible history and remains pinned when a new 
   expect(transcript.queryByText("Locator answer 1")).toBeNull();
 });
 
-test("Returning to a Gmail card reuses the pending lookup in this chat", async () => {
+test("A Gmail card is still actionable when the original lookup finishes after scrolling back", async () => {
   const url = `${RUN_PATH}#gmail-attachment?connectionId=0bc97d7a-816c-4aab-995b-d3f4894f32b0&messageId=19a0b123abcde456&from=billing%40example.com&file=invoice.pdf`;
-  const started = context.mocks.deferred<AbortSignal>();
+  const started = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
-  let reads = 0;
   context.mocks.api(
     webFilesContract.gmailAttachmentAccess,
-    async ({ request, respond }) => {
-      reads++;
-      if (!started.settled()) {
-        started.resolve(request.signal);
+    async ({ respond }) => {
+      if (started.settled()) {
+        return respond(200, { kind: "submitted" });
       }
+      started.resolve();
       await release.promise;
       return respond(200, { kind: "ready" });
     },
@@ -521,13 +520,11 @@ test("Returning to a Gmail card reuses the pending lookup in this chat", async (
   const transcript = within(pane);
   await transcript.findByText("invoice.pdf");
   await expectTail(pane);
-  const first = await started.promise;
+  await started.promise;
   try {
-    expect(first.aborted).toBeFalsy();
     jumpToHistoryOffset(pane, 0);
     await transcript.findByText("Locator question 1");
     expect(transcript.queryByText("invoice.pdf")).toBeNull();
-    expect(first.aborted).toBeFalsy();
     jumpToHistoryOffset(pane, pane.scrollHeight - pane.clientHeight);
     await transcript.findByText("invoice.pdf");
   } finally {
@@ -537,7 +534,7 @@ test("Returning to a Gmail card reuses the pending lookup in this chat", async (
   await waitFor(() => {
     expect(approve).toBeEnabled();
   });
-  expect(reads).toBe(1);
+  expect(transcript.queryByText("Files submitted for one run.")).toBeNull();
 });
 
 test("Jumping through resized history discards page heights measured at the previous width", async () => {

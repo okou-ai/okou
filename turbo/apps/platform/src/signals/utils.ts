@@ -365,17 +365,22 @@ export function onDomEventFn<T>(callback: (e: T) => void | Promise<void>) {
   };
 }
 
-export function onRef<T extends HTMLElement | SVGSVGElement>(
-  command$: Command<void | Promise<void>, [T, AbortSignal]>,
-) {
-  return command(({ set }, el: T | null) => {
+export function onRef<
+  T extends HTMLElement | SVGSVGElement,
+  Args extends unknown[] = [],
+>(command$: Command<void | Promise<void>, [T, ...Args, AbortSignal]>) {
+  return command(({ set }, el: T | null, ...args: Args) => {
     if (!el) {
       return;
     }
 
     const ctrl = new AbortController();
 
-    detach(set(command$, el, ctrl.signal), Reason.DomCallback, "onRef");
+    detach(
+      set(command$, el, ...args, ctrl.signal),
+      Reason.DomCallback,
+      "onRef",
+    );
 
     return () => {
       ctrl.abort();

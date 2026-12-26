@@ -37,9 +37,11 @@ export interface MarkdownHtmlPreviewSignals {
     Promise<void>,
     [MountedFrame, HtmlPreviewBlock, AbortSignal]
   >;
-  readonly frameRefFor: (
-    paint: Paint,
-  ) => Command<(() => void) | undefined, [HTMLIFrameElement | null]>;
+  readonly frameRef$: Command<
+    ReturnType<FrameRef>,
+    [HTMLIFrameElement | null, Paint]
+  >;
+  readonly frameRefFor: (attach: Attach, paint: Paint) => FrameRef;
 }
 
 declare module "hast" {
@@ -217,6 +219,11 @@ const restorePreviewScroll$ = command(
   },
 );
 
+type FrameRef = (frame: HTMLIFrameElement | null) => (() => void) | undefined;
+type Attach = (
+  frame: HTMLIFrameElement | null,
+  paint: Paint,
+) => ReturnType<FrameRef>;
 type Paint = (
   frame: MountedFrame,
   block: HtmlPreviewBlock,
@@ -269,18 +276,14 @@ function createMarkdownHtmlPreviewSignals(
     set(block$, next);
     get(mounted$)?.refresh(next);
   });
-  // Keep one ref per mounted view so paint progress cannot reattach its iframe.
-  const frameRefs = new WeakMap<
-    Paint,
-    ReturnType<MarkdownHtmlPreviewSignals["frameRefFor"]>
-  >();
-  function frameRefFor(paint: Paint) {
-    const existing = frameRefs.get(paint);
-    if (existing) {
-      return existing;
-    }
-    const ref = onRef(
-      command(({ get, set }, frame: HTMLIFrameElement, signal: AbortSignal) => {
+  const frameRef$ = onRef(
+    command(
+      (
+        { get, set },
+        frame: HTMLIFrameElement,
+        paint: Paint,
+        signal: AbortSignal,
+      ) => {
         set(layout$, "waiting");
         const send = mountHtmlPreviewFrame(
           frame,
@@ -323,8 +326,20 @@ function createMarkdownHtmlPreviewSignals(
           { once: true },
         );
         mount.refresh(get(block$));
-      }),
-    );
+      },
+    ),
+  );
+  // Memoize only the callback binding per hook instance. The command belongs
+  // to the preview and React receives its cleanup unchanged.
+  const frameRefs = new WeakMap<Paint, FrameRef>();
+  function frameRefFor(attach: Attach, paint: Paint): FrameRef {
+    const existing = frameRefs.get(paint);
+    if (existing) {
+      return existing;
+    }
+    const ref: FrameRef = (frame) => {
+      return attach(frame, paint);
+    };
     frameRefs.set(paint, ref);
     return ref;
   }
@@ -338,6 +353,7 @@ function createMarkdownHtmlPreviewSignals(
       return get(layout$);
     }),
     paint$,
+    frameRef$,
     frameRefFor,
   };
 }

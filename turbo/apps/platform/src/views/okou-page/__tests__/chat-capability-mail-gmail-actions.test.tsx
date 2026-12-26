@@ -437,7 +437,8 @@ test("a Gmail account change replaces a pending lookup without leaving the card"
   const started = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
   const delivered = context.mocks.deferred<void>();
-  let approvals = 0;
+  const submitted = context.mocks.deferred<void>();
+  const finish = context.mocks.deferred<void>();
   context.mocks.api(
     webFilesContract.gmailAttachmentAccess,
     async ({ respond }) => {
@@ -452,8 +453,9 @@ test("a Gmail account change replaces a pending lookup without leaving the card"
   );
   context.mocks.api(
     webFilesContract.continueWithGmailAttachments,
-    ({ respond }) => {
-      approvals++;
+    async ({ respond }) => {
+      submitted.resolve();
+      await finish.promise;
       return respond(201, { threadId: RUN_THREAD_ID });
     },
   );
@@ -474,10 +476,16 @@ test("a Gmail account change replaces a pending lookup without leaving the card"
     release.resolve();
   }
   await delivered.promise;
-  expect(approvals).toBe(0);
+  expect(approve).toBeEnabled();
   click(approve);
+  try {
+    await submitted.promise;
+    expect(approve).toHaveAttribute("aria-busy", "true");
+    expect(approve).toHaveAttribute("aria-disabled", "true");
+  } finally {
+    finish.resolve();
+  }
   await screen.findByText("Files submitted for one run.");
-  expect(approvals).toBe(1);
 });
 
 test("a single inline Gmail approval continues without a dialog or upload", async () => {

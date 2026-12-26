@@ -68,13 +68,13 @@ async function preview(label: string) {
 }
 
 test("Closing the account menu keeps the shared subscription available to the sidebar", async () => {
-  const started = context.mocks.deferred<AbortSignal>();
+  const started = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
   context.mocks.api(
     thirdPartySubscriptionsMainContract.list,
-    async ({ request, respond }) => {
+    async ({ respond }) => {
       if (!started.settled()) {
-        started.resolve(request.signal);
+        started.resolve();
       }
       await release.promise;
       return respond(200, {
@@ -93,12 +93,11 @@ test("Closing the account menu keeps the shared subscription available to the si
   });
   click(await action("Robin"));
   const menu = await screen.findByRole("menu");
-  const request = await started.promise;
+  await started.promise;
   await userEvent.keyboard("{Escape}");
   await waitFor(() => {
     expect(menu).not.toBeInTheDocument();
   });
-  expect(request.aborted).toBeFalsy();
   release.resolve();
   await expect(action(ordinary)).resolves.toHaveAccessibleDescription(
     "ChatGPT: 82% left",

@@ -213,7 +213,7 @@ test.each(["collapse", "close"] as const)(
     await readyChat();
     const panel = await openBatch();
     await within(panel).findByRole("checkbox", { name: "Select Proposal 1" });
-    expect(started.settled()).toBeFalsy();
+    expect(within(panel).queryByText("plan.pdf")).toBeNull();
     click(await findMailButton("Expand all", panel));
     try {
       await within(panel).findByText("plan.pdf");

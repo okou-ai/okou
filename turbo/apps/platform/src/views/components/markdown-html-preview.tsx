@@ -16,7 +16,7 @@ export function MarkdownHtmlPreview({
   const chatTheme = useGet(signals.chatTheme$);
   const layout = useGet(signals.layout$);
   const [painting, paint] = useLoadableSet(signals.paint$);
-  const setFrame = useSet(signals.frameRefFor(paint));
+  const setFrame = signals.frameRefFor(useSet(signals.frameRef$), paint);
   // Incomplete streamed markup can be invalid. Keep the last frame until
   // the final revision either renders or falls back to its original source.
   if (
