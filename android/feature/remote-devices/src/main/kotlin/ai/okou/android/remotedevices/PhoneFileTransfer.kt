@@ -31,12 +31,12 @@ internal class PhoneFileSession(val owner: PhoneFolders, @Volatile var deadline:
         PhoneFileTransfer(this, expires, cancelNative).also { transfers.add(it) }
 
     fun release(request: PhoneFileTransfer) {
-        if (transfers.remove(request) && request.mount != null) owner.updateActivity(this)
+        if (transfers.remove(request) && request.activeMount != null) owner.updateActivity(this)
     }
 
     fun activity(): Map<String, Boolean> = buildMap {
         for (transfer in transfers) {
-            val mount = transfer.mount ?: continue
+            val mount = transfer.activeMount ?: continue
             put(mount, transfer.writing || get(mount) == true)
         }
     }
@@ -110,9 +110,7 @@ internal class PhoneFileTransfer(
     private val owner = session.owner
     private val signal = CancellationSignal()
     private val cancelled = AtomicBoolean()
-    @Volatile
-    var mount: String? = null
-        private set
+    @Volatile private var mount: String? = null
 
     @Volatile
     var writing = false
@@ -123,6 +121,10 @@ internal class PhoneFileTransfer(
     @Volatile private var homeMounts: Set<String>? = null
     private var remaining: Long? = null
     private var parent = emptyList<String>()
+
+    // All mounted requests need revocation, but only open streams show transfer activity.
+    val activeMount: String?
+        get() = if (input != null || output != null) mount else null
 
     fun checkSelection(next: FolderState) {
         homeMounts?.let { mounts ->
@@ -218,7 +220,6 @@ internal class PhoneFileTransfer(
                     writing = op == "write"
                     mount = parts.first()
                     val entry = checkGrant()
-                    if (op == "read" || writing) owner.updateActivity(session)
                     val tree = treeFor(entry.folder)
                     val relative = parts.drop(1)
                     when (op) {
@@ -259,6 +260,7 @@ internal class PhoneFileTransfer(
                     }.also { checkGrant() }
                 }
             checkSession()
+            if (activeMount != null) owner.updateActivity(session)
             result
         } catch (error: Exception) {
             reply(status(error))
@@ -266,6 +268,14 @@ internal class PhoneFileTransfer(
 
     private fun openRead(tree: DocumentTree, file: PhoneDocument, range: String?): ByteArray {
         val descriptor = tree.open(file)
+        // The listing may describe a different revision. Read unknown-length pipes to EOF
+        // so the provider can also report an error when it closes a reliable pipe.
+        val size = descriptor.statSize.takeIf { it >= 0 }
+        val span = if (range != null && size != null) phoneRange(range, size) else null
+        if (range != null && span == null) {
+            descriptor.close()
+            return reply(416, range = size?.let { "bytes */$it" })
+        }
         val stream = ParcelFileDescriptor.AutoCloseInputStream(descriptor)
         synchronized(this) {
             if (cancelled.get()) {
@@ -274,15 +284,10 @@ internal class PhoneFileTransfer(
             }
             input = stream
         }
-        // The listing may describe a different revision. Read unknown-length pipes to EOF
-        // so the provider can also report an error when it closes a reliable pipe.
-        val size = descriptor.statSize.takeIf { it >= 0 }
-        if (range == null) {
+        if (span == null) {
             remaining = size
             return reply(200, length = size)
         }
-        if (size == null) return reply(416)
-        val span = phoneRange(range, size) ?: return reply(416, range = "bytes */$size")
         var offset = span.first
         while (offset > 0) {
             checkSession()

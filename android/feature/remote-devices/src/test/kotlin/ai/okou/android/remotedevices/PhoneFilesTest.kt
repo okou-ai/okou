@@ -194,6 +194,12 @@ internal class PhoneFilesTest {
         ShadowContentResolver.registerProviderInternal(authority, provider)
     }
 
+    private suspend fun PhoneFolders.addReadOnly(uri: Uri): String {
+        val selected = inspectSelection(uri, flags, null)
+        add(selected, true)
+        return selected.entry.folder.mount
+    }
+
     private fun PhoneFileSession.transfer(expiry: Long = Long.MAX_VALUE) = newTransfer(expiry) {}
 
     private fun PhoneFileTransfer.open(op: String, path: String, extra: String = ""): JsonObject {
@@ -423,13 +429,8 @@ internal class PhoneFilesTest {
         val phone =
             PhoneFolders({ context }, "one", StandardTestDispatcher(testScheduler)) { store }
         val second = DocumentsContract.buildTreeDocumentUri(authority, "second")
-        suspend fun add(uri: Uri): String {
-            val selected = phone.inspectSelection(uri, flags, null)
-            phone.add(selected, true)
-            return selected.entry.folder.mount
-        }
-        val firstMount = add(tree)
-        val secondMount = add(second)
+        val firstMount = phone.addReadOnly(tree)
+        val secondMount = phone.addReadOnly(second)
         phone.activate(Long.MAX_VALUE)
         val session = checkNotNull(phone.session)
         fun paths(root: String, limit: Int = 10, query: String = "note") =
@@ -480,6 +481,44 @@ internal class PhoneFilesTest {
         assertEquals(FolderMode.Lost, lost.mode)
         assertEquals("Receipts", lost.folder.name)
         phone.deactivate()
+    }
+
+    @Test
+    fun onlyOpenFileStreamsShowActivityWhileOtherRequestsArePending() = runTest {
+        installProvider()
+        val phone = PhoneFolders({ context }, "test-activity")
+        val mount = phone.addReadOnly(tree)
+        val otherMount =
+            phone.addReadOnly(DocumentsContract.buildTreeDocumentUri(authority, "second"))
+        val path = "/$mount/Reports/note.txt"
+        phone.activate(Long.MAX_VALUE)
+        val session = checkNotNull(phone.session)
+        try {
+            val listing = session.transfer()
+            assertEquals(200, listing.open("list", "/$mount").status)
+            var cancelled = false
+            val search = session.newTransfer(Long.MAX_VALUE) { cancelled = true }
+            val result = search.open("search", "/$otherMount", ""","q":"","limit":10""")
+            assertEquals(200, result.status)
+            listing.cancel()
+            assertTrue(phone.activity.value.isEmpty())
+
+            val denied = session.transfer()
+            assertEquals(403, denied.open("write", "/$otherMount/note.pdf").status)
+            val invalid = session.transfer().open("read", path, ""","range":"bytes=5-"""")
+            assertEquals(416, invalid.status)
+            assertEquals("bytes */5", invalid.getValue("range").jsonPrimitive.content)
+            assertTrue(phone.activity.value.isEmpty())
+            val read = session.transfer()
+            assertEquals(200, read.open("read", path).status)
+            assertEquals(mapOf(mount to false), phone.activity.value)
+            read.cancel()
+            assertTrue(phone.activity.value.isEmpty())
+            phone.remove(otherMount)
+            assertTrue(cancelled)
+        } finally {
+            phone.deactivate()
+        }
     }
 
     @Test
