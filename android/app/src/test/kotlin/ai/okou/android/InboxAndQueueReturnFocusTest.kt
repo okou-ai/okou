@@ -202,15 +202,16 @@ internal class InboxAndQueueReturnFocusTest : WorkspaceReturnFocusFixture() {
                 )
                 """{"threadId":"$CHAT_PERSONAL"}""".toJsonResponse(201)
             }
-            withWorkspaceApp(api, { mode }) { focus ->
+            withWorkspaceApp(api, { mode }) {
                 openPersonalChat()
                 val trigger = hasTestTag("open_conversation_queue")
                 val timeline = hasTestTag("conversation")
+                waitExists(trigger)
                 for (drain in listOf(false, true)) {
-                    onIdle {
-                        focus.clearFocus(force = true)
-                        mode = openMode
-                    }
+                    // A keyboard jump can leave the timeline focused before a touch opens Queue.
+                    onIdle { mode = InputMode.Keyboard }
+                    node(timeline).focus(assertSuccess = false).assertIsFocused()
+                    onIdle { mode = openMode }
                     openTrigger(trigger, row = false)
                     waitTag("conversation_queue")
                     node(trigger).assertIsNotFocused()
