@@ -20,7 +20,7 @@ import androidx.compose.ui.text.TextRange
 
 private const val MAX_SAVED_CONVERSATION_EVENT_ID_CHARS = 36
 
-data class ConversationSharePosition(
+internal data class ConversationSharePosition(
     val key: String?,
     val index: Int,
     val offset: Int,

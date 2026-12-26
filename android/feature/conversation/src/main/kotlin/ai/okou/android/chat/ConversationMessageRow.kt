@@ -363,9 +363,14 @@ private fun OutgoingMessageBubble(
                             artifacts?.restored()
                     }
             } else Modifier
-        val hasBody =
-            message.blocks.any { it.kind != HistoryBlockKind.Attachment } ||
-                message.visualization != null
+        val hasTextBlocks = message.blocks.any { it.kind != HistoryBlockKind.Attachment }
+        val formatVisualization = LocalConversationVisualizationSummary.current
+        val visualizationSelection = message.visualization
+        val visualizationSummary =
+            if (visualizationSelection != null && formatVisualization != null) {
+                formatVisualization.format(visualizationSelection).takeIf { it.isNotEmpty() }
+            } else null
+        val hasBody = hasTextBlocks || visualizationSummary != null
         // iOS `UserMessageView`: attachments stand on their own above the text, without a fill,
         // 8dp over a gray-200 bubble at the chat radius with a 14dp inset.
         Column(
@@ -398,22 +403,19 @@ private fun OutgoingMessageBubble(
                         Modifier.padding(UserBubbleInset),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        if (message.blocks.any { it.kind != HistoryBlockKind.Attachment })
+                        if (hasTextBlocks)
                             MessageBody(
                                 message,
                                 findHighlight = findHighlight,
                                 links = userActions?.links,
                                 userActions = userActions,
                             )
-                        val formatVisualization = LocalConversationVisualizationSummary.current
-                        message.visualization?.let { selection ->
-                            formatVisualization?.let { formatter ->
-                                Text(
-                                    formatter.format(selection),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.onSurfaceVariant,
-                                )
-                            }
+                        if (visualizationSummary != null) {
+                            Text(
+                                visualizationSummary,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                            )
                         }
                         MessageStatus(message)
                     }

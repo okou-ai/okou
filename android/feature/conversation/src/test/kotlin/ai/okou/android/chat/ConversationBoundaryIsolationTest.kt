@@ -154,7 +154,10 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
             mutableStateOf(ConversationToolbarActionState(canManage = true, busy = false))
         val restoreKey = mutableStateOf<Any?>(null)
         val dismissToken = mutableIntStateOf(0)
+        var showDestinations by mutableStateOf(true)
         var manageCalls = 0
+        var resourcesCalls = 0
+        var automationsCalls = 0
         var restoreCalls = 0
         compose.setOkouContent {
             CompositionLocalProvider(
@@ -169,6 +172,16 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
                         restoreCalls++
                         restoreKey.value = null
                     },
+                    openResources =
+                        if (showDestinations) {
+                            ConversationToolbarDestination("Host resources") { resourcesCalls++ }
+                        } else null,
+                    openAutomations =
+                        if (showDestinations) {
+                            ConversationToolbarDestination("Host automations") {
+                                automationsCalls++
+                            }
+                        } else null,
                     dismissToken = dismissToken.intValue,
                 )
             }
@@ -177,6 +190,14 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
         overflow.assertIsDisplayed().performClick()
         text(str(UiR.string.chat_manage)).assertIsDisplayed().assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(1, manageCalls) }
+
+        overflow.performClick()
+        text("Host resources").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(1, resourcesCalls) }
+
+        overflow.performClick()
+        text("Host automations").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(1, automationsCalls) }
 
         compose.runOnIdle {
             actionState.value = ConversationToolbarActionState(canManage = true, busy = true)
@@ -192,6 +213,7 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
 
         compose.runOnIdle {
             actionState.value = ConversationToolbarActionState(canManage = false, busy = false)
+            showDestinations = false
         }
         overflow.assertDoesNotExist()
     }
@@ -464,6 +486,49 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
         }
     }
 
+    @Test
+    fun historyModelAllowCreditAdviceSuppressesServerCreditCopyInConversationRoute() {
+        val advice = "Upgrade to Pro for more credits"
+        val secondRun = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+        val creditError =
+            testHistoryEvent(
+                id = eventId(2),
+                seq = 2L,
+                type = "output.error",
+                payload = """{"content":"$advice","error":"insufficient_credits"}""",
+                run = HISTORY_RUN,
+            )
+        val otherError =
+            testHistoryEvent(
+                id = eventId(4),
+                seq = 4L,
+                type = "output.error",
+                payload = """{"content":"Try again later","error":"other"}""",
+                run = secondRun,
+            )
+        val service =
+            IsolatedConversationService(
+                initialEvents =
+                    listOf(
+                        promptEvent(1, "First run"),
+                        creditError,
+                        promptEvent(3, "Second run", run = secondRun),
+                        otherError,
+                    ),
+            )
+        val (model, _) = createIsolatedModel(service, allowCreditAdvice = false)
+        compose.setOkouContent {
+            CompositionLocalProvider(LocalConversationFinancialAdvice provides false) {
+                ConversationRoute(model, CHAT_PERSONAL, EmptyConversationThreadState)
+            }
+        }
+        compose.runOnUiThread { model.open(testConfirmedChat(CHAT_PERSONAL, "Isolated chat")) }
+        awaitLabel("Try again later").assertIsDisplayed()
+        text(str(R.string.run_failure_insufficient_credits_title)).assertIsDisplayed()
+        text(advice).assertDoesNotExist()
+        text(str(R.string.run_failure_insufficient_credits_description)).assertDoesNotExist()
+    }
+
     @Composable
     private fun IsolatedStreamingRouteHost(
         controlsModel: RunControlsModel,
@@ -502,6 +567,7 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
         service: IsolatedConversationService,
         markRead: suspend (String, HistoryConfirmation) -> Boolean = { _, _ -> true },
         canConfirmCachedRead: (String, HistoryConfirmation) -> Boolean = { _, _ -> false },
+        allowCreditAdvice: Boolean = true,
     ): Pair<ConversationHistoryModel, FakeConversationHistoryCache> {
         val cache = FakeConversationHistoryCache()
         val model = compose.runOnUiThread {
@@ -514,6 +580,7 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
                 onRead = {},
                 markRead = markRead,
                 canConfirmCachedRead = canConfirmCachedRead,
+                allowCreditAdvice = allowCreditAdvice,
             )
         }
         historyModel = model

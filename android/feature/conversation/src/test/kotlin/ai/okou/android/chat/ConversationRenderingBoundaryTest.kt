@@ -8,6 +8,7 @@ import ai.okou.android.api.generated.SendRequestVariant1UserMessage
 import ai.okou.android.api.generated.SettledRunUsage
 import ai.okou.android.api.generated.SettledRunUsageBreakdownItem
 import ai.okou.android.api.generated.SettledRunUsageBreakdownItemProvidersItem
+import ai.okou.android.bounds
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.conversation.R
 import ai.okou.android.testPngBytes
@@ -26,6 +27,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
@@ -589,5 +591,110 @@ internal class ConversationRenderingBoundaryTest : ActivityFileFixture() {
         assertEquals("2026-12-25", isoDateFromMillis(millis))
         assertEquals(IsoClockTime(14, 30, 0, 0), isoLocalTime("14:30"))
         assertEquals(null, isoLocalTime("25:00"))
+    }
+
+    @Test
+    fun visualizationSummarySeamRendersHostSummaryAndAvoidsEmptyBubbleWhenAbsent() {
+        val attachment = listOf(HistoryBlock(HistoryBlockKind.Attachment, "", "notes.txt"))
+        val selection =
+            VisualizationSelection(
+                output = VisualizationOutput.Presentation,
+                charts = listOf(VisualizationChart.Bar),
+            )
+        val withVisualization =
+            ConversationMessage(
+                HistoryMessage(
+                    id = "viz-msg",
+                    runId = null,
+                    role = HistoryRole.User,
+                    blocks = attachment,
+                    visualization = selection,
+                ),
+            )
+        val attachmentOnly =
+            ConversationMessage(
+                HistoryMessage(
+                    id = "plain-msg",
+                    runId = null,
+                    role = HistoryRole.User,
+                    blocks = attachment,
+                ),
+            )
+        var formatter by
+            mutableStateOf<ConversationVisualizationFormatter?>(
+                ConversationVisualizationFormatter { choice ->
+                    "${choice.output?.wire} · ${choice.charts.joinToString { it.wire }}"
+                },
+            )
+        compose.setContent {
+            CompositionLocalProvider(LocalConversationVisualizationSummary provides formatter) {
+                OkouTheme {
+                    Column(Modifier.width(360.dp)) {
+                        ConversationMessageRow(withVisualization)
+                        ConversationMessageRow(attachmentOnly)
+                    }
+                }
+            }
+        }
+
+        val summaryText = "presentation · bar"
+        compose.onNodeWithText(summaryText).assertIsDisplayed()
+        val withFormatterBounds = tag("message_body_viz-msg").bounds()
+        val plainBounds = tag("message_body_plain-msg").bounds()
+        assertTrue(
+            withFormatterBounds.bottom - withFormatterBounds.top >
+                plainBounds.bottom - plainBounds.top,
+        )
+
+        compose.runOnIdle { formatter = null }
+        compose.onNodeWithText(summaryText).assertDoesNotExist()
+        val withoutFormatterBounds = tag("message_body_viz-msg").bounds()
+        val plainAfterBounds = tag("message_body_plain-msg").bounds()
+        assertEquals(
+            plainAfterBounds.bottom - plainAfterBounds.top,
+            withoutFormatterBounds.bottom - withoutFormatterBounds.top,
+        )
+
+        compose.runOnIdle { formatter = ConversationVisualizationFormatter { "" } }
+        val blankFormatterBounds = tag("message_body_viz-msg").bounds()
+        val plainBlankBounds = tag("message_body_plain-msg").bounds()
+        assertEquals(
+            plainBlankBounds.bottom - plainBlankBounds.top,
+            blankFormatterBounds.bottom - blankFormatterBounds.top,
+        )
+    }
+
+    @Test
+    fun financialAdviceSeamControlsInsufficientCreditsCopyInFailureCards() {
+        val legacyError =
+            HistoryMessage(
+                id = "legacy-credits",
+                runId = "run-credits",
+                role = HistoryRole.Assistant,
+                blocks = emptyList(),
+                status = "output.error",
+                failureReason = "insufficient_credits",
+            )
+        var allowAdvice by mutableStateOf(true)
+        compose.setContent {
+            CompositionLocalProvider(LocalConversationFinancialAdvice provides allowAdvice) {
+                OkouTheme {
+                    Column(Modifier.width(360.dp)) {
+                        AssistantFailureCard("insufficient_credits")
+                        ConversationFailureCard(legacyError)
+                    }
+                }
+            }
+        }
+
+        val title = compose.activity.getString(R.string.run_failure_insufficient_credits_title)
+        val description =
+            compose.activity.getString(R.string.run_failure_insufficient_credits_description)
+        compose.onAllNodesWithText(title).assertCountEquals(2)
+        compose.onAllNodesWithText(description).assertCountEquals(2)
+
+        compose.runOnIdle { allowAdvice = false }
+        compose.onAllNodesWithText(title).assertCountEquals(2)
+        compose.onAllNodesWithText(description).assertCountEquals(0)
     }
 }
