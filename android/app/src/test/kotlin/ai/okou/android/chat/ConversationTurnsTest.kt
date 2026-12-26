@@ -1,8 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.R
 import ai.okou.android.chat.ReplyPhase.*
+import ai.okou.android.feature.conversation.R as ConversationR
 import androidx.annotation.StringRes
 import androidx.compose.ui.text.TextRange
 import kotlinx.coroutines.test.runTest
@@ -391,7 +391,12 @@ class ConversationTurnsTest {
         val prompt = active.messages.single()
         assertNull(prompt.turnActions)
         val running =
-            timelineOf(active.messages, R.string.conversation_processing, prompt, HISTORY_RUN)
+            timelineOf(
+                active.messages,
+                ConversationR.string.conversation_processing,
+                prompt,
+                HISTORY_RUN,
+            )
         val activityRow = running.first() as ConversationActivityRow
         assertTrue(activityRow.showHeader)
         assertEquals(runActions, activityRow.turnActions)

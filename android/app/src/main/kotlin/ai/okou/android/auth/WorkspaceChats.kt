@@ -9,6 +9,7 @@ import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.ConversationHistoryService
 import ai.okou.android.chat.ConversationRunUsageService
 import ai.okou.android.chat.canConfirmCachedRead
+import ai.okou.android.chat.financialActions
 import androidx.lifecycle.ViewModelStore
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -84,6 +85,7 @@ internal fun ViewModelStore.workspaceChats(
             },
             runUsageService = runUsageService,
             remoteAccessVerified = remoteAccessVerified,
+            allowCreditAdvice = financialActions != null,
         )
     }
     return WorkspaceChatModels(chats, history)

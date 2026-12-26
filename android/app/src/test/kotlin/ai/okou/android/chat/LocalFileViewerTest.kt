@@ -1,12 +1,12 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.R
 import ai.okou.android.artifacts.*
 import ai.okou.android.artifacts.LocalFilePreviewKind as PreviewKind
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
+import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.web.LocalAuthenticatedWebOpener
 import android.app.Activity
 import android.content.Intent
@@ -614,7 +614,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         assertEquals("mailto:hi@example.com", mailIntent.dataString)
 
         partialText("Thread").performFirstLinkClick()
-        waitText(str(R.string.conversation_link_unavailable))
+        waitText(str(ConversationR.string.conversation_link_unavailable))
         desc(str(UiR.string.conversation_code_copy)).assertDisplayedAndClick()
         assertClipboardText("val greeting = \"hello\"\n")
     }

@@ -9,5 +9,4 @@
     <string name="inline_media_thumbnails">媒體縮圖，目前為第 %1$d 項，共 %2$d 項</string>
     <string name="workflow_creation_prompt">幫我建立私人工作流。先執行 okou workflow guide 閱讀指南，再問我想重複執行什麼任務，並在儲存前讓我確認說明。只有我明確要求時才建立自動化。</string>
     <string name="workflow_draft_unavailable">無法開啟新聊天草稿。已保留現有草稿。</string>
-    <string name="workflow_history_scheduled">排程觸發</string>
 </resources>

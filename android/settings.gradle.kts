@@ -112,6 +112,8 @@ include(":feature:composer")
 
 include(":feature:connectors")
 
+include(":feature:conversation")
+
 include(":feature:mail")
 
 include(":feature:play-updates")

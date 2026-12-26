@@ -14,6 +14,7 @@ import ai.okou.android.chat.chatConversationRowFailureError
 import ai.okou.android.chat.chatWorkflowRowFailureError
 import ai.okou.android.chat.rememberChatConversationUndoFeedback
 import ai.okou.android.chat.visibleQueueIds
+import ai.okou.android.feature.conversation.R as ConversationR
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -62,7 +63,7 @@ private fun conversationControlErrors(
                             // ConversationStopNotice keeps a failed stop in view instead.
                             RunControlKind.Interrupt -> null
                             RunControlKind.Revoke ->
-                                R.string.conversation_skip_failed.takeIf {
+                                ConversationR.string.conversation_skip_failed.takeIf {
                                     intent.targetId in queue
                                 }
                         }

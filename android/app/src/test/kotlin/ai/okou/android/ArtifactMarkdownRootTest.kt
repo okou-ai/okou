@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.chat.*
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.conversation.R as ConversationR
 import android.os.Looper
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.ui.input.key.Key
@@ -235,7 +236,7 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         assertUnavailableWithoutReturn()
         partialText("Checklist").performFirstLinkClick()
         awaitText("Overlay chat", partial = true)
-        text(app.getString(R.string.conversation_link_unavailable)).assertDoesNotExist()
+        text(app.getString(ConversationR.string.conversation_link_unavailable)).assertDoesNotExist()
         partialText("Overlay chat").performFirstLinkClick()
         assertUnavailableWithoutReturn()
         clickPreviewBack()
@@ -593,7 +594,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         assertConversationUnavailable()
         assertLinkFocused("Missing event")
         advance(5_500)
-        text(str(R.string.conversation_link_unavailable)).assertDoesNotExist()
+        text(str(ConversationR.string.conversation_link_unavailable)).assertDoesNotExist()
         openLink("Hidden chat", partial = true)
         assertConversationUnavailable()
     }
@@ -603,11 +604,11 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         val markdown = "[Missing run](/chats/$CHAT_PERSONAL#run-missing)"
         openSummaryDocument(markdown = markdown, inline = true)
         openLink("Missing run", partial = true)
-        awaitText(app.getString(R.string.conversation_link_unavailable))
+        awaitText(app.getString(ConversationR.string.conversation_link_unavailable))
         assertLinkFocused("Missing run")
         clickPreviewBack("Back")
         waitTag("conversation")
-        text(app.getString(R.string.conversation_link_unavailable)).assertDoesNotExist()
+        text(app.getString(ConversationR.string.conversation_link_unavailable)).assertDoesNotExist()
     }
 
     @Test
@@ -691,7 +692,7 @@ private fun ArtifactMarkdownRootFixture.openLink(label: String, partial: Boolean
 }
 
 private fun ArtifactMarkdownRootFixture.assertConversationUnavailable() {
-    awaitText(app.getString(R.string.conversation_link_unavailable))
+    awaitText(app.getString(ConversationR.string.conversation_link_unavailable))
     tag("conversation").assertDoesNotExist()
 }
 

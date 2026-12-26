@@ -1,8 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.R
 import ai.okou.android.failedEventWire
+import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.testHistoryEvent
 import org.junit.Assert.*
 import org.junit.Test
@@ -19,7 +19,9 @@ class PlayConversationTest {
     private fun project(event: HistoryEvent): HistoryMessage {
         val checkpoint =
             HistoryCheckpoint(CHAT_PERSONAL, listOf(event), HistoryCursor(event.id, event.seqId))
-        return projectHistory(checkpoint).messages.single()
+        return projectHistory(checkpoint, allowCreditAdvice = financialActions != null)
+            .messages
+            .single()
     }
 
     private fun paragraph(blocks: List<HistoryBlock>, streaming: Boolean = false): MarkdownContent {
@@ -123,8 +125,12 @@ class PlayConversationTest {
         for (message in listOf(error, failed)) {
             assertEquals("insufficient_credits", message.failureReason)
             assertTrue(message.blocks.isEmpty())
-            val copy = assistantRunFailureCopy(message.failureReason)
-            assertEquals(R.string.run_failure_insufficient_credits_title, copy.title)
+            val copy =
+                assistantRunFailureCopy(
+                    message.failureReason,
+                    allowCreditGuidance = financialActions != null,
+                )
+            assertEquals(ConversationR.string.run_failure_insufficient_credits_title, copy.title)
             assertNull(copy.description)
         }
         assertEquals(

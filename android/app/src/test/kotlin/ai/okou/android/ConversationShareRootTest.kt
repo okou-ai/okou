@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.api.generated.*
 import ai.okou.android.chat.*
+import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.push.NotificationDestination
 import android.content.ClipData
 import android.os.Build
@@ -129,7 +130,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         desc("Share reply").clickAndExpect { awaitText("Who can view") }
         text("Only me").assertIsSelected()
         assertPreviewMessages(
-            app.getString(R.string.conversation_share_snapshot_hint),
+            app.getString(ConversationR.string.conversation_share_snapshot_hint),
             "File @$path",
             "Use Skill /review",
         )

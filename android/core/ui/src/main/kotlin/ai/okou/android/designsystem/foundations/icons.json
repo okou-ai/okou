@@ -136,6 +136,12 @@
     "feature/composer": {
       "okou_ic_stop": "square"
     },
+    "feature/conversation": {
+      "okou_ic_fork_right": "git-branch",
+      "okou_ic_stop_circle": "circle-stop",
+      "okou_ic_thumb_down": "thumbs-down",
+      "okou_ic_thumb_up": "thumbs-up"
+    },
     "feature/remote-devices": {
       "okou_ic_battery_medium": "battery-medium",
       "okou_ic_cloud": "cloud",
@@ -163,14 +169,10 @@
       "ic_done_all": "check-check",
       "ic_edit": "pencil",
       "ic_edit_note": "pencil",
-      "ic_fork_right": "git-branch",
       "ic_home_repair_service": "wrench",
       "ic_life_buoy": "life-buoy",
       "ic_logout": "log-out",
       "ic_paid": "coins",
-      "ic_stop_circle": "circle-stop",
-      "ic_thumb_down": "thumbs-down",
-      "ic_thumb_up": "thumbs-up",
       "ic_user_round_x": "user-round-x",
       "ic_verified_user": "shield-check"
     }

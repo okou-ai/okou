@@ -1,7 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.R
+import ai.okou.android.feature.conversation.R as ConversationR
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import java.util.concurrent.atomic.AtomicInteger
@@ -38,11 +38,11 @@ internal class ConversationStopNoticeTest : ConversationRouteTestFixture() {
 
         compose.runOnIdle { controls.stop(CHAT_PERSONAL, listOf(HISTORY_RUN)) }
         compose.waitUntilExactlyOneExists(hasTestTag("conversation_stop_notice"), 20_000)
-        text(R.string.conversation_stop_unconfirmed).assertIsDisplayed()
-        text(R.string.conversation_stop_check).assertIsDisplayed()
+        text(ConversationR.string.conversation_stop_unconfirmed).assertIsDisplayed()
+        text(ConversationR.string.conversation_stop_check).assertIsDisplayed()
 
         val sent = stops.get()
-        text(R.string.conversation_stop_again).performClick()
+        text(ConversationR.string.conversation_stop_again).performClick()
         waitIdle(10_000) { stops.get() > sent }
 
         val settled = historyEventWire(SETTLED_ID, 2, type = "run.cancelled", payload = "null")

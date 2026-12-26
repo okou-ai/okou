@@ -1,9 +1,9 @@
 package ai.okou.android.settings
 
 import ai.okou.android.*
-import ai.okou.android.R
 import ai.okou.android.api.httpError
 import ai.okou.android.auth.*
+import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.preferences.MemberPreferences
 import android.content.Intent
@@ -373,7 +373,7 @@ internal class ModelUsageUiTest : MainActivityFixture() {
         }
         partialText("Fresh usage report").scrollAndClick()
         awaitLabel("Open chat").performClick()
-        awaitText(app.getString(R.string.history_failed))
+        awaitText(app.getString(ConversationR.string.history_failed))
         assertMissing("This conversation was deleted or is unavailable.")
 
         // Once catch-up succeeds, opening a thread created while Settings hid the list resolves it.

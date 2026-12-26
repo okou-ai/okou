@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.BuildConfig
-import ai.okou.android.R
 import ai.okou.android.artifacts.LocalFilePreviewItem
 import ai.okou.android.artifacts.LocalFileState
 import ai.okou.android.artifacts.localFilePreviewKind
@@ -9,6 +8,7 @@ import ai.okou.android.connectors.ConnectorBrandIcon
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorResult
 import ai.okou.android.core.media.R as MediaR
+import ai.okou.android.feature.conversation.R as ConversationR
 import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -302,7 +302,7 @@ internal fun mailSelectionQuoteModifier(
             val context = LocalContext.current
             val inputModeManager = LocalInputModeManager.current
             val selectAllLabel = stringResource(android.R.string.selectAll)
-            val quoteLabel = stringResource(R.string.conversation_selection_quote)
+            val quoteLabel = stringResource(ConversationR.string.conversation_selection_quote)
             val mailSource =
                 remember(draftId, effectiveStatus, gmailMessageId) {
                     val status =

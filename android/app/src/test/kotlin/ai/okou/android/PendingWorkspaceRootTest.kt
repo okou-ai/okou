@@ -9,6 +9,7 @@ import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.feature.composer.R as ComposerR
+import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.preferences.*
 import ai.okou.android.settings.*
@@ -628,7 +629,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
     fun uncachedConversationKeepsItsEditorWhileHistoryWaitsAndClosesOnDenial() {
         awaitCachedRow()
         tag("chat_$CHAT_PERSONAL").performClick()
-        advanceAndExpect(304) { desc(str(R.string.history_loading)).assertExists() }
+        advanceAndExpect(304) { desc(str(ConversationR.string.history_loading)).assertExists() }
         assertActive(tag("message_input"))
         assertNotEnabled(tag("chat-options-button"), desc("Send"))
         denyAuth()

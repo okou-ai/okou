@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.chat.*
 import ai.okou.android.chat.ComposerMentionTarget as MentionTarget
+import ai.okou.android.feature.conversation.R as ConversationR
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.*
@@ -84,7 +85,8 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
             model.uiState.value.entry(target).receipt?.disposition == TextDisposition.Rejected
         }
         fixture.rejectSend = false
-        val retry = hasText(str(R.string.conversation_delivery_retry)) and hasClickAction()
+        val retry =
+            hasText(str(ConversationR.string.conversation_delivery_retry)) and hasClickAction()
         unmergedNode(retry).clickAndExpect { awaitConversation { fixture.inputs.isNotEmpty() } }
         val document = fixture.inputs.values.single().getValue("userMessage").jsonObject
         assertEquals(workspace.messagePart(), document.getValue("parts").jsonArray.single())

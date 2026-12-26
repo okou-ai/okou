@@ -112,7 +112,7 @@ class CheckComposeEffectsTest(unittest.TestCase):
         self.assert_all_findings(11, "Lifecycle.State.RESUMED")
 
     def test_allows_started_lifecycle_apis_in_local_only_allowlist(self) -> None:
-        self.start_effect("chat/ChatRunningWave.kt", "Wave")
+        self.start_effect("chat/ChatRunningWave.kt", "Wave", module="feature/conversation")
         self.main_source(
             "chat/WorkspaceRealtimeLifecycle.kt",
             "fun Foreground(l: Lifecycle) { l.currentState.isAtLeast(Lifecycle.State.STARTED) }\n",
@@ -727,6 +727,7 @@ class CheckComposeEffectsTest(unittest.TestCase):
             "chat/ChatRunningWave.kt",
             "import androidx.compose.animation.core.withInfiniteAnimationFrameNanos\n"
             "suspend fun Wave() { while (true) withInfiniteAnimationFrameNanos { it } }\n",
+            module="feature/conversation",
         )
         self.main_source(
             "OkouMotion.kt",

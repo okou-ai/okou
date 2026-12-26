@@ -9,10 +9,6 @@
     <string name="conversation_reset_done">Codex-Nutzung zurückgesetzt</string>
     <string name="conversation_reset_nothing">Es gab keine Nutzung zum Zurücksetzen.</string>
     <string name="conversation_reset_already_redeemed">Diese Zurücksetzungsanfrage wurde bereits eingelöst.</string>
-    <string name="options_action_select_option">Option</string>
-    <string name="options_action_confirmed">Auswahl gesendet</string>
-    <string name="options_action_read_failed">Diese Anfrage konnte nicht geprüft werden. Sie können trotzdem senden.</string>
-    <string name="options_action_write_failed">Ihre Auswahl konnte nicht gesendet werden. Bitte versuchen Sie es erneut.</string>
     <string name="gmail_attachment_title">Gmail-Anhang hinzufügen</string>
     <string name="gmail_attachment_hint">Gespeicherte Datei auswählen und vor dem Senden im Chat prüfen.</string>
     <string name="gmail_run_attachment_approve">Einmal erlauben und fortfahren</string>
@@ -22,7 +18,6 @@
     <string name="gmail_run_attachment_review">Okou lädt diese Dateien aus Gmail herunter und fährt in diesem Chat fort. Nur der nächste Durchlauf kann auf die privaten Kopien zugreifen, höchstens 24 Stunden lang.</string>
     <string name="gmail_run_attachment_submitted">Dateien für einen Durchlauf übermittelt.</string>
     <string name="gmail_run_attachment_title">Gmail-Anhänge lesen?</string>
-    <string name="gmail_run_attachment_scope">Nur für diesen Durchlauf</string>
     <string name="gmail_run_attachment_unavailable">Abruf fehlgeschlagen. Prüfe Gmail-Konto, Absender, Dateinamen und Größe (insgesamt max. 25 MB).</string>
     <string name="gmail_run_attachment_from">Von: %1$s</string>
     <string name="gmail_trigger_title">Gmail-Auslöser</string>

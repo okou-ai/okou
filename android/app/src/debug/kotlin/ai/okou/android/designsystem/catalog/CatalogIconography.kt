@@ -15,6 +15,7 @@ import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.feature.composer.R as ComposerR
+import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.feature.remotedevices.R as RemoteDevicesR
 import ai.okou.android.feature.settings.R as SettingsR
 import androidx.annotation.DrawableRes
@@ -266,7 +267,7 @@ private val LucideIcons: List<Pair<String, Int>> =
         "circle-check" to UiR.drawable.okou_ic_circle_check,
         "circle-minus" to UiR.drawable.okou_ic_circle_minus,
         "circle-pause" to UiR.drawable.okou_ic_circle_pause,
-        "circle-stop" to AppR.drawable.ic_stop_circle,
+        "circle-stop" to ConversationR.drawable.okou_ic_stop_circle,
         "circle-user-round" to AppR.drawable.ic_account_circle,
         "circle-x" to UiR.drawable.okou_ic_circle_x,
         "clock" to UiR.drawable.okou_ic_schedule,
@@ -291,7 +292,7 @@ private val LucideIcons: List<Pair<String, Int>> =
         "folder-minus" to ChatListR.drawable.okou_ic_folder_minus,
         "folder-open" to UiR.drawable.okou_ic_folder_open,
         "folder-plus" to UiR.drawable.okou_ic_create_new_folder,
-        "git-branch" to AppR.drawable.ic_fork_right,
+        "git-branch" to ConversationR.drawable.okou_ic_fork_right,
         "globe" to UiR.drawable.okou_ic_language,
         "hand-heart" to ChatListR.drawable.okou_ic_volunteer_activism,
         "handshake" to SettingsR.drawable.okou_ic_handshake,
@@ -350,8 +351,8 @@ private val LucideIcons: List<Pair<String, Int>> =
         "table" to UiR.drawable.okou_ic_table_chart,
         "tag" to SettingsR.drawable.okou_ic_sell,
         "terminal" to UiR.drawable.okou_ic_terminal,
-        "thumbs-down" to AppR.drawable.ic_thumb_down,
-        "thumbs-up" to AppR.drawable.ic_thumb_up,
+        "thumbs-down" to ConversationR.drawable.okou_ic_thumb_down,
+        "thumbs-up" to ConversationR.drawable.okou_ic_thumb_up,
         "trash-2" to UiR.drawable.okou_ic_delete,
         "triangle-alert" to UiR.drawable.okou_ic_triangle_alert,
         "users" to UiR.drawable.okou_ic_group,

@@ -1,10 +1,10 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.R
 import ai.okou.android.api.generated.*
 import ai.okou.android.api.generated.ApiHeaders.CHAT_THREAD_USAGE_RUN_LIMIT
 import ai.okou.android.api.httpError
+import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.settings.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
@@ -14,7 +14,11 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConversationRunUsageTest {
     private fun processingRow(runId: String) =
-        ConversationActivityRow(R.string.conversation_processing, showHeader = true, runId = runId)
+        ConversationActivityRow(
+            ConversationR.string.conversation_processing,
+            showHeader = true,
+            runId = runId,
+        )
 
     @Test
     fun unrelatedChangesDoNotStartReadsOrSetRevisionsForUnopenedChats() = runTest {

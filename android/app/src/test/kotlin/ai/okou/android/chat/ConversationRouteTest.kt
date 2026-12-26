@@ -1,11 +1,11 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.R
 import ai.okou.android.api.generated.*
 import ai.okou.android.auth.WorkspaceChatModels
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.okouColors
+import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.httpStatusResponse
 import ai.okou.android.runWithManualClock
 import android.os.Looper
@@ -52,7 +52,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         val model = openRoute(CHAT_PERSONAL, timeoutMs = 5_000)
         val card = awaitTagNode("conversation_failure_card", 5_000)
         val body = tag(messageTag(2))
-        val activity = text(str(R.string.conversation_processing)).assertIsDisplayed()
+        val activity = text(str(ConversationR.string.conversation_processing)).assertIsDisplayed()
         val legacyBounds = card.bounds()
         assertEquals(8.dp, legacyBounds.top - body.bounds().bottom)
         assertTrue(activity.bounds().top >= legacyBounds.bottom)
@@ -120,10 +120,11 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
                 "${authored}Chat $referenceTitle",
                 file,
                 mcpPrompt,
-                str(R.string.history_unsupported),
+                str(ConversationR.string.history_unsupported),
             )
         shown.forEach { text(it).assertIsDisplayed() }
-        node(hasText(clientName) or hasText(str(R.string.history_reference))).assertDoesNotExist()
+        node(hasText(clientName) or hasText(str(ConversationR.string.history_reference)))
+            .assertDoesNotExist()
         val hidden =
             listOf(
                 "fixture-internal-model",
@@ -154,7 +155,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         }
         val row = tag("conversation_reply_header").bounds()
         val avatar = tag("conversation_reply_avatar").bounds()
-        val copy = node(hasDesc(R.string.conversation_copy_reply) and hasClickAction())
+        val copy = node(hasDesc(ConversationR.string.conversation_copy_reply) and hasClickAction())
         copy.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
         // iOS: the 28dp avatar alone on its line; it names the speaker for TalkBack.
         assertEquals(28.dp, row.bottom - row.top)
@@ -214,7 +215,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
                 visible = visible.value,
             )
         }
-        advanceAndExpect(300) { desc(R.string.history_loading).assertDoesNotExist() }
+        advanceAndExpect(300) { desc(ConversationR.string.history_loading).assertDoesNotExist() }
         openThread(model, CHAT_IN_PROJECT, waitReady = true)
         awaitReadAcknowledgment(model, 1)
         partialText("Native history").assertIsDisplayed()
@@ -364,7 +365,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         fixture.historyRows = { req -> rowsJson(if (sinceSeq(req) == 1L) "" else usage, 1) }
         var now = System.currentTimeMillis()
         val model = openRoute(CHAT_IN_PROJECT, wallMillis = { now })
-        val emptyHistory = str(R.string.history_empty)
+        val emptyHistory = str(ConversationR.string.history_empty)
         waitExists(hasText(emptyHistory))
         val art = tag("content-empty-illustration").assertIsDisplayed()
         withStaleRefresh(model, { now += 600_001 }) { assertDisplayed(text(emptyHistory), art) }
@@ -378,7 +379,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         val (status, statusBounds) =
             verifyStaleSyncKeepsTheStatus(
                 model,
-                R.string.conversation_processing,
+                ConversationR.string.conversation_processing,
                 { now += 600_001 },
             )
         waitIdle("the stale refresh is confirmed", 5_000) {
@@ -396,7 +397,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         var now = System.currentTimeMillis()
         verifyStaleSyncKeepsTheStatus(
             openRoute(CHAT_IN_PROJECT, wallMillis = { now }),
-            R.string.conversation_run_queued,
+            ConversationR.string.conversation_run_queued,
             { now += 600_001 },
             true,
         )
@@ -447,7 +448,10 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         onIdle { queueOpen.value = true }
         val queue = awaitTagNode("conversation_queue").assertIsDisplayed()
         assertDisplayed("Queue (5)", "Morning brief")
-        unmergedNode(hasText(str(R.string.conversation_queue_automation)) and inTag(messageTag(41)))
+        unmergedNode(
+                hasText(str(ConversationR.string.conversation_queue_automation)) and
+                    inTag(messageTag(41)),
+            )
             .assertIsDisplayed()
         desc("Skip this automation, Morning brief").assertIsDisplayed()
         queue.performScrollToIndex(3)
@@ -480,7 +484,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         }
         openThread(model, CHAT_IN_PROJECT)
         val retryLabel = str(UiR.string.okou_retry)
-        val skeleton = hasDesc(R.string.history_loading)
+        val skeleton = hasDesc(ConversationR.string.history_loading)
         waitHistoryPhase(model, HistoryPhase.Failed, 5_000)
         compose.runWithManualClock {
             onIdle {
@@ -564,7 +568,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         awaitReadAcknowledgment(model, readCount + 1)
         jump.assertDoesNotExist()
         conversation.performScrollToIndex(7)
-        jump.assertContentDescriptionEquals(str(R.string.conversation_jump_latest))
+        jump.assertContentDescriptionEquals(str(ConversationR.string.conversation_jump_latest))
         assertJumpSurface()
     }
 
@@ -610,7 +614,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         onIdle { model.history.refresh() }
         assertDisplayedWithout(awaitLabel("The first reply"), node(jump))
         awaitReadAcknowledgment(model, readCountBeforeReply + 1)
-        val newReply = jump and hasDesc(R.string.conversation_new_reply)
+        val newReply = jump and hasDesc(ConversationR.string.conversation_new_reply)
         tag("conversation").performScrollToIndex(7)
         waitExists(jump)
         val anchorTag = messageTag(6)
@@ -705,7 +709,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
     fun losingConversationAccessClearsAnActivelyDraggedTimeline() {
         val model = openScrollHistory()
         val conversation = tag("conversation")
-        val working = text(str(R.string.conversation_processing))
+        val working = text(str(ConversationR.string.conversation_processing))
         conversation.performScrollToIndex(1)
         withActiveDrag(conversation) {
             working.assertIsDisplayed()
@@ -937,7 +941,10 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
     private fun receiveFirstReply(model: WorkspaceChatModels, received: AtomicInteger) {
         received.incrementAndGet()
         onIdle { model.history.invalidateLive(CHAT_IN_PROJECT) }
-        waitExists(hasTestTag("conversation_jump") and hasDesc(R.string.conversation_new_reply))
+        waitExists(
+            hasTestTag("conversation_jump") and
+                hasDesc(ConversationR.string.conversation_new_reply),
+        )
     }
 
     @Test

@@ -51,11 +51,6 @@ internal fun testArtifactActions(
     open: (String, String) -> Unit = { _, _ -> },
 ) = ChatArtifactActions(open, null, {}, images, threadId, openInlineImage = openInlineImage)
 
-internal fun testLinkActions(
-    canOpenTrigger: (ConversationLink) -> Boolean = { true },
-    open: (ConversationLink, String) -> Unit = { _, _ -> },
-) = ConversationLinkActions(open, null, {}, canOpenTrigger)
-
 internal fun SemanticsNodeInteraction.assertTextColor(expected: Color) {
     val layout = textLayoutResult().layoutInput
     assertEquals(layout.text.text, expected, layout.style.color)

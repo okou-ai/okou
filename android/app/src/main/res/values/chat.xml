@@ -9,5 +9,4 @@
     <string name="inline_media_thumbnails">Media thumbnails, %1$d of %2$d</string>
     <string name="workflow_creation_prompt">Help me create a private workflow. Run okou workflow guide first. Ask what task I want to repeat and show the instructions for my confirmation before saving. Create no automation unless I ask for it.</string>
     <string name="workflow_draft_unavailable">Couldn’t open the new chat draft. Your draft is kept.</string>
-    <string name="workflow_history_scheduled">Scheduled trigger</string>
 </resources>

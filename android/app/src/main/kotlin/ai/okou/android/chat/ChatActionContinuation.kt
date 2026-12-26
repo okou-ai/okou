@@ -7,33 +7,12 @@ import ai.okou.android.api.generated.SendRequestVariant1UserMessage
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1Type
 import ai.okou.android.auth.FeatureSwitchSnapshot
-import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-
-internal fun <K, E> StateFlow<Map<K, E>>.observeEntry(
-    key: K,
-    default: E,
-    history: StateFlow<ConversationUiState>? = null,
-    reconcile: (E, ConversationUiState?) -> E = { entry, _ -> entry },
-): Flow<E> {
-    val base = map { it[key] ?: default }.distinctUntilChanged()
-    return history?.let { combine(base, it, reconcile).distinctUntilChanged() } ?: base
-}
-
-internal fun ConversationUiState.recordedInput(
-    threadId: String,
-    actionId: String,
-): FollowupDelivery? {
-    if (!thread?.id.equals(threadId, ignoreCase = true)) return null
-    val receipts = transcript?.inputReceipts ?: return null
-    return receipts[actionId] ?: receipts[actionId.lowercase(Locale.ROOT)]
-}
 
 internal class ChatActionContinuation(
     private val composer: ChatComposerService,
@@ -107,7 +86,7 @@ internal class ChatActionContinuation(
         return ConversationInputObservation(
             threadId = observed.threadId,
             eventId = observed.eventId,
-            disposition = observed.disposition,
+            disposition = observed.disposition?.toFollowupState(),
         )
     }
 }

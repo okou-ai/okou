@@ -210,36 +210,6 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, Com
     }
 }
 
-internal fun projectEvents(
-    events: List<HistoryEvent>,
-    threadId: String = CHAT_PERSONAL,
-    cursor: HistoryCursor =
-        events.lastOrNull()?.let { HistoryCursor(it.id, it.seqId) } ?: HistoryCursor(),
-): HistoryTranscript = projectHistory(HistoryCheckpoint(threadId, events, cursor))
-
-internal fun projectEvents(
-    vararg events: HistoryEvent,
-    threadId: String = CHAT_PERSONAL,
-): HistoryTranscript = projectEvents(events.toList(), threadId = threadId)
-
-internal fun textBlocks(text: String) = listOf(HistoryBlock(HistoryBlockKind.Text, text))
-
-internal fun testReply(
-    text: String,
-    id: String = "reply",
-    runId: String? = null,
-    streaming: Boolean = false,
-    sourceSeqId: Long? = null,
-) =
-    HistoryMessage(
-        id,
-        runId,
-        HistoryRole.Assistant,
-        textBlocks(text),
-        streaming = streaming,
-        sourceSeqId = sourceSeqId,
-    )
-
 internal fun promptInputHistoryEvent(id: String, threadId: String, text: String): HistoryEvent =
     HistoryEvent.decode(promptEventWire(id, 1, text, thread = threadId, run = null))
 

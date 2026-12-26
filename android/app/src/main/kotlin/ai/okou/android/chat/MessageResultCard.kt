@@ -16,6 +16,7 @@ import ai.okou.android.designsystem.components.content.OkouResultCard
 import ai.okou.android.designsystem.components.content.OkouResultTile
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouRadius
+import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.restoreFocusIfKeyboard
 import android.graphics.Bitmap
@@ -173,7 +174,7 @@ private fun CardResult(
                 else -> OkouPreviewState.Placeholder(result.kind.icon)
             },
         shape = coverShape ?: OkouCoverShape.Page,
-        loadingLabel = stringResource(R.string.result_loading_preview),
+        loadingLabel = stringResource(ConversationR.string.result_loading_preview),
         onClick = {
             if (interactive) {
                 // The detail line of a card whose picture failed says that a tap loads it.
@@ -206,7 +207,7 @@ private fun PictureResult(
         OkouResultTile(
             rememberPictureState(artifact.link, kind, actions, visible),
             isVideo = kind == MessageResult.Kind.Video,
-            loadingLabel = stringResource(R.string.result_loading_preview),
+            loadingLabel = stringResource(ConversationR.string.result_loading_preview),
         )
     }
 }

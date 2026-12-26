@@ -1,8 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.R
 import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.feature.conversation.R as ConversationR
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.width
@@ -238,7 +238,7 @@ internal class ConversationReplyAlignmentTest : ActivityComposeFixture() {
         tag("conversation_reply_summary").assertIsDisplayed().clickAndSettle()
 
         val fallbackError = text("Fallback error copy").displayedBounds()
-        val unsupportedLabel = compose.activity.getString(R.string.history_unsupported)
+        val unsupportedLabel = compose.activity.getString(ConversationR.string.history_unsupported)
         val unsupported = text(unsupportedLabel).displayedBounds()
         val earlierProse = text("Earlier step text").displayedBounds()
         val systemProse = text("System notice text").displayedBounds()

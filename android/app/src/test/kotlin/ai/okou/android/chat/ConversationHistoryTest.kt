@@ -986,8 +986,9 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
             assertEquals(ChatListSource.Cache, revisited.source)
             assertNull(revisited.confirmation)
             val visit = checkNotNull(model.beginVisit(CHAT_PERSONAL, revisited.generation))
-            visit.confirmDisplayed(checkNotNull(original.confirmation))
-            assertEquals(original.confirmation.cursor, started.await())
+            val confirmation = checkNotNull(original.confirmation)
+            visit.confirmDisplayed(confirmation)
+            assertEquals(confirmation.cursor, started.await())
             assertEquals(0, service.markCount)
 
             response.completeExceptionally(IOException("history unavailable"))

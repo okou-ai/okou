@@ -5,6 +5,7 @@ import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.okouColors
 import ai.okou.android.feature.chatlist.R as ChatListR
+import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.settings.*
 import ai.okou.android.share.IncomingShare
 import android.content.Intent
@@ -732,7 +733,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
             waitIdle(5_000) { chatsModel().uiState.value.isUnread(CHAT_IN_PROJECT) }
             val sync = gateHistory()
             chatRow(CHAT_IN_PROJECT).performClick()
-            val newReply = hasContentDescription(str(R.string.conversation_new_reply))
+            val newReply = hasContentDescription(str(ConversationR.string.conversation_new_reply))
             waitExists(newReply)
             compose.expectAfterIdle { assertEquals(1, fixture.readRequests.get()) }
             assertTrue(chatsModel().uiState.value.isUnread(CHAT_IN_PROJECT))
@@ -1783,7 +1784,7 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
                 scrollListTo(hasText("Project chat"))
                 text("Project chat").clickAndExpect { waitStarted(historyGate) }
                 tag("conversation").assertExists()
-                val loadingLabel = str(R.string.history_loading)
+                val loadingLabel = str(ConversationR.string.history_loading)
                 advanceAndExpect(160) { waitDesc(loadingLabel, 5_000) }
                 compose.openChatListSettings()
                 text("Appearance").assertExists()
@@ -2746,7 +2747,8 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
         waitStarted(history)
         openFind("Native history")
         val loading =
-            hasContentDescription(str(R.string.history_loading)) and inTag("conversation_find")
+            hasContentDescription(str(ConversationR.string.history_loading)) and
+                inTag("conversation_find")
         advanceAndExpect(ContentReadFeedbackDelayMillis) { waitExists(loading, 5_000) }
         assertMissing("No matching messages")
         history.release.signalAndAwait { waitExists(hasFindMatchCount(1)) }

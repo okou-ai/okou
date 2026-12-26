@@ -5,6 +5,7 @@ import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.feature.connectors.R as ConnectorsR
+import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.feature.settings.R as SettingsR
 import android.content.Context
 import android.content.res.*
@@ -127,7 +128,10 @@ class LocalizedResourcesTest {
         val minute = formatWorkDuration(resources, WorkDuration(0, 1, 0))
         assertEquals("1分", minute)
         assertEquals("2時間", formatWorkDuration(resources, WorkDuration(2, 0, 0)))
-        assertEquals("1分作業中", resources.getString(R.string.conversation_work_elapsed, minute))
+        assertEquals(
+            "1分作業中",
+            resources.getString(ConversationR.string.conversation_work_elapsed, minute),
+        )
     }
 
     @Test
@@ -219,7 +223,11 @@ class LocalizedResourcesTest {
             val hint = resources.getString(ArtifactsR.string.artifact_find_hint)
             assertEquals(tag, expectedFind, find)
             assertEquals(tag, expectedHint, hint)
-            assertEquals(tag, browser, resources.getString(R.string.conversation_open_browser))
+            assertEquals(
+                tag,
+                browser,
+                resources.getString(ConversationR.string.conversation_open_browser),
+            )
             for (id in
                 listOf(
                     ArtifactsR.string.artifact_find_no_matching_files,

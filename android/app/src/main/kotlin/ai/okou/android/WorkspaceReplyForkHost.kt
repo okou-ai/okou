@@ -19,6 +19,7 @@ import ai.okou.android.chat.rememberWorkspaceComposerAttachmentPreviews
 import ai.okou.android.chat.rememberWorkspaceComposerModelControls
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.chatlist.R as ChatListR
+import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.settings.DefaultModelSettings
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -55,7 +56,7 @@ internal fun WorkspaceReplyForkHost(
     result
         ?.takeIf { active }
         ?.let { id ->
-            val message = stringResource(R.string.conversation_fork_created)
+            val message = stringResource(ConversationR.string.conversation_fork_created)
             val action = stringResource(UiR.string.okou_action_open)
             LaunchedEffect(id, snackbar) {
                 try {

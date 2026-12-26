@@ -5,6 +5,7 @@ import ai.okou.android.chat.*
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.composer.R as ComposerR
+import ai.okou.android.feature.conversation.R as ConversationR
 import android.app.Activity
 import android.content.*
 import android.net.Uri
@@ -59,7 +60,8 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         waitTag("conversation")
         sendPrompt("Retry only when visible", checkEnabled = true)
         awaitConversation { receipt(target) == TextDisposition.Rejected }
-        val matcher = hasText(str(R.string.conversation_delivery_retry)) and hasClickAction()
+        val matcher =
+            hasText(str(ConversationR.string.conversation_delivery_retry)) and hasClickAction()
         val retry = unmergedNode(matcher)
         fixture.rejectSend = false
         openSettingsBefore(retry)
@@ -171,7 +173,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         awaitConversation { receipt(target) == TextDisposition.Rejected }
         messageDelivery(eventId, "Sending…").assertDoesNotExist()
         assertDisplayed(
-            messageDelivery(eventId, str(R.string.history_rejected)),
+            messageDelivery(eventId, str(ConversationR.string.history_rejected)),
             messageText(eventId, prompt),
         )
         assertEquals(sendingBubble, bubble.bounds())
@@ -189,7 +191,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         val input = tag("message_input")
         releaseLatches(retryGate, releaseHistory) {
             input.performTextInput("Keep this newer draft")
-            val retryLabel = str(R.string.conversation_delivery_retry)
+            val retryLabel = str(ConversationR.string.conversation_delivery_retry)
             node(hasText(retryLabel) and hasClickAction(), useUnmergedTree = true)
                 .assertIsEnabled()
                 .assertTouchHeightIsEqualTo(48.dp)
@@ -215,7 +217,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             assertEquals(sendingBubble.height, acceptedBubble.height)
             input.assertTextContains("Keep this newer draft")
             releaseHistory.countDown()
-            waitExists(hasText(str(R.string.conversation_run_queued)))
+            waitExists(hasText(str(ConversationR.string.conversation_run_queued)))
             assertDisplayedWithout(messageText(eventId, prompt), queue)
         }
     }
@@ -304,7 +306,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             messageDelivery(eventId, "Sending…").assertDoesNotExist()
             val acknowledged = messageText(eventId, prompt).displayedBounds()
             val queue = tag("open_conversation_queue")
-            val waiting = text(str(R.string.conversation_run_queued))
+            val waiting = text(str(ConversationR.string.conversation_run_queued))
             val avatar = unmergedTag("conversation_reply_avatar")
             fun assertWaitingHeader() {
                 queue.assertDoesNotExist()
@@ -352,7 +354,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             waitExists(hasTestTag("message_$deliveredId"))
             assertDisplayed(
                 messageText(deliveredId, prompt),
-                text(str(R.string.conversation_processing)),
+                text(str(ConversationR.string.conversation_processing)),
                 avatar,
             )
             assertMissing(messageText(eventId, prompt), queue, waiting)
@@ -411,9 +413,9 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         app.contextGate.countDown()
         openChat("Personal chat")
         val bubble = messageText(steerId, steer)
-        val working = hasText(str(R.string.conversation_processing))
+        val working = hasText(str(ConversationR.string.conversation_processing))
         val stop = hasContentDescription(str(ComposerR.string.controls_stop)) and isEnabled()
-        val waiting = hasText(str(R.string.conversation_run_queued))
+        val waiting = hasText(str(ConversationR.string.conversation_run_queued))
         val queue = tag("open_conversation_queue")
         waitExists(working)
         waitExists(stop)
@@ -456,7 +458,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             awaitConversation { remote.inputs.isNotEmpty() }
             val submitted = remote.inputs.single()
             val id = submitted.str("clientEventId")
-            val retry = draftApp.getString(R.string.conversation_delivery_retry)
+            val retry = draftApp.getString(ConversationR.string.conversation_delivery_retry)
             assertSlowSendShown(id)
             messageText(id, "continue").assertExists()
             text(retry).assertDoesNotExist()
@@ -464,7 +466,8 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             val bubbleRetry =
                 hasText(retry) and hasClickAction() and hasAnyAncestor(hasTestTag("message_$id"))
             awaitConversation { nodeCount(bubbleRetry, useUnmergedTree = true) == 1 }
-            messageDelivery(id, draftApp.getString(R.string.history_rejected)).assertExists()
+            messageDelivery(id, draftApp.getString(ConversationR.string.history_rejected))
+                .assertExists()
             // The refused bubble carries the only retry.
             node(continueAction).assertDoesNotExist()
             compose.onAllNodes(hasText(retry)).assertCountEquals(1)
@@ -548,13 +551,20 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
                 table,
                 UiR.string.conversation_table_copied,
             )
-            verifyCopy({ copy.performClick() }, wholeReply, R.string.conversation_reply_copied)
+            verifyCopy(
+                { copy.performClick() },
+                wholeReply,
+                ConversationR.string.conversation_reply_copied,
+            )
             onIdle {
                 Shadow.extract<ConversationClipboardShadow>(clipboard).rejection =
                     SecurityException("Clipboard blocked by fixture")
             }
             copy.performClick()
-            waitExists(feedbackMatcher(str(R.string.conversation_reply_copy_failed)), 5_000)
+            waitExists(
+                feedbackMatcher(str(ConversationR.string.conversation_reply_copy_failed)),
+                5_000,
+            )
             val actual = onIdle { clipboard.primaryClip?.getItemAt(0)?.text?.toString() }
             assertEquals(wholeReply, actual)
             assertEquals(
