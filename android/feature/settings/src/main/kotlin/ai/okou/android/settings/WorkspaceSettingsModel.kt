@@ -361,7 +361,7 @@ class WorkspaceSettingsModel(
     private var settingsDebugRefreshedForVisit = false
     private var conversationDebugRefreshedForVisit = false
 
-    private data class PendingResetKey(val key: String, val baselineCredits: Long)
+    private class PendingResetKey(val key: String, var lastAttemptCredits: Long)
 
     private val pendingResetKeys = mutableMapOf<String, PendingResetKey>()
     private val switchingJobs = mutableMapOf<ModelAccountProvider, Job>()
@@ -807,6 +807,10 @@ class WorkspaceSettingsModel(
             pendingResetKeys.getOrPut(accountId) {
                 PendingResetKey(UUID.randomUUID().toString(), availableCredits)
             }
+        // A replay preserves a newer balance, but this attempt could itself spend a credit
+        // and lose its response. The next retry must compare against this attempt.
+        val replenished = availableCredits > pending.lastAttemptCredits
+        pending.lastAttemptCredits = availableCredits
         mutable.update { latest -> latest.copy(resetting = latest.resetting + accountId) }
         deferAccountsRefreshForWrite()
         val job =
@@ -824,8 +828,10 @@ class WorkspaceSettingsModel(
                     when (result.outcome) {
                         SubscriptionResetOutcome.RESET ->
                             updateAccountResetCredits(accountId, availableCredits - 1L)
-                        SubscriptionResetOutcome.ALREADYREDEEMED ->
-                            updateAccountResetCredits(accountId, pending.baselineCredits - 1L)
+                        SubscriptionResetOutcome.ALREADYREDEEMED -> {
+                            if (!replenished)
+                                updateAccountResetCredits(accountId, availableCredits - 1L)
+                        }
                         SubscriptionResetOutcome.NOTHINGTORESET -> {
                             reportActionFailure(SettingsNotice.ModelAccountResetNothingToReset)
                         }
@@ -889,7 +895,7 @@ class WorkspaceSettingsModel(
         pendingResetKeys.entries.removeAll { (id, pending) ->
             if (id in inFlight) return@removeAll false
             val freshCredits = byId[id]?.availableResetCredits()
-            freshCredits == null || freshCredits < pending.baselineCredits
+            freshCredits == null || freshCredits < pending.lastAttemptCredits
         }
     }
 
