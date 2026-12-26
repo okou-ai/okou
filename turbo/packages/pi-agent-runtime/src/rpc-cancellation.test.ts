@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it, onTestFinished } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
 import { MemoryPiSession } from "./session-memory";
 
@@ -174,6 +174,15 @@ export default function (pi) {
   });
 }`;
 
+// Reuse compiled modules across fresh RPC processes, never session state.
+let compileCacheDir: string;
+beforeAll(async () => {
+  compileCacheDir = await mkdtemp(join(tmpdir(), "pi-rpc-compile-"));
+  return () => {
+    return rm(compileCacheDir, { recursive: true, force: true });
+  };
+});
+
 async function rpcFixture(boundary: string) {
   const root = await mkdtemp(join(tmpdir(), "pi-pending-rpc-"));
   const effect = join(root, "effect.txt");
@@ -187,6 +196,7 @@ async function rpcFixture(boundary: string) {
     ["--import", import.meta.resolve("tsx"), FIXTURE, root, boundary],
     {
       cwd: root,
+      env: { ...process.env, NODE_COMPILE_CACHE: compileCacheDir },
       stdio: ["pipe", "pipe", "pipe", "ipc"],
       // The parent owns a real kill deadline; no same-thread timeout can make
       // an unowned/hung native continuation look like successful settlement.
