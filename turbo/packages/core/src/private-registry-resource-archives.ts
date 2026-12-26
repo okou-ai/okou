@@ -60,57 +60,57 @@ const CURRENT_WEBSITE_TEMPLATE_ARCHIVE_VERSION_IDS = {
   "template:warm-cards":
     "1ca8a11a520ed6225a32634fe3f2b0f443d10c28f64098f0f1bd0a795a62f16c",
   "template:culture-stickerbomb":
-    "0912958b6a4cbd049a1c12fa214b07744125986716aecbe079d845004c1bdbd2",
+    "ca76b8c8ab2b4b061fa1b671041f3b7823bbf837870829d893cded5d43c919cf",
   "template:hotel-daylight":
-    "9d9d9bf83bebb6d45609e244fc83d4751fb786ecffdb6191b749d0364aa08501",
+    "65716cc552d027f76c097ce17c75e3f78ab56c32c62ca06046f5890a7b5687cf",
   "template:hotel-cumulus":
-    "c11458a2f32a7a3e34a801336bb406b7e8385cb8598476e2dc4d2752da1f4670",
+    "61abeb93c7b5f94a15071f54947bb1be9765a1af78c37575bbaf3265c9a51f7a",
   "template:restaurant-roundel":
-    "166a07cdebc92fce8080dbe8afc9047007f40f4166d977688f69b3a4ca97b62a",
+    "d0dfaad74047b7d418c330cd61edf41d8c266b1f7f5167cc4b4deb94155e63e9",
   "template:beauty-riot":
-    "da8554c8d7f2253d53dd0229f0bb5a43b8911204c7bf5b9f0ee58efa3b25272d",
+    "c79bf26da6cc6d2a4a8e5075e9f5521509bc392b248163242a542d1db1184d9e",
   "template:health-monochrome":
-    "e6040d6c5fc3983038635d82cc5348e8cd5c7032b35d2bfc5500bbea8715e9a4",
+    "e1b76f35516b12620ebf97d28b010cda9b532235464b4cad8d89ce882aab7d11",
   "template:professional-halftone":
-    "6c13d4ae2d832de945802e6c9aff41e6e4d802433cb275b16a8263381cd7c728",
+    "9ab0fc24c9b67c66d09e87288a5b0d3453c06bf449175cd5c4fd5c01635bfd24",
   "template:realestate-axon":
-    "c6c57ed69ca7f19270c0710a361c4873babb601d64deb6f3995828a2dc8914ff",
+    "076556354e9d1d639a9a15dd49fda50e9283b2adc2d46bbada23eb2e0237487e",
   "template:creative-orbit":
-    "ab142edc33d3968ca577a9ee626cb889934ae446229cd863aa29fda5e25f8c0c",
+    "8754f933103f14d63d334126119f5305e5a205a26c07cc75b3ea7f852c79d104",
   "template:creator-signature":
-    "61135fbeff24ab59f9cd61aef4f7d8cf08dc4c1c5290078195961b9b3d73a9a2",
+    "05df014954b251975da457454ab3141fd0f932baf82778addf45616698e047f5",
   "template:consumer-ember":
-    "3d3d849dd521178ad547c10c92103a1d928b1e2e00024b41606e2368288280ce",
+    "ade5b6259f97638b7fc61191bf5256bcffdd528d9b3c0b78f0bb12042c02a227",
   "template:events-cobalt":
-    "4416d354cb79ce3f444a2e8f9e22ba381b9da6f3e45e80ba8666ca68bca4b9a5",
+    "f7d18cf4c2fb93c2f67a24981a8f015c5f4b86022e55584de4562420baf919e6",
   "template:saas-glassline":
-    "73f627409b81e036becb72f0a6ceaab70c6fd9d397dc2f1e437d6816d24d06f1",
+    "7fcd6ec935ad06d3ab02064cbf747fea94e02604ff4a427e80f2ee19a14dce60",
   "template:beauty-mistgallery":
-    "cc4bc5b9cf967b937d9caf3fd88410dd064e1f32cd10917ab7636a2cbd132de1",
+    "bd9a86a6db4f1bdb84339559d6bba7fc2202a88d87dea701e802e3350057e380",
   "template:consumer-limelight":
-    "d73f03009217bd4572849e9b515f83e17e8c9ed37881355660b5d7fde7d13857",
+    "c4daf0f1680886461e13e7b8283ff2fa5dce5b4945bec7fb9f1f0bb93da29646",
   "template:creative-driftwall":
-    "505daa9995b1f70303206b7d3a9cfd98d7ae4a92b987ee23d698add596fbe294",
+    "dde1d5cf77942cc24b445579f6b453d526c698dd574cbdd04a892ba3e8f08158",
   "template:creative-tearline":
-    "e27ab1d338902d87379a17d6f8051fe687e74b31215f5ea819f74d5d7e1ce428",
+    "be1adf943e27d1d66e32cb5753f2a37dc7d94aaa4ea543b8470c97239a9ac709",
   "template:creator-posterfield":
-    "1ff334f81051f3f5d272c3aa1331f02fbbc63259e04939e4a44fe65a3656c29e",
+    "b70b193d190bdfa191e54ab1cacf6f5acf06d46776455b5d771b37ce9fc7ba1d",
   "template:culture-stillwater":
-    "2c805bcf506f562ec69e5c2aa4ee664b01c0de732086c4c1d1c8bbe65e51c902",
+    "1c4c2350ce7822520dbdd1d11bbe06a3166a1766edb810cdcbe355677ea336f0",
   "template:culture-understory":
-    "db1088a3ac0946d86ed6059c2988094c16b03f98b1ecdd27d7490526792f5267",
+    "1963531a0b1536a4e7cf49d5a215f6b5456ea3fa6eadd236c8b51ffa522826dc",
   "template:events-bigtop":
-    "e1afeeec34c349746bc1fb9d36b900bafd3e79aaf038f8fe0a0cd4bf7f98bfe3",
+    "a187ebcd0238095ec513fdf6dd18766c803fdb5d614b42a5d2da676151247de0",
   "template:events-frieze":
-    "501d5b7fa68c9b5f82438c278f8395dbc46a98fc7ebf17ae98f562c84b65e402",
+    "871e425fee1d2f6f4f337e73c83d327654e2a779fba1d54a6cfcf1cc6506ebe4",
   "template:health-nimbus":
-    "5e935eadc29ef4fc2ba2ac4479879bde5ad70edc4d9f755f0a5ea9f86d948a44",
+    "771e02234812c57faf046c896d37844403bb18df15cb27ca4b4c44066f13d26e",
   "template:professional-casefile":
-    "1ad0f3e0dbb1e84f5afe42b0540a948906913ab29e5f513017a1a966c982b389",
+    "87aaf1e9769b3b0dffc771e41920462a23f229b682544af3093a63c9408a2782",
   "template:professional-tessera":
-    "ee9b547cce255e77ca19f4cdf597d1aa71b8a21d2145383e7a42aca9d2ecde2c",
+    "acffeece69691052f5a1fc4d82f6b471eca67c5dff9027e65efe5455e8ed8a56",
   "template:restaurant-stacker":
-    "33380f0fd02d46489c1255b7db3f619a63aef7e5884d4f85574211e1b43767fb",
+    "b4922432d41be895740288f1852abbea1abe344d4ada83a0e2cc015f2310861c",
   "template:warm-cards-v2":
     "f587c890c6db593a4cd102cb863f2484868277200d5630b40712ee8b2ded3153",
 } as const satisfies Record<string, string>;
@@ -398,6 +398,144 @@ const PRIVATE_REGISTRY_RESOURCE_ARCHIVE_VERSION_IDS = {
     "6e845f03b79a1c4683f9b9bfe8f018eb9808642d6cadbef9ab505d6892ab5adb",
 } as const satisfies Record<string, string>;
 
+// Temporary rollout compatibility for runners built before repinning the 26
+// industry website templates to Template-artifact#230 (8c62a064). Remove once
+// all older runner/CLI builds have drained after production deploy.
+const RETAINED_PREVIOUS_WEBSITE_TEMPLATE_ARCHIVES: Readonly<
+  Record<string, { readonly sha256: string; readonly versionId: string }>
+> = {
+  "template:beauty-mistgallery": {
+    sha256: "37accaebf4a4116fe076baffa74e8d61ee66ca446f4de4624c961eab4795a159",
+    versionId:
+      "cc4bc5b9cf967b937d9caf3fd88410dd064e1f32cd10917ab7636a2cbd132de1",
+  },
+  "template:beauty-riot": {
+    sha256: "c25e9df5995dccbe1617e422889ce819278f84b5576ef6d5393166824dfe05c1",
+    versionId:
+      "da8554c8d7f2253d53dd0229f0bb5a43b8911204c7bf5b9f0ee58efa3b25272d",
+  },
+  "template:consumer-ember": {
+    sha256: "8b97795376a9122024cf072598cf871abef821b43a307a47bf421bfdd8d64f4a",
+    versionId:
+      "3d3d849dd521178ad547c10c92103a1d928b1e2e00024b41606e2368288280ce",
+  },
+  "template:consumer-limelight": {
+    sha256: "42e1361c7484165acb64240d8cbabc7f443de6c3111966d4b1e19e287e7d61ff",
+    versionId:
+      "d73f03009217bd4572849e9b515f83e17e8c9ed37881355660b5d7fde7d13857",
+  },
+  "template:creative-driftwall": {
+    sha256: "84c7bb7770b44b130273aa9a57022c3432547c3e523317379195002427798806",
+    versionId:
+      "505daa9995b1f70303206b7d3a9cfd98d7ae4a92b987ee23d698add596fbe294",
+  },
+  "template:creative-orbit": {
+    sha256: "2028cbbfeac924e39473a7f7012a4894efce0ec6211304489f94de6132e79156",
+    versionId:
+      "ab142edc33d3968ca577a9ee626cb889934ae446229cd863aa29fda5e25f8c0c",
+  },
+  "template:creative-tearline": {
+    sha256: "9699756d34e4d258784b0f6630b3eea80346ad3ab0577b77c015f6476e340345",
+    versionId:
+      "e27ab1d338902d87379a17d6f8051fe687e74b31215f5ea819f74d5d7e1ce428",
+  },
+  "template:creator-posterfield": {
+    sha256: "32597279e2fc900b3c7be26fd70a206a55f39a5573c131e7dfde2a323f6e2c93",
+    versionId:
+      "1ff334f81051f3f5d272c3aa1331f02fbbc63259e04939e4a44fe65a3656c29e",
+  },
+  "template:creator-signature": {
+    sha256: "13fba460a70655c1666e788fa35df1e277bec8b3c6d900f2cd8b4315934df40a",
+    versionId:
+      "61135fbeff24ab59f9cd61aef4f7d8cf08dc4c1c5290078195961b9b3d73a9a2",
+  },
+  "template:culture-stickerbomb": {
+    sha256: "9cad09f5015b0435990b7d7311fd1fd7e76c09aa487b252039f64d3b6c9b5fac",
+    versionId:
+      "0912958b6a4cbd049a1c12fa214b07744125986716aecbe079d845004c1bdbd2",
+  },
+  "template:culture-stillwater": {
+    sha256: "c53cdecfec129dfd2e27fb5116e2d7777fb431a75e0ec6a85cb891875d9999a1",
+    versionId:
+      "2c805bcf506f562ec69e5c2aa4ee664b01c0de732086c4c1d1c8bbe65e51c902",
+  },
+  "template:culture-understory": {
+    sha256: "ac26381fce54b869140453a95b3d5953dcfd6592fe97af679b3430c8e8ac5793",
+    versionId:
+      "db1088a3ac0946d86ed6059c2988094c16b03f98b1ecdd27d7490526792f5267",
+  },
+  "template:events-bigtop": {
+    sha256: "3010559e907a590fd5782667625ebec53d1c3bc2ef2462cea23cd25b8e959d32",
+    versionId:
+      "e1afeeec34c349746bc1fb9d36b900bafd3e79aaf038f8fe0a0cd4bf7f98bfe3",
+  },
+  "template:events-cobalt": {
+    sha256: "2e7540e0a365b679edd9b7ed5524f369ebb15feec6b5eaaddd5183d4cf3be99c",
+    versionId:
+      "4416d354cb79ce3f444a2e8f9e22ba381b9da6f3e45e80ba8666ca68bca4b9a5",
+  },
+  "template:events-frieze": {
+    sha256: "053b862b95fde5db01e78e821ab269ab902f6187ecb9e6951e202c7f210346a8",
+    versionId:
+      "501d5b7fa68c9b5f82438c278f8395dbc46a98fc7ebf17ae98f562c84b65e402",
+  },
+  "template:health-monochrome": {
+    sha256: "405fbbabb8e64bd499bde21b15dcd8801b187ccd4125ad37c4342747c5a3c3b3",
+    versionId:
+      "e6040d6c5fc3983038635d82cc5348e8cd5c7032b35d2bfc5500bbea8715e9a4",
+  },
+  "template:health-nimbus": {
+    sha256: "d3d55222356b08db5f8898a29c91749e1d4f847141553b848c08ff36a5b5ad76",
+    versionId:
+      "5e935eadc29ef4fc2ba2ac4479879bde5ad70edc4d9f755f0a5ea9f86d948a44",
+  },
+  "template:hotel-cumulus": {
+    sha256: "29ad08cb608918d002fccc289408d8127c34994bf62912a81d214f2cb2c93b05",
+    versionId:
+      "c11458a2f32a7a3e34a801336bb406b7e8385cb8598476e2dc4d2752da1f4670",
+  },
+  "template:hotel-daylight": {
+    sha256: "56282d8ed037a9bc76d85a5005b3e0707a550c4d092be50c227adea2f0ce7565",
+    versionId:
+      "9d9d9bf83bebb6d45609e244fc83d4751fb786ecffdb6191b749d0364aa08501",
+  },
+  "template:professional-casefile": {
+    sha256: "02aa9d86d3ec4a446cac3e0eb605f6438730bf84c8ce4b3589823b37070f3398",
+    versionId:
+      "1ad0f3e0dbb1e84f5afe42b0540a948906913ab29e5f513017a1a966c982b389",
+  },
+  "template:professional-halftone": {
+    sha256: "24b51a6d836554556105a0c140900670e77120001d87311ce262d8146dc26252",
+    versionId:
+      "6c13d4ae2d832de945802e6c9aff41e6e4d802433cb275b16a8263381cd7c728",
+  },
+  "template:professional-tessera": {
+    sha256: "8b6ee4017822aea43b5ecd4eda06b36f715fc7ccfe9b5a70c2703217e5e4fad5",
+    versionId:
+      "ee9b547cce255e77ca19f4cdf597d1aa71b8a21d2145383e7a42aca9d2ecde2c",
+  },
+  "template:realestate-axon": {
+    sha256: "5969b2f20b6b6845f2ca16fbe57dce024134445f643750e198b47f121af88855",
+    versionId:
+      "c6c57ed69ca7f19270c0710a361c4873babb601d64deb6f3995828a2dc8914ff",
+  },
+  "template:restaurant-roundel": {
+    sha256: "c0d8a5d5ac01fdc687cf3f9da890ffca1df744a8ab51a4e2d13fc1ab3f075d2c",
+    versionId:
+      "166a07cdebc92fce8080dbe8afc9047007f40f4166d977688f69b3a4ca97b62a",
+  },
+  "template:restaurant-stacker": {
+    sha256: "dd225c56ff917321005cc643a1977cacb0b65eb5a23d63128ebf30c6f81c5920",
+    versionId:
+      "33380f0fd02d46489c1255b7db3f619a63aef7e5884d4f85574211e1b43767fb",
+  },
+  "template:saas-glassline": {
+    sha256: "76ce445dd74ecf8b2d09b41919c0fcb723b65582705f02bd4e767a532b70544f",
+    versionId:
+      "73f627409b81e036becb72f0a6ceaab70c6fd9d397dc2f1e437d6816d24d06f1",
+  },
+};
+
 export function resolvePrivateRegistryResourceArchive(
   id: string,
   expectedSha256: string,
@@ -415,6 +553,19 @@ export function resolvePrivateRegistryResourceArchive(
     return {
       storageName: `registry-resource@${id}`,
       versionId: websiteVersionId,
+      sha256: expectedSha256,
+    };
+  }
+
+  const retainedWebsiteArchive =
+    RETAINED_PREVIOUS_WEBSITE_TEMPLATE_ARCHIVES[id];
+  if (
+    retainedWebsiteArchive &&
+    expectedSha256 === retainedWebsiteArchive.sha256
+  ) {
+    return {
+      storageName: `registry-resource@${id}`,
+      versionId: retainedWebsiteArchive.versionId,
       sha256: expectedSha256,
     };
   }
