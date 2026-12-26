@@ -1,10 +1,21 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import { expect, onTestFinished } from "vitest";
+import { beforeAll, expect, onTestFinished } from "vitest";
+
+// Share compiled code only across the fresh children of this test file.
+/** @type {string} */
+let compileCacheDir;
+beforeAll(async () => {
+  if (process.env.OKOU_ISOLATED_TEST_NAME) return;
+  compileCacheDir = await mkdtemp(join(tmpdir(), "pi-isolated-compile-"));
+  return () => rm(compileCacheDir, { recursive: true, force: true });
+});
 
 /**
  * Return true after the owned child has executed this test's assertions.
@@ -49,7 +60,11 @@ export async function runInIsolatedProcess(testFileUrl) {
     ],
     {
       cwd,
-      env: { ...process.env, OKOU_ISOLATED_TEST_NAME: fullName },
+      env: {
+        ...process.env,
+        NODE_COMPILE_CACHE: compileCacheDir,
+        OKOU_ISOLATED_TEST_NAME: fullName,
+      },
       timeout: 120_000,
       killSignal: "SIGKILL",
       maxBuffer: 10 * 1024 * 1024,
