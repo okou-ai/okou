@@ -42,7 +42,9 @@ class ConversationHistoryRetryCancellationTest {
         var pendingWarm: Deferred<Set<String>>? = null
 
         override fun pendingWarmWrite(threadId: String): Deferred<Set<String>>? =
-            pendingWarm?.takeIf { threadId == CHAT_PERSONAL }
+            pendingWarm?.takeIf {
+                threadId == CHAT_PERSONAL
+            }
     }
 
     private class Service(
