@@ -68,6 +68,7 @@
         <!-- AppCompat handles Back on releases before the platform callback was introduced. -->
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|touchscreen|colorMode|uiMode|fontScale|mcc|mnc"
             android:exported="true"
             android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">
@@ -81,6 +82,7 @@
         </activity>
         <activity
             android:name=".web.AuthenticatedWebActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|touchscreen|colorMode|uiMode|fontScale|mcc|mnc"
             android:exported="false"
             android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize" />
