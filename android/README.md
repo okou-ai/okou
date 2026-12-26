@@ -11,23 +11,26 @@ the current implementation and how to build, test, and release it.
 Signed-out launches open the native sign-in flow backed by the Clerk Android API
 (falling back to Clerk's `AuthView` only for additional verification or password
 help). A restored active session with a selected workspace opens the native
-conversation list while access is checked. The toolbar uses the bundled
-workspace logo and shows filter and Settings as soon as the selected workspace
-is identified. The tool shortcuts stay in place. A dot on Settings indicates a
-known optional update.
-A restored active session with known permissions for its selected workspace can
-show matching cached conversations and Projects while Clerk verifies access.
+conversation list while Clerk verifies access. If the workspace permissions
+are already known, Android can show matching cached conversations and Projects.
 Local filters and Settings are usable during verification. Online confirmation
 enables chat actions and starts synchronization. The full membership check and
 organization gate still apply when selected permissions are unavailable.
+
+The inbox header shows the workspace switcher and `Filter`. In single-pane
+layouts, it also shows `Back to chat`. The bottom bar contains the account
+avatar, `New Message`, and `Search`. In short windows, these controls appear
+near the top of the scrolling list. Tap the account avatar to open Settings.
+A dot on the avatar indicates that an optional update is available.
+
 The workspace chat list uses single-line rows, indented
 Project chats, and separators within groups that have pins and ordinary chats.
 Collapsed Projects summarize unread or running chats. Selecting a chat opens
 its conversation, and Back restores the same list position, filter
-and expanded Projects. Settings opens from the current app bar and returns to
-the same list, chat or new-chat draft. Windows at least 840dp wide and 480dp
-tall show the same list alongside the current chat or new-chat entry. Resizing
-keeps the current destination and the list state. Settings groups the member's
+and expanded Projects. When you close Settings, you return to the same list,
+chat or new-chat draft. Windows at least 840dp wide and 480dp tall show the
+same list alongside the current chat or new-chat entry. Resizing keeps the
+current destination and the list state. Settings groups the member's
 display mode, palette and language in the active workspace. Android and Web
 use the same member preference API. Follow system uses each device's system
 appearance and is the default when the workspace has no saved mode. Settings
@@ -115,9 +118,10 @@ and run anchor, and return to the workspace list on Back.
 Active status-bar notifications reconcile against
 `/api/android-notifications/reconcile` on foreground resume, local
 read/mute/archive/delete confirmations, and debounced Ably updates.
-They clear locally on sign-out or account switch. `Settings -> This
-device -> Notifications` surfaces `On`, `Off`, or `Unavailable` across all 12
-locales without bespoke error banners. Store publication remains later delivery.
+They clear locally on sign-out or account switch.
+`Settings → On this device → Notifications` shows `On`, `Off`, or `Unavailable`
+across all 12 locales without bespoke error banners. Store publication remains
+later delivery.
 Debug uses `ai.okou.android.debug`; the application namespace is `ai.okou.android`.
 
 Confirmed chat and Project navigation follows Web's snapshot/event-log model using an
