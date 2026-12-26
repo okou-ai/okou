@@ -1248,7 +1248,7 @@ async fn fs_shared_request_contract_preserves_the_last_committed_file() {
 }
 
 #[tokio::test]
-async fn fs_picker_preserves_names_and_distinguishes_missing_from_wrong_kind() {
+async fn fs_preserves_names_and_distinguishes_missing_from_invalid_paths() {
     let node = start_node().await;
     let mut client = Client::connect(&node).await;
     client.hello(&ticket(&["svc:fs"]), "web").await;
@@ -1257,6 +1257,7 @@ async fn fs_picker_preserves_names_and_distinguishes_missing_from_wrong_kind() {
     let child = dir.path().join("Reports ");
     std::fs::create_dir(&child).unwrap();
     std::fs::write(child.join("note"), "body").unwrap();
+    let too_long = "x".repeat(256);
     for (method, route, suffix, expected) in [
         ("GET", "list?path", "Reports%20", "200"),
         ("GET", "list?path", "Reports", "404"),
@@ -1265,6 +1266,10 @@ async fn fs_picker_preserves_names_and_distinguishes_missing_from_wrong_kind() {
         ("GET", "read?path", "Reports%20", "400"),
         ("PUT", "write?path", "Reports%20/note/child", "400"),
         ("PUT", "write?path", "missing/child", "404"),
+        ("GET", "list?path", &too_long, "400"),
+        ("GET", "search?workspace", &too_long, "400"),
+        ("GET", "read?path", &too_long, "400"),
+        ("PUT", "write?path", &too_long, "400"),
     ] {
         let request = format!("{method} /v1/fs/{route}={root}/{suffix} HTTP/1.1\r\n\r\n");
         let response = client.http("svc:fs", request.clone()).await;
@@ -1282,6 +1287,7 @@ async fn fs_picker_preserves_names_and_distinguishes_missing_from_wrong_kind() {
             _ => assert_eq!(body["error"]["code"], "bad_request"),
         }
     }
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
 }
 
 #[tokio::test]

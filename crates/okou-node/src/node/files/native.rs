@@ -21,7 +21,10 @@ impl From<io::Error> for Error {
     fn from(err: io::Error) -> Self {
         match err.kind() {
             io::ErrorKind::NotFound => Self::NotFound("File does not exist"),
-            io::ErrorKind::PermissionDenied => Self::PermissionDenied,
+            io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => {
+                Self::PermissionDenied
+            }
+            io::ErrorKind::InvalidFilename => Self::BadRequest("Invalid file name"),
             io::ErrorKind::NotADirectory | io::ErrorKind::IsADirectory => {
                 Self::BadRequest("Unexpected file type")
             }
@@ -183,6 +186,12 @@ impl Writer for Upload {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn read_only_filesystem_denies_writes() {
+        let error = Error::from(io::Error::from_raw_os_error(libc::EROFS));
+        assert_eq!(error.response().status(), hyper::StatusCode::FORBIDDEN);
+    }
 
     #[tokio::test]
     async fn a_deferred_write_error_preserves_the_destination() {
