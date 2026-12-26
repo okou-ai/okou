@@ -57,6 +57,20 @@ val EditableComposerDraft.hasContent: Boolean
     get() =
         inlineContent.hasContent || attachments.isNotEmpty() || hasFeedback || hasStructuredContent
 
+internal fun EditableComposerDraft.hasComputerMention(deviceId: String): Boolean {
+    if (hasFeedback) {
+        return normalizedTextGaps().any { it.inlineContent.hasComputerMention(deviceId) } ||
+            feedbackBlocks.any { it.note.hasComputerMention(deviceId) }
+    }
+    return inlineContent.hasComputerMention(deviceId)
+}
+
+private fun ComposerInlineContent.hasComputerMention(deviceId: String): Boolean =
+    normalized().mentions.any {
+        val target = it.target as? ComposerMentionTarget.Computer
+        target != null && target.deviceId.equals(deviceId, ignoreCase = true)
+    }
+
 fun EditableComposerDraft.messageParts(
     files: List<ChatAttachmentReference> = attachments.mapNotNull { it.reference },
     trimForSend: Boolean = false,
