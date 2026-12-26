@@ -40,6 +40,19 @@ class ArtifactLinkSaveTest {
     }
 
     @Test
+    fun visibilityRevokedOnSaveClearsBothSiteLinks() = runTest {
+        withSiteEditors { api, favorite, catalog ->
+            api.onVisibility(id) { MockResponse().setResponseCode(404) }
+            favorite.select(ArtifactAudience.PRIVATE)
+            favorite.save()
+            val result = favorite.state.first { !it.busy }
+            assertEquals(ArtifactLinkPhase.Unavailable, result.phase)
+            assertNull(catalog.state.value.confirmed)
+            assertFalse(catalog.state.value.canEdit)
+        }
+    }
+
+    @Test
     fun rejectedRoleChangeKeepsBothLinksUsable() = runTest {
         withSiteEditors { api, favorite, catalog ->
             api.onVisibility(id) { request ->
