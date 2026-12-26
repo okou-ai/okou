@@ -102,8 +102,8 @@ internal class PhoneFileSearch(
         val dir = handles[id]
         var truncated = false
         val rules = mutableListOf<JsonObject>()
-        fun rule(file: PhoneDocument, distance: Int) {
-            if (ruleBytes == 0) {
+        fun rule(file: PhoneDocument?, distance: Int) {
+            if (file == null || ruleBytes == 0) {
                 truncated = true
                 return
             }

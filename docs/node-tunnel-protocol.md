@@ -697,10 +697,11 @@ each path and enforces the current folder grant.
     display name and resolve hits using their distinct mount IDs.
   - Both honor readable project `.ignore` and `.gitignore` files, including
     nested rules. Android sees only rules exposed inside granted trees.
-    A provider can hide a rule file entirely. A listed rule file that cannot
-    be read as UTF-8 or exceeds the shared 64 KiB rule budget makes the scan
-    incomplete. Access denial stops the request. Desktop also honors local
-    Git exclusions.
+    A provider can hide a rule file entirely. Android marks the scan
+    incomplete if a listed rule file has an ambiguous name, cannot be read
+    as UTF-8 or exceeds the shared 64 KiB budget. This also applies to rules
+    in parent directories. Access denial stops the request. Desktop also
+    honors local Git exclusions.
   - Snapshots stay in memory for up to five desktop workspaces or two per
     Android host. After 30 seconds desktop refreshes in the background and
     Android rebuilds on the requesting transfer. Android rechecks current

@@ -554,6 +554,28 @@ internal class PhoneFilesTest {
     }
 
     @Test
+    fun ambiguousIgnoreFilesMakeBothRootAndNestedSearchIncomplete() = runTest {
+        val ignore = File(context.cacheDir, "ambiguous.gitignore").apply { writeText("*.txt") }
+        installProvider(
+            ignore = ignore,
+            siblings = listOf(".gitignore" to Document.MIME_TYPE_DIR),
+        )
+        val phone = PhoneFolders({ context }, "test-ambiguous-ignore")
+        val path = "/${phone.addReadOnly(tree)}"
+        phone.activate(Long.MAX_VALUE)
+        val session = checkNotNull(phone.session)
+        try {
+            for (workspace in listOf(path, "$path/Reports")) {
+                val page = session.search(workspace).page().body
+                assertTrue(page.getValue("truncated").jsonPrimitive.boolean)
+                assertTrue(page.getValue("rules").jsonArray.isEmpty())
+            }
+        } finally {
+            phone.deactivate()
+        }
+    }
+
+    @Test
     fun directAccessStillChecksForDuplicatesBeyondTheSearchBudget() = runTest {
         val archive = "Archive" to Document.MIME_TYPE_DIR
         // Reports, Archive, then enough files to fill the budget and the one-row lookahead.

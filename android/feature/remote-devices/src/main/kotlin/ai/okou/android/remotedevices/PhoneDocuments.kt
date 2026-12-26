@@ -157,7 +157,7 @@ internal class DocumentTree(
     private fun child(
         parent: PhoneDocument,
         name: String,
-        rules: ((PhoneDocument) -> Unit)? = null,
+        rules: ((PhoneDocument?) -> Unit)? = null,
     ): PhoneDocument? {
         // Resolve the exact child and collect ancestor rules from the same cursor.
         // Keep at most two rows per name so ambiguous siblings cannot supply rules.
@@ -179,22 +179,23 @@ internal class DocumentTree(
         val child = matches.firstOrNull() ?: return null
         if (child.uri == root || !contains(child.uri)) throw SecurityException()
         if (rules != null) {
-            for (row in rows) {
-                if (
-                    !row.directory &&
-                        isIgnoreFile(row.name) &&
-                        rows.count { it.name == row.name } == 1
-                )
-                    rules(row)
+            for ((title, siblings) in rows.groupBy { it.name }) {
+                if (isIgnoreFile(title) && siblings.any { !it.directory }) {
+                    rules(siblings.singleOrNull())
+                }
             }
         }
         return child
     }
 
-    fun resolve(parts: List<String>, rules: ((PhoneDocument, Int) -> Unit)? = null): PhoneDocument =
+    // A null rule means its name was ambiguous. The requested child can still be unique.
+    fun resolve(
+        parts: List<String>,
+        rules: ((PhoneDocument?, Int) -> Unit)? = null,
+    ): PhoneDocument =
         parts.foldIndexed(directory()) { index, parent, part ->
             val collect = rules?.let { read ->
-                { file: PhoneDocument -> read(file, parts.size - index) }
+                { file: PhoneDocument? -> read(file, parts.size - index) }
             }
             child(parent, part, collect) ?: throw FileNotFoundException()
         }
