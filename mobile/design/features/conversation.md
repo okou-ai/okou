@@ -760,22 +760,39 @@ Currently implemented on Android. Opens from the `⋮` overflow via
 [360ms slide-over](../shared/motion.md#page-transitions-and-predictive-back)
 (`768dp` cap) using
 [segmented list groups](../shared/components.md#list-rows-and-segmented-lists)
-(`44dp` leading tile with `27%` corners, `16dp` trailing chevron) in section
-order: `Artifacts`
+(`44dp` leading tile with `27%` corners, `16dp` trailing chevron). Show `Artifacts`
 (newest-first with tail pagination and the same
 [live updates](artifacts.md#artifact-catalog) and
 [artifact actions](artifacts.md#favorites-and-deletion) as the directory),
-`Origin`, `Previously triggered workflows`, and `Related chats`. Display
-persisted per-chat cache immediately and sync on open. Show full empty only when
-every section is confirmed empty (`No artifacts yet` if only Artifacts is
-empty); report section refresh failures on confirmed content via the Resources
-Snackbar without discarding existing rows. Returning from a preview restores the
-opening artifact's position. Keyboard navigation also restores focus to that
-artifact (or the nearest surviving row / Back button if removed).
+then `Origin` for external sources, `Previously triggered workflows`, and
+`Related chats`.
+
+Display this chat's saved resources immediately and sync on open. Show the full
+empty state only when every section is confirmed empty (`No artifacts yet` if
+only Artifacts is empty). If a section refresh fails temporarily, keep its
+confirmed rows visible while the user still has access and report the failure
+in the Resources Snackbar. Returning from a preview restores the opening
+artifact's position. Keyboard navigation also restores focus to that artifact
+(or the nearest surviving row / Back button if removed).
 
 The workflow section reflects earlier triggers in the conversation. A workflow
 can remain here after its automation is removed. When a workflow is created in
 this chat, refresh the visible section using only those earlier references.
+
+In `Related chats`, combine chats created from this conversation with chats
+that exchanged messages with it. Show only chats visible in the workspace.
+Omit a chat if either source marks it unavailable. If this conversation began
+with a forwarded message or a fork, list the source chat first with the
+subtitle `Origin` when available. Show each chat only once. For the remaining
+rows, use the title from each chat's latest activity (creation or last message
+exchanged) and sort by that activity, newest first.
+
+If one source temporarily fails, combine fresh results from the other with any
+still-accessible chats last confirmed by the failed source. If retries fail,
+show `Couldn’t load related chats` once in the Resources Snackbar. If either
+source confirms [loss of access](../shared/state-and-feedback.md#data-patterns),
+clear all rows and saved results for this conversation's `Related chats` and
+show `Related chats are no longer available` in their place.
 
 ## Chat automations
 
@@ -835,6 +852,11 @@ rules deliver here.
   voice playback (`245 × 48` full vs. `136 × 44` compact), and native selection
   `Quote` and `Fork`.
 - On Android:
+  - In `Related chats`, verify that a chat created here and later contacted
+    appears once, ordered by the latest exchange. When one source fails to
+    refresh, check for updated and retained rows together with one Snackbar.
+    Revoke access and check that the notice replaces every row. Reopen
+    `Chat resources` and verify the saved rows stay hidden.
   - Compare a folder-only message and a mixed message with a long file path
     before and after retry; check the same names and types after a draft edit on
     another device, including when the computer is disconnected.
