@@ -285,7 +285,18 @@ def ensure_commit(sha: str, *, deadline: float) -> None:
     if present.returncode == 0:
         return
     run_bytes(
-        ["git", "fetch", "--no-tags", "--depth=1", "--filter=blob:none", "origin", sha],
+        [
+            "git",
+            "-c",
+            "protocol.version=2",
+            "fetch",
+            "--no-tags",
+            "--no-recurse-submodules",
+            "--depth=1",
+            "--filter=blob:none",
+            "origin",
+            sha,
+        ],
         deadline=deadline,
     )
     verify = subprocess.run(
@@ -530,7 +541,7 @@ def verify_candidate(
                 isinstance(pr, dict)
                 and (pr.get("base") or {}).get("ref") == "main"
                 and (pr.get("head") or {}).get("sha") == run_head_sha
-                and (pr.get("head") or {}).get("repo", {}).get("id") == repo_id
+                and ((pr.get("head") or {}).get("repo") or {}).get("id") == repo_id
                 for pr in pulls
             )
             if not matching_pr:

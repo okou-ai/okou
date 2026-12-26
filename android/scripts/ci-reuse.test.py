@@ -850,6 +850,24 @@ class CiReuseResolveTest(unittest.TestCase):
                 "false",
                 None,
             ),
+            (
+                "deleted-fork-null-pr-repo",
+                {
+                    "pull_requests": [
+                        {
+                            "number": 42,
+                            "base": {"ref": "main", "repo": {"id": 1001}},
+                            "head": {
+                                "ref": "feat/android-change",
+                                "sha": self.pr_head,
+                                "repo": None,
+                            },
+                        }
+                    ]
+                },
+                "false",
+                None,
+            ),
             ("api-outage", {}, "false", lambda st: st.__setitem__("fail_all", True)),
         ]
 
