@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.pager.PagerState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -309,10 +307,7 @@ internal fun ZipEntrySequenceScreen(
                         active = active,
                         paging = paging,
                         wideDetail = wideDetail,
-                        saveResult = pageSaveResult,
-                        shareSnackbar = pageSnackbar,
-                        sharing = pageSharing,
-                        opening = pageOpening,
+                        chrome = pageChrome,
                         canExport = active && canExportSettled,
                         onOpenWith = openSettledExternally.takeIf { active },
                         openWithEnabled = export.enabled,
@@ -360,10 +355,7 @@ private fun ZipEntryReadingPage(
     active: Boolean,
     paging: Boolean,
     wideDetail: Boolean,
-    saveResult: ArtifactSaveResult?,
-    shareSnackbar: SnackbarHostState?,
-    sharing: Boolean,
-    opening: Boolean,
+    chrome: ViewerPageChrome,
     canExport: Boolean,
     onOpenWith: (() -> Unit)?,
     openWithEnabled: Boolean,
@@ -378,74 +370,69 @@ private fun ZipEntryReadingPage(
 ) {
     val interactiveActive = active && LocalDestinationInteractive.current
     val showLoading = rememberPreparationSkeleton(active && prepared is ZipEntryPrepared.Loading)
-    val scrollState = rememberScrollState()
     val documentActions =
         if ((prepared as? ZipEntryPrepared.TextReady)?.document?.markdown != null) {
             markdown.actions(active, onFeedback)
         } else null
-    val inspection = prepared.inspection
-    val supportsFindBranch =
+    val handlesFind =
         prepared is ZipEntryPrepared.Loading ||
             prepared is ZipEntryPrepared.TextReady ||
-            inspection is ArtifactContent.Zip
-    if (active && !supportsFindBranch) {
+            prepared is ZipEntryPrepared.Inspected
+    if (active && !handlesFind) {
         DisablePreviewFind(find)
     }
     val icon = entry.shownAs(prepared).iconRes()
-    ArtifactReadingPreviewFrame(
+    ArtifactReadingViewport(
         structured = (prepared as? ZipEntryPrepared.TextReady)?.document?.structured,
         active = active,
         wide = wideDetail,
-        saveResult = saveResult,
-        sharing = sharing,
-        opening = opening,
-        shareSnackbar = shareSnackbar,
-        scrollState = scrollState,
-        archiveDirectory = inspection is ArtifactContent.Zip,
+        chrome = chrome,
         modifier = modifier,
     ) {
         val surface = Modifier.fillMaxWidth().testTag("artifact_preview_surface")
         when (prepared) {
             is ZipEntryPrepared.TextReady ->
-                ArtifactTextPreviewBody(
-                    text = prepared.document.text,
-                    markdown = prepared.document.markdown,
-                    interactiveActive = interactiveActive,
-                    documentActions = documentActions,
-                    modifier = surface,
-                    structured = prepared.document.structured,
-                    truncation = prepared.document.truncation,
-                    canExport = canExport,
-                    onCopyFeedback = onFeedback,
-                    active = active,
-                    find = find,
-                )
-            is ZipEntryPrepared.FileReady ->
-                if (entry.kind == ZipEntryKind.Audio) {
-                    AudioMediaPreview(
-                        source = ViewerMediaSource.Local(LocalFileState.Ready(prepared.file)),
-                        active = active,
-                        paging = paging,
-                        problem = null,
-                        mediaState = null,
+                ReadingColumn {
+                    ArtifactTextPreviewBody(
+                        text = prepared.document.text,
+                        markdown = prepared.document.markdown,
+                        interactiveActive = interactiveActive,
+                        documentActions = documentActions,
                         modifier = surface,
+                        structured = prepared.document.structured,
+                        truncation = prepared.document.truncation,
+                        canExport = canExport,
+                        onCopyFeedback = onFeedback,
+                        active = active,
+                        find = find,
                     )
-                } else {
-                    Box(surface) {
-                        PreviewStatus(
-                            MediaR.string.artifact_preview_unsupported,
-                            onOpenWith = onOpenWith,
-                            openWithEnabled = openWithEnabled,
-                            actionsFocusable = interactiveActive,
-                            icon = icon,
+                }
+            is ZipEntryPrepared.FileReady ->
+                ReadingColumn {
+                    if (entry.kind == ZipEntryKind.Audio) {
+                        AudioMediaPreview(
+                            source = ViewerMediaSource.Local(LocalFileState.Ready(prepared.file)),
+                            active = active,
+                            paging = paging,
+                            problem = null,
+                            mediaState = null,
+                            modifier = surface,
                         )
+                    } else {
+                        Box(surface) {
+                            PreviewStatus(
+                                MediaR.string.artifact_preview_unsupported,
+                                onOpenWith = onOpenWith,
+                                openWithEnabled = openWithEnabled,
+                                actionsFocusable = interactiveActive,
+                                icon = icon,
+                            )
+                        }
                     }
                 }
             is ZipEntryPrepared.Inspected ->
                 FilePreviewBody(
                     content = prepared.preview,
-                    active = active,
-                    modifier = surface,
                     onOpenEntry = { _, index -> onOpenNestedZip(index) },
                     onOpenObject = { _, schema -> onOpenSqliteObject(schema.key) },
                     returnFocusKey = returnFocusKey,
@@ -457,14 +444,14 @@ private fun ZipEntryReadingPage(
                     unsafeLabel = R.string.artifact_zip_entry_unsafe,
                 )
             ZipEntryPrepared.Encrypted ->
-                Box(surface) {
+                ReadingStatus {
                     PreviewStatus(
                         R.string.artifact_zip_entry_encrypted,
                         icon = UiR.drawable.okou_ic_lock,
                     )
                 }
             ZipEntryPrepared.Unsupported ->
-                Box(surface) {
+                ReadingStatus {
                     PreviewStatus(
                         MediaR.string.artifact_preview_unsupported,
                         onOpenWith = onOpenWith,
@@ -474,7 +461,7 @@ private fun ZipEntryReadingPage(
                     )
                 }
             ZipEntryPrepared.TooLarge ->
-                Box(surface) {
+                ReadingStatus {
                     PreviewStatus(
                         R.string.artifact_zip_entry_too_large,
                         onOpenWith = onOpenWith,
@@ -484,11 +471,11 @@ private fun ZipEntryReadingPage(
                     )
                 }
             ZipEntryPrepared.Unsafe ->
-                Box(surface) {
+                ReadingStatus {
                     PreviewStatus(R.string.artifact_zip_entry_unsafe, icon = icon)
                 }
             ZipEntryPrepared.Failed ->
-                Box(surface) {
+                ReadingStatus {
                     PreviewStatus(
                         R.string.artifact_zip_entry_load_failed,
                         icon = icon,
@@ -496,7 +483,7 @@ private fun ZipEntryReadingPage(
                 }
             ZipEntryPrepared.Loading ->
                 if (showLoading) {
-                    Box(surface) {
+                    ReadingStatus {
                         PreviewLoading(
                             Modifier.fillMaxWidth()
                                 .then(

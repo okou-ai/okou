@@ -58,6 +58,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -151,6 +152,7 @@ fun ArtifactZipArchiveBody(
     onReturnFocusConsumed: () -> Unit = {},
     find: PreviewFindController? = null,
     problem: ArtifactProblem? = null,
+    horizontalInset: Dp = 0.dp,
 ) {
     val interactiveActive = active && LocalDestinationInteractive.current
     val currentOnReturnFocusConsumed by rememberUpdatedState(onReturnFocusConsumed)
@@ -199,7 +201,7 @@ fun ArtifactZipArchiveBody(
             bottomInset.contentPadding(
                 top = ReadingTopPadding,
                 bottom = ReadingBottomPadding + LocalViewerCountHeight.current,
-                horizontal = LocalReadingHorizontalInset.current,
+                horizontal = horizontalInset,
             ),
     ) {
         item(key = "summary", contentType = "summary") {
