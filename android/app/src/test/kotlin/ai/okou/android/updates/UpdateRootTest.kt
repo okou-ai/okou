@@ -366,35 +366,36 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
     }
 
     @Test
-    fun detailsKeepKeyboardFocusThroughProgressAndLeaveItOnCloseAfterMoving() =
-        compose.withKeyboardInput {
-            val release = updateRelease("99.0.0")
-            app.fixture.response = UpdateInfo(null, release.copy(minimumSdk = 36))
-            completeCheck()
-            waitForState { it.available }
-            openUpdateDetails()
-            val recheck = CompletableDeferred<Unit>()
-            onIdle {
-                app.fixture.heldCheck = recheck
-                app.fixture.response = UpdateInfo(null, release)
-            }
-            text("Check versions").focusAndEnter()
-            updateDetailText("Checking…").assertIsFocused().assertHasNoClickAction()
-            recheck.signalAndAwait { waitForState { it.canDownload } }
-            updateDetailText("Download update").assertIsFocused().press(Key.Enter)
-            updateDetailText("Preparing…")
-                .assertIsFocused()
-                .assertHasNoClickAction()
-                .press(Key.DirectionLeft)
-            val close = updateDetailText("Close").assertIsFocused()
-            app.fixture.transfer.completeExceptionally(IOException("download failed"))
-            waitForState { it.transfer is UpdateTransfer.Failed }
-            updateDetailText("Retry download").assertIsEnabled()
-            close.assertIsFocused()
+    @KeyboardInput
+    fun detailsKeepKeyboardFocusThroughProgressAndLeaveItOnCloseAfterMoving() {
+        val release = updateRelease("99.0.0")
+        app.fixture.response = UpdateInfo(null, release.copy(minimumSdk = 36))
+        completeCheck()
+        waitForState { it.available }
+        openUpdateDetails()
+        val recheck = CompletableDeferred<Unit>()
+        onIdle {
+            app.fixture.heldCheck = recheck
+            app.fixture.response = UpdateInfo(null, release)
         }
+        text("Check versions").focusAndEnter()
+        updateDetailText("Checking…").assertIsFocused().assertHasNoClickAction()
+        recheck.signalAndAwait { waitForState { it.canDownload } }
+        updateDetailText("Download update").assertIsFocused().press(Key.Enter)
+        updateDetailText("Preparing…")
+            .assertIsFocused()
+            .assertHasNoClickAction()
+            .press(Key.DirectionLeft)
+        val close = updateDetailText("Close").assertIsFocused()
+        app.fixture.transfer.completeExceptionally(IOException("download failed"))
+        waitForState { it.transfer is UpdateTransfer.Failed }
+        updateDetailText("Retry download").assertIsEnabled()
+        close.assertIsFocused()
+    }
 
     @Test
-    fun updateRowRestoresKeyboardFocusAfterClosingDetails() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun updateRowRestoresKeyboardFocusAfterClosingDetails() {
         onIdle {
             (app.authentication as TestAuthentication).state.value = testAuthenticationState()
             app.fixture.response =
@@ -451,48 +452,46 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
     }
 
     @Test
+    @KeyboardInput
     @Config(qualifiers = "en-rUS-w360dp-h640dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun extremelyShortUpdateDetailsKeepTheReaderAndActionsReachableOnFailure() =
-        compose.withKeyboardInput {
-            allowInstallAndDiscoverUpdate()
-            openUpdateDetails()
-            updateDetailsHeading().assertIsDisplayed()
-            withQualifiers("en-rUS-w360dp-h160dp") {
-                withFontScale(2f) {
-                    val header = tag("compact-panel-top-app-bar")
-                    val headerBounds = header.displayedBounds()
-                    val title = updateDetailsHeading().assertIsDisplayed()
-                    val installed = str(UiR.string.updates_fact_installed)
-                    val reader = node(hasScrollAction() and hasAnyDescendant(hasText(installed)))
-                    reader.focus(assertSuccess = false).assertIsFocused()
-                    val scroll =
-                        reader
-                            .fetchSemanticsNode()
-                            .config[SemanticsProperties.VerticalScrollAxisRange]
-                    val initialOffset = scroll.value()
-                    reader.pageScroll(Key.PageDown, scroll) { it > initialOffset }
-                    assertEquals(headerBounds, header.bounds())
-                    reader.pageScroll(Key.PageUp, scroll) { it == initialOffset }
-                    reader.pageScroll(Key.PageDown, scroll) { it > initialOffset }
-                    val readingOffset = scroll.value()
-                    onIdle {
-                        app.fixture.failCheck = true
-                        app.updates.check()
-                    }
-                    val error = detailStr(UiR.string.updates_error_check).assertExists()
-                    assertEquals(readingOffset, scroll.value())
-                    assertEquals(headerBounds, header.bounds())
-                    reader.assertIsFocused()
-                    error.scrollAndAssertDisplayed()
-                    detailStr(UpdatesR.string.updates_download)
-                        .scrollAndAssertDisplayed()
-                        .assertIsEnabled()
-                    detailStr(UiR.string.updates_close).scrollAndAssertDisplayed().performClick()
-                    assertMissing(title)
+    fun extremelyShortUpdateDetailsKeepTheReaderAndActionsReachableOnFailure() {
+        allowInstallAndDiscoverUpdate()
+        openUpdateDetails()
+        updateDetailsHeading().assertIsDisplayed()
+        withQualifiers("en-rUS-w360dp-h160dp") {
+            withFontScale(2f) {
+                val header = tag("compact-panel-top-app-bar")
+                val headerBounds = header.displayedBounds()
+                val title = updateDetailsHeading().assertIsDisplayed()
+                val installed = str(UiR.string.updates_fact_installed)
+                val reader = node(hasScrollAction() and hasAnyDescendant(hasText(installed)))
+                reader.focus(assertSuccess = false).assertIsFocused()
+                val scroll =
+                    reader.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+                val initialOffset = scroll.value()
+                reader.pageScroll(Key.PageDown, scroll) { it > initialOffset }
+                assertEquals(headerBounds, header.bounds())
+                reader.pageScroll(Key.PageUp, scroll) { it == initialOffset }
+                reader.pageScroll(Key.PageDown, scroll) { it > initialOffset }
+                val readingOffset = scroll.value()
+                onIdle {
+                    app.fixture.failCheck = true
+                    app.updates.check()
                 }
+                val error = detailStr(UiR.string.updates_error_check).assertExists()
+                assertEquals(readingOffset, scroll.value())
+                assertEquals(headerBounds, header.bounds())
+                reader.assertIsFocused()
+                error.scrollAndAssertDisplayed()
+                detailStr(UpdatesR.string.updates_download)
+                    .scrollAndAssertDisplayed()
+                    .assertIsEnabled()
+                detailStr(UiR.string.updates_close).scrollAndAssertDisplayed().performClick()
+                assertMissing(title)
             }
         }
+    }
 
     @Test
     @Config(qualifiers = "en-rUS-w360dp-h200dp", fontScale = 1.5f)
@@ -702,7 +701,8 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
     }
 
     @Test
-    fun installFocusFollowsItsSlotUntilTheUserMovesToClose() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun installFocusFollowsItsSlotUntilTheUserMovesToClose() {
         allowInstallAndDiscoverUpdate()
         openUpdateDetails()
 
@@ -802,56 +802,52 @@ internal class RequiredUpdateRootTest : UpdateRootTestFixture() {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w380dp-h320dp")
+    @KeyboardInput
+    @Config(fontScale = 2f, qualifiers = "en-rUS-w380dp-h320dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun aRequiredUpdateCheckFailureKeepsTheReaderPositionAndFocus() =
-        compose.withKeyboardInput(recreate = false) {
-            withFontScale(2f) {
-                val release = updateRelease("99.0.0").copy(minimumSdk = 36)
-                onIdle {
-                    app.fixture.response = UpdateInfo(null, release)
-                    requireUpdate()
-                    completeCheck()
-                }
-                waitForState {
-                    it.required && it.check == UpdateCheck.Checked && it.candidate == release
-                }
-                val heading = strText(UpdatesR.string.updates_required_incompatible)
-                heading.assertIsDisplayed()
-                val actionBounds =
-                    strText(UpdatesR.string.updates_check_compatible).displayedBounds()
-                val reader = node(hasScrollAction())
-                fun outlinePixel() =
-                    reader.pixels().let {
-                        val inset = with(compose.density) { 2.dp.roundToPx() }
-                        it[inset, it.height / 2]
-                    }
-                val unfocusedPixel = outlinePixel()
-                reader.focus(assertSuccess = false).assertIsFocused()
-                assertNotEquals(unfocusedPixel, outlinePixel())
-                val scroll =
-                    reader.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
-                val initialOffset = scroll.value()
-                reader.pageScroll(Key.PageDown, scroll) { it > initialOffset }
-                val installed = installedDetailText()
-                val installedBounds = installed.performScrollTo().displayedBounds()
-                val readingOffset = scroll.value()
-                // The heading scrolls with the facts, so measure it where the reader stopped.
-                val headingBounds = heading.bounds()
-                onIdle {
-                    app.fixture.failCheck = true
-                    app.updates.check()
-                }
-                val error = detailStr(UiR.string.updates_error_check).assertExists()
-                assertEquals(readingOffset, scroll.value())
-                assertEquals(installedBounds, installed.displayedBounds())
-                reader.assertIsFocused()
-                assertEquals(headingBounds, heading.bounds())
-                val actual = strText(UiR.string.updates_retry_check).displayedBounds()
-                assertEquals(actionBounds, actual)
-                error.scrollAndAssertDisplayed()
-            }
+    fun aRequiredUpdateCheckFailureKeepsTheReaderPositionAndFocus() {
+        val release = updateRelease("99.0.0").copy(minimumSdk = 36)
+        onIdle {
+            app.fixture.response = UpdateInfo(null, release)
+            requireUpdate()
+            completeCheck()
         }
+        waitForState {
+            it.required && it.check == UpdateCheck.Checked && it.candidate == release
+        }
+        val heading = strText(UpdatesR.string.updates_required_incompatible)
+        heading.assertIsDisplayed()
+        val actionBounds = strText(UpdatesR.string.updates_check_compatible).displayedBounds()
+        val reader = node(hasScrollAction())
+        fun outlinePixel() =
+            reader.pixels().let {
+                val inset = with(compose.density) { 2.dp.roundToPx() }
+                it[inset, it.height / 2]
+            }
+        val unfocusedPixel = outlinePixel()
+        reader.focus(assertSuccess = false).assertIsFocused()
+        assertNotEquals(unfocusedPixel, outlinePixel())
+        val scroll = reader.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        val initialOffset = scroll.value()
+        reader.pageScroll(Key.PageDown, scroll) { it > initialOffset }
+        val installed = installedDetailText()
+        val installedBounds = installed.performScrollTo().displayedBounds()
+        val readingOffset = scroll.value()
+        // The heading scrolls with the facts, so measure it where the reader stopped.
+        val headingBounds = heading.bounds()
+        onIdle {
+            app.fixture.failCheck = true
+            app.updates.check()
+        }
+        val error = detailStr(UiR.string.updates_error_check).assertExists()
+        assertEquals(readingOffset, scroll.value())
+        assertEquals(installedBounds, installed.displayedBounds())
+        reader.assertIsFocused()
+        assertEquals(headingBounds, heading.bounds())
+        val actual = strText(UiR.string.updates_retry_check).displayedBounds()
+        assertEquals(actionBounds, actual)
+        error.scrollAndAssertDisplayed()
+    }
 
     @Test
     fun requiredPageShowsTheInstalledVersionAndAllowsImmediateCheckAndDownloadRetries() {

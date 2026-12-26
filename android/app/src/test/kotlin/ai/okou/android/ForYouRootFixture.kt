@@ -59,9 +59,7 @@ class ForYouRootApplication : TestOkouApplication() {
 }
 
 @Config(sdk = [35], application = ForYouRootApplication::class)
-internal abstract class ForYouRootFixture(
-    composeConfig: ComposeUiTestConfig = ComposeUiTestConfig(),
-) : MainActivityFixture(composeConfig) {
+internal abstract class ForYouRootFixture : MainActivityFixture() {
     protected val application
         get() = RuntimeEnvironment.getApplication() as ForYouRootApplication
 
@@ -200,6 +198,4 @@ internal abstract class ForYouRootFixture(
         getValue("userMessage").jsonObject.getValue("parts").jsonArray.map { it.jsonObject }
 
     protected fun label(id: Int, vararg args: Any) = str(id, *args)
-
-    protected fun withHardwareKeyboard(run: () -> Unit) = compose.withKeyboardInput(block = run)
 }

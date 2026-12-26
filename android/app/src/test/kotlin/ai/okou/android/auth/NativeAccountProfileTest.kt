@@ -197,46 +197,43 @@ internal class NativeAccountProfileTest : ActivityComposeFixture() {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w320dp-h640dp")
-    fun largeWrappedNameAndSecondAccountKeepAllSessionRowsReachable() =
-        withTestFontScale(2f, recreate = { compose.activityRule.scenario.recreate() }) {
-            val app = compose.activity.application as AccountProfileApplication
-            val name = "Taylor Morgan Cameron Walker"
-            app.profile.value = app.profile.value.copy(firstName = name, username = "taylor")
-            val first = app.accounts.value.first()
-            app.accounts.value = listOf(first, first.copy(id = "two"))
-            compose.setSystemThemedContent { NativeAccountProfile {} }
-            assertTrue(text(name).textLayoutResult().lineCount > 1)
-            for (id in
-                listOf("manageAccount", "security", "switchAccount", "addAccount", "signOut")) {
-                row(id).scrollAndAssertDisplayed().assertHeightIsAtLeast(48.dp)
-            }
+    @Config(fontScale = 2f, qualifiers = "en-rUS-w320dp-h640dp")
+    fun largeWrappedNameAndSecondAccountKeepAllSessionRowsReachable() {
+        val app = compose.activity.application as AccountProfileApplication
+        val name = "Taylor Morgan Cameron Walker"
+        app.profile.value = app.profile.value.copy(firstName = name, username = "taylor")
+        val first = app.accounts.value.first()
+        app.accounts.value = listOf(first, first.copy(id = "two"))
+        compose.setSystemThemedContent { NativeAccountProfile {} }
+        assertTrue(text(name).textLayoutResult().lineCount > 1)
+        for (id in listOf("manageAccount", "security", "switchAccount", "addAccount", "signOut")) {
+            row(id).scrollAndAssertDisplayed().assertHeightIsAtLeast(48.dp)
         }
+    }
 
     @Test
-    @Config(qualifiers = "en-rUS-w320dp-h640dp")
-    fun profileEditorKeepsTheFocusedFieldAndSaveReachableAboveTheKeyboard() =
-        withTestFontScale(2f, recreate = { compose.activityRule.scenario.recreate() }) {
-            compose.setSystemThemedContent { NativeAccountProfile {} }
-            text(compose.activity.getString(ClerkR.string.edit_profile)).scrollAndClick()
-            val field = compose.onAllNodes(hasSetTextAction()).assertCountEquals(2).onLast()
-            field.scrollAndClick().assertIsFocused()
-            val window = compose.onRoot().fetchSemanticsNode().boundsInRoot
-            val imeHeight = with(compose.density) { 320.dp.roundToPx() }
-            onIdle { dispatchImeInsets(compose.activity.window.decorView, imeHeight) }
+    @Config(fontScale = 2f, qualifiers = "en-rUS-w320dp-h640dp")
+    fun profileEditorKeepsTheFocusedFieldAndSaveReachableAboveTheKeyboard() {
+        compose.setSystemThemedContent { NativeAccountProfile {} }
+        text(compose.activity.getString(ClerkR.string.edit_profile)).scrollAndClick()
+        val field = compose.onAllNodes(hasSetTextAction()).assertCountEquals(2).onLast()
+        field.scrollAndClick().assertIsFocused()
+        val window = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        val imeHeight = with(compose.density) { 320.dp.roundToPx() }
+        onIdle { dispatchImeInsets(compose.activity.window.decorView, imeHeight) }
 
-            val save = text(compose.activity.getString(ClerkR.string.save))
-            save.assertIsEnabled().assertHasClickAction()
-            val keyboardTop = window.bottom - imeHeight
-            for (control in listOf(field, save)) {
-                val bounds = control.scrollAndAssertDisplayed().fetchSemanticsNode().boundsInRoot
-                val message = "Clipped target at $bounds"
-                assertTrue(message, bounds.height >= with(compose.density) { 48.dp.toPx() })
-                val diagnostic = "Target at $bounds overlaps keyboard at $keyboardTop"
-                assertTrue(diagnostic, bounds.bottom <= keyboardTop)
-            }
-            field.assertIsFocused()
+        val save = text(compose.activity.getString(ClerkR.string.save))
+        save.assertIsEnabled().assertHasClickAction()
+        val keyboardTop = window.bottom - imeHeight
+        for (control in listOf(field, save)) {
+            val bounds = control.scrollAndAssertDisplayed().fetchSemanticsNode().boundsInRoot
+            val message = "Clipped target at $bounds"
+            assertTrue(message, bounds.height >= with(compose.density) { 48.dp.toPx() })
+            val diagnostic = "Target at $bounds overlaps keyboard at $keyboardTop"
+            assertTrue(diagnostic, bounds.bottom <= keyboardTop)
         }
+        field.assertIsFocused()
+    }
 
     @Test
     @Config(qualifiers = "en-rUS-w640dp-h360dp-land")

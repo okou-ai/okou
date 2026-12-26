@@ -32,48 +32,46 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
     private val refreshFeedback = hasText("Couldn’t refresh. Showing the last loaded connectors.")
 
     @Test
-    @Config(qualifiers = "es-rES-w320dp-h800dp")
+    @KeyboardInput
+    @Config(fontScale = 2f, qualifiers = "es-rES-w320dp-h800dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun largeTextConnectorScopesKeepFullLabelsAndAllowKeyboardNavigationToCategory() =
-        withTouchMode(false) {
-            withTestFontScale(2f, recreate = { compose.activityRule.scenario.recreate() }) {
-                compose.withConnectorHub { _, _ ->
-                    fun assertFullLabelVisible(label: String) {
-                        val labelNode = unmergedText(label)
-                        val layout = labelNode.textLayoutResult()
-                        assertEquals(1, layout.lineCount)
-                        assertEquals(label.length, layout.getLineEnd(0, visibleEnd = true))
-                        assertFalse(layout.isLineEllipsized(0) || layout.didOverflowHeight)
-                        // The scroll strip can give the semantics paragraph extra layout width.
-                        assertTrue(
-                            "$label extends beyond its text bounds",
-                            layout.getLineLeft(0) >= -1f &&
-                                layout.getLineRight(0) <= layout.size.width + 1f,
-                        )
-                        assertEquals(
-                            "$label is clipped by the scrollable filter strip",
-                            layout.size.width.toFloat(),
-                            labelNode.fetchSemanticsNode().boundsInRoot.width,
-                            1f,
-                        )
-                    }
-                    val connectors = tag("search_type_Connectors").assertIsSelected()
-                    connectors.focus(assertSuccess = false).assertIsFocused()
-                    assertFullLabelVisible("Conectores")
-                    val computers = tag("search_type_Computers")
-                    val filter = node(hasContentDescription("Filtrar conectores"))
-                    connectors.press(Key.DirectionRight)
-                    computers.assertIsFocused()
-                    assertFullLabelVisible("Equipos")
-                    connectors.assertIsSelected()
-                    computers.press(Key.DirectionRight)
-                    filter.assertIsFocused()
-                    connectors.assertIsSelected()
-                    filter.press(Key.DirectionLeft)
-                    connectors.assertIsSelected().assertIsFocused()
-                }
+    fun largeTextConnectorScopesKeepFullLabelsAndAllowKeyboardNavigationToCategory() {
+        compose.withConnectorHub { _, _ ->
+            fun assertFullLabelVisible(label: String) {
+                val labelNode = unmergedText(label)
+                val layout = labelNode.textLayoutResult()
+                assertEquals(1, layout.lineCount)
+                assertEquals(label.length, layout.getLineEnd(0, visibleEnd = true))
+                assertFalse(layout.isLineEllipsized(0) || layout.didOverflowHeight)
+                // The scroll strip can give the semantics paragraph extra layout width.
+                assertTrue(
+                    "$label extends beyond its text bounds",
+                    layout.getLineLeft(0) >= -1f &&
+                        layout.getLineRight(0) <= layout.size.width + 1f,
+                )
+                assertEquals(
+                    "$label is clipped by the scrollable filter strip",
+                    layout.size.width.toFloat(),
+                    labelNode.fetchSemanticsNode().boundsInRoot.width,
+                    1f,
+                )
             }
+            val connectors = tag("search_type_Connectors").assertIsSelected()
+            connectors.focus(assertSuccess = false).assertIsFocused()
+            assertFullLabelVisible("Conectores")
+            val computers = tag("search_type_Computers")
+            val filter = node(hasContentDescription("Filtrar conectores"))
+            connectors.press(Key.DirectionRight)
+            computers.assertIsFocused()
+            assertFullLabelVisible("Equipos")
+            connectors.assertIsSelected()
+            computers.press(Key.DirectionRight)
+            filter.assertIsFocused()
+            connectors.assertIsSelected()
+            filter.press(Key.DirectionLeft)
+            connectors.assertIsSelected().assertIsFocused()
         }
+    }
 
     @Test
     fun searchSkeletonWaitsForDispatchAndDisappearsWhenTheReadIsRetired() =

@@ -264,44 +264,44 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
         }
 
     @Test
-    fun revokedPermissionUpdatesOpenReviewAndDurationMenuSupportsKeyboardNavigation() =
-        compose.withKeyboardInput {
-            val apiFixture = PermissionApi()
-            apiFixture.setGrant("github", "repo:read")
-            apiFixture.setGrant("slack", "messages:read")
-            val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
-            val sent = CopyOnWriteArrayList<SendRequestVariant1>()
-            compose.withConnectorServer(apiFixture) {
-                renderCard(batchRequest(), invalidations = changes) { request ->
-                    sent += request
-                    AcceptedInput(checkNotNull(request.threadId))
-                }
-                openReview()
-                compose.onApprovalText("Continue").assertIsDisplayed()
-                apiFixture.setGrant("github", null)
-                emitChange(changes, ChatChanges(connectorPermissions = true))
-                val allow = hasText("Allow") and hasClickAction()
-                waitAny(allow)
-                assertEquals(emptyList<String>(), apiFixture.writes.toList())
-                assertEquals(0, sent.size)
-                val duration = text("Access duration")
-                duration.scrollAndAssertDisplayed().assertTextContains("24 hours")
-                duration.focus()
-                duration.assertIsFocused().press(Key.Enter)
-                val menu = inTag("workspace_popup")
-                val day = compose.onNode(hasText("24 hours") and menu)
-                day.assertIsFocused().assertIsSelected().press(Key.DirectionDown)
-                val week = compose.onNode(hasText("7 days") and menu)
-                week.assertIsFocused().press(Key.Enter)
-                duration.assertIsFocused().assertTextContains("7 days")
-                duration.press(Key.Enter)
-                week.assertIsFocused().assertIsSelected().press(Key.Escape)
-                duration.assertIsFocused().assertTextContains("7 days")
-                node(allow).clickAndExpect { waitText("Follow-up sent") }
-                assertEquals(listOf("github:7d"), apiFixture.writes.toList())
-                assertEquals(1, sent.size)
+    @KeyboardInput
+    fun revokedPermissionUpdatesOpenReviewAndDurationMenuSupportsKeyboardNavigation() {
+        val apiFixture = PermissionApi()
+        apiFixture.setGrant("github", "repo:read")
+        apiFixture.setGrant("slack", "messages:read")
+        val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+        val sent = CopyOnWriteArrayList<SendRequestVariant1>()
+        compose.withConnectorServer(apiFixture) {
+            renderCard(batchRequest(), invalidations = changes) { request ->
+                sent += request
+                AcceptedInput(checkNotNull(request.threadId))
             }
+            openReview()
+            compose.onApprovalText("Continue").assertIsDisplayed()
+            apiFixture.setGrant("github", null)
+            emitChange(changes, ChatChanges(connectorPermissions = true))
+            val allow = hasText("Allow") and hasClickAction()
+            waitAny(allow)
+            assertEquals(emptyList<String>(), apiFixture.writes.toList())
+            assertEquals(0, sent.size)
+            val duration = text("Access duration")
+            duration.scrollAndAssertDisplayed().assertTextContains("24 hours")
+            duration.focus()
+            duration.assertIsFocused().press(Key.Enter)
+            val menu = inTag("workspace_popup")
+            val day = compose.onNode(hasText("24 hours") and menu)
+            day.assertIsFocused().assertIsSelected().press(Key.DirectionDown)
+            val week = compose.onNode(hasText("7 days") and menu)
+            week.assertIsFocused().press(Key.Enter)
+            duration.assertIsFocused().assertTextContains("7 days")
+            duration.press(Key.Enter)
+            week.assertIsFocused().assertIsSelected().press(Key.Escape)
+            duration.assertIsFocused().assertTextContains("7 days")
+            node(allow).clickAndExpect { waitText("Follow-up sent") }
+            assertEquals(listOf("github:7d"), apiFixture.writes.toList())
+            assertEquals(1, sent.size)
         }
+    }
 
     @Test
     fun pausedReviewKeepsDurationAndRefreshesPermissionsWithoutItsCard() {
@@ -706,7 +706,7 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
             return when {
                 url.encodedPath.startsWith("/api/connector-catalog/") &&
                     url.encodedPath.endsWith("/permissions") -> {
-                    if (failReads) return MockResponse().setResponseCode(503)
+                    if (failReads) return httpStatusResponse(503, retryAfter = "0")
                     val slug = url.pathSegments[2]
                     val label = if (slug == "github") "GitHub" else "Slack"
                     val permission = if (slug == "github") "repo:read" else "messages:read"
@@ -736,7 +736,7 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
         }
 
         private fun rules(slug: String): MockResponse {
-            if (failReads) return MockResponse().setResponseCode(503)
+            if (failReads) return httpStatusResponse(503, retryAfter = "0")
             if (slug == missingGrantTarget) return MockResponse().setResponseCode(404)
             val permission = grants[slug]
             val values =

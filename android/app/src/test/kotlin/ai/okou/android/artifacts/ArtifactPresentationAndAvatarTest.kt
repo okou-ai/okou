@@ -153,8 +153,9 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
         }
 
     @Test
+    @KeyboardInput
     fun sequencePresentationBrowserReturnSuppressesPagingEntryFocusAfterRestore() =
-        withSlidesFixture(nonTouchMode = true, includeImage = true) { env ->
+        withSlidesFixture(includeImage = true) { env ->
             val restoration = StateRestorationTester(compose)
             restoration.setContent { SlidesSequenceHost(env, backLabel = UiR.string.okou_back) }
             waitForMoreActions()
@@ -242,8 +243,9 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
     }
 
     @Test
+    @KeyboardInput
     fun sequencePresentationBrowserReturnShowsDeniedStateAfterRestoreAccessLoss() =
-        withSlidesFixture(nonTouchMode = true, includeImage = true) { env ->
+        withSlidesFixture(includeImage = true) { env ->
             val restoration = StateRestorationTester(compose)
             restoration.setContent { SlidesSequenceHost(env) }
             val moreActions = waitForMoreActions()
@@ -300,8 +302,9 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
         }
 
     @Test
+    @KeyboardInput
     fun standalonePresentationFillsViewportRestoresBrowserFocusAndHandlesAccessLoss() =
-        withSlidesFixture(nonTouchMode = true) { env ->
+        withSlidesFixture { env ->
             compose.setContent { SlidesSequenceHost(env, standalone = true) }
             val moreActions = waitForMoreActions()
             compose.waitUntil(5_000) { activeWebView() != null }
@@ -745,42 +748,37 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
     }
 
     private fun withSlidesFixture(
-        nonTouchMode: Boolean = false,
         includeImage: Boolean = false,
         block: (SlidesEnv) -> Unit,
     ) {
-        val runFixture = {
-            ChatListApiFixture().use { api ->
-                compose.withViewModelStore { viewModels ->
-                    val fixture = ArtifactApiFixture(api).apply { install() }
-                    val slides = fixture.slides.asItem(Kind.Presentation)
-                    val entries =
-                        if (includeImage) {
-                            listOf(
-                                slides.previewEntry(),
-                                fixture.image.asItem(Kind.Image).previewEntry(),
-                            )
-                        } else listOf(slides.previewEntry())
-                    val visit = ArtifactPreviewVisit(threadId = null, entries = entries, start = 0)
-                    val model =
-                        createCatalogModel(viewModels, api) {
-                            if (includeImage) showArtifactVisit(visit)
-                            else select(slides.id, slides)
-                        }
-                    val slidesEnv =
-                        SlidesEnv(
-                            api,
-                            slides,
-                            visit,
-                            model,
-                            TestLifecycleOwner(Lifecycle.State.RESUMED),
-                            ArtifactPageState(selectedId = slides.id),
+        ChatListApiFixture().use { api ->
+            compose.withViewModelStore { viewModels ->
+                val fixture = ArtifactApiFixture(api).apply { install() }
+                val slides = fixture.slides.asItem(Kind.Presentation)
+                val entries =
+                    if (includeImage) {
+                        listOf(
+                            slides.previewEntry(),
+                            fixture.image.asItem(Kind.Image).previewEntry(),
                         )
-                    block(slidesEnv)
-                }
+                    } else listOf(slides.previewEntry())
+                val visit = ArtifactPreviewVisit(threadId = null, entries = entries, start = 0)
+                val model =
+                    createCatalogModel(viewModels, api) {
+                        if (includeImage) showArtifactVisit(visit) else select(slides.id, slides)
+                    }
+                val slidesEnv =
+                    SlidesEnv(
+                        api,
+                        slides,
+                        visit,
+                        model,
+                        TestLifecycleOwner(Lifecycle.State.RESUMED),
+                        ArtifactPageState(selectedId = slides.id),
+                    )
+                block(slidesEnv)
             }
         }
-        if (nonTouchMode) compose.withKeyboardInput(block = runFixture) else runFixture()
     }
 
     @Composable

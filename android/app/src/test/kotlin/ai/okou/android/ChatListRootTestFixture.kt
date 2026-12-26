@@ -4,7 +4,6 @@ import ai.okou.android.ChatListApiFixture as ChatApi
 import ai.okou.android.chat.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.lifecycle.viewModelScope
 import java.util.concurrent.*
 import java.util.concurrent.atomic.*
@@ -40,10 +39,9 @@ class ChatListDraftApplication : ChatListApplication() {
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
-internal abstract class ChatListRootTestFixture : MainActivityComposeFixture {
+internal abstract class ChatListRootTestFixture : MainActivityFixture() {
     protected val motion = TestMotionDurationScale()
-    @get:Rule
-    override val compose = createAndroidComposeRule<MainActivity>(ComposeUiTestConfig(motion))
+    override val composeEffectContext = motion
     private var chatJob: Job? = null
     private var historyJob: Job? = null
     internal val chatApp: ChatListApplication
@@ -152,11 +150,6 @@ internal fun ChatApi.installProjectMoveCommand(
     }
 
 internal fun RecordedRequest.queryParam(name: String) = requestUrl?.queryParameter(name)
-
-internal inline fun ChatListRootTestFixture.withKeyboardMode(
-    recreate: Boolean = true,
-    block: (ChatListApplication) -> Unit,
-) = compose.withKeyboardInput(recreate) { block(chatApp) }
 
 internal inline fun ChatListRootTestFixture.withManualClock(block: () -> Unit) =
     compose.runWithManualClock(block)

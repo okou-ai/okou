@@ -460,7 +460,8 @@ internal class OkouAppTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun settingsReturnUsesTheCurrentModeEvenWhenAnUpdateArrives() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun settingsReturnUsesTheCurrentModeEvenWhenAnUpdateArrives() {
         var mode by mutableStateOf(InputMode.Keyboard)
         var update by mutableStateOf<UpdateUiState?>(null)
         render(updateState = { update }, inputModeManager = testInputModeManager({ mode }))
@@ -506,8 +507,9 @@ internal class OkouAppTest : ActivityComposeFixture() {
     }
 
     @Test
+    @KeyboardInput
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun availableUpdatePreservesTheFilterMenuAndProjectFocus() = compose.withKeyboardInput {
+    fun availableUpdatePreservesTheFilterMenuAndProjectFocus() {
         var update by mutableStateOf<UpdateUiState?>(null)
         render(updateState = { update }, namePresentation = WorkspaceNamePresentation())
         desc("Settings").assertDisplayedAndEnabled()
@@ -843,24 +845,24 @@ internal class OkouAppTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun switchingToTouchKeepsFindSelectionAndSkipsTheChatActionReturn() =
-        compose.withKeyboardInput {
-            var mode by mutableStateOf(InputMode.Keyboard)
-            val chatService = SingleChatTestService()
-            render(chatService = chatService, inputModeManager = testInputModeManager({ mode }))
-            awaitLabel("Personal chat", 5_000).clickAndExpect { waitDesc("Chat actions", 5_000) }
-            val actions = desc("Chat actions")
-            actions.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
-            text("Find messages").performClick()
-            val query = tag("conversation_find_query").assertIsFocused()
-            query.performTextReplacement("meeting")
-            query.performTextInputSelection(TextRange(1, 4))
-            onIdle { mode = InputMode.Touch }
-            assertEquals(TextRange(1, 4), query.assertIsFocused().selectionRange())
-            clickBackAndExpect { actions.assertIsDisplayed().assertIsNotFocused() }
-            onIdle { mode = InputMode.Keyboard }
-            actions.assertIsNotFocused()
-        }
+    @KeyboardInput
+    fun switchingToTouchKeepsFindSelectionAndSkipsTheChatActionReturn() {
+        var mode by mutableStateOf(InputMode.Keyboard)
+        val chatService = SingleChatTestService()
+        render(chatService = chatService, inputModeManager = testInputModeManager({ mode }))
+        awaitLabel("Personal chat", 5_000).clickAndExpect { waitDesc("Chat actions", 5_000) }
+        val actions = desc("Chat actions")
+        actions.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
+        text("Find messages").performClick()
+        val query = tag("conversation_find_query").assertIsFocused()
+        query.performTextReplacement("meeting")
+        query.performTextInputSelection(TextRange(1, 4))
+        onIdle { mode = InputMode.Touch }
+        assertEquals(TextRange(1, 4), query.assertIsFocused().selectionRange())
+        clickBackAndExpect { actions.assertIsDisplayed().assertIsNotFocused() }
+        onIdle { mode = InputMode.Keyboard }
+        actions.assertIsNotFocused()
+    }
 
     @Test
     fun unreadyWorkspaceConversationOmitsOpenBrowserMenuAction() {

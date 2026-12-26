@@ -213,7 +213,8 @@ internal class SentAttachmentTest : ActivityFileFixture() {
     }
 
     @Test
-    fun keyboardRetryReturnsFocusToTheImageWithoutOpeningIt() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun keyboardRetryReturnsFocusToTheImageWithoutOpeningIt() {
         withFiles { _, model ->
             val row = ConversationMessage(message(part))
             val actions = actions(model) { error("Retry opened the viewer") }
@@ -231,39 +232,39 @@ internal class SentAttachmentTest : ActivityFileFixture() {
     }
 
     @Test
-    fun keyboardReturnKeepsFocusOnTheMessageWhenOnlyTheFilenameRemains() =
-        compose.withKeyboardInput {
-            withFiles { _, model ->
-                denied.set(false)
-                var row by mutableStateOf(ConversationMessage(message(part)))
-                var openedKey: String? = null
-                var restoreKey by mutableStateOf<String?>(null)
-                compose.setOkouContent {
-                    val chatArtifactActions =
-                        ChatArtifactActions(
-                                open = { _, key -> openedKey = key },
-                                restoreKey = restoreKey,
-                                restored = { restoreKey = null },
-                                images = model.inlineImages,
-                                threadId = CHAT_PERSONAL,
-                            )
-                            .toConversationPresentation()
-                    ConversationMessageRow(row, chatArtifactActions)
-                }
-                waitExists(hasTestTag("chat_attachment_image_content"), useUnmergedTree = true)
-                val tile = desc(marked.filename)
-                tile.focus()
-                tile.press(Key.Enter)
-                compose.runOnIdle {
-                    row = ConversationMessage(message(part.replace("\"marked\"", "null")))
-                    restoreKey = checkNotNull(openedKey)
-                }
-                text(original.filename).assertHasNoClickAction()
-                compose.expectAfterIdle { assertNull(restoreKey) }
-                tag("message_body_${row.message.id}", useUnmergedTree = true).assertIsFocused()
-                assertEquals(listOf(marked.id), requests.toList())
+    @KeyboardInput
+    fun keyboardReturnKeepsFocusOnTheMessageWhenOnlyTheFilenameRemains() {
+        withFiles { _, model ->
+            denied.set(false)
+            var row by mutableStateOf(ConversationMessage(message(part)))
+            var openedKey: String? = null
+            var restoreKey by mutableStateOf<String?>(null)
+            compose.setOkouContent {
+                val chatArtifactActions =
+                    ChatArtifactActions(
+                            open = { _, key -> openedKey = key },
+                            restoreKey = restoreKey,
+                            restored = { restoreKey = null },
+                            images = model.inlineImages,
+                            threadId = CHAT_PERSONAL,
+                        )
+                        .toConversationPresentation()
+                ConversationMessageRow(row, chatArtifactActions)
             }
+            waitExists(hasTestTag("chat_attachment_image_content"), useUnmergedTree = true)
+            val tile = desc(marked.filename)
+            tile.focus()
+            tile.press(Key.Enter)
+            compose.runOnIdle {
+                row = ConversationMessage(message(part.replace("\"marked\"", "null")))
+                restoreKey = checkNotNull(openedKey)
+            }
+            text(original.filename).assertHasNoClickAction()
+            compose.expectAfterIdle { assertNull(restoreKey) }
+            tag("message_body_${row.message.id}", useUnmergedTree = true).assertIsFocused()
+            assertEquals(listOf(marked.id), requests.toList())
         }
+    }
 
     private fun showGallery(
         model: CatalogModel,

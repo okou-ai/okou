@@ -62,7 +62,8 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun longReplyKeepsItsCopyHeaderAndRestoresTheFullCodeTrigger() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun longReplyKeepsItsCopyHeaderAndRestoresTheFullCodeTrigger() {
         val original =
             "\tval title = \"Release checklist\" // " +
                 "Release plan and environment review ".repeat(7) +
@@ -210,7 +211,8 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun indentedCodeOpensTheWholeBlockAndReturnsToTheCard() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun indentedCodeOpensTheWholeBlockAndReturnsToTheCard() {
         val source = (1..13).joinToString("\n") { "entry $it" }
         startChat(settled(source.prependIndent("    ")))
         awaitText("Showing 12 / 13 lines")
@@ -224,7 +226,8 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun closingTheMermaidViewerRestoresItsReplyFocus() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun closingTheMermaidViewerRestoresItsReplyFocus() {
         startChat(settled("```mermaid\n${conversationMermaidExamples.getValue("state")}\n```"))
         val diagram = hasTestTag("conversation_mermaid_preview")
         awaitMatch(diagram).performClick()

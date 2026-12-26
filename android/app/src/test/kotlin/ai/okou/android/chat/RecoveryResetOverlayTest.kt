@@ -326,7 +326,8 @@ internal class RecoveryResetOverlayTest : CodexResetCardFixture() {
         }
 
     @Test
-    fun recoveryCheckOriginalResetRetainsKeyboardFocusWhileChecking() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun recoveryCheckOriginalResetRetainsKeyboardFocusWhileChecking() {
         withLatchGate { enteredRetry, releaseRetry ->
             val retry = gatedReset(enteredRetry, releaseRetry, outcome = "alreadyRedeemed")
             withMountedHarness(
@@ -400,7 +401,11 @@ internal class RecoveryResetOverlayTest : CodexResetCardFixture() {
             failureReason = "insufficient_credits",
             includeOverlay = false,
             onOpenCredits = { openedCredits++ },
-            setup = { it.readStatus = 503 },
+            wrapApi = { api ->
+                api.interceptCommandPath("/api/billing/status", "GET") {
+                    errorResponse("UNAVAILABLE", "Unavailable", 503).setHeader("Retry-After", "0")
+                }
+            },
         ) {
             compose.waitForCardText("Recovery options are unavailable.")
             text("Recovery options are unavailable.").assertIsDisplayed().assert(politeLiveRegion)
@@ -409,7 +414,8 @@ internal class RecoveryResetOverlayTest : CodexResetCardFixture() {
     }
 
     @Test
-    fun initialRecoveryResetRetainsKeyboardFocusWhileResetting() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun initialRecoveryResetRetainsKeyboardFocusWhileResetting() {
         withLatchGate { enteredReset, releaseReset ->
             val reset = gatedReset(enteredReset, releaseReset)
             withMountedHarness(setup = { it.reset = { reset() } }) { harness ->
@@ -445,7 +451,8 @@ internal class RecoveryResetOverlayTest : CodexResetCardFixture() {
     }
 
     @Test
-    fun continueAfterNoCreditHidesStaleNoCreditErrorWhilePreparing() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun continueAfterNoCreditHidesStaleNoCreditErrorWhilePreparing() {
         withLatchGate { enteredValidate, releaseValidate ->
             var gateValidate = false
             withMountedHarness(
@@ -720,7 +727,8 @@ internal class RecoveryResetOverlayTest : CodexResetCardFixture() {
         }
 
     @Test
-    fun retryResetRetainsKeyboardFocusWhileApplying() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun retryResetRetainsKeyboardFocusWhileApplying() {
         withGatedResetFixture { fixture, retryEntered, releaseRetry ->
             val writes = AtomicInteger()
             val retry = gatedReset(retryEntered, releaseRetry, outcome = "alreadyRedeemed")

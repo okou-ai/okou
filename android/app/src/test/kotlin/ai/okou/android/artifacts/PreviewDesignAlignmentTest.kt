@@ -142,51 +142,51 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
         File(temporary.root, name).apply { writeBytes(bytes) }
 
     @Test
-    fun audioBufferingKeepsControlsMountedPreservesFocusAndShowsBufferingRingAfter250ms() =
-        compose.withKeyboardInput {
-            withFakeMediaPlayers(FakeMediaPlayerRegistry(autoReady = false), manualClock = true) {
-                players ->
-                val url = "https://cdn.example.test/briefing.mp3"
-                val source = mediaArtifactSource("aud-1", "Briefing", url, video = false)
-                setInteractiveContent(withLifecycle = true) {
-                    Column(Modifier.padding(horizontal = 16.dp)) {
-                        AudioArtifactPreview(
-                            source,
-                            active = true,
-                            playerOpened = remember { mutableStateOf(false) },
-                            playbackPosition = remember { mutableLongStateOf(0L) },
-                            onPlaybackFailure = {},
-                        )
-                    }
+    @KeyboardInput
+    fun audioBufferingKeepsControlsMountedPreservesFocusAndShowsBufferingRingAfter250ms() {
+        withFakeMediaPlayers(FakeMediaPlayerRegistry(autoReady = false), manualClock = true) {
+            players ->
+            val url = "https://cdn.example.test/briefing.mp3"
+            val source = mediaArtifactSource("aud-1", "Briefing", url, video = false)
+            setInteractiveContent(withLifecycle = true) {
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                    AudioArtifactPreview(
+                        source,
+                        active = true,
+                        playerOpened = remember { mutableStateOf(false) },
+                        playbackPosition = remember { mutableLongStateOf(0L) },
+                        onPlaybackFailure = {},
+                    )
                 }
-                advanceFrameAndIdle()
-                desc(string(MediaR.string.artifact_play)).performClick()
-                advanceAndIdle(100L)
-                val pauseButton = desc(string(MediaR.string.artifact_pause))
-                pauseButton.assertIsDisplayed()
-                pauseButton.focus()
-                pauseButton.assertIsFocused()
-                val boundsBefore = tag("artifact_audio_player").bounds()
-                tag("artifact_audio_buffering").assertDoesNotExist()
-                advanceAndIdle(250L)
-                val contentDescription = string(MediaR.string.artifact_preview_loading)
-                assertPoliteLiveRegion("artifact_audio_buffering", contentDescription)
-                val bufferingNode = tag("artifact_audio_buffering").fetchSemanticsNode()
-                val pauseNode = pauseButton.fetchSemanticsNode()
-                val slotSiblings = checkNotNull(pauseNode.parent).children.map { it.id }
-                assertTrue(
-                    "Expected buffering indicator behind Play/Pause for TalkBack Explore-by-Touch",
-                    slotSiblings.indexOf(bufferingNode.id) in
-                        0 until slotSiblings.indexOf(pauseNode.id),
-                )
-                pauseButton.assertDisplayedAndFocused()
-                desc(string(MediaR.string.artifact_play_media)).assertIsDisplayed()
-                assertEquals(boundsBefore, tag("artifact_audio_player").bounds())
-                pauseButton.performClick()
-                advanceFrameAndIdle()
-                assertFalse(checkNotNull(players.current).playWhenReady)
             }
+            advanceFrameAndIdle()
+            desc(string(MediaR.string.artifact_play)).performClick()
+            advanceAndIdle(100L)
+            val pauseButton = desc(string(MediaR.string.artifact_pause))
+            pauseButton.assertIsDisplayed()
+            pauseButton.focus()
+            pauseButton.assertIsFocused()
+            val boundsBefore = tag("artifact_audio_player").bounds()
+            tag("artifact_audio_buffering").assertDoesNotExist()
+            advanceAndIdle(250L)
+            val contentDescription = string(MediaR.string.artifact_preview_loading)
+            assertPoliteLiveRegion("artifact_audio_buffering", contentDescription)
+            val bufferingNode = tag("artifact_audio_buffering").fetchSemanticsNode()
+            val pauseNode = pauseButton.fetchSemanticsNode()
+            val slotSiblings = checkNotNull(pauseNode.parent).children.map { it.id }
+            assertTrue(
+                "Expected buffering indicator behind Play/Pause for TalkBack Explore-by-Touch",
+                slotSiblings.indexOf(bufferingNode.id) in
+                    0 until slotSiblings.indexOf(pauseNode.id),
+            )
+            pauseButton.assertDisplayedAndFocused()
+            desc(string(MediaR.string.artifact_play_media)).assertIsDisplayed()
+            assertEquals(boundsBefore, tag("artifact_audio_player").bounds())
+            pauseButton.performClick()
+            advanceFrameAndIdle()
+            assertFalse(checkNotNull(players.current).playWhenReady)
         }
+    }
 
     @Test
     fun videoEdgeOverlayRendersAboveControlsBarWithoutOverlapAt200PercentFontScale() =

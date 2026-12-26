@@ -208,8 +208,9 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
     }
 
     @Test
+    @KeyboardInput
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun pagesReplyImagesInOrderAndRefocusesTheOpeningOccurrence() = compose.withKeyboardInput {
+    fun pagesReplyImagesInOrderAndRefocusesTheOpeningOccurrence() {
         val _ = installInlineImage {
             val ready = "/artifacts/$readyReference"
             val second = "/artifacts/$earlierReference"
@@ -422,7 +423,8 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
     }
 
     @Test
-    fun hiddenImageLoadsAndGetsFocusOnlyWhenTheFindResultOpens() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun hiddenImageLoadsAndGetsFocusOnlyWhenTheFindResultOpens() {
         val fixture = installInlineImage(earlier = true)
         awaitText("The release is ready for review.")
         awaitAnyMatch(hasContentDescription(fixture.readyAlt) and noImageState).assertIsDisplayed()
@@ -499,7 +501,8 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
     }
 
     @Test
-    fun linkedImageOpensTheViewerAndRestoresKeyboardFocus() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun linkedImageOpensTheViewerAndRestoresKeyboardFocus() {
         val fixture = installInlineImage {
             "[![Open comparison](/artifacts/$readyReference)](/artifacts/$earlierReference)"
         }

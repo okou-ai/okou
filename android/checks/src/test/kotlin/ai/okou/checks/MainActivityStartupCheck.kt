@@ -2,58 +2,67 @@ package ai.okou.checks
 
 import org.jetbrains.kotlin.psi.*
 
-/** Only the app's MainActivity fixtures launch the full UI before the test body runs. */
-internal fun startupViolations(
-    sources: List<Pair<String, KtFile>>,
-    keyboardBaseline: Set<String>,
-): List<String> {
+internal fun startupViolations(sources: List<Pair<String, KtFile>>): List<String> {
     val errors = mutableListOf<String>()
-    val remaining = keyboardBaseline.toMutableSet()
-    val classes = sources.flatMap { (path, file) ->
-        file.declarations.filterIsInstance<KtClass>().map { path to it }
-    }
     // Some suites inherit the rule through multiple fixtures in separate files.
-    val fixtures = mutableSetOf("MainActivityComposeFixture")
-    fun KtClass.usesMainActivity() = superTypeListEntries.any {
+    val classes = sources.flatMap { (_, file) -> file.declarations.filterIsInstance<KtClass>() }
+    val fixtures = mutableSetOf("ActivityLaunchFixture")
+    fun KtClass.usesLaunchRule() = superTypeListEntries.any {
         (it.typeReference?.typeElement as? KtUserType)?.referencedName in fixtures
     }
     do {
         val previous = fixtures.size
-        for ((_, klass) in classes) {
-            if (klass.usesMainActivity()) klass.name?.let(fixtures::add)
+        for (klass in classes) {
+            if (klass.usesLaunchRule()) klass.name?.let(fixtures::add)
         }
     } while (fixtures.size != previous)
 
-    for ((path, klass) in classes) {
-        if (!klass.usesMainActivity()) continue
-        for (test in klass.declarations.filterIsInstance<KtNamedFunction>()) {
-            if (test.annotationEntries.none { it.shortName?.asString() == "Test" }) continue
-            val call = test.setupCall() ?: continue
-            val method = checkNotNull(test.fqName).asString()
+    for ((path, file) in sources) {
+        fun report(method: KtNamedFunction, offset: Int, message: String) {
+            val line = file.viewProvider.document.getLineNumber(offset) + 1
+            errors += "$path:$line: ${method.fqName} $message."
+        }
+
+        fun check(method: KtNamedFunction, usesRule: Boolean) {
+            if (
+                !usesRule &&
+                    method.annotationEntries.any { it.shortName?.asString() == "KeyboardInput" }
+            ) {
+                report(
+                    method,
+                    method.textOffset,
+                    "needs an ActivityLaunchFixture for @KeyboardInput",
+                )
+            }
+            val call = method.bodyExpression.setupCall() ?: return
             val advice =
                 when (call.setup()) {
-                    Setup.KEYBOARD -> {
-                        if (remaining.remove(method)) continue
-                        "Use ComposeUiTestConfig(inputMode = InputMode.Keyboard) on a keyboard fixture"
-                    }
+                    Setup.KEYBOARD ->
+                        "Use @KeyboardInput or InputMode.Keyboard for keyboard tests and the default for touch"
                     Setup.FONT -> "Set @Config(fontScale = ...) on the test"
-                    null -> continue
+                    null -> return
                 }
-            val line =
-                call.containingKtFile.viewProvider.document.getLineNumber(call.textOffset) + 1
-            errors += "$path:$line: $method recreates MainActivity at startup. $advice."
+            report(method, call.textOffset, "recreates the Activity at startup. $advice")
         }
-    }
-    for (method in remaining) {
-        errors += "Remove the resolved entry $method from main-activity-keyboard-startup.txt"
+
+        for (declaration in file.declarations) {
+            when (declaration) {
+                is KtNamedFunction -> check(declaration, false)
+                is KtClass -> {
+                    val usesRule = declaration.usesLaunchRule()
+                    for (method in declaration.declarations.filterIsInstance<KtNamedFunction>()) {
+                        check(method, usesRule)
+                    }
+                }
+            }
+        }
     }
     return errors
 }
 
-// A wrapper around part of a scenario may be testing an actual change of mode.
-private fun KtNamedFunction.setupCall(): KtCallExpression? {
-    val body = bodyExpression
-    val only = if (body is KtBlockExpression) body.statements.singleOrNull() else body
+// Inspect setup wrappers at their definition. Later calls can be genuine transitions.
+private fun KtExpression?.setupCall(): KtCallExpression? {
+    val only = if (this is KtBlockExpression) statements.singleOrNull() else this
     val expression = KtPsiUtil.deparenthesize(only)
     if (expression !is KtDotQualifiedExpression) return expression as? KtCallExpression
     if (!expression.receiverExpression.isFixtureOrMember("compose")) return null
@@ -81,12 +90,30 @@ private fun KtCallExpression.setup(): Setup? {
         return KtPsiUtil.deparenthesize(arg?.getArgumentExpression())
     }
 
+    val body = lambdaArguments.singleOrNull()?.getLambdaExpression()?.bodyExpression
     return when ((calleeExpression as? KtNameReferenceExpression)?.getReferencedName()) {
+        "withTouchMode" -> {
+            val guarded = body?.statements?.singleOrNull() as? KtTryExpression
+            val steps = (guarded?.tryBlock ?: body)?.statements.orEmpty()
+            // Some helpers set the font scale before restarting, then restore it in finally.
+            val first = steps.firstOrNull()
+            val setter = if (first is KtIfExpression) first.then else first
+            val setsScale = (setter as? KtDotQualifiedExpression)?.selectorExpression
+            val restart =
+                if ((setsScale as? KtCallExpression)?.calleeExpression?.text == "setFontScale")
+                    steps.getOrNull(1)
+                else first
+            if (restart.isActivityRestart()) Setup.KEYBOARD else body.setupCall()?.setup()
+        }
+        "releaseLatches",
+        "withQualifiers" ->
+            body?.statements?.dropWhile { it is KtProperty }?.singleOrNull().setupCall()?.setup()
         "withKeyboardInput",
         "withKeyboardMode" ->
             when (argument("recreate", 0)?.text) {
                 null,
                 "true" -> Setup.KEYBOARD
+                "false" -> body.setupCall()?.setup()
                 else -> null
             }
         "withHardwareKeyboard" -> Setup.KEYBOARD
@@ -103,27 +130,30 @@ private fun KtCallExpression.setup(): Setup? {
         "withTestFontScale" ->
             if (
                 argument("scale", 0) is KtConstantExpression &&
-                    argument("recreate", 1).recreatesMainActivity()
+                    argument("recreate", 1).recreatesActivity()
             )
                 Setup.FONT
-            else null
+            else body.setupCall()?.setup()
         else -> null
     }
 }
 
-private fun KtExpression?.recreatesMainActivity(): Boolean {
+private fun KtExpression?.isActivityRestart(): Boolean {
+    val action = KtPsiUtil.deparenthesize(this)
+    val qualified = action as? KtDotQualifiedExpression
+    return (qualified?.selectorExpression ?: action)?.text == "recreate()" &&
+        qualified?.receiverExpression.isFixtureOrMember("compose.activityRule.scenario")
+}
+
+private fun KtExpression?.recreatesActivity(): Boolean {
     val receiver =
         when (this) {
             is KtCallableReferenceExpression -> {
                 if (callableReference.getReferencedName() != "recreate") return false
                 receiverExpression
             }
-            is KtLambdaExpression -> {
-                val action = KtPsiUtil.deparenthesize(bodyExpression?.statements?.singleOrNull())
-                val qualified = action as? KtDotQualifiedExpression
-                if ((qualified?.selectorExpression ?: action)?.text != "recreate()") return false
-                qualified?.receiverExpression
-            }
+            is KtLambdaExpression ->
+                return bodyExpression?.statements?.singleOrNull().isActivityRestart()
             else -> return false
         }
     return receiver.isFixtureOrMember("compose.activityRule.scenario")

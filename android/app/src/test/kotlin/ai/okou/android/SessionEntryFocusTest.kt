@@ -82,7 +82,8 @@ internal class SessionEntryFocusTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun failedSelectionRestoresTheKeyboardRow() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun failedSelectionRestoresTheKeyboardRow() {
         render()
         val row = text("Team 15").performScrollTo().focus(assertSuccess = false)
         row.assertIsFocused().press(Key.Enter)
@@ -94,25 +95,26 @@ internal class SessionEntryFocusTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun touchDuringSelectionKeepsTheReadingPositionWithoutReplayingFocus() =
-        compose.withKeyboardInput {
-            render()
-            val row = text("Team 15").performScrollTo().focus(assertSuccess = false)
-            val top = row.assertDisplayedAndFocused().bounds().top
-            row.press(Key.Enter)
-            text("Preparing workspace…").assertIsDisplayed()
-            onIdle { mode = InputMode.Touch }
-            onIdle {
-                state = picker.copy(generation = 3, entryFailure = SessionEntryFailure.Selection)
-            }
-            assertEquals(top, row.assertIsDisplayed().assertIsNotFocused().bounds().top)
-            onIdle { mode = InputMode.Keyboard }
-            row.assertIsNotFocused()
-            text("Sign out").assertIsNotFocused()
+    @KeyboardInput
+    fun touchDuringSelectionKeepsTheReadingPositionWithoutReplayingFocus() {
+        render()
+        val row = text("Team 15").performScrollTo().focus(assertSuccess = false)
+        val top = row.assertDisplayedAndFocused().bounds().top
+        row.press(Key.Enter)
+        text("Preparing workspace…").assertIsDisplayed()
+        onIdle { mode = InputMode.Touch }
+        onIdle {
+            state = picker.copy(generation = 3, entryFailure = SessionEntryFailure.Selection)
         }
+        assertEquals(top, row.assertIsDisplayed().assertIsNotFocused().bounds().top)
+        onIdle { mode = InputMode.Keyboard }
+        row.assertIsNotFocused()
+        text("Sign out").assertIsNotFocused()
+    }
 
     @Test
-    fun touchWorkspaceSelectionUsesReturnModeAndRetiresMissingRow() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun touchWorkspaceSelectionUsesReturnModeAndRetiresMissingRow() {
         render()
         val row = text("Team 15").performScrollTo()
         val top = row.assertIsDisplayed().bounds().top
@@ -152,7 +154,8 @@ internal class SessionEntryFocusTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun signOutCancellationChecksModeWhenTheWindowReturns() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun signOutCancellationChecksModeWhenTheWindowReturns() {
         render()
         val signOut = text("Sign out").performScrollTo().focus(assertSuccess = false)
         signOut.assertIsFocused().press(Key.Enter)
@@ -173,123 +176,124 @@ internal class SessionEntryFocusTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun signOutCancellationCoversAllInputModesAndDelayedWindowReadiness() =
-        compose.withKeyboardInput {
-            render()
-            val signOut = text("Sign out").performScrollTo()
-            val top = signOut.assertIsDisplayed().bounds().top
+    @KeyboardInput
+    fun signOutCancellationCoversAllInputModesAndDelayedWindowReadiness() {
+        render()
+        val signOut = text("Sign out").performScrollTo()
+        val top = signOut.assertIsDisplayed().bounds().top
 
-            for ((openMode, returnMode) in modeCombinations) {
-                onIdle {
-                    windowFocused = true
-                    focus.clearFocus(force = true)
-                    mode = openMode
-                }
-                if (openMode == InputMode.Keyboard) {
-                    signOut.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
-                } else {
-                    signOut.assertIsNotFocused().performClick()
-                }
-                text("Sign out of Okou?").assertIsDisplayed()
-
-                // Delay window focus across dismissal and switch to the return mode before ready.
-                onIdle { windowFocused = false }
-                text("Cancel").performClick()
-                text("Sign out of Okou?").assertDoesNotExist()
-                signOut.assertIsNotFocused()
-                onIdle { mode = returnMode }
-                signOut.assertIsNotFocused()
-                onIdle { windowFocused = true }
-
-                assertEquals(top, signOut.assertIsDisplayed().bounds().top)
-                if (returnMode == InputMode.Keyboard) {
-                    signOut.assertIsFocused()
-                } else {
-                    signOut.assertIsNotFocused()
-                    onIdle { mode = InputMode.Keyboard }
-                    signOut.assertIsNotFocused()
-                }
-            }
-        }
-
-    @Test
-    fun signOutReturnRetiresWhenConfirmedOriginDisappearsOrAccountChanges() =
-        compose.withKeyboardInput {
-            var signOutCalls = 0
-            render(
-                onSignOut = {
-                    signOutCalls++
-                    state = state.copy(signingOut = true)
-                },
-            )
-            val signOut = text("Sign out").performScrollTo()
-
-            // Confirming sign-out retires cancel focus even if sign-out fails on the same page.
+        for ((openMode, returnMode) in modeCombinations) {
             onIdle {
+                windowFocused = true
                 focus.clearFocus(force = true)
-                mode = InputMode.Touch
+                mode = openMode
             }
-            signOut.performClick()
+            if (openMode == InputMode.Keyboard) {
+                signOut.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
+            } else {
+                signOut.assertIsNotFocused().performClick()
+            }
             text("Sign out of Okou?").assertIsDisplayed()
-            onIdle { mode = InputMode.Keyboard }
-            node(hasText("Sign out") and hasAnyAncestor(isDialog())).performClick()
-            text("Sign out of Okou?").assertDoesNotExist()
-            onIdle { assertEquals(1, signOutCalls) }
-            onIdle {
-                state =
-                    picker.copy(
-                        generation = 2,
-                        signingOut = false,
-                        entryFailure = SessionEntryFailure.SignOut,
-                    )
-            }
-            signOut.performScrollTo().assertIsNotFocused()
 
-            // Leaving to a stage without Sign out retires a pending confirmation and return.
-            onIdle {
-                windowFocused = true
-                mode = InputMode.Touch
-            }
-            signOut.performClick()
-            text("Sign out of Okou?").assertIsDisplayed()
-            onIdle {
-                windowFocused = false
-                state =
-                    SessionUiState(
-                        generation = 3,
-                        stage = SessionStage.LoadingWorkspace,
-                        working = true,
-                        entryPageGeneration = picker.entryPageGeneration,
-                    )
-            }
-            text("Sign out of Okou?").assertDoesNotExist()
-            onIdle {
-                mode = InputMode.Keyboard
-                state = picker.copy(generation = 4)
-                windowFocused = true
-            }
-            text("Sign out of Okou?").assertDoesNotExist()
-            signOut.performScrollTo().assertIsNotFocused()
-
-            // Account replacement (new entryPageGeneration) retires a delayed cancel return.
-            onIdle {
-                windowFocused = true
-                mode = InputMode.Touch
-            }
-            signOut.performClick()
-            text("Sign out of Okou?").assertIsDisplayed()
+            // Delay window focus across dismissal and switch to the return mode before ready.
             onIdle { windowFocused = false }
             text("Cancel").performClick()
-            onIdle {
-                mode = InputMode.Keyboard
-                state = picker.copy(generation = 10, entryPageGeneration = 10)
-                windowFocused = true
+            text("Sign out of Okou?").assertDoesNotExist()
+            signOut.assertIsNotFocused()
+            onIdle { mode = returnMode }
+            signOut.assertIsNotFocused()
+            onIdle { windowFocused = true }
+
+            assertEquals(top, signOut.assertIsDisplayed().bounds().top)
+            if (returnMode == InputMode.Keyboard) {
+                signOut.assertIsFocused()
+            } else {
+                signOut.assertIsNotFocused()
+                onIdle { mode = InputMode.Keyboard }
+                signOut.assertIsNotFocused()
             }
-            signOut.performScrollTo().assertIsNotFocused()
         }
+    }
 
     @Test
-    fun touchSignOutCancelPreservesExternalEditorFocusAndSelection() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun signOutReturnRetiresWhenConfirmedOriginDisappearsOrAccountChanges() {
+        var signOutCalls = 0
+        render(
+            onSignOut = {
+                signOutCalls++
+                state = state.copy(signingOut = true)
+            },
+        )
+        val signOut = text("Sign out").performScrollTo()
+
+        // Confirming sign-out retires cancel focus even if sign-out fails on the same page.
+        onIdle {
+            focus.clearFocus(force = true)
+            mode = InputMode.Touch
+        }
+        signOut.performClick()
+        text("Sign out of Okou?").assertIsDisplayed()
+        onIdle { mode = InputMode.Keyboard }
+        node(hasText("Sign out") and hasAnyAncestor(isDialog())).performClick()
+        text("Sign out of Okou?").assertDoesNotExist()
+        onIdle { assertEquals(1, signOutCalls) }
+        onIdle {
+            state =
+                picker.copy(
+                    generation = 2,
+                    signingOut = false,
+                    entryFailure = SessionEntryFailure.SignOut,
+                )
+        }
+        signOut.performScrollTo().assertIsNotFocused()
+
+        // Leaving to a stage without Sign out retires a pending confirmation and return.
+        onIdle {
+            windowFocused = true
+            mode = InputMode.Touch
+        }
+        signOut.performClick()
+        text("Sign out of Okou?").assertIsDisplayed()
+        onIdle {
+            windowFocused = false
+            state =
+                SessionUiState(
+                    generation = 3,
+                    stage = SessionStage.LoadingWorkspace,
+                    working = true,
+                    entryPageGeneration = picker.entryPageGeneration,
+                )
+        }
+        text("Sign out of Okou?").assertDoesNotExist()
+        onIdle {
+            mode = InputMode.Keyboard
+            state = picker.copy(generation = 4)
+            windowFocused = true
+        }
+        text("Sign out of Okou?").assertDoesNotExist()
+        signOut.performScrollTo().assertIsNotFocused()
+
+        // Account replacement (new entryPageGeneration) retires a delayed cancel return.
+        onIdle {
+            windowFocused = true
+            mode = InputMode.Touch
+        }
+        signOut.performClick()
+        text("Sign out of Okou?").assertIsDisplayed()
+        onIdle { windowFocused = false }
+        text("Cancel").performClick()
+        onIdle {
+            mode = InputMode.Keyboard
+            state = picker.copy(generation = 10, entryPageGeneration = 10)
+            windowFocused = true
+        }
+        signOut.performScrollTo().assertIsNotFocused()
+    }
+
+    @Test
+    @KeyboardInput
+    fun touchSignOutCancelPreservesExternalEditorFocusAndSelection() {
         render(includeExternalEditor = true)
         onIdle { mode = InputMode.Touch }
         val editor = tag("external_editor")

@@ -122,25 +122,25 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
     }
 
     @Test
+    @KeyboardInput
     fun keyboardReturnsToTheEditorWhenTheModelMarkDisappears() {
         val _ = startDraftApp { it.modelFixture.planRestricted = true }
-        compose.withKeyboardInput {
-            waitExists(hasText("Personal chat"))
-            text("New Message").performSemanticsAction(SemanticsActions.OnClick)
-            val picker = hasTestTag("model-picker")
-            tag("message_input").performClick().assertIsFocused()
-            val mark = hasTestTag("composer-model") and isEnabled()
-            awaitMatch(mark).performSemanticsAction(SemanticsActions.OnClick)
-            waitExists(picker)
-            tag("chat-model-list").performSemanticsAction(SemanticsActions.OnClick)
-            val okou = hasText("Okou") and isSelectable()
-            awaitMatch(okou).performSemanticsAction(SemanticsActions.OnClick)
-            waitExists(modelRow("Okou"))
-            modelPickerBack().performSemanticsAction(SemanticsActions.OnClick)
-            waitGone(picker)
-            tag("composer-model").assertDoesNotExist()
-            tag("message_input").assertIsFocused()
-        }
+
+        waitExists(hasText("Personal chat"))
+        text("New Message").performSemanticsAction(SemanticsActions.OnClick)
+        val picker = hasTestTag("model-picker")
+        tag("message_input").performClick().assertIsFocused()
+        val mark = hasTestTag("composer-model") and isEnabled()
+        awaitMatch(mark).performSemanticsAction(SemanticsActions.OnClick)
+        waitExists(picker)
+        tag("chat-model-list").performSemanticsAction(SemanticsActions.OnClick)
+        val okou = hasText("Okou") and isSelectable()
+        awaitMatch(okou).performSemanticsAction(SemanticsActions.OnClick)
+        waitExists(modelRow("Okou"))
+        modelPickerBack().performSemanticsAction(SemanticsActions.OnClick)
+        waitGone(picker)
+        tag("composer-model").assertDoesNotExist()
+        tag("message_input").assertIsFocused()
     }
 
     @Test
@@ -166,6 +166,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
     }
 
     @Test
+    @KeyboardInput
     fun modelBackStaysInSameSheetAndDismissClosesDirectlyWithSnackbarHandoff() {
         val _ =
             startDraftApp(releaseSend = true) { app ->
@@ -179,37 +180,36 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
                     else previous(request)
                 }
             }
-        compose.withKeyboardInput {
-            awaitLabel("Personal chat").performClick()
-            val editor = awaitMatch(hasTestTag("message_input") and isEnabled())
-            editor.performClick().assertIsFocused().performTextInput("Model draft")
-            editor.performTextInputSelection(TextRange(5))
-            awaitMatch(hasTestTag("composer-model") and isEnabled()).performClick()
-            waitExists(hasTestTag("chat-model-list") and isEnabled())
-            val sheetDialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
-            tag("chat-model-list").performClick()
-            val choice = hasText("GPT 5.6 Sol") and isSelectable()
-            waitExists(choice)
-            compose.runOnIdle { assertSame(sheetDialog, ShadowDialog.getLatestDialog()) }
-            // Header Back returns from the list to the settings page in the same sheet.
-            modelPickerBack().clickAndExpect { waitExists(hasTestTag("chat-model-list")) }
-            waitGone(choice)
-            compose.runOnIdle { assertSame(sheetDialog, ShadowDialog.getLatestDialog()) }
-            // Trigger a save failure, then dismiss Model directly to the composer.
-            val saveFailure = hasText("Couldn’t save the model change for this chat.")
-            val inModelPicker = inTag("model-picker")
-            tag("chat-model-list").performClick()
-            awaitMatch(choice).clickAndExpect { waitExists(saveFailure and inModelPicker) }
-            waitExists(saveFailure and inModelPicker)
-            compose.runWithManualClock {
-                dismissByDragHandle()
-                advanceAndExpect(500) { assertMissing(tag("model-picker")) }
-                node(saveFailure and inTag("conversation_feedback")).assertIsDisplayed()
-                compose.onAllNodes(saveFailure).assertCountEquals(1)
-            }
-            node(modelMark("Okou")).assertIsDisplayed()
-            assertDraftPreserved(editor, "Model draft", TextRange(5))
+
+        awaitLabel("Personal chat").performClick()
+        val editor = awaitMatch(hasTestTag("message_input") and isEnabled())
+        editor.performClick().assertIsFocused().performTextInput("Model draft")
+        editor.performTextInputSelection(TextRange(5))
+        awaitMatch(hasTestTag("composer-model") and isEnabled()).performClick()
+        waitExists(hasTestTag("chat-model-list") and isEnabled())
+        val sheetDialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
+        tag("chat-model-list").performClick()
+        val choice = hasText("GPT 5.6 Sol") and isSelectable()
+        waitExists(choice)
+        compose.runOnIdle { assertSame(sheetDialog, ShadowDialog.getLatestDialog()) }
+        // Header Back returns from the list to the settings page in the same sheet.
+        modelPickerBack().clickAndExpect { waitExists(hasTestTag("chat-model-list")) }
+        waitGone(choice)
+        compose.runOnIdle { assertSame(sheetDialog, ShadowDialog.getLatestDialog()) }
+        // Trigger a save failure, then dismiss Model directly to the composer.
+        val saveFailure = hasText("Couldn’t save the model change for this chat.")
+        val inModelPicker = inTag("model-picker")
+        tag("chat-model-list").performClick()
+        awaitMatch(choice).clickAndExpect { waitExists(saveFailure and inModelPicker) }
+        waitExists(saveFailure and inModelPicker)
+        compose.runWithManualClock {
+            dismissByDragHandle()
+            advanceAndExpect(500) { assertMissing(tag("model-picker")) }
+            node(saveFailure and inTag("conversation_feedback")).assertIsDisplayed()
+            compose.onAllNodes(saveFailure).assertCountEquals(1)
         }
+        node(modelMark("Okou")).assertIsDisplayed()
+        assertDraftPreserved(editor, "Model draft", TextRange(5))
     }
 
     @Test

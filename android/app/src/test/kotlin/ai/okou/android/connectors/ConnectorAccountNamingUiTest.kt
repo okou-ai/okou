@@ -83,49 +83,49 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
         }
 
     @Test
-    fun skipAndEscapeDismissNamingWithoutRequestsAndReturnFocusToNewAccount() =
-        compose.withKeyboardInput {
-            compose.withConnectorHub(configure = ::seedUnnamedCustomConnector) { fixture, model ->
-                connectGmail(fixture)
-                sheetButton("Skip").clickAndExpect { compose.waitGoneTag(NAMING_UI_SHEET_TAG) }
-                assertEquals(0, fixture.renameRequests.get())
-                tag("connector-account-$CONNECTOR_GMAIL_ACCOUNT").assertDisplayedAndFocused()
-                val customAccountId = openSecondCustomNaming(model)
-                namingInput().assertIsFocused().press(Key.Escape)
-                compose.waitGoneTag(NAMING_UI_SHEET_TAG)
-                assertEquals(0, fixture.renameRequests.get())
-                tag("connector-account-$customAccountId").assertDisplayedAndFocused()
-            }
+    @KeyboardInput
+    fun skipAndEscapeDismissNamingWithoutRequestsAndReturnFocusToNewAccount() {
+        compose.withConnectorHub(configure = ::seedUnnamedCustomConnector) { fixture, model ->
+            connectGmail(fixture)
+            sheetButton("Skip").clickAndExpect { compose.waitGoneTag(NAMING_UI_SHEET_TAG) }
+            assertEquals(0, fixture.renameRequests.get())
+            tag("connector-account-$CONNECTOR_GMAIL_ACCOUNT").assertDisplayedAndFocused()
+            val customAccountId = openSecondCustomNaming(model)
+            namingInput().assertIsFocused().press(Key.Escape)
+            compose.waitGoneTag(NAMING_UI_SHEET_TAG)
+            assertEquals(0, fixture.renameRequests.get())
+            tag("connector-account-$customAccountId").assertDisplayedAndFocused()
         }
+    }
 
     @Test
-    fun reauthorizationDeduplicatedAddAndManualRenameDoNotShowNamingPromptOrPresets() =
-        compose.withKeyboardInput {
-            compose.withConnectorHub { fixture, _ ->
-                // Manual Account -> Rename stays free of preset chips and optional Skip framing.
-                openConnectorRow("connector-$CONNECTOR_CALENDAR")
-                waitAndClick("工作日历")
-                waitAndClick("Rename")
-                compose.waitText("Rename account")
-                assertNoNamingPrompt()
-                text("Cancel").performClick()
-                // Reauthorizing an existing account returns to the Account sheet, never naming.
-                dismissAccountSheet()
-                tag("connector-account-$CONNECTOR_CALENDAR_SECONDARY").performClick()
-                waitAndClick("Update permissions")
-                waitAndClick("Continue to provider")
-                compose.waitText("Check authorization")
-                fixture.reauthorizeCalendar()
-                text("Check authorization").clickAndExpect { compose.waitText("Rename") }
-                assertNoNamingPrompt()
-                // Deduplicated OAuth hitting an already-named account skips naming cleanly.
-                dismissAccountSheet()
-                clickBack()
-                connectGmail(fixture, displayName = "Saved Inbox")
-                assertSavedName(fixture, "Saved Inbox", expectedRequests = 0)
-                assertMissing("Name your Gmail account")
-            }
+    @KeyboardInput
+    fun reauthorizationDeduplicatedAddAndManualRenameDoNotShowNamingPromptOrPresets() {
+        compose.withConnectorHub { fixture, _ ->
+            // Manual Account -> Rename stays free of preset chips and optional Skip framing.
+            openConnectorRow("connector-$CONNECTOR_CALENDAR")
+            waitAndClick("工作日历")
+            waitAndClick("Rename")
+            compose.waitText("Rename account")
+            assertNoNamingPrompt()
+            text("Cancel").performClick()
+            // Reauthorizing an existing account returns to the Account sheet, never naming.
+            dismissAccountSheet()
+            tag("connector-account-$CONNECTOR_CALENDAR_SECONDARY").performClick()
+            waitAndClick("Update permissions")
+            waitAndClick("Continue to provider")
+            compose.waitText("Check authorization")
+            fixture.reauthorizeCalendar()
+            text("Check authorization").clickAndExpect { compose.waitText("Rename") }
+            assertNoNamingPrompt()
+            // Deduplicated OAuth hitting an already-named account skips naming cleanly.
+            dismissAccountSheet()
+            clickBack()
+            connectGmail(fixture, displayName = "Saved Inbox")
+            assertSavedName(fixture, "Saved Inbox", expectedRequests = 0)
+            assertMissing("Name your Gmail account")
         }
+    }
 
     @Test
     fun lengthValidationAndSaveFailureRetainDraftAndSupportRetry() =
@@ -397,37 +397,37 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
         }
 
     @Test
+    @KeyboardInput
     @Config(qualifiers = "en-rUS-w412dp-h840dp")
-    fun compactConnectorsDirectoryRevealsOffscreenRowAfterViewportShrink() =
-        compose.withKeyboardInput {
-            val targetTag = "connector-communication-collaboration-2"
-            var viewportHeight by mutableStateOf(800.dp)
-            withDirectory(height = { viewportHeight }) { _, _ ->
-                compose.waitText("Google Calendar")
-                tag("chat_search_query").performTextInput("Service")
-                compose.waitText("Service 0–0")
-                tag("connector-directory").performScrollToKey(targetTag)
-                val row = focusAndOpenRow(targetTag)
-                compose.runOnIdle { viewportHeight = 280.dp }
-                clickBackAndExpect { row.assertDisplayedAndFocused() }
-            }
+    fun compactConnectorsDirectoryRevealsOffscreenRowAfterViewportShrink() {
+        val targetTag = "connector-communication-collaboration-2"
+        var viewportHeight by mutableStateOf(800.dp)
+        withDirectory(height = { viewportHeight }) { _, _ ->
+            compose.waitText("Google Calendar")
+            tag("chat_search_query").performTextInput("Service")
+            compose.waitText("Service 0–0")
+            tag("connector-directory").performScrollToKey(targetTag)
+            val row = focusAndOpenRow(targetTag)
+            compose.runOnIdle { viewportHeight = 280.dp }
+            clickBackAndExpect { row.assertDisplayedAndFocused() }
         }
+    }
 
     @Test
+    @KeyboardInput
     @Config(qualifiers = "en-rUS-w412dp-h840dp")
-    fun connectedDirectoryFallsBackToNearestVisibleConnectorWhenOpeningRowDisappears() =
-        compose.withKeyboardInput {
-            withDirectory { fixture, model ->
-                compose.waitText("Google Calendar")
-                compose.selectPopupOption("connector_filter", "Connected only")
-                focusAndOpenRow("connector-slack")
-                waitIdle { model.uiState.value.connected.startedAt == null }
-                fixture.removeAccount(CONNECTOR_SLACK_ACCOUNT)
-                compose.runOnIdle { model.resume() }
-                clickBackAndExpect { compose.waitGoneTag("connector-slack") }
-                tag("connector-$CONNECTOR_CALENDAR").assertDisplayedAndFocused()
-            }
+    fun connectedDirectoryFallsBackToNearestVisibleConnectorWhenOpeningRowDisappears() {
+        withDirectory { fixture, model ->
+            compose.waitText("Google Calendar")
+            compose.selectPopupOption("connector_filter", "Connected only")
+            focusAndOpenRow("connector-slack")
+            waitIdle { model.uiState.value.connected.startedAt == null }
+            fixture.removeAccount(CONNECTOR_SLACK_ACCOUNT)
+            compose.runOnIdle { model.resume() }
+            clickBackAndExpect { compose.waitGoneTag("connector-slack") }
+            tag("connector-$CONNECTOR_CALENDAR").assertDisplayedAndFocused()
         }
+    }
 
     private fun presetChip(key: String) = tag("connector-name-preset-$key")
 

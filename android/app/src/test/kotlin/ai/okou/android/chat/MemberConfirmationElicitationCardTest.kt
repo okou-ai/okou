@@ -440,16 +440,16 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
     }
 
     @Test
-    fun keyboardSheetTransitionToSavedDecisionMovesFocusToNotifyButton() =
-        compose.withKeyboardInput {
-            setupFailingReasonSheet("Saved approval")
-            node(openableCard).focus().assertIsFocused().press(Key.Enter)
-            tag("elicitation-action-sheet").assertIsDisplayed()
-            node(hasSetTextAction()).performTextInput("Audit")
-            node(hasText("Submit") and inSheet).clickAndExpect { await("Tell Okou I approved") }
-            tag("elicitation-action-sheet").assertDoesNotExist()
-            text("Tell Okou I approved").assertIsFocused()
-        }
+    @KeyboardInput
+    fun keyboardSheetTransitionToSavedDecisionMovesFocusToNotifyButton() {
+        setupFailingReasonSheet("Saved approval")
+        node(openableCard).focus().assertIsFocused().press(Key.Enter)
+        tag("elicitation-action-sheet").assertIsDisplayed()
+        node(hasSetTextAction()).performTextInput("Audit")
+        node(hasText("Submit") and inSheet).clickAndExpect { await("Tell Okou I approved") }
+        tag("elicitation-action-sheet").assertDoesNotExist()
+        text("Tell Okou I approved").assertIsFocused()
+    }
 
     @Test
     fun foregroundReturnRechecksPendingFormPreservesDraftAndDismissesOpenSheetOn410() {

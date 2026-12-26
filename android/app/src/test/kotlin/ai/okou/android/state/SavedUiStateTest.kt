@@ -272,7 +272,8 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun keyboardSearchRestoresFocusBeforeOtherResultsReload() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun keyboardSearchRestoresFocusBeforeOtherResultsReload() {
         val restoration = StateRestorationTester(compose)
         val chat = searchResult("chat", "Planning conversation")
         val message = SearchMessageHit(chat.id, 1, "Release reply", listOf(0..6))

@@ -90,19 +90,19 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    @KeyboardInput
     fun dismissingCreditUsagePanelReturnsKeyboardFocusToUsageAction() {
         ConversationUsageApiFixture(app.fixture)
-        compose.withKeyboardInput {
-            openPersonalChat()
-            val trigger = desc("Credit usage")
-            trigger.focus(assertSuccess = false).assertIsFocused()
-            trigger.clickAndExpect { awaitText("Total credits") }
-            text("Credit usage").assertIsFocused()
-            val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() as ComponentDialog }
-            compose.runOnIdle { dialog.onBackPressedDispatcher.onBackPressed() }
-            tag("conversation_credit_usage_panel").assertDoesNotExist()
-            trigger.assertIsFocused()
-        }
+
+        openPersonalChat()
+        val trigger = desc("Credit usage")
+        trigger.focus(assertSuccess = false).assertIsFocused()
+        trigger.clickAndExpect { awaitText("Total credits") }
+        text("Credit usage").assertIsFocused()
+        val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() as ComponentDialog }
+        compose.runOnIdle { dialog.onBackPressedDispatcher.onBackPressed() }
+        tag("conversation_credit_usage_panel").assertDoesNotExist()
+        trigger.assertIsFocused()
     }
 
     @Test
@@ -271,8 +271,9 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    @KeyboardInput
     @Config(qualifiers = "en-rUS-w412dp-h840dp")
-    fun conversationFindSurvivesRecreationAndRevealsOffscreenHitRowOnBack() = withHardwareKeyboard {
+    fun conversationFindSurvivesRecreationAndRevealsOffscreenHitRowOnBack() = withQualifiers {
         val targetId = UUID(0, 1L).toString()
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone)
@@ -312,32 +313,33 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    @KeyboardInput
     @Config(
         qualifiers = "en-rUS-w412dp-h840dp",
         application = ArtifactWorkflowResourcesApplication::class,
     )
-    fun chatResourcesRevealsOffscreenWorkflowAndRelatedRowsAfterWindowShrink() =
-        withHardwareKeyboard {
-            val list = openAutomationAndRelatedResources(extraFiles = 14)
-            list.performScrollToKey("workflow:$WORKFLOW_RELEASE")
-            val workflowRow = text(WORKFLOW_TITLE).assertIsDisplayed()
-            workflowRow.clickAndExpect { waitTag("workflow_detail") }
-            recreateAt("en-rUS-w412dp-h300dp", "workflow_detail")
-            compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-            workflowRow.assertDisplayedAndFocused()
-            list.performScrollToKey("related:$CHAT_IN_PROJECT")
-            val relatedRow = text(RELATED_TITLE).assertIsDisplayed()
-            relatedRow.clickAndExpect { waitTag("conversation") }
-            recreateAt("en-rUS-w412dp-h280dp", "conversation")
-            clickBackAndExpect { relatedRow.assertDisplayedAndFocused() }
-        }
+    fun chatResourcesRevealsOffscreenWorkflowAndRelatedRowsAfterWindowShrink() = withQualifiers {
+        val list = openAutomationAndRelatedResources(extraFiles = 14)
+        list.performScrollToKey("workflow:$WORKFLOW_RELEASE")
+        val workflowRow = text(WORKFLOW_TITLE).assertIsDisplayed()
+        workflowRow.clickAndExpect { waitTag("workflow_detail") }
+        recreateAt("en-rUS-w412dp-h300dp", "workflow_detail")
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        workflowRow.assertDisplayedAndFocused()
+        list.performScrollToKey("related:$CHAT_IN_PROJECT")
+        val relatedRow = text(RELATED_TITLE).assertIsDisplayed()
+        relatedRow.clickAndExpect { waitTag("conversation") }
+        recreateAt("en-rUS-w412dp-h280dp", "conversation")
+        clickBackAndExpect { relatedRow.assertDisplayedAndFocused() }
+    }
 
     @Test
+    @KeyboardInput
     @Config(
         qualifiers = "en-rUS-w412dp-h840dp",
         application = ArtifactWorkflowResourcesApplication::class,
     )
-    fun chatResourcesFallsBackToNearestVisibleRowWhenRelatedRowDisappears() = withHardwareKeyboard {
+    fun chatResourcesFallsBackToNearestVisibleRowWhenRelatedRowDisappears() = withQualifiers {
         val hideRelated = AtomicBoolean(false)
         val list = openAutomationAndRelatedResources(hideRelated = hideRelated)
         list.performScrollToKey("related:$CHAT_IN_PROJECT")
@@ -348,28 +350,29 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    @KeyboardInput
     @Config(qualifiers = "en-rUS-w412dp-h840dp")
-    fun chatListUndoDismissRestoresOriginatingRowWhenVisibleOrListWhenGone() =
-        withHardwareKeyboard {
-            // Archive CHAT_PERSONAL in Inbox, then view Archived where CHAT_PERSONAL is visible.
-            archivePersonalChatFromInbox()
-            val archivedRow = openArchivedFilter()
-            val dismiss = desc("Dismiss")
-            dismissByKeyboard(dismiss)
-            archivedRow.assertDisplayedAndFocused()
-            // Now unarchive CHAT_PERSONAL while on Archived so the row leaves the list.
-            archivedRow.performTouchInput { longClick() }
-            text("Unarchive chat").clickAndExpect { waitExists(hasText("Undo") and isEnabled()) }
-            archivedRow.assertDoesNotExist()
-            dismissByKeyboard(dismiss)
-            tag("chat_list").assertIsFocused()
-            desc("Settings").assertIsNotFocused()
-        }
+    fun chatListUndoDismissRestoresOriginatingRowWhenVisibleOrListWhenGone() = withQualifiers {
+        // Archive CHAT_PERSONAL in Inbox, then view Archived where CHAT_PERSONAL is visible.
+        archivePersonalChatFromInbox()
+        val archivedRow = openArchivedFilter()
+        val dismiss = desc("Dismiss")
+        dismissByKeyboard(dismiss)
+        archivedRow.assertDisplayedAndFocused()
+        // Now unarchive CHAT_PERSONAL while on Archived so the row leaves the list.
+        archivedRow.performTouchInput { longClick() }
+        text("Unarchive chat").clickAndExpect { waitExists(hasText("Undo") and isEnabled()) }
+        archivedRow.assertDoesNotExist()
+        dismissByKeyboard(dismiss)
+        tag("chat_list").assertIsFocused()
+        desc("Settings").assertIsNotFocused()
+    }
 
     @Test
+    @KeyboardInput
     @Config(qualifiers = "en-rUS-w412dp-h840dp")
     fun chatListUndoTimeoutPreservesManualFocusAndConversationUndoDismissRestoresActions() =
-        withHardwareKeyboard {
+        withQualifiers {
             // Manual focus move off the list Undo Snackbar is preserved when it times out.
             val undo = archivePersonalChatFromInbox()
             undo.focus(assertSuccess = false).assertIsFocused()
@@ -387,9 +390,10 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         }
 
     @Test
+    @KeyboardInput
     @Config(qualifiers = "en-rUS-w412dp-h840dp")
     fun inlineArtifactLinksInTableAndDuplicateOccurrencesOpenInAppPreviewAndReturnFocus() =
-        withHardwareKeyboard {
+        withQualifiers {
             val fixture = ArtifactApiFixture(app.fixture)
             fixture.install()
             val body =
@@ -553,9 +557,5 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
     private fun advanceUndoTimeBy(millis: Long) {
         compose.runOnIdle { ShadowSystemClock.advanceBy(Duration.ofMillis(millis)) }
         advance(millis)
-    }
-
-    private fun withHardwareKeyboard(run: () -> Unit) = compose.withKeyboardInput {
-        withQualifiers { run() }
     }
 }

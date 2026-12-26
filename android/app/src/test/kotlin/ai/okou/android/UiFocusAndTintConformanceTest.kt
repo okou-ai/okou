@@ -457,44 +457,41 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
     }
 
     @Test
-    fun filterRowUsesQuietTextAndHoverWithItsKeyboardFocusInBothModes() =
-        withTouchMode(false) {
-            compose.activityRule.scenario.recreate()
-            val dark = mutableStateOf(false)
-            val filters = mutableListOf<ChatListFilter>()
-            val archived = chat(ACTION_COLOR_CHAT_A, "Archived").copy(archived = true)
-            renderChatListScreen(
-                dark = { dark.value },
-                state = {
-                    ChatListUiState(
-                        threads = listOf(archived),
-                        confirmedAt = 100L,
-                        source = Source.Network,
-                        projectList =
-                            ProjectListUiState(phase = Phase.Ready, source = Source.Network),
-                    )
-                },
-                selectFilter = { filters += it },
-            )
-            val action = text("Show archived chats")
-            val label = unmergedText("Show archived chats")
-            for (isDark in listOf(false, true)) {
-                compose.runOnIdle { dark.value = isDark }
-                val tokens = okouColors(isDark).tokens
-                val quiet = tokens.mutedForeground
-                text("Your inbox is empty").assertIsDisplayed()
-                action.assertDisplayedAndEnabled()
-                assertEquals(quiet, label.textLayoutResult().layoutInput.style.color)
-                action.focus(assertSuccess = false).assertIsFocused()
-                assertFocusOutline(action, tokens.sidebar, quiet)
-                val hover = tokens.sidebarForeground.copy(alpha = 0.08f)
-                action.performMouseInput { moveTo(center) }
-                assertFocusOutline(action, hover.compositeOver(tokens.sidebar), quiet)
-                action.performMouseInput { exit() }
-            }
-            action.performClick()
-            compose.runOnIdle { assertEquals(listOf(ChatListFilter.Archived), filters) }
+    fun filterRowUsesQuietTextAndHoverWithItsKeyboardFocusInBothModes() {
+        val dark = mutableStateOf(false)
+        val filters = mutableListOf<ChatListFilter>()
+        val archived = chat(ACTION_COLOR_CHAT_A, "Archived").copy(archived = true)
+        renderChatListScreen(
+            dark = { dark.value },
+            state = {
+                ChatListUiState(
+                    threads = listOf(archived),
+                    confirmedAt = 100L,
+                    source = Source.Network,
+                    projectList = ProjectListUiState(phase = Phase.Ready, source = Source.Network),
+                )
+            },
+            selectFilter = { filters += it },
+        )
+        val action = text("Show archived chats")
+        val label = unmergedText("Show archived chats")
+        for (isDark in listOf(false, true)) {
+            compose.runOnIdle { dark.value = isDark }
+            val tokens = okouColors(isDark).tokens
+            val quiet = tokens.mutedForeground
+            text("Your inbox is empty").assertIsDisplayed()
+            action.assertDisplayedAndEnabled()
+            assertEquals(quiet, label.textLayoutResult().layoutInput.style.color)
+            action.focus(assertSuccess = false).assertIsFocused()
+            assertFocusOutline(action, tokens.sidebar, quiet)
+            val hover = tokens.sidebarForeground.copy(alpha = 0.08f)
+            action.performMouseInput { moveTo(center) }
+            assertFocusOutline(action, hover.compositeOver(tokens.sidebar), quiet)
+            action.performMouseInput { exit() }
         }
+        action.performClick()
+        compose.runOnIdle { assertEquals(listOf(ChatListFilter.Archived), filters) }
+    }
 
     @Test
     fun anEmptyProjectOffersNoNewChatWhileChatsCannotStart() {

@@ -120,8 +120,6 @@ internal abstract class WorkflowRootTestFixture : MainActivityFixture() {
         node(hasScrollToIndexAction() and inTag("workflow_detail")).performScrollToKey(id)
     }
 
-    protected fun withHardwareKeyboard(run: () -> Unit) = compose.withKeyboardInput(block = run)
-
     protected fun SemanticsNodeInteraction.pressEnter() = focus().assertIsFocused().press(Key.Enter)
 
     protected fun selectScope(label: String) {

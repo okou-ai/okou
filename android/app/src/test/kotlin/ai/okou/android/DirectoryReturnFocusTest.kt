@@ -35,7 +35,8 @@ import org.robolectric.annotation.*
 internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
 
     @Test
-    fun waitsForTheRowAndRestoresItOnlyOnceAcrossLayoutChanges() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun waitsForTheRowAndRestoresItOnlyOnceAcrossLayoutChanges() {
         var loaded by mutableStateOf(false)
         var width by mutableStateOf(320.dp)
         val returnFocus = pendingReturn()
@@ -58,7 +59,8 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun usesTheFallbackWhenTheRowDisappearsBeforeLayout() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun usesTheFallbackWhenTheRowDisappearsBeforeLayout() {
         var ready by mutableStateOf(false)
         val returnFocus = pendingReturn()
         compose.setContent { Directory(ready, returnFocus, hasRow = !ready) }
@@ -71,7 +73,8 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun usesTheFallbackWhenTheRowIsDisabled() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun usesTheFallbackWhenTheRowIsDisabled() {
         var ready by mutableStateOf(false)
         val returnFocus = pendingReturn()
         compose.setContent { Directory(ready, returnFocus, rowEnabled = false) }
@@ -83,7 +86,8 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun touchCancelsReturnFocusWhileTheDirectoryIsLoading() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun touchCancelsReturnFocusWhileTheDirectoryIsLoading() {
         var loaded by mutableStateOf(false)
         val returnFocus = pendingReturn()
         var mode by mutableStateOf(InputMode.Keyboard)
@@ -108,7 +112,8 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun keepsKeyboardFocusMovedWhileTheDirectoryIsLoading() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun keepsKeyboardFocusMovedWhileTheDirectoryIsLoading() {
         var loaded by mutableStateOf(false)
         val returnFocus = pendingReturn()
         compose.setContent { Directory(loaded, returnFocus, hasRow = loaded) }
@@ -262,7 +267,8 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun focusingTheFindQueryWhileHistoryLoadsCancelsThePendingResult() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun focusingTheFindQueryWhileHistoryLoadsCancelsThePendingResult() {
         val visit = awaitingFindVisit("Launch marker", HISTORY_LAST_EVENT)
         compose.setOkouContent { ConversationFind(visit, onClose = {}) }
         compose.runOnIdle { assertNotNull(visit.returnFocus.pending) }
@@ -271,44 +277,44 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun conversationFindMissingHitRowFocusesNearestSurvivingRowOrQueryFallback() =
-        compose.withKeyboardInput {
-            val (rows, transcript) =
-                singleEventTranscript(
-                    testHistoryEvent(
-                        id = "11111111-1111-4111-8111-111111111111",
-                        seq = 1L,
-                        payload = """{"content":"Launch marker 02"}""",
-                    ),
-                )
-            val missingHitId = "00000000-0000-4000-8000-000000000099"
-            var visit by
-                mutableStateOf(awaitingFindVisit("Launch marker", missingHitId, OpeningRow(1, 0)))
-            var showingFind by mutableStateOf(true)
-            var focusManagerRef: androidx.compose.ui.focus.FocusManager? = null
-            compose.setOkouContent {
-                val focusManager = LocalFocusManager.current
-                SideEffect { focusManagerRef = focusManager }
-                if (showingFind) ConversationFind(visit = visit, onClose = {})
-            }
-
-            compose.runOnIdle { visit.hydrateSnapshot(transcript, rows, false, null) }
-            awaitAnyMatch(hasText("Launch marker 02", substring = true), 5_000).assertIsFocused()
-
-            updateAndSettle {
-                focusManagerRef?.clearFocus()
-                showingFind = false
-            }
-            compose.runOnIdle {
-                visit =
-                    awaitingFindVisit("Unmatched keyword", missingHitId, OpeningRow(1, 0)).apply {
-                        hydrateSnapshot(transcript, rows, false, null)
-                    }
-                showingFind = true
-            }
-            waitIdle(5_000) { visit.results?.isEmpty() == true }
-            tag("conversation_find_query").assertIsFocused()
+    @KeyboardInput
+    fun conversationFindMissingHitRowFocusesNearestSurvivingRowOrQueryFallback() {
+        val (rows, transcript) =
+            singleEventTranscript(
+                testHistoryEvent(
+                    id = "11111111-1111-4111-8111-111111111111",
+                    seq = 1L,
+                    payload = """{"content":"Launch marker 02"}""",
+                ),
+            )
+        val missingHitId = "00000000-0000-4000-8000-000000000099"
+        var visit by
+            mutableStateOf(awaitingFindVisit("Launch marker", missingHitId, OpeningRow(1, 0)))
+        var showingFind by mutableStateOf(true)
+        var focusManagerRef: androidx.compose.ui.focus.FocusManager? = null
+        compose.setOkouContent {
+            val focusManager = LocalFocusManager.current
+            SideEffect { focusManagerRef = focusManager }
+            if (showingFind) ConversationFind(visit = visit, onClose = {})
         }
+
+        compose.runOnIdle { visit.hydrateSnapshot(transcript, rows, false, null) }
+        awaitAnyMatch(hasText("Launch marker 02", substring = true), 5_000).assertIsFocused()
+
+        updateAndSettle {
+            focusManagerRef?.clearFocus()
+            showingFind = false
+        }
+        compose.runOnIdle {
+            visit =
+                awaitingFindVisit("Unmatched keyword", missingHitId, OpeningRow(1, 0)).apply {
+                    hydrateSnapshot(transcript, rows, false, null)
+                }
+            showingFind = true
+        }
+        waitIdle(5_000) { visit.results?.isEmpty() == true }
+        tag("conversation_find_query").assertIsFocused()
+    }
 
     @Test
     fun hubKeywordChangeCancelsDirectoryReturnFocusClearsOpeningRowsAndResetsScroll() {

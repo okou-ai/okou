@@ -40,54 +40,54 @@ internal class OpenSourceLicensesRootTest : MainActivityFixture() {
     }
 
     @Test
-    fun opensThePackagedReaderAfterStartupFailureAndRestoresBothKeyboardAnchors() =
-        compose.withKeyboardInput {
-            val session = compose.runOnIdle {
-                val app = compose.activity.application as PendingWorkspaceApplication
-                val failure = ApiFailure.Http(400, "BAD_REQUEST", null, null)
-                app.authorizationResponse.completeExceptionally(failure)
-                compose.activity.sessionModel()
-            }
-            waitIdle {
-                val state = session.uiState.value
-                state.stage == SessionStage.Unavailable &&
-                    state.opening is OpeningWorkspace.CheckingAccess
-            }
-            assertNull(PackagedOpenSourceLicenses.cached)
-            compose.openChatListSettings()
-            val label = compose.activity.getString(SettingsR.string.settings_open_source_licenses)
-            val entry = text(label).performScrollTo().assertIsEnabled().requestFocus()
-            val entryBounds = entry.assertIsFocused().bounds()
-            assertNull(PackagedOpenSourceLicenses.cached)
-            entry.press(Key.Enter)
-
-            val search = awaitSearch()
-            search.performTextReplacement("no installed library matches this")
-            assertDisplayed("No matching licenses")
-            desc(compose.activity.getString(UiR.string.chat_search_clear)).performClick()
-            assertMissing("No matching licenses")
-            search.performTextReplacement("org.commonmark:commonmark")
-            val library = text("CommonMark").requestFocus()
-            val libraryBounds = library.assertIsFocused().bounds()
-            library.press(Key.Enter)
-            text("License text").scrollAndAssertDisplayed()
-            assertTrue(hasAny(hasText("Copyright (c) 2015, Atlassian Pty Ltd", substring = true)))
-            val android = shadowOf(compose.activity.application as PendingWorkspaceApplication)
-            android.checkActivities(true)
-            try {
-                text(compose.activity.getString(SettingsR.string.settings_license_website))
-                    .scrollAndClick()
-                waitExists(hasText(compose.activity.getString(UiR.string.browser_unavailable)))
-            } finally {
-                android.checkActivities(false)
-            }
-
-            clickBackAndExpect { search.assertTextContains("org.commonmark:commonmark") }
-            waitExists(hasText("CommonMark") and isFocused())
-            assertEquals(libraryBounds, library.bounds())
-            clickBackAndExpect { entry.assertIsFocused().assertIsDisplayed() }
-            assertEquals(entryBounds, entry.bounds())
+    @KeyboardInput
+    fun opensThePackagedReaderAfterStartupFailureAndRestoresBothKeyboardAnchors() {
+        val session = compose.runOnIdle {
+            val app = compose.activity.application as PendingWorkspaceApplication
+            val failure = ApiFailure.Http(400, "BAD_REQUEST", null, null)
+            app.authorizationResponse.completeExceptionally(failure)
+            compose.activity.sessionModel()
         }
+        waitIdle {
+            val state = session.uiState.value
+            state.stage == SessionStage.Unavailable &&
+                state.opening is OpeningWorkspace.CheckingAccess
+        }
+        assertNull(PackagedOpenSourceLicenses.cached)
+        compose.openChatListSettings()
+        val label = compose.activity.getString(SettingsR.string.settings_open_source_licenses)
+        val entry = text(label).performScrollTo().assertIsEnabled().requestFocus()
+        val entryBounds = entry.assertIsFocused().bounds()
+        assertNull(PackagedOpenSourceLicenses.cached)
+        entry.press(Key.Enter)
+
+        val search = awaitSearch()
+        search.performTextReplacement("no installed library matches this")
+        assertDisplayed("No matching licenses")
+        desc(compose.activity.getString(UiR.string.chat_search_clear)).performClick()
+        assertMissing("No matching licenses")
+        search.performTextReplacement("org.commonmark:commonmark")
+        val library = text("CommonMark").requestFocus()
+        val libraryBounds = library.assertIsFocused().bounds()
+        library.press(Key.Enter)
+        text("License text").scrollAndAssertDisplayed()
+        assertTrue(hasAny(hasText("Copyright (c) 2015, Atlassian Pty Ltd", substring = true)))
+        val android = shadowOf(compose.activity.application as PendingWorkspaceApplication)
+        android.checkActivities(true)
+        try {
+            text(compose.activity.getString(SettingsR.string.settings_license_website))
+                .scrollAndClick()
+            waitExists(hasText(compose.activity.getString(UiR.string.browser_unavailable)))
+        } finally {
+            android.checkActivities(false)
+        }
+
+        clickBackAndExpect { search.assertTextContains("org.commonmark:commonmark") }
+        waitExists(hasText("CommonMark") and isFocused())
+        assertEquals(libraryBounds, library.bounds())
+        clickBackAndExpect { entry.assertIsFocused().assertIsDisplayed() }
+        assertEquals(entryBounds, entry.bounds())
+    }
 
     @Test
     @Config(

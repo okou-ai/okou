@@ -1,7 +1,6 @@
 package ai.okou.android
 
 import ai.okou.android.feature.composer.R as ComposerR
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
@@ -98,10 +97,10 @@ internal class ForYouRestorationRootTest : ForYouRootFixture() {
 }
 
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class ForYouKeyboardRestorationRootTest :
-    ForYouRootFixture(ComposeUiTestConfig(inputMode = InputMode.Keyboard)) {
+internal class ForYouKeyboardRestorationRootTest : ForYouRootFixture() {
 
     @Test
+    @KeyboardInput
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
     fun narrowRecreationRestoresKeyboardFocusReturnForDirectionAndSource() {
         openFeed()

@@ -112,6 +112,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    @KeyboardInput
     fun savesTheDraftOnlyAfterTheServerConfirmsItsAudienceAndAddress() {
         val fixture = installFixture()
         val respond = CountDownLatch(1)
@@ -127,33 +128,33 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
                 policy(fixture.checklist.id, "organization")
             }
         }
-        compose.withKeyboardInput {
-            releaseLatches(respond) {
-                openAccess(fixture)
-                val idleBounds = text("Save").assertIsNotEnabled().bounds()
-                val invited = text(INVITED)
-                val workspace = text(MEMBERS)
-                listOf(
-                        INVITED to "Only you and invited people can open this link.",
-                        MEMBERS to "Members of Launch team and invited people can open this link.",
-                        ANYONE to "Anyone with this link can open it.",
-                    )
-                    .forEach { (title, subtitle) -> option(title, subtitle).assertIsDisplayed() }
-                invited.assertIsSelected().assertIsFocused().press(Key.DirectionDown)
-                workspace.assertIsFocused().assertIsNotSelected().press(Key.Enter)
-                workspace.assertIsSelected()
-                assertMissing("Workspace role")
-                invited.assertIsNotSelected()
-                text("Current access · $INVITED").assertIsDisplayed()
-                assertEquals(emptyList<String>(), writes)
-                saveAndAwait("Saving…")
-                text("Saving…")
-                    .assertIsNotEnabled()
-                    .assertWidthIsEqualTo(idleBounds.width)
-                    .assertHeightIsEqualTo(idleBounds.height)
-                text("Current access · $INVITED").assertIsDisplayed()
-            }
+
+        releaseLatches(respond) {
+            openAccess(fixture)
+            val idleBounds = text("Save").assertIsNotEnabled().bounds()
+            val invited = text(INVITED)
+            val workspace = text(MEMBERS)
+            listOf(
+                    INVITED to "Only you and invited people can open this link.",
+                    MEMBERS to "Members of Launch team and invited people can open this link.",
+                    ANYONE to "Anyone with this link can open it.",
+                )
+                .forEach { (title, subtitle) -> option(title, subtitle).assertIsDisplayed() }
+            invited.assertIsSelected().assertIsFocused().press(Key.DirectionDown)
+            workspace.assertIsFocused().assertIsNotSelected().press(Key.Enter)
+            workspace.assertIsSelected()
+            assertMissing("Workspace role")
+            invited.assertIsNotSelected()
+            text("Current access · $INVITED").assertIsDisplayed()
+            assertEquals(emptyList<String>(), writes)
+            saveAndAwait("Saving…")
+            text("Saving…")
+                .assertIsNotEnabled()
+                .assertWidthIsEqualTo(idleBounds.width)
+                .assertHeightIsEqualTo(idleBounds.height)
+            text("Current access · $INVITED").assertIsDisplayed()
         }
+
         val current = "Current access · $MEMBERS · Launch team"
         awaitText(current)
         assertEquals(patch("organization"), parse(writes.single()))

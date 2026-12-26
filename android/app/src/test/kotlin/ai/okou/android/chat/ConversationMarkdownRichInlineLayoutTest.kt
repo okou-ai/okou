@@ -265,7 +265,8 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
     }
 
     @Test
-    fun keyboardFindFocusesOnlyTheMatchingNestedParagraph() = compose.withKeyboardInput {
+    @KeyboardInput
+    fun keyboardFindFocusesOnlyTheMatchingNestedParagraph() {
         val sibling = "Build passed"
         val match = "Confirm the release owner."
         val source = "1. Review the rollout\n   - $sibling\n   - $match\n2. Notify the team"

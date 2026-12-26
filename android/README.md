@@ -645,13 +645,12 @@ binding. The check visits calls in string templates and ignores literal text.
 It matches call names without resolving types and does not trace setup through helpers.
 Review those transitions manually.
 
-`MainActivityStartupTest` checks app JVM tests that inherit the MainActivity
-rule. It recognizes the app's keyboard and fixed-scale wrappers when they
-enclose the entire test. It skips explicit opt-outs such as `recreate = false`
-and leaves arbitrary helpers and mid-test transitions for review. The
-[keyboard baseline](checks/src/test/resources/main-activity-keyboard-startup.txt)
-lists existing cases by qualified method name. Remove resolved entries.
-Both new findings and stale entries fail the check.
+`MainActivityStartupTest` checks app JVM test methods and helpers for keyboard
+and fixed-scale setup that recreates the Activity. Use `@KeyboardInput` with
+the app's launch fixtures and set fixed font sizes on Robolectric's `@Config`.
+The check also flags `@KeyboardInput` on fixtures that do not apply it.
+It recognizes whole-body wrappers and common nested setup patterns by syntax.
+Review arbitrary helper chains and mid-test transitions manually.
 
 For AndroidX UI Automator, the check reports `UiSelector` and `UiObject` at
 the import (including aliases) or the fully qualified reference. With

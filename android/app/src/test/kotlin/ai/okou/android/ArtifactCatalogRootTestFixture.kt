@@ -12,7 +12,6 @@ import android.view.*
 import android.webkit.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.*
 import androidx.core.view.children
 import androidx.lifecycle.Lifecycle
@@ -35,9 +34,7 @@ import org.robolectric.shadows.ShadowClipboardManager
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
-internal abstract class ArtifactCatalogRootTestFixture : MainActivityComposeFixture {
-    protected open val composeConfig = ComposeUiTestConfig()
-    @get:Rule override val compose by lazy { createAndroidComposeRule<MainActivity>(composeConfig) }
+internal abstract class ArtifactCatalogRootTestFixture : MainActivityFixture() {
     internal val app
         get() = compose.activity.application as ChatListApplication
 
