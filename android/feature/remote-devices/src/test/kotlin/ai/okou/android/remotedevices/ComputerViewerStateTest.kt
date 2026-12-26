@@ -151,4 +151,21 @@ internal class ComputerViewerStateTest {
         viewer.retire(third)
         assertNull(viewer.page.value)
     }
+
+    @Test
+    fun singleViewerTracksOriginPerAttemptAcrossCatalogAndDetailOpens() {
+        viewer.open("dev-1", ComputerMode.Desktop, ComputerSessionOrigin.Catalog)
+        val catalogAttempt = checkNotNull(viewer.page.value).attempt
+        assertEquals(ComputerSessionOrigin.Catalog, catalogAttempt.origin)
+
+        viewer.open("dev-1", ComputerMode.Terminal, ComputerSessionOrigin.Catalog)
+        val switchedAttempt = checkNotNull(viewer.page.value).attempt
+        assertEquals(ComputerSessionOrigin.Catalog, switchedAttempt.origin)
+        assertSame(catalogAttempt.history, switchedAttempt.history)
+
+        viewer.open("dev-2", ComputerMode.Desktop, ComputerSessionOrigin.Detail)
+        val detailAttempt = checkNotNull(viewer.page.value).attempt
+        assertEquals(ComputerSessionOrigin.Detail, detailAttempt.origin)
+        assertNotSame(switchedAttempt.desktop, detailAttempt.desktop)
+    }
 }

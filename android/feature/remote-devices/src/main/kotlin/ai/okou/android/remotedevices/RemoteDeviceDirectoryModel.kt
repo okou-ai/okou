@@ -204,9 +204,11 @@ class RemoteDeviceDirectoryModel(
     val uiState = mutableState.asStateFlow()
     internal var editor by mutableStateOf<ComputerEditor?>(null)
         private set
+    internal val viewer = ComputerViewerState()
 
     private var open = false
     private var catalogOpen = false
+    private var catalogInScope = false
     private var accessAtReadStart = 0
     private var directoryInvalidationVersion = 0L
     private var invalidationVersionAtReadStart = 0L
@@ -309,7 +311,6 @@ class RemoteDeviceDirectoryModel(
         )
 
     private class ActiveInteractiveSession(
-        val viewer: ComputerViewerState,
         val attempt: ComputerViewerState.Attempt,
         val host: String,
         val job: Job,
@@ -362,12 +363,24 @@ class RemoteDeviceDirectoryModel(
 
     private fun ownsOrigin(origin: ComputerSessionOrigin, deviceId: String): Boolean =
         when (origin) {
-            ComputerSessionOrigin.Catalog -> catalogOpen
+            ComputerSessionOrigin.Catalog -> catalogInScope
             ComputerSessionOrigin.Detail -> selectedDeviceId == deviceId
         }
 
+    internal fun openSession(
+        deviceId: String,
+        mode: ComputerMode,
+        origin: ComputerSessionOrigin,
+        limit: CaptureLimit? = null,
+    ) {
+        viewer.open(deviceId, mode, origin, limit)
+    }
+
+    fun closeSession() {
+        viewer.close()
+    }
+
     internal suspend fun withSession(
-        viewer: ComputerViewerState,
         attempt: ComputerViewerState.Attempt,
         session: ComputerSession,
         onHost: suspend (String) -> Unit,
@@ -381,12 +394,12 @@ class RemoteDeviceDirectoryModel(
             withComputer(
                 deviceId = deviceId,
                 resolve = { sessionHost(it, mode) },
-                ownsContext = { ownsOrigin(viewer.origin, deviceId) && viewer.owns(attempt) },
+                ownsContext = { ownsOrigin(attempt.origin, deviceId) && viewer.owns(attempt) },
                 checkActiveOwner = { host ->
-                    ownsOrigin(viewer.origin, deviceId) && viewer.owns(attempt, host)
+                    ownsOrigin(attempt.origin, deviceId) && viewer.owns(attempt, host)
                 },
                 beforeReverify = { host ->
-                    val entry = ActiveInteractiveSession(viewer, attempt, host, job)
+                    val entry = ActiveInteractiveSession(attempt, host, job)
                     active = entry
                     activeSessions += entry
                 },
@@ -486,24 +499,35 @@ class RemoteDeviceDirectoryModel(
     }
 
     private fun recheckInteractiveSessions() {
-        if (activeSessions.isEmpty()) return
         val state = uiState.value
+        val current = viewer.page.value
+        if (current != null) {
+            val attempt = current.attempt
+            val device = state.deviceById(attempt.deviceId)
+            val pageOwned = open && ownsOrigin(attempt.origin, attempt.deviceId)
+            if (
+                !authorized() || !pageOwned || device == null || !attempt.mode.supportedBy(device)
+            ) {
+                viewer.retire(attempt)
+            }
+        }
+        if (activeSessions.isEmpty()) return
         for (entry in activeSessions.toList()) {
             val attempt = entry.attempt
             val device = state.deviceById(attempt.deviceId)
-            val pageOwned = open && ownsOrigin(entry.viewer.origin, attempt.deviceId)
-            val viewerOwned = entry.viewer.owns(attempt)
+            val pageOwned = open && ownsOrigin(attempt.origin, attempt.deviceId)
+            val viewerOwned = viewer.owns(attempt)
             when {
                 !viewerOwned -> entry.job.cancel()
                 !authorized() ||
                     !pageOwned ||
                     device == null ||
                     !attempt.mode.supportedBy(device) -> {
-                    entry.viewer.retire(attempt)
+                    viewer.retire(attempt)
                     entry.job.cancel()
                 }
                 !entry.verifying && !foreground -> {
-                    entry.viewer.fail(attempt, ViewerFailure.Disconnected)
+                    viewer.fail(attempt, ViewerFailure.Disconnected)
                     entry.job.cancel()
                 }
                 else -> {
@@ -512,7 +536,7 @@ class RemoteDeviceDirectoryModel(
                         val reason =
                             if (resolvedHost == null) ViewerFailure.Offline
                             else ViewerFailure.Disconnected
-                        entry.viewer.fail(attempt, reason)
+                        viewer.fail(attempt, reason)
                         entry.job.cancel()
                     }
                 }
@@ -521,8 +545,8 @@ class RemoteDeviceDirectoryModel(
     }
 
     override fun onCleared() {
+        viewer.close()
         for (entry in activeSessions.toList()) {
-            entry.viewer.retire(entry.attempt)
             entry.job.cancel()
         }
         activeSessions.clear()
@@ -566,6 +590,7 @@ class RemoteDeviceDirectoryModel(
     fun setOpen(
         open: Boolean,
         catalogOpen: Boolean = open,
+        catalogInScope: Boolean = catalogOpen,
     ) {
         if (open && authorized()) phone?.prepare()
         val wasOpen = this.open
@@ -574,6 +599,7 @@ class RemoteDeviceDirectoryModel(
         val wasCatalogActive = wasActive && wasCatalogOpen
         this.open = open
         this.catalogOpen = open && catalogOpen
+        this.catalogInScope = open && (catalogOpen || catalogInScope)
         if (!this.catalogOpen && mutableState.value.setup != null) dismissComputerSetup()
         if (!open) {
             editor = null

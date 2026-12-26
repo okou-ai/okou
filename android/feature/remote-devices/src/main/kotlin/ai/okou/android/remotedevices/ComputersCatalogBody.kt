@@ -292,12 +292,6 @@ fun ComputersCatalogBody(
             !hasPendingInput &&
             localState.link.deviceIn(directory) == null
     val connect: () -> Unit = { model?.openComputerSetup() }
-    val sessions =
-        rememberComputerSessions(
-            model,
-            ComputerSessionOrigin.Catalog,
-            enabled = model != null && workspaceReady,
-        )
     val visibleDevices =
         remember(sections) {
             if (sections == null) emptyList() else sections.mine + sections.shared
@@ -433,7 +427,7 @@ fun ComputersCatalogBody(
                         ComputerCard(
                             device = entry,
                             state = directory,
-                            sessions = null,
+                            onOpenSession = null,
                             now = now,
                             dates = dates,
                             selected = selectedId == ThisPhoneId,
@@ -555,7 +549,16 @@ fun ComputersCatalogBody(
                                 ComputerCard(
                                     device = device,
                                     state = directory,
-                                    sessions = sessions.takeIf { model != null },
+                                    onOpenSession =
+                                        model?.let { owner ->
+                                            { mode ->
+                                                owner.openSession(
+                                                    device.id,
+                                                    mode,
+                                                    ComputerSessionOrigin.Catalog,
+                                                )
+                                            }
+                                        },
                                     sessionsEnabled = workspaceReady,
                                     now = now,
                                     dates = dates,
@@ -584,7 +587,16 @@ fun ComputersCatalogBody(
                                 ComputerCard(
                                     device = device,
                                     state = directory,
-                                    sessions = sessions.takeIf { model != null },
+                                    onOpenSession =
+                                        model?.let { owner ->
+                                            { mode ->
+                                                owner.openSession(
+                                                    device.id,
+                                                    mode,
+                                                    ComputerSessionOrigin.Catalog,
+                                                )
+                                            }
+                                        },
                                     sessionsEnabled = workspaceReady,
                                     now = now,
                                     dates = dates,
@@ -693,7 +705,6 @@ fun ComputersCatalogBody(
             }
         }
     }
-    if (model != null) ComputerSessionHost(model, state, sessions)
     if (model != null && state.setup != null && showConnect) {
         ComputerSetupSheet(
             model = model,
@@ -1126,7 +1137,7 @@ private fun ComputersSectionHeading(
 private fun ComputerCard(
     device: RemoteDeviceItem,
     state: RemoteDeviceDirectoryUiState,
-    sessions: ComputerViewerState?,
+    onOpenSession: ((ComputerMode) -> Unit)?,
     now: Instant,
     dates: LocalActivityDates,
     selected: Boolean,
@@ -1211,8 +1222,8 @@ private fun ComputerCard(
                 }
                 OkouRowChevron()
             }
-            if (sessions != null) {
-                ComputerSessionActions(device, state, sessions, enabled = sessionsEnabled)
+            if (onOpenSession != null) {
+                ComputerSessionActions(device, state, onOpenSession, enabled = sessionsEnabled)
             }
             if (access != null) {
                 Row(

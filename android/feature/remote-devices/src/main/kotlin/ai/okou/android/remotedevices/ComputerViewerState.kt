@@ -19,12 +19,11 @@ internal enum class ComputerSessionOrigin {
     Detail,
 }
 
-internal class ComputerViewerState(
-    val origin: ComputerSessionOrigin = ComputerSessionOrigin.Detail,
-) {
+internal class ComputerViewerState {
     class Attempt(
         val deviceId: String,
         val mode: ComputerMode,
+        val origin: ComputerSessionOrigin,
         val history: TerminalHistory,
         val desktop: DesktopPreferences,
     )
@@ -42,12 +41,17 @@ internal class ComputerViewerState(
     val page = mutable.asStateFlow()
     private var connection: Job? = null
 
-    fun open(deviceId: String, mode: ComputerMode, limit: CaptureLimit? = null) {
+    fun open(
+        deviceId: String,
+        mode: ComputerMode,
+        origin: ComputerSessionOrigin = ComputerSessionOrigin.Detail,
+        limit: CaptureLimit? = null,
+    ) {
         val previous = page.value?.attempt?.takeIf { it.deviceId == deviceId }
         val history = previous?.history ?: TerminalHistory()
         val desktop = previous?.desktop ?: DesktopPreferences()
         if (limit != null) desktop.resolution = limit
-        replace(Verifying(Attempt(deviceId, mode, history, desktop)))
+        replace(Verifying(Attempt(deviceId, mode, origin, history, desktop)))
     }
 
     fun close() = replace(null)

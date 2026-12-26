@@ -114,12 +114,15 @@ internal class ComputerWireTest : RemoteDeviceDirectoryFixture() {
                         ComputerSessionAccess(api, api.createService<RemoteDevicesApi>())
                     suspend fun open(status: Int, code: String): ViewerFailure {
                         server.enqueue(errorResponse(code, "Unavailable", status))
-                        val viewer = ComputerViewerState(ComputerSessionOrigin.Detail)
-                        viewer.open(device.id, ComputerMode.Terminal)
+                        val viewer = h.model.viewer
+                        h.model.openSession(
+                            device.id,
+                            ComputerMode.Terminal,
+                            ComputerSessionOrigin.Detail,
+                        )
                         val attempt = checkNotNull(viewer.page.value).attempt
                         viewer.connect(attempt) { acquired ->
                             h.model.withSession(
-                                viewer = viewer,
                                 attempt = attempt,
                                 session = TerminalSession(),
                                 onHost = acquired,

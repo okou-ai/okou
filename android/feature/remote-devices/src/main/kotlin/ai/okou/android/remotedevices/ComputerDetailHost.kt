@@ -313,12 +313,6 @@ fun ComputerDetailHost(
                     device.id in displayedState.pendingSharingDeviceIds ||
                     device.id in displayedState.pendingRenameDeviceIds ||
                     device.id in displayedState.pendingDeleteDeviceIds)
-        val sessions =
-            rememberComputerSessions(
-                model,
-                ComputerSessionOrigin.Detail,
-                actionsEnabled && !changing,
-            )
 
         // iOS `ComputerDetails`: white cards on the grouped ground, with the computer's management
         // in the bar's menu.
@@ -457,8 +451,18 @@ fun ComputerDetailHost(
                                     ComputerSessionActions(
                                         device = device,
                                         state = displayedState,
-                                        sessions = sessions,
-                                        enabled = actionsEnabled && !mutating && !openingChat,
+                                        onOpen = { mode ->
+                                            model?.openSession(
+                                                device.id,
+                                                mode,
+                                                ComputerSessionOrigin.Detail,
+                                            )
+                                        },
+                                        enabled =
+                                            model != null &&
+                                                actionsEnabled &&
+                                                !mutating &&
+                                                !openingChat,
                                     )
                                 if (chatFailed) {
                                     Text(
@@ -562,8 +566,6 @@ fun ComputerDetailHost(
                                 },
                             )
                     }
-
-                    if (model != null) ComputerSessionHost(model, displayedState, sessions)
 
                     if (usageVisible && model != null) {
                         ComputerUsageMonitor(device, model) { usageOpen = false }
