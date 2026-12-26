@@ -68,8 +68,7 @@ parallel animations with the same duration still drift apart.
 
 - **Android:** Adds platform-specific motion tokens for Android navigation and
   overlays:
-  - `page`: `360ms`, `(0.35, 0, 0.1, 1)` for full-width page slide-over and
-    bottom-rise previews.
+  - `page`: `360ms`, `(0.35, 0, 0.1, 1)` for full-width page slide-over.
   - `page chrome`: `250ms` (titles and panel levels `200ms`) with standard
     easing `(0.2, 0, 0, 1)`, decelerating entry `(0, 0, 0, 1)`, and
     accelerating exit `(0.3, 0, 1, 1)` for in-place header search,
@@ -161,14 +160,13 @@ follows the growth directly without its own animation.
   for share chrome, where departing chrome yields input/focus immediately;
   `press` ease-out fading incoming content from `70%` to `100%` for workflow
   tabs and search categories). Same-category search typing updates directly.
-- **Previews (Android):** Every preview rises from the bottom over `360ms`
-  (`page`, `(0.35, 0, 0.1, 1)`), leaves the same way, and can be pulled down to
-  dismiss; the system back swipe still moves it sideways. Levels inside a preview (an
-  archive entry, a database table, the full code) use the page slide-over.
-  Details are in [Artifacts and viewers](../features/artifacts.md).
-  Wide search detail selection and wide-pane expand/collapse update directly in
-  place. (iOS uses native sheet presentation and navigation push inside
-  previews.)
+- **Previews (Android):** Previews and levels inside a preview (archive
+  entries, database tables, linked documents, diagrams, full code) all use the
+  standard `360ms` horizontal page slide-over (`page`, `(0.35, 0, 0.1, 1)`) and
+  predictive Back. Details are in
+  [Artifacts and viewers](../features/artifacts.md). Wide search detail
+  selection and wide-pane expand/collapse update directly in place. (iOS uses
+  native sheet presentation and navigation push inside previews.)
 - **Live same-chat title updates (Android):** In the conversation app bar and
   mounted chat rows, use a `200ms` vertical shared-axis crossfade (outgoing
   fades out over `75ms` accelerating while drifting up up to `5dp`, capped at

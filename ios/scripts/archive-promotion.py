@@ -101,6 +101,10 @@ def pinned_toolchain():
     }
 
 
+def is_excluded_ios_doc(path):
+    return path.startswith("ios/") and path.lower().endswith(".md")
+
+
 def inputs(commit, tools):
     entries = git_bytes("ls-tree", "-r", "-z", commit, "--", *INPUT_PATHS).split(b"\0")
     files = []
@@ -110,7 +114,7 @@ def inputs(commit, tools):
         header, raw_path = entry.split(b"\t", 1)
         mode, kind, oid = header.decode().split()
         path = raw_path.decode()
-        if path == "ios/CHANGELOG.md":
+        if is_excluded_ios_doc(path):
             continue
         if kind != "blob" or mode not in ("100644", "100755"):
             raise ValueError(f"Unsupported promotion input: {path}")
@@ -295,7 +299,7 @@ def same_native_sources(sha):
             "HEAD",
             "--",
             *INPUT_PATHS,
-            ":(exclude)ios/CHANGELOG.md",
+            ":(exclude,icase)ios/*.md",
             ":(exclude)ios/version.txt",
             ":(exclude)ios/Config/Shared.xcconfig",
         ],

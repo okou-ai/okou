@@ -66,11 +66,11 @@ const runtimeImportRestrictions = Object.freeze([
 
 const runtimeSyntaxRestrictions = Object.freeze([
   {
-    // Only the optional formula renderer, diff viewer, diagram engine and terminal load on demand.
+    // Only the optional formula renderer, diff viewer, diagram engine, HTML preview CSS rewriter and terminal load on demand.
     selector:
-      "ImportExpression:not([source.value='katex']):not([source.value='ghostty-web']):not([source.value='@pierre/diffs']):not([source.value='@okouai/mermaid-lite'])",
+      "ImportExpression:not([source.value='katex']):not([source.value='ghostty-web']):not([source.value='@pierre/diffs']):not([source.value='@okouai/mermaid-lite']):not([source.value='css-tree'])",
     message:
-      'Dynamic JavaScript imports other than import("katex"), import("ghostty-web"), import("@pierre/diffs") and import("@okouai/mermaid-lite") are not allowed. Keep application code in the single bundle; locale resources remain separate JSON assets.',
+      'Dynamic JavaScript imports other than import("katex"), import("ghostty-web"), import("@pierre/diffs"), import("@okouai/mermaid-lite") and import("css-tree") are not allowed. Keep application code in the single bundle; locale resources remain separate JSON assets.',
   },
   {
     selector: "CallExpression[callee.property.name='then']",
@@ -548,6 +548,8 @@ export default [
       "src/__tests__/**/*",
       // Keep startup child-signal debt visible to the lifecycle rules.
       "!src/__tests__/authentication-startup.test.tsx",
+      // Keep the shared recovery clock subject to ccstate/no-test-delay.
+      "!src/__tests__/browser-recovery-clock.ts",
       // Asset files — not JS/TS, would cause parse errors when matched by
       // broad file globs in .oxlintrc.json overrides (e.g. src/views/**/*.*)
       "**/*.svg",

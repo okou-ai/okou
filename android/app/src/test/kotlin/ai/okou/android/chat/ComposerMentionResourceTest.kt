@@ -17,6 +17,22 @@ internal class ComposerMentionResourceTest {
     private val computer = ComposerMentionTarget.Computer(MentionDeviceId, "Weekly")
     private val artifact = ComposerMentionTarget.Artifact(MentionArtifactId, "Weekly")
 
+    private fun <T> TestScope.whileCollecting(
+        events: MutableList<T>,
+        source: () -> Flow<T>,
+        check: () -> Unit,
+    ) {
+        val job =
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                source().collect { events += it }
+            }
+        try {
+            check()
+        } finally {
+            job.cancel()
+        }
+    }
+
     @Test
     fun aProjectNeedsVisibleConfirmedMembershipAndAnExistingChatUsesItself() {
         val thread = testConfirmedChat(CHAT_IN_PROJECT, title = null, projectId = CHAT_PROJECT)
@@ -77,6 +93,24 @@ internal class ComposerMentionResourceTest {
             }
         val connected = combined.copy(workspace = WorkspaceMentions(candidates = paths))
         assertEquals(matches + paths, connected.candidates("WEEK"))
+    }
+
+    @Test
+    fun emptyQueryListsLoadedProjectsAndVisibleTitledChats() {
+        val project = ComposerMentionTarget.Project(CHAT_PROJECT, "Research")
+        val chat = ComposerMentionTarget.Chat(CHAT_PERSONAL, "Release plan")
+        val confirmed = testConfirmedChat(title = chat.title)
+        val source =
+            composerMentionSource(
+                listOf(ConfirmedProject(CHAT_PROJECT, project.title, CHAT_DATE, CHAT_DATE)),
+                listOf(
+                    confirmed.copy(id = CHAT_IN_PROJECT, hidden = true),
+                    confirmed.copy(title = null),
+                    confirmed.copy(title = ""),
+                    confirmed,
+                ),
+            )
+        assertEquals(listOf(project, chat), source.candidates("").map { it.target })
     }
 
     @Test
@@ -142,40 +176,28 @@ internal class ComposerMentionResourceTest {
             testConfirmedChat(CHAT_PERSONAL, title = "Design chat", projectId = secondProjectId)
         val projectOne = ConfirmedProject(CHAT_PROJECT, "Research", CHAT_DATE, CHAT_DATE)
         val projectTwo = ConfirmedProject(secondProjectId, "Design", CHAT_DATE, CHAT_DATE)
-        val listState =
-            MutableStateFlow(
-                ChatListUiState(
-                    projectList = ProjectListUiState(rows = listOf(projectOne, projectTwo)),
-                    confirmedThreads = listOf(hiddenMember, untitledMember, secondMember),
-                ),
+        val chatListUiState =
+            ChatListUiState(
+                projectList = ProjectListUiState(rows = listOf(projectOne, projectTwo)),
+                confirmedThreads = listOf(hiddenMember, untitledMember, secondMember),
             )
+        val listState = MutableStateFlow(chatListUiState)
         val directory = listState.composerMentionDirectory()
         val firstDest = MentionDestination(null, DraftSendDestination(CHAT_PROJECT), false)
         val secondDest = MentionDestination(null, DraftSendDestination(secondProjectId), false)
 
         assertEquals(0, listState.subscriptionCount.value)
         val observation = directory.observe(firstDest)
-        assertEquals(
-            MentionProject(CHAT_PROJECT, CHAT_IN_PROJECT, setOf(CHAT_IN_PROJECT)),
-            observation.initial.project,
-        )
-        val expectedChat = ComposerMentionTarget.Chat(CHAT_PERSONAL, "Design chat")
-        assertEquals(
-            listOf(expectedChat),
-            observation.initial.local.rankChats("", 6).map { it.target },
-        )
-        assertEquals(
-            MentionProject(secondProjectId, CHAT_PERSONAL, setOf(CHAT_PERSONAL)),
-            directory.observe(secondDest).initial.project,
-        )
+        val mentionProject = MentionProject(CHAT_PROJECT, CHAT_IN_PROJECT, setOf(CHAT_IN_PROJECT))
+        assertEquals(mentionProject, observation.initial.project)
+        val expected = listOf(ComposerMentionTarget.Chat(CHAT_PERSONAL, "Design chat"))
+        assertEquals(expected, observation.initial.local.rankChats("", 6).map { it.target })
+        val expectedProject = MentionProject(secondProjectId, CHAT_PERSONAL, setOf(CHAT_PERSONAL))
+        assertEquals(expectedProject, directory.observe(secondDest).initial.project)
         assertNull(directory.observe(secondDest.copy(unavailable = true)).initial.project)
 
         val observed = mutableListOf<ComposerMentionCatalog>()
-        val job =
-            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                observation.updates.collect { observed += it }
-            }
-        try {
+        whileCollecting(observed, { observation.updates }) {
             // Stable initial read is not re-emitted on the first StateFlow emission.
             assertTrue(observed.isEmpty())
             assertEquals(1, listState.subscriptionCount.value)
@@ -193,8 +215,6 @@ internal class ComposerMentionResourceTest {
             assertEquals(1, observed.size)
             assertNull(observed.last().project)
             assertNull(observation.currentProject())
-        } finally {
-            job.cancel()
         }
         assertEquals(0, listState.subscriptionCount.value)
     }
@@ -214,64 +234,41 @@ internal class ComposerMentionResourceTest {
 
         // Mutate after observe() and before flow collection starts.
         val observation = directory.observe(dest)
-        assertEquals(
-            listOf(ComposerMentionTarget.Chat(CHAT_PERSONAL, "First chat")),
-            observation.initial.local.rankChats("", 6).map { it.target },
-        )
+        val expectedValue = listOf(ComposerMentionTarget.Chat(CHAT_PERSONAL, "First chat"))
+        assertEquals(expectedValue, observation.initial.local.rankChats("", 6).map { it.target })
         listState.value = secondState
 
         val observed = mutableListOf<ComposerMentionCatalog>()
-        var job =
-            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                observation.updates.collect { observed += it }
-            }
-        try {
-            assertEquals(1, observed.size)
+        fun assertTitles(vararg expected: String) =
             assertEquals(
-                listOf("First chat", "Second chat"),
+                expected.toList(),
                 observed.last().local.rankChats("", 6).map { it.target.title },
             )
+
+        whileCollecting(observed, { observation.updates }) {
+            assertEquals(1, observed.size)
+            assertTitles("First chat", "Second chat")
 
             // Replacing with a distinct list containing identical rows suppresses duplicate work.
             listState.value =
                 listState.value.withUpdates(confirmedThreads = listOf(firstChat, secondChat))
             assertEquals(1, observed.size)
-        } finally {
-            job.cancel()
         }
         assertEquals(0, listState.subscriptionCount.value)
 
         // Restarting collection with unchanged state does not re-emit.
-        job =
-            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                observation.updates.collect { observed += it }
-            }
-        try {
+        whileCollecting(observed, { observation.updates }) {
             assertEquals(1, observed.size)
-        } finally {
-            job.cancel()
         }
 
         // Reverting to the original initial state while stopped must emit on resume.
         listState.value = initialState
-        job =
-            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                observation.updates.collect { observed += it }
-            }
-        try {
+        whileCollecting(observed, { observation.updates }) {
             assertEquals(2, observed.size)
-            assertEquals(
-                listOf("First chat"),
-                observed.last().local.rankChats("", 6).map { it.target.title },
-            )
+            assertTitles("First chat")
             listState.value = thirdState
             assertEquals(3, observed.size)
-            assertEquals(
-                listOf("First chat", "Second chat", "Third chat"),
-                observed.last().local.rankChats("", 6).map { it.target.title },
-            )
-        } finally {
-            job.cancel()
+            assertTitles("First chat", "Second chat", "Third chat")
         }
         assertEquals(0, listState.subscriptionCount.value)
     }
@@ -284,13 +281,12 @@ internal class ComposerMentionResourceTest {
             testConfirmedChat(CHAT_IN_PROJECT, title = "Alpha chat", projectId = CHAT_PROJECT)
         val hiddenChat = testConfirmedChat(CHAT_PERSONAL, title = "Hidden chat", hidden = true)
         val nonStrictChat = testConfirmedChat(nonStrictId, title = "Legacy chat")
-        val listState =
-            MutableStateFlow(
-                ChatListUiState(
-                    projectList = ProjectListUiState(rows = listOf(project)),
-                    confirmedThreads = listOf(visibleChat, hiddenChat, nonStrictChat),
-                ),
+        val chatListUiState =
+            ChatListUiState(
+                projectList = ProjectListUiState(rows = listOf(project)),
+                confirmedThreads = listOf(visibleChat, hiddenChat, nonStrictChat),
             )
+        val listState = MutableStateFlow(chatListUiState)
         val directory = listState.composerMentionDirectory()
         val dest = MentionDestination(CHAT_IN_PROJECT, DraftSendDestination(), false)
         val observation = directory.observe(dest)
@@ -390,10 +386,8 @@ internal class ComposerMentionResourceTest {
             )
         }
         val expandedMatch = workspaceSource.candidates("guide").single()
-        assertEquals(
-            ComposerMentionTarget.Project(uuid(105), "İstanbul guide"),
-            expandedMatch.target,
-        )
+        val expected = ComposerMentionTarget.Project(uuid(105), "İstanbul guide")
+        assertEquals(expected, expandedMatch.target)
         assertNull(expandedMatch.match)
         assertEquals(expectedListSource.isEmpty, workspaceSource.isEmpty)
         assertTrue(
@@ -437,11 +431,7 @@ internal class ComposerMentionResourceTest {
         assertEquals(6, initialRows.reads)
 
         val observed = mutableListOf<ComposerMentionCatalog>()
-        val job =
-            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                observation.updates.collect { observed += it }
-            }
-        try {
+        whileCollecting(observed, { observation.updates }) {
             // Unchanged StateFlow emission reuses the initial read with zero extra row reads.
             assertTrue(observed.isEmpty())
             assertEquals(6, initialRows.reads)
@@ -458,10 +448,9 @@ internal class ComposerMentionResourceTest {
                 )
             listState.value = listState.value.withUpdates(confirmedThreads = revokedRows)
             assertEquals(1, observed.size)
-            assertTrue(
-                "Expected index-0 diff without scanning 18,000 rows, got ${revokedRows.reads}",
-                revokedRows.reads <= 4,
-            )
+            val message =
+                "Expected index-0 diff without scanning 18,000 rows, got ${revokedRows.reads}"
+            assertTrue(message, revokedRows.reads <= 4)
             assertFalse(directory.containsChat(firstTarget))
             val readsAfterRevocationCheck = revokedRows.reads
             val updatedCandidates = ComposerMentionSource(observed.last().local).candidates("")
@@ -470,8 +459,6 @@ internal class ComposerMentionResourceTest {
             val readsBeforeValidSelection = revokedRows.reads
             assertTrue(directory.containsChat(ComposerMentionTarget.Chat(uuid(2), "Thread 2")))
             assertEquals(2, revokedRows.reads - readsBeforeValidSelection)
-        } finally {
-            job.cancel()
         }
         assertEquals(0, listState.subscriptionCount.value)
     }
@@ -480,11 +467,7 @@ internal class ComposerMentionResourceTest {
     fun workspaceMentionInvalidationsOnlyForwardDeviceAndArtifactSignals() = runTest {
         val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 4)
         val received = mutableListOf<ComposerMentionInvalidation>()
-        val job =
-            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                changes.composerMentionInvalidations().collect { received += it }
-            }
-        try {
+        whileCollecting(received, { changes.composerMentionInvalidations() }) {
             val researchProject =
                 MentionProject(CHAT_PROJECT, CHAT_IN_PROJECT, setOf(CHAT_IN_PROJECT))
             val otherProject = MentionProject(CHAT_PROJECT, CHAT_PERSONAL, setOf(CHAT_PERSONAL))
@@ -507,8 +490,6 @@ internal class ComposerMentionResourceTest {
             assertEquals(3, received.size)
             assertTrue(received.last().refreshDevices)
             assertTrue(received.last().invalidatesArtifacts(otherProject))
-        } finally {
-            job.cancel()
         }
     }
 
@@ -531,11 +512,7 @@ internal class ComposerMentionResourceTest {
         val existingDest = MentionDestination(CHAT_IN_PROJECT, DraftSendDestination(), false)
         val newChatDest = MentionDestination(null, DraftSendDestination(CHAT_PROJECT), false)
         val observed = mutableListOf<SkillProject?>()
-        val job =
-            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                workspaces.observe(existingDest).collect { observed += it }
-            }
-        try {
+        whileCollecting(observed, { workspaces.observe(existingDest) }) {
             val expected = SkillProject(CHAT_PROJECT, "conn-1", "/repo")
             assertEquals(listOf(expected), observed)
             assertEquals(expected, workspaces.current(existingDest))
@@ -560,8 +537,6 @@ internal class ComposerMentionResourceTest {
             assertEquals(listOf(expected, null, expected), observed)
             assertEquals(expected, workspaces.current(existingDest))
             assertNull(workspaces.current(newChatDest))
-        } finally {
-            job.cancel()
         }
     }
 }

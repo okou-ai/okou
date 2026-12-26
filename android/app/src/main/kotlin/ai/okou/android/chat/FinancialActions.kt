@@ -41,12 +41,21 @@ internal interface FinancialAction : ConversationActionBlock.External {
 }
 
 internal abstract class FinancialReview : ConversationCardOverlay.ExternalReview() {
-    abstract fun open(): Boolean
+    abstract override fun open(): Boolean
 
-    abstract suspend fun awaitInvalidation()
+    abstract suspend fun awaitFinancialInvalidation()
+
+    override suspend fun awaitInvalidation(): Boolean {
+        awaitFinancialInvalidation()
+        return true
+    }
 
     abstract fun close()
 
+    override fun onDismissed() {
+        close()
+    }
+
     @Composable
-    abstract fun Content(onBrowserUnavailable: ((String) -> Unit)?, onDismiss: () -> Unit)
+    abstract override fun Content(onBrowserUnavailable: ((String) -> Unit)?, onDismiss: () -> Unit)
 }

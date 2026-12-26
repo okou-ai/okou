@@ -26,6 +26,7 @@ import ai.okou.android.SettingsSheetFeedbackPlacement
 import ai.okou.android.ShareLinkChoice
 import ai.okou.android.ShareLinkNote
 import ai.okou.android.ShareLinkScopeChoices
+import ai.okou.android.SingleChoiceSharingForm
 import ai.okou.android.WorkspaceDetailMaxContentWidth
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFeedbackTimeout
@@ -49,6 +50,7 @@ import ai.okou.android.pageBottomInset
 import ai.okou.android.pageGround
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.rememberSingleChoiceSharingDraft
 import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.workspaceDetailHorizontalInset
 import ai.okou.android.workspaceDetailTopPadding
@@ -111,11 +113,7 @@ private enum class ConnectorPanel {
     Share,
 }
 
-private data class CustomShareSession(
-    val connectorId: String,
-    val connectorName: String,
-    val initialMode: CustomConnectorAccessMode,
-)
+private data class CustomShareSession(val connectorId: String, val connectorName: String)
 
 @Composable
 fun ConnectorDetails(
@@ -205,8 +203,6 @@ fun ConnectorDetails(
     }
     var awaitingCustomAuth by remember { mutableStateOf(false) }
     var shareSession by remember { mutableStateOf<CustomShareSession?>(null) }
-    var shareDraftMode by
-        remember(shareSession) { mutableStateOf<CustomConnectorAccessMode?>(null) }
     var deleteSessionName by remember { mutableStateOf<String?>(null) }
     var menuDismissToken by remember { mutableIntStateOf(0) }
     var restoreAccountFocus by remember { mutableStateOf(false) }
@@ -277,12 +273,11 @@ fun ConnectorDetails(
     }
     fun openShareSheet() {
         val definition = customDefinition ?: return
-        val mode = definition.access?.takeIf { it.owner }?.mode ?: return
+        if (definition.access?.owner != true) return
         if (!actionsEnabled || busy) return
         menuDismissToken++
         model.dismissAction()
-        shareSession = CustomShareSession(definition.id, definition.displayName, mode)
-        shareDraftMode = null
+        shareSession = CustomShareSession(definition.id, definition.displayName)
         panel = ConnectorPanel.Share
     }
     fun openDeleteDialog() {
@@ -764,16 +759,27 @@ fun ConnectorDetails(
         )
     } else if (panel == ConnectorPanel.Share && shareSession != null) {
         val session = checkNotNull(shareSession)
-        val confirmedMode = customDefinition?.access?.mode ?: session.initialMode
-        val selectedMode = shareDraftMode ?: confirmedMode
+        val confirmedMode = customDefinition?.access?.mode
+        val shareAction = action?.takeIf { it.target.connectionId == null }
+        val saving = shareAction?.busy == true
+        val shareDraft =
+            rememberSingleChoiceSharingDraft(
+                key = session.connectorId,
+                privateChoice = CustomConnectorAccessMode.Private,
+                confirmed = confirmedMode,
+            )
+        val shareForm =
+            shareDraft.form(
+                confirmed = confirmedMode,
+                canSubmit =
+                    canManageCustom && actionsEnabled && state.canChangeDefinition && !saving,
+            )
         CustomConnectorShareSheet(
             connectorName = customDefinition?.displayName ?: session.connectorName,
-            confirmedMode = confirmedMode,
-            selectedMode = selectedMode,
-            canManage = canManageCustom,
-            canSubmit = actionsEnabled && state.canChangeDefinition,
+            form = shareForm,
+            canSelect = canManageCustom && confirmedMode != null && !saving,
             unavailable = detailUnavailable,
-            action = action?.takeIf { it.target.connectionId == null },
+            action = shareAction,
             readFeedback =
                 rememberConnectorReadFeedback(
                     if (detail == null) listOfNotNull(accountNotice) else serviceNotices,
@@ -782,14 +788,14 @@ fun ConnectorDetails(
                 ),
             onSelectMode = { next ->
                 if (
-                    action?.problem != null &&
-                        action.problem != ConnectorProblem.ConnectorUnavailable
+                    shareAction?.problem != null &&
+                        shareAction.problem != ConnectorProblem.ConnectorUnavailable
                 ) {
                     model.dismissAction()
                 }
-                shareDraftMode = next
+                shareDraft.select(next, confirmedMode)
             },
-            onSave = { model.shareCustomConnector(session.connectorId, selectedMode) },
+            onSave = { mode -> model.shareCustomConnector(session.connectorId, mode) },
             onCancel = ::dismissPanel,
         )
     } else if (panel != null && entry != null) {
@@ -1162,23 +1168,18 @@ private fun CustomConnectorOverflowMenu(
 @Composable
 private fun CustomConnectorShareSheet(
     connectorName: String,
-    confirmedMode: CustomConnectorAccessMode,
-    selectedMode: CustomConnectorAccessMode,
-    canManage: Boolean,
-    canSubmit: Boolean,
+    form: SingleChoiceSharingForm<CustomConnectorAccessMode>,
+    canSelect: Boolean,
     unavailable: Boolean,
     action: ConnectorAction?,
     readFeedback: SnackbarHostState,
     onSelectMode: (CustomConnectorAccessMode) -> Unit,
-    onSave: () -> Unit,
+    onSave: (CustomConnectorAccessMode) -> Unit,
     onCancel: () -> Unit,
 ) {
     val saving = action?.busy == true
     val saveLabel = stringResource(UiR.string.instructions_save)
     val savingLabel = stringResource(UiR.string.settings_saving)
-    val showRevokeNotice =
-        confirmedMode != CustomConnectorAccessMode.Private &&
-            selectedMode == CustomConnectorAccessMode.Private
     val problem = action?.problem?.takeUnless { saving }
     val errorMessage =
         when {
@@ -1229,9 +1230,8 @@ private fun CustomConnectorShareSheet(
                     cancelLabel = stringResource(UiR.string.settings_cancel),
                     confirmLabel = if (saving) savingLabel else saveLabel,
                     cancel = onCancel,
-                    confirm = onSave,
-                    confirmEnabled =
-                        canManage && canSubmit && !saving && selectedMode != confirmedMode,
+                    confirm = { if (form.canSave) form.selected?.let(onSave) },
+                    confirmEnabled = form.canSave,
                     cancelEnabled = !saving,
                     confirmLayoutLabels = listOf(saveLabel, savingLabel),
                     confirmPending = saving,
@@ -1260,11 +1260,11 @@ private fun CustomConnectorShareSheet(
                         stringResource(R.string.connector_custom_share_editor_description),
                     ),
                 ),
-            selected = selectedMode,
-            enabled = canManage && !saving,
+            selected = form.selected,
+            enabled = canSelect,
             onSelect = onSelectMode,
         )
-        if (showRevokeNotice) {
+        if (form.revoking) {
             ShareLinkNote(
                 stringResource(R.string.connector_custom_share_revoke),
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },

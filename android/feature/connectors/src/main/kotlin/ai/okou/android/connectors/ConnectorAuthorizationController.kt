@@ -86,6 +86,17 @@ internal class ConnectorAuthorizationController(
                         state
                     }
                 }
+                if (!busy) {
+                    val state = mutableState.value
+                    val current = state.action
+                    if (
+                        current != null &&
+                            !current.reconciling &&
+                            current.target.target != state.target
+                    ) {
+                        dismissAction()
+                    }
+                }
             },
             onClearState = {
                 deviceJob = null

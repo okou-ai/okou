@@ -39,7 +39,7 @@ public struct ChatComputer: Sendable, Identifiable, Equatable {
   /// session(_:) can turn that capability into an authorization target.
   public func supports(_ mode: Mode) -> Bool {
     guard device.supportsTunnelV3 == true, device.serviceSessions == true,
-      let connection, !isAndroid
+      let connection
     else { return false }
     return mode == .desktop
       ? connection.supportsRemoteDesktop == true : connection.supportsTerminal == true
@@ -52,7 +52,7 @@ public struct ChatComputer: Sendable, Identifiable, Equatable {
     reachable && supports(.desktop)
   }
   public var supportsResources: Bool {
-    !isAndroid && connection != nil && device.supportsTunnelV3 == true
+    connection != nil && device.supportsTunnelV3 == true
       && device.serviceSessions == true && device.supportsResources == true
   }
 

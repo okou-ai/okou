@@ -8,6 +8,7 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.listsandrows.OkouGroupedItem
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
 import ai.okou.android.feature.chatlist.R as ChatListR
+import ai.okou.android.feature.composer.R as ComposerR
 import ai.okou.android.state.ComposerDestinationPanel
 import ai.okou.android.state.rememberComposerDestinationPanel
 import androidx.annotation.DrawableRes
@@ -171,7 +172,7 @@ internal fun FirstInputDestinationSheet(
         }
     }
     SettingsChoicePanel(
-        title = stringResource(R.string.composer_send_to),
+        title = stringResource(ComposerR.string.composer_send_to),
         dismiss = dismiss,
         initialKey = options.first().key,
         isAvailable = { key -> options.any { it.key == key } },

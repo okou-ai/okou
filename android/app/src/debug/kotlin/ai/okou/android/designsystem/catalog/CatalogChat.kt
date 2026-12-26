@@ -190,7 +190,7 @@ private fun OpenToolbar(model: ModelProvider) {
             label = "Model",
             onClick = {},
         )
-        ComposerMicButton(capture = { null }, request = {}, enabled = true)
+        ComposerMicButton(request = {}, enabled = true)
     }
 }
 

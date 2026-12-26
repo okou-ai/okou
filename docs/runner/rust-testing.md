@@ -8,8 +8,7 @@ Native command/fixture invocation belongs with its owning tests:
 [Runner behavior](../../crates/runner/tests/behavior/),
 [sandbox-firecracker native drivers](../../crates/sandbox-firecracker/tests/native/),
 [nbd-cow native execution](../../crates/nbd-cow/tests/README.md).
-Their local infrastructure regressions remain registered in the existing CI
-script shards; GitHub-specific artifact and workflow adapters stay in `.github`.
+GitHub-specific artifact and workflow adapters stay in `.github`.
 
 Runner's full suite includes real Rust/Python control round trips and process fixtures.
 First run `uv sync --locked --project crates/runner/mitm-addon` from the repository

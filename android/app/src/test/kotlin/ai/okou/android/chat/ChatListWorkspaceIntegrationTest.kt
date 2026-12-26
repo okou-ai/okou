@@ -182,14 +182,11 @@ internal class ChatListWorkspaceIntegrationTest : ChatListWorkspaceTestFixture()
     fun delayedMissingChatReceiptReachesTheReplacementAfterTheOlderEditorDetaches() {
         val detail = deferred<ThreadDetail>()
         val started = gate()
-        refreshedModelTest(
-            setup = {
-                detailRead = {
-                    started.complete(Unit)
-                    detail.await()
-                }
-            },
-        ) { _, chats ->
+        refreshedModelTest({
+            detailRead = {
+                started.signalAndAwait { detail.await() }
+            }
+        }) { _, chats ->
             val store =
                 ComposerJournalStore(
                     ApplicationProvider.getApplicationContext(),
@@ -290,13 +287,11 @@ internal class ChatListWorkspaceIntegrationTest : ChatListWorkspaceTestFixture()
     fun aNewerDetailCheckSupersedesOnlyAnOlderDetailDenial() {
         val started = gate()
         val response = deferred<ThreadDetail>()
-        catchUpModelTest(
-            setup = {
-                detailRead = {
-                    if (started.complete(Unit)) response.await() else ThreadDetail(null)
-                }
-            },
-        ) { _, model ->
+        catchUpModelTest({
+            detailRead = {
+                if (started.complete(Unit)) response.await() else ThreadDetail(null)
+            }
+        }) { _, model ->
             val id = CHAT_IN_PROJECT
             val history = historyCheckpoint(id)
             workspaceCache.saveHistory(history, 1234)
@@ -342,12 +337,10 @@ internal class ChatListWorkspaceIntegrationTest : ChatListWorkspaceTestFixture()
     fun detailAccessSupersessionRespectsDeletionBoundaries() {
         val details = RequestQueue<ThreadDetail>()
         val histories = RequestQueue<HistoryPage>()
-        catchUpModelTest(
-            setup = {
-                detailRead = { details.next() }
-                historyRowsRead = { _, _ -> histories.next() }
-            },
-        ) { source, model ->
+        catchUpModelTest({
+            detailRead = { details.next() }
+            historyRowsRead = { _, _ -> histories.next() }
+        }) { source, model ->
             val id = CHAT_IN_PROJECT
             val history = historyCheckpoint(id)
             val sync = ConversationHistorySync(source, UnconfinedTestDispatcher(testScheduler))
@@ -583,14 +576,13 @@ internal class ChatListWorkspaceIntegrationTest : ChatListWorkspaceTestFixture()
                         }
                     }
                     deleteWrite = { threadId, eventId ->
-                        if (status != 400) {
+                        if (status != 400)
                             deletion =
                                 deletedEvent(
                                     18,
                                     if (status == 404) AltEventId else eventId,
                                     threadId,
                                 )
-                        }
                         when (status) {
                             204 -> readbackUnavailable = true
                             null -> throw IOException("Unavailable response")
@@ -667,8 +659,7 @@ internal class ChatListWorkspaceIntegrationTest : ChatListWorkspaceTestFixture()
             val held = deferred<ThreadDetail>()
             detail = {
                 detail = { ThreadDetail(null) }
-                started.complete(Unit)
-                held.await()
+                started.signalAndAwait { held.await() }
             }
             start()
             started.await()

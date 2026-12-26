@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.Color
@@ -26,8 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.*
-import kotlin.math.abs
-import kotlin.math.roundToInt
+import kotlin.math.*
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -45,6 +45,13 @@ private const val MARK_TOLERANCE = 3.01f / 255f
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
+    private val unreadIndicators =
+        Indicators(
+            threads = mapOf(ACTION_COLOR_CHAT_A to IndicatorsThreadsValue.UNREAD),
+            unreadAt = mapOf(ACTION_COLOR_CHAT_A to ACTION_COLOR_DATE),
+        )
+    private val clearIndicators = Indicators(threads = emptyMap(), unreadAt = emptyMap())
+
     @get:Rule
     override val compose =
         createAndroidComposeRule<ComponentActivity>(
@@ -89,13 +96,11 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         val dark = mutableStateOf(false)
         compose.setContent {
             OkouTheme(dark = dark.value) {
-                Box(
+                val modifier =
                     Modifier.background(MaterialTheme.colorScheme.surface)
                         .padding(12.dp)
-                        .testTag("update_host"),
-                ) {
-                    UpdateControl(Modifier, "Download update", onClick = {})
-                }
+                        .testTag("update_host")
+                Box(modifier) { UpdateControl(Modifier, "Download update", onClick = {}) }
             }
         }
         val host = tag("update_host")
@@ -165,18 +170,13 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         val selectedId = mutableStateOf<String?>(null)
         val actionsEnabled = mutableStateOf(true)
         val thread =
-            ConfirmedChat(
-                id = threadId,
-                title = "Muted draft chat",
-                sortAt = "2026-12-19T00:00:00Z",
-                createdAt = "2026-12-19T00:00:00Z",
-                updatedAt = "2026-12-19T00:00:00Z",
-                pinnedAt = null,
-                archived = false,
-                muted = true,
-                hasDraft = true,
-                renamedAt = null,
-            )
+            testConfirmedChat(
+                    threadId,
+                    "Muted draft chat",
+                    sortAt = "2026-12-19T00:00:00Z",
+                    muted = true,
+                )
+                .copy(hasDraft = true)
         renderChatListScreen(
             colorScheme = chatRowScheme(),
             state = {
@@ -205,8 +205,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
                 },
             ),
         )
-        val draftMark = hasTestTag("chat_draft_icon") and hasAnyAncestor(rowTag)
-        unmergedNode(draftMark).assertDoesNotExist()
+        unmergedNode(hasTestTag("chat_draft_icon") and hasAnyAncestor(rowTag)).assertDoesNotExist()
         val statusGlyph = leadingIconRange(row, label)
         fun assertMarks(pixels: PixelMap, expected: Color, state: String) {
             val mark = (pixels.width - 44).coerceAtLeast(0) until pixels.width
@@ -280,12 +279,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
             OkouTheme(dark = dark.value) {
                 val colors = MaterialTheme.colorScheme
                 Box(Modifier.background(colors.surfaceVariant).padding(8.dp)) {
-                    CustomConnectorMark(
-                        id = "",
-                        displayName = "Alpha",
-                        iconDataUrl = null,
-                        size = 40.dp,
-                    )
+                    CustomConnectorMark("", "Alpha", iconDataUrl = null, size = 40.dp)
                 }
             }
         }
@@ -310,11 +304,9 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         compose.setOkouContent {
             Box(Modifier.width(240.dp).background(colors.surface).testTag("draft_summary")) {
-                ChatDraftAttachmentCount(
-                    attachments =
-                        listOf(DraftChatAttachment("k1", "report.pdf", "application/pdf", 128L)),
-                    open = {},
-                )
+                val draftChatAttachments =
+                    listOf(DraftChatAttachment("k1", "report.pdf", "application/pdf", 128L))
+                ChatDraftAttachmentCount(attachments = draftChatAttachments, open = {})
             }
         }
         val host = tag("draft_summary").assertIsDisplayed()
@@ -328,6 +320,15 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         host.pixels().assertColor(colors.onSurface, true, cornerArcX, cornerArcY)
     }
 
+    private fun projectExpansion() = compose.runOnUiThread {
+        val app = compose.activity.application as TestOkouApplication
+        val identity = WorkspaceIdentity("https://api.okou.ai/", "user", "session", "workspace")
+        val factory = viewModelFactory {
+            initializer { ProjectExpansionModel(app.projectExpansionStore, identity) }
+        }
+        ViewModelProvider(compose.activity, factory)[ProjectExpansionModel::class.java]
+    }
+
     @Test
     @Config(
         qualifiers = "ar-rEG-ldrtl-w320dp-h800dp-mdpi",
@@ -336,14 +337,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
     )
     fun rtlProjectIconsMoveWithExpansionAndSettleImmediatelyAtZeroScale() {
         val animationScale = mutableFloatStateOf(1f)
-        val expansion = compose.runOnUiThread {
-            val app = compose.activity.application as TestOkouApplication
-            val identity = WorkspaceIdentity("https://api.okou.ai/", "user", "session", "workspace")
-            val factory = viewModelFactory {
-                initializer { ProjectExpansionModel(app.projectExpansionStore, identity) }
-            }
-            ViewModelProvider(compose.activity, factory)[ProjectExpansionModel::class.java]
-        }
+        val expansion = projectExpansion()
         val child =
             testConfirmedChat(ACTION_COLOR_CHAT_A, "Child", ACTION_COLOR_PROJECT, ACTION_COLOR_DATE)
         renderChatListScreen(
@@ -524,24 +518,11 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
     private fun assertProjectBadgeCutouts(direction: LayoutDirection) {
         val child =
             testConfirmedChat(ACTION_COLOR_CHAT_A, "Child", ACTION_COLOR_PROJECT, ACTION_COLOR_DATE)
-        val unreadIndicators =
-            Indicators(
-                threads = mapOf(ACTION_COLOR_CHAT_A to IndicatorsThreadsValue.UNREAD),
-                unreadAt = mapOf(ACTION_COLOR_CHAT_A to ACTION_COLOR_DATE),
-            )
         val runningIndicators =
             Indicators(mapOf(ACTION_COLOR_CHAT_A to IndicatorsThreadsValue.ACTIVE), emptyMap())
-        val clearIndicators = Indicators(threads = emptyMap(), unreadAt = emptyMap())
         var indicators by mutableStateOf(unreadIndicators)
         val animationScale = mutableFloatStateOf(1f)
-        val expansion = compose.runOnUiThread {
-            val app = compose.activity.application as TestOkouApplication
-            val identity = WorkspaceIdentity("https://api.okou.ai/", "user", "session", "workspace")
-            val factory = viewModelFactory {
-                initializer { ProjectExpansionModel(app.projectExpansionStore, identity) }
-            }
-            ViewModelProvider(compose.activity, factory)[ProjectExpansionModel::class.java]
-        }
+        val expansion = projectExpansion()
         renderChatListScreen(
             state = { projectList(child).withUpdates(indicators = indicators) },
             projectExpansion = expansion,
@@ -620,49 +601,36 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         compose.runWithManualClock {
             // Option A2 expand: badge exits smoothly early across the closed 60% of the fold.
             toggle(expand = true)
-            advance(32)
-            assertMidFlightBadge("expanding unread")
-            advance(160)
-            assertNoBadge("unread gone before disclosure settles")
+            advanceAndExpect(32) { assertMidFlightBadge("expanding unread") }
+            advanceAndExpect(160) { assertNoBadge("unread gone before disclosure settles") }
             advance(800)
 
             // Option A2 collapse: badge stays hidden early while the cover is open, then scales in.
             toggle(expand = false)
-            advance(32)
-            assertNoBadge("unread still hidden early in collapse")
-            advance(128)
-            assertMidFlightBadge("collapsing unread")
+            advanceAndExpect(32) { assertNoBadge("unread still hidden early in collapse") }
+            advanceAndExpect(128) { assertMidFlightBadge("collapsing unread") }
             // Mid-flight interruption reverses cleanly back to hidden and then settles on collapse.
             toggle(expand = true)
-            advance(160)
-            assertNoBadge("interrupted collapse reversed to hidden")
+            advanceAndExpect(160) { assertNoBadge("interrupted collapse reversed to hidden") }
             toggle(expand = false)
-            advance(1_000)
-            assertBadgeFrame()
+            advanceAndExpect(1_000) { assertBadgeFrame() }
 
             // Collapsed status transition animates over press (150 ms) and settles cleanly.
             compose.runOnUiThread { indicators = runningIndicators }
             compose.mainClock.advanceTimeUntil(128) {
                 !hasAny(hasTestTag("project_unread_badge"), useUnmergedTree = true)
             }
-            advance(64)
-            assertMidFlightBadge("unread to running")
-            advance(160)
-            assertBadgeFrame()
+            advanceAndExpect(64) { assertMidFlightBadge("unread to running") }
+            advanceAndExpect(160) { assertBadgeFrame() }
 
             // Running badge follows the same A2 fold curve on expand and collapse.
             toggle(expand = true)
-            advance(32)
-            assertMidFlightBadge("expanding running")
-            advance(1_000)
-            assertNoBadge("expanded running")
+            advanceAndExpect(32) { assertMidFlightBadge("expanding running") }
+            advanceAndExpect(1_000) { assertNoBadge("expanded running") }
             toggle(expand = false)
-            advance(32)
-            assertNoBadge("running still hidden early in collapse")
-            advance(128)
-            assertMidFlightBadge("collapsing running")
-            advance(1_000)
-            assertBadgeFrame()
+            advanceAndExpect(32) { assertNoBadge("running still hidden early in collapse") }
+            advanceAndExpect(128) { assertMidFlightBadge("collapsing running") }
+            advanceAndExpect(1_000) { assertBadgeFrame() }
 
             // Clearing activity while expanded must not flash the old badge on the next collapse.
             toggle(expand = true)
@@ -671,10 +639,8 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
             advanceFrame()
             advanceFrame()
             toggle(expand = false)
-            advance(160)
-            assertNoBadge("cleared activity mid-collapse")
-            advance(1_000)
-            assertNoBadge("cleared activity settled")
+            advanceAndExpect(160) { assertNoBadge("cleared activity mid-collapse") }
+            advanceAndExpect(1_000) { assertNoBadge("cleared activity settled") }
 
             // Reduced motion settles status and fold badge transitions immediately.
             compose.runOnUiThread {
@@ -689,6 +655,108 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
             assertNoBadge("reduced motion expand")
             toggle(expand = false)
             assertBadgeFrame()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp-xhdpi")
+    fun chatAndForYouRowsAnimateTrailingMarksAndSnapWithReducedMotion() {
+        val thread = chat(ACTION_COLOR_CHAT_A, "Live status chat")
+        val workingIndicators =
+            Indicators(mapOf(ACTION_COLOR_CHAT_A to IndicatorsThreadsValue.ACTIVE), emptyMap())
+        var indicators by mutableStateOf(workingIndicators)
+        var forYouUnread by mutableLongStateOf(1L)
+        val animationScale = mutableFloatStateOf(1f)
+        renderChatListScreen(
+            state = {
+                ChatListUiState(
+                    threads = listOf(thread),
+                    indicators = indicators,
+                    listPhase = Phase.Ready,
+                    confirmedAt = 1L,
+                    source = Source.Network,
+                )
+            },
+            forYou = { ForYouEntry(unread = forYouUnread, selected = false, open = {}) },
+            platformScale = animationScale,
+        )
+        val running = okouColors(dark = false).running
+        val forYouRow = tag("for_you_entry").assertIsDisplayed()
+        val chatRow = tag("chat_$ACTION_COLOR_CHAT_A").assertIsDisplayed()
+        unmergedTag("for_you_unread").assertIsDisplayed()
+
+        fun PixelMap.trailingSkyCount(): Int {
+            var count = 0
+            val startX = (width - 80).coerceAtLeast(0)
+            for (y in 0 until height) {
+                for (x in startX until width) {
+                    if (this[x, y].blue - this[x, y].red > 0.05f) count++
+                }
+            }
+            return count
+        }
+
+        fun PixelMap.hasFullRunningTrailing(): Boolean =
+            containsColorIn(running, xRange = (width - 80).coerceAtLeast(0) until width)
+
+        fun step(update: () -> Unit) {
+            compose.runOnUiThread { Snapshot.withMutableSnapshot(update) }
+            nextFrameAndSettle()
+        }
+
+        compose.runWithManualClock {
+            // Clearing For You unread drops the semantic tag immediately while the dot fades out.
+            step { forYouUnread = 0L }
+            unmergedTag("for_you_unread").assertDoesNotExist()
+            advanceAndSettle(64)
+            val midForYou = forYouRow.pixels()
+            assertTrue("For You dot should still fade mid-exit", midForYou.trailingSkyCount() > 0)
+            assertFalse(
+                "For You dot should fade below full sky",
+                midForYou.hasFullRunningTrailing(),
+            )
+            advanceAndSettle(160)
+            assertEquals(0, forYouRow.pixels().trailingSkyCount())
+
+            // ChatRow transitions Working -> Unread -> None over press (150 ms).
+            step { indicators = unreadIndicators }
+            advanceAndSettle(80)
+            val midSwap = chatRow.pixels()
+            assertTrue("ChatRow unread dot should fade in mid-swap", midSwap.trailingSkyCount() > 0)
+            assertFalse("ChatRow unread dot not yet full sky", midSwap.hasFullRunningTrailing())
+            advanceAndSettle(160)
+            assertTrue(
+                "ChatRow settled unread dot is full sky",
+                chatRow.pixels().hasFullRunningTrailing(),
+            )
+
+            step { indicators = clearIndicators }
+            advanceAndSettle(64)
+            assertTrue("ChatRow unread dot fades mid-exit", chatRow.pixels().trailingSkyCount() > 0)
+            advanceAndSettle(160)
+            assertEquals(0, chatRow.pixels().trailingSkyCount())
+
+            // Reduced motion settles immediately without mid-fade pixels.
+            step {
+                animationScale.floatValue = 0f
+                indicators = unreadIndicators
+                forYouUnread = 2L
+            }
+            assertTrue(
+                "Reduced motion ChatRow snaps to unread",
+                chatRow.pixels().hasFullRunningTrailing(),
+            )
+            assertTrue(
+                "Reduced motion ForYouRow snaps to unread",
+                forYouRow.pixels().hasFullRunningTrailing(),
+            )
+
+            step {
+                indicators = clearIndicators
+                forYouUnread = 0L
+            }
+            assertEquals(0, chatRow.pixels().trailingSkyCount())
+            assertEquals(0, forYouRow.pixels().trailingSkyCount())
         }
     }
 
@@ -792,7 +860,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
     private fun assertNearColor(actual: Color, expected: Color) {
         // Compositing a translucent pill can round by one channel value either way.
         val diagnostic = "Pixel expected $expected but was $actual"
-        assertTrue(diagnostic, isColorNear(actual, expected, 2.01f / 255f))
+        assertTrue(diagnostic, isRgbClose(actual, expected, 2.01f / 255f))
     }
 
     private fun PixelMap.assertColor(
@@ -825,21 +893,5 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
     }
 
     private fun chat(id: String, title: String) =
-        ConfirmedChat(
-            id = id,
-            projectId = null,
-            title = title,
-            createdAt = ACTION_COLOR_DATE,
-            updatedAt = ACTION_COLOR_DATE,
-            sortAt = ACTION_COLOR_DATE,
-            pinnedAt = null,
-            archived = false,
-            renamedAt = null,
-            pinOrder = null,
-        )
-
-    private fun isColorNear(actual: Color, expected: Color, tolerance: Float): Boolean =
-        abs(expected.red - actual.red) <= tolerance &&
-            abs(expected.green - actual.green) <= tolerance &&
-            abs(expected.blue - actual.blue) <= tolerance
+        testConfirmedChat(id, title, sortAt = ACTION_COLOR_DATE, muted = null)
 }

@@ -7,9 +7,9 @@ import ai.okou.android.feature.artifacts.R
 import android.content.ClipboardManager
 import android.text.format.Formatter
 import androidx.activity.ComponentActivity
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -35,6 +35,11 @@ import org.robolectric.annotation.*
 internal abstract class ArtifactPreviewFixture {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
+    protected fun updateAndSettle(action: () -> Unit) {
+        compose.runOnIdle(action)
+        compose.waitForIdle()
+    }
+
     protected fun text(label: String, substring: Boolean = false) = compose.text(label, substring)
 
     protected fun tag(name: String) = compose.tag(name)
@@ -44,7 +49,7 @@ internal abstract class ArtifactPreviewFixture {
         rtl: Boolean = false,
         content: @Composable () -> Unit,
     ) = compose.setContent {
-        val themed: @Composable () -> Unit = { OkouTheme(dark = dark, content = content) }
+        val themed: @Composable () -> Unit = { OkouTheme(dark, content = content) }
         if (rtl) {
             val layoutDirectionOverride = LocalLayoutDirection provides LayoutDirection.Rtl
             CompositionLocalProvider(layoutDirectionOverride, content = themed)
@@ -92,12 +97,11 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
 
         copy.performClick()
         compose.waitUntil(5_000) { clipboard() != null }
-        assertEquals(
+        val expected =
             "ID\tOwner\tStatus\tRegion\tNotes\n" +
                 "1\tAda\tShip soon\tNorth\tUpdate the release notes before publishing\n" +
-                "2\tBob\tDraft\tSouth\tReady",
-            clipboard(),
-        )
+                "2\tBob\tDraft\tSouth\tReady"
+        assertEquals(expected, clipboard())
     }
 
     @Test
@@ -118,16 +122,14 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
                             csvRaw to csvStructured,
                             jsonRaw to jsonStructured,
                             codeRaw to codeStructured,
-                        )) {
-                        ArtifactTextPreviewBody(
-                            text = raw,
-                            markdown = null,
-                            interactiveActive = true,
-                            documentActions = null,
-                            structured = structured,
-                            onCopyFeedback = { notices.add(it) },
-                        )
-                    }
+                        )) ArtifactTextPreviewBody(
+                        text = raw,
+                        markdown = null,
+                        interactiveActive = true,
+                        documentActions = null,
+                        structured = structured,
+                        onCopyFeedback = { notices.add(it) },
+                    )
                 }
             }
         }
@@ -139,14 +141,13 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
             compose.onNode(hasAnyAncestor(hasTestTag(tag)) and copy).performClick()
             compose.waitUntil(5_000) { notices.size == index + 2 }
         }
-        assertEquals(
+        val expected =
             listOf(
                 CopyFeedbackNotice(UiR.string.conversation_table_copied),
                 CopyFeedbackNotice(UiR.string.conversation_code_copied),
                 CopyFeedbackNotice(UiR.string.conversation_code_copied),
-            ),
-            notices,
-        )
+            )
+        assertEquals(expected, notices)
     }
 
     @Test
@@ -295,36 +296,28 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
         val initialOwnerWidth = ownerHeader.getUnclippedBoundsInRoot().width
         val initialScoreWidth = scoreHeader.getUnclippedBoundsInRoot().width
 
-        // 1st click on Score: ascending (-5, 2, 10, blank last).
-        scoreHeader.performClick()
-        compose.waitUntil(5_000) {
-            val bobTop = text("Bob").getUnclippedBoundsInRoot().top
-            val adaTop = text("Ada").getUnclippedBoundsInRoot().top
-            val caraTop = text("Cara").getUnclippedBoundsInRoot().top
-            val danTop = text("Dan").getUnclippedBoundsInRoot().top
-            bobTop < adaTop && adaTop < caraTop && caraTop < danTop
+        fun SemanticsNodeInteraction.sortAndCheck(@StringRes state: Int, vararg names: String) {
+            performClick()
+            compose.waitUntil(5_000) {
+                val tops = names.map { text(it).getUnclippedBoundsInRoot().top }
+                tops.zipWithNext().all { (a, b) -> a < b }
+            }
+            assert(hasStateDescription(compose.activity.getString(state)))
         }
-        scoreHeader.assert(
-            hasStateDescription(
-                compose.activity.getString(R.string.artifact_table_sorted_ascending),
-            ),
+
+        val ascending = R.string.artifact_table_sorted_ascending
+        scoreHeader.sortAndCheck(ascending, "Bob", "Ada", "Cara", "Dan")
+        ownerHeader.assert(
+            hasStateDescription(compose.activity.getString(R.string.artifact_table_not_sorted)),
         )
         assertEquals(initialOwnerWidth, ownerHeader.getUnclippedBoundsInRoot().width)
         assertEquals(initialScoreWidth, scoreHeader.getUnclippedBoundsInRoot().width)
-
-        // 2nd click on Score: descending (10, 2, -5, blank still last).
-        scoreHeader.performClick()
-        compose.waitUntil(5_000) {
-            val caraTop = text("Cara").getUnclippedBoundsInRoot().top
-            val adaTop = text("Ada").getUnclippedBoundsInRoot().top
-            val bobTop = text("Bob").getUnclippedBoundsInRoot().top
-            val danTop = text("Dan").getUnclippedBoundsInRoot().top
-            caraTop < adaTop && adaTop < bobTop && bobTop < danTop
-        }
-        scoreHeader.assert(
-            hasStateDescription(
-                compose.activity.getString(R.string.artifact_table_sorted_descending),
-            ),
+        scoreHeader.sortAndCheck(
+            R.string.artifact_table_sorted_descending,
+            "Cara",
+            "Ada",
+            "Bob",
+            "Dan",
         )
 
         // Copy table while sorted still copies full table in original order.
@@ -332,32 +325,8 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
         compose.waitUntil(5_000) { clipboard() != null }
         assertEquals("Owner\tScore\nCara\t10\nDan\t\nAda\t2\nBob\t-5", clipboard())
 
-        // 3rd click on Score: clears sort back to original order (Cara, Dan, Ada, Bob).
-        scoreHeader.performClick()
-        compose.waitUntil(5_000) {
-            val caraTop = text("Cara").getUnclippedBoundsInRoot().top
-            val danTop = text("Dan").getUnclippedBoundsInRoot().top
-            val adaTop = text("Ada").getUnclippedBoundsInRoot().top
-            caraTop < danTop && danTop < adaTop
-        }
-        scoreHeader.assert(
-            hasStateDescription(compose.activity.getString(R.string.artifact_table_not_sorted)),
-        )
-
-        // Clicking a different column starts immediately at ascending.
-        ownerHeader.performClick()
-        compose.waitUntil(5_000) {
-            val adaTop = text("Ada").getUnclippedBoundsInRoot().top
-            val bobTop = text("Bob").getUnclippedBoundsInRoot().top
-            val caraTop = text("Cara").getUnclippedBoundsInRoot().top
-            val danTop = text("Dan").getUnclippedBoundsInRoot().top
-            adaTop < bobTop && bobTop < caraTop && caraTop < danTop
-        }
-        ownerHeader.assert(
-            hasStateDescription(
-                compose.activity.getString(R.string.artifact_table_sorted_ascending),
-            ),
-        )
+        scoreHeader.sortAndCheck(R.string.artifact_table_not_sorted, "Cara", "Dan", "Ada", "Bob")
+        ownerHeader.sortAndCheck(ascending, "Ada", "Bob", "Cara", "Dan")
     }
 
     @Test
@@ -369,7 +338,7 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
             find = rememberPreviewFindController(pageKey = "csv-sort-find")
             Column(Modifier.fillMaxSize()) {
                 PreviewFindToolbarHost(
-                    find = find,
+                    find,
                     wide = false,
                     expanded = false,
                     wideDetailInset = false,
@@ -487,8 +456,7 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
                     "--- a/two\n+++ b/two\n@@ -8,4 +8,4 @@ end\n" +
                     " a\n b\n c\n-\tx\n+\ty\n")
                 .replace("\n", "\r\n")
-        val code = parseStructured(DocumentFormat.Code("diff"), raw)
-        showPreview("sample.patch", raw, code)
+        showPreview("sample.patch", raw, parseStructured(DocumentFormat.Code("diff"), raw))
         val previous = compose.onNodeWithContentDescription("Previous change")
         val next = compose.onNodeWithContentDescription("Next change")
         val chooser = compose.onNodeWithContentDescription("Jump to change")
@@ -523,8 +491,7 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
             "message Request {\r\n\tstring long_field_name = 1; // " +
                 "word ".repeat(15) +
                 "\r\n}\r\n"
-        val code = parseStructured(DocumentFormat.Code("proto"), raw)
-        showPreview("request.proto", raw, code)
+        showPreview("request.proto", raw, parseStructured(DocumentFormat.Code("proto"), raw))
         val source = tag("artifact_code_source")
         val text = text("long_field_name", substring = true)
         val toggle = compose.onNodeWithContentDescription("Wrap lines").assertIsDisplayed()
@@ -604,9 +571,7 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
         }
         compose.runOnIdle { activeStructured.value = sameTextPython }
         text("Python").assertIsDisplayed()
-        compose.waitUntil(5_000) {
-            sameNode.textLayout().layoutInput.text.spanStyles.isEmpty()
-        }
+        compose.waitUntil(5_000) { sameNode.textLayout().layoutInput.text.spanStyles.isEmpty() }
     }
 
     @Test
@@ -728,10 +693,9 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
         structured: ArtifactStructuredText? = null,
     ): ArtifactPreviewState {
         val item = ArtifactItem("art-$title", title, ArtifactKind.File, null)
-        val url = "https://cdn.okou.io/$title".toHttpUrl()
         val access =
             ArtifactAccess(
-                url = url,
+                "https://cdn.okou.io/$title".toHttpUrl(),
                 type = "text/plain",
                 name = title,
                 save = if (previewOnly) null else ArtifactSave(item.id, title, "text/plain"),
@@ -741,8 +705,7 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
             item.id,
             item,
             access = access,
-            content =
-                ArtifactContent.Text(text = text, structured = structured, truncation = truncation),
+            content = ArtifactContent.Text(text, structured = structured, truncation = truncation),
         )
     }
 
@@ -817,7 +780,7 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
         dark: Boolean = false,
     ) =
         setThemedContent(dark = dark) {
-            StructuredPreview("doc-$title", title, text, structured = structured, active = active)
+            StructuredPreview("doc-$title", title, text, structured, active = active)
         }
 
     private companion object {

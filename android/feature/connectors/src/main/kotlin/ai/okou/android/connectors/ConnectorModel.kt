@@ -885,6 +885,7 @@ class ConnectorModel(
                 impact = null,
             )
         }
+        authorization.dismissAction()
         refreshDetail()
     }
 

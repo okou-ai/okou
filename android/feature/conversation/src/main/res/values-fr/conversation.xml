@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conversation_queue_count">File d’attente (%1$d)</string>
+    <string name="conversation_queue_empty">Aucun élément en attente</string>
+    <string name="conversation_run_queued">En file d’attente…</string>
+    <string name="conversation_jump_latest">Aller au dernier message</string>
+    <string name="conversation_new_reply">Nouvelle réponse</string>
+    <string name="conversation_view_progress">Voir la progression</string>
+    <string name="conversation_processing">Réflexion en cours…</string>
+    <string name="conversation_reply_summary">Résumé de la réponse</string>
+    <string name="conversation_turn_continued">Repris au tour suivant</string>
+    <string name="conversation_replying">Réponse en cours…</string>
+    <string name="conversation_turn_done">Terminé</string>
+    <string name="conversation_work_elapsed">Travaille depuis %1$s</string>
+    <string name="conversation_work_total">Temps de travail de %1$s</string>
+    <string name="conversation_work_seconds">%1$d\u00A0s</string>
+    <string name="conversation_work_minutes">%1$d\u00A0min</string>
+    <string name="conversation_work_hours">%1$d\u00A0h</string>
+    <string name="conversation_work_hours_minutes">%1$d\u00A0h\u00A0%2$d\u00A0min</string>
+    <plurals name="conversation_reply_steps">
+        <item quantity="one">%d étape</item>
+        <item quantity="many">%d d’étapes</item>
+        <item quantity="other">%d étapes</item>
+    </plurals>
+    <string name="conversation_share_reply">Partager la réponse</string>
+    <string name="conversation_view_run_logs">Voir les journaux d’exécution</string>
+    <string name="conversation_copy_reply">Copier la réponse</string>
+    <string name="conversation_reply_copied">Réponse copiée</string>
+    <string name="conversation_reply_copy_failed">Impossible de copier la réponse.</string>
+    <string name="conversation_queue">File d’attente</string>
+    <string name="conversation_queue_automation">Automatisation de workflow</string>
+    <string name="conversation_skip_automation">Ignorer cette automatisation</string>
+    <string name="conversation_skip_failed">Impossible d’ignorer cette automatisation</string>
+    <string name="conversation_open_browser">Ouvrir le navigateur</string>
+    <string name="conversation_find">Rechercher des messages</string>
+    <string name="conversation_find_date_unavailable">Date inconnue</string>
+    <string name="conversation_find_empty">Aucun message à rechercher</string>
+    <string name="conversation_find_no_match">Aucun message correspondant</string>
+    <string name="conversation_find_you">Votre message</string>
+    <string name="conversation_find_unavailable">Ce message est indisponible.</string>
+    <string name="conversation_find_attachment">Pièce jointe</string>
+    <plurals name="conversation_find_matches">
+        <item quantity="one">%d message correspondant</item>
+        <item quantity="many">%d messages correspondants</item>
+        <item quantity="other">%d messages correspondants</item>
+    </plurals>
+    <string name="conversation_link_unavailable">Ce lien de conversation est indisponible</string>
+    <string name="conversation_feedback_suggestion">Suggestion</string>
+    <string name="conversation_feedback_reply_one">Cité depuis votre réponse</string>
+    <plurals name="conversation_feedback_reply_many">
+        <item quantity="one">%1$d partie citée depuis votre réponse</item>
+        <item quantity="many">%1$d parties citées depuis votre réponse</item>
+        <item quantity="other">%1$d parties citées depuis votre réponse</item>
+    </plurals>
+    <plurals name="conversation_feedback_source_many">
+        <item quantity="one">%1$d partie citée depuis %2$s</item>
+        <item quantity="many">%1$d parties citées depuis %2$s</item>
+        <item quantity="other">%1$d parties citées depuis %2$s</item>
+    </plurals>
+    <string name="conversation_feedback_forward_one">Transféré depuis «\u00A0%1$s\u00A0»</string>
+    <plurals name="conversation_feedback_forward_many">
+        <item quantity="one">%1$d partie transférée depuis «\u00A0%2$s\u00A0»</item>
+        <item quantity="many">%1$d parties transférées depuis «\u00A0%2$s\u00A0»</item>
+        <item quantity="other">%1$d parties transférées depuis «\u00A0%2$s\u00A0»</item>
+    </plurals>
+    <string name="conversation_selection_quote">Citer</string>
+    <string name="conversation_selection_fork">Créer une branche</string>
+    <string name="response_feedback_good">Bonne réponse</string>
+    <string name="response_feedback_bad">Mauvaise réponse</string>
+    <string name="response_feedback_title">Que pourrait-on améliorer ?</string>
+    <string name="response_feedback_reasons">Motifs (facultatifs)</string>
+    <string name="response_feedback_formatting">Mise en forme peu soignée</string>
+    <string name="response_feedback_inaccurate">Résultat inexact</string>
+    <string name="response_feedback_incomplete">Contenu incomplet</string>
+    <string name="response_feedback_instructions">Consignes non respectées</string>
+    <string name="response_feedback_other">Autre</string>
+    <string name="response_feedback_slow">Trop lent ou bloqué</string>
+    <string name="response_feedback_comment">Commentaire supplémentaire (facultatif)</string>
+    <string name="response_feedback_count">%1$d / %2$d</string>
+    <string name="response_feedback_submit">Envoyer mon avis</string>
+    <string name="response_feedback_load_failed">Impossible de charger les avis.</string>
+    <string name="response_feedback_save_failed">Impossible d’enregistrer votre avis.</string>
+    <string-array name="conversation_taglines">
+        <item>Bon retour.</item>
+        <item>Quel est le plan\u00A0?</item>
+        <item>Content de te voir.</item>
+        <item>À quoi penses-tu\u00A0?</item>
+        <item>Prêt à y aller\u00A0?</item>
+        <item>Prêt à créer quelque chose\u00A0?</item>
+        <item>Sur quoi travaillons-nous\u00A0?</item>
+    </string-array>
+    <string-array name="conversation_taglines_named">
+        <item>Bon retour, %1$s.</item>
+        <item>Quel est le plan, %1$s\u00A0?</item>
+        <item>Content de te voir, %1$s.</item>
+        <item>À quoi penses-tu, %1$s\u00A0?</item>
+        <item>Une autre victoire aujourd’hui, %1$s\u00A0?</item>
+        <item>Prêt à créer, %1$s\u00A0?</item>
+        <item>%1$s a rejoint la conversation.</item>
+        <item>J’ai gardé ta place, %1$s.</item>
+        <item>Faisons en sorte que cette journée compte, %1$s.</item>
+        <item>Le café est prêt, %1$s.</item>
+        <item>Je savais que tu reviendrais, %1$s.</item>
+        <item>Qu’est-ce qui se prépare, %1$s\u00A0?</item>
+        <item>De nouvelles idées aujourd’hui, %1$s\u00A0?</item>
+        <item>Juste à l’heure, %1$s.</item>
+        <item>Sur quoi travaillons-nous, %1$s\u00A0?</item>
+        <item>Comme d’habitude, %1$s\u00A0?</item>
+    </string-array>
+    <string-array name="conversation_finish_phrases">
+        <item>Terminé le %1$s</item>
+        <item>Tout est fait — %1$s</item>
+        <item>Livré le %1$s</item>
+        <item>Terminé le %1$s, à votre service</item>
+        <item>C’est dans la boîte — %1$s</item>
+        <item>Mission accomplie, %1$s</item>
+        <item>Clôturé le %1$s</item>
+        <item>Bouclé — %1$s</item>
+    </string-array>
+    <string name="conversation_run_paused">Exécution en pause — reprenez quand vous voulez.</string>
+    <string name="conversation_reply_more">Plus d’actions sur la réponse</string>
+    <string name="conversation_delivery_retry">Vérifier et réessayer</string>
+    <string name="conversation_stop_unconfirmed">L’arrêt n’a pas été confirmé.</string>
+    <string name="conversation_stop_check">Vérifier l’état</string>
+    <string name="conversation_stop_again">Arrêter à nouveau</string>
+    <string name="conversation_load_failed">Impossible de charger la discussion</string>
+    <string name="conversation_load_failed_detail">Vérifiez votre connexion et réessayez. Votre brouillon est toujours là.</string>
+    <string name="conversation_share_chat">Partager le chat</string>
+</resources>

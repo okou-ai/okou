@@ -480,37 +480,35 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
 
     @Test
     fun postSaveReadMovesOnlyToAForegroundWindowWhenItsReaderRetires() {
-        for (backgrounded in listOf(false, true)) {
-            withHarness {
-                val (writerWindow, writer) = openWindow()
-                var visible = true
-                val (_, observer) = window { visible }
-                runStep { observer.open() }
-                val receipt = deferred()
-                val held = deferred()
-                service.write = { _, _ -> receipt.await() }
-                writer.edit("My edit")
-                runStep { writer.save() }
-                writer.refreshFromForeground()
-                observer.refreshFromForeground()
-                queueReads({ held.await() }, { service.saved })
-                val saved = service.updateSaved("My edit", "v2")
-                service.updateSaved("Later edit", "v3")
-                receipt.completeNow(saved)
-                assertEquals(1, service.reads)
-                assertEquals("My edit", observer.uiState.value.content)
+        for (backgrounded in listOf(false, true)) withHarness {
+            val (writerWindow, writer) = openWindow()
+            var visible = true
+            val (_, observer) = window { visible }
+            runStep { observer.open() }
+            val receipt = deferred()
+            val held = deferred()
+            service.write = { _, _ -> receipt.await() }
+            writer.edit("My edit")
+            runStep { writer.save() }
+            writer.refreshFromForeground()
+            observer.refreshFromForeground()
+            queueReads({ held.await() }, { service.saved })
+            val saved = service.updateSaved("My edit", "v2")
+            service.updateSaved("Later edit", "v3")
+            receipt.completeNow(saved)
+            assertEquals(1, service.reads)
+            assertEquals("My edit", observer.uiState.value.content)
 
-                visible = !backgrounded
-                runStep { writerWindow.clear() }
-                if (backgrounded) {
-                    assertEquals(1, service.reads)
-                    visible = true
-                    runStep { observer.refreshFromForeground() }
-                }
-                assertEquals(2, service.reads)
-                assertEquals("Later edit", observer.uiState.value.content)
-                assertEquals(listOf("My edit" to "v1"), service.writes)
+            visible = !backgrounded
+            runStep { writerWindow.clear() }
+            if (backgrounded) {
+                assertEquals(1, service.reads)
+                visible = true
+                runStep { observer.refreshFromForeground() }
             }
+            assertEquals(2, service.reads)
+            assertEquals("Later edit", observer.uiState.value.content)
+            assertEquals(listOf("My edit" to "v1"), service.writes)
         }
     }
 
@@ -589,9 +587,8 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
                 error is ApiFailure.Unauthenticated ||
                     error is ApiFailure.UpdateRequired ||
                     (error as? ApiFailure.Http)?.status == 401
-            ) {
+            )
                 expectedSessionFailures++
-            }
             assertEquals(expectedSessionFailures, failures.size)
         }
     }

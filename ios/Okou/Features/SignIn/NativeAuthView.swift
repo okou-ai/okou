@@ -16,7 +16,7 @@ struct NativeAuthView: View {
     GeometryReader { geometry in
       ScrollView {
         VStack(alignment: .leading, spacing: 0) {
-          navigation
+          navigation(leadingInset: geometry.signInHeaderInset)
           if flow.step == .options {
             options(minimumHeight: max(0, geometry.size.height - 88))
           } else {
@@ -49,7 +49,7 @@ struct NativeAuthView: View {
     }
   }
 
-  private var navigation: some View {
+  private func navigation(leadingInset: CGFloat) -> some View {
     ZStack {
       if flow.step != .options { OkouWordmark(width: 60) }
       HStack {
@@ -64,10 +64,11 @@ struct NativeAuthView: View {
               .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
               .contentShape(Rectangle())
           }
-          .buttonStyle(.plain).accessibilityLabel("Back").disabled(flow.isWorking)
+          .okouPlainButtonStyle(.circle).accessibilityLabel("Back").disabled(flow.isWorking)
         }
         Spacer(minLength: 0)
       }
+      .padding(.leading, leadingInset)
     }
     .frame(height: OkouControl.minimumTarget)
   }
@@ -180,7 +181,9 @@ struct NativeAuthView: View {
     VStack(alignment: .leading, spacing: OkouSpace.xl) {
       Button("Change email") { flow.back() }
         .font(.okou(.subheadline).weight(.medium)).foregroundStyle(OkouColor.foreground)
-        .frame(minHeight: OkouControl.minimumTarget).disabled(flow.isWorking)
+        .frame(minHeight: OkouControl.minimumTarget)
+        .okouHoverEffect()
+        .disabled(flow.isWorking)
       TextField(
         "Verification code", text: $flow.code,
         prompt: Text("6-digit code").foregroundStyle(OkouColor.mutedForeground)
@@ -196,6 +199,7 @@ struct NativeAuthView: View {
         Button("Use password instead") { flow.usePassword() }
           .font(.okou(.subheadline).weight(.medium)).foregroundStyle(OkouColor.foreground)
           .frame(maxWidth: .infinity, minHeight: OkouControl.minimumTarget)
+          .okouHoverEffect()
           .disabled(flow.isWorking)
       }
       TimelineView(.periodic(from: .now, by: 1)) { timeline in
@@ -203,6 +207,7 @@ struct NativeAuthView: View {
         Button(remaining == 0 ? "Resend code" : "Resend code in \(remaining)s") { flow.resend() }
           .font(.okou(.subheadline).weight(.medium)).foregroundStyle(OkouColor.foreground)
           .frame(maxWidth: .infinity, minHeight: OkouControl.minimumTarget)
+          .okouHoverEffect()
           .disabled(remaining > 0 || flow.isWorking)
       }
     }
@@ -221,6 +226,7 @@ struct NativeAuthView: View {
       Button("Forgot password or use another method?") { showsAdditionalMethods = true }
         .font(.okou(.subheadline).weight(.medium)).foregroundStyle(OkouColor.foreground)
         .frame(minHeight: OkouControl.minimumTarget)
+        .okouHoverEffect()
     }
   }
 

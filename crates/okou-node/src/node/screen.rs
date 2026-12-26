@@ -27,6 +27,7 @@ const DELTA: u8 = 2;
 const CURSOR: u8 = 3;
 const DISPLAYS: u8 = 4;
 const TIMED_DELTA: u8 = 5;
+const PRIVACY: u8 = 6;
 const PROBE_BYTES: u32 = 28 * 1024;
 const SWITCH: u8 = 0x20;
 const FEEDBACK: u8 = 0x40;
@@ -39,6 +40,8 @@ pub(super) fn features() -> Vec<String> {
         "resolution".into(),
         #[cfg(target_os = "macos")]
         "pixelScroll".into(),
+        #[cfg(target_os = "macos")]
+        "privacyScreen".into(),
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         "clipboard".into(),
     ];
@@ -323,6 +326,14 @@ async fn events(
                 feedback.reset(size);
                 format!("R {epoch}\n")
             }
+            8 | 9 if cfg!(target_os = "macos") && geometry.is_some() => {
+                let value = reader.read_u8().await?;
+                match (kind, value) {
+                    (8, 0..=4) => format!("M {value}\n"),
+                    (9, 1..=3) => format!("Q {value}\n"),
+                    _ => return Err(invalid()),
+                }
+            }
             5 if cfg!(target_os = "macos") => {
                 let x = reader.read_u16().await?.min(w - 1);
                 let y = reader.read_u16().await?.min(h - 1);
@@ -347,7 +358,8 @@ async fn frames(
     loop {
         let kind = output.read_u8().await?;
         let len = output.read_u32().await?;
-        if !matches!(kind, KEY | DELTA | CURSOR | DISPLAYS)
+        if !matches!(kind, KEY | DELTA | CURSOR | DISPLAYS | PRIVACY)
+            || (kind == PRIVACY && (geometry.is_none() || len != 2))
             || (kind == DISPLAYS
                 && (geometry.is_none()
                     || !(16..=MAX_DISPLAY_PACKET).contains(&len)
@@ -496,6 +508,57 @@ mod tests {
         assert!(validate_flags(FEEDBACK | AVC).is_err());
         assert!(validate_flags(FEEDBACK | SWITCH | AVC).is_ok());
         assert!(validate_flags(0x80 | AVC).is_err());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn privacy_and_quality_share_the_live_display_stream() {
+        let (host, mut client) = duplex(64);
+        let (input, mut helper) = duplex(64);
+        let (_, current) = watch::channel((1, (8, 8)));
+        client
+            .write_all(&[8, 1, 9, 3, 8, 4, 8, 0, 8, 5])
+            .await
+            .unwrap();
+        let result = events(
+            host,
+            input,
+            (8, 8),
+            mpsc::channel(1).1,
+            mpsc::channel(1).1,
+            IrohRate::new(screen_connections().await.1, (8, 8)),
+            Some(current),
+        )
+        .await;
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::InvalidData);
+        let mut lines = String::new();
+        helper.read_to_string(&mut lines).await.unwrap();
+        assert_eq!(lines, "M 1\nQ 3\nM 4\nM 0\n");
+    }
+
+    #[tokio::test]
+    async fn privacy_status_needs_no_video_ack() {
+        let (mut helper, output) = duplex(64);
+        let (writer, mut viewer) = duplex(64);
+        let (sent, mut pending) = mpsc::channel(1);
+        let (geometry, _) = watch::channel((1, (8, 8)));
+        let packet = [PRIVACY, 0, 0, 0, 2, 4, 0];
+        helper.write_all(&packet).await.unwrap();
+        helper.shutdown().await.unwrap();
+        let result = frames(
+            output,
+            writer,
+            sent,
+            mpsc::channel(1).0,
+            Some(geometry),
+            None,
+        )
+        .await;
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
+        let mut data = vec![];
+        viewer.read_to_end(&mut data).await.unwrap();
+        assert_eq!(data, packet);
+        assert!(pending.recv().await.is_none());
     }
 
     #[tokio::test]

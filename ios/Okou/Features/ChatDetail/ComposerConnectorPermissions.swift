@@ -93,7 +93,9 @@ private struct ComposerConnectorPermissionsContent: View {
             .font(.okou(.footnote)).foregroundStyle(OkouColor.mutedForeground)
           Spacer(minLength: 0)
           Button("Reset") { confirmsReset = true }
-            .frame(minHeight: OkouControl.minimumTarget).disabled(busy)
+            .frame(minHeight: OkouControl.minimumTarget)
+            .okouHoverEffect()
+            .disabled(busy)
         }
       }
       ComposerConnectorReadError(store: store) { await resources.retry() }
@@ -309,7 +311,9 @@ private struct ComposerPermissionRow: View {
       } label: {
         Text(page.policy(for: name).rawValue.capitalized)
           .frame(minHeight: OkouControl.minimumTarget)
-      }.disabled(busy)
+      }
+      .okouHoverEffect()
+      .disabled(busy)
     }
   }
 }

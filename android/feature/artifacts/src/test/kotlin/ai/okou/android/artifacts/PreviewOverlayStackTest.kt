@@ -5,8 +5,7 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import java.io.File
 import java.util.concurrent.Executor
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
+import java.util.zip.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.runTest
 import okio.ByteString
@@ -41,7 +40,7 @@ class PreviewOverlayStackTest {
     }
 
     @Test
-    fun aLinkedFileRisesAsItsOwnPreviewAndAnArchiveEntryIsPushedInsideTheOpenOne() = runTest {
+    fun linkedFileAndArchiveEntryOverlaysUseStandardPushPop() = runTest {
         val stack = newStack()
         val entry = stack.open("a.pdf" to byteArrayOf(1), "b.png" to byteArrayOf(2))
         val linked =
@@ -52,17 +51,17 @@ class PreviewOverlayStackTest {
                 visit = ArtifactPreviewVisit(null, listOf(ArtifactPreviewEntry("b", "b.pdf")), 0),
                 initiallyExpanded = false,
             )
-        fun motion(moving: Any) =
-            WorkspacePageDirection.entries
-                .map { direction ->
-                    val push = direction == WorkspacePageDirection.Push
-                    val from = if (push) "page" else moving
-                    previewOverlayTransition(from, if (push) moving else "page", direction)!!.motion
-                }
-                .distinct()
-                .single()
-        assertEquals(WorkspacePageMotion.Preview, motion(linked))
-        assertEquals(WorkspacePageMotion.Standard, motion(entry))
+        for (moving in listOf<Any>(linked, entry)) {
+            assertEquals(
+                WorkspacePageDirection.Push,
+                previewOverlayTransition("page", moving, WorkspacePageDirection.Push),
+            )
+            assertEquals(
+                WorkspacePageDirection.Pop,
+                previewOverlayTransition(moving, "page", WorkspacePageDirection.Pop),
+            )
+        }
+        assertEquals(WorkspacePageDirection.Push, previewOverlayTransition(linked, linked, null))
         assertNull(previewOverlayTransition("page", entry, null))
         stack.clear()
     }
@@ -111,9 +110,7 @@ class PreviewOverlayStackTest {
         val stack = newStack(Executor(reads::addLast).asCoroutineDispatcher())
         val layer = stack.open("a.pdf" to "A".encodeToByteArray(), "b.bin" to byteArrayOf(1))
         fun startRead(overlay: ZipEntryOverlay) =
-            launch(start = CoroutineStart.UNDISPATCHED) {
-                stack.prepareEntry(overlay, 0)
-            }
+            launch(start = CoroutineStart.UNDISPATCHED) { stack.prepareEntry(overlay, 0) }
 
         // Finish the first A only after the second A has been accepted.
         val first = startRead(layer)

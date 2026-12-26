@@ -183,8 +183,7 @@ internal class WorkflowRuleRefreshTest : WorkflowModelTestFixture() {
 
     @Test
     fun returningToTheConfirmedFrequencyFollowsRefreshUnlessItsInputWasEdited() = workflowTest {
-        val initial = openRule(service.intervalRule(3600))
-        val editing = editRule(initial)
+        val editing = editRule(openRule(service.intervalRule(3600)))
         editing.selectFrequency(RuleFrequency.Daily)
         refreshRule(service.intervalRule(7200))
         assertEquals(RuleFrequency.Daily, editing.draft.value.schedule.frequency)
@@ -246,8 +245,7 @@ internal class WorkflowRuleRefreshTest : WorkflowModelTestFixture() {
                             "UTC",
                         ),
                 )
-        val initial = openRule(once("09"))
-        val editing = editRule(initial)
+        val editing = editRule(openRule(once("09")))
         fun pick(time: String) {
             editing.editSchedule { it.copy(time = time) }
         }
@@ -374,10 +372,8 @@ internal class WorkflowRuleRefreshTest : WorkflowModelTestFixture() {
         assertEquals(TextRange(1, 3), input.selection)
         val exclusion = MailCondition(MailField.Body, MailOperator.Excludes)
         assertEquals("internal", editing.conditions.getValue(exclusion).single().text.toString())
-        val expected =
-            service.mailRule(
-                """{"from":{"contains":"beta"},"body":{"doesNotContain":"internal"}}""",
-            )
+        val jsonText = """{"from":{"contains":"beta"},"body":{"doesNotContain":"internal"}}"""
+        val expected = service.mailRule(jsonText)
         service.updateRule = { _, request ->
             val expectedJson = Json.encodeToJsonElement(expected.eventConfig)
             assertEquals(expectedJson, Json.encodeToJsonElement(request).jsonObject["eventConfig"])
@@ -389,10 +385,9 @@ internal class WorkflowRuleRefreshTest : WorkflowModelTestFixture() {
 
     @Test
     fun refreshMergesEditsAndRemovalsPerConditionUntilTheServerCatchesUp() = workflowTest {
-        val editing =
-            editMail(
-                """{"subject":{"contains":"old"},"from":{"contains":"remove"},"body":{"containsAny":["a","b"]},"cc":{"contains":"team"}}""",
-            )
+        val jsonText =
+            """{"subject":{"contains":"old"},"from":{"contains":"remove"},"body":{"containsAny":["a","b"]},"cc":{"contains":"team"}}"""
+        val editing = editMail(jsonText)
         val from = MailCondition(MailField.From, MailOperator.Contains)
         val body = MailCondition(MailField.Body, MailOperator.AnyOf)
         editing.changeTerms(from, emptyList())
@@ -446,8 +441,7 @@ internal class WorkflowZoneRefreshTest : WorkflowModelTestFixture() {
                     "2099-11-01T05:30:25.123Z",
                     "America/New_York",
                 )
-            val rule = openRule(service.weeklyRule().copy(schedule = initial))
-            val editing = editRule(rule)
+            val editing = editRule(openRule(service.weeklyRule().copy(schedule = initial)))
 
             fun chooseOccurrence(hours: Int, expected: String) {
                 editing.editSchedule { it.copy(offset = ZoneOffset.ofHours(hours)) }

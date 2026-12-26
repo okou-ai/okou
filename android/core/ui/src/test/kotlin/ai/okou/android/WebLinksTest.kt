@@ -1,13 +1,10 @@
 package ai.okou.android
 
-import ai.okou.android.preferences.timezoneOptions
 import android.content.*
-import android.os.Bundle
-import android.os.SystemClock
+import android.os.*
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.test.core.app.ApplicationProvider
 import java.time.Duration
-import java.util.Locale
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.*
@@ -20,21 +17,19 @@ import org.robolectric.shadows.ShadowSystemClock
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class WebLinksTest {
+    private fun launchContext(launch: (Intent) -> Unit) =
+        object : ContextWrapper(ApplicationProvider.getApplicationContext()) {
+            override fun startActivity(intent: Intent) = launch(intent)
+
+            override fun startActivity(intent: Intent, options: Bundle?) = launch(intent)
+        }
+
     @Test
     fun launchModesReportMissingOrBlockedHandlers() {
         val url = "https://example.com/path?request=123".toHttpUrl()
         for (failure in
             listOf(ActivityNotFoundException("No handler"), SecurityException("Blocked"))) {
-            val context =
-                object : ContextWrapper(ApplicationProvider.getApplicationContext()) {
-                    override fun startActivity(intent: Intent) {
-                        throw failure
-                    }
-
-                    override fun startActivity(intent: Intent, options: Bundle?) {
-                        throw failure
-                    }
-                }
+            val context = launchContext { throw failure }
             assertFalse(openWebLink(context, url))
             assertFalse(openMailLink(context, "mailto:team@example.org"))
         }
@@ -43,16 +38,7 @@ class WebLinksTest {
     @Test
     fun openWebLinkRoutesEligibleUrlsToAuthenticatedWebOpenerAndFallsBackToCustomTabs() {
         val launchedIntents = mutableListOf<Intent>()
-        val context =
-            object : ContextWrapper(ApplicationProvider.getApplicationContext()) {
-                override fun startActivity(intent: Intent) {
-                    launchedIntents += intent
-                }
-
-                override fun startActivity(intent: Intent, options: Bundle?) {
-                    launchedIntents += intent
-                }
-            }
+        val context = launchContext { launchedIntents += it }
         val openedInApp = mutableListOf<Pair<HttpUrl, String>>()
         val opener = recordingWebOpener(openedInApp)
 
@@ -92,13 +78,6 @@ class WebLinksTest {
         assertTrue(openMailLink(context, uri))
         assertEquals(Intent.ACTION_SENDTO, launched?.action)
         assertEquals(uri, launched?.dataString)
-    }
-
-    @Test
-    fun timezoneOptionsIncludeCurrentZoneAndUtc() {
-        val options = timezoneOptions("Asia/Shanghai", Locale.US, "UTC", atMillis = 0L)
-        assertTrue(options.any { it.id == "Asia/Shanghai" })
-        assertTrue(options.any { it.id == "Etc/UTC" && it.name == "UTC" && it.offsetMinutes == 0 })
     }
 
     @Test

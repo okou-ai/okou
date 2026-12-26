@@ -290,60 +290,6 @@ internal fun WorkspaceSearchScreen(
             }
         }
     val keyword = search.keyword
-    val untitled = stringResource(UiR.string.composer_new)
-    val matchingChats =
-        remember(resultList.threadsByRecency, keyword, untitled, search.type) {
-            if (keyword.isEmpty() || !search.type.includes(WorkspaceSearchType.Chats)) emptyList()
-            else
-                resultList.threadsByRecency.filter {
-                    it.hidden != true &&
-                        it.searchTitle(untitled).contains(keyword, ignoreCase = true)
-                }
-        }
-    val chatsById =
-        remember(resultList.threadsByRecency) { resultList.threadsByRecency.associateBy { it.id } }
-    val currentRemote = resultRemote?.takeIf { it.keyword == keyword }
-    val counts = buildMap {
-        if (keyword.isNotEmpty()) {
-            if (
-                search.type.includes(WorkspaceSearchType.Chats) &&
-                    resultList.confirmedAt != null &&
-                    resultList.listReadFailure == null &&
-                    resultList.listPhase != ChatReadPhase.Loading
-            ) {
-                put(WorkspaceSearchType.Chats, SearchCount(matchingChats.size))
-            }
-            currentRemote?.messages?.settled()?.let { read ->
-                if (read.rows.all { it.threadId in chatsById }) {
-                    val visible = read.rows.count { chatsById.getValue(it.threadId).hidden != true }
-                    put(WorkspaceSearchType.Messages, SearchCount(visible))
-                }
-            }
-            if (onOpenArtifact != null) {
-                currentRemote?.artifacts?.settled()?.let {
-                    put(
-                        WorkspaceSearchType.Artifacts,
-                        SearchCount(it.rows.size, it.nextCursor != null),
-                    )
-                }
-            }
-            if (onOpenWorkflow != null) {
-                workflowResults.settled()?.let {
-                    put(WorkspaceSearchType.Workflows, SearchCount(it.rows.size))
-                }
-            }
-            if (onOpenConnector != null) {
-                connectorResults.settled()?.let {
-                    put(WorkspaceSearchType.Connectors, SearchCount(it.rows.size))
-                }
-            }
-            if (onOpenComputer != null) {
-                computerResults.settled()?.let {
-                    put(WorkspaceSearchType.Computers, SearchCount(it.rows.size))
-                }
-            }
-        }
-    }
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
     val inputFocus = searchInputFocus.requester
@@ -474,9 +420,6 @@ internal fun WorkspaceSearchScreen(
                             computerResults,
                             resultPreparation,
                             resultRecents,
-                            matchingChats,
-                            chatsById,
-                            counts,
                             Modifier.weight(1f).fillMaxWidth(),
                             onOpen,
                             onOpenMessage,
@@ -719,6 +662,37 @@ private fun List<SearchItem>.withLoading(
     return take(index) + heading + loading + following
 }
 
+private fun recentSearchChats(
+    threadsByRecency: List<ConfirmedChat>,
+    recentlyOpened: List<String>,
+): List<ConfirmedChat> {
+    if (threadsByRecency.isEmpty()) return emptyList()
+    if (recentlyOpened.isNotEmpty()) {
+        val byId = findChatsByIds(threadsByRecency, recentlyOpened.toHashSet())
+        if (byId.isNotEmpty()) {
+            val saved =
+                buildList(minOf(recentlyOpened.size, RecentSearchChatLimit)) {
+                    for (id in recentlyOpened) {
+                        val chat = byId[id] ?: continue
+                        if (chat.hidden != true && !chat.archived) {
+                            add(chat)
+                            if (size == RecentSearchChatLimit) break
+                        }
+                    }
+                }
+            if (saved.isNotEmpty()) return saved
+        }
+    }
+    return buildList(minOf(threadsByRecency.size, RecentSearchChatLimit)) {
+        for (chat in threadsByRecency) {
+            if (chat.hidden != true && !chat.archived) {
+                add(chat)
+                if (size == RecentSearchChatLimit) break
+            }
+        }
+    }
+}
+
 @Composable
 private fun SearchResults(
     list: ChatListUiState,
@@ -729,9 +703,6 @@ private fun SearchResults(
     computerResults: SearchRead<SearchComputerHit>?,
     workspacePreparation: SearchRead<Nothing>?,
     recentlyOpened: List<String>,
-    matchingChats: List<ConfirmedChat>,
-    chatsById: Map<String, ConfirmedChat>,
-    counts: Map<WorkspaceSearchType, SearchCount>,
     modifier: Modifier,
     onOpen: (ConfirmedChat) -> Unit,
     onOpenMessage: (SearchMessageHit) -> Unit,
@@ -752,30 +723,20 @@ private fun SearchResults(
     val type = search.type
     val untitled = stringResource(UiR.string.composer_new)
     val archived = stringResource(ChatListR.string.chat_archived)
-    val visibleChats =
-        remember(list.threadsByRecency) { list.threadsByRecency.filter { it.hidden != true } }
     val projectNames = remember(list.projects) { list.projects.associate { it.id to it.name } }
-    val recent =
-        remember(chatsById, recentlyOpened) {
-            recentlyOpened.mapNotNull { id ->
-                chatsById[id]?.takeUnless { it.hidden == true || it.archived }
-            }
-        }
     val showChats = type.includes(WorkspaceSearchType.Chats)
     val grouped = type == WorkspaceSearchType.All && keyword.isNotEmpty()
+    val activeRecents = if (keyword.isEmpty() && showChats) recentlyOpened else emptyList()
     val chats =
-        remember(visibleChats, recent, keyword, showChats, matchingChats) {
-            if (!showChats) return@remember emptyList()
-            if (keyword.isEmpty()) {
-                recent.ifEmpty {
-                    visibleChats
-                        .asSequence()
-                        .filterNot { it.archived }
-                        .take(RecentSearchChatLimit)
-                        .toList()
-                }
-            } else {
-                matchingChats
+        remember(list.threadsByRecency, activeRecents, keyword, untitled, showChats) {
+            when {
+                !showChats -> emptyList()
+                keyword.isEmpty() -> recentSearchChats(list.threadsByRecency, activeRecents)
+                else ->
+                    list.threadsByRecency.filter {
+                        it.hidden != true &&
+                            it.searchTitle(untitled).contains(keyword, ignoreCase = true)
+                    }
             }
         }
     val remoteActive = keyword.isNotEmpty() && remote != null
@@ -809,20 +770,82 @@ private fun SearchResults(
             .takeIf { keyword.isNotEmpty() && type == WorkspaceSearchType.All }
     val reads = listOf(messageRead, workflowRead, artifactRead, connectorRead, computerRead)
     val messageHits = (messageRead as? SearchRead.Ready)?.rows.orEmpty()
+    val messageChats =
+        remember(list.threadsByRecency, messageHits) {
+            if (messageHits.isEmpty()) return@remember emptyMap()
+            findChatsByIds(
+                list.threadsByRecency,
+                messageHits.mapTo(HashSet(messageHits.size * 2)) { it.threadId },
+            )
+        }
     val messages =
-        remember(messageHits, chatsById) {
+        remember(messageHits, messageChats) {
+            if (messageHits.isEmpty()) return@remember emptyList()
             // One row per chat, in the order the chats first match.
             messageHits
                 .groupBy { it.threadId }
                 .mapNotNull { (threadId, hits) ->
-                    chatsById[threadId]
+                    messageChats[threadId]
                         ?.takeUnless { it.hidden == true }
                         ?.let { SearchItem.Message(hits.first(), it, hits.size) }
                 }
         }
     val missingMessageChats =
-        remember(messageHits, chatsById) {
-            messageHits.asSequence().map { it.threadId }.filterNot(chatsById::containsKey).toSet()
+        remember(messageHits, messageChats) {
+            if (messageHits.isEmpty() || messageHits.all { it.threadId in messageChats }) {
+                return@remember emptySet()
+            }
+            buildSet {
+                for (hit in messageHits) {
+                    if (hit.threadId !in messageChats) add(hit.threadId)
+                }
+            }
+        }
+    val counts =
+        remember(
+            keyword,
+            showChats,
+            list.confirmedAt,
+            list.listReadFailure,
+            list.listPhase,
+            chats,
+            messageRead,
+            messages,
+            missingMessageChats,
+            artifactRead,
+            workflowRead,
+            connectorRead,
+            computerRead,
+        ) {
+            if (keyword.isEmpty()) return@remember emptyMap()
+            buildMap {
+                if (
+                    showChats &&
+                        list.confirmedAt != null &&
+                        list.listReadFailure == null &&
+                        list.listPhase != ChatReadPhase.Loading
+                ) {
+                    put(WorkspaceSearchType.Chats, SearchCount(chats.size))
+                }
+                if (messageRead.settled() != null && missingMessageChats.isEmpty()) {
+                    put(WorkspaceSearchType.Messages, SearchCount(messages.sumOf { it.matches }))
+                }
+                artifactRead.settled()?.let {
+                    put(
+                        WorkspaceSearchType.Artifacts,
+                        SearchCount(it.rows.size, it.nextCursor != null),
+                    )
+                }
+                workflowRead.settled()?.let {
+                    put(WorkspaceSearchType.Workflows, SearchCount(it.rows.size))
+                }
+                connectorRead.settled()?.let {
+                    put(WorkspaceSearchType.Connectors, SearchCount(it.rows.size))
+                }
+                computerRead.settled()?.let {
+                    put(WorkspaceSearchType.Computers, SearchCount(it.rows.size))
+                }
+            }
         }
     var unresolvedChats by remember(keyword, messageHits) { mutableStateOf(emptySet<String>()) }
     val uncheckedChats = missingMessageChats - unresolvedChats
@@ -1014,7 +1037,7 @@ private fun SearchResults(
             SearchItem.Loading(
                 when {
                     searchingMessages -> R.string.chat_search_messages_loading
-                    remotePending -> R.string.chat_search_loading
+                    remotePending -> UiR.string.chat_search_loading
                     else -> ChatListR.string.chat_loading
                 },
             )
@@ -1248,7 +1271,7 @@ private fun SearchResults(
                             icon = UiR.drawable.okou_ic_account_tree,
                             separator = separator,
                             badge =
-                                if (row in topMatches) R.string.chat_search_workflow_match
+                                if (row in topMatches) UiR.string.chat_search_workflow_match
                                 else null,
                             snippet =
                                 hit.description?.takeIf(String::isNotBlank)?.let { purpose ->
@@ -1308,7 +1331,7 @@ private fun SearchResults(
                             row.key,
                             activeRestoreResultFocus,
                             highlightedSearchText(hit.name, keyword),
-                            icon = R.drawable.ic_extension,
+                            icon = UiR.drawable.okou_ic_extension,
                             separator = separator,
                             badge =
                                 if (row in topMatches) R.string.chat_search_connector_match

@@ -44,6 +44,18 @@ fun Instant.isResetCreditExpiringSoon(nowMillis: Long): Boolean {
     return remaining > Duration.ZERO && remaining <= resetCreditExpiringSoonWindow
 }
 
+fun ModelAccountSubscription.resetClockDeadlines(
+    quotas: List<ModelAccountQuota> = quotas(),
+): List<Instant> = buildList {
+    quotas.mapNotNullTo(this) { it.resetAt }
+    if (availableResetCredits() != null) {
+        parseReset(subscriptionResetCreditsNextExpiresAt)?.let { expiresAt ->
+            add(expiresAt - resetCreditExpiringSoonWindow)
+            add(expiresAt)
+        }
+    }
+}
+
 fun ModelAccountSubscription.quotas(): List<ModelAccountQuota> {
     val week = subscriptionUsage?.weekly
     val short = subscriptionUsage?.fiveHour

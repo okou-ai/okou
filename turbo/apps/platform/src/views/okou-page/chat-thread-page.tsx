@@ -80,6 +80,7 @@ import {
   RotateCw,
   Coffee,
   Flag,
+  Globe,
   Hand,
   Heart,
   Leaf,
@@ -98,6 +99,7 @@ import {
   SwatchBook,
   ArrowDown,
   ArrowUpRight,
+  ChevronDown,
   ChevronRight,
   Link as LinkIcon,
   Coins,
@@ -195,6 +197,11 @@ import {
 } from "./chat-thread-header-actions.tsx";
 import { ElicitationActionCard } from "./elicitation-action-card.tsx";
 import { Markdown, MarkdownEventBody } from "../components/markdown.tsx";
+import {
+  mediaQuotes,
+  mediaQuoteThumbnailUrl,
+  type MediaQuote,
+} from "../../lib/media-quote.ts";
 import { QuotedMathText } from "../components/math-formula.tsx";
 import { i18n } from "../../i18n/index.ts";
 import type enUSCommon from "../../i18n/locales/en-US/common.json";
@@ -6082,6 +6089,50 @@ function userMessageFeedbackHeading(
       );
 }
 
+function UserMessageMediaQuotes({
+  items,
+}: {
+  readonly items: readonly MediaQuote[];
+}) {
+  return (
+    <div
+      data-structured-feedback-media=""
+      className="flex flex-wrap gap-1.5 not-italic"
+    >
+      {items.map((item) => {
+        const thumb = mediaQuoteThumbnailUrl(item);
+        const Icon = item.kind === "site" ? Globe : Image;
+        return (
+          <a
+            key={item.url}
+            href={item.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex max-w-full items-center gap-2 rounded-lg border border-border-on-fill bg-background/80 px-2 py-1 text-xs font-medium text-foreground no-underline transition-colors hover:bg-background"
+          >
+            <span className="relative flex size-6 shrink-0 items-center justify-center overflow-hidden rounded bg-muted text-muted-foreground">
+              <Icon className="size-3.5" />
+              {thumb ? (
+                <img
+                  src={thumb}
+                  alt=""
+                  aria-hidden="true"
+                  loading="lazy"
+                  className="absolute inset-0 h-full w-full object-cover"
+                  onError={(event) => {
+                    event.currentTarget.hidden = true;
+                  }}
+                />
+              ) : null}
+            </span>
+            <span className="min-w-0 max-w-[220px] truncate">{item.label}</span>
+          </a>
+        );
+      })}
+    </div>
+  );
+}
+
 function UserMessageFeedbackGroup({
   threadId,
   parts,
@@ -6108,6 +6159,9 @@ function UserMessageFeedbackGroup({
         partOccurrences.set(identity, occurrence);
         const showDivider = !firstPart;
         firstPart = false;
+        const media = renderPart.suggestionContext
+          ? undefined
+          : mediaQuotes(renderPart.part);
         return (
           <div key={`${identity}:${String(occurrence)}`} className="space-y-3">
             {showDivider ? (
@@ -6122,6 +6176,8 @@ function UserMessageFeedbackGroup({
             >
               {renderPart.suggestionContext ? (
                 `${renderPart.suggestionContext.titleSnapshot}\n${renderPart.suggestionContext.rationaleSnapshot}`
+              ) : media ? (
+                <UserMessageMediaQuotes items={media} />
               ) : (
                 <QuotedMathText text={renderPart.part.quote} />
               )}
@@ -6293,13 +6349,90 @@ function UserMessageView({
   );
 }
 
+function FoldableUserMessage({
+  folding,
+  eventId,
+  children,
+}: {
+  folding: ChatPanelSignals["userMessageFolding"];
+  eventId: string;
+  children: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const expanded = useGet(folding.expanded$).has(eventId);
+  const toggle = useSet(folding.toggle$);
+  const viewSignal = useViewSignal();
+  // The last line is reserved for the control only when the text overflows.
+  // This container spans the space below the preview, so a short message
+  // gives it zero height even as the pane changes width or fonts load.
+  return (
+    <ChatUserMessageBubble className="overflow-clip px-4 py-3">
+      <div className="relative [--preview:6lh] max-md:[--preview:4lh] [@media(max-height:700px)]:[--preview:3lh]">
+        <div
+          className={
+            expanded
+              ? undefined
+              : "max-h-[calc(var(--preview)+1lh)] overflow-clip"
+          }
+        >
+          {children}
+        </div>
+        <div
+          className={cn(
+            "-mx-4",
+            expanded
+              ? "sticky bottom-0 -mb-3 @container"
+              : "absolute inset-x-0 bottom-0 top-(--preview) [container-type:size]",
+          )}
+        >
+          <div
+            className={cn(
+              "bg-gray-200 px-2 before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:bg-linear-to-t before:from-gray-200 before:to-transparent",
+              expanded
+                ? "relative flex pt-1.5 pb-2.5 before:h-3"
+                : "absolute inset-x-0 bottom-0 hidden before:h-6 [@container(height>2px)]:flex",
+            )}
+          >
+            <Button
+              type="button"
+              variant="quiet"
+              size="xs"
+              className="relative min-w-0 gap-1 px-2 text-[13px] @max-[10rem]:px-0"
+              aria-expanded={expanded}
+              onClick={() => {
+                detach(toggle(eventId, viewSignal), Reason.DomCallback);
+              }}
+            >
+              <span className="@max-[10rem]:sr-only">
+                {t(($) => {
+                  return expanded
+                    ? $.chat.actions.collapseMessage
+                    : $.chat.actions.showFullMessage;
+                })}
+              </span>
+              <ChevronDown
+                aria-hidden
+                className={expanded ? "rotate-180" : undefined}
+              />
+            </Button>
+          </div>
+        </div>
+      </div>
+    </ChatUserMessageBubble>
+  );
+}
+
 function UserMessageContent({
   threadId,
+  eventId,
+  folding,
   onOpenMedia,
   document,
   leading,
 }: {
   threadId: string;
+  eventId: string;
+  folding: ChatPanelSignals["userMessageFolding"];
   onOpenMedia: (
     entry: Extract<UserMessageRenderPart, { type: "file" }>,
     kind: "image" | "video",
@@ -6308,6 +6441,10 @@ function UserMessageContent({
   /** Sits directly left of the bubble, for example the pending spinner. */
   leading?: ReactNode;
 }) {
+  const foldLongMessages =
+    useLastResolved(featureSwitches$)?.[
+      FeatureSwitchKey.CollapseLongUserMessages
+    ] === true;
   // The render document already contains a validated file part for every
   // attachment. Partition once, preserving order inside each row.
   const media: ReactNode[] = [];
@@ -6378,20 +6515,27 @@ function UserMessageContent({
       attachments
     );
   }
+  const body = (
+    <UserMessageView
+      threadId={threadId}
+      document={document}
+      bodyParts={bodyParts}
+    />
+  );
   return (
     <>
       {attachments}
       <div className="flex w-full items-start justify-end gap-2">
         {leading}
-        <ChatUserMessageBubble>
-          <div className="px-4 py-3">
-            <UserMessageView
-              threadId={threadId}
-              document={document}
-              bodyParts={bodyParts}
-            />
-          </div>
-        </ChatUserMessageBubble>
+        {foldLongMessages ? (
+          <FoldableUserMessage folding={folding} eventId={eventId}>
+            {body}
+          </FoldableUserMessage>
+        ) : (
+          <ChatUserMessageBubble>
+            <div className="px-4 py-3">{body}</div>
+          </ChatUserMessageBubble>
+        )}
       </div>
     </>
   );
@@ -6618,6 +6762,8 @@ function PagedUserMessage({
           {renderDocument ? (
             <>
               <UserMessageContent
+                eventId={event.id}
+                folding={thread.userMessageFolding}
                 threadId={thread.threadId}
                 document={renderDocument}
                 onOpenMedia={({ part, signals }, kind) => {

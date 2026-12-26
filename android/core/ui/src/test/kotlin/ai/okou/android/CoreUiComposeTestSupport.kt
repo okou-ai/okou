@@ -4,15 +4,11 @@ import android.app.Dialog
 import android.graphics.Insets
 import android.view.Window
 import android.view.WindowInsets
-import androidx.activity.ComponentActivity
-import androidx.activity.ComponentDialog
+import androidx.activity.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.AndroidComposeTestRule
-import androidx.compose.ui.test.junit4.ComposeContentTestRule
-import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.junit4.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.window.DialogWindowProvider
@@ -37,16 +33,28 @@ internal fun ComposeContentTestRule.setOkouContent(
     content: @Composable () -> Unit,
 ) = setContent { OkouTheme(dark = false, content = content) }
 
+internal fun ComposeContentTestRule.setAnimationContent(
+    scale: FloatState = mutableFloatStateOf(1f),
+    content: @Composable () -> Unit,
+): OkouAnimationClock {
+    var clock: OkouAnimationClock? = null
+    setOkouContent {
+        clock = LocalOkouAnimationClock.current
+        CompositionLocalProvider(LocalPlatformAnimationScale provides scale, content = content)
+    }
+    // Settling with auto-advance also checks that no frame loop survived the initial state.
+    waitForIdle()
+    return requireNotNull(clock).also { it.assertSubscribers(0) }
+}
+
+internal fun ComposeContentTestRule.checkReducedMotion(content: @Composable () -> Unit) {
+    val clock = setAnimationContent(mutableFloatStateOf(0f), content)
+    assertEquals(0L, clock.frameMillisState.longValue)
+}
+
 internal fun OkouAnimationClock.assertSubscribers(count: Int) {
     assertEquals("Clock subscribers", count, subscriberCount)
     assertEquals("Clock active", count > 0, active.value)
-}
-
-internal class TestMotionDurationScale(initial: Float = 1f) : MotionDurationScale {
-    val state = mutableFloatStateOf(initial)
-
-    override val scaleFactor: Float
-        get() = state.floatValue
 }
 
 internal inline fun <T> ComposeTestRule.withManualClock(block: () -> T): T {
@@ -59,6 +67,16 @@ internal inline fun <T> ComposeTestRule.withManualClock(block: () -> T): T {
 }
 
 internal fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
+
+internal fun ComposeTestRule.advanceAndSettle(millis: Long) {
+    mainClock.advanceTimeBy(millis)
+    waitForIdle()
+}
+
+internal fun ComposeTestRule.updateAndSettle(action: () -> Unit) {
+    runOnIdle(action)
+    waitForIdle()
+}
 
 internal fun ComposeTestRule.drawFrame() {
     mainClock.advanceTimeByFrame()

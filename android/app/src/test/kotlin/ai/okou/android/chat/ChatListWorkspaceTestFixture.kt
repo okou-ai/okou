@@ -329,19 +329,19 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture(), ChatLi
             wallMillis = wallMillis,
             onNotificationsMayBeRead = onNotificationsMayBeRead,
             onFailure = onFailure,
-        ) { model ->
-            exercise(service, model)
+        ) {
+            exercise(service, it)
         }
     }
 
     protected fun refreshedModelTest(
+        setup: Service.() -> Unit = {},
         settle: Boolean = false,
         realtime: TestRealtimeService? = null,
         authorized: () -> Boolean = { true },
         wallMillis: () -> Long = System::currentTimeMillis,
         onNotificationsMayBeRead: ((Long) -> Unit)? = null,
         onFailure: (Exception) -> Unit = {},
-        setup: Service.() -> Unit = {},
         exercise: suspend TestScope.(Service, ChatListModel) -> Unit,
     ) =
         refreshedModelTest(
@@ -356,8 +356,8 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture(), ChatLi
         )
 
     protected fun catchUpModelTest(
-        wallMillis: () -> Long = System::currentTimeMillis,
         setup: Service.() -> Unit = {},
+        wallMillis: () -> Long = System::currentTimeMillis,
         exercise: suspend TestScope.(Service, ChatListModel) -> Unit,
     ) = runTest {
         val service = Service().apply(setup)
@@ -365,8 +365,8 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture(), ChatLi
     }
 
     protected fun foregroundModelTest(
-        settle: Boolean = true,
         setup: Service.() -> Unit = {},
+        settle: Boolean = true,
         exercise: suspend TestScope.(Service, TestRealtimeService, ChatListModel) -> Unit,
     ) = runTest {
         val realtime = TestRealtimeService()
@@ -394,9 +394,7 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture(), ChatLi
                 },
                 StandardTestDispatcher(testScheduler),
             )
-            .useCache { cache ->
-                block(cache)
-            }
+            .useCache { block(it) }
 
     protected suspend fun ChatCacheStore.saveProjectCheckpoint(
         project: ConfirmedProject,
@@ -406,9 +404,7 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture(), ChatLi
     ) {
         withLease {
             val checkpoint = ProjectCheckpoint(ProjectArchive(listOf(project), eventId, seqId))
-            assertTrue(
-                it.saveProjects(checkpoint, confirmedAt),
-            )
+            assertTrue(it.saveProjects(checkpoint, confirmedAt))
         }
     }
 

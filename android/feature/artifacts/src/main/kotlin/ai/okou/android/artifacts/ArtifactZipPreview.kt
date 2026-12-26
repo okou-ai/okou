@@ -103,7 +103,7 @@ private fun ZipArchiveEntry.typeLabelRes(): Int =
         R.string.artifact_zip_encrypted_label
     } else {
         when (kind) {
-            ZipEntryKind.Image -> R.string.artifact_image
+            ZipEntryKind.Image -> MediaR.string.artifact_image
             ZipEntryKind.Pdf -> MediaR.string.artifact_pdf
             ZipEntryKind.Video -> MediaR.string.artifact_video
             ZipEntryKind.Audio -> MediaR.string.artifact_audio

@@ -11,6 +11,75 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.115.14](https://github.com/okou-ai/okou/compare/api-v3.115.13...api-v3.115.14) (2026-12-25)
+
+
+### Bug Fixes
+
+* request enabled feishu minutes scopes and allow read endpoints ([#59692](https://github.com/okou-ai/okou/issues/59692)) ([cad8c3d](https://github.com/okou-ai/okou/commit/cad8c3d8d3f4f50f9f7de65baba1f5f0e2a0f9ff))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.111.1
+    * @okouai/core bumped to 8.1038.0
+    * @okouai/db bumped to 3.53.10
+    * @okouai/pi-agent-runtime bumped to 1.59.66
+
+## [3.115.13](https://github.com/okou-ai/okou/compare/api-v3.115.12...api-v3.115.13) (2026-12-25)
+
+
+### Bug Fixes
+
+* **api:** refresh stale codex oauth bindings on runtime 401 and scope cron ([#59766](https://github.com/okou-ai/okou/issues/59766)) ([03d65bd](https://github.com/okou-ai/okou/commit/03d65bd1f3ae6b74e84c7aeacfc9357a0367905c))
+* **connectors:** route managed feishu/lark reconnects to custom connector landing pages ([#59686](https://github.com/okou-ai/okou/issues/59686)) ([6667fac](https://github.com/okou-ai/okou/commit/6667faca215cd2198f6d46a6f15f40d44ce4a7bf))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.111.0
+    * @okouai/core bumped to 8.1037.0
+    * @okouai/db bumped to 3.53.9
+    * @okouai/pi-agent-runtime bumped to 1.59.65
+
+## [3.115.12](https://github.com/okou-ai/okou/compare/api-v3.115.11...api-v3.115.12) (2026-12-25)
+
+
+### Performance Improvements
+
+* **api:** reduce browser open cdp churn, failure cleanup amplification, and reconcile overhead ([#59757](https://github.com/okou-ai/okou/issues/59757)) ([bec925e](https://github.com/okou-ai/okou/commit/bec925eae5283ceaeb3ee1d136aa6ae5e0aa7d59))
+
+## [3.115.11](https://github.com/okou-ai/okou/compare/api-v3.115.10...api-v3.115.11) (2026-12-25)
+
+
+### Bug Fixes
+
+* **browser:** honor explicit computer use for foreground chrome on mac ([#59747](https://github.com/okou-ai/okou/issues/59747)) ([6d13e66](https://github.com/okou-ai/okou/commit/6d13e66f66d951e65c907505e3684f6c674bd867))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1036.0
+    * @okouai/db bumped to 3.53.8
+    * @okouai/pi-agent-runtime bumped to 1.59.64
+
+## [3.115.10](https://github.com/okou-ai/okou/compare/api-v3.115.9...api-v3.115.10) (2026-12-25)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1035.0
+    * @okouai/db bumped to 3.53.7
+    * @okouai/pi-agent-runtime bumped to 1.59.63
+
 ## [3.115.9](https://github.com/okou-ai/okou/compare/api-v3.115.8...api-v3.115.9) (2026-12-25)
 
 

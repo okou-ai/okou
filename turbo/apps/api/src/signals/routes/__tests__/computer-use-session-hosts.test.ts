@@ -49,6 +49,7 @@ import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { computerUseRoutes } from "../computer-use";
 import { nodeTunnelRoutes } from "../node-tunnel";
 import { remoteDevicesRoutes } from "../remote-devices";
+import { serveAblyPresence } from "./helpers/ably-publications";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
 import { countPublishedTo } from "./helpers/realtime-publications";
@@ -2818,6 +2819,83 @@ describe("Native Computer Use session authentication", () => {
     );
     signInDesktop(recipient);
     await accept(bind("/another"), [404]);
+  });
+
+  it("keeps approved exec available when a standalone Mac cannot serve Chrome profiles", async () => {
+    setupOkouRelayEnv();
+    const { owner, oauthHeaders } = standaloneOwner();
+    const chat = await publicChatActor(context, {
+      actor: owner,
+      stripeTransport: "http",
+      skipPersonalModel: true,
+    });
+    chat.ownsFeatureSwitches();
+    await updateFeatureSwitchesForUser(context, owner, {
+      [FeatureSwitchKey.OkouChromeExtension]: true,
+    });
+    const body = runtimeBody({ appVersion: supportedNodeVersion });
+    const enrolled = await accept(
+      sessionHosts().enroll({ headers: oauthHeaders, body }),
+      [200],
+    );
+    const registered = await accept(
+      deviceHost().register({
+        headers: { authorization: "Bearer " + enrolled.body.hostCredential },
+        body: {
+          ...body,
+          supportedCapabilities: [
+            ...body.supportedCapabilities,
+            "node.resources.v1",
+            "node.screen.v2",
+          ],
+          irohTransport: makeIrohTransport(body.installationId).transport,
+        },
+      }),
+      [200],
+    );
+    const connectionId = registered.body.hostId;
+    signInDesktop(owner);
+    const devices = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDevicesContract,
+    );
+    await accept(
+      devices.setServiceAccess({
+        headers: sessionHeaders,
+        params: { deviceId: connectionId },
+        body: { service: "control", action: "allow", expiresIn: "1h" },
+      }),
+      [204],
+    );
+    const { runId } = await chat.sendChatRun(owner, {
+      prompt: "Sign in on my Mac using Computer Use",
+      model: null,
+    });
+    const execution = await chat.executionInput(runId);
+    expect(execution.appendSystemPrompt).toContain(
+      "use agent-desktop directly without Chrome profile discovery",
+    );
+    const lookups = serveAblyPresence(
+      context,
+      registered.body.v3Channel,
+      owner.userId,
+    );
+    const node = setupApp({ context, routes: nodeTunnelRoutes })(
+      nodeTunnelContract,
+    );
+    const connect = (operation: "svc:chrome-profiles" | "svc:exec") => {
+      return node.connectV3({
+        headers: {
+          authorization: "Bearer " + okouTokenFromExecution(execution),
+        },
+        query: { service: "control" },
+        body: { connectionId, services: [operation] },
+      });
+    };
+    const profiles = await accept(connect("svc:chrome-profiles"), [409]);
+    expect(profiles.body.error.code).toBe("HOST_UNSUPPORTED");
+    const exec = await accept(connect("svc:exec"), [200]);
+    expect(exec.body.target.nodeId).toBe(connectionId);
+    expect(lookups).toStrictEqual([owner.userId, owner.userId]);
   });
 
   it("issues only fully approved service tickets across mixed legacy grants and independent revocation", async () => {

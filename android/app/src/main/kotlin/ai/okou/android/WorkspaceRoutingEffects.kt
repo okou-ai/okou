@@ -3,13 +3,13 @@ package ai.okou.android
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ArtifactVisibilityLifecycle
 import ai.okou.android.chat.ChatListModel
-import ai.okou.android.chat.ComposerMessagePreview
 import ai.okou.android.chat.ComposerState
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationFindTarget
 import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.ConversationLinkPosition
+import ai.okou.android.chat.ConversationLocalMessage
 import ai.okou.android.chat.ConversationReadSession
 import ai.okou.android.chat.ConversationRunControlVerification
 import ai.okou.android.chat.ConversationRunControls
@@ -35,6 +35,7 @@ import ai.okou.android.push.WorkspaceNotificationTap
 import ai.okou.android.remotedevices.ComputersVisibilityLifecycle
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryModel
 import ai.okou.android.share.IncomingShare
+import ai.okou.android.state.ComputersDirectoryState
 import ai.okou.android.state.SearchRoute
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkflowsMode
@@ -106,11 +107,13 @@ internal data class WorkspaceConversationSession(
 internal fun rememberConversationPreviews(
     input: State<ComposerState>?,
     threadId: String,
-): List<ComposerMessagePreview> {
+): List<ConversationLocalMessage> {
     val previews by
         remember(input, threadId) {
             derivedStateOf(structuralEqualityPolicy()) {
-                input?.value?.messagesFor(threadId).orEmpty()
+                input?.value?.messagesFor(threadId).orEmpty().map {
+                    it.toConversationLocalMessage()
+                }
             }
         }
     return previews
@@ -404,7 +407,13 @@ internal fun WorkspaceHubVisibilityEffects(state: WorkspaceState) {
     val artifactPosition = artifactVisit.position
     val artifactReturnFocus = artifactVisit.returnFocus
 
-    LaunchedEffect(workflows, workflowRoute.id, workflowRoute.tab, hub.workflowsFullVisible) {
+    LaunchedEffect(
+        workflows,
+        workflowRoute.mode,
+        workflowRoute.id,
+        workflowRoute.tab,
+        hub.workflowsFullVisible,
+    ) {
         state.actions.syncWorkflowDestination(workflowRoute, hub.workflowsFullVisible)
     }
     if (workflows != null) {
@@ -515,7 +524,7 @@ internal fun WorkspaceHubVisibilityEffects(state: WorkspaceState) {
         computers,
         hub.computersHubOpen,
         hub.computersDirectoryVisible,
-        hub.hubSelectedComputerId,
+        state.computersDirectory,
     )
     WorkspaceSearchLifecycleEffect(
         models.workspaceSearch,
@@ -874,6 +883,7 @@ internal fun WorkspaceNavigationEffects(
         chrome.conversations.open(ComposerTarget().key)
         state.workflowOrigin = originNavigation
         chrome.restoreModelAccountsFailureId = null
+        chrome.restoreConversationActionsThreadId = null
         state.navigation =
             state.navigation.copy(
                 target = WorkspaceTarget.NewChat(null),
@@ -1144,7 +1154,7 @@ internal fun rememberWorkspaceBackNavigation(
     val phoneHubBack = if (phonePage) hub.selectedHubDetail else null
     val hubWorkflowHandlesBack = hub.searchActive && hub.selectedHubDetail == HubDetailKind.Workflow
     val workflowGuards =
-        if (hub.searchActive || hub.showingDirectWorkflow) {
+        if (hub.showingDirectWorkflow || hubWorkflowHandlesBack) {
             workflows?.let { model ->
                 key(model) {
                     val read = model.state.collectAsStateWithLifecycle()
@@ -1503,9 +1513,9 @@ internal fun WorkspaceComputersLifecycle(
     computers: RemoteDeviceDirectoryModel?,
     open: Boolean,
     catalogOpen: Boolean,
-    selectedId: String?,
+    directory: ComputersDirectoryState,
 ) {
-    ComputersVisibilityLifecycle(computers, open)
+    ComputersVisibilityLifecycle(computers, open, directory)
     LaunchedEffect(computers, open, catalogOpen) {
         computers?.setOpen(open, catalogOpen)
     }
@@ -1517,8 +1527,5 @@ internal fun WorkspaceComputersLifecycle(
                 if (activity?.isChangingConfigurations != true) computers?.setOpen(false)
             }
         }
-    }
-    LaunchedEffect(computers, open, selectedId) {
-        if (open) computers?.select(selectedId)
     }
 }

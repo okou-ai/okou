@@ -66,6 +66,7 @@ GRADLE_SEED_WRITER_JOBS = frozenset(
         "app-jvm-tests",
         "instrumentation",
         "module-tests",
+        "feature-tests",
         "lint",
         "release-smoke-apk",
         "release-smoke-aab",

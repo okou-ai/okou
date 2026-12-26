@@ -191,8 +191,7 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
             assertNull(refreshed.problem)
             assertFalse(refreshed.showsCheck)
             model.continueRequest(request)
-            assertTrue(continuation.sends.isEmpty())
-            assertTrue(accepted.isEmpty())
+            assertAllTrue(continuation.sends.isEmpty(), accepted.isEmpty())
         }
     }
 
@@ -205,8 +204,7 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
             }
             model.editPasswordAndSubmit()
             val reconciled = model.settled { it.action?.state == ActionState.STALE }
-            assertNull(reconciled.editor)
-            assertNull(reconciled.problem)
+            assertAllNull(reconciled.editor, reconciled.problem)
         }
         val sessionFailures = mutableListOf<ApiFailure>()
         withModel(
@@ -255,8 +253,7 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
             }
             model.open(request)
             val stale = model.settled { it.action?.state == ActionState.STALE }
-            assertNull(stale.editor)
-            assertNull(stale.problem)
+            assertAllNull(stale.editor, stale.problem)
         }
     }
 
@@ -268,8 +265,7 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
             var call = 0
             api.preflight = {
                 if (++call == 1) {
-                    entered.complete(Unit)
-                    release.await(5, TimeUnit.SECONDS)
+                    entered.signalAndAwait { release.await(5, TimeUnit.SECONDS) }
                     errorJson("BAD", "Stale", 500)
                 } else api.jsonState()
             }
@@ -287,8 +283,7 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
             val entered = CompletableDeferred<Unit>()
             val release = CountDownLatch(1)
             api.beforeRead = {
-                entered.complete(Unit)
-                release.await(5, TimeUnit.SECONDS)
+                entered.signalAndAwait { release.await(5, TimeUnit.SECONDS) }
             }
             releaseLatches(release) {
                 changes.emit(ChatChanges(browserUserActionThreads = setOf(request.threadId)))
@@ -481,6 +476,112 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
             assertTrue(appliedBody.contains(""""value":"2026-01-03""""))
             assertNull(model.currentEntry(request)?.editor)
         }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun cancelDuringPreflightPreemptsQueuedResyncWhileDismissalAndWritesStayProtected() = runTest {
+        withModel { api, model, changes ->
+            val openedEditor = checkNotNull(model.openEditor().editor)
+            val secretInput = checkNotNull(openedEditor.textInputs["password"])
+            secretInput.input.setTextAndPlaceCursorAtEnd("top-secret")
+            val preflightEntered = CompletableDeferred<Unit>()
+            val releasePreflight = CountDownLatch(1)
+            val readGate = CountDownLatch(1)
+            val readsBefore = api.methodCount("GET")
+            api.preflight = {
+                preflightEntered.complete(Unit)
+                releasePreflight.await(5, TimeUnit.SECONDS)
+                api.jsonState()
+            }
+            api.beforeRead = { check(readGate.await(5, TimeUnit.SECONDS)) }
+            releaseLatches(releasePreflight, readGate) {
+                model.preflight(request)
+                preflightEntered.await()
+                changes.emit(ChatChanges(resync = true))
+                runCurrent()
+                model.cancel(request)
+                val cancelling = checkNotNull(model.currentEntry(request))
+                assertNull(cancelling.editor)
+                assertEquals(BrowserActionOperation.Cancelling, cancelling.operation)
+                assertEquals("", secretInput.input.text.toString())
+                val settled = model.settled {
+                    it.action?.state == ActionState.CANCELLED && it.followup == FollowupState.Sent
+                }
+                assertEquals(ActionState.CANCELLED, settled.action?.state)
+                assertEquals(ActionState.CANCELLED, api.response.state)
+                assertEquals(1, api.requestCount("/cancel"))
+                assertEquals(readsBefore, api.methodCount("GET"))
+                val expectedId = listOf(api.response.callbackIds.cancellation.clientEventId)
+                assertEquals(expectedId, api.continuation.sends.map { it.actionId })
+                assertEquals(
+                    "The user cancelled the browser input request.",
+                    api.continuation.sends.single().prompt,
+                )
+            }
+        }
+        withModel { api, model, changes ->
+            val preflightEntered = CompletableDeferred<Unit>()
+            val releasePreflight = CountDownLatch(1)
+            api.preflight = {
+                preflightEntered.complete(Unit)
+                releasePreflight.await(5, TimeUnit.SECONDS)
+                api.jsonState()
+            }
+            releaseLatches(releasePreflight) {
+                model.open(request)
+                preflightEntered.await()
+                api.response = api.response.copy(title = "Refreshed after dismiss")
+                changes.emit(ChatChanges(resync = true))
+                runCurrent()
+                assertTrue(model.dismiss(request))
+                val refreshed = model.settled { it.action?.title == "Refreshed after dismiss" }
+                assertNull(refreshed.editor)
+                assertEquals(0, api.requestCount("/cancel"))
+            }
+        }
+        withModel { api, model, _ ->
+            val applyEntered = CompletableDeferred<Unit>()
+            val releaseApply = CountDownLatch(1)
+            api.apply = {
+                applyEntered.complete(Unit)
+                check(releaseApply.await(5, TimeUnit.SECONDS))
+                api.jsonState(ActionState.SUCCEEDED)
+            }
+            releaseLatches(releaseApply) {
+                model.editPasswordAndSubmit("fixture secret")
+                applyEntered.await()
+                model.cancel(request)
+                val applying = checkNotNull(model.currentEntry(request))
+                assertNotNull(applying.editor)
+                assertEquals(BrowserActionOperation.Applying, applying.operation)
+                releaseApply.countDown()
+                val settled = model.settled { it.followup == FollowupState.Sent }
+                assertEquals(ActionState.SUCCEEDED, settled.action?.state)
+                assertEquals(0, api.requestCount("/cancel"))
+                assertEquals(1, api.requestCount("/apply"))
+            }
+        }
+        withModel { api, model, changes ->
+            model.openEditor()
+            val readEntered = CompletableDeferred<Unit>()
+            val releaseRead = CountDownLatch(1)
+            api.beforeRead = {
+                readEntered.complete(Unit)
+                check(releaseRead.await(5, TimeUnit.SECONDS))
+            }
+            releaseLatches(releaseRead) {
+                changes.emit(ChatChanges(resync = true))
+                readEntered.await()
+                model.cancel(request)
+                val reading = checkNotNull(model.currentEntry(request))
+                assertNotNull(reading.editor)
+                assertEquals(BrowserActionOperation.Reading, reading.operation)
+                releaseRead.countDown()
+                model.settled { it.editor != null }
+                assertEquals(0, api.requestCount("/cancel"))
+            }
+        }
+    }
 }
 
 private val nameField = browserInputField("name", FieldKind.TEXT, InputType.TEXT, label = "Name")

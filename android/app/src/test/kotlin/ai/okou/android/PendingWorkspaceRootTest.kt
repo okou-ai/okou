@@ -8,6 +8,8 @@ import ai.okou.android.auth.scopeHash
 import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.chatlist.R as ChatListR
+import ai.okou.android.feature.composer.R as ComposerR
+import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.preferences.*
 import ai.okou.android.settings.*
@@ -16,6 +18,7 @@ import android.os.Looper
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.SemanticsNodeInteraction as Node
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.DpRect
 import androidx.lifecycle.Lifecycle
@@ -65,8 +68,7 @@ open class PendingWorkspaceApplication : TestOkouApplication() {
                     super.projectSnapshot().also { projectResponse.await() }
 
                 override suspend fun chatEvents(since: Long?): ChatEvents {
-                    listRequested.complete(Unit)
-                    listResponse.await()
+                    listRequested.signalAndAwait { listResponse.await() }
                     val tail = editTail
                     return if (since == null) tail
                     else tail.copy(events = tail.events.filter { it.cursor().seqId > since })
@@ -103,10 +105,8 @@ open class PendingWorkspaceApplication : TestOkouApplication() {
                 override suspend fun markRead(threadId: String, throughEventId: String?) =
                     ReadState(CHAT_DATE)
             }
-        val events =
-            Json.decodeFromString<ChatEvents>(
-                """{"events":[${chatEventWire(title = CACHED_CHAT)}],"hasMore":false}""",
-            )
+        val jsonText = """{"events":[${chatEventWire(title = CACHED_CHAT)}],"hasMore":false}"""
+        val events = Json.decodeFromString<ChatEvents>(jsonText)
         val scopes =
             if (selectedAccess == null) listOf("org:member")
             else listOf("org:member", "org:member", "known")
@@ -142,10 +142,9 @@ open class PendingWorkspaceApplication : TestOkouApplication() {
                     }
             }
             if (selectedAccess != null) {
-                memberPreferencesCache.save(
-                    identity,
-                    CachedMemberPreferences(MemberTheme.DARK, MemberColorTheme.DAYDREAM),
-                )
+                val cachedMemberPreferences =
+                    CachedMemberPreferences(MemberTheme.DARK, MemberColorTheme.DAYDREAM)
+                memberPreferencesCache.save(identity, cachedMemberPreferences)
             }
         }
         if (holdHistory) historyResponse = CompletableDeferred()
@@ -161,12 +160,7 @@ open class PendingWorkspaceApplication : TestOkouApplication() {
 
     fun renameOnServer(title: String) =
         recordEdit(
-            chatEventWire(
-                "77777777-7777-4777-8777-777777777777",
-                18,
-                kind = "renamed",
-                title = title,
-            ),
+            renamedChatWire("77777777-7777-4777-8777-777777777777", 18, title),
         )
 
     fun completeAllResponses() {
@@ -290,9 +284,7 @@ internal abstract class PendingWorkspaceStartupFixture : MainActivityFixture() {
         )
     }
 
-    protected fun sessionState() = onIdle {
-        compose.activity.sessionModel().uiState.value
-    }
+    protected fun sessionState() = onIdle { compose.activity.sessionModel().uiState.value }
 }
 
 internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
@@ -399,8 +391,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         assertExists(text("English"), partialText("UTC"))
         waitAny(hasText("Dark"))
         text("Daydream").assertExists()
-        clickBack()
-        text(CACHED_CHAT).assertIsDisplayed()
+        clickBackAndExpect { text(CACHED_CHAT).assertIsDisplayed() }
         onIdle {
             app.authorizationResponse.complete(Unit)
             app.renameOnServer("Synced startup chat")
@@ -412,8 +403,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         assertEquals(avatarBounds, avatar.bounds())
         assertEquals(listBounds, list.bounds())
         filter.performClick()
-        newProject.assertEnabledAndClick()
-        desc("Project name").assertIsDisplayed()
+        newProject.assertIsEnabled().clickAndExpect { desc("Project name").assertIsDisplayed() }
         text("Cancel").performClick()
         compose.openChatListSettings()
         complete(org = true)
@@ -465,8 +455,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         await { source.opened.get() == 2 }
         text("Appearance").assertIsEnabled()
         changeLimit(12)
-        clickBack()
-        desc("Settings").assertIsEnabled()
+        clickBackAndExpect { desc("Settings").assertIsEnabled() }
         assertEquals(2, source.opened.get())
         assertEquals(1, source.closed.get())
     }
@@ -501,8 +490,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
             awaitCachedRow()
             assertActive(filter, settings)
             settings.performClick()
-            clickBack()
-            button.assertIsDisplayed()
+            clickBackAndExpect { button.assertIsDisplayed() }
             assertEquals(startupBounds, search.bounds())
             complete(org = true, prefs = true, waitReady = true)
             assertActive(button)
@@ -517,8 +505,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
     fun cacheMissWaitsForChatsInTheIdentifiedWorkspaceShell() {
         val skeleton = text("Loading chats…")
         await { sessionState().opening is OpeningWorkspace.Cached }
-        advance(ContentReadFeedbackDelayMillis + 48)
-        skeleton.assertIsDisplayed()
+        advanceAndExpect(ContentReadFeedbackDelayMillis + 48) { skeleton.assertIsDisplayed() }
         compose.runWithManualClock {
             complete(auth = true)
             await { app.listRequested.isCompleted }
@@ -546,8 +533,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
                 advanceFrame()
                 list.fetchSemanticsNodes().isNotEmpty()
             }
-            advance(160)
-            skeleton.assertDoesNotExist()
+            advanceAndExpect(160) { skeleton.assertDoesNotExist() }
             complete(list = true, auth = true)
             await {
                 val state = listState()
@@ -560,9 +546,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
                 skeleton.assertDoesNotExist()
                 hasAny(hasText(empty))
             }
-            advance(160)
-            text(empty).assertIsDisplayed()
-            skeleton.assertDoesNotExist()
+            advanceAndExpect(160) { assertDisplayedWithout(text(empty), skeleton) }
         }
     }
 
@@ -629,8 +613,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         val model = tag("composer-model").assertIsDisplayed().assertIsNotEnabled()
         val modelBounds = model.bounds()
         assertDraftState(input, "A cached chat reply", selection)
-        add.performClick()
-        tag("chat-options-files").assertIsEnabled()
+        add.clickAndExpect { tag("chat-options-files").assertIsEnabled() }
         complete(prefs = true, waitReady = true)
         assertEnabled(tag("chat-options-files"))
         node(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
@@ -646,8 +629,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
     fun uncachedConversationKeepsItsEditorWhileHistoryWaitsAndClosesOnDenial() {
         awaitCachedRow()
         tag("chat_$CHAT_PERSONAL").performClick()
-        advance(304)
-        desc(str(R.string.history_loading)).assertExists()
+        advanceAndExpect(304) { desc(str(ConversationR.string.history_loading)).assertExists() }
         assertActive(tag("message_input"))
         assertNotEnabled(tag("chat-options-button"), desc("Send"))
         denyAuth()
@@ -659,9 +641,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
     fun lateOrganizationDenialRetiresTheVisibleCachedWorkspace() {
         complete(auth = true)
         awaitCachedRow()
-        onIdle {
-            app.organizationResponse.completeExceptionally(httpError(403))
-        }
+        onIdle { app.organizationResponse.completeExceptionally(httpError(403)) }
         text(str(R.string.auth_access_removed)).assertIsDisplayed()
         assertMissing(tag("chat_list"), text(CACHED_CHAT), desc("Settings"))
     }
@@ -669,8 +649,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
     @Test
     fun authorizedCacheOpensChatAndSearchWhilePreferencesAndLiveChatsWait() {
         tag("chat_list").assertExists()
-        advance(304)
-        text("Loading chats…").assertExists()
+        advanceAndExpect(304) { text("Loading chats…").assertExists() }
         text(CACHED_CHAT).assertDoesNotExist()
         desc("Search").assertIsEnabled()
         val searchEntry = tag("workspace_search_entry")
@@ -680,24 +659,21 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         waitAny(hasText("Native history", substring = true))
         tag("message_input").assertExists()
         desc("Send").assertIsNotEnabled()
-        clickBack()
-        assertEnabled(text("New Message"), desc("Settings"))
+        clickBackAndExpect { assertEnabled(text("New Message"), desc("Settings")) }
         desc("Search").performClick()
         tag("chat_search_query").performTextReplacement("startup")
-        text(CACHED_CHAT).performClick()
-        tag("conversation").assertExists()
+        text(CACHED_CHAT).clickAndExpect { tag("conversation").assertExists() }
         compose.activityRule.scenario.recreate()
         assertExists(tag("conversation"), tag("message_input"))
         desc("Send").assertIsNotEnabled()
         complete(prefs = true)
         tag("message_input").assertExists()
         // The cached reply's run has not finished, so an empty composer offers to stop it.
-        tag("composer-primary").assertContentDescriptionEquals(str(R.string.controls_stop))
+        tag("composer-primary").assertContentDescriptionEquals(str(ComposerR.string.controls_stop))
         clickBack()
         tag("chat_search_query").assert(hasText("startup"))
         text(CACHED_CHAT).assertExists()
-        clickBack()
-        desc("Settings").assertExists()
+        clickBackAndExpect { desc("Settings").assertExists() }
         text("New Message").assertIsEnabled()
         assertEquals(startupBounds, searchEntry.bounds())
     }
@@ -713,12 +689,10 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
                 ?.rows
                 ?.isEmpty() == true
         }
-        advance(280)
-        text("No results").assertDoesNotExist()
+        advanceAndExpect(280) { text("No results").assertDoesNotExist() }
         text("Searching…").assertExists()
         tag("search_type_Workflows").scrollAndClick()
-        advance(280)
-        tag("workflow_directory").assertIsDisplayed()
+        advanceAndExpect(280) { tag("workflow_directory").assertIsDisplayed() }
         tag("workflow_loading").assertExists()
         tag("search_type_All").scrollAndClick()
         complete(prefs = true)
@@ -738,32 +712,26 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         }
         complete(prefs = true, waitReady = true)
         tag("connector_filter").assertIsDisplayed()
-        clickBack()
-        tag("search_type_All").assertIsSelected()
-        clickBack()
-        assertActive(searchEntry)
+        clickBackAndExpect { tag("search_type_All").assertIsSelected() }
+        clickBackAndExpect { assertActive(searchEntry) }
         awaitCachedRow()
     }
 
     @Test
     fun terminalPreparationFailureShowsStatusWithoutAnActionInSettings() {
         openAuthorizedCache()
-        onIdle {
-            app.preferencesResponse.completeExceptionally(httpError(400, "BAD_REQUEST"))
-        }
+        onIdle { app.preferencesResponse.completeExceptionally(httpError(400, "BAD_REQUEST")) }
         await { sessionState().let { it.stage == SessionStage.Unavailable && !it.working } }
         compose.openChatListSettings()
         text(str(R.string.auth_unavailable)).scrollAndAssertDisplayed()
         text(str(UiR.string.okou_retry)).assertDoesNotExist()
-        clickBack()
-        text(CACHED_CHAT).assertExists()
+        clickBackAndExpect { text(CACHED_CHAT).assertExists() }
     }
 
     @Test
     fun temporaryPreferenceFailureRetriesWithoutInterruptingCachedChats() {
         openAuthorizedCache()
-        desc("Search").performClick()
-        text(CACHED_CHAT).assertExists()
+        desc("Search").clickAndExpect { text(CACHED_CHAT).assertExists() }
         onIdle {
             val failed = app.preferencesResponse
             app.preferencesResponse = CompletableDeferred()
@@ -783,16 +751,14 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         text("Mute chat").performClick()
         row.assert(stateDesc("Muted, Updating chat…"))
         assertEnabled(desc("Settings"), text("New Message"))
-        row.performClick()
-        tag("conversation").assertExists()
+        row.clickAndExpect { tag("conversation").assertExists() }
         assertMissing("Try again")
         assertExists(tag("conversation"), tag("message_input"))
         desc("Send").assertIsNotEnabled()
         complete(prefs = true)
         compose.waitThroughRetries { sessionState().stage == SessionStage.Ready }
         tag("message_input").assertExists()
-        clickBack()
-        assertExists(row, desc("Settings"))
+        clickBackAndExpect { assertExists(row, desc("Settings")) }
     }
 
     @Test
@@ -812,8 +778,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         assertMissing("Refreshing chats…")
         val row = hasTestTag("chat_$CHAT_PERSONAL")
         node(row).performSemanticsAction(SemanticsActions.OnLongClick)
-        text("Pin chat").performClick()
-        waitAny(row and stateDesc("Pinned, Updating chat…"))
+        text("Pin chat").clickAndExpect { waitAny(row and stateDesc("Pinned, Updating chat…")) }
         assertMissing("Refreshing chats…")
         complete(list = true)
         waitAny(row and stateDesc("Pinned"))
@@ -846,7 +811,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
     }
 
     private fun assertDraftState(
-        input: SemanticsNodeInteraction,
+        input: Node,
         content: String,
         selection: TextRange,
         expectedBounds: DpRect? = null,
@@ -856,17 +821,11 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         if (expectedBounds != null) assertEquals(expectedBounds, input.bounds())
     }
 
-    private fun assertActive(vararg nodes: SemanticsNodeInteraction) = nodes.forEach {
-        it.assertDisplayedAndEnabled()
-    }
+    private fun assertActive(vararg nodes: Node) = nodes.forEach { it.assertDisplayedAndEnabled() }
 
-    private fun assertEnabled(vararg nodes: SemanticsNodeInteraction) = nodes.forEach {
-        it.assertIsEnabled()
-    }
+    private fun assertEnabled(vararg nodes: Node) = nodes.forEach { it.assertIsEnabled() }
 
-    private fun assertNotEnabled(vararg nodes: SemanticsNodeInteraction) = nodes.forEach {
-        it.assertIsNotEnabled()
-    }
+    private fun assertNotEnabled(vararg nodes: Node) = nodes.forEach { it.assertIsNotEnabled() }
 
     private fun await(predicate: () -> Boolean) = compose.waitUntil(10_000, predicate)
 

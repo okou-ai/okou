@@ -216,6 +216,7 @@ export interface WorkspacePanel {
   readonly open: boolean;
   readonly animateEntry?: boolean;
   readonly fullscreen?: boolean;
+  readonly overlay?: boolean;
 }
 
 interface FrameProps {
@@ -237,7 +238,8 @@ export function SplitPane({
   const session = useGet(panelSession$);
   const ready = useSet(hideAppSkeletonOnContentReadyRef$);
   const collapsed = useGet(panelCollapsed$);
-  const open = panel.open && !collapsed;
+  const visible = panel.open && !collapsed;
+  const open = visible && !panel.overlay;
   const { animateEntry = true, fullscreen } = panel;
   const width = useGet(workspacePanelWidth$);
   const resizing = useGet(workspacePanelResizing$);
@@ -284,13 +286,19 @@ export function SplitPane({
           inert={collapsed}
           aria-hidden={!open}
         >
-          {session && (
+          {session && !panel.overlay && (
             <ViewLifetime value={session.signal}>
               {open && <span ref={ready} hidden />}
               {panel.content}
             </ViewLifetime>
           )}
         </div>
+        {session && visible && panel.overlay && (
+          <ViewLifetime value={session.signal}>
+            <span ref={ready} hidden />
+            {panel.content}
+          </ViewLifetime>
+        )}
         {open && <RightResizeSeam width={width} resizing={resizing} />}
       </div>
       {footer}

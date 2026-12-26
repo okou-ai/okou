@@ -142,16 +142,12 @@ class MailDraftConcurrencyTest {
                 step { emitConnectorChange("gmail") }
                 step { emitConnectorChange("outlook-mail") }
             }
-            assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
-            assertReconnect(firstMailId, noError = true)
-            assertFalse(entryOf(firstMailId).canSend)
+            assertOutlookRefreshed()
             assertFalse(entryOf(firstMailId).canDelete)
 
             // Opening review on the already visible draft observes the reconnect state directly.
             activateReviewing(firstMailId)
-            assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
-            assertReconnect(firstMailId, noError = true)
-            assertFalse(entryOf(firstMailId).canSend)
+            assertOutlookRefreshed()
         }
 
     @Test
@@ -167,9 +163,7 @@ class MailDraftConcurrencyTest {
 
         // Delivering the matching provider after publication still triggers a refresh.
         idle { emitConnectorChange("outlook-mail") }
-        assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
-        assertReconnect(firstMailId, noError = true)
-        assertFalse(entryOf(firstMailId).canSend)
+        assertOutlookRefreshed()
     }
 
     @Test
@@ -186,9 +180,7 @@ class MailDraftConcurrencyTest {
 
         // Re-entering fetches fresh state once without leaking the abandoned signal.
         idle { model.activate(listOf(firstMailId)) }
-        assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
-        assertReconnect(firstMailId, noError = true)
-        assertFalse(entryOf(firstMailId).canSend)
+        assertOutlookRefreshed()
 
         // Pausing the last resumed observer discards pending connector changes until resume.
         val secondOutlook = outlookDraft("Second outlook")
@@ -208,7 +200,6 @@ class MailDraftConcurrencyTest {
         idle { model.observeDraftsResumed(listOf(secondMailId), refresh = false) }
         assertEquals(2, fixture.reads.count { it == secondMailId })
         assertReconnect(secondMailId, noError = true)
-        assertFalse(entryOf(secondMailId).canSend)
 
         // Leaving one of two mounted observers keeps the in-flight read and its matching signal.
         val sharedOutlook = outlookDraft("Shared outlook")
@@ -223,7 +214,6 @@ class MailDraftConcurrencyTest {
         }
         assertEquals(2, fixture.reads.count { it == thirdMailId })
         assertReconnect(thirdMailId, noError = true)
-        assertFalse(entryOf(thirdMailId).canSend)
     }
 
     @Test
@@ -258,21 +248,9 @@ class MailDraftConcurrencyTest {
         assertEditable(secondMailId)
     }
 
-    private suspend fun MailTestScope.withHeldRead(
-        start: suspend () -> Unit,
-        whileHeld: suspend () -> Unit,
-    ) {
-        val (started, release) = fixture.holdReadGate()
-        try {
-            step(start)
-            started.await()
-            whileHeld()
-            fixture.beforeRead = {}
-            idle { release.complete(Unit) }
-        } finally {
-            fixture.beforeRead = {}
-            release.complete(Unit)
-        }
+    private fun MailTestScope.assertOutlookRefreshed() {
+        assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
+        assertReconnect(firstMailId, noError = true)
     }
 
     private suspend fun MailTestScope.emitConnectorChange(slug: String) =

@@ -21,7 +21,7 @@
             android:layout_width="24dp"
             android:layout_height="24dp"
             android:contentDescription="@null"
-            android:src="@drawable/ic_okou_idle_avatar" />
+            android:src="@drawable/okou_ic_idle_avatar" />
 
         <TextView
             android:id="@+id/widget_sc_small_status"

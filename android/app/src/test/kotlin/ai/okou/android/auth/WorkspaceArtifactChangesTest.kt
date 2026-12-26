@@ -1,8 +1,7 @@
 package ai.okou.android.auth
 
 import ai.okou.android.*
-import ai.okou.android.artifacts.ArtifactFilter
-import ai.okou.android.artifacts.ArtifactQuery
+import ai.okou.android.artifacts.*
 import ai.okou.android.chat.*
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
@@ -34,8 +33,7 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
             val source = sources.single()
             fixture.removedCatalogIds = setOf(fixture.summary.id)
             source.invalidate(ChatChanges(list = true, messageThreads = setOf(CHAT_PERSONAL)))
-            runCurrent()
-            assertNull(directory.value.reading)
+            expectCurrent { assertNull(directory.value.reading) }
             source.invalidate(ChatChanges(artifactThreads = setOf(CHAT_IN_PROJECT)))
             directory.first { it.page?.items?.isEmpty() == true }
 
@@ -63,8 +61,7 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
                     artifactThreads = setOf(CHAT_IN_PROJECT),
                 ),
             )
-            runCurrent()
-            assertNull(first.value.reading)
+            expectCurrent { assertNull(first.value.reading) }
             assertFalse(first.value.relatedChats.checking)
             source.invalidate(targeted)
             first.first { it.page?.items?.none { item -> item.id == fixture.summary.id } == true }
@@ -96,8 +93,7 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
             workflows.releaseTitle = "Revised checklist"
             val source = sources.single()
             source.invalidate(ChatChanges(workflowThreads = setOf(CHAT_IN_PROJECT)))
-            runCurrent()
-            assertFalse(catalog.value.workflows.checking)
+            expectCurrent { assertFalse(catalog.value.workflows.checking) }
             source.invalidate(ChatChanges(workflowThreads = setOf(CHAT_PERSONAL)))
             catalog.first {
                 it.workflows.confirmed?.items?.singleOrNull()?.title == workflows.releaseTitle
@@ -158,13 +154,11 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
                 source.invalidate(targeted)
                 gate.awaitEntered()
                 val id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
-                api.rowEventTail() +=
-                    41L to chatEventWire(id, 41, kind = "renamed", title = "Changed title")
+                api.rowEventTail() += 41L to renamedChatWire(id, 41, "Changed title")
                 val path = "/api/chat-threads/$CHAT_PERSONAL/relations/communications"
                 api.interceptCommandPath(path) {
-                    jsonResponse(
-                        """{"items":[{"threadId":"$CHAT_IN_PROJECT","title":"Related","status":"idle","sentCount":1,"receivedCount":1,"lastMessageAt":"2026-01-02T00:00:00Z"}]}""",
-                    )
+                    """{"items":[{"threadId":"$CHAT_IN_PROJECT","title":"Related","status":"idle","sentCount":1,"receivedCount":1,"lastMessageAt":"2026-01-02T00:00:00Z"}]}"""
+                        .toJsonResponse()
                 }
                 source.invalidate(ChatChanges(list = true))
                 chats.uiState.first { it.threads.any { row -> row.title == "Changed title" } }
@@ -175,7 +169,7 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
                 api.interceptCommandPath(
                     "/api/chat-threads/$CHAT_PERSONAL/relations/communications",
                 ) {
-                    jsonResponse("""{"items":[]}""")
+                    """{"items":[]}""".toJsonResponse()
                 }
                 api.setChatHistory(historyEventWire(id, 42))
                 source.invalidate(ChatChanges(messageThreads = setOf(CHAT_PERSONAL)))
@@ -206,8 +200,7 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
             sharing.linkAvailable = false
             visit.create()
             visit.state.first { it.outcomeUnconfirmed && it.progress == null }
-            runCurrent()
-            assertNull(catalog.value.reading)
+            expectCurrent { assertNull(catalog.value.reading) }
             assertEquals(1, fixture.catalogScopes.size)
 
             fixture.removedCatalogIds = setOf(fixture.summary.id)
@@ -244,8 +237,7 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
         }
         val next = session.readyWorkspace()
         assertEquals("org-b", next.identity.workspaceId)
-        assertNull(next.sharing.visit.value)
-        assertNull(visit.state.value.link)
+        assertAllNull(next.sharing.visit.value, visit.state.value.link)
     }
 
     private fun TestScope.startRealtime(ready: ReadyWorkspace) = ready.run {

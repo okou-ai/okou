@@ -6,7 +6,6 @@ import ai.okou.android.api.generated.OrganizationRole
 import android.content.Intent
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.ui.test.*
-import java.util.concurrent.*
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
@@ -15,10 +14,7 @@ import org.junit.Assert.*
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-class AuthenticatedWebRoutingApplication : TestOkouApplication() {
-    internal val transport = ChatListApiFixture()
-    internal val settings = SettingsApiFixture(transport)
-    internal val fixtureReady = CountDownLatch(1)
+class AuthenticatedWebRoutingApplication : SettingsTestApplication() {
     internal var inAppAuthWebSupported = true
     override val authenticatedWebSupported: Boolean
         get() = inAppAuthWebSupported
@@ -26,17 +22,13 @@ class AuthenticatedWebRoutingApplication : TestOkouApplication() {
     override fun onCreate() {
         workspaceRole = OrganizationRole.ADMIN
         workspaceComputerLimit = 5L
-        transport.beforeResponse = { check(fixtureReady.await(10, TimeUnit.SECONDS)) }
         transport.interceptCommandPath("/api/remote-devices/directory") {
-            jsonResponse("""{"devices":[]}""")
+            """{"devices":[]}""".toJsonResponse()
         }
         transport.interceptCommandPath("/api/runs/queue") {
-            jsonResponse(
-                """{"concurrency":{"tier":"team","limit":5,"active":1,"available":4,"memberUsage":[{"userId":"user-a","displayName":"You","active":1}]},"runningTasks":[]}""",
-            )
+            """{"concurrency":{"tier":"team","limit":5,"active":1,"available":4,"memberUsage":[{"userId":"user-a","displayName":"You","active":1}]},"runningTasks":[]}"""
+                .toJsonResponse()
         }
-        chatService = transport.service
-        recoveryService = transport.service
         remoteDeviceDirectoryService = transport.service.remoteDeviceDirectory
         super.onCreate()
     }
@@ -48,20 +40,12 @@ class AuthenticatedWebRoutingApplication : TestOkouApplication() {
     qualifiers = "en-rUS-w412dp-h780dp",
     application = AuthenticatedWebRoutingApplication::class,
 )
-internal class AuthenticatedWebRoutingTest : MainActivityFixture() {
-    private val app
+internal class AuthenticatedWebRoutingTest : SettingsRootFixture() {
+    override val app
         get() = compose.activity.application as AuthenticatedWebRoutingApplication
 
-    @After
-    fun closeTransport() {
-        val application = app
-        application.fixtureReady.countDown()
-        application.transport.use { compose.activityRule.scenario.close() }
-    }
-
     private fun awaitChatList(expectedChat: String = "Personal chat") {
-        app.fixtureReady.countDown()
-        waitExists(hasText(expectedChat))
+        app.fixtureReady.signalAndAwait { waitExists(hasText(expectedChat)) }
     }
 
     @Test
@@ -75,8 +59,7 @@ internal class AuthenticatedWebRoutingTest : MainActivityFixture() {
             BuildConfig.WEB_ORIGIN.toHttpUrl().newBuilder().addPathSegment("computers").build()
         assertAuthenticatedWebLaunched(expectedUrl, "Okou Cloud Computers")
         app.inAppAuthWebSupported = false
-        tag("cloud-manage-limit").performClick()
-        assertCustomTabLaunched(expectedUrl.toString())
+        tag("cloud-manage-limit").clickAndExpect { assertCustomTabLaunched(expectedUrl.toString()) }
     }
 
     @Test
@@ -123,15 +106,14 @@ internal class AuthenticatedWebRoutingTest : MainActivityFixture() {
     fun privateCatalogWebsiteOpensSignedPreviewUrlInCustomTabsInsteadOfAuthenticatedWeb() {
         val fixture = ArtifactApiFixture(app.transport).apply { install() }
         app.transport.interceptCommandPath("/api/host/sites/fixture/preview") {
-            jsonResponse(
-                """{"url":"https://pv-private-site.okou.app/","expiresAt":"2099-01-01T00:00:00.000Z","previewImageUrl":null}""",
-            )
+            """{"url":"https://pv-private-site.okou.app/","expiresAt":"2099-01-01T00:00:00.000Z","previewImageUrl":null}"""
+                .toJsonResponse()
         }
         awaitChatList(fixture.sourceTitle)
         desc("Search").performClick()
         awaitTagNode("search_type_Artifacts").scrollAndClick()
         awaitLabel(fixture.site.title).performClick()
-        awaitLabel("Open in browser").performClick()
+        awaitMatch(hasContentDescription("Open in browser")).performClick()
         assertCustomTabLaunched("https://pv-private-site.okou.app/")
     }
 }
@@ -152,7 +134,7 @@ internal fun MainActivityComposeFixture.assertAuthenticatedWebLaunched(
     assertEquals(AuthenticatedWebActivity::class.java.name, launched.component?.className)
     val request =
         (compose.activity.application as TestOkouApplication).extractTestLaunchRequest(launched)
-    assertEquals(
+    val expected =
         AuthenticatedWebLaunchRequest(
             url = expectedUrl,
             title = expectedTitle,
@@ -165,9 +147,8 @@ internal fun MainActivityComposeFixture.assertAuthenticatedWebLaunched(
                 ),
             themeMode = OkouThemeMode.SYSTEM,
             colorPalette = OkouColorPalette.DEFAULT,
-        ),
-        request,
-    )
+        )
+    assertEquals(expected, request)
 }
 
 internal fun MainActivityComposeFixture.assertCustomTabLaunched(expectedUrl: String) {

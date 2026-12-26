@@ -1,6 +1,7 @@
 package ai.okou.android.widget
 
 import ai.okou.android.api.OkouJson
+import ai.okou.android.auth.AuthenticationState
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -19,7 +20,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 
-internal const val STATUS_CHATS_SNAPSHOT_VERSION = 1
+internal const val STATUS_CHATS_SNAPSHOT_VERSION = 3
+internal const val WIDGET_AUTH_READY_TIMEOUT_MS = 5_000L
 
 @Serializable
 enum class WidgetChatState {
@@ -40,14 +42,41 @@ data class WidgetChatRow(
 
 @Serializable
 data class StatusChatsWidgetSnapshot(
-    val version: Int = STATUS_CHATS_SNAPSHOT_VERSION,
+    val version: Int,
     val userId: String,
+    val sessionId: String,
     val workspaceId: String,
-    val unreadCount: Int,
-    val workingCount: Int,
     val updatedAtMillis: Long,
     val chats: List<WidgetChatRow>,
-)
+    val unreadThreadIds: Set<String>,
+    val workingThreadIds: Set<String>,
+) {
+    val unreadCount: Int
+        get() = unreadThreadIds.size
+
+    val workingCount: Int
+        get() = workingThreadIds.size
+}
+
+internal fun AuthenticationState.authorizesWidgetSnapshot(
+    snapshot: StatusChatsWidgetSnapshot,
+): Boolean {
+    if (!initialized || failed || !complete) return false
+    val current = session ?: return false
+    if (!current.active || current.choosingWorkspace) return false
+    if (
+        current.userId != snapshot.userId ||
+            current.sessionId != snapshot.sessionId ||
+            current.workspaceId != snapshot.workspaceId
+    ) {
+        return false
+    }
+    val memberships = membershipAccess
+    if (memberships != null && memberships.none { it.workspaceId == snapshot.workspaceId }) {
+        return false
+    }
+    return true
+}
 
 interface WidgetSnapshotStore {
     val hasCachedValue: Boolean
@@ -56,9 +85,9 @@ interface WidgetSnapshotStore {
 
     suspend fun read(): StatusChatsWidgetSnapshot?
 
-    suspend fun write(snapshot: StatusChatsWidgetSnapshot)
+    suspend fun write(snapshot: StatusChatsWidgetSnapshot): Boolean
 
-    suspend fun clear()
+    suspend fun clear(): Boolean
 }
 
 /**
@@ -82,39 +111,40 @@ internal constructor(private val preferences: DataStore<Preferences>) : WidgetSn
             try {
                 decode(preferences.data.first())
             } catch (_: IOException) {
-                null
+                return@withLock null
             }
         cached = loaded
         cacheInitialized = true
         loaded
     }
 
-    override suspend fun write(snapshot: StatusChatsWidgetSnapshot) {
-        access.withLock {
-            cached = snapshot
-            cacheInitialized = true
-            try {
-                val encoded = OkouJson.encodeToString(snapshot)
-                preferences.edit { prefs -> prefs[SNAPSHOT_KEY] = encoded }
-            } catch (_: IOException) {
-                // Keep in-memory cache accurate; next confirmed sync will persist again.
-            }
+    override suspend fun write(snapshot: StatusChatsWidgetSnapshot): Boolean = access.withLock {
+        cached = snapshot
+        cacheInitialized = true
+        try {
+            val encoded = OkouJson.encodeToString(snapshot)
+            preferences.edit { prefs -> prefs[SNAPSHOT_KEY] = encoded }
+            true
+        } catch (_: IOException) {
+            // Keep in-memory cache accurate; callers may retry persistence on the next sync.
+            false
         }
     }
 
-    override suspend fun clear() {
+    override suspend fun clear(): Boolean =
         withContext(NonCancellable) {
             access.withLock {
                 cached = null
                 cacheInitialized = true
                 try {
                     preferences.edit { prefs -> prefs.remove(SNAPSHOT_KEY) }
+                    true
                 } catch (_: IOException) {
-                    // Best-effort local clear; memory cache is already cleared.
+                    // Memory cache is already cleared; report persistence failure for recovery.
+                    false
                 }
             }
         }
-    }
 
     private fun decode(prefs: Preferences): StatusChatsWidgetSnapshot? {
         val raw = prefs[SNAPSHOT_KEY] ?: return null
@@ -129,6 +159,7 @@ internal constructor(private val preferences: DataStore<Preferences>) : WidgetSn
         if (
             parsed.version != STATUS_CHATS_SNAPSHOT_VERSION ||
                 parsed.userId.isBlank() ||
+                parsed.sessionId.isBlank() ||
                 parsed.workspaceId.isBlank()
         ) {
             return null

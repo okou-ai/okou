@@ -29,9 +29,6 @@ import { nodeTunnelRoutes } from "../node-tunnel";
 import { remoteDevicesRoutes } from "../remote-devices";
 import { serveAblyPresence } from "./helpers/ably-publications";
 import type { ApiTestUser } from "./helpers/api-bdd";
-import { createRunsApi } from "./helpers/api-bdd-runs";
-import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
-import { publicChatActor } from "./helpers/public-chat-actor";
 import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
 import { publishedChannelMessages } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
@@ -1385,7 +1382,7 @@ describe("node tunnel routes", () => {
     ).toStrictEqual(entitledScopes);
   });
 
-  it("strips retired svc:local-agent from mixed control tickets and rejects standalone requests", async () => {
+  it("filters mixed Control tickets even when a host still advertises local agents", async () => {
     setupOkouRelayEnv();
     const owner = member();
     await publicPlanLifecycle(context, owner).update("active");
@@ -1393,7 +1390,7 @@ describe("node tunnel routes", () => {
     const install = randomUUID();
     const host = await hosts.startComputerUseHost(owner, {
       installationId: install,
-      supportedCapabilities: serviceCapabilities(),
+      supportedCapabilities: serviceCapabilities("node.local-agent.v1"),
       irohTransport: makeIrohTransport(install).transport,
     });
     context.mocks.ably.presenceGet.mockResolvedValue({
@@ -1412,13 +1409,11 @@ describe("node tunnel routes", () => {
       }),
       [200],
     );
-    const payload = decodeSegment(mixed.body.ticket.split(".")[1]) as {
-      operations: string[];
-    };
-    expect(payload.operations).toContain("fs");
-    expect(payload.operations).not.toContain("local-agent");
+    expect(decodeSegment(mixed.body.ticket.split(".")[1])).toMatchObject({
+      operations: ["meta", "fs", "resources", "terminal", "desktop"],
+    });
 
-    await accept(
+    const standalone = await accept(
       nodeTunnelApi.connectV3({
         headers,
         query: { service: "control" },
@@ -1429,5 +1424,6 @@ describe("node tunnel routes", () => {
       }),
       [409],
     );
+    expect(standalone.body.error.code).toBe("HOST_UNSUPPORTED");
   });
 });

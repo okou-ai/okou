@@ -65,10 +65,10 @@ private class PreferencesService(private val now: () -> Long) : MemberPreference
         write = defaultWrite
     }
 
-    fun loseWriteResponse(message: String = "response lost") {
+    fun loseWriteResponse() {
         write = { request ->
             val _ = persist(request)
-            throw IOException(message)
+            throw IOException("response lost")
         }
     }
 
@@ -253,9 +253,7 @@ class PreferencesMappingTest {
                 "zh-HK" to MemberLocale.ZH_HANT,
                 "id-ID" to MemberLocale.ID_ID,
                 "sv-SE" to MemberLocale.EN_US,
-            )) {
-            assertEquals(expected, initialLocale(Locale.forLanguageTag(tag)))
-        }
+            )) assertEquals(expected, initialLocale(Locale.forLanguageTag(tag)))
     }
 
     private fun <A : Enum<A>, B : Enum<B>> assertEnumBijection(
@@ -392,8 +390,7 @@ class MemberPreferencesDebugRunTest {
         }
         runStep { model.enableDebugRun(DebugRunDuration.FiveMinutes) }
         val notice = model.notices.value.single()
-        assertTrue(notice.debugRunUnconfirmed)
-        assertTrue(state.busy)
+        assertAllTrue(notice.debugRunUnconfirmed, state.busy)
         model.dismissNotice(notice.order)
         complete(read)
         assertTrue(model.notices.value.isEmpty())
@@ -508,14 +505,13 @@ class MemberPreferencesDebugRunTest {
         assertReadyTimezone("Asia/Tokyo")
         assertEquals(Theme.DARK, state.confirmed.theme)
         assertEquals(MemberLocale.JA_JP, state.confirmed.locale)
-        assertEquals(
+        val expected =
             listOf(
                 patch(timezone = "Asia/Tokyo"),
                 MemberPreferencesUpdate(debugRunDuration = DebugRunDuration.OneHour),
                 patch(timezone = "Asia/Tokyo", theme = Theme.DARK, locale = MemberLocale.JA_JP),
-            ),
-            api.requests,
-        )
+            )
+        assertEquals(expected, api.requests)
     }
 
     @Test
@@ -655,13 +651,12 @@ class MemberPreferencesModelTest {
         model.selectTimezone("Asia/Shanghai")
         model.selectTheme(Theme.DARK)
         complete(release)
-        assertEquals(
+        val expected =
             listOf(
                 patch(timezone = "Asia/Tokyo"),
                 patch(timezone = "Asia/Shanghai", theme = Theme.DARK),
-            ),
-            api.requests,
-        )
+            )
+        assertEquals(expected, api.requests)
         assertEquals("Asia/Shanghai", api.stored.timezone)
         assertEquals(Theme.DARK, api.stored.theme)
         assertNull(state.pending)
@@ -723,10 +718,9 @@ class MemberPreferencesModelTest {
 
         api.resetWrite()
         pickLocale(MemberLocale.JA_JP)
-        assertEquals(
-            listOf(patch(colorTheme = ColorTheme.BERRY_BLUSH), patch(locale = MemberLocale.JA_JP)),
-            api.requests,
-        )
+        val expected =
+            listOf(patch(colorTheme = ColorTheme.BERRY_BLUSH), patch(locale = MemberLocale.JA_JP))
+        assertEquals(expected, api.requests)
         assertEquals(ColorTheme.BERRY_BLUSH, state.localSnapshot.colorTheme)
         assertEquals(MemberLocale.JA_JP, state.confirmed.locale)
         assertEquals(0, api.reads)
@@ -748,13 +742,12 @@ class MemberPreferencesModelTest {
         api.updateStored { copy(theme = Theme.LIGHT) }
         api.resetWrite()
         pickTimezone(state.timezone)
-        assertEquals(
+        val expected =
             listOf(
                 patch(timezone = "Asia/Tokyo", theme = Theme.DARK),
                 patch(timezone = "Asia/Tokyo"),
-            ),
-            api.requests,
-        )
+            )
+        assertEquals(expected, api.requests)
         assertStatus(PreferenceStatus.Ready)
         assertEquals(Theme.DARK, state.confirmed.theme)
         assertEquals(Theme.LIGHT, api.stored.theme)
@@ -1054,8 +1047,7 @@ class MemberPreferencesRefreshTest {
         assertTrue(api.requests.isEmpty())
         complete(readGate)
         assertEquals(MemberLocale.EN_US, state.confirmed.locale)
-        assertEquals(1, api.requests.size)
-        assertEquals(1, api.reads)
+        assertEachCount(1, api.requests.size, api.reads)
         complete(writeGate)
         assertEquals(2, api.reads)
         assertEquals(MemberLocale.ZH_HANT, state.confirmed.locale)
@@ -1134,8 +1126,7 @@ class MemberPreferencesRefreshTest {
         advance(599_999)
         assertEquals(0, api.reads)
         advance(1)
-        assertEquals(1, api.reads)
-        assertEquals(1, api.requests.size)
+        assertEachCount(1, api.reads, api.requests.size)
         assertEquals(MemberLocale.JA_JP, state.confirmed.locale)
         assertNull(state.pending)
     }
@@ -1228,13 +1219,9 @@ private fun check(
                 store,
                 viewModelFactory {
                     initializer {
-                        MemberPreferencesModel(
-                            service.stored,
-                            service,
-                            { true },
-                            {},
-                            monotonicMillis = { testScheduler.currentTime },
-                        )
+                        MemberPreferencesModel(service.stored, service, { true }, {}) {
+                            testScheduler.currentTime
+                        }
                     }
                 },
             )[MemberPreferencesModel::class.java]

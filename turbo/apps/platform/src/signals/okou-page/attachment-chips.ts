@@ -7,6 +7,10 @@ import {
   type AttachmentPreviewSignals,
 } from "../attachment-resource-url.ts";
 import { command, computed, state } from "ccstate";
+import {
+  setImagePreviewMode$,
+  type ImagePreviewMode,
+} from "../image-preview-mode.ts";
 import { openArtifactSidebar$ } from "../chat-page/panel-coordinator.ts";
 import {
   createMarkdownPreviewTree,
@@ -71,6 +75,7 @@ type AttachmentPreviewSource =
   | { readonly url?: string; readonly file: File };
 
 type AttachmentImageLightboxInput = AttachmentPreviewSource & {
+  readonly imagePreviewMode?: ImagePreviewMode;
   readonly kind: "image";
   readonly sourceEventId?: string;
   readonly groupId?: string;
@@ -249,6 +254,9 @@ export const openLightboxInSplitView$ = command(
     if (
       set(openArtifactSidebar$, attachmentSidebarRef(preview), preview.threadId)
     ) {
+      if (preview.kind === "image") {
+        set(setImagePreviewMode$, "sidebar");
+      }
       set(closeLightboxWithDialogExit$, signal);
     }
   },
@@ -357,6 +365,9 @@ export const openAttachmentLightbox$ = command(
           }
         : value;
     signal.throwIfAborted();
+    if (input.kind === "image" && input.imagePreviewMode) {
+      set(setImagePreviewMode$, input.imagePreviewMode);
+    }
     // Drafts and standalone previews can opt out of the thread sidebar.
     if (
       input.splitViewAvailable !== false &&

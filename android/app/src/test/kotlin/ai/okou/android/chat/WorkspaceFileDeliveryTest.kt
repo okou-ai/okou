@@ -26,10 +26,9 @@ internal class WorkspaceFileDeliveryTest : ComposerJournalTestFixture() {
         first.awaitSync()
         first.edit(target, content)
         first.awaitSync(durable = true)
-        val expected =
-            Json.parseToJsonElement(
-                """{"version":1,"parts":[{"type":"workspace_file","workspaceId":"$CHAT_PROJECT","path":"docs/设计 notes","entryKind":"directory"}]}""",
-            )
+        val jsonText =
+            """{"version":1,"parts":[{"type":"workspace_file","workspaceId":"$CHAT_PROJECT","path":"docs/设计 notes","entryKind":"directory"}]}"""
+        val expected = Json.parseToJsonElement(jsonText)
         assertEquals(0, f.posts())
         f.reopen()
         assertEquals(folder, f.journal().drafts.getValue(target.key).mentions.single().target)

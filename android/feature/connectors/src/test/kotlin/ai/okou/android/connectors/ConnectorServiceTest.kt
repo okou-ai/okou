@@ -4,14 +4,16 @@ import ai.okou.android.*
 import ai.okou.android.api.*
 import ai.okou.android.connectors.ConnectorMemberApprovalTarget as ApprovalTarget
 import ai.okou.android.connectors.ConnectorTarget as Target
-import java.net.ConnectException
-import java.net.SocketTimeoutException
-import kotlin.time.Instant
-import kotlin.time.TestTimeSource
+import java.net.*
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.time.*
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
-import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -29,18 +31,16 @@ class ConnectorServiceTest {
                     CONNECTOR_CALENDAR_SECONDARY,
                     ConnectorAccountPolicyChoice.AllowDay,
                 )
-            assertTrue(saved.enabled)
-            assertTrue(saved.expiresAt != null)
+            assertAllTrue(saved.enabled, saved.expiresAt != null)
 
             val accounts = service.accounts(CONNECTOR_CALENDAR)
             assertEquals(saved, accounts.first { it.id == CONNECTOR_CALENDAR_SECONDARY }.policy)
-            assertEquals(
-                saved,
+            val actual =
                 service
                     .accountPolicies(Target.Builtin(CONNECTOR_CALENDAR))[
                         CONNECTOR_CALENDAR_SECONDARY,
-                    ],
-            )
+                    ]
+            assertEquals(saved, actual)
         }
 
     @Test
@@ -161,11 +161,9 @@ class ConnectorServiceTest {
                         )
                     },
                     runCatching {
-                        service.start(
-                            ConnectorAccountTarget(Target.Builtin(CONNECTOR_CALENDAR), null),
-                            method,
-                            emptyMap(),
-                        )
+                        val connectorAccountTarget =
+                            ConnectorAccountTarget(Target.Builtin(CONNECTOR_CALENDAR), null)
+                        service.start(connectorAccountTarget, method, emptyMap())
                     },
                     runCatching { service.startCustomOAuth(customId, null) },
                     runCatching {
@@ -249,15 +247,14 @@ class ConnectorServiceTest {
         ) { server, service ->
             val request = ApprovalTarget(conversationCustomId, custom = true, conversationId)
 
-            assertEquals(
+            val expected =
                 MemberApprovalReview(
                     "Shared calendar",
                     identity = "shared-calendar",
                     reconnectRequired = true,
                     enabled = false,
-                ),
-                service.memberApproval(request),
-            )
+                )
+            assertEquals(expected, service.memberApproval(request))
             service.approve(request)
 
             fun assertRead(path: String) {
@@ -304,10 +301,9 @@ class ConnectorServiceTest {
             assertEquals("PUT", request.method)
             val body = Json.parseToJsonElement(request.body.readUtf8()).jsonObject
             assertEquals("patch", body.getValue("mode").jsonPrimitive.content)
-            assertEquals(
-                Json.parseToJsonElement("""{"permission":"repo:write","action":"deny"}"""),
-                body.getValue("grants").jsonArray.single(),
-            )
+            val expected =
+                Json.parseToJsonElement("""{"permission":"repo:write","action":"deny"}""")
+            assertEquals(expected, body.getValue("grants").jsonArray.single())
         }
 
     @Test
@@ -343,11 +339,11 @@ class ConnectorServiceTest {
             }
         val unauthorized = """{"error":{"code":"UNAUTHORIZED","message":"Unauthorized"}}"""
         withMockApiTransport(tokens = tokens, version = "1.0.0") { server, transport ->
-            server.enqueue(jsonResponse(unauthorized).setResponseCode(401))
+            server.enqueue(unauthorized.toJsonResponse(401))
             server.enqueueJson(
                 """{"payload":$providerPayload,"source":"provider","token":"$confirmationToken"}""",
             )
-            server.enqueue(jsonResponse(unauthorized).setResponseCode(401))
+            server.enqueue(unauthorized.toJsonResponse(401))
             server.enqueueJson("""{"message":"Unexpected replay","refused":true}""")
 
             val service = ConnectorService(transport) {}.memberConfirmations
@@ -436,6 +432,102 @@ class ConnectorServiceTest {
         assertFalse(IllegalStateException("local").hasUncertainResponse())
         assertTrue(incompatible.isDefinitiveAuthorizationFailure())
         assertTrue(httpError(409).isDefinitiveAuthorizationFailure())
+    }
+
+    @Test
+    fun customConnectorIdLookupsUseScopedGetValidateIdAndKeepListUntouched() = runBlocking {
+        val managedId = "44444444-4444-4444-8444-44444444444a"
+        val managedIdUpper = "44444444-4444-4444-8444-44444444444A"
+        val missingId = "55555555-5555-4555-8555-555555555555"
+        val accountId = "33333333-3333-4333-8333-333333333333"
+        val listCalls = AtomicInteger()
+        val allowList = AtomicBoolean(false)
+        val getPaths = CopyOnWriteArrayList<String>()
+        val getStatus = AtomicReference<Int?>(null)
+        val returnedId = AtomicReference(managedIdUpper)
+
+        fun managedJson(id: String) =
+            """{"id":"$id","slug":"_feishu","displayName":"Feishu","kind":"http","prefixTemplates":["https://open.feishu.cn"],"iconDataUrl":"$VALID_CUSTOM_CONNECTOR_PNG_DATA_URL","authMode":"oauth","oauthConfig":{"providerAdapter":"feishu","clientId":"client-id","authorizationUrl":"https://provider.example/auth","tokenUrl":"https://provider.example/token","tokenEndpointAuthMethod":"client_secret_post","pkceMethod":"S256","scopes":["read"],"authorizationParams":{}},"fields":[],"headerInjections":[],"queryInjections":[],"connected":true,"connectedAccountId":"$accountId","missingRequiredFields":[],"configuredFieldKeys":[]}"""
+
+        val dispatcher =
+            object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse =
+                    when (val path = request.requestUrl?.encodedPath) {
+                        "/api/custom-connectors" -> {
+                            listCalls.incrementAndGet()
+                            if (allowList.get()) {
+                                """{"connectors":[${managedJson(managedId)}]}""".toJsonResponse()
+                            } else {
+                                """{"connectors":[{"id":"malformed"}]}""".toJsonResponse()
+                            }
+                        }
+                        "/api/custom-connectors/$managedId" -> {
+                            getPaths += path
+                            getStatus.get()?.let { MockResponse().setResponseCode(it) }
+                                ?: managedJson(returnedId.get()).toJsonResponse()
+                        }
+                        "/api/custom-connectors/$missingId" -> {
+                            getPaths += path
+                            MockResponse().setResponseCode(404)
+                        }
+                        else -> MockResponse().setResponseCode(404)
+                    }
+            }
+        withMockApiTransport(
+            tokens = { "workspace-token" },
+            version = "1.0.0",
+            dispatcher = dispatcher,
+        ) { _, transport ->
+            val service = ConnectorService(transport) {}
+
+            suspend fun failureOf(block: suspend () -> Any?): Throwable? = runCatching {
+                block()
+            }
+                .exceptionOrNull()
+
+            // Case-insensitive ID match preserves integration-managed status for chat lookups.
+            val definition = checkNotNull(service.customConnectorById(managedId))
+            assertTrue(definition.integrationManaged)
+            assertEquals(accountId, definition.managedStatus?.connectedAccountId)
+
+            val branding = checkNotNull(service.conversation.customConnectorBranding(managedId))
+            assertEquals("Feishu", branding.displayName)
+            assertEquals(VALID_CUSTOM_CONNECTOR_PNG_DATA_URL, branding.iconDataUrl)
+
+            // Directory customDetail keeps its integration-managed 404 exclusion local.
+            val detailError = failureOf { service.customDetail(managedId) }
+            assertEquals(404, (detailError as? ApiFailure.Http)?.status)
+
+            // 404 maps to null for chat ID lookups while 403 and 401 propagate.
+            assertNull(service.customConnectorById(missingId))
+            assertNull(service.conversation.customConnectorBranding(missingId))
+            for (status in listOf(403, 401)) {
+                getStatus.set(status)
+                val byIdError = failureOf { service.customConnectorById(managedId) }
+                val brandingError = failureOf {
+                    service.conversation.customConnectorBranding(managedId)
+                }
+                assertEquals(status, (byIdError as? ApiFailure.Http)?.status)
+                assertEquals(status, (brandingError as? ApiFailure.Http)?.status)
+            }
+
+            // Mismatched returned ID is rejected as IncompatibleResponse.
+            getStatus.set(null)
+            returnedId.set(missingId)
+            val mismatchById = failureOf { service.customConnectorById(managedId) }
+            val mismatchBranding = failureOf {
+                service.conversation.customConnectorBranding(managedId)
+            }
+            assertTrue(mismatchById is ApiFailure.IncompatibleResponse)
+            assertTrue(mismatchBranding is ApiFailure.IncompatibleResponse)
+            assertEquals(0, listCalls.get())
+            assertTrue(getPaths.isNotEmpty())
+
+            // Slug-only lookup still uses the list endpoint.
+            allowList.set(true)
+            assertEquals(managedId, service.customConnectorBySlug("_feishu")?.id)
+            assertEquals(1, listCalls.get())
+        }
     }
 
     private fun withConversation(

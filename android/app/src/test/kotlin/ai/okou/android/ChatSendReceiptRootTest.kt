@@ -4,10 +4,10 @@ import ai.okou.android.auth.*
 import ai.okou.android.chat.*
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.feature.chatlist.R as ChatListR
+import ai.okou.android.feature.composer.R as ComposerR
+import ai.okou.android.feature.conversation.R as ConversationR
 import android.app.Activity
-import android.content.ClipboardManager
-import android.content.Intent
+import android.content.*
 import android.net.Uri
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -60,8 +60,9 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         waitTag("conversation")
         sendPrompt("Retry only when visible", checkEnabled = true)
         awaitConversation { receipt(target) == TextDisposition.Rejected }
-        val matcher = hasText(str(R.string.conversation_delivery_retry)) and hasClickAction()
-        val retry = node(matcher, useUnmergedTree = true)
+        val matcher =
+            hasText(str(ConversationR.string.conversation_delivery_retry)) and hasClickAction()
+        val retry = unmergedNode(matcher)
         fixture.rejectSend = false
         openSettingsBefore(retry)
         assertEquals(TextDisposition.Rejected, receipt(target))
@@ -72,8 +73,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         waitGone(hasTestTag("connector-sheet"))
         assertEquals(TextDisposition.Rejected, receipt(target))
         assertEquals(1, fixture.sendRequests().size)
-        retry.performClick()
-        awaitConversation { fixture.inputs.isNotEmpty() }
+        retry.clickAndExpect { awaitConversation { fixture.inputs.isNotEmpty() } }
         assertEquals(2, fixture.sendRequests().size)
     }
 
@@ -81,13 +81,12 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         val openSettings = desc("Settings").clickAction()
         val click = action.clickAction()
 
-        compose.runOnIdle {
+        onIdle {
             assertTrue(openSettings())
             assertTrue(click())
         }
         waitExists(hasText("Settings") and hasClickAction().not())
-        clickBack()
-        waitTag("conversation")
+        clickBackAndExpect { waitTag("conversation") }
     }
 
     @Test
@@ -99,13 +98,12 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         val input = tag("message_input")
         val send = desc("Send")
         val destination = unmergedTag("composer_destination")
-        val message = str(R.string.composer_first_send_rejected)
+        val message = str(UiR.string.composer_first_send_rejected)
         val inFeedback = feedbackMatcher(message)
         val notice = node(inFeedback)
         val pending = checkNotNull(editor?.uiState?.value?.entry(ComposerTarget())?.pending)
         assertSlowSendShown(pending.eventId)
-        messageText(pending.eventId, prompt).assertIsDisplayed()
-        destination.assertDoesNotExist()
+        assertDisplayedWithout(messageText(pending.eventId, prompt), destination)
         input.assertContentDescriptionEquals("Message")
         input.performTextInput(newer)
         app.sendGate.countDown()
@@ -128,15 +126,12 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
                 editor?.uiState?.value?.canSend(ComposerTarget()) == true
         }
         notice.assertIsDisplayed()
-        advance(5_500)
-        assertSingleNotice()
+        advanceAndExpect(5_500) { assertSingleNotice() }
         assertEquals(cardBounds, card.bounds())
         input.assertTextContains("$prompt\n\n$newer")
-        assertTrue(fixture.created.isEmpty())
-        assertTrue(fixture.inputs.isEmpty())
+        assertAllTrue(fixture.created.isEmpty(), fixture.inputs.isEmpty())
         clickBack()
-        text("New Message").performClick()
-        input.assertTextContains("$prompt\n\n$newer")
+        text("New Message").clickAndExpect { input.assertTextContains("$prompt\n\n$newer") }
         text(message).assertDoesNotExist()
     }
 
@@ -150,7 +145,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         openChat("Personal chat", capture = false)
         app.sendGate.countDown()
         awaitConversation { editor?.uiState?.value?.entry(ComposerTarget())?.text == prompt }
-        val notice = text(str(R.string.composer_first_send_rejected))
+        val notice = text(str(UiR.string.composer_first_send_rejected))
         notice.assertDoesNotExist()
         clickThrough(back, text("New Message"))
         input.assertTextContains(prompt)
@@ -178,7 +173,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         awaitConversation { receipt(target) == TextDisposition.Rejected }
         messageDelivery(eventId, "Sending…").assertDoesNotExist()
         assertDisplayed(
-            messageDelivery(eventId, str(R.string.history_rejected)),
+            messageDelivery(eventId, str(ConversationR.string.history_rejected)),
             messageText(eventId, prompt),
         )
         assertEquals(sendingBubble, bubble.bounds())
@@ -196,9 +191,8 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         val input = tag("message_input")
         releaseLatches(retryGate, releaseHistory) {
             input.performTextInput("Keep this newer draft")
-            val retryLabel = str(R.string.conversation_delivery_retry)
-            compose
-                .onNode(hasText(retryLabel) and hasClickAction(), useUnmergedTree = true)
+            val retryLabel = str(ConversationR.string.conversation_delivery_retry)
+            node(hasText(retryLabel) and hasClickAction(), useUnmergedTree = true)
                 .assertIsEnabled()
                 .assertTouchHeightIsEqualTo(48.dp)
                 .performTouchInput { click() }
@@ -223,9 +217,8 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             assertEquals(sendingBubble.height, acceptedBubble.height)
             input.assertTextContains("Keep this newer draft")
             releaseHistory.countDown()
-            waitExists(hasText(str(R.string.conversation_run_queued)))
-            messageText(eventId, prompt).assertIsDisplayed()
-            queue.assertDoesNotExist()
+            waitExists(hasText(str(ConversationR.string.conversation_run_queued)))
+            assertDisplayedWithout(messageText(eventId, prompt), queue)
         }
     }
 
@@ -257,9 +250,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         val queueStatusRequestedGate = LatchGate()
         val historyRequestedGate = LatchGate()
         val deliveredId = UUID.randomUUID().toString()
-        fixture.beforeInputStatusReturn = {
-            queueStatusRequestedGate.hold()
-        }
+        fixture.beforeInputStatusReturn = { queueStatusRequestedGate.hold() }
         val api = fixture.chats
         api.historyCatchUp = { emptyCatchUpResponse() }
         val originalResponse = api.commandResponse
@@ -290,7 +281,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             historyRequestedGate.release,
         ) {
             openChat(if (newChat) "New Message" else "Personal chat")
-            val history = compose.runOnIdle {
+            val history = onIdle {
                 val session = compose.activity.sessionModel().uiState.value
                 checkNotNull(
                     session.ready?.history
@@ -315,7 +306,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             messageDelivery(eventId, "Sending…").assertDoesNotExist()
             val acknowledged = messageText(eventId, prompt).displayedBounds()
             val queue = tag("open_conversation_queue")
-            val waiting = text(str(R.string.conversation_run_queued))
+            val waiting = text(str(ConversationR.string.conversation_run_queued))
             val avatar = unmergedTag("conversation_reply_avatar")
             fun assertWaitingHeader() {
                 queue.assertDoesNotExist()
@@ -348,7 +339,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
                 receipt(target) == if (claimed) TextDisposition.Consumed else TextDisposition.Queued
             }
             assertWaitingHeader()
-            desc(str(R.string.controls_stop)).assertDoesNotExist()
+            desc(str(ComposerR.string.controls_stop)).assertDoesNotExist()
             val queued = messageText(eventId, prompt).displayedBounds()
             assertEquals(acknowledged.left, queued.left)
             assertEquals(acknowledged.right, queued.right)
@@ -363,7 +354,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             waitExists(hasTestTag("message_$deliveredId"))
             assertDisplayed(
                 messageText(deliveredId, prompt),
-                text(str(R.string.conversation_processing)),
+                text(str(ConversationR.string.conversation_processing)),
                 avatar,
             )
             assertMissing(messageText(eventId, prompt), queue, waiting)
@@ -377,13 +368,13 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         installPersonalHistory(app.fixture.chats) { rows }
         app.contextGate.countDown()
         openChat("Personal chat")
-        val stop = hasContentDescription(str(R.string.controls_stop))
+        val stop = hasContentDescription(str(ComposerR.string.controls_stop))
         waitExists(stop)
         compose.onNode(stop and inTag("conversation")).assertDoesNotExist()
         node(stop).assertIsDisplayed().assertHasClickAction()
         tag("conversation").performScrollToIndex(12)
         waitExists(hasTestTag("conversation_jump"), 5_000)
-        desc(str(ChatListR.string.chat_actions)).assertIsDisplayed()
+        desc(str(UiR.string.chat_actions)).assertIsDisplayed()
         node(stop).assertIsDisplayed().assertHasClickAction()
     }
 
@@ -422,9 +413,9 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         app.contextGate.countDown()
         openChat("Personal chat")
         val bubble = messageText(steerId, steer)
-        val working = hasText(str(R.string.conversation_processing))
-        val stop = hasContentDescription(str(R.string.controls_stop)) and isEnabled()
-        val waiting = hasText(str(R.string.conversation_run_queued))
+        val working = hasText(str(ConversationR.string.conversation_processing))
+        val stop = hasContentDescription(str(ComposerR.string.controls_stop)) and isEnabled()
+        val waiting = hasText(str(ConversationR.string.conversation_run_queued))
         val queue = tag("open_conversation_queue")
         waitExists(working)
         waitExists(stop)
@@ -432,13 +423,12 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         assertTrue(messageText(replyId, reply).bounds().bottom <= steerBounds.top)
         assertTrue(node(working).bounds().top >= steerBounds.bottom)
         queue.assertDoesNotExist()
-        node(stop).performClick()
-        waitExists(waiting)
+        node(stop).clickAndExpect { waitExists(waiting) }
         bubble.assertIsDisplayed()
         assertMissing(node(stop), queue)
         rows.add(promptEvent(5, steer, claimedId, UUID.randomUUID().toString(), steerId))
         val history = readySession().history
-        compose.runOnIdle { history.invalidate(CHAT_PERSONAL) }
+        onIdle { history.invalidate(CHAT_PERSONAL) }
         waitTag("message_$claimedId")
         assertDisplayed(messageText(claimedId, steer), node(working))
         compose.onAllNodes(hasText(steer), useUnmergedTree = true).assertCountEquals(1)
@@ -468,17 +458,16 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             awaitConversation { remote.inputs.isNotEmpty() }
             val submitted = remote.inputs.single()
             val id = submitted.str("clientEventId")
-            val retry = draftApp.getString(R.string.conversation_delivery_retry)
+            val retry = draftApp.getString(ConversationR.string.conversation_delivery_retry)
             assertSlowSendShown(id)
             messageText(id, "continue").assertExists()
             text(retry).assertDoesNotExist()
             sendGate.countDown()
             val bubbleRetry =
                 hasText(retry) and hasClickAction() and hasAnyAncestor(hasTestTag("message_$id"))
-            awaitConversation {
-                nodeCount(bubbleRetry, useUnmergedTree = true) == 1
-            }
-            messageDelivery(id, draftApp.getString(R.string.history_rejected)).assertExists()
+            awaitConversation { nodeCount(bubbleRetry, useUnmergedTree = true) == 1 }
+            messageDelivery(id, draftApp.getString(ConversationR.string.history_rejected))
+                .assertExists()
             // The refused bubble carries the only retry.
             node(continueAction).assertDoesNotExist()
             compose.onAllNodes(hasText(retry)).assertCountEquals(1)
@@ -540,7 +529,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             openChat("New Message", waitJournal = true)
             sendPrompt(prompt)
             awaitConversation { fixture.inputs.size == 1 }
-            compose.runOnIdle { readyChats().refresh() }
+            onIdle { readyChats().refresh() }
             waitExists(hasContentDescription("Copy reply"))
             val firstSend = checkNotNull(editor?.uiState?.value?.entry(ComposerTarget())?.pending)
             val rendered = unmergedText(url).textLayoutResult().layoutInput.text
@@ -558,18 +547,25 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             }
             val tableNode = node(hasTableCopy)
             verifyCopy(
-                { compose.runOnIdle { tableNode.copyTable() } },
+                { onIdle { tableNode.copyTable() } },
                 table,
                 UiR.string.conversation_table_copied,
             )
-            verifyCopy({ copy.performClick() }, wholeReply, R.string.conversation_reply_copied)
-            compose.runOnIdle {
+            verifyCopy(
+                { copy.performClick() },
+                wholeReply,
+                ConversationR.string.conversation_reply_copied,
+            )
+            onIdle {
                 Shadow.extract<ConversationClipboardShadow>(clipboard).rejection =
                     SecurityException("Clipboard blocked by fixture")
             }
             copy.performClick()
-            waitExists(feedbackMatcher(str(R.string.conversation_reply_copy_failed)), 5_000)
-            val actual = compose.runOnIdle { clipboard.primaryClip?.getItemAt(0)?.text?.toString() }
+            waitExists(
+                feedbackMatcher(str(ConversationR.string.conversation_reply_copy_failed)),
+                5_000,
+            )
+            val actual = onIdle { clipboard.primaryClip?.getItemAt(0)?.text?.toString() }
             assertEquals(wholeReply, actual)
             assertEquals(
                 firstSend.threadId,
@@ -613,8 +609,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         val fileName = "notes.txt"
         val contents = (1..24).joinToString("\n") { "Meeting note $it" }
         withStagedDraftFile(fileName, contents) { _, destination, written ->
-            awaitDescription(fileName).performClick()
-            waitTag("artifact_preview_title")
+            awaitDescription(fileName).clickAndExpect { waitTag("artifact_preview_title") }
             waitExists(hasText(contents))
             text(str(MediaR.string.artifact_open_with)).assertDoesNotExist()
             val moreControl =
@@ -639,8 +634,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         withStagedDraftFile(fileName, contents) { _, _, _ ->
             val personalChat = hasText("Personal chat") and inTag("chat_list")
             waitExists(personalChat)
-            awaitDescription(fileName).performClick()
-            waitTag("artifact_preview_title")
+            awaitDescription(fileName).clickAndExpect { waitTag("artifact_preview_title") }
             waitExists(hasText(contents))
 
             val diagnostic = "Expected workspace draft preview in detail route rather than Dialog"
@@ -649,23 +643,18 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
 
             val expandLabel = str(MediaR.string.artifact_preview_expand)
             val collapseLabel = str(MediaR.string.artifact_preview_collapse)
-            desc(expandLabel).assertDisplayedAndClick()
-            waitDesc(collapseLabel)
+            desc(expandLabel).assertIsDisplayed().clickAndExpect { waitDesc(collapseLabel) }
             tag("chat_list").assertDoesNotExist()
 
-            desc(collapseLabel).performClick()
-            waitDesc(expandLabel)
+            desc(collapseLabel).clickAndExpect { waitDesc(expandLabel) }
             tag("chat_list").assertIsDisplayed()
 
-            desc(str(UiR.string.okou_back)).performClick()
-            awaitPreviewClosed()
+            desc(str(UiR.string.okou_back)).clickAndExpect { awaitPreviewClosed() }
             waitDesc(fileName)
 
             // Reopen preview and switch chats directly from the live list pane.
-            desc(fileName).performClick()
-            waitExists(hasText(contents))
-            node(personalChat).performClick()
-            awaitPreviewClosed()
+            desc(fileName).clickAndExpect { waitExists(hasText(contents)) }
+            node(personalChat).clickAndExpect { awaitPreviewClosed() }
         }
     }
 
@@ -677,29 +666,26 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         val contents = "Draft preview ownership check"
         withStagedDraftFile(fileName, contents) { _, _, _ ->
             val composer = checkNotNull(editor)
-            awaitDescription(fileName).performClick()
-            waitExists(hasText(contents))
-            compose.runOnIdle { assertNotNull(composer.draftPreviewVisit) }
+            awaitDescription(fileName).clickAndExpect { waitExists(hasText(contents)) }
+            onIdle { assertNotNull(composer.draftPreviewVisit) }
 
             // Opening and closing Settings preserves an active workspace draft preview.
             val settingsLabel = str(R.string.settings)
             compose.openChatListSettings(settings = settingsLabel)
             waitExists(hasText(settingsLabel) and hasClickAction().not())
-            desc(str(UiR.string.okou_back)).performClick()
-            waitExists(hasText(contents))
-            compose.runOnIdle { assertNotNull(composer.draftPreviewVisit) }
+            desc(str(UiR.string.okou_back)).clickAndExpect { waitExists(hasText(contents)) }
+            onIdle { assertNotNull(composer.draftPreviewVisit) }
 
             // Changing the owning draft key retires the stale visit instead of leaving it queued.
-            compose.runOnIdle {
+            onIdle {
                 val active = checkNotNull(composer.draftPreviewVisit)
                 composer.showDraftPreview(active.copy(draftKey = "superseded-draft"))
             }
             awaitPreviewClosed(verifyVisitNull = true)
 
             // Reopen and verify a visit targeting another route is also retired immediately.
-            desc(fileName).performClick()
-            waitExists(hasText(contents))
-            compose.runOnIdle {
+            desc(fileName).clickAndExpect { waitExists(hasText(contents)) }
+            onIdle {
                 val active = checkNotNull(composer.draftPreviewVisit)
                 composer.showDraftPreview(active.copy(targetKey = "thread:stale-chat"))
             }
@@ -722,7 +708,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
                 resolveGate.hold(10)
             }
             try {
-                compose.runOnIdle {
+                onIdle {
                     rootApp.submitTestNotification(
                         "99999999-9999-4999-8999-999999999999",
                         "draft-preview-notification",
@@ -731,15 +717,13 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
                 }
                 awaitConversation { resolveGate.started.count == 0L }
 
-                desc(fileName).performClick()
-                waitExists(hasText(contents))
+                desc(fileName).clickAndExpect { waitExists(hasText(contents)) }
                 waitIdle { rootApp.notificationTaps.pending.value == null }
 
-                resolveGate.release.countDown()
-                compose.waitForIdle()
+                resolveGate.release.signalAndAwait { compose.waitForIdle() }
                 text(contents).assertIsDisplayed()
                 text(str(UiR.string.history_missing)).assertDoesNotExist()
-                compose.runOnIdle { assertNotNull(composer.draftPreviewVisit) }
+                onIdle { assertNotNull(composer.draftPreviewVisit) }
             } finally {
                 resolveGate.release.countDown()
                 rootApp.fixture.chats.beforeResponse = previousBeforeResponse
@@ -776,8 +760,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         editor?.uiState?.value?.entry(target)?.receipt?.disposition
 
     private fun createdEventResponse() =
-        jsonResponse("""{"threadId":"$CHAT_PERSONAL","createdAt":"$CHAT_DATE"}""")
-            .setResponseCode(201)
+        """{"threadId":"$CHAT_PERSONAL","createdAt":"$CHAT_DATE"}""".toJsonResponse(201)
 
     private fun promptEvent(
         seq: Long,
@@ -788,9 +771,8 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
     ) = promptEventWire(id, seq, text, run = run, revoke = revoke)
 
     private fun eventRowsResponse(rows: List<String>, lastEventIdJson: String, lastSeqId: Int) =
-        jsonResponse(
-            """{"rows":[${rows.joinToString(",")}],"cursor":{"lastEventId":$lastEventIdJson,"lastSeqId":$lastSeqId},"hasMore":false}""",
-        )
+        """{"rows":[${rows.joinToString(",")}],"cursor":{"lastEventId":$lastEventIdJson,"lastSeqId":$lastSeqId},"hasMore":false}"""
+            .toJsonResponse()
 
     private fun installPersonalHistory(api: ChatListApiFixture, rowsProvider: () -> List<String>) {
         api.historyCatchUp = { emptyCatchUpResponse() }
@@ -831,8 +813,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             !hasAny(hasTestTag("artifact_preview_title")) &&
                 (!verifyVisitNull || editor?.draftPreviewVisit == null)
         }
-        if (verifyVisitNull)
-            compose.runOnIdle { assertNull(checkNotNull(editor).draftPreviewVisit) }
+        if (verifyVisitNull) onIdle { assertNull(checkNotNull(editor).draftPreviewVisit) }
     }
 
     private fun checkSaveConfirmation(
@@ -842,12 +823,9 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
     ) {
         val contents = previewText ?: "Archive bytes"
         withStagedDraftFile(fileName, contents) { _, destination, written ->
-            if (openAttachmentList) {
-                val count = str(R.string.chat_attachment_count, 1)
-                awaitDescription(count).performClick()
-            }
-            awaitDescription(fileName).performClick()
-            waitExists(hasText("Save"))
+            if (openAttachmentList)
+                awaitDescription(str(ComposerR.string.chat_attachment_count, 1)).performClick()
+            awaitDescription(fileName).clickAndExpect { waitExists(hasText("Save")) }
 
             // The attachment that opened the sheet has the same name, but it is a button.
             val title = node(hasText(fileName) and !hasClickAction())
@@ -905,9 +883,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             captureOwners()
             awaitConversation { editor?.uiState?.value?.journal != null }
             val target = ComposerTarget()
-            onIdle {
-                checkNotNull(editor).addAttachments(DraftInput(target.key), listOf(source))
-            }
+            onIdle { checkNotNull(editor).addAttachments(DraftInput(target.key), listOf(source)) }
             awaitConversation { uploadGate.started.count == 0L }
             check(rootApp, destination, written)
         } finally {
@@ -918,15 +894,12 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
 
     private fun SemanticsNodeInteraction.screenBounds(): Rect {
         val node = fetchSemanticsNode()
-        return compose.runOnIdle {
+        return onIdle {
             val origin = node.layoutInfo.coordinates.localToScreen(Offset.Zero)
             Rect(origin, Size(node.size.width.toFloat(), node.size.height.toFloat()))
         }
     }
 
     private fun readyChats() =
-        checkNotNull(
-                ViewModelProvider(compose.activity)[SessionModel::class.java].uiState.value.ready,
-            )
-            .chats
+        checkNotNull(compose.activity.sessionModel().uiState.value.ready).chats
 }

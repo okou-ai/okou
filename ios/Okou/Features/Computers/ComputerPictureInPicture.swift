@@ -8,6 +8,7 @@ import SwiftUI
 final class ComputerViewer {
   var current: ComputerStream?
   // Session identifiers are scoped to this workspace and connection, never persisted.
+  @ObservationIgnored var privacyScreens: [UUID: ComputerPrivacy.Style] = [:]
   @ObservationIgnored var recentTerminals: [UUID: String] = [:]
   #if DEBUG || STAGING
     @ObservationIgnored private var previewTerminals: [UUID: ComputerTerminalPreview] = [:]

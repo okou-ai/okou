@@ -1,6 +1,9 @@
 package ai.okou.android.api
 
 import ai.okou.android.*
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.microseconds
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -8,9 +11,7 @@ import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 import retrofit2.Response
-import retrofit2.http.GET
-import retrofit2.http.Header
-import retrofit2.http.POST
+import retrofit2.http.*
 
 private interface PrimaryTransportTestService {
     @GET("/items") suspend fun getItems(@Header("Authorization") auth: String): Response<JsonObject>
@@ -59,6 +60,22 @@ class ApiTransportTest {
     }
 
     @Test
+    fun canonicalReadTimeoutRequiresAtLeastOneFiniteMillisecond() {
+        for (timeout in
+            listOf(Duration.ZERO, (-1).milliseconds, 999.microseconds, Duration.INFINITE)) {
+            assertThrows(IllegalArgumentException::class.java) {
+                ApiTransport(
+                        "https://api.example/".toHttpUrl(),
+                        WorkspaceTokenProvider { "token" },
+                        version = "1.2.3",
+                        readTimeout = timeout,
+                    )
+                    .close()
+            }
+        }
+    }
+
+    @Test
     fun rejectsNonOriginUrlsAndNonSemverVersions() {
         for (url in
             listOf(
@@ -67,21 +84,15 @@ class ApiTransportTest {
                 "https://api.example/?q=1",
                 "https://api.example/#frag",
                 "https://user:pass@api.example/",
-            )) {
-            assertThrows(IllegalArgumentException::class.java) {
-                ApiTransport(url.toHttpUrl(), WorkspaceTokenProvider { "token" }, version = "1.2.3")
-                    .close()
-            }
+            )) assertThrows(IllegalArgumentException::class.java) {
+            ApiTransport(url.toHttpUrl(), WorkspaceTokenProvider { "token" }, version = "1.2.3")
+                .close()
         }
-        for (version in listOf("", "1.2", "1.2.3-beta", "v1.2.3")) {
-            assertThrows(IllegalArgumentException::class.java) {
-                ApiTransport(
-                        "https://api.example/".toHttpUrl(),
-                        WorkspaceTokenProvider { "token" },
-                        version = version,
-                    )
-                    .close()
-            }
+        for (version in listOf("", "1.2", "1.2.3-beta", "v1.2.3")) assertThrows(
+            IllegalArgumentException::class.java,
+        ) {
+            val address = "https://api.example/".toHttpUrl()
+            ApiTransport(address, WorkspaceTokenProvider { "token" }, version = version).close()
         }
     }
 
@@ -95,10 +106,9 @@ class ApiTransportTest {
             val secondary = transport.createService<SecondaryTransportTestService>()
             val actual = transport.read(primary) { getItems(it) }["ok"]?.jsonPrimitive?.content
             assertEquals("true", actual)
-            assertEquals(
-                "true",
-                transport.read(secondary) { getOther(it) }["ok"]?.jsonPrimitive?.content,
-            )
+            val actualValue =
+                transport.read(secondary) { getOther(it) }["ok"]?.jsonPrimitive?.content
+            assertEquals("true", actualValue)
             val first = server.requireRequest()
             val second = server.requireRequest()
             assertEquals("Android", first.getHeader("X-Client-Type"))
@@ -107,10 +117,8 @@ class ApiTransportTest {
             assertNotNull(first.getHeader("X-Client-Session-Id"))
             val expected = first.getHeader("X-Client-Session-Id")
             assertEquals(expected, second.getHeader("X-Client-Session-Id"))
-            assertNotEquals(
-                first.getHeader("X-Client-Request-Id"),
-                second.getHeader("X-Client-Request-Id"),
-            )
+            val unexpected = first.getHeader("X-Client-Request-Id")
+            assertNotEquals(unexpected, second.getHeader("X-Client-Request-Id"))
             // Reusing the underlying OkHttp connection pool keeps sequenceNumber > 0 on the second
             // request.
             assertEquals(0, first.sequenceNumber)
@@ -166,11 +174,9 @@ class ApiTransportTest {
                     Triple("not-json", null, null),
                     Triple("""{"error":{"code":"OK","message":"ok"}} trailing""", null, null),
                 )
-            for ((body, _, _) in cases) {
-                server.enqueue(
-                    MockResponse().setResponseCode(429).setHeader("Retry-After", "7").setBody(body),
-                )
-            }
+            for ((body, _, _) in cases) server.enqueue(
+                MockResponse().setResponseCode(429).setHeader("Retry-After", "7").setBody(body),
+            )
             for ((body, expectedCode, expectedMessage) in cases) {
                 val failure =
                     expectFailure<ApiFailure.Http> { transport.read(service) { getItems(it) } }

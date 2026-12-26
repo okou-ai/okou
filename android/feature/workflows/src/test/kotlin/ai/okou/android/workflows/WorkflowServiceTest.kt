@@ -22,11 +22,10 @@ class WorkflowServiceTest {
     @Test
     fun composerLoadsSuggestionsAndKeepsServerOrderAfterRecordingUse() =
         withService(
-            jsonResponse(
-                """[{"id":"$workflowId","name":"review","displayName":null,"description":"Review changes"}]""",
-            ),
-            jsonResponse("""{"workflowIds":null}"""),
-            jsonResponse("""{"workflowIds":["$officialId","$workflowId"]}"""),
+            """[{"id":"$workflowId","name":"review","displayName":null,"description":"Review changes"}]"""
+                .toJsonResponse(),
+            """{"workflowIds":null}""".toJsonResponse(),
+            """{"workflowIds":["$officialId","$workflowId"]}""".toJsonResponse(),
         ) { server, service ->
             val composer = service.composer
             val expected = listOf(ComposerWorkflow(workflowId, "review", null, "Review changes"))
@@ -38,18 +37,16 @@ class WorkflowServiceTest {
             server.assertRequest("GET", "/api/workflows/recent")
             val request = server.requireRequest("POST", "/api/workflows/recent/use")
             assertEquals("Bearer workspace-token", request.getHeader("Authorization"))
-            assertEquals(
-                Json.parseToJsonElement("""{"workflowIds":["$workflowId"]}"""),
-                Json.parseToJsonElement(request.body.readUtf8()),
-            )
+            val expectedValue = Json.parseToJsonElement("""{"workflowIds":["$workflowId"]}""")
+            assertEquals(expectedValue, Json.parseToJsonElement(request.body.readUtf8()))
         }
 
     @Test
     fun enableAutomationIfDisabledEnablesPausedRuleAndSkipsAlreadyEnabledRule() =
         withService(
-            jsonResponse(scheduleJson(ruleId, enabled = false)),
-            jsonResponse(scheduleJson(ruleId, enabled = true)),
-            jsonResponse(scheduleJson(ruleId, enabled = true)),
+            scheduleJson(ruleId, enabled = false).toJsonResponse(),
+            scheduleJson(ruleId, enabled = true).toJsonResponse(),
+            scheduleJson(ruleId, enabled = true).toJsonResponse(),
         ) { server, service ->
             service.enableAutomationIfDisabled(ruleId)
             service.enableAutomationIfDisabled(ruleId)
@@ -60,37 +57,33 @@ class WorkflowServiceTest {
         }
 
     @Test
-    fun relatedWorkflowsFiltersRequestedIdsAndExcludesOfficialWorkflows() =
+    fun visibleWorkflowsExcludesOfficialWorkflows() =
         withService(
-            jsonResponse(
-                "[${summaryJson(workflowId, "release-review", "Release checklist")}," +
-                    "${summaryJson(officialId, "official-flow", "Official", official = """{"definitionName":"official-flow","installationState":"installed","definitionLifecycle":"active","readOnly":true}""")}]",
-            ),
+            ("[${summaryJson(workflowId, "release-review", "Release checklist")}," +
+                    "${summaryJson(officialId, "official-flow", "Official", official = """{"definitionName":"official-flow","installationState":"installed","definitionLifecycle":"active","readOnly":true}""")}]")
+                .toJsonResponse(),
         ) { server, service ->
-            val related = service.relatedWorkflows(setOf(workflowId, officialId))
+            val visible = service.visibleWorkflows()
             server.assertRequest("GET", "/api/workflows")
-            assertEquals(workflowId, related.single().id)
-            assertEquals("Release checklist", related.single().displayName)
-            assertEquals(WorkflowVisibility.Private, related.single().visibility)
-            assertTrue(related.single().canUse)
+            assertEquals(workflowId, visible.single().id)
+            assertEquals("Release checklist", visible.single().displayName)
+            assertEquals(WorkflowVisibility.Private, visible.single().visibility)
+            assertTrue(visible.single().canUse)
         }
 
     @Test
     fun operationsMapConnectionsUpdatesAndCreate201Responses() =
         withService(
-            jsonResponse(
-                """{"builtinConnectors":[{"slug":"gmail","label":"Gmail","icon":{"url":"/gmail.svg","invertInDarkMode":false},"hasPermissions":true}],"customConnectors":[]}""",
-            ),
-            jsonResponse(detailJson(workflowId, "Updated title")),
-            jsonResponse(scheduleJson(ruleId, enabled = false)).setResponseCode(201),
+            """{"builtinConnectors":[{"slug":"gmail","label":"Gmail","icon":{"url":"/gmail.svg","invertInDarkMode":false},"hasPermissions":true}],"customConnectors":[]}"""
+                .toJsonResponse(),
+            detailJson(workflowId, "Updated title").toJsonResponse(),
+            scheduleJson(ruleId, enabled = false).toJsonResponse(201),
         ) { server, service ->
             val ops = service.operations
             assertEquals(setOf("gmail"), ops.workflowConnections())
-            val updated =
-                ops.updateWorkflow(
-                    workflowId,
-                    UpdateWorkflowRequest(displayName = CanonicalOptional.Present("Updated title")),
-                )
+            val updateWorkflowRequest =
+                UpdateWorkflowRequest(displayName = CanonicalOptional.Present("Updated title"))
+            val updated = ops.updateWorkflow(workflowId, updateWorkflowRequest)
             assertEquals("Updated title", updated.displayName)
             val created =
                 ops.createAutomation(
@@ -117,12 +110,11 @@ class WorkflowServiceTest {
     @Test
     fun operationsReadDetailAutomationsUpdateAndDisableRules() =
         withService(
-            jsonResponse(detailJson(workflowId, "Release checklist")),
-            jsonResponse(
-                """[{"workflow":${summaryJson(workflowId, "release-review", "Release checklist")},"automation":${scheduleJson(ruleId, enabled = true)}}]""",
-            ),
-            jsonResponse(scheduleJson(ruleId, enabled = true)),
-            jsonResponse(scheduleJson(ruleId, enabled = false)),
+            detailJson(workflowId, "Release checklist").toJsonResponse(),
+            """[{"workflow":${summaryJson(workflowId, "release-review", "Release checklist")},"automation":${scheduleJson(ruleId, enabled = true)}}]"""
+                .toJsonResponse(),
+            scheduleJson(ruleId, enabled = true).toJsonResponse(),
+            scheduleJson(ruleId, enabled = false).toJsonResponse(),
         ) { server, service ->
             val ops = service.operations
             val detail = ops.workflow(workflowId)
@@ -154,10 +146,9 @@ class WorkflowServiceTest {
     @Test
     fun skillImportUsesMemberAuthForCreationAndResultsEvenAfterExpiry() =
         withService(
-            jsonResponse(
-                """{"sessionId":"$ruleId","uploadUrl":"https://example.org/upload","token":"upload-only","expiresAt":"2020-01-01T00:00:00Z","limits":{"maxSkillsPerSession":7,"maxInstructionBytes":111,"maxFilesPerSkill":22,"maxFileBytes":4444,"maxTotalFileBytes":55555,"maxRequestBytes":666666}}""",
-            ),
-            jsonResponse("[${summaryJson(workflowId, "review", "Review changes")}]"),
+            """{"sessionId":"$ruleId","uploadUrl":"https://example.org/upload","token":"upload-only","expiresAt":"2020-01-01T00:00:00Z","limits":{"maxSkillsPerSession":7,"maxInstructionBytes":111,"maxFilesPerSkill":22,"maxFileBytes":4444,"maxTotalFileBytes":55555,"maxRequestBytes":666666}}"""
+                .toJsonResponse(),
+            ("[${summaryJson(workflowId, "review", "Review changes")}]").toJsonResponse(),
         ) { server, service ->
             val session =
                 service.operations.createImport(
@@ -169,10 +160,8 @@ class WorkflowServiceTest {
             assertEquals("POST", create.method)
             assertEquals("/api/skill-import/sessions", create.path)
             assertEquals("Bearer workspace-token", create.getHeader("Authorization"))
-            assertEquals(
-                Json.parseToJsonElement("""{"provider":"claudeCode"}"""),
-                Json.parseToJsonElement(create.body.readUtf8()),
-            )
+            val expected = Json.parseToJsonElement("""{"provider":"claudeCode"}""")
+            assertEquals(expected, Json.parseToJsonElement(create.body.readUtf8()))
             assertFalse(session.toString().contains(session.token))
 
             val actual = service.operations.importedSkills(session.sessionId).single().id
@@ -186,26 +175,22 @@ class WorkflowServiceTest {
     @Test
     fun managementUsesTheScopedRoutesAndAcceptsEmptyDeleteResponses() =
         withService(
-            jsonResponse(
-                """{"visibility":"organization","organizationRole":"viewer","canEdit":false,"canManage":false}""",
-            ),
-            jsonResponse(
-                """{"visibility":"organization","organizationRole":"editor","canEdit":true,"canManage":true}""",
-            ),
+            """{"visibility":"organization","organizationRole":"viewer","canEdit":false,"canManage":false}"""
+                .toJsonResponse(),
+            """{"visibility":"organization","organizationRole":"editor","canEdit":true,"canManage":true}"""
+                .toJsonResponse(),
             MockResponse().setResponseCode(204),
             MockResponse().setResponseCode(204),
         ) { server, service ->
             val ops = service.operations
             assertFalse(ops.workflowAccess(workflowId).canEdit)
             server.assertRequest("GET", "/api/workflows/$workflowId/access")
-            val access =
-                ops.updateWorkflowAccess(
-                    workflowId,
-                    UpdateWorkflowAccessRequest(
-                        UpdateWorkflowAccessRequestVisibility.ORGANIZATION,
-                        UpdateWorkflowAccessRequestOrganizationRole.EDITOR,
-                    ),
+            val request =
+                UpdateWorkflowAccessRequest(
+                    UpdateWorkflowAccessRequestVisibility.ORGANIZATION,
+                    UpdateWorkflowAccessRequestOrganizationRole.EDITOR,
                 )
+            val access = ops.updateWorkflowAccess(workflowId, request)
             assertTrue(access.canEdit)
             val patch = server.requireRequest()
             assertEquals("PATCH", patch.method)
@@ -242,9 +227,7 @@ class WorkflowServiceTest {
         assertEquals(base, same)
         assertEquals(base.hashCode(), same.hashCode())
         assertTrue(base.catalogRefreshing)
-        assertFalse(base.hasDetail)
-        assertFalse(base.isEditing)
-        assertFalse(base.hasUnsavedEdits)
+        assertAllFalse(base.hasDetail, base.isEditing, base.hasUnsavedEdits)
 
         val detail =
             testWorkflowDetail(
@@ -461,8 +444,7 @@ class WorkflowServiceTest {
             val edit = WorkflowEdit.Rule("existing", RuleFields(preset), RuleFields(custom))
             assertEquals(edit.original.updateRequest(), edit.value.updateRequest())
             assertEquals(edit.original.createRequest(), edit.value.createRequest())
-            assertFalse(edit.changed)
-            assertFalse(edit.canSave)
+            assertAllFalse(edit.changed, edit.canSave)
 
             assertTrue(edit.withSchedule(custom.copy(timezone = "UTC")).canSave)
             assertTrue(edit.withSchedule(custom.copy(expression = "0 12 * * *")).canSave)
@@ -492,12 +474,9 @@ class WorkflowServiceTest {
 
     @Test
     fun eventRuleUpdatesSendOnlyTheEditableConfiguration() {
+        val trigger = EditableTrigger.Gmail
         val gmail =
-            RuleFields(
-                trigger = EditableTrigger.Gmail,
-                subject = " Release ",
-                schedule = ScheduleFields("UTC"),
-            )
+            RuleFields(trigger = trigger, subject = " Release ", schedule = ScheduleFields("UTC"))
         assertEquals(
             Json.parseToJsonElement(
                 """{"eventConfig":{"provider":"gmail","event":"new_message","match":{"subject":{"contains":" Release "}}}}""",
@@ -557,14 +536,12 @@ class WorkflowServiceTest {
         val initial = checkNotNull(detail("primary").automations.single().editableRule("UTC"))
         val session = WorkflowEditSession.Rule(initial)
         session.calendarId.edit { replace(0, length, "  primary  ") }
-        assertFalse(session.draft.changed)
-        assertFalse(session.draft.canSave)
+        assertAllFalse(session.draft.changed, session.draft.canSave)
 
         assertTrue(session.receiveConfirmed(detail("team@group.calendar.google.com")))
         assertEquals("  primary  ", session.calendarId.text.toString())
         assertEquals("team@group.calendar.google.com", session.draft.original.calendarId)
-        assertTrue(session.draft.changed)
-        assertTrue(session.draft.canSave)
+        assertAllTrue(session.draft.changed, session.draft.canSave)
 
         session.calendarId.edit { replace(0, length, "team@group.calendar.google.com") }
 

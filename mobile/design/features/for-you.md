@@ -96,9 +96,12 @@ Show `For you` over the second line `Okou’s picks to handle` (`Footnote`,
     never covered. When an error interrupts a confirmation, retire the
     interrupted notice while keeping any newer notice eligible for display.
 - **iOS:**
-  - Pushes full screen on the native workspace navigation stack with a leading
-    `44pt` circular Liquid Glass `chevron-left` button beside `For you` /
-    `Okou’s picks to handle` (disabled while an action is busy).
+  - In an expanded iPad window, selecting For You highlights its row instead
+    of the previous chat and replaces the detail in place. Omit Back. When the
+    sidebar is hidden, offer the same Open sidebar control as a conversation.
+    A source chat opened from a card still returns to that card.
+  - In a compact window or on iPhone, keep the leading `44pt` circular Liquid
+    Glass `chevron-left` button (disabled while an action is busy).
   - Card, direction buttons, and deck layers carry a hairline border stroke, and
     the deck layers cast one composite soft shadow (`10pt` radius, `4pt` y,
     `6%` black). A card that scrolls upward under the header fades softly along
@@ -248,15 +251,14 @@ the first cards load (after the shared `250ms` delay on Android), a skeleton
 stands in the card's exact place and height, drawn as the card it stands for:
 two title lines, four reason lines, and two direction boxes at the foot,
 shimmering as one (TalkBack `Loading suggestions`). A failed first read keeps
-title and Back and shows an error card with `Try again` (`Couldn’t load For you`
+the header and shows an error card with `Try again` (`Couldn’t load For you`
 on Android). The confirmed empty feed is the caught-up rest on the bare ground:
 the rest picture (`104` tall), `All caught up`,
 `Okou will bring the next thing here when there is something worth your time.`,
-and a compact secondary `Back to chats` (tonal on Android phones, matching
-system Back; outline and always shown on iOS). Panels rest at `40%` of the room
-rather than its middle
-(and support pull-to-refresh on iOS). Isolate cards, read state, and unread
-counts per workspace.
+and a compact secondary `Back to chats` (tonal on Android phones, outline on
+iOS). Omit this button in the expanded iPad layout even with the sidebar hidden.
+Panels rest at `40%` of the room and support pull-to-refresh on iOS.
+Isolate cards, read state, and unread counts per workspace.
 
 ## Verification
 
@@ -275,7 +277,8 @@ counts per workspace.
   automatic deleted-source fallback to `New chat`, unresolved backoff lock,
   definitive-failure Snackbar + draft preservation, dictation-only voice input,
   and `< 144dp` low-space app-bar collapse/restore at `200%` font scale.
-- On iOS: verify Liquid Glass header back button and dock controls, card/deck
+- On iOS: verify compact Back controls, expanded sidebar selection and
+  restoration, Liquid Glass dock controls, card/deck
   hairline border and composite deck shadow, top floating problem banner and
   `6s` / swipe-dismiss `Automation enabled` toast under the header, third-party
   AI data sharing consent gate on new-chat presets and automation enable,

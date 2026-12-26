@@ -94,11 +94,9 @@ class ScopedSettingsColdStartEntryApplication : FreshWorkspaceAccessApplication(
 @Config(application = UnverifiedColdStartEntryApplication::class)
 internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
     override fun extraCleanup(application: PendingWorkspaceApplication): List<() -> Unit> =
-        if (application is ColdStartInstructionsApplication) {
+        if (application is ColdStartInstructionsApplication)
             listOf { application.instructionsResponse.cancel() }
-        } else {
-            emptyList()
-        }
+        else emptyList()
 
     @Test
     fun unverifiedWorkspaceOpensAllDirectoryRoutes() {
@@ -119,14 +117,12 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         // Nothing to list yet, so the switcher waits for the workspaces.
         val switcher = desc("Switch workspace", substring = true).assertIsNotEnabled()
         completeWorkspace()
-        switcher.assertEnabledAndClick()
-        tag("workspace_popup").assertIsDisplayed()
+        switcher.assertIsEnabled().clickAndExpect { tag("workspace_popup").assertIsDisplayed() }
     }
 
     @Test
     fun projectFormKeepsFocusedInputAndSelectionUntilCreationIsReady() {
-        desc("Filter").assertEnabledAndClick()
-        text("Chats").assertIsNotEnabled()
+        desc("Filter").assertIsEnabled().clickAndExpect { text("Chats").assertIsNotEnabled() }
         text("New project").assertEnabledAndClick()
         val name = desc("Project name")
         name.performClick().performTextInput("Startup project")
@@ -156,16 +152,14 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
     @Config(application = ColdStartInstructionsApplication::class)
     fun instructionsKeepTheVisibleSkeletonWhileTheScopedReadTakesOver() {
         val instructionsApp = app as ColdStartInstructionsApplication
-        val session = onIdle {
-            compose.activity.sessionModel()
-        }
+        val session = onIdle { compose.activity.sessionModel() }
         desc("Settings").performClick()
         text(label(SettingsR.string.instructions_title)).scrollAndClick()
         val skeleton = desc(label(SettingsR.string.instructions_loading))
         compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
         skeleton.assertIsDisplayed()
         compose.runWithManualClock {
-            compose.runOnIdle { app.organizationResponse.complete(Unit) }
+            onIdle { app.organizationResponse.complete(Unit) }
             compose.waitUntil(10_000) {
                 session.uiState.value.opening is OpeningWorkspace.Authorized
             }
@@ -174,13 +168,11 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
                 shadowOf(Looper.getMainLooper()).idle()
                 advanceFrame()
             }
-            waitMainIdle {
-                instructionsApp.instructionsRequested.isCompleted
-            }
+            waitMainIdle { instructionsApp.instructionsRequested.isCompleted }
             advanceFrame()
             skeleton.assertIsDisplayed()
         }
-        compose.runOnIdle {
+        onIdle {
             instructionsApp.instructionsResponse.complete(
                 PersonalInstructions(
                     "org-a",
@@ -227,8 +219,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         waitTag("chat_$CHAT_PERSONAL")
         clickThrough(desc("Settings"), text("Credit balance"))
         failAccessCheck()
-        val failure = str(UiR.string.chat_list_first_load_failed)
-        awaitLabel(failure).assertIsDisplayed()
+        awaitLabel(str(UiR.string.chat_list_first_load_failed)).assertIsDisplayed()
     }
 
     @Test
@@ -238,13 +229,11 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         compose.waitUntilExactlyOneExists(hasTestTag("chat_$CHAT_PERSONAL"), 10_000)
         tag("workspace_search_entry").performClick()
         val query = tag("chat_search_query")
-        query.performTextReplacement("quarterly")
-        compose.waitForIdle()
+        query.replaceTextAndExpect("quarterly") { compose.waitForIdle() }
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
         compose.waitUntil(10_000) { searchApp.artifactSearchStarted.isCompleted }
         failAccessCheck()
-        val failure = label(UiR.string.chat_list_first_load_failed)
-        awaitLabel(failure).assertIsDisplayed()
+        awaitLabel(label(UiR.string.chat_list_first_load_failed)).assertIsDisplayed()
         text(label(R.string.chat_search_messages_loading)).assertDoesNotExist()
         query.assertTextContains("quarterly")
     }
@@ -275,10 +264,8 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         node(failure).assertIsDisplayed()
         advance(2_000)
         completeWorkspace()
-        advance(1_000)
-        node(failure and inPane).assertIsDisplayed()
-        advance(2_500)
-        node(failure).assertDoesNotExist()
+        advanceAndExpect(1_000) { node(failure and inPane).assertIsDisplayed() }
+        advanceAndExpect(2_500) { node(failure).assertDoesNotExist() }
     }
 
     @Test
@@ -294,7 +281,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         authorizeWorkspace()
         assertDisplayed(text(title), loading)
         assertMissing("Close profile")
-        compose.runOnIdle { app.preferencesResponse.complete(Unit) }
+        onIdle { app.preferencesResponse.complete(Unit) }
         waitExists(hasText("Close profile"))
         loading.assertDoesNotExist()
         text("Close profile").assertDisplayedAndClick()
@@ -308,9 +295,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         val title = str(SettingsR.string.settings_account_security)
         text(title).scrollAndClick()
         authorizeWorkspace()
-        onIdle {
-            app.preferencesResponse.completeExceptionally(httpError(400, "BAD_REQUEST"))
-        }
+        onIdle { app.preferencesResponse.completeExceptionally(httpError(400, "BAD_REQUEST")) }
         val failure = str(UiR.string.chat_list_first_load_failed)
         waitExists(hasText(failure))
         assertDisplayed(title, failure)
@@ -322,7 +307,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
     @Test
     @Config(application = UnscopedSettingsColdStartApplication::class)
     fun rejectedSignOutDuringAccessCheckKeepsSettingsAndLetsTheProfileOpen() {
-        compose.runOnIdle {
+        onIdle {
             (app.authentication as TestAuthentication).signOutAction = { error("Sign-out failed") }
         }
         desc("Settings").performClick()
@@ -340,9 +325,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
     @Test
     @Config(application = UnscopedSettingsColdStartApplication::class)
     fun unavailableSettingsSubpagesShowTheSharedFailureAndReturnToSettings() {
-        val session = onIdle {
-            compose.activity.sessionModel()
-        }
+        val session = onIdle { compose.activity.sessionModel() }
         failAccessCheck()
         compose.waitUntil(10_000) {
             val state = session.uiState.value
@@ -415,7 +398,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
     }
 
     private fun authorizeWorkspace() {
-        compose.runOnIdle {
+        onIdle {
             app.authorizationResponse.complete(Unit)
             app.membershipsResponse.complete(Unit)
             app.organizationResponse.complete(Unit)
@@ -425,7 +408,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
 
     private fun completeWorkspace() {
         authorizeWorkspace()
-        compose.runOnIdle { app.preferencesResponse.complete(Unit) }
+        onIdle { app.preferencesResponse.complete(Unit) }
         compose.waitUntil(10_000) { sessionState().stage == SessionStage.Ready }
     }
 
@@ -436,7 +419,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
 
     private fun back() {
         val activity = compose.activity
-        compose.runOnIdle { activity.onBackPressedDispatcher.onBackPressed() }
+        onIdle { activity.onBackPressedDispatcher.onBackPressed() }
     }
 
     private fun label(id: Int) = str(id)

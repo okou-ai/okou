@@ -2,12 +2,12 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.chat.BankingGrantStatus as GrantStatus
 import ai.okou.android.chat.BankingWrite.*
 import ai.okou.android.chat.FollowupState.*
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.time.Clock
+import kotlin.time.*
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.Instant
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
@@ -103,8 +103,7 @@ class BankingActionModelTest {
         configure: (BankingTestServer) -> Unit = {},
         block: suspend Env.() -> Unit,
     ) = runTest {
-        val dispatcher = StandardTestDispatcher(testScheduler)
-        Dispatchers.setMain(dispatcher)
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
             BankingTestServer().use { api ->
                 val ownerJobs = mutableListOf<Job>()
@@ -170,8 +169,7 @@ class BankingActionModelTest {
                     it.followup == Sent && !it.workspace.reading
                 }
             next.model.continueRequest(key, bankingRequest)
-            assertEquals(1, api.continuation.inputs.size)
-            assertEquals(1, accepted.get())
+            assertEachCount(1, api.continuation.inputs.size, accepted.get())
             next.revoke()
             assertNull(next.st().activeGrant)
             assertFalse(next.st().writeFailed)
@@ -356,9 +354,7 @@ class BankingActionModelTest {
             cont()
             assertEquals(Failed, followup())
             api.status =
-                api.status.copy(
-                    grant = api.status.grant!!.copy(status = BankingGrantStatus.EXPIRED),
-                )
+                api.status.copy(grant = api.status.grant!!.copy(status = GrantStatus.EXPIRED))
             refresh { it.grantExpired }
             assertFollowups(Idle)
         }
@@ -370,9 +366,7 @@ class BankingActionModelTest {
             val requestGate = SuspendGate()
             completeOnExit(requestGate.release) {
                 api.continuation.failWithUnavailable()
-                api.continuation.onSend = {
-                    requestGate.hold()
-                }
+                api.continuation.onSend = { requestGate.hold() }
                 model.continueRequest(key, bankingRequest)
                 requestGate.started.await()
                 api.continuation.record(
@@ -380,8 +374,7 @@ class BankingActionModelTest {
                     key.clientEventId,
                     FollowupDelivery.Revoked,
                 )
-                requestGate.release.complete(Unit)
-                awaitIdle()
+                requestGate.release.signalAndAwait { awaitIdle() }
 
                 api.continuation.clearRecorded()
                 model.deactivate(key)
@@ -671,21 +664,18 @@ class BankingActionModelTest {
     fun serviceStatusAndConnectDecodePayloadsAndVerifyHeaders() = runTest {
         val snapshot = bankingStatusFixture(granted = true, repair = true, pending = true)
         withBankingService(
-            jsonResponse(snapshot.toWireJson()),
-            jsonResponse(
-                """{"sessionId":"$BANK_SESSION","url":"https://connect.finicity.com/one"}""",
-            ),
-            jsonResponse(
-                """{"sessionId":"$BANK_SESSION","url":"https://connect.finicity.com/two"}""",
-            ),
+            snapshot.toWireJson().toJsonResponse(),
+            """{"sessionId":"$BANK_SESSION","url":"https://connect.finicity.com/one"}"""
+                .toJsonResponse(),
+            """{"sessionId":"$BANK_SESSION","url":"https://connect.finicity.com/two"}"""
+                .toJsonResponse(),
         ) { server, service ->
             assertEquals(snapshot, service.status())
             server.assertAuthorizedRequest("GET", "/api/banking/access-requests/current")
 
-            assertEquals(
-                BankingConnectSessionResult(BANK_SESSION, "https://connect.finicity.com/one"),
-                service.connect(BankingConnectMode.CONNECT),
-            )
+            val expected =
+                BankingConnectSessionResult(BANK_SESSION, "https://connect.finicity.com/one")
+            assertEquals(expected, service.connect(BankingConnectMode.CONNECT))
             val connectReq =
                 server.assertAuthorizedRequest("POST", "/api/banking/workspace/connect-sessions")
             val connectBody = Json.parseToJsonElement(connectReq.body.readUtf8()).jsonObject
@@ -729,12 +719,11 @@ class BankingActionModelTest {
                 BankingGrantDuration.VALUE_30D to "30d",
             )
         val granted = bankingStatusFixture(granted = true)
-        val revoked =
-            granted.copy(grant = granted.grant!!.copy(status = BankingGrantStatus.REVOKED))
+        val revoked = granted.copy(grant = granted.grant!!.copy(status = GrantStatus.REVOKED))
         var reverifyCalls = 0
         withBankingService(
-            *(Array(cases.size) { jsonResponse(granted.toWireJson()) } +
-                jsonResponse(revoked.toWireJson())),
+            *(Array(cases.size) { granted.toWireJson().toJsonResponse() } +
+                revoked.toWireJson().toJsonResponse()),
             reverify = { reverifyCalls++ },
         ) { server, service ->
             for ((index, pair) in cases.withIndex()) {
@@ -759,8 +748,8 @@ class BankingActionModelTest {
             val revokeReq =
                 server.assertAuthorizedRequest("POST", "/api/banking/workspace/grant/revoke")
             assertEquals("{}", revokeReq.body.readUtf8())
-            assertFalse(revokeResult.grant?.status == BankingGrantStatus.ACTIVE)
-            assertTrue(revokeResult.grant?.status == BankingGrantStatus.REVOKED)
+            assertFalse(revokeResult.grant?.status == GrantStatus.ACTIVE)
+            assertTrue(revokeResult.grant?.status == GrantStatus.REVOKED)
             assertNull(revokeResult.session)
         }
     }

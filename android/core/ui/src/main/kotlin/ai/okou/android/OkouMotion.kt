@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.FloatState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.LongState
 import androidx.compose.runtime.MutableLongState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
@@ -123,6 +124,27 @@ internal fun OkouAnimationClockDriver(clock: OkouAnimationClock) {
             }
         }
     }
+}
+
+@Composable
+internal fun rememberAnimationFrameMillis(active: Boolean): LongState {
+    val sharedClock = LocalOkouAnimationClock.current
+    if (sharedClock != null) {
+        if (active) {
+            DisposableEffect(sharedClock) {
+                sharedClock.acquire()
+                onDispose { sharedClock.release() }
+            }
+        }
+        return sharedClock.frameMillisState
+    }
+    val localFrameMillis = remember { mutableLongStateOf(0L) }
+    if (active) {
+        LaunchedEffect(Unit) {
+            runAnimationFrameMillisLoop { value -> localFrameMillis.longValue = value }
+        }
+    }
+    return localFrameMillis
 }
 
 internal suspend fun runAnimationFrameMillisLoop(onFrameMillis: (Long) -> Unit) {

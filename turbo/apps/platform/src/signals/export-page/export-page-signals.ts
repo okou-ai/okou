@@ -4,10 +4,10 @@ import { userExportChangedTopic } from "@okouai/api-contracts/validators/realtim
 import { timeout } from "signal-timers";
 import { accept } from "../../lib/accept.ts";
 import { i18n } from "../../i18n/index.ts";
-import { apiClient$ } from "../api-client.ts";
+import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { logger } from "../log.ts";
 import { setAblyInvalidationLoop$ } from "../realtime.ts";
-import { onDomEventFn, resetSignal } from "../utils.ts";
+import { resetSignal } from "../utils.ts";
 
 const L = logger("UserExport");
 const statusRevision$ = state(0);
@@ -18,11 +18,45 @@ export const userExportStartError$ = computed((get) => {
   return get(exportStartError$);
 });
 
-export const userExportStatus$ = computed(async (get) => {
+// A terminal response for the current read is the only reason to skip the
+// one-shot recovery. A rejected or still-pending read cannot establish that
+// the job has finished, and remains observable by the page's Loadable.
+function statusReader(signal: AbortSignal) {
+  return (client: ApiClientFactory) => {
+    let terminal = false;
+    const read = async () => {
+      signal.throwIfAborted();
+      const response = await accept(
+        client(userExportContract).get({ fetchOptions: { signal } }),
+        [200],
+        signal,
+      );
+      signal.throwIfAborted();
+      const status = response.body.job?.status;
+      terminal = status !== "pending" && status !== "running";
+      return response.body;
+    };
+    return {
+      request: read(),
+      needsRecovery() {
+        return !terminal;
+      },
+    };
+  };
+}
+
+const reader$ = state<ReturnType<typeof statusReader> | null>(null);
+const currentRead$ = computed((get) => {
   get(statusRevision$);
-  const client = get(apiClient$)(userExportContract);
-  const response = await accept(client.get(), [200]);
-  return response.body;
+  return get(reader$)?.(get(apiClient$));
+});
+
+export const userExportStatus$ = computed((get) => {
+  const read = get(currentRead$);
+  if (!read) {
+    throw new Error("Export page has not been initialized");
+  }
+  return read.request;
 });
 
 const refreshUserExportStatus$ = command(({ get, set }) => {
@@ -35,17 +69,11 @@ const readUserExport$ = command(({ get, set }, signal: AbortSignal) => {
   // missed terminal notification. This check never schedules another check.
   const recovery = set(resetRecovery$, signal);
   timeout(
-    onDomEventFn(async () => {
-      const [current] = await Promise.allSettled([get(userExportStatus$)]);
-      recovery.throwIfAborted();
-      if (
-        current.status === "rejected" ||
-        current.value.job?.status === "pending" ||
-        current.value.job?.status === "running"
-      ) {
+    () => {
+      if (!recovery.aborted && get(currentRead$)?.needsRecovery()) {
         set(refreshUserExportStatus$);
       }
-    }),
+    },
     11 * 60_000,
     { signal: recovery },
   );
@@ -53,6 +81,10 @@ const readUserExport$ = command(({ get, set }, signal: AbortSignal) => {
 
 export const initializeUserExport$ = command(
   ({ set }, signal: AbortSignal): void => {
+    signal.throwIfAborted();
+    set(reader$, () => {
+      return statusReader(signal);
+    });
     set(exportStartError$, null);
     set(
       setAblyInvalidationLoop$,
@@ -84,6 +116,7 @@ export const startUserExport$ = command(
         fetchOptions: { signal },
       }),
       [202, 429],
+      signal,
     );
     signal.throwIfAborted();
 

@@ -5,7 +5,7 @@ import type {
   WorkspaceBankingConnectSessionRequest,
   BankingGrantDuration,
 } from "@okouai/api-contracts/contracts/banking";
-import { Button, Checkbox, cn } from "@okouai/ui";
+import { Button, Checkbox } from "@okouai/ui";
 import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import {
   AlertCircle,
@@ -18,7 +18,12 @@ import { useTranslation } from "react-i18next";
 
 import { i18n } from "../../i18n/index.ts";
 import { useCardReceipt } from "./use-card-receipt.ts";
-import { ChatCard } from "./components/chat-card.tsx";
+import {
+  ChatActionCard,
+  ChatActionCardBody,
+  ChatActionCardFacts,
+  ChatActionCardIcon,
+} from "./components/chat-action-card.tsx";
 import { ChatCardDetails } from "./components/chat-card-details.tsx";
 import type {
   BankingCardUiState,
@@ -42,8 +47,6 @@ const BANKING_GRANT_DURATIONS: readonly BankingGrantDuration[] = [
   "7d",
   "30d",
 ];
-
-const BANKING_CARD_HEIGHT_CLASS = "h-[136px] @[640px]:h-[88px]";
 
 interface BankingCardController {
   readonly status: BankingWorkspaceStatus;
@@ -176,12 +179,9 @@ function useBankingCardController(
 
 export function BankingActionCard({ signals }: { signals: BankingSignals }) {
   return (
-    <ChatCard
-      data-testid="banking-action-card-shell"
-      className={cn("w-full", BANKING_CARD_HEIGHT_CLASS)}
-    >
+    <ChatActionCard data-testid="banking-action-card-shell">
       <BankingActionCardState signals={signals} />
-    </ChatCard>
+    </ChatActionCard>
   );
 }
 
@@ -211,7 +211,7 @@ function BankingActionCardLoading() {
   return (
     <div
       data-testid="banking-action-card-loading"
-      className={cn("flex h-full w-full items-center justify-center p-3")}
+      className="flex h-full w-full items-center justify-center p-4"
     >
       <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
     </div>
@@ -221,17 +221,16 @@ function BankingActionCardLoading() {
 function BankingActionCardError() {
   const { t } = useTranslation();
   return (
-    <div
+    <ChatActionCardBody
       data-testid="banking-action-card-error"
-      className={cn("flex h-full w-full items-center gap-3 p-3")}
-    >
-      <AlertCircle className="h-5 w-5 shrink-0 text-destructive" />
-      <div className="min-w-0 flex-1 line-clamp-3 text-sm leading-5 text-muted-foreground">
-        {t(($) => {
-          return $.chat.banking.loadFailed;
-        })}
-      </div>
-    </div>
+      icon={<Landmark size={22} aria-hidden />}
+      title={t(($) => {
+        return $.chat.banking.title;
+      })}
+      error={t(($) => {
+        return $.chat.banking.loadFailed;
+      })}
+    />
   );
 }
 
@@ -245,7 +244,6 @@ function LoadedBankingActionCard({
   const { t } = useTranslation();
   const controller = useBankingCardController(signals, status);
   const summary =
-    controller.error ??
     controller.receipt ??
     (controller.pending
       ? t(($) => {
@@ -260,61 +258,65 @@ function LoadedBankingActionCard({
               count: controller.activeGrantAccountCount,
             },
           )
-        : signals.reason);
+        : null);
   return (
-    <div
+    <ChatActionCardBody
       data-testid="banking-action-card"
-      className="flex h-full w-full flex-col justify-between gap-3 p-3 text-left @[640px]:flex-row @[640px]:items-center"
+      icon={<Landmark size={22} aria-hidden />}
+      title={t(($) => {
+        return $.chat.banking.title;
+      })}
+      description={
+        summary ?? (
+          <ChatActionCardFacts
+            facts={[
+              signals.reason,
+              t(($) => {
+                return $.chat.banking.readOnly;
+              }),
+            ]}
+          />
+        )
+      }
+      error={controller.error}
     >
-      <BankingCardHeader reason={summary} compact />
       <ChatCardDetails
+        label={
+          controller.hasMatchingGrant || controller.receipt
+            ? t(($) => {
+                return $.chat.cards.viewDetails;
+              })
+            : t(($) => {
+                return $.authorization.permissionBatch.review;
+              })
+        }
         title={t(($) => {
           return $.chat.banking.title;
         })}
       >
-        <BankingCardHeader reason={signals.reason} compact={false} />
+        <BankingRequest reason={signals.reason} />
         <BankingCardErrorMessage message={controller.error} />
         <BankingCardContent controller={controller} />
       </ChatCardDetails>
-    </div>
+    </ChatActionCardBody>
   );
 }
 
-function BankingCardHeader({
-  reason,
-  compact,
-}: {
-  readonly reason: string;
-  readonly compact: boolean;
-}) {
+function BankingRequest({ reason }: { readonly reason: string }) {
   const { t } = useTranslation();
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-3">
-      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-muted/40">
-        <Landmark className="h-5 w-5 text-foreground" />
-      </div>
+    <div className="flex min-w-0 items-center gap-3">
+      <ChatActionCardIcon>
+        <Landmark size={22} className="text-foreground" aria-hidden />
+      </ChatActionCardIcon>
       <div className="min-w-0 flex-1">
-        <div className="truncate text-[0.9375rem] font-medium leading-5 text-foreground">
+        <p className="text-sm leading-5 text-foreground">{reason}</p>
+        <p className="mt-1 flex min-w-0 items-center gap-1.5 text-xs leading-4 text-muted-foreground">
+          <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden />
           {t(($) => {
-            return $.chat.banking.title;
+            return $.chat.banking.readOnly;
           })}
-        </div>
-        <div
-          className={cn(
-            "mt-0.5 text-sm leading-5 text-muted-foreground",
-            compact && "truncate",
-          )}
-        >
-          <span>{reason}</span>
-        </div>
-        <div className="mt-1 flex min-w-0 items-center gap-1.5 text-xs leading-4 text-muted-foreground">
-          <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-          <span className={cn("min-w-0 flex-1", compact && "truncate")}>
-            {t(($) => {
-              return $.chat.banking.readOnly;
-            })}
-          </span>
-        </div>
+        </p>
       </div>
     </div>
   );

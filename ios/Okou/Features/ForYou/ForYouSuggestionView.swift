@@ -436,6 +436,7 @@ private struct ForYouOptionButtonStyle: ButtonStyle {
           .allowsHitTesting(false)
       }
       .contentShape(shape)
+      .okouHoverEffect(shape)
       .scaleEffect(pressed && !reduceMotion ? Self.pressedScale : 1)
       .opacity(isEnabled || isPending ? 1 : 0.5)
       .animation(reduceMotion ? nil : OkouMotion.press, value: pressed)
@@ -454,6 +455,7 @@ private struct ForYouChipButtonStyle: ButtonStyle {
         in: RoundedRectangle(cornerRadius: OkouRadius.small, style: .continuous)
       )
       .contentShape(Rectangle())
+      .okouHoverEffect(.rect(cornerRadius: OkouRadius.small))
       .animation(reduceMotion ? nil : OkouMotion.press, value: configuration.isPressed)
   }
 }

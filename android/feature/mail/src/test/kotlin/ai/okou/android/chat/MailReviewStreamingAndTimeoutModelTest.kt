@@ -592,22 +592,189 @@ class MailReviewStreamingAndTimeoutModelTest {
         assertNull(reviewOf(firstMailId))
     }
 
-    private suspend fun MailTestScope.withHeldRead(
-        start: suspend () -> Unit,
-        settle: Boolean = true,
-        whileHeld: suspend () -> Unit,
-    ) {
-        val (started, release) = fixture.holdReadGate()
-        try {
-            step(start)
-            started.await()
-            whileHeld()
-            fixture.beforeRead = {}
-            if (settle) idle { release.complete(Unit) }
-        } finally {
-            fixture.beforeRead = {}
-            release.complete(Unit)
+    @Test
+    fun batchReviewReplayPreservesOrderTerminalStatusBouncesAndSelectionAcrossMixedEvents() =
+        mailTest {
+            val pageIds = (1..25).map { i -> "00000000-0000-4000-8000-%012d".format(i) }
+            val terminalId = pageIds[0]
+            val statusChangedBounceId = pageIds[1]
+            val preSelectedKeptId = pageIds[21]
+            val preSelectedPrunedId = pageIds[22]
+            val failedId = pageIds[23]
+            val unavailableId = pageIds[24]
+
+            fixture.drafts.clear()
+            for ((index, id) in pageIds.withIndex()) {
+                fixture[id] =
+                    when (id) {
+                        terminalId -> mailDraft("Already sent").copy(status = MailDraftStatus.SENT)
+                        else -> mailDraft("Batch draft ${index + 1}")
+                    }
+            }
+            val releaseTail = CompletableDeferred<Unit>()
+            streamFlow {
+                // Out-of-order + mixed-case delivery: page 2 eligible draft arrives first.
+                emit(reviewItem(preSelectedKeptId, preSelectedKeptId.uppercase()))
+                // Duplicate identical delivery must keep the same summary cleanly.
+                emit(reviewItem(preSelectedKeptId, preSelectedKeptId))
+                // Stale DRAFT summary for a terminal SENT row must preserve SENT.
+                emit(
+                    MailReviewItem(
+                        terminalId.uppercase(),
+                        mailDraft("Stale draft copy").toReviewDraft(),
+                    ),
+                )
+                releaseTail.await()
+                // Provider-side status transition to SENT with bounce updates batch member status
+                // and prunes the now-terminal draft from active selection.
+                emit(
+                    MailReviewItem(
+                        statusChangedBounceId.uppercase(),
+                        mailDraft("Bounced after send")
+                            .copy(status = MailDraftStatus.SENT, bounces = listOf(mailBounce))
+                            .toReviewDraft(),
+                    ),
+                )
+                // Duplicate with updated subject publishes the newer summary.
+                emit(
+                    MailReviewItem(
+                        preSelectedKeptId.uppercase(),
+                        mailDraft("Updated page 2 draft").toReviewDraft(),
+                    ),
+                )
+                // Selected draft that turns unavailable is pruned from selection.
+                emit(MailReviewItem(preSelectedPrunedId.uppercase(), draft = null))
+                emit(MailReviewItem(failedId, draft = null, failed = true))
+                emit(MailReviewItem(unavailableId, draft = null))
+                emit(MailReviewItem("unknown-id", draft = null))
+                // Deliver remaining page 1 & page 2 drafts in reverse order with unchanged DRAFT
+                // status.
+                for (id in pageIds.reversed()) {
+                    if (
+                        id !in
+                            setOf(
+                                terminalId,
+                                statusChangedBounceId,
+                                preSelectedKeptId,
+                                preSelectedPrunedId,
+                                failedId,
+                                unavailableId,
+                            )
+                    ) {
+                        emit(reviewItem(id, id.uppercase()))
+                    }
+                }
+            }
+
+            step { model.activateBatch(mailBatchId, reviewing = true) }
+            assertTrue(mailBatchId in model.batchReviewStreaming.value)
+            // Pre-select drafts across pages while the stream is still in flight.
+            model.toggleBatchSelection(mailBatchId, statusChangedBounceId, checked = true)
+            model.toggleBatchSelection(mailBatchId, preSelectedKeptId, checked = true)
+            model.toggleBatchSelection(mailBatchId, preSelectedPrunedId, checked = true)
+
+            idle { releaseTail.complete(Unit) }
+
+            assertFalse(mailBatchId in model.batchReviewStreaming.value)
+            assertTrue(fixture.reads.isEmpty())
+            assertEquals(pageIds, batchDrafts().map { it.mailDraftId })
+
+            val membersById = batchDrafts().associateBy { it.mailDraftId }
+            assertEquals(MailDraftStatus.SENT, membersById.getValue(terminalId).status)
+            assertEquals(
+                MailDraftStatus.SENT,
+                membersById
+                    .getValue(terminalId)
+                    .effectiveReviewStatus(model.memberReview(terminalId)?.summary),
+            )
+            assertEquals(MailDraftStatus.SENT, membersById.getValue(statusChangedBounceId).status)
+            assertEquals(true, membersById.getValue(statusChangedBounceId).bounced)
+            assertEquals(1, model.memberReview(statusChangedBounceId)?.summary?.bounces?.size)
+
+            assertEquals(
+                "Updated page 2 draft",
+                model.memberReview(preSelectedKeptId)?.summary?.subject,
+            )
+            assertTrue(model.memberReview(preSelectedKeptId)?.canSend == true)
+            assertTrue(model.memberReview(preSelectedPrunedId)?.unavailable == true)
+            assertTrue(model.memberReview(failedId)?.failed == true)
+            assertTrue(model.memberReview(unavailableId)?.unavailable == true)
+            assertNull(model.memberReview("unknown-id"))
+
+            // Cross-page eligible selection survived while terminal and unavailable rows pruned.
+            assertEquals(
+                setOf(preSelectedKeptId),
+                model.batchReviews.value[mailBatchId]?.selectedIds,
+            )
         }
+
+    @Test
+    fun unchangedSentStreamItemStillRequestsPendingDetailRefreshWhenBatchKnowsBounce() = mailTest {
+        val sentWithoutBounce = mailDraft("Already sent").copy(status = MailDraftStatus.SENT)
+        val sentWithBounce = sentWithoutBounce.copy(bounces = listOf(mailBounce))
+        fixture[firstMailId] = sentWithoutBounce
+        streamItems(
+            MailReviewItem(firstMailId.uppercase(), sentWithoutBounce.toReviewDraft()),
+            reviewItem(secondMailId),
+        )
+
+        withHeldRead({ model.activate(listOf(firstMailId)) }) {
+            assertEquals(listOf(firstMailId), fixture.reads)
+            // The batch knows about the bounce, while the in-flight detail read and streamed
+            // summary still carry unchanged SENT without bounces.
+            fixture[firstMailId] = sentWithBounce
+            step { model.activateBatch(mailBatchId, reviewing = true) }
+            assertEquals(true, batchDrafts().first { it.mailDraftId == firstMailId }.bounced)
+        }
+
+        assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
+        assertEquals(listOf(mailBounce), bouncesOf(firstMailId))
+    }
+
+    @Test
+    fun batchReviewCancellationAndReopenReplaysMultiPageBatchWithoutEagerReads() = mailTest {
+        val pageIds = (1..24).map { i -> "00000000-0000-4000-8000-%012d".format(i) }
+        fixture.drafts.clear()
+        for ((index, id) in pageIds.withIndex()) {
+            fixture[id] = mailDraft("Draft ${index + 1}")
+        }
+        val midStreamGate = SuspendGate()
+        var streamCalls = 0
+        streamFlow {
+            streamCalls++
+            if (streamCalls == 1) {
+                for (id in pageIds.take(5).reversed()) {
+                    emit(reviewItem(id, id.uppercase()))
+                }
+                midStreamGate.hold()
+                for (id in pageIds.drop(5)) {
+                    emit(reviewItem(id))
+                }
+            } else {
+                for (id in pageIds.reversed()) {
+                    emit(reviewItem(id, id.uppercase()))
+                }
+            }
+        }
+
+        step { model.activateBatch(mailBatchId, reviewing = true) }
+        midStreamGate.started.await()
+        assertEquals(5, model.batchMemberReviews.value[mailBatchId]?.size)
+        assertTrue(fixture.reads.isEmpty())
+
+        // Closing mid-stream cancels collection and clears streamed state cleanly.
+        step { model.closeBatchReview(mailBatchId) }
+        midStreamGate.release.complete(Unit)
+        assertFalse(mailBatchId in model.batchReviewStreaming.value)
+        assertNull(model.batchMemberReviews.value[mailBatchId])
+
+        // Reopening streams all 24 rows in stored order with full selection eligibility and no GET.
+        idle { model.activateBatch(mailBatchId, reviewing = true) }
+        assertEquals(2, streamCalls)
+        assertEquals(pageIds, batchDrafts().map { it.mailDraftId })
+        assertEquals(24, model.batchMemberReviews.value[mailBatchId]?.size)
+        assertTrue(pageIds.all { model.memberReview(it)?.canSend == true })
+        assertTrue(fixture.reads.isEmpty())
     }
 
     private fun MailTestScope.reviewItem(id: String, draftId: String = id) =
@@ -626,10 +793,9 @@ class MailReviewStreamingAndTimeoutModelTest {
         snapshot: MailReviewDraft = fixture[id].toReviewDraft(),
     ) = idle { model.sendBatch(mailBatchId, listOf(id), mapOf(id to snapshot)) }
 
-    private suspend fun MailTestScope.discardReviewedBatch(
-        id: String,
-        snapshot: MailReviewDraft = fixture[id].toReviewDraft(),
-    ) = idle { model.discardBatch(mailBatchId, listOf(id), mapOf(id to snapshot)) }
+    private suspend fun MailTestScope.discardReviewedBatch(id: String) = idle {
+        model.discardBatch(mailBatchId, listOf(id), mapOf(id to fixture[id].toReviewDraft()))
+    }
 
     private fun MailTestScope.reviewOf(id: String) = model.draftReviews.value[id]
 

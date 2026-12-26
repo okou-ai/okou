@@ -121,7 +121,7 @@ private func replySessionRequest(_ connection: SessionURLProtocol) {
         "enabled": .array(org == "org_a"
           ? [
             .string("_debug"), .string("_geminiAntigravity"), .string("okouChromeExtension"),
-            .string("desktopComputers"),
+            .string("desktopComputers"), .string("desktopOnboarding"),
           ]
           : []),
       ]))
@@ -158,7 +158,7 @@ private func sessionTestAPI() -> (APIClient, URLSession) {
 
 final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
   @MainActor
-  func testComputersAndChromeFollowLabChangesWithoutChangingHostAccess() async throws {
+  func testDesktopFeaturesFollowLabChangesWithoutChangingHostAccess() async throws {
     SessionURLProtocol.boundary.set(replySessionRequest)
     let source = SessionBoundary()
     let (api, session) = sessionTestAPI()
@@ -167,9 +167,11 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     let coordinator = DesktopSessionCoordinator(
       source: source, api: api,
       stopHost: { XCTFail("Changing Lab switches must not stop the host") }, onChange: view.apply)
+    XCTAssertFalse(view.state.onboardingAvailable)
     XCTAssertFalse(view.state.computersAvailable)
     XCTAssertFalse(view.state.chromeAvailable)
     await coordinator.start()
+    XCTAssertTrue(view.state.onboardingAvailable)
     XCTAssertTrue(view.state.computersAvailable)
     XCTAssertTrue(view.state.chromeAvailable)
 
@@ -181,6 +183,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
       }
     }
     await coordinator.synchronize()
+    XCTAssertFalse(view.state.onboardingAvailable)
     XCTAssertFalse(view.state.computersAvailable)
     XCTAssertFalse(view.state.chromeAvailable)
     XCTAssertTrue(view.state.developerToolsAvailable)

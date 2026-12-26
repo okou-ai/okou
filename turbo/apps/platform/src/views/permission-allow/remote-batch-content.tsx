@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useCardReceiptLabel } from "../okou-page/use-card-receipt.ts";
 import { numericDateTimeFormat$ } from "../../signals/locale-formatters.ts";
 import { useGet, useLoadable, useSet } from "ccstate-react";
@@ -12,12 +13,16 @@ import {
   DialogTrigger,
   DialogClose,
 } from "@okouai/ui";
-import { Laptop } from "lucide-react";
+import { Laptop, Smartphone } from "lucide-react";
 import type { RemoteBatchSignals } from "../../signals/chat-page/remote-batch.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { serviceLabel } from "../okou-page/remote-service-permissions.tsx";
-import { ChatCard } from "../okou-page/components/chat-card.tsx";
+import {
+  ChatActionCard,
+  ChatActionCardBody,
+  ChatActionCardFacts,
+} from "../okou-page/components/chat-action-card.tsx";
 import { GrantDurationSelect } from "../components/permission-grant-duration-select.tsx";
 
 function useBatchReview(signals: RemoteBatchSignals) {
@@ -110,7 +115,11 @@ function DeviceList({ review }: { review: BatchReview }) {
           return (
             <section key={id} className="rounded-xl border border-border">
               <h3 className="flex items-center gap-2 rounded-t-xl bg-muted/30 px-4 py-3 font-medium">
-                <Laptop size={18} />
+                {device?.connections[0]?.kind === "android" ? (
+                  <Smartphone size={18} aria-hidden />
+                ) : (
+                  <Laptop size={18} aria-hidden />
+                )}
                 <span className="truncate">
                   {device?.displayName ??
                     t(($) => {
@@ -163,8 +172,7 @@ export function RemoteBatchContent({
 }) {
   const { t } = useTranslation();
   const review = useBatchReview(signals);
-  const { ready, resume, receipt, summary, saved, eligible, data, ids } =
-    review;
+  const { ready, resume, receipt, summary, saved, eligible, data } = review;
   const signal = useGet(pageSignal$);
   const [submission, confirm] = useLoadableSet(signals.confirm$);
   const busy = submission.state === "loading";
@@ -241,40 +249,79 @@ export function RemoteBatchContent({
     );
   }
   return (
-    <ChatCard className="flex h-[184px] flex-col justify-center gap-3 px-4 py-3 @[640px]:h-[112px] @[640px]:flex-row @[640px]:items-center">
-      <div className="min-w-0 @[640px]:flex-1">
-        <div className="font-medium">{title}</div>
-        <div className="truncate text-sm text-muted-foreground">
-          {t(
-            ($) => {
-              return $.remoteDevices.batchDevices;
-            },
-            { count: ids.length },
-          )}{" "}
-          · {summary}
-        </div>
-      </div>
-      <Dialog>
-        <DialogTrigger
-          disabled={!data}
-          render={<Button size="sm" variant="neutral" />}
-        >
-          {ready
-            ? t(($) => {
-                return $.authorization.permissionBatch.review;
-              })
-            : t(($) => {
-                return $.authorization.permissionBatch.details;
-              })}
-        </DialogTrigger>
-        <DialogContent maxWidth={640}>
-          <DialogHeader>
-            <DialogTitle>{title}</DialogTitle>
-          </DialogHeader>
-          {details}
-        </DialogContent>
-      </Dialog>
-    </ChatCard>
+    <RemoteBatchCard review={review} title={title}>
+      {details}
+    </RemoteBatchCard>
+  );
+}
+
+function RemoteBatchCard({
+  review,
+  title,
+  children,
+}: {
+  readonly review: BatchReview;
+  readonly title: string;
+  readonly children: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const { ready, summary, data, ids } = review;
+  const allAndroid = Boolean(
+    data &&
+    data.rows.length > 0 &&
+    data.rows.every((row) => {
+      return row.device?.connections[0]?.kind === "android";
+    }),
+  );
+  return (
+    <ChatActionCard>
+      <ChatActionCardBody
+        icon={
+          allAndroid ? (
+            <Smartphone size={22} aria-hidden />
+          ) : (
+            <Laptop size={22} aria-hidden />
+          )
+        }
+        title={t(($) => {
+          return $.remoteDevices.batchTitle;
+        })}
+        description={
+          <ChatActionCardFacts
+            facts={[
+              t(
+                ($) => {
+                  return $.remoteDevices.batchDevices;
+                },
+                { count: ids.length },
+              ),
+              summary,
+            ]}
+          />
+        }
+      >
+        <Dialog>
+          <DialogTrigger
+            disabled={!data}
+            render={<Button variant="neutral" className="shrink-0 px-3" />}
+          >
+            {ready
+              ? t(($) => {
+                  return $.authorization.permissionBatch.review;
+                })
+              : t(($) => {
+                  return $.authorization.permissionBatch.details;
+                })}
+          </DialogTrigger>
+          <DialogContent maxWidth={640}>
+            <DialogHeader>
+              <DialogTitle>{title}</DialogTitle>
+            </DialogHeader>
+            {children}
+          </DialogContent>
+        </Dialog>
+      </ChatActionCardBody>
+    </ChatActionCard>
   );
 }
 

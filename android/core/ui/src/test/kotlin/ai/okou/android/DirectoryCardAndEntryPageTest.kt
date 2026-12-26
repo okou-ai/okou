@@ -1,28 +1,21 @@
 package ai.okou.android
 
-import ai.okou.android.designsystem.components.listsandrows.OkouDirectoryCard
-import ai.okou.android.designsystem.components.listsandrows.OkouDirectoryCardSkeleton
+import ai.okou.android.designsystem.components.listsandrows.*
 import ai.okou.android.designsystem.components.selectionandinput.OkouTimePickerDialog
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import org.junit.*
 import org.junit.Assert.assertEquals
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.*
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w360dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class DirectoryCardAndEntryPageTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+class DirectoryCardAndEntryPageTest : CoreUiActivityFixture() {
 
     @Test
     fun aLoadingCardKeepsTheRealCardsTextEdge() {

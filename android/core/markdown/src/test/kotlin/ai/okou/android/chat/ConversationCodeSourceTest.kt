@@ -5,8 +5,7 @@ import androidx.compose.material3.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import build.raft.mermaid.core.MermaidParseResult
-import build.raft.mermaid.core.MermaidParser
+import build.raft.mermaid.core.*
 import build.raft.mermaid.layout.*
 import build.raft.mermaid.layout.simple.FixedWidthTextMeasurer
 import java.util.Locale
@@ -242,13 +241,12 @@ class ConversationCodeSourceTest {
         """
                 .trimIndent()
         val bytes = "data:image/png;base64,dGVzdA=="
-        val html =
-            checkNotNull(
-                staticChatDocument(source, ink = 0xff123456.toInt()) {
-                    assertEquals(url, it)
-                    bytes
-                },
-            )
+        val htmlOrNull =
+            staticChatDocument(source, ink = 0xff123456.toInt()) {
+                assertEquals(url, it)
+                bytes
+            }
+        val html = checkNotNull(htmlOrNull)
         val document = Jsoup.parse(html)
         val styles = document.head().select("style").map { it.data() }
         assertTrue(styles.first().contains("background:transparent;color:#123456"))
@@ -396,11 +394,11 @@ class ConversationCodeSourceTest {
         val scene = layout("pie")
         val slices = scene.commands.filterIsInstance<DrawPolygon>()
         assertTrue(slices.isNotEmpty())
-        assertTrue(
+        val allInside =
             slices
                 .flatMap { it.points }
-                .all { it.x in 0.0..scene.width && it.y in 0.0..scene.height },
-        )
+                .all { it.x in 0.0..scene.width && it.y in 0.0..scene.height }
+        assertTrue(allInside)
     }
 
     @Test
@@ -453,11 +451,9 @@ class ConversationCodeSourceTest {
         assertFalse(scene.copy(width = Double.POSITIVE_INFINITY).withinRenderBudget())
         assertFalse(scene.copy(commands = emptyList()).withinRenderBudget())
         assertFalse(scene.copy(commands = List(2_001) { line }).withinRenderBudget())
-        assertFalse(
-            scene
-                .copy(commands = listOf(DrawPolyline(List(20_001) { point })))
-                .withinRenderBudget(),
-        )
+        val withinBudget =
+            scene.copy(commands = listOf(DrawPolyline(List(20_001) { point }))).withinRenderBudget()
+        assertFalse(withinBudget)
     }
 
     @Test

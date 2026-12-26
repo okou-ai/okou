@@ -100,7 +100,7 @@ private struct ConversationRunUsageLabel: View {
           )
           .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .okouPlainButtonStyle()
         .accessibilityLabel("Credit usage")
         .accessibilityValue(value)
         .accessibilityIdentifier("credit-usage:\(runID)")

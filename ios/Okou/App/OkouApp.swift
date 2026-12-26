@@ -182,6 +182,7 @@ struct AppRootView: View {
             workspaceID: workspaceID, userID: userID,
             accountError: $accountError, lifecycle: workspace, notifications: notifications
           )
+          .modifier(WorkspaceDisplayReader())
           .id(scopeID)
         } else {
           OkouColor.background.ignoresSafeArea()
@@ -225,6 +226,8 @@ private struct WorkspaceRootView: View {
   private var store: WorkspaceStore { lifecycle.store }
   private var sidebar: SidebarInteraction { store.sidebarInteraction }
   @State private var topContentHeight: CGFloat = 0
+  @State private var localFold: ChatFold?
+  @Environment(\.workspaceDisplay) private var display
   @State private var taglineIndex = Int.random(in: 0..<64)
   @Binding private var accountError: String?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -317,12 +320,18 @@ private struct WorkspaceRootView: View {
   }
 
   private func chatPage(selected: ConversationStore?) -> some View {
-    Group {
+    let edge =
+      display.division != nil || selected?.sharing.isSelecting == true ? nil : display.barEdge
+    let screenFold = display.readingHeight == nil ? nil : display.division
+    let fold = screenFold == nil ? nil : localFold
+    let header = edge == nil && fold?.hasRoomForControls != true ? topContentHeight : 0
+    let readingHeight = display.readingHeight.map { fold?.top ?? max(0, $0 - header) }
+    return Group {
       if let conversation = selected {
         WorkspaceChatDetail(
           store: store, conversation: conversation,
           workspaceName: authentication.workspacePresentation(workspaceID, in: memberships)?.name,
-          notifications: notifications, topContentInset: topContentHeight
+          notifications: notifications, topContentInset: header
         )
         .id(conversation.thread.id)
       } else {
@@ -336,20 +345,56 @@ private struct WorkspaceRootView: View {
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .environment(\.chatReadingHeight, readingHeight)
+    .environment(\.chatFold, fold)
+    .onGeometryChange(for: ChatFold?.self) { proxy in
+      if #available(iOS 27.1, *),
+        let region = proxy.reservedRegions(kind: .division).first?.frame,
+        region.width > region.height
+      {
+        return ChatFold(region: region, height: proxy.size.height)
+      }
+      // The size preview has a synthetic fold and no system reserved region.
+      return screenFold.map { ChatFold(region: $0, height: proxy.size.height) }
+    } action: {
+      localFold = $0
+    }
     .modifier(NewChatSubmissionCover(store: store, conversation: selected))
     .safeAreaBar(edge: .top, spacing: 0) {
-      ChatWorkspaceHeader(store: store, height: headerHeight)
-        .onGeometryChange(for: CGFloat.self) {
-          $0.size.height
-        } action: {
-          topContentHeight = $0
-        }
+      if edge == nil && fold?.hasRoomForControls != true {
+        ChatWorkspaceHeader(store: store, height: headerHeight, vertical: false)
+          // A floating iPad window can place its controls inside the top safe area.
+          .containerCornerOffset(.horizontal, sizeToFit: true)
+          .padding(.top, display.headerMargin)
+          .onGeometryChange(for: CGFloat.self) {
+            $0.size.height
+          } action: {
+            topContentHeight = $0
+          }
+      }
+    }
+    .overlay(alignment: .top) {
+      if let fold, fold.hasRoomForControls {
+        ChatWorkspaceHeader(store: store, height: headerHeight, vertical: false)
+          .offset(y: fold.bottom + OkouSpace.md)
+      } else if let edge {
+        // Only the controls extend into the system rail. The transcript and
+        // composer keep the safe width already provided by the hosting view.
+        ChatWorkspaceHeader(store: store, height: headerHeight, vertical: true)
+          .padding(.top, display.cameraClearance + OkouSpace.md)
+          .frame(
+            maxWidth: .infinity, maxHeight: .infinity,
+            alignment: edge == .leading ? .topLeading : .topTrailing
+          )
+          .ignoresSafeArea(.container, edges: .horizontal)
+      }
     }
     .background { OkouColor.background.ignoresSafeArea() }
     .modifier(WorkspaceForkPresentation(store: store))
-    .chatFeedbackOverlay(store: store, isPresented: sidebar.showsChat)
+    .chatFeedbackOverlay(store: store, isPresented: sidebar.showsChat && !sidebar.isOpen)
     .composerSuggestionOverlay(
-      topInset: topContentHeight, isEnabled: sidebar.showsChat && !sidebar.isTransitioning
+      topInset: header,
+      isEnabled: sidebar.showsChat && !sidebar.isTransitioning
     )
   }
 

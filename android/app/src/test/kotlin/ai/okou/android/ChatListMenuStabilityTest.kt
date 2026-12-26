@@ -17,6 +17,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.SemanticsNodeInteraction as Node
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
@@ -58,8 +59,7 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
             advance(96)
             val during = neighbor.bounds().top
             assertTrue(during < original)
-            advance(200)
-            assertTrue(neighbor.bounds().top < during)
+            advanceAndExpect(200) { assertTrue(neighbor.bounds().top < during) }
             outgoing.assertDoesNotExist()
         }
     }
@@ -235,7 +235,7 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
         ) { advanceFrames ->
             second.swipeLeft(durationMillis = 16)
             advanceFrames(1)
-            compose.runOnIdle { state.setArchived(MENU_CHAT_A, archived) }
+            onIdle { state.setArchived(MENU_CHAT_A, archived) }
             state.update { withUpdates(threads = threads + incoming) }
             // Let the inserted row take its place before tracking the earlier exit's remaining
             // close.
@@ -319,12 +319,11 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
             val diagnostic = "Expected return: $release, $during, $start"
             assertTrue(diagnostic, release < during && during < start)
             row.swipeLeft(durationMillis = 48)
-            advance(200)
-            assertEquals(start, row.bounds().left)
+            advanceAndExpect(200) { assertEquals(start, row.bounds().left) }
             assertIdleEmpty("Return swipe opened", opened)
         }
         row.tap()
-        compose.runOnIdle { assertEquals(listOf(MENU_CHAT_A), opened) }
+        onIdle { assertEquals(listOf(MENU_CHAT_A), opened) }
     }
 
     @Test
@@ -339,8 +338,7 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
         val start = row.bounds().left
         compose.runWithManualClock {
             row.swipeLeft(40.dp)
-            advance(64)
-            assertTrue(row.bounds().left < start)
+            advanceAndExpect(64) { assertTrue(row.bounds().left < start) }
             row.interruptReturnWithDrag(300) { assertEquals(start, row.bounds().left) }
             assertIdleEmpty("Short swipe return opened", opened)
         }
@@ -386,14 +384,14 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
             assertEquals(neighborTop, neighbor.bounds().top)
         }
         row.tap()
-        compose.runOnIdle { assertEquals(listOf(MENU_CHAT_A), opened) }
+        onIdle { assertEquals(listOf(MENU_CHAT_A), opened) }
     }
 
     private fun assertIdleEmpty(message: String, values: List<*>) = onIdle {
         assertTrue("$message $values", values.isEmpty())
     }
 
-    private fun SemanticsNodeInteraction.interruptReturnWithDrag(
+    private fun Node.interruptReturnWithDrag(
         settleMillis: Long,
         onSettled: () -> Unit = {},
     ) {
@@ -475,7 +473,7 @@ internal class ChatListClippedSwipeTest : ChatListInteractionFixture() {
                 pin.swipeLeft(durationMillis = 48)
                 advanceFrames(4)
                 assertMissing(pin, lower)
-                compose.runOnIdle { state.setArchived(MENU_CHAT_A, false) }
+                onIdle { state.setArchived(MENU_CHAT_A, false) }
                 if (restorePin) {
                     advanceFrames(12)
                     state.setOnIdle(initial)
@@ -611,27 +609,23 @@ internal class ChatListClippedSwipeTest : ChatListInteractionFixture() {
         val state = showProjectPair(pin(), ChatListFilter.Inbox, extraRows = 2)
         // Scroll to the list end, where the pin is the clipped first row.
         chatList().performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, 320f)) }
-        compose.waitForIdle()
-        assertTrue(!chatListState.canScrollForward)
+        compose.expectAfterIdle { assertTrue(!chatListState.canScrollForward) }
         val initialPin = requireClippedItem(MENU_CHAT_C, "pin")
         val pinRow = chatNode(MENU_CHAT_C)
         val pinFrames = ItemFrames(MENU_CHAT_C, active = false)
         swipeAndTrackNextRow(interruptAt = 10, onFrame = pinFrames::sample) { advanceFrames ->
             val shiftedPin = requireVisibleItem(MENU_CHAT_C)
-            assertTrue(
-                "Expected list end to shift clipped pin into view (${initialPin.offset} -> ${shiftedPin.offset})",
-                shiftedPin.offset >= 0,
-            )
+            val reason =
+                "Expected list end to shift clipped pin into view (${initialPin.offset} -> ${shiftedPin.offset})"
+            assertTrue(reason, shiftedPin.offset >= 0)
             pinRow.swipeLeft(durationMillis = 16)
             pinFrames.active = true
             advanceFrames(4)
-            compose.runOnIdle { state.setArchived(MENU_CHAT_A, false) }
+            onIdle { state.setArchived(MENU_CHAT_A, false) }
         }
         assertTrue("Expected clipped pin frames: ${pinFrames.offsets}", pinFrames.offsets.size >= 4)
         val message = "Clipped pin offset jumped while exiting: ${pinFrames.offsets}"
-        assertMonotonic(message, pinFrames.offsets) { a, b ->
-            abs((b - a).value) <= 24f
-        }
+        assertMonotonic(message, pinFrames.offsets) { a, b -> abs((b - a).value) <= 24f }
         pinRow.assertDoesNotExist()
         chatNode(MENU_CHAT_A).assertIsDisplayed()
     }
@@ -764,10 +758,8 @@ internal class ChatListClippedSwipeTest : ChatListInteractionFixture() {
                     assertTrue(diagnostic, !chatListState.canScrollForward)
                 }
                 pinTopBeforeRollback = pin.bounds().top
-                assertTrue(
-                    "Expected pin to move down from $originalPinTop: $pinTopBeforeRollback",
-                    pinTopBeforeRollback > originalPinTop,
-                )
+                val reason = "Expected pin to move down from $originalPinTop: $pinTopBeforeRollback"
+                assertTrue(reason, pinTopBeforeRollback > originalPinTop)
                 rollingBack = true
                 state.setOnIdle(initial)
             }
@@ -877,11 +869,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         }
     }
 
-    private fun assertClosesWithoutReopening(
-        target: SemanticsNodeInteraction,
-        hide: () -> Unit,
-        restore: () -> Unit,
-    ) {
+    private fun assertClosesWithoutReopening(target: Node, hide: () -> Unit, restore: () -> Unit) {
         hide()
         target.assertDoesNotExist()
         restore()
@@ -894,8 +882,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         setChatListContent(mutableStateOf(networkList(chat(MENU_CHAT_A, "Chat A"))), fontScale = 2f)
         longClickChat(MENU_CHAT_A)
         assertMissing("Rename", "Delete chat")
-        text("Manage chat").scrollAndAssertDisplayed().performClick()
-        assertMissing("Pin chat")
+        text("Manage chat").scrollAndAssertDisplayed().clickAndExpect { assertMissing("Pin chat") }
         assertDisplayed("Rename")
         text("Delete chat").scrollAndAssertDisplayed()
     }
@@ -907,8 +894,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
             val uiState = mutableStateOf(loaded.withUpdates(projectList = ProjectListUiState()))
             setChatListContent(uiState)
             longClickChat(MENU_CHAT_A)
-            text("Manage chat").performClick()
-            assertMissing("Move to project")
+            text("Manage chat").clickAndExpect { assertMissing("Move to project") }
             text("Delete chat").focus().assertIsFocused()
 
             uiState.setOnIdle(loaded)
@@ -921,8 +907,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         val uiState = mutableStateOf(networkList(chat(MENU_CHAT_A, " ")))
         setChatListContent(uiState)
         longClickChat(MENU_CHAT_A)
-        text("Manage chat").performClick()
-        assertDisplayedWithout("Rename", "Status")
+        text("Manage chat").clickAndExpect { assertDisplayedWithout("Rename", "Status") }
         uiState.setOnIdle(networkList(chat(MENU_CHAT_A, " \uFEFF ")))
         assertDisplayedWithout("Rename", "Status")
         uiState.setOnIdle(networkList(chat(MENU_CHAT_A, "Chat A")))
@@ -937,8 +922,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         val pin = text("Pin chat")
         longClickChat(MENU_CHAT_A)
         pin.assertIsDisplayed()
-        text("Manage chat").performClick()
-        assertDisplayed("Rename")
+        text("Manage chat").clickAndExpect { assertDisplayed("Rename") }
         assertClosesWithoutReopening(
             text("Rename"),
             {
@@ -961,7 +945,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         val chatActionsEnabled = mutableStateOf(true)
         val newChatEnabled = mutableStateOf(true)
         setChatListContent(uiState, chatActionsEnabled, newChatEnabled)
-        fun setAvailable(enabled: Boolean) = compose.runOnIdle {
+        fun setAvailable(enabled: Boolean) = onIdle {
             chatActionsEnabled.value = enabled
             newChatEnabled.value = enabled
         }
@@ -997,7 +981,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         for (filterState in listOf(archived, muted)) {
             uiState.setOnIdle(filterState)
             projectRow.swipeRight(100.dp)
-            compose.runOnIdle { assertTrue(newChats.isEmpty()) }
+            onIdle { assertTrue(newChats.isEmpty()) }
             longClickText("Research")
             newInProject.assertDoesNotExist()
             text("Restore project").assertDisplayedAndClick()
@@ -1012,7 +996,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         }
         longClickText("Research")
         newInProject.assertDisplayedAndClick()
-        compose.runOnIdle { assertEquals(listOf(MENU_PROJECT), newChats) }
+        onIdle { assertEquals(listOf(MENU_PROJECT), newChats) }
     }
 
     @Test
@@ -1039,8 +1023,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         val markAllRead = text("Mark all as read")
 
         fun openFilter() {
-            filter.performClick()
-            markAllRead.assertIsDisplayed()
+            filter.clickAndExpect { markAllRead.assertIsDisplayed() }
         }
         assertMissing(desc("Settings"), desc("More actions"))
         openFilter()
@@ -1072,13 +1055,12 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         }
         val popup = tag("workspace_popup")
         fun popupWindow() = testPopupWindows().single()
-        fun pressSystemBack() = compose.runOnIdle {
+        fun pressSystemBack() = onIdle {
             val window = popupWindow()
-            for (action in listOf(AndroidKeyEvent.ACTION_DOWN, AndroidKeyEvent.ACTION_UP)) {
-                assertTrue(
-                    window.dispatchKeyEvent(AndroidKeyEvent(action, AndroidKeyEvent.KEYCODE_BACK)),
-                )
-            }
+            for (action in
+                listOf(AndroidKeyEvent.ACTION_DOWN, AndroidKeyEvent.ACTION_UP)) assertTrue(
+                window.dispatchKeyEvent(AndroidKeyEvent(action, AndroidKeyEvent.KEYCODE_BACK)),
+            )
         }
         assertDisplayed("Filter")
         pressSystemBack()
@@ -1087,7 +1069,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         popup.assertDoesNotExist()
         page.setOnIdle(2)
         assertDisplayed("Filter")
-        compose.runOnIdle {
+        onIdle {
             val outside = MotionEvent.obtain(0, 0, MotionEvent.ACTION_OUTSIDE, 0f, 0f, 0)
             try {
                 assertTrue(popupWindow().dispatchTouchEvent(outside))
@@ -1177,12 +1159,9 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
                     withUpdates(threads = listOf(hidden), listPhase = Phase.Loading)
                 }
             },
-            {
-                uiState.update {
-                    withUpdates(threads = listOf(chatA), listPhase = Phase.Ready)
-                }
-            },
-        )
+        ) {
+            uiState.update { withUpdates(threads = listOf(chatA), listPhase = Phase.Ready) }
+        }
         // Disabling chat actions also closes an open DeleteChatDialog without reopening later.
         openDeleteConfirm()
         assertClosesWithoutReopening(confirmTitle, { chatActionsEnabled.setOnIdle(false) }) {
@@ -1214,17 +1193,13 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
                     onFailure = {},
                     initiallyInForeground = false,
                 )
-            val listState =
-                mutableStateOf(
-                    ChatListUiState(
-                        projectList =
-                            ProjectListUiState(
-                                rows = listOf(project()),
-                                phase = Phase.Loading,
-                                source = ChatListSource.Network,
-                            ),
-                    ),
+            val projectListUiState =
+                ProjectListUiState(
+                    rows = listOf(project()),
+                    phase = Phase.Loading,
+                    source = ChatListSource.Network,
                 )
+            val listState = mutableStateOf(ChatListUiState(projectList = projectListUiState))
             val showChatList = mutableStateOf(true)
             val confirmingProjectDelete = mutableStateOf<String?>(MENU_PROJECT)
             compose.setOkouContent {
@@ -1260,7 +1235,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
                 deleteProject,
                 {
                     showChatList.setOnIdle(false)
-                    compose.runOnIdle { assertNull(confirmingProjectDelete.value) }
+                    onIdle { assertNull(confirmingProjectDelete.value) }
                 },
             ) {
                 showChatList.setOnIdle(true)
@@ -1310,7 +1285,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         state.setOnIdle(networkList(chat(MENU_CHAT_A, "Old", archived = true)))
         assertDisplayedWithout("Your inbox is empty", "Your chats will appear here.")
         text("Show archived chats").performClick()
-        compose.runOnIdle { assertEquals(listOf(ChatListFilter.Archived), filters) }
+        onIdle { assertEquals(listOf(ChatListFilter.Archived), filters) }
     }
 
     @Test
@@ -1325,7 +1300,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         val showAll = text("Show all chats")
         assertEquals(boundsOf(MENU_CHAT_A).bottom, showAll.displayedBounds().top)
         showAll.performClick()
-        compose.runOnIdle { assertEquals(listOf(ChatListFilter.Inbox), filters) }
+        onIdle { assertEquals(listOf(ChatListFilter.Inbox), filters) }
         state.setOnIdle(networkList(chat(MENU_CHAT_A, "Current")))
         showAll.assertDoesNotExist()
     }
@@ -1358,7 +1333,7 @@ internal abstract class ChatListInteractionFixture : ContentComposeFixture() {
 
     protected fun boundsOf(id: String) = chatNode(id).bounds()
 
-    protected fun SemanticsNodeInteraction.tap() = performTouchInput { click() }
+    protected fun Node.tap() = performTouchInput { click() }
 
     protected fun listTop() = chatList().bounds().top
 
@@ -1383,32 +1358,23 @@ internal abstract class ChatListInteractionFixture : ContentComposeFixture() {
      * its width, so the release commits the first action. A [distance] drags that far from the
      * centre.
      */
-    private fun SemanticsNodeInteraction.swipeHorizontal(
-        direction: Float,
-        distance: Dp?,
-        durationMillis: Long?,
-    ) = performTouchInput {
-        val edge = if (direction < 0f) centerRight else centerLeft
-        val start = if (distance == null) edge + Offset(8.dp.toPx() * direction, 0f) else center
-        val reach = distance?.toPx() ?: (width * FULL_SWIPE_SHARE)
-        val end = start + Offset(reach * direction, 0f)
-        if (durationMillis != null) swipe(start, end, durationMillis = durationMillis)
-        else swipe(start, end)
-    }
+    private fun Node.swipeHorizontal(direction: Float, distance: Dp?, durationMillis: Long?) =
+        performTouchInput {
+            val edge = if (direction < 0f) centerRight else centerLeft
+            val start = if (distance == null) edge + Offset(8.dp.toPx() * direction, 0f) else center
+            val reach = distance?.toPx() ?: (width * FULL_SWIPE_SHARE)
+            val end = start + Offset(reach * direction, 0f)
+            if (durationMillis != null) swipe(start, end, durationMillis = durationMillis)
+            else swipe(start, end)
+        }
 
-    protected fun SemanticsNodeInteraction.swipeLeft(
-        distance: Dp? = null,
-        durationMillis: Long? = null,
-    ) = swipeHorizontal(-1f, distance, durationMillis)
+    protected fun Node.swipeLeft(distance: Dp? = null, durationMillis: Long? = null) =
+        swipeHorizontal(-1f, distance, durationMillis)
 
-    protected fun SemanticsNodeInteraction.swipeRight(
-        distance: Dp? = null,
-        durationMillis: Long? = null,
-    ) = swipeHorizontal(1f, distance, durationMillis)
+    protected fun Node.swipeRight(distance: Dp? = null, durationMillis: Long? = null) =
+        swipeHorizontal(1f, distance, durationMillis)
 
-    protected fun <T> MutableState<T>.setOnIdle(newValue: T): Unit = onIdle {
-        value = newValue
-    }
+    protected fun <T> MutableState<T>.setOnIdle(newValue: T): Unit = onIdle { value = newValue }
 
     protected fun MutableState<ChatListUiState>.update(
         transform: ChatListUiState.() -> ChatListUiState,
@@ -1469,11 +1435,7 @@ internal abstract class ChatListInteractionFixture : ContentComposeFixture() {
             confirmedAt = 100L,
             source = ChatListSource.Network,
             projectList =
-                ProjectListUiState(
-                    rows = listOf(project()),
-                    phase = Phase.Ready,
-                    source = ChatListSource.Network,
-                ),
+                ProjectListUiState(listOf(project()), Phase.Ready, source = ChatListSource.Network),
         )
 
     protected fun archivedPair(extraRows: Int = 0) =
@@ -1625,9 +1587,8 @@ internal abstract class ChatListInteractionFixture : ContentComposeFixture() {
         )
         val outgoing = chatNode(MENU_CHAT_A)
         val neighbor = chatNode(MENU_CHAT_B)
-        if (scrollToPin) {
+        if (scrollToPin)
             assertEquals(chatList().performScrollToIndex(2).bounds().top, outgoing.bounds().top)
-        }
         val outgoingBounds = outgoing.bounds()
         val originalTop = neighbor.bounds().top
         // As on iOS, no line parts the pins from the rest; the pin on each row marks them. Their
@@ -1657,9 +1618,7 @@ internal abstract class ChatListInteractionFixture : ContentComposeFixture() {
             swipeAndTrackNextRow(first = MENU_CHAT_C, interruptAt = 5) { advance ->
                 second.swipeLeft(durationMillis = 48)
                 advance(framesBeforeRollback)
-                onIdle {
-                    state.setArchived(MENU_CHAT_C, initial.filter == ChatListFilter.Archived)
-                }
+                onIdle { state.setArchived(MENU_CHAT_C, initial.filter == ChatListFilter.Archived) }
             }
         if (!expectReturn) assertSmoothClose(positions, target)
         else {
@@ -1803,14 +1762,12 @@ internal abstract class ChatListInteractionFixture : ContentComposeFixture() {
         }
         CompositionLocalProvider(*outer.toTypedArray()) {
             OkouTheme {
-                if (platformScale != null) {
+                if (platformScale != null)
                     CompositionLocalProvider(
                         LocalPlatformAnimationScale provides platformScale,
                         content = content,
                     )
-                } else {
-                    content()
-                }
+                else content()
             }
         }
     }

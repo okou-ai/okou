@@ -41,7 +41,6 @@ import { artifactDetailPreview } from "./artifact-catalog-preview.ts";
 import { createArtifactLibraryViewport } from "./artifact-library-viewport.ts";
 import { artifactCatalogRevision$ } from "../artifact-deletion.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
-import { pageSignal$ } from "../page-signal.ts";
 import {
   artifactFavoritesEnabled$,
   artifactFavoritesRevision$,
@@ -200,8 +199,8 @@ interface CatalogList {
 
 interface CatalogPagingOperation {
   readonly identity: CatalogIdentity;
-  readonly request: Promise<void>;
-  readonly result: PromiseSettledResult<void> | null;
+  /** A failed page keeps its place until an explicit retry. */
+  readonly request: Promise<void> | null;
 }
 
 function catalogArtifact(
@@ -333,7 +332,11 @@ export interface ArtifactCatalogViewSignals extends ArtifactCatalogSelection {
   readonly loadThroughArtifact$: Command<Promise<void>, [string, AbortSignal]>;
 }
 
-export interface ArtifactCatalogSignals extends ArtifactCatalogViewSignals {
+export interface ArtifactCatalogSignals extends Omit<
+  ArtifactCatalogViewSignals,
+  "reload$"
+> {
+  readonly reload$: Command<void, [AbortSignal]>;
   readonly libraryResults$: Computed<
     Promise<{
       readonly artifacts: readonly CatalogArtifactSignal[];
@@ -344,16 +347,25 @@ export interface ArtifactCatalogSignals extends ArtifactCatalogViewSignals {
     }>
   >;
   readonly collection$: Computed<ArtifactLibraryCollection>;
-  readonly setCollection$: Command<void, [ArtifactLibraryCollection]>;
+  readonly setCollection$: Command<
+    void,
+    [ArtifactLibraryCollection, AbortSignal]
+  >;
   readonly selectedCategory$: Computed<ArtifactCatalogCategory | null>;
-  readonly setCategory$: Command<void, [ArtifactCatalogCategory | null]>;
+  readonly setCategory$: Command<
+    void,
+    [ArtifactCatalogCategory | null, AbortSignal]
+  >;
   readonly selectedKind$: Computed<ArtifactCatalogKind | null>;
   readonly search$: Computed<string>;
   readonly isSearchQuery$: Computed<boolean>;
   readonly firstPage$: Computed<Promise<CatalogList>>;
   readonly setSearch$: Command<Promise<void>, [string, AbortSignal]>;
   readonly direction$: Computed<ArtifactCatalogDirection>;
-  readonly setDirection$: Command<void, [ArtifactCatalogDirection]>;
+  readonly setDirection$: Command<
+    void,
+    [ArtifactCatalogDirection, AbortSignal]
+  >;
   readonly initializeQuery$: Command<void, [ArtifactCatalogQuery, AbortSignal]>;
   readonly cancelQuery$: Command<void, []>;
 }
@@ -777,11 +789,7 @@ function createCatalogPagingSignals({
     if (!operation || operation.identity !== get(identity$)) {
       return "idle";
     }
-    return operation.result === null
-      ? "loading"
-      : operation.result.status === "rejected"
-        ? "error"
-        : "idle";
+    return operation.request ? "loading" : "error";
   });
   const resetPages$ = command(({ set }) => {
     set(internalLoaded$, null);
@@ -857,30 +865,32 @@ function createCatalogPagingSignals({
       signal.throwIfAborted();
       const identity = get(identity$);
       const previous = get(operation$);
-      if (previous?.identity === identity && previous.result === null) {
+      if (previous?.identity === identity && previous.request) {
         await previous.request;
         signal.throwIfAborted();
         return;
       }
-      const operation: CatalogPagingOperation = {
+      const operation = {
         identity,
         request: set(loadPage$, identity, signal),
-        result: null,
       };
       set(operation$, operation);
-      const [result] = await Promise.allSettled([operation.request]);
-      if (signal.aborted) {
-        if (get(operation$) === operation) {
-          set(operation$, null);
-        }
-        signal.throwIfAborted();
-      }
+      using _paging = {
+        [Symbol.dispose]() {
+          // Only the owner can release this cursor. Cancellation leaves it
+          // available for scrolling again. A failed load needs a manual retry.
+          if (get(operation$) === operation) {
+            set(
+              operation$,
+              signal.aborted ? null : { identity, request: null },
+            );
+          }
+        },
+      };
+      await operation.request;
+      signal.throwIfAborted();
       if (get(operation$) === operation) {
-        set(operation$, { ...operation, result });
-      }
-      if (result.status === "rejected") {
-        const reason: unknown = result.reason;
-        throw reason;
+        set(operation$, null);
       }
     },
   );
@@ -1200,16 +1210,21 @@ function createCatalogTab(
         return;
       }
       prefetchSignal = signal;
-      const [result] = await Promise.allSettled([
-        get(source.firstPage$),
-      ]).finally(() => {
+      using _prefetch = {
+        [Symbol.dispose]() {
+          if (prefetchSignal === signal) {
+            prefetchSignal = undefined;
+            // Once active the page owns the failure and exposes its Retry.
+            // Otherwise discard this cached rejection on the next activation.
+            retryFirstPage ||= !activeSignal;
+          }
+        },
+      };
+      await get(source.firstPage$);
+      signal.throwIfAborted();
+      if (prefetchSignal === signal) {
         prefetchSignal = undefined;
-      });
-      if (signal.aborted) {
-        retryFirstPage ||= result.status === "rejected" && !activeSignal;
-        return;
       }
-      retryFirstPage ||= result.status === "rejected" && !activeSignal;
     }),
     activate$: command(({ set }, signal: AbortSignal) => {
       const active = set(resetActive$, signal);
@@ -1328,14 +1343,15 @@ function createCatalogTabs(
       active: AbortSignal,
       page: AbortSignal,
     ) => {
-      if (!(await get(artifactFavoritesEnabled$)) || active.aborted) {
+      const enabled = await get(artifactFavoritesEnabled$);
+      active.throwIfAborted();
+      if (!enabled) {
         return;
       }
-      // Let the current catalog request finish before adding background work.
-      const [loaded] = await Promise.allSettled([get(tab.view.artifacts$)]);
-      if (loaded.status !== "fulfilled" || active.aborted) {
-        return;
-      }
+      // The foreground list owns its failure UI. A failed or retired list
+      // must not start speculative reads on another tab.
+      await get(tab.view.artifacts$);
+      active.throwIfAborted();
       const target = get(tabs$).find(({ filter }) => {
         return (
           filter.collection === "favorites" &&
@@ -1451,15 +1467,26 @@ export function createArtifactCatalogSignals(): ArtifactCatalogSignals {
     set(selection.refreshArtifactPreviews$);
     set(source.invalidate$);
   });
-  const setCategory$ = command(
-    ({ get, set }, category: ArtifactCatalogCategory | null) => {
+  const setCollection$: ArtifactCatalogSignals["setCollection$"] = command(
+    ({ get, set }, collection, signal) => {
+      if (get(library.collection$) === collection) {
+        return;
+      }
+      set(deactivateTab$);
+      set(library.setCollection$, collection);
+      set(source.kind$, null);
+      set(activateTab$, signal);
+    },
+  );
+  const setCategory$: ArtifactCatalogSignals["setCategory$"] = command(
+    ({ get, set }, category, signal) => {
       if (get(source.category$) === category && get(source.kind$) === null) {
         return;
       }
       set(deactivateTab$);
       set(source.category$, category);
       set(source.kind$, null);
-      set(activateTab$, get(pageSignal$));
+      set(activateTab$, signal);
     },
   );
   const setSearch$ = command(
@@ -1482,32 +1509,22 @@ export function createArtifactCatalogSignals(): ArtifactCatalogSignals {
       await update;
     },
   );
-  const setDirection$ = command(
-    ({ get, set }, direction: ArtifactCatalogDirection) => {
+  const setDirection$: ArtifactCatalogSignals["setDirection$"] = command(
+    ({ get, set }, direction, signal) => {
       if (get(library.direction$) === direction) {
         return;
       }
       set(deactivateTab$);
       set(library.setDirection$, direction);
-      set(library.restartRequests$, get(pageSignal$));
-      set(activateTab$, get(pageSignal$));
+      set(library.restartRequests$, signal);
+      set(activateTab$, signal);
     },
   );
   return {
     ...selection,
     ...view,
     collection$: library.collection$,
-    setCollection$: command(
-      ({ get, set }, collection: ArtifactLibraryCollection) => {
-        if (get(library.collection$) === collection) {
-          return;
-        }
-        set(deactivateTab$);
-        set(library.setCollection$, collection);
-        set(source.kind$, null);
-        set(activateTab$, get(pageSignal$));
-      },
-    ),
+    setCollection$,
     selectedCategory$: computed((get) => {
       return get(source.category$);
     }),
@@ -1547,11 +1564,14 @@ export function createArtifactCatalogSignals(): ArtifactCatalogSignals {
       set(library.cancel$);
       set(searchQueryIdentity$, null);
     }),
-    reload$: command(({ get, set }) => {
+    reload$: command(({ set }, signal: AbortSignal) => {
+      if (signal.aborted) {
+        return;
+      }
       set(deactivateTab$);
-      set(library.restartRequests$, get(pageSignal$));
+      set(library.restartRequests$, signal);
       set(reloadCatalog$);
-      set(activateTab$, get(pageSignal$));
+      set(activateTab$, signal);
     }),
   };
 }

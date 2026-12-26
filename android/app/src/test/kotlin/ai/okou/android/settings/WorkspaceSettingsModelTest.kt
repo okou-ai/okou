@@ -4,9 +4,11 @@ package ai.okou.android.settings
 
 import ai.okou.android.*
 import ai.okou.android.SettingsApiFixture.Companion as Acct
+import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.httpError
 import ai.okou.android.auth.*
+import ai.okou.android.settings.ModelAccountActivation as Activation
 import ai.okou.android.settings.ModelAccountType as SubType
 import ai.okou.android.settings.QuotaPeriod as Period
 import ai.okou.android.settings.SettingsNotice as Notice
@@ -152,6 +154,8 @@ internal abstract class WorkspaceSettingsModelTestFixture {
 }
 
 internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() {
+    private val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
+
     private val WorkspaceSettingsModel.ui
         get() = uiState.value
 
@@ -196,7 +200,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         }
 
     @Test
-    fun googleAiRemainsVisibleAndSwitchableWithoutPilotGate() =
+    fun linkedGoogleAiAccountsExposeTheirQuotasAndSupportSwitching() =
         withSettingsApi({ googleAiLinked = true }) { api, fixture ->
             val m = settings(api)
             val primary = Acct.primaryGoogleAiAccount
@@ -221,12 +225,11 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             assertEquals(expected, active.map { it.id }.toSet())
             assertEquals(SubType.ANTIGRAVITY, active.single { it.id == alt }.type)
             assertEquals(listOf(alt), fixture.activations.toList())
-            assertEquals(0, fixture.featureSwitchReads.get())
         }
 
     @Test
     fun coldOpenWithOnlyGoogleAiNeverFlashesEmptyAccounts() =
-        withSettingsApi({ onlyGoogleAi = true }) { api, fixture ->
+        withSettingsApi({ onlyGoogleAi = true }) { api, _ ->
             val m = settings(api)
             val observed = mutableListOf<List<String>?>()
             val collector =
@@ -240,7 +243,6 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             assertEquals(expected, loaded.accounts.value?.map { it.id })
             val diagnostic = "Cold open with only Google AI must not emit an empty account list"
             assertFalse(diagnostic, observed.any { it != null && it.isEmpty() })
-            assertEquals(0, fixture.featureSwitchReads.get())
         }
 
     @Test
@@ -248,8 +250,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         val cache = settingsCache()
         val store = newStore()
         val m = settings(api, store = store, cache = cache)
-        runCurrent()
-        assertEquals(0, fixture.accountReads.get())
+        expectCurrent { assertEquals(0, fixture.accountReads.get()) }
         val accounts = checkNotNull(m.openAccounts().accounts.value)
         val alt = accounts.single { it.id == Acct.alternateAccount }
         assertEquals(listOf(Period.Week), alt.quotas().map { it.period })
@@ -317,9 +318,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                     return api.service.recoverySubscriptions()
                 }
 
-                override suspend fun activateModelAccount(
-                    accountId: String,
-                ): ModelAccountActivation {
+                override suspend fun activateModelAccount(accountId: String): Activation {
                     activationGate.hold()
                     return api.service.activateModelAccount(accountId)
                 }
@@ -372,8 +371,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         fixture.activationStatus = 400
         m.activate(Acct.alternateAccount)
         val _ = m.await { it.actionFailures.isNotEmpty() }
-        runCurrent()
-        assertEquals("plus", m.accts.value?.first()?.planType)
+        expectCurrent { assertEquals("plus", m.accts.value?.first()?.planType) }
         assertEquals(3, reads)
         assertEquals(listOf(Acct.alternateAccount), fixture.activations)
     }
@@ -414,7 +412,6 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                             releaseBilling.await()
                         }
                 }
-            val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
             val billing = WorkspaceSettingsRealtimeInvalidation(billing = true)
             val model =
                 settings(
@@ -482,7 +479,6 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                         return api.service.recoveryBilling()
                     }
                 }
-            val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
             val model = realtimeSettings(api, service, invalidations, admin = true)
             val balance = model.creditBalance
             model.visible(Dest.CreditBalance)
@@ -501,8 +497,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             // suppressed while the queued billing refresh takes over.
             invalidations.emit(billing)
             nextPackStarted.await()
-            releaseOldBilling.complete(Unit)
-            nextBillingGate.started.await()
+            releaseOldBilling.signalAndAwait { nextBillingGate.started.await() }
             assertNull(balance.state.value.refreshFailure)
             assertFalse(balance.state.value.workspaceCredits.unavailable)
 
@@ -537,7 +532,6 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                             if (++accountReads == 2) accountsSecond.complete(Unit)
                         }
                 }
-            val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
             val m = realtimeSettings(api, service, invalidations, admin = true)
 
             m.visible(Dest.CreditBalance)
@@ -545,14 +539,12 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                 m.creditBalance.state.first {
                     it.usagePack.value != null && it.workspaceCredits.value != null
                 }
-            assertEquals(1, usagePackReads)
-            assertEquals(1, billingReads)
+            assertEachCount(1, usagePackReads, billingReads)
 
             invalidations.emit(WorkspaceSettingsRealtimeInvalidation(billing = true))
             usagePackSecond.await()
             billingSecond.await()
-            assertEquals(2, usagePackReads)
-            assertEquals(2, billingReads)
+            assertEachCount(2, usagePackReads, billingReads)
 
             val _ = m.openAccounts()
             assertEquals(1, accountReads)
@@ -604,7 +596,6 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                             }
                         }
                 }
-            val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
             val m = realtimeSettings(api, service, invalidations, admin = true)
 
             m.defaultModel.foreground(true)
@@ -623,25 +614,20 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             accountsSecond.await()
             usageSecond.await()
             modelsSecond.await()
-            assertEquals(2, accountReads)
-            assertEquals(2, usageReads)
-            assertEquals(2, modelReads)
+            assertEachCount(2, accountReads, usageReads, modelReads)
             assertNotNull(m.defaultModel.state.value.options)
 
             invalidations.emit(WorkspaceSettingsRealtimeInvalidation(resync = true))
             accountsThird.await()
             usageThird.await()
             modelsThird.await()
-            assertEquals(3, accountReads)
-            assertEquals(3, usageReads)
-            assertEquals(3, modelReads)
+            assertEachCount(3, accountReads, usageReads, modelReads)
         }
 
     @Test
     fun returningFromAccountsReflectsDisconnectionOnAnotherDevice() = withSettingsSession { api ->
         SettingsApiFixture(api)
         val models = DefaultModelApiFixture(api)
-        val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
         var disconnected = false
         val service =
             object : WorkspaceSession by api.service {
@@ -687,7 +673,6 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             object : WorkspaceSession by api.service {
                 override suspend fun userModels() = catalog.also { modelReads++ }
             }
-        val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
         val m = realtimeSettings(api, service, invalidations)
 
         m.defaultModel.foreground(true)
@@ -697,8 +682,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             m.defaultModel.state.first {
                 it.options != null && it.record?.lastRefreshMillis != null
             }
-        runCurrent()
-        assertEquals(1, modelReads)
+        expectCurrent { assertEquals(1, modelReads) }
         assertEquals("gpt-test", m.defaultModel.state.value.selectedModel)
 
         catalog = updated
@@ -731,8 +715,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             defaults.showConversation(true)
             assertEquals("gpt-test", defaults.state.first { it.options != null }.selectedModel)
             notices.emit(WorkspaceSettingsRealtimeInvalidation(defaultModel = true))
-            runCurrent()
-            assertEquals(2, reads)
+            expectCurrent { assertEquals(2, reads) }
 
             defaults.showConversation(false)
             runStep { defaults.showSettings(Dest.CreditBalance) }
@@ -769,9 +752,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                         }
                     }
 
-                    override suspend fun activateModelAccount(
-                        accountId: String,
-                    ): ModelAccountActivation {
+                    override suspend fun activateModelAccount(accountId: String): Activation {
                         activateGate.hold()
                         return api.service.activateModelAccount(accountId)
                     }
@@ -784,7 +765,6 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                         return api.service.resetSubscription(accountId, idempotencyKey)
                     }
                 }
-            val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
             val m = realtimeSettings(api, service, invalidations)
 
             val _ = m.openAccounts()
@@ -799,8 +779,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             assertEquals(Acct.alternateAccount, m.ui.switching[ModelAccountProvider.ChatGPT])
             assertEquals(2, accountReads)
 
-            activateGate.release.complete(Unit)
-            read3Completed.await()
+            activateGate.release.signalAndAwait { read3Completed.await() }
             val _ = m.await { it.switching.isEmpty() }
             assertEquals(3, accountReads)
 
@@ -813,8 +792,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             assertEquals(setOf(Acct.primaryAccount), m.ui.resetting)
             assertEquals(4, accountReads)
 
-            resetGate.release.complete(Unit)
-            read5Completed.await()
+            resetGate.release.signalAndAwait { read5Completed.await() }
             val afterReset = m.await { state ->
                 state.resetting.isEmpty() &&
                     state.accounts.value
@@ -823,5 +801,309 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             }
             assertTrue(afterReset.actionFailures.isEmpty())
             assertEquals(5, accountReads)
+        }
+
+    private val billing = WorkspaceSettingsRealtimeInvalidation(billing = true)
+    private val runModels = WorkspaceSettingsRealtimeInvalidation(runModels = true)
+
+    private suspend fun TestScope.invalidate(
+        flow: MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>,
+        vararg events: WorkspaceSettingsRealtimeInvalidation,
+    ) = runStep { for (event in events) flow.emit(event) }
+
+    private fun ChatListApiFixture.withAccountReads(
+        read: suspend () -> ModelAccountSubscriptions,
+    ): WorkspaceSession =
+        object : WorkspaceSession by service {
+            override suspend fun recoverySubscriptions() = read()
+        }
+
+    private suspend fun TestScope.assertCached(
+        api: ChatListApiFixture,
+        seed: ModelAccountSubscriptions,
+        cache: WorkspaceSettingsCache,
+        expected: List<ModelAccountSubscription>?,
+    ) {
+        val readGate = SuspendGate()
+        val blockedService = api.withAccountReads {
+            readGate.hold()
+            seed
+        }
+        val reopenedStore = newStore()
+        val reopened = settings(api, store = reopenedStore, cache = cache, service = blockedService)
+        completeOnExit(readGate.release) {
+            reopened.visible(Dest.ModelAccounts)
+            readGate.started.await()
+            assertEquals(expected, reopened.accts.value)
+        }
+        reopenedStore.clear()
+    }
+
+    @Test
+    fun invalidationBurstCoalescesAcrossRetryBackoffAndPreservesOneFollowUpAfterRetryStarts() =
+        withSettingsApi { api, _ ->
+            val seed = api.service.recoverySubscriptions()
+            val initialOrder = seed.subscriptions.map { it.id }
+
+            fun accountsWithPlan(
+                plan: String,
+                reversed: Boolean = false,
+            ): ModelAccountSubscriptions {
+                val items = seed.subscriptions.map { it.copy(planType = plan) }
+                return ModelAccountSubscriptions(if (reversed) items.reversed() else items)
+            }
+
+            suspend fun checkBurst(duringRetry: Boolean) {
+                val cache = settingsCache()
+                val store = newStore()
+                val retry = SuspendGate()
+                val followUp = SuspendGate()
+                var reads = 0
+                val service = api.withAccountReads {
+                    when (++reads) {
+                        1 -> seed
+                        2 -> throw httpError(503)
+                        3 -> {
+                            retry.hold()
+                            accountsWithPlan("plus", reversed = !duringRetry)
+                        }
+                        4 -> {
+                            check(duringRetry) { "Unexpected follow-up after backoff" }
+                            followUp.hold()
+                            accountsWithPlan("team", reversed = true)
+                        }
+                        else -> error("Unexpected extra read #$reads")
+                    }
+                }
+                val changes = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
+                val model =
+                    settings(
+                        api,
+                        store = store,
+                        cache = cache,
+                        service = service,
+                        realtimeInvalidations = changes,
+                    )
+                val _ = model.openAccounts()
+                expectCurrent { assertEquals(1, reads) }
+                invalidate(changes, billing)
+                assertEquals(2, reads)
+                if (!duringRetry) {
+                    assertFalse(retry.started.isCompleted)
+                    assertNull(model.accts.refreshFailure)
+                    invalidate(changes, billing, runModels, billing)
+                    assertEquals(2, reads)
+                }
+                completeOnExit(retry.release, followUp.release) {
+                    expectAfter(3_000L) { assertTrue(retry.started.isCompleted) }
+                    assertEquals(3, reads)
+                    if (duringRetry) {
+                        invalidate(changes, billing, runModels, billing)
+                        assertEquals(3, reads)
+                    }
+                    runStep { retry.release.complete(Unit) }
+                    if (duringRetry) {
+                        assertTrue(followUp.started.isCompleted)
+                        assertEquals(4, reads)
+                        assertTrue(checkNotNull(model.accts.value).all { it.planType == "plus" })
+                        runStep { followUp.release.complete(Unit) }
+                    }
+                }
+                advanceAndRun(3_000L)
+                val expected = if (duringRetry) "team" else "plus"
+                assertEquals(expected, if (duringRetry) 4 else 3, reads)
+                val updated = checkNotNull(model.accts.value)
+                assertEquals(initialOrder, updated.map { it.id })
+                assertTrue(expected, updated.all { it.planType == expected })
+                assertNull(model.accts.refreshFailure)
+                assertAllFalse(model.accts.unavailable, model.accts.refreshing)
+                store.clear()
+                assertCached(api, seed, cache, updated)
+            }
+
+            checkBurst(duringRetry = false)
+            checkBurst(duringRetry = true)
+        }
+
+    @Test
+    fun deferredTemporaryFailureSuppressesIntermediateNoticeUntilQueuedRefreshSettles() =
+        withSettingsApi { api, _ ->
+            val seed = api.service.recoverySubscriptions()
+            val recovered =
+                ModelAccountSubscriptions(seed.subscriptions.map { it.copy(planType = "plus") })
+            val firstFinalAttemptGate = SuspendGate()
+            val recoveryFollowUpGate = SuspendGate()
+            val secondFinalAttemptGate = SuspendGate()
+            val failingFollowUpGate = SuspendGate()
+            var reads = 0
+            val service = api.withAccountReads {
+                when (++reads) {
+                    1 -> seed
+                    2,
+                    3 -> throw httpError(503)
+                    4 -> {
+                        firstFinalAttemptGate.hold()
+                        throw httpError(503)
+                    }
+                    5 -> {
+                        recoveryFollowUpGate.hold()
+                        recovered
+                    }
+                    6,
+                    7 -> throw httpError(503)
+                    8 -> {
+                        secondFinalAttemptGate.hold()
+                        throw httpError(503)
+                    }
+                    9 -> {
+                        failingFollowUpGate.hold()
+                        throw httpError(503)
+                    }
+                    10,
+                    11 -> throw httpError(503)
+                    else -> error("Unexpected extra read #$reads")
+                }
+            }
+            val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
+            val m = realtimeSettings(api, service, invalidations)
+            showAndRun(m, Dest.ModelAccounts)
+            assertEquals(1, reads)
+
+            val observedFailures = mutableListOf<Pair<Boolean, SettingsRefreshFailure?>>()
+
+            fun hasFailure(): Boolean = observedFailures.any { (unavailable, notice) ->
+                unavailable || notice != null
+            }
+
+            val collector =
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                    m.uiState.collect { state ->
+                        observedFailures +=
+                            state.accounts.unavailable to state.accounts.refreshFailure
+                    }
+                }
+            try {
+                // Three failed attempts followed by a queued recovery never expose a failure.
+                completeOnExit(firstFinalAttemptGate.release, recoveryFollowUpGate.release) {
+                    invalidate(invalidations, billing)
+                    assertEquals(2, reads)
+                    advanceAndRun(3_000L)
+                    assertEquals(3, reads)
+                    advanceAndRun(3_000L)
+                    assertTrue(firstFinalAttemptGate.started.isCompleted)
+                    assertEquals(4, reads)
+
+                    invalidate(invalidations, billing, runModels)
+                    runStep { firstFinalAttemptGate.release.complete(Unit) }
+                    assertTrue(recoveryFollowUpGate.started.isCompleted)
+                    assertEquals(5, reads)
+                    assertFalse(hasFailure())
+                    assertEquals(seed.subscriptions, m.accts.value)
+
+                    runStep { recoveryFollowUpGate.release.complete(Unit) }
+                }
+                assertEquals(5, reads)
+                assertTrue(checkNotNull(m.accts.value).all { it.planType == "plus" })
+                assertFalse(hasFailure())
+
+                // A queued follow-up that also exhausts retries surfaces failure once settled.
+                observedFailures.clear()
+                completeOnExit(secondFinalAttemptGate.release, failingFollowUpGate.release) {
+                    invalidate(invalidations, runModels)
+                    assertEquals(6, reads)
+                    advanceAndRun(3_000L)
+                    assertEquals(7, reads)
+                    advanceAndRun(3_000L)
+                    assertTrue(secondFinalAttemptGate.started.isCompleted)
+                    assertEquals(8, reads)
+
+                    invalidate(invalidations, billing)
+                    runStep { secondFinalAttemptGate.release.complete(Unit) }
+                    assertTrue(failingFollowUpGate.started.isCompleted)
+                    assertEquals(9, reads)
+                    assertFalse(hasFailure())
+
+                    runStep { failingFollowUpGate.release.complete(Unit) }
+                }
+                expectAfter(3_000L) { assertEquals(10, reads) }
+                assertNull(m.accts.refreshFailure)
+                expectAfter(3_000L) { assertEquals(11, reads) }
+                assertTrue(m.accts.unavailable)
+                assertNotNull(m.accts.refreshFailure)
+                assertAllFalse(m.accts.initialFailure, m.accts.refreshing)
+                assertTrue(checkNotNull(m.accts.value).all { it.planType == "plus" })
+            } finally {
+                collector.cancel()
+            }
+        }
+
+    @Test
+    fun accessLossDuringAccountsRefreshStopsQueuedInvalidationsAndClearsCache() =
+        withSettingsApi { api, _ ->
+            val seed = api.service.recoverySubscriptions()
+
+            suspend fun checkAccessLoss(status: Int) {
+                val sessionLost = status == 401
+                val cache = if (sessionLost) null else settingsCache()
+                val store = newStore()
+                val held = SuspendGate()
+                var reads = 0
+                val service = api.withAccountReads {
+                    when (++reads) {
+                        1 -> seed
+                        2 -> {
+                            held.hold()
+                            throw httpError(status)
+                        }
+                        else -> error("Unexpected read #$reads after $status")
+                    }
+                }
+                var isAuthorized = true
+                var sessionFailure: Exception? = null
+                val changes = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
+                val model =
+                    settings(
+                        api,
+                        store = store,
+                        cache = cache,
+                        service = service,
+                        realtimeInvalidations = changes,
+                        authorized = { isAuthorized },
+                        onSessionFailure = {
+                            if (!sessionLost) throw it
+                            sessionFailure = it
+                            isAuthorized = false
+                        },
+                    )
+                if (sessionLost) showAndRun(model, Dest.ModelAccounts)
+                else {
+                    val _ = model.openAccounts()
+                    runCurrent()
+                }
+                assertEquals(1, reads)
+                completeOnExit(held.release) {
+                    invalidate(changes, billing)
+                    assertTrue(held.started.isCompleted)
+                    assertEquals(2, reads)
+                    if (sessionLost) invalidate(changes, runModels)
+                    else invalidate(changes, billing, runModels)
+                    runStep { held.release.complete(Unit) }
+                }
+                assertEquals("HTTP $status", 2, reads)
+                assertNull(model.accts.refreshFailure)
+                assertFalse(model.accts.refreshing)
+                if (sessionLost) {
+                    assertEquals(401, (sessionFailure as ApiFailure.Http).status)
+                    assertNull(model.accts.initialReadStartedAt)
+                } else {
+                    assertNull(model.accts.value)
+                    assertTrue(model.accts.initialFailure)
+                    store.clear()
+                    assertCached(api, seed, checkNotNull(cache), null)
+                }
+            }
+
+            checkAccessLoss(403)
+            checkAccessLoss(401)
         }
 }

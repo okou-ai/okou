@@ -319,7 +319,7 @@ internal enum class ChatRunOutcome {
 
 /** Confirmed data belongs to the authorized workspace and survives leaving the destination. */
 class WorkflowModel(
-    service: WorkflowService,
+    private val service: WorkflowService,
     private val authorized: () -> Boolean,
     private val onFailure: (Exception) -> Unit,
     private val onRunAccepted: (String) -> Unit = {},
@@ -899,11 +899,7 @@ class WorkflowModel(
                             current.catalogFailure.whileReading(current.catalog != null),
                     )
             },
-            fetch = {
-                operations.workflows().mapNotNull {
-                    if (it.official == null) it.toCatalogItem() else null
-                }
-            },
+            fetch = service::visibleWorkflows,
             receive = ::publishCatalog,
             denied = repository::denyAccess,
             failure = {

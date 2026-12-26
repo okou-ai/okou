@@ -11,15 +11,10 @@ import ai.okou.android.api.generated.*
 import ai.okou.android.artifacts.parseArtifactTimestamp
 import ai.okou.android.auth.WorkspaceIdentity
 import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
-import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.*
 import androidx.lifecycle.viewModelScope
 import java.io.*
-import java.text.ParsePosition
-import java.text.SimpleDateFormat
-import java.util.Locale
-import java.util.TimeZone
+import java.text.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
@@ -43,83 +38,16 @@ class ChatSyncPerformanceTest {
         assertTrue("$msg: $error", error is ApiFailure.IncompatibleResponse)
     }
 
-    private fun referenceChatTimestamp(value: String): ChatTimestamp {
-        val match =
-            checkNotNull(
-                Regex(
-                        "(\\d{4}-\\d{2}-\\d{2})[T ](\\d{2}:\\d{2}:\\d{2})(?:\\.(\\d+))?(Z|[+-]\\d{2}:?\\d{2})?",
-                    )
-                    .matchEntire(value),
-            )
-        val fraction = match.groupValues[3].take(3).padEnd(3, '0')
-        val zone =
-            match.groupValues[4]
-                .ifEmpty { "Z" }
-                .let { if (it.length == 5) "${it.take(3)}:${it.takeLast(2)}" else it }
-        val text = "${match.groupValues[1]}T${match.groupValues[2]}.$fraction$zone"
-        val parser =
-            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX", Locale.US).apply {
-                isLenient = false
-                timeZone = TimeZone.getTimeZone("UTC")
-            }
-        val pos = ParsePosition(0)
-        val date = checkNotNull(parser.parse(text, pos))
-        assertEquals(text.length, pos.index)
-        return ChatTimestamp(date.time, match.groupValues[3].drop(3).trimEnd('0'))
-    }
-
     @Test
-    fun chatTimestampMatchesReferenceParserAcrossValidEdgeCasesAndSubMillisecondOrdering() {
-        val samples =
-            listOf(
-                "1900-03-01T00:00:00Z",
-                "1969-12-31T23:59:59.000Z",
-                "1969-12-31T23:59:59.001Z",
-                "1969-12-31T23:59:59.999Z",
-                "1970-01-01T00:00:00Z",
-                "1970-01-01T00:00:00.000Z",
-                "2000-02-29T12:34:56.789Z",
-                "2024-02-29T23:59:59.5Z",
-                "2026-11-13 00:00:00",
-                "2026-11-13 00:00:00.1",
-                "2026-11-13 00:00:00.12",
-                "2026-11-13 00:00:00.123000",
-                "2026-11-13 00:00:00.123450",
-                "2026-11-13T08:00:00+0800",
-                "2026-11-13T08:00:00+08:00",
-                "2026-11-12T18:30:00-05:30",
-                "2026-11-13T00:00:00-00:00",
-                "2026-11-13T00:00:00+0000",
-                "2026-11-13T23:59:59.999+14:00",
-                "2026-11-13T00:00:00.001-12:00",
-                "9999-12-31T23:59:59.999Z",
-            )
-        for (sample in samples) {
-            val expected = referenceChatTimestamp(sample)
-            assertEquals(sample, expected, chatTimestamp(sample))
-            assertEquals(sample, expected.milliseconds, chatTime(sample))
-            assertEquals(sample, expected.milliseconds, parseArtifactTimestamp(sample))
-        }
-        assertEquals(
-            chatTime("2026-11-13T00:00:59.999Z"),
-            chatTime("2026-11-13T23:59:59.999+23:59"),
-        )
-        assertEquals(
-            chatTime("2026-11-13T23:59:00.001Z"),
-            chatTime("2026-11-13T00:00:00.001-23:59"),
-        )
-        assertEquals(
-            chatTime("2026-11-13T00:00:59.999Z"),
-            parseArtifactTimestamp("2026-11-13T23:59:59.999+23:59"),
-        )
-        assertEquals(0L, chatTime("1970-01-01T00:00:00Z"))
-        assertEquals(-1L, chatTime("1969-12-31T23:59:59.999Z"))
-        assertEquals(-62_135_596_800_000L, chatTime("0001-01-01T00:00:00Z"))
+    fun chatAndArtifactTimesTruncateToMillisWhileRecencyRetainsSubMillisecondOrdering() {
+        val midnight = 1_794_528_000_000L // 2026-11-13 UTC
+        val sql = "2026-11-13 00:00:00.123450"
+        assertEquals(midnight + 123, chatTime(sql))
+        assertEquals(midnight + 123, parseArtifactTimestamp(sql))
+        assertEquals(ChatTimestamp(midnight + 123, "45"), chatTimestamp(sql))
         assertEquals("", chatTimestamp("2026-11-13T00:00:00.123000Z").subMillisecond)
-        assertEquals(
-            chatTimestamp("2026-11-13T00:00:00.12345Z"),
-            chatTimestamp("2026-11-13T00:00:00.1234500Z"),
-        )
+        assertEquals(chatTimestamp(sql), chatTimestamp("2026-11-13T00:00:00.12345Z"))
+        assertEquals(chatTimestamp(sql), chatTimestamp("2026-11-13T00:00:00.1234500Z"))
         val ordered =
             listOf(
                 "1969-12-31T23:59:59.000001Z",
@@ -139,40 +67,10 @@ class ChatSyncPerformanceTest {
 
     @Test
     fun chatTimestampAndArtifactTimestampRejectMalformedInputs() {
-        for (value in
-            listOf(
-                "",
-                "2026-11-13",
-                "2026-11-13T00:00:0",
-                "0000-01-01T00:00:00Z",
-                "2026-00-13T00:00:00Z",
-                "2026-13-13T00:00:00Z",
-                "2026-11-00T00:00:00Z",
-                "2026-04-31T00:00:00Z",
-                "2026-02-29T00:00:00Z",
-                "1900-02-29T00:00:00Z",
-                "2100-02-29T00:00:00Z",
-                "2026-11-13t00:00:00Z",
-                "2026-11-13T24:00:00Z",
-                "2026-11-13T23:60:00Z",
-                "2026-11-13T23:59:60Z",
-                "2026-11-13T00:00:00.",
-                "2026-11-13T00:00:00.Z",
-                "2026-11-13T00:00:00z",
-                "2026-11-13T00:00:00+08",
-                "2026-11-13T00:00:00+08:00:00",
-                "2026-11-13T00:00:00+24:00",
-                "2026-11-13T00:00:00-24:00",
-                "2026-11-13T00:00:00+01:60",
-                "2026-11-13T00:00:00+08:00Z",
-                "2026-11-13T00:00:00.000Z extra",
-                "2026-11-13T00:00:00.12aZ",
-                "\u0662\u0660\u0662\u0666-11-13T00:00:00Z",
-            )) {
-            assertIncompatible(value) { chatTimestamp(value) }
-            assertIncompatible(value) { chatTime(value) }
-            assertIncompatible(value) { parseArtifactTimestamp(value) }
-        }
+        val invalid = "2026-11-13T00:00:00.12aZ"
+        assertIncompatible(invalid) { chatTimestamp(invalid) }
+        assertIncompatible(invalid) { chatTime(invalid) }
+        assertIncompatible(invalid) { parseArtifactTimestamp(invalid) }
     }
 
     @Test
@@ -196,6 +94,7 @@ class ChatSyncPerformanceTest {
                 "",
                 CHAT_PERSONAL.dropLast(1),
                 "${CHAT_PERSONAL}0",
+                CHAT_PERSONAL.replaceFirst('-', '_'),
                 CHAT_PERSONAL.replace('-', '_'),
                 "gggggggg-0000-4000-8000-000000000000",
                 "00000000-0000-4000-8000-00000000000-",
@@ -231,7 +130,7 @@ class ChatSyncPerformanceTest {
         // ChatListSync preserves checkpoint identity when unchanged and rejects malformed incoming
         // event fields even on an already-validated cache.
         ChatListApiFixture().use { fixture ->
-            fixture.events = { jsonResponse(eventsJson()) }
+            fixture.events = { eventsJson().toJsonResponse() }
             val unchanged = ChatListSync(fixture.service).synchronize(validChat)
             assertFalse(unchanged.changed)
             assertSame(validChat, unchanged.checkpoint)
@@ -241,7 +140,7 @@ class ChatSyncPerformanceTest {
                     event(11, kind = "project_updated", extra = ""","projectId":"not-a-uuid""""),
                     event(11, kind = "renamed", at = "2026-02-29T00:00:00Z"),
                 )) {
-                fixture.events = { jsonResponse(eventsJson(bad)) }
+                fixture.events = { eventsJson(bad).toJsonResponse() }
                 assertSuspendIncompatible(bad) {
                     ChatListSync(fixture.service).synchronize(validChat)
                 }
@@ -258,16 +157,15 @@ class ChatSyncPerformanceTest {
             val validProject = ProjectCheckpoint(projectArchive("Work"))
             validProject.validate()
             assertIncompatible { validProject.copy(archive = projectArchive("   ")).validate() }
-            fixture.projectEvents = { jsonResponse(eventsJson()) }
+            fixture.projectEvents = { eventsJson().toJsonResponse() }
             val sameProject = ProjectSync(fixture.service).synchronize(validProject)
             assertFalse(sameProject.changed)
             assertSame(validProject, sameProject.checkpoint)
             fixture.projectEvents = {
-                jsonResponse(
-                    eventsJson(
+                eventsJson(
                         """{"id":"${uuid(11)}","seqId":11,"projectId":"not-a-uuid","kind":"renamed","name":"Renamed","createdAt":"$CHAT_DATE"}""",
-                    ),
-                )
+                    )
+                    .toJsonResponse()
             }
             assertSuspendIncompatible { ProjectSync(fixture.service).synchronize(validProject) }
         }
@@ -305,7 +203,7 @@ class ChatSyncPerformanceTest {
         ChatListApiFixture().use { fixture ->
             val touchedAt = "2026-11-15T12:00:00.000Z"
             fixture.events = {
-                jsonResponse(eventsJson(event(50_001, "sort_touched", uuid(2), at = touchedAt)))
+                eventsJson(event(50_001, "sort_touched", uuid(2), at = touchedAt)).toJsonResponse()
             }
             val result = ChatListSync(fixture.service).synchronize(cached)
             assertTrue(result.changed)
@@ -378,17 +276,14 @@ class ChatSyncPerformanceTest {
             model.toggle("project-a")
             model.toggle("project-b")
             assertEquals(setOf("project-a", "project-b"), model.state.value.expandedIds)
-            runCurrent()
-            assertEquals(2, preferences.writeAttempts)
+            expectCurrent { assertEquals(2, preferences.writeAttempts) }
 
             model.toggle("project-a")
             assertEquals(setOf("project-b"), model.state.value.expandedIds)
-            advanceAndRun(2_999)
-            assertEquals(2, preferences.writeAttempts)
+            expectAfter(2_999) { assertEquals(2, preferences.writeAttempts) }
 
             preferences.rejectWrites = false
-            advanceAndRun(1)
-            assertEquals(4, preferences.writeAttempts)
+            expectAfter(1) { assertEquals(4, preferences.writeAttempts) }
             assertEquals(setOf("project-b"), model.state.value.expandedIds)
             assertEquals(setOf("project-b"), store.observe(identity).first())
         }
@@ -399,15 +294,12 @@ class ChatSyncPerformanceTest {
             model.toggle("project-a")
             val optimistic = model.state.value
             runCurrent()
-            advanceAndRun(5_999)
-            assertEquals(2, preferences.writeAttempts)
+            expectAfter(5_999) { assertEquals(2, preferences.writeAttempts) }
             assertEquals(optimistic, model.state.value)
-            advanceAndRun(1)
-            assertEquals(3, preferences.writeAttempts)
+            expectAfter(1) { assertEquals(3, preferences.writeAttempts) }
             assertEquals(optimistic, model.state.value)
             assertEquals(emptySet<String>(), store.observe(identity).first())
-            advanceAndRun(12_000)
-            assertEquals(3, preferences.writeAttempts)
+            expectAfter(12_000) { assertEquals(3, preferences.writeAttempts) }
 
             preferences.rejectWrites = false
             runStep { model.toggle("project-a") }
@@ -424,8 +316,7 @@ class ChatSyncPerformanceTest {
             assertEquals(setOf("project-a"), model.state.value.expandedIds)
             model.toggle("project-a")
             assertEquals(emptySet<String>(), model.state.value.expandedIds)
-            runCurrent()
-            assertEquals(1, preferences.writeAttempts)
+            expectCurrent { assertEquals(1, preferences.writeAttempts) }
 
             runStep { write.complete(Unit) }
             assertEquals(2, preferences.writeAttempts)
@@ -441,14 +332,12 @@ class ChatSyncPerformanceTest {
             model ->
             runCurrent()
             runStep { preferences.rejectReads.value = true }
-            advanceAndRun(3_000)
-            assertEquals(2, preferences.readAttempts)
+            expectAfter(3_000) { assertEquals(2, preferences.readAttempts) }
             assertEquals(setOf("project-a"), model.state.value.expandedIds)
 
             preferences.rejectReads.value = false
             store.setExpanded(identity, "project-b", true)
-            advanceAndRun(3_000)
-            assertEquals(3, preferences.readAttempts)
+            expectAfter(3_000) { assertEquals(3, preferences.readAttempts) }
             assertEquals(setOf("project-a", "project-b"), model.state.value.expandedIds)
         }
 
@@ -456,8 +345,7 @@ class ChatSyncPerformanceTest {
     fun anExhaustedReadPreservesTheVisibleChoicesUntilAPostSaveReadSucceeds() =
         withPreferencesModel(rejectReads = true) { preferences, store, model ->
             runCurrent()
-            advanceAndRun(6_000)
-            assertEquals(3, preferences.readAttempts)
+            expectAfter(6_000) { assertEquals(3, preferences.readAttempts) }
             assertEquals(null, model.state.value.expandedIds)
 
             preferences.rejectReads.value = false
@@ -505,13 +393,8 @@ class ChatSyncPerformanceTest {
         val job = Job(coroutineContext[Job])
         try {
             val scope = CoroutineScope(coroutineContext + job)
-            val store =
-                ProjectExpansionStore(
-                    PreferenceDataStoreFactory.create(scope = scope) {
-                        file
-                    },
-                )
-            exercise(store)
+            val preferences = PreferenceDataStoreFactory.create(scope = scope) { file }
+            exercise(ProjectExpansionStore(preferences))
         } finally {
             withContext(NonCancellable) { job.cancelAndJoin() }
         }

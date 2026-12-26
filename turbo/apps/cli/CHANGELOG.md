@@ -1,5 +1,69 @@
 # Changelog
 
+## [11.64.0](https://github.com/okou-ai/okou/compare/cli-v11.63.4...cli-v11.64.0) (2026-12-26)
+
+
+### Features
+
+* enable uniform capability-driven android host support across clients ([#59855](https://github.com/okou-ai/okou/issues/59855)) ([8a5ea73](https://github.com/okou-ai/okou/commit/8a5ea73ea3656ddcc836e17a4b477f76ff900e38))
+
+
+### Refactoring
+
+* **cli:** require project unread completeness from the api ([#59885](https://github.com/okou-ai/okou/issues/59885)) ([86814e5](https://github.com/okou-ai/okou/commit/86814e564897f54c13074f3810c4975f5a41a3a1))
+
+## [11.63.4](https://github.com/okou-ai/okou/compare/cli-v11.63.3...cli-v11.63.4) (2026-12-25)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.111.1
+    * @okouai/core bumped to 8.1038.0
+    * @okouai/pi-agent-runtime bumped to 1.59.66
+
+## [11.63.3](https://github.com/okou-ai/okou/compare/cli-v11.63.2...cli-v11.63.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* **connectors:** route managed feishu/lark reconnects to custom connector landing pages ([#59686](https://github.com/okou-ai/okou/issues/59686)) ([6667fac](https://github.com/okou-ai/okou/commit/6667faca215cd2198f6d46a6f15f40d44ce4a7bf))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.111.0
+    * @okouai/core bumped to 8.1037.0
+    * @okouai/pi-agent-runtime bumped to 1.59.65
+
+## [11.63.2](https://github.com/okou-ai/okou/compare/cli-v11.63.1...cli-v11.63.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **browser:** honor explicit computer use for foreground chrome on mac ([#59747](https://github.com/okou-ai/okou/issues/59747)) ([6d13e66](https://github.com/okou-ai/okou/commit/6d13e66f66d951e65c907505e3684f6c674bd867))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/core bumped to 8.1036.0
+    * @okouai/pi-agent-runtime bumped to 1.59.64
+
+## [11.63.1](https://github.com/okou-ai/okou/compare/cli-v11.63.0...cli-v11.63.1) (2026-12-25)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/core bumped to 8.1035.0
+    * @okouai/pi-agent-runtime bumped to 1.59.63
+
 ## [11.63.0](https://github.com/okou-ai/okou/compare/cli-v11.62.22...cli-v11.63.0) (2026-12-25)
 
 

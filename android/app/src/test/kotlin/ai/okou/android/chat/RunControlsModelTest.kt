@@ -27,11 +27,10 @@ internal abstract class RunControlsModelTestFixture : AppFilesFixture() {
 
     protected fun eventId(label: String) = UUID.nameUUIDFromBytes(label.toByteArray()).toString()
 
-    protected fun acceptedResponse() =
-        jsonResponse("""{"threadId":"$CHAT_PERSONAL"}""").setResponseCode(201)
+    protected fun acceptedResponse() = """{"threadId":"$CHAT_PERSONAL"}""".toJsonResponse(201)
 
     protected fun detailResponse(lastReadAt: String?) =
-        jsonResponse("""{"lastReadAt":${lastReadAt?.let { "\"$it\"" } ?: "null"}}""")
+        """{"lastReadAt":${lastReadAt?.let { "\"$it\"" } ?: "null"}}""".toJsonResponse()
 
     protected fun thread(id: String = CHAT_PERSONAL) =
         Json.decodeFromString<ChatArchive>(
@@ -92,9 +91,8 @@ internal abstract class RunControlsModelTestFixture : AppFilesFixture() {
                     val tail =
                         selected.filter { it.seqId > since }.joinToString(",") { it.archiveJson() }
                     val last = selected.lastOrNull()
-                    jsonResponse(
-                        """{"rows":[$tail],"cursor":{"lastEventId":${last?.let { "\"${it.id}\"" } ?: "null"},"lastSeqId":${last?.seqId ?: 0}},"hasMore":false}""",
-                    )
+                    """{"rows":[$tail],"cursor":{"lastEventId":${last?.let { "\"${it.id}\"" } ?: "null"},"lastSeqId":${last?.seqId ?: 0}},"hasMore":false}"""
+                        .toJsonResponse()
                 }
             }
             api.commandResponse = { request ->
@@ -830,10 +828,7 @@ internal class RunControlsPeerModelTest : RunControlsModelTestFixture() {
                 peer.controls.check(CHAT_PERSONAL)
                 val settled = peer.controls.uiState.first { it.pending == listOf(b) }
                 assertFalse(a.id in settled.phases)
-                assertEquals(
-                    listOf(b),
-                    f.controls.uiState.first { it.pending == listOf(b) }.pending,
-                )
+                f.controls.uiState.first { it.pending == listOf(b) }
                 f.assertPosts(2)
             }
         }

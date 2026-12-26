@@ -263,18 +263,20 @@ export async function loadEffectiveCustomConnectorPermissionBundle(args: {
   if (args.row.connector.kind === "mcp") {
     return null;
   }
-  const ref = effectiveCustomConnectorPermissionBundleRef({
+  const connector = {
     slug: args.row.connector.slug,
     authMode: args.row.connector.authMode,
     oauthProviderAdapter:
       args.row.connector.oauthConfig?.providerAdapter ?? null,
     prefixTemplates: args.row.connector.prefixTemplates,
     permissionBundleRef: args.row.connector.permissionBundleRef,
-  });
+  };
+  const ref = effectiveCustomConnectorPermissionBundleRef(connector);
   return ref
     ? ((await loadCustomConnectorPermissionBundle({
         catalog: args.snapshot.serverFirewallMetadata,
         ref,
+        connector,
       })) ?? undefined)
     : null;
 }

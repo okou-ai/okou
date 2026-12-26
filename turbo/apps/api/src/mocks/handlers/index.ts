@@ -1,6 +1,13 @@
 import { HttpResponse, http, type HttpHandler } from "msw";
 
 export const handlers: readonly HttpHandler[] = [
+  // Existing Feishu apps may lack the optional app self-management permission.
+  http.get(
+    "https://open.feishu.cn/open-apis/application/v6/applications/me",
+    () => {
+      return new HttpResponse(null, { status: 403 });
+    },
+  ),
   http.post("https://openrouter.ai/api/v1/chat/completions", () => {
     return new HttpResponse(null, { status: 503 });
   }),

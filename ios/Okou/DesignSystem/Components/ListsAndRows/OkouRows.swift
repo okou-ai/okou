@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A chat in the sidebar: its status column, one body line of title and its trailing state.
+/// A chat in the sidebar: its status column, title and trailing state.
 /// The status column holds the chat's status emoji or a quiet chat glyph when it has none;
 /// a section without any status leaves the column out so its titles sit flush. The trailing
 /// column draws the first of the chat's `states`, and VoiceOver reads them all. An unread chat's
@@ -25,6 +25,7 @@ struct OkouChatRowLabel<Status: View>: View {
       Text(verbatim: title)
         .font(.okou(.body).weight(states.contains(.unread) ? .medium : .regular))
         .lineLimit(1)
+        .truncationMode(.tail)
       Spacer(minLength: 0)
       if !states.isEmpty {
         OkouChatTrailingMark(trailing: states.trailing)
@@ -202,7 +203,7 @@ struct OkouActionRow<Trailing: View>: View {
       .padding(.horizontal, OkouSpace.lg)
       .contentShape(Rectangle())
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle()
   }
 }
 

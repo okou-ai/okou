@@ -8,12 +8,17 @@ import {
 import { pathname$ } from "../route.ts";
 import { ROUTES } from "../route-paths.ts";
 
-// The computer directory already filters out phones. Count personal desktop
-// and standalone clients even when they're offline.
+// Developer computer setup covers Mac/Linux clients only; count personal
+// desktop and standalone devices even when they're offline.
 export const onboardingComputer$ = computed(async (get) => {
   const devices = await get(remoteDeviceDirectory$);
   return devices.find((device) => {
-    return !device.sharedWithMe && device.connections.length > 0;
+    return (
+      !device.sharedWithMe &&
+      device.connections.some((connection) => {
+        return connection.kind !== "android";
+      })
+    );
   });
 });
 

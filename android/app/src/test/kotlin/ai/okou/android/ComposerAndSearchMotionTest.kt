@@ -1,11 +1,11 @@
 package ai.okou.android
 
 import ai.okou.android.chat.*
+import ai.okou.android.chat.ComposerDestination as Destination
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.*
 import ai.okou.android.feature.chatlist.R as ChatListR
-import android.view.View
-import android.view.WindowManager
+import android.view.*
 import android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
 import android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
 import androidx.compose.animation.core.updateTransition
@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.*
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.SemanticsMatcher as Matcher
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
@@ -109,11 +110,10 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         val subject = compose.onNodeWithTag("subject")
         val bar = compose.onNodeWithTag("bar")
         val description = compose.onNodeWithContentDescription("Loading chats…")
-        val range =
-            compose.onNode(
-                hasAnyAncestor(hasTestTag("subject")) and
-                    SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo),
-            )
+        val matcher =
+            hasAnyAncestor(hasTestTag("subject")) and
+                Matcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
+        val range = compose.onNode(matcher)
         fun opacityAtCurrentPhase(): Float {
             val actual = subject.pixels()
             val reference = compose.onNodeWithTag("reference").pixels()
@@ -126,8 +126,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             return opacity
         }
         fun advance(millis: Long) {
-            compose.mainClock.advanceTimeBy(millis)
-            compose.waitForIdle()
+            advanceAndSettle(millis)
         }
         fun startFade(show: Boolean): Float {
             var previous = opacityAtCurrentPhase()
@@ -183,13 +182,13 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         var homeClicks = 0
         renderSearchPane {
             Box(Modifier.size(64.dp).focusGroup()) {
-                Box(
+                val modifier =
                     Modifier.fillMaxSize()
                         .focusRequester(homeFocus)
                         .focusable()
                         .clickable { homeClicks++ }
-                        .testTag("home control"),
-                )
+                        .testTag("home control")
+                Box(modifier)
             }
         }
         val home = tag("home control")
@@ -351,9 +350,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
                 hint
                     .assertIsDisplayed()
                     .assertHasNoClickAction()
-                    .assert(
-                        SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility),
-                    )
+                    .assert(Matcher.keyIsDefined(SemanticsProperties.HideFromAccessibility))
                     .fetchSemanticsNode()
                     .boundsInRoot
             assertEquals(initialHint.right, exitingBounds.right, 1f)
@@ -394,8 +391,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             setDestination(project, appliedDestination, "Research")
             advance(48)
             val returning = hint.assertHasClickAction().fetchSemanticsNode().boundsInRoot
-            assertTrue(returning.bottom > initial.bottom)
-            assertTrue(returning.bottom < exiting.bottom)
+            assertAllTrue(returning.bottom > initial.bottom, returning.bottom < exiting.bottom)
             advance(200)
             assertEquals(initial, hint.fetchSemanticsNode().boundsInRoot)
         }
@@ -428,7 +424,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
                     Column(Modifier.fillMaxSize().background(colors.surface)) {
                         Box(Modifier.weight(1f).fillMaxWidth())
                         ComposerDestinationOverlay(
-                            ComposerDestination("Research", UiR.drawable.okou_ic_folder, 0.dp, {}),
+                            Destination("Research", UiR.drawable.okou_ic_folder, 0.dp, {}),
                         ) {
                             Box(Modifier.fillMaxWidth().height(56.dp))
                         }
@@ -460,14 +456,10 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             Box {
                 val modifier = Modifier.focusRequester(editorFocus).testTag("editor")
                 BasicTextField(state = editor, modifier = modifier)
-                TestPopup(
-                    state = active,
-                    onClick = { clicks++ },
-                    onRender = { suggestion, interactive ->
-                        lastRenderedLabel = suggestion.label
-                        lastRenderedInteractive = interactive
-                    },
-                )
+                TestPopup(state = active, onClick = { clicks++ }) { suggestion, interactive ->
+                    lastRenderedLabel = suggestion.label
+                    lastRenderedInteractive = interactive
+                }
             }
         }
         compose.runOnIdle { assertTrue(editorFocus.requestFocus()) }
@@ -484,10 +476,9 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             assertFalse(failureMessage, openWindow.hasFlag(FLAG_NOT_TOUCHABLE))
             val popupNode = tag("composer-workflow-popup")
             val midEnterBottom = popupNode.bottomInWindow()
-            assertTrue(
-                "Translated popup bottom ($midEnterBottom) must fit inside popup height (${openWindow.height})",
-                midEnterBottom <= openWindow.height.toFloat() + 0.5f,
-            )
+            val reason =
+                "Translated popup bottom ($midEnterBottom) must fit inside popup height (${openWindow.height})"
+            assertTrue(reason, midEnterBottom <= openWindow.height.toFloat() + 0.5f)
             settlePopupMotion()
             val restingBottom = popupNode.bottomInWindow()
             val gapPx = with(compose.density) { 8.dp.toPx() }
@@ -547,15 +538,13 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             assertFalse(testPopupWindows().single().hasFlag(FLAG_NOT_TOUCHABLE))
             text("/second").assertIsDisplayed()
             val reversingBottom = popupNode.bottomInWindow()
-            assertTrue(
-                "Reopened popup should reverse from mid-exit ($reversingBottom > $restingBottom)",
-                reversingBottom > restingBottom + 0.5f,
-            )
+            val message =
+                "Reopened popup should reverse from mid-exit ($reversingBottom > $restingBottom)"
+            assertTrue(message, reversingBottom > restingBottom + 0.5f)
             settlePopupMotion()
             assertTrue(abs(popupNode.bottomInWindow() - restingBottom) <= 1f)
         }
-        text("/second").performClick()
-        assertEquals(1, clicks)
+        text("/second").clickAndExpect { assertEquals(1, clicks) }
     }
 
     @Test
@@ -659,8 +648,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         }
         text("/release-check").assertIsDisplayed().assertHasNoClickAction()
         desc("Design, Project").assertIsDisplayed().assertHasNoClickAction()
-        assertFalse(workflowClicks > 0)
-        assertFalse(mentionClicks > 0)
+        assertAllFalse(workflowClicks > 0, mentionClicks > 0)
     }
 
     @Test
@@ -779,9 +767,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         onDestinationApplied: (String?) -> Unit = {},
     ) = compose.setContent {
         val destination =
-            project.value?.let {
-                ComposerDestination(it, UiR.drawable.okou_ic_folder, endInset, onSelect)
-            }
+            project.value?.let { Destination(it, UiR.drawable.okou_ic_folder, endInset, onSelect) }
         CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
             MaterialTheme(colorScheme = lightColorScheme(secondaryContainer = Color.Black)) {
                 Column(Modifier.fillMaxSize().background(Color.White).testTag("composer_host")) {
@@ -810,7 +796,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
     }
 
     private fun setScaledContent(content: @Composable () -> Unit) = compose.setOkouContent {
-        CompositionLocalProvider(LocalPlatformAnimationScale provides motion.scaleState) {
+        CompositionLocalProvider(LocalPlatformAnimationScale provides motion.state) {
             content()
         }
     }
@@ -849,8 +835,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         }
 
     private fun settlePopupMotion() {
-        compose.mainClock.advanceTimeBy(OkouMotion.pressMillis.toLong() + 32)
-        compose.waitForIdle()
+        advanceAndSettle(OkouMotion.pressMillis.toLong() + 32)
     }
 
     private fun SemanticsNodeInteraction.bottomInWindow(): Float =

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Stable APK build identity: count every commit reachable from the checked-out source,
-# or use an explicit CI override for R8 cache stability.
+# or use an explicit CI override for Android CI validation jobs.
 set -euo pipefail
 if [ -n "${OKOU_ANDROID_CI_VERSION_CODE:-}" ]; then
   code=$OKOU_ANDROID_CI_VERSION_CODE

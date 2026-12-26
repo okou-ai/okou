@@ -120,10 +120,10 @@ fun ImageViewerGroup(
         { expanded = it },
         toolbar = toolbar,
     ) { modifier ->
-        PreviewPullLock(lockPaging || (!activeUnavailable && zoom.zoomable.isZoomed))
         if (count == 1 && !keepNeighbors) {
             content(0, zoom, viewer, emptyList(), modifier, animationScale)
         } else {
+            val zoomed = rememberIsZoomedState(zoom.zoomable)
             val pagingActions = buildList {
                 if (selected > 0) add(CustomAccessibilityAction(previous) { move(-1) })
                 if (selected + 1 < count) add(CustomAccessibilityAction(next) { move(1) })
@@ -144,8 +144,7 @@ fun ImageViewerGroup(
                         state = pager,
                         key = itemKey,
                         beyondViewportPageCount = if (keepNeighbors) 1 else 0,
-                        userScrollEnabled =
-                            !lockPaging && (activeUnavailable || !zoom.zoomable.isZoomed),
+                        userScrollEnabled = !lockPaging && (activeUnavailable || !zoomed.value),
                         modifier =
                             Modifier.fillMaxSize()
                                 .testTag("image_viewer_pager")

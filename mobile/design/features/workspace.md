@@ -52,13 +52,17 @@ sign-in SDK's prebuilt view only for flows the native steps do not cover:
 ### Platform differences (Sign-in)
 
 - **Android:**
-  - Social providers authenticate through browser / Custom Tabs OAuth. Follow-up
-    steps use `arrow-left` back aligned to the page edge.
+  - `Continue with Google` uses native Google One Tap (Credential Manager) when
+    configured, falling back automatically to browser / Custom Tabs OAuth if the
+    native ceremony cannot be presented locally (while returning quietly to
+    sign-in when the user cancels); Apple, Microsoft, and Slack authenticate
+    through browser / Custom Tabs OAuth. Follow-up steps use `arrow-left` back
+    aligned to the page edge.
   - The SDK fallback opens full-screen inside the bounded safe window (`440dp`
     readable column plus entry insets, accounting for the SDK's `18dp` side
     padding), mapping `FieldFill`, `OnSurface`, `PrimaryAction` /
-    `OnPrimaryAction`, and `Error`, keeping Google One Tap disabled on the
-    fallback view, preserving step and focus
+    `OnPrimaryAction`, and `Error`, keeping native Google One Tap enabled by
+    default on the fallback view, preserving step and focus
     across IME changes, and letting Back dismiss the keyboard before stepping
     back.
 - **iOS:**
@@ -271,7 +275,9 @@ this device.
   (including concurrent race convergence), invitation-first picker routing,
   workspace logo rounded-square `1/4` radius and neutral loading placeholder,
   and Team sensitive-action reverification in light/dark themes and large text.
-- On Android: verify multi-account sign-out retention and account switching in
+- On Android: verify native Google One Tap sign-in (with automatic browser OAuth
+  fallback on local unavailability and quiet cancellation) and browser OAuth for
+  other providers, multi-account sign-out retention and account switching in
   the sign-in SDK's native profile, cold-start responsiveness across Workspace
   Search,
   Settings, New Chat, cached existing chats, and incoming system shares before

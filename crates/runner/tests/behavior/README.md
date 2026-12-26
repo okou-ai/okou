@@ -170,19 +170,6 @@ can be invoked as `bash inventory.sh "$BIN_DIR" "$SANDBOX_ID"` from its staged
 entry directory. It inherits the caller's environment and returns nonzero on
 failure; it does not create or take ownership of an unrelated sandbox. Run the
 driver for full service/network lifetime and actual native CI verification.
-
-From the repository root, run the local infrastructure regressions:
-
-```bash
-for test in crates/runner/tests/behavior/tests/*-test.sh; do
-  bash "$test"
-done
-```
-
-These regressions control external host/SSH/process boundaries; they do not
-establish real metal results. The existing four CI script shards register them
-by owner-relative path. Native lanes retain actual execution, resource and
-failure/cancellation gates. Follow the
-[testing guide](../../../../docs/runner/rust-testing.md) and
+Follow the [testing guide](../../../../docs/runner/rust-testing.md) and
 [script standard](../../../../docs/github-scripts.md) for changes to consumers,
-source inputs, test registration, privilege, locks or cleanup.
+source inputs, privilege, locks or cleanup.

@@ -86,6 +86,50 @@ final class TranscriptRulesTests: XCTestCase {
     XCTAssertEqual(history.readBoundary?.eventID, "row-6")
   }
 
+  func testCompletionPlacesTheAnswerAfterTheFollowUpAndTimesItFromSubmission() throws {
+    let rows = [
+      event(1, .inputPrompt, "run", "Plan a trip"), event(4, .inputPrompt, nil, "By train"),
+      event(96, .outputMessage, "run", "Take the express"),
+      event(97, .inputPrompt, "run", "By train", cancels: "row-4")
+    ]
+    let active = try ChatEventProjection.history(rows: rows)
+    XCTAssertEqual(active.messages.map(\.id), ["row-1", "row-96", "row-97"])
+
+    let finished = try ChatEventProjection.history(rows: rows + [event(98, .runCompleted, "run")])
+    XCTAssertEqual(finished.messages.map(\.id), ["row-1", "row-97", "row-96"])
+    let work = try XCTUnwrap(finished.workSections.last)
+    XCTAssertEqual(work.anchorMessageID, "row-96")
+    XCTAssertEqual(work.startTime, Date(timeIntervalSince1970: 4))
+    XCTAssertEqual(finished.messages.first { $0.id == "row-97" }?.createdAt, work.startTime)
+    XCTAssertEqual(work.endTime, Date(timeIntervalSince1970: 98))
+    XCTAssertEqual(finished.completion?.createdAt, work.endTime)
+    XCTAssertEqual(
+      ChatShareGroup.answerEventIDs("row-96", in: finished), ["row-1", "row-97", "row-96"])
+  }
+
+  func testOnlyTheFinalReplyMovesAndStopsAtANewerPrompt() throws {
+    let history = try ChatEventProjection.history(rows: [
+      event(1, .inputPrompt, "run", "Which train?"), event(2, .inputPrompt, nil, "Nonstop"),
+      event(3, .outputMessage, "run", "Checking"), event(4, .outputMessage, "run", "Express"),
+      event(5, .inputPrompt, "run", "Nonstop", cancels: "row-2"),
+      event(6, .inputPrompt, "run", "Which platform?"), event(7, .runCompleted, "run")
+    ])
+    XCTAssertEqual(history.messages.map(\.id), ["row-1", "row-3", "row-5", "row-4", "row-6"])
+    XCTAssertEqual(history.workSections.map(\.anchorMessageID), ["row-3", "row-4"])
+    XCTAssertEqual(ChatShareGroup.answerEventIDs("row-4", in: history), ["row-5", "row-4"])
+  }
+
+  func testAnUnsuccessfulRunKeepsThePartialAnswerBeforeTheFollowUp() throws {
+    for outcome in [ChatEventType.runCancelled, .runFailed] {
+      let history = try ChatEventProjection.history(rows: [
+        event(1, .inputPrompt, "run", "Which train?"), event(2, .inputPrompt, nil, "Nonstop"),
+        event(3, .outputMessage, "run", "Checking"),
+        event(4, .inputPrompt, "run", "Nonstop", cancels: "row-2"), event(5, outcome, "run")
+      ])
+      XCTAssertEqual(history.messages.map(\.id), ["row-1", "row-3", "row-4", "row-5"])
+    }
+  }
+
   func testOnlyTheFinalAnswerIsEligibleWhenTheWorkIsCollapsed() throws {
     let history = try ChatEventProjection.history(rows: [
       event(1, .inputPrompt, "job", "find it"), event(2, .outputMessage, "job", "looking"),

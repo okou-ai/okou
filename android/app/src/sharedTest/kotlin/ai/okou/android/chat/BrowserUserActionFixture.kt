@@ -63,11 +63,11 @@ internal class BrowserUserActionFixture : Closeable {
         val path = "/api/browser/user-actions/${browserInputRequest.token}"
         composer.chats.interceptCommandPath(path, "GET") {
             requests += it
-            readFailure ?: jsonResponse(response)
+            readFailure ?: response.toJsonResponse()
         }
         composer.chats.interceptCommandPath("$path/preflight", "POST") {
             requests += it
-            jsonResponse(response)
+            response.toJsonResponse()
         }
     }
 

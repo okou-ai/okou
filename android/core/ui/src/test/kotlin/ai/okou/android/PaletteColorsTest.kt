@@ -122,10 +122,9 @@ class PaletteColorsTest {
                             colors.secondaryContainer,
                         )) {
                         val containerRatio = contrastRatio(container, surface)
-                        assertTrue(
-                            "$palette/$dark categorical[$index] container contrast $containerRatio",
-                            containerRatio >= 3.0f,
-                        )
+                        val reason =
+                            "$palette/$dark categorical[$index] container contrast $containerRatio"
+                        assertTrue(reason, containerRatio >= 3.0f)
                     }
                 }
             }

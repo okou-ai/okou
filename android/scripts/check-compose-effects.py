@@ -11,7 +11,6 @@ from kotlin_source import code_only, main_source_files
 BACK_HANDLER_ALLOWED = frozenset(
     {
         Path("core/ui/src/main/kotlin/ai/okou/android/DestinationLifecycle.kt"),
-        Path("core/ui/src/main/kotlin/ai/okou/android/SettingsModal.kt"),
     }
 )
 
@@ -31,8 +30,8 @@ STARTED_LIFECYCLE_ALLOWED = frozenset(
         Path("core/ui/src/main/kotlin/ai/okou/android/LocalActivityDates.kt"),
         Path("core/ui/src/main/kotlin/ai/okou/android/OkouMotion.kt"),
         Path("core/realtime/src/main/kotlin/ai/okou/android/chat/WorkspaceRealtimeLifecycle.kt"),
-        Path("app/src/main/kotlin/ai/okou/android/chat/ChatRunningWave.kt"),
-        Path("app/src/main/kotlin/ai/okou/android/chat/ConversationReplyAvatar.kt"),
+        Path("feature/conversation/src/main/kotlin/ai/okou/android/chat/ChatRunningWave.kt"),
+        Path("feature/conversation/src/main/kotlin/ai/okou/android/chat/ConversationReplyAvatar.kt"),
     }
 )
 
@@ -43,8 +42,8 @@ COIL_COMPOSABLE_ALLOWED = frozenset(
         Path("feature/connectors/src/main/kotlin/ai/okou/android/connectors/CustomConnectorIcon.kt"),
         Path("app/src/main/kotlin/ai/okou/android/auth/WorkspaceLogo.kt"),
         Path("feature/mail/src/main/kotlin/ai/okou/android/chat/MailDraftBody.kt"),
-        Path("app/src/main/kotlin/ai/okou/android/chat/ChatMessageAttachments.kt"),
-        Path("app/src/main/kotlin/ai/okou/android/chat/ChatDraftAttachments.kt"),
+        Path("feature/conversation/src/main/kotlin/ai/okou/android/chat/ChatMessageAttachments.kt"),
+        Path("feature/composer/src/main/kotlin/ai/okou/android/chat/ChatDraftAttachments.kt"),
         Path("core/media/src/main/kotlin/ai/okou/android/artifacts/ArtifactImageViewer.kt"),
         Path("core/media/src/main/kotlin/ai/okou/android/artifacts/ArtifactVideoViewer.kt"),
     }
@@ -95,7 +94,7 @@ BUTTON_ALLOWED = frozenset(
         Path("core/ui/src/main/kotlin/ai/okou/android/designsystem/components/actions/OkouProviderButton.kt"),
         Path("core/ui/src/main/kotlin/ai/okou/android/OkouFormControls.kt"),
         Path("core/ui/src/main/kotlin/ai/okou/android/WorkspaceFeedbackHost.kt"),
-        Path("app/src/main/kotlin/ai/okou/android/chat/ConversationReplyActions.kt"),
+        Path("feature/conversation/src/main/kotlin/ai/okou/android/chat/ConversationReplyActions.kt"),
         Path("core/media/src/main/kotlin/ai/okou/android/artifacts/ArtifactMediaPlayback.kt"),
         # Session tools, terminal keys and the session switch: not actions, so not the action button.
         Path("feature/remote-devices/src/main/kotlin/ai/okou/android/remotedevices/ComputerViewer.kt"),
@@ -177,9 +176,9 @@ SWITCH_ALLOWED = frozenset(
 COROUTINE_SCOPE_OWNER_ALLOWED = frozenset(
     {
         Path("app/src/main/kotlin/ai/okou/android/OkouApplication.kt"),
-        Path("app/src/main/kotlin/ai/okou/android/chat/ChatComposerOwner.kt"),
-        Path("app/src/main/kotlin/ai/okou/android/chat/ComposerJournalStore.kt"),
-        Path("app/src/main/kotlin/ai/okou/android/chat/ConversationReadSession.kt"),
+        Path("feature/composer/src/main/kotlin/ai/okou/android/chat/ChatComposerOwner.kt"),
+        Path("feature/composer/src/main/kotlin/ai/okou/android/chat/ComposerJournalStore.kt"),
+        Path("feature/conversation/src/main/kotlin/ai/okou/android/chat/ConversationReadSession.kt"),
         Path("core/media/src/main/kotlin/ai/okou/android/artifacts/PinnedDiskFiles.kt"),
         Path("feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorAuthorizationRunner.kt"),
         Path("feature/remote-devices/src/main/kotlin/ai/okou/android/remotedevices/AndroidNodeHostController.kt"),
@@ -197,14 +196,13 @@ COROUTINE_SCOPE_OWNER_ALLOWED = frozenset(
 # 4. Not be a low-frequency polling loop that should use delay().
 INFINITE_ANIMATION_ALLOWED = frozenset(
     {
-        Path("app/src/main/kotlin/ai/okou/android/chat/ChatRunningWave.kt"),
-        Path("app/src/main/kotlin/ai/okou/android/chat/ConversationReplyAvatar.kt"),
+        Path("feature/conversation/src/main/kotlin/ai/okou/android/chat/ChatRunningWave.kt"),
+        Path("feature/conversation/src/main/kotlin/ai/okou/android/chat/ConversationReplyAvatar.kt"),
         Path("core/ui/src/main/kotlin/ai/okou/android/OkouMotion.kt"),
         Path("core/ui/src/main/kotlin/ai/okou/android/designsystem/components/statusandfeedback/OkouLiveWaveform.kt"),
         # Debug catalog specimen clock.
         Path("app/src/debug/kotlin/ai/okou/android/designsystem/catalog/CatalogStatusAndFeedback.kt"),
         Path("app/src/main/kotlin/ai/okou/android/foryou/ForYouDeck.kt"),
-        Path("core/ui/src/main/kotlin/ai/okou/android/designsystem/components/statusandfeedback/OkouLoadingMark.kt"),
     }
 )
 

@@ -45,19 +45,16 @@ internal class GmailAttachmentCardTest : ActivityComposeFixture() {
                         )
                     }
                 }
-                CompositionLocalProvider(LocalConversationActionCards provides cards) {
+                CompositionLocalProvider(*conversationActionCardLocals(cards)) {
                     OkouTheme(dark = false) {
-                        if (visible.value) {
+                        if (visible.value)
                             ActionCardMarkdown(
                                 source = "[Review attachments]($url)",
-                                actionContext =
-                                    ConversationActionContext(
-                                        thread,
-                                        gmailAttachmentsEnabled = true,
-                                    ),
+                                actionContext = ConversationActionContext(thread),
                                 messageId = event,
+                                externalActions =
+                                    WorkspaceExternalActions(gmailAttachmentsEnabled = true),
                             )
-                        }
                     }
                 }
             }
@@ -68,26 +65,24 @@ internal class GmailAttachmentCardTest : ActivityComposeFixture() {
             assertEquals("GET", read.method)
             assertEquals("/api/web/chats/$thread/gmail-attachments/$event", read.path)
 
-            compose.runOnIdle { history.value = historyWithInput(thread, otherInput) }
+            onIdle { history.value = historyWithInput(thread, otherInput) }
             text(approve).assertIsEnabled()
             onIdle {
                 history.value = historyWithInput("b0000000-0000-4000-a000-000000000802", input)
             }
             text(approve).assertIsEnabled()
 
-            compose.runOnIdle { history.value = historyWithInput(thread.uppercase(), input) }
+            onIdle { history.value = historyWithInput(thread.uppercase(), input) }
             compose.waitForCardText(submitted)
             text(approve).assertDoesNotExist()
-            compose.runOnIdle { visible.value = false }
+            onIdle { visible.value = false }
             text(submitted).assertDoesNotExist()
-            compose.runOnIdle { visible.value = true }
+            onIdle { visible.value = true }
             compose.waitForCardText(submitted)
             compose.reenterForeground()
             assertDisplayedWithout(text(submitted), text(approve))
 
-            onIdle {
-                history.value = historyWithInput(thread, input, FollowupDelivery.Revoked)
-            }
+            onIdle { history.value = historyWithInput(thread, input, FollowupDelivery.Revoked) }
             compose.waitForCardText("This request is closed.")
             text(approve).assertDoesNotExist()
             assertEquals(1, server.requestCount)

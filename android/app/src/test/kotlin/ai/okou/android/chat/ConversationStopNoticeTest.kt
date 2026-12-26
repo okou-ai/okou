@@ -1,7 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.R
+import ai.okou.android.feature.conversation.R as ConversationR
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import java.util.concurrent.atomic.AtomicInteger
@@ -15,15 +15,14 @@ import org.robolectric.annotation.Config
 internal class ConversationStopNoticeTest : ConversationRouteTestFixture() {
     @Test
     fun anUnconfirmedStopStaysOnScreenUntilTheRunSettles() {
-        val prompt =
-            historyEventWire(HISTORY_LAST_EVENT, 1, type = "input.prompt", payload = PROMPT)
+        val prompt = promptPayloadWire(HISTORY_LAST_EVENT, 1, PROMPT)
         fixture.setChatHistory(prompt)
         val stops = AtomicInteger()
         fixture.commandResponse = { request ->
             if (request.requestUrl?.encodedPath == "/api/chat/events") {
                 stops.incrementAndGet()
-                jsonResponse("""{"error":{"code":"UNAVAILABLE","message":"Unknown after write"}}""")
-                    .setResponseCode(503)
+                """{"error":{"code":"UNAVAILABLE","message":"Unknown after write"}}"""
+                    .toJsonResponse(503)
             } else null
         }
         val shown = mutableStateOf<RunControlsModel?>(null)
@@ -39,11 +38,11 @@ internal class ConversationStopNoticeTest : ConversationRouteTestFixture() {
 
         compose.runOnIdle { controls.stop(CHAT_PERSONAL, listOf(HISTORY_RUN)) }
         compose.waitUntilExactlyOneExists(hasTestTag("conversation_stop_notice"), 20_000)
-        text(R.string.conversation_stop_unconfirmed).assertIsDisplayed()
-        text(R.string.conversation_stop_check).assertIsDisplayed()
+        text(ConversationR.string.conversation_stop_unconfirmed).assertIsDisplayed()
+        text(ConversationR.string.conversation_stop_check).assertIsDisplayed()
 
         val sent = stops.get()
-        text(R.string.conversation_stop_again).performClick()
+        text(ConversationR.string.conversation_stop_again).performClick()
         waitIdle(10_000) { stops.get() > sent }
 
         val settled = historyEventWire(SETTLED_ID, 2, type = "run.cancelled", payload = "null")

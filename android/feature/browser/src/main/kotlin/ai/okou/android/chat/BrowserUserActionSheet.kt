@@ -105,10 +105,7 @@ fun BrowserUserActionSheet(
                 OkouFormActions(
                     cancelLabel = stringResource(UiR.string.conversation_action_cancel_request),
                     confirmLabel = stringResource(confirmLabel),
-                    cancel = {
-                        onDismiss()
-                        model.cancel(request)
-                    },
+                    cancel = { model.cancel(request) },
                     confirm = {
                         if (preflightNeeded) model.preflight(request) else model.submit(request)
                     },

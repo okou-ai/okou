@@ -10,6 +10,7 @@ import ai.okou.android.core.media.R
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.state.rememberSavedBoolean
 import ai.okou.android.state.rememberSavedFloat
 import android.content.Context
@@ -57,6 +58,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -106,6 +109,7 @@ private val ControlBarGap = 4.dp
 
 @Stable
 class ArtifactMediaController(
+    val mediaKey: String?,
     val player: Player?,
     val opened: Boolean,
     val preparing: Boolean,
@@ -380,6 +384,7 @@ fun rememberArtifactMediaPlayer(
                 playbackState == Player.STATE_BUFFERING)
 
     return ArtifactMediaController(
+        mediaKey = mediaKey,
         player = if (playerMounted) player else null,
         opened = opened,
         preparing = preparing,
@@ -437,8 +442,11 @@ fun MediaPlaybackControlBar(
     val playbackLabel = stringResource(R.string.artifact_play_media)
     val bufferingLabel = stringResource(R.string.artifact_preview_loading)
     val interactive = LocalDestinationInteractive.current && active
+    val resumed = rememberDestinationResumed()
     val reducedMotion = rememberReducedMotion()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val focusManager = LocalFocusManager.current
+    val inputMode = LocalInputModeManager.current
     val player = controller.player
     val timeStyle = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
     // Reserved at the heavier weight, so changing the speed does not move the bar.
@@ -466,20 +474,14 @@ fun MediaPlaybackControlBar(
             }
         }
 
-    var speedMenuOpen by remember { mutableStateOf(false) }
+    var speedMenuOpen by remember(interactive, controller.mediaKey) { mutableStateOf(false) }
     var speedFocused by remember { mutableStateOf(false) }
-    var restoreSpeedFocus by remember { mutableStateOf(false) }
+    var restoreSpeedFocus by remember(interactive, controller.mediaKey) { mutableStateOf(false) }
     val speedFocusRequester = remember { FocusRequester() }
-    LaunchedEffect(interactive) {
-        if (!interactive) {
-            speedMenuOpen = false
-            restoreSpeedFocus = false
-        }
-    }
-    LaunchedWhenInteractive(speedMenuOpen, restoreSpeedFocus, interactive) {
+    LaunchedWhenInteractive(speedMenuOpen, restoreSpeedFocus, enabled = interactive) {
         if (!speedMenuOpen && restoreSpeedFocus) {
             restoreSpeedFocus = false
-            if (interactive) speedFocusRequester.requestFocus()
+            speedFocusRequester.restoreFocusIfKeyboard(inputMode)
         }
     }
 
@@ -592,8 +594,9 @@ fun MediaPlaybackControlBar(
         Box {
             TextButton(
                 onClick = {
-                    if (interactive) {
-                        restoreSpeedFocus = speedFocused
+                    if (interactive && resumed) {
+                        if (speedFocused) focusManager.clearFocus()
+                        restoreSpeedFocus = true
                         speedMenuOpen = true
                     }
                 },

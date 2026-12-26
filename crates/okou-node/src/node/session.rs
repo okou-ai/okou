@@ -502,7 +502,11 @@ async fn serve_stream(
         }
     };
     if ctx.kind == NodeKind::Android {
-        return ctx.handlers.serve(target, &mut stream).await;
+        // authorize_stream checked ticket expiry. A transfer survives ordinary reauthentication.
+        return ctx
+            .handlers
+            .serve(target, stream, policy.access_deadline())
+            .await;
     }
     match target {
         Target::Tcp { host, port } => {

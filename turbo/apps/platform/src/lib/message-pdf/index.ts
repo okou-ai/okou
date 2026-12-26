@@ -1,6 +1,8 @@
 import type { MermaidLiteApi } from "@okouai/mermaid-lite";
 import type { Element, Root, RootContent } from "hast";
 
+import type { CssTreeRuntime } from "../markdown/html-preview.ts";
+
 import { resolvePlatformEnvironment } from "../platform-host.ts";
 import { fetchAppAsset } from "../resource-fetch.ts";
 import {
@@ -113,6 +115,7 @@ export async function generateMessagePdfBlob(
     readonly fileCards?: ReadonlyMap<string, string>;
     readonly htmlPreview?: "chat" | "report" | false;
     readonly mermaidRuntime?: Promise<MermaidLiteApi>;
+    readonly cssTreeRuntime?: Promise<CssTreeRuntime>;
   },
   signal: AbortSignal,
   baseUrl = location.href,
@@ -148,13 +151,15 @@ export async function generateMessagePdfBlob(
     unicodeItalicFont,
     unicodeBoldItalicFont,
   ] = await Promise.all([
-    preparePdfAssets(
-      tree,
-      resources.imageUrls,
-      signal,
+    preparePdfAssets(tree, resources.imageUrls, signal, {
       baseUrl,
-      resources.mermaidRuntime,
-    ),
+      ...(resources.mermaidRuntime
+        ? { mermaidRuntime: resources.mermaidRuntime }
+        : {}),
+      ...(resources.cssTreeRuntime
+        ? { cssTreeRuntime: resources.cssTreeRuntime }
+        : {}),
+    }),
     readFont(fontUrls.regular),
     readFont(fontUrls.bold),
     needed.italic ? readFont(fontUrls.italic) : undefined,

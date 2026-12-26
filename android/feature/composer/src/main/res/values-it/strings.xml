@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_options_clear_draft">Cancella bozza</string>
+    <string name="chat_options_model">Modello</string>
+    <string name="chat_options_open">Aggiungi allegati e strumenti</string>
+    <string name="chat_options_title">Aggiungi alla chat</string>
+    <plurals name="composer_skip_attachments_message">
+        <item quantity="many">Prima dell’invio verranno rimossi %1$d di allegati dalla bozza:</item>
+        <item quantity="one">Prima dell’invio verrà rimosso %1$d allegato dalla bozza:</item>
+        <item quantity="other">Prima dell’invio verranno rimossi %1$d allegati dalla bozza:</item>
+    </plurals>
+    <string name="composer_accept_followup">Accetta suggerimento</string>
+    <string name="composer_empty_prompt">Come posso aiutarti?</string>
+    <string name="composer_message">Messaggio</string>
+    <string name="composer_model_attention">Le impostazioni del modello richiedono attenzione</string>
+    <string name="composer_model_settings">Impostazioni modello</string>
+    <string name="composer_project_destination">%1$s. Invia a %2$s</string>
+    <string name="composer_project_target_unavailable">Questo progetto non è disponibile. Scegli un’altra destinazione.</string>
+    <string name="composer_send_to">Invia a</string>
+    <string name="composer_skip_attachments_edit">Torna alla modifica</string>
+    <string name="composer_skip_attachments_send">Continua a inviare</string>
+    <string name="composer_skip_attachments_title">Saltare gli allegati non caricati?</string>
+    <string name="composer_stopping">Interruzione…</string>
+    <string name="controls_stop">Interrompi il lavoro in corso</string>
+    <plurals name="composer_quote_count">
+        <item quantity="one">%1$d citazione</item>
+        <item quantity="many">%1$d citazioni</item>
+        <item quantity="other">%1$d citazioni</item>
+    </plurals>
+    <string name="composer_quote_note_hint">Chiedi o commenta questa citazione</string>
+    <string name="composer_quote_remove">Rimuovi citazione</string>
+</resources>

@@ -1,6 +1,6 @@
 [package]
 name = "okou-node-android"
-version = "0.2.12"
+version = "0.2.14"
 publish = false
 edition.workspace = true
 
@@ -8,6 +8,8 @@ edition.workspace = true
 crate-type = ["cdylib"]
 
 [dependencies]
+futures-util = { workspace = true, features = ["std"] }
+hyper = { workspace = true, features = ["server", "http1"] }
 iroh = { workspace = true, features = ["tls-aws-lc-rs"] }
 jni = { workspace = true }
 okou-node = { workspace = true }

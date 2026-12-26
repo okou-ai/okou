@@ -59,7 +59,7 @@ struct ComputerControlCenter: View {
       .scrollBounceBehavior(.basedOnSize)
     }
     .font(.okou(.subheadline))
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle()
     .padding(.horizontal, OkouSpace.md)
     .padding(.bottom, OkouSpace.md)
     .padding(.top, OkouSpace.xs)
@@ -70,6 +70,11 @@ struct ComputerControlCenter: View {
         .allowsHitTesting(false)
     }
     .accessibilityAddTraits(.isModal)
+  }
+
+  private var changingDisplay: Bool {
+    guard let desktop = stream.desktop, let privacy = desktop.privacy else { return false }
+    return desktop.awaitingSelection || privacy.pending != nil || !stream.hasVideo
   }
 
   private var home: some View {
@@ -94,7 +99,7 @@ struct ComputerControlCenter: View {
       .accessibilityIdentifier("computer-signal")
       if let catalog = stream.displays, !catalog.displays.isEmpty {
         if !stream.selection.computer.isMac { title("monitor", computerText("Displays")) }
-        monitors(catalog)
+        monitors(catalog).disabled(stream.desktop?.privacy?.pending != nil)
       }
       if !stream.selection.computer.isMac { title("sliders-horizontal", computerText("Quality")) }
       Picker(
@@ -110,6 +115,14 @@ struct ComputerControlCenter: View {
       }
       .pickerStyle(.segmented)
       .accessibilityIdentifier("computer-quality")
+      .disabled(changingDisplay)
+      if let desktop = stream.desktop, let privacy = desktop.privacy {
+        ComputerPrivacyControls(privacy: privacy) { style in
+          guard stream.acceptsInput else { return }
+          desktop.setPrivacyScreen(style)
+        }
+        .disabled(desktop.awaitingSelection)
+      }
       HStack(spacing: OkouSpace.sm) {
         Button {
           page = .zoom
@@ -217,13 +230,24 @@ struct ComputerControlCenter: View {
     VStack(spacing: OkouSpace.lg) {
       Text(verbatim: "\(stream.quality.height)p  →  \(next.height)p")
         .font(.okou(.title3).weight(.semibold))
-      Text(
-        computerText(
-          "Changing quality reconnects in view-only mode. You can take control again afterward.")
-      )
-      .foregroundStyle(OkouColor.mutedForeground)
-      Button(computerText("Change quality and reconnect")) { reconnect(next) }
+      if stream.desktop?.privacy != nil {
+        Text(computerText("Changing quality keeps the connection open and returns to view only."))
+          .foregroundStyle(OkouColor.mutedForeground)
+        Button(computerText("Change quality")) {
+          stream.changeQuality(next)
+          page = .home
+        }
         .buttonStyle(OkouButtonStyle(isPrimary: true))
+        .disabled(changingDisplay)
+      } else {
+        Text(
+          computerText(
+            "Changing quality reconnects in view-only mode. You can take control again afterward.")
+        )
+        .foregroundStyle(OkouColor.mutedForeground)
+        Button(computerText("Change quality and reconnect")) { reconnect(next) }
+          .buttonStyle(OkouButtonStyle(isPrimary: true))
+      }
       Button("Cancel") { page = .home }
         .frame(minHeight: OkouControl.minimumTarget)
     }

@@ -1,5 +1,51 @@
 # Changelog
 
+## [0.135.0](https://github.com/okou-ai/okou/compare/ios-v0.134.1...ios-v0.135.0) (2026-12-26)
+
+
+### Features
+
+* enable uniform capability-driven android host support across clients ([#59855](https://github.com/okou-ai/okou/issues/59855)) ([8a5ea73](https://github.com/okou-ai/okou/commit/8a5ea73ea3656ddcc836e17a4b477f76ff900e38))
+* **ios:** use a native split view for the ipad workspace ([#59849](https://github.com/okou-ai/okou/issues/59849)) ([bd9ee7d](https://github.com/okou-ai/okou/commit/bd9ee7d53ff81f83439ba9907f708b83207ef170))
+
+## [0.134.1](https://github.com/okou-ai/okou/compare/ios-v0.134.0...ios-v0.134.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **ios:** give new message the same sidebar gaps as on iphone ([#59840](https://github.com/okou-ai/okou/issues/59840)) ([f585589](https://github.com/okou-ai/okou/commit/f585589eb9b0728a41ec1d4e7cfe5e38ef680ed0))
+* **ios:** group sidebar controls and keep chat centered during toggles ([#59837](https://github.com/okou-ai/okou/issues/59837)) ([183bf6b](https://github.com/okou-ai/okou/commit/183bf6b669ff8a4eedf41a76cbee938c4439eca5))
+* **ios:** keep sidebar chat titles on one line ([#59826](https://github.com/okou-ai/okou/issues/59826)) ([96e49cb](https://github.com/okou-ai/okou/commit/96e49cbb8cc43571232a9fae1e2d71883ed9743c))
+* **ios:** keep the ipad sidebar footer transparent and pinned ([#59828](https://github.com/okou-ai/okou/issues/59828)) ([31b83a1](https://github.com/okou-ai/okou/commit/31b83a13f9a14422d5024d4067b6035509945fe9))
+* **ios:** prevent a chat height preference crash during asynchronous rendering ([#59846](https://github.com/okou-ai/okou/issues/59846)) ([286280c](https://github.com/okou-ai/okou/commit/286280c2e2ae1564c0790a1682de978877a27462))
+* **ios:** send chat messages with hardware return ([#59838](https://github.com/okou-ai/okou/issues/59838)) ([c56d83d](https://github.com/okou-ai/okou/commit/c56d83dc4be6e20a6dd255178896322ac8318cef))
+
+
+### Performance Improvements
+
+* **ci:** decouple mobile design-doc audit and tighten docs/native ci routing ([#59810](https://github.com/okou-ai/okou/issues/59810)) ([7acd92f](https://github.com/okou-ai/okou/commit/7acd92f52bec388b04455bc105fe06ede75a7445))
+
+## [0.134.0](https://github.com/okou-ai/okou/compare/ios-v0.133.0...ios-v0.134.0) (2026-12-25)
+
+
+### Features
+
+* **ios:** add native ipad support to the existing app ([#59759](https://github.com/okou-ai/okou/issues/59759)) ([b4f6c2d](https://github.com/okou-ai/okou/commit/b4f6c2d6fb3e663ae455ee7fe4e90d573e5d9488))
+
+## [0.133.0](https://github.com/okou-ai/okou/compare/ios-v0.132.0...ios-v0.133.0) (2026-12-25)
+
+
+### Features
+
+* **ios:** control remote mac privacy screens from control center ([#59749](https://github.com/okou-ai/okou/issues/59749)) ([9adedcd](https://github.com/okou-ai/okou/commit/9adedcdb4dba99c0ce4c262ca6ddb613fab34ced))
+
+## [0.132.0](https://github.com/okou-ai/okou/compare/ios-v0.131.7...ios-v0.132.0) (2026-12-25)
+
+
+### Features
+
+* **ios:** adapt the chat workspace to iphone duo ([#59476](https://github.com/okou-ai/okou/issues/59476)) ([8936067](https://github.com/okou-ai/okou/commit/8936067859b35c28117173e59da512cc929d25ed))
+
 ## [0.131.7](https://github.com/okou-ai/okou/compare/ios-v0.131.6...ios-v0.131.7) (2026-12-25)
 
 

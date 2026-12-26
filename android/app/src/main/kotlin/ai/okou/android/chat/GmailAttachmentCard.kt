@@ -7,7 +7,6 @@ import ai.okou.android.core.ui.R as UiR
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
@@ -16,8 +15,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-
-internal val LocalConversationAttachmentPicker = compositionLocalOf<(() -> Unit)?> { null }
 
 internal fun conversationAttachmentPickerAction(
     hasComposer: Boolean,

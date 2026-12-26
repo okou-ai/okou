@@ -53,6 +53,8 @@ import {
   DEFAULT_AGENT_BROWSER_SESSION,
 } from "./browser-tab";
 const BROWSER_INPUT_TARGET_MAX_LENGTH = 2048;
+const MAC_COMPUTER_USE_GUIDANCE =
+  "For explicit Computer Use or foreground Chrome, follow okou remote guide on the requested Mac without querying profiles. Verify Computer Control and the exact device, profile, tab and account. Never substitute targets or bypass a denial.";
 const BROWSER_INPUT_GUIDANCE =
   "When the user needs to provide a username, password, one-time code or other private value, read `okou browser input-request --help` first. Use the native Okou form to fill the matching fields. Keep secrets out of chat and commands. Ask the user to take over only if native input is unsupported or unavailable.";
 const BROWSER_ACTION_NEXT_STEP = formatLinkInstruction({
@@ -439,9 +441,15 @@ const useCommand = new Command()
   .addHelpText(
     "after",
     `\nNotes:
-  - Default to Cloud Browser. Only for an explicitly selected computer, use browser profiles --connection-id <id> --json, then --connection-id and --profile-id together. Never fall back on failure.
+  - Default to Cloud Browser unless the user targets a Mac or hands off a tab.
+  - ${MAC_COMPUTER_USE_GUIDANCE}
+  - When no method is specified for Mac Chrome, prefer the extension. If only GUI control is available before any page action, use it only with foreground permission on the same verified target. Honor background-only requests. Ask if unclear.
+  - For the extension, use browser profiles --connection-id <id> --json, then --connection-id and --profile-id together.
   - For multiple profiles, attach each independently and use its returned agentBrowserSession. Never use an alias alone to verify an account. To operate an existing tab, choose a unique target with browser tabs or ask the user to pick it in the extension.
-  - On Mac, use agent-browser --session <returned session> for page operations, including screenshot. Start with snapshot -i and verify effects. Never replay an uncertain write. Keep secrets out of commands. Leave private input to the user. Release the session on takeover or completion. The following lease and shared window instructions apply only to Cloud Browser.
+  - For extension-bound tabs, use agent-browser --session <returned session> for page operations, including screenshot. Start with snapshot -i and verify effects. Leave private input to the user. Release the session on takeover or completion.
+  - Stop on cancellation, takeover or loss of access. Never replay an uncertain write with any tool. Keep secrets out of commands.
+
+Cloud Browser only
   - The browser outlives this run; the user can keep working in it from the viewer link
   - Okou reclaims it after ${BROWSER_IDLE_LEASE_MINUTES} idle minutes
   - \`okou browser use\` restores a reclaimed browser's login profile and reopens saved tab URLs when possible
@@ -599,7 +607,7 @@ const viewCommand = new Command()
 const inputRequestCommand = new Command()
   .name("input-request")
   .description(
-    "Create a native Okou form for exact controls in the attached Browser",
+    "Create a native Okou form for exact controls in the attached Cloud Browser",
   )
   .option("--title <text>", "Required user-facing title for this input request")
   .option(
@@ -741,17 +749,20 @@ export const browserCommand = new Command()
     "after",
     `
 Examples:
-  Manage Mac Chrome profile: agent-browser plugin run okou help
-  Attach a Mac Chrome tab:   okou browser use --help
-  Attach or resume:          okou browser use
-  Inspect existing tabs:     okou browser tab list
-  Select an existing tab:    okou browser tab select t2
-  Operate the selected tab:  agent-browser --session ${DEFAULT_AGENT_BROWSER_SESSION} snapshot -i
+  Manage Mac Chrome profile:  agent-browser plugin run okou help
+  Attach a Mac Chrome tab:    okou browser use --help
+  Use Cloud Browser:          okou browser use
+  Inspect Cloud Browser tabs: okou browser tab list
+  Select a Cloud Browser tab: okou browser tab select t2
+  Operate that tab:           agent-browser --session ${DEFAULT_AGENT_BROWSER_SESSION} snapshot -i
 
 Notes:
+  - ${MAC_COMPUTER_USE_GUIDANCE}
   - Chrome profile operations use the selected Mac's Desktop Computer Control grant. Start with agent-browser plugin run okou help.
-  - Chats use a shared Browser profile: cookies and localStorage span chats, but windows are separate. Prefer an existing suitable tab. Keep tabs with unsaved work.
   - Before attaching read okou browser use --help. Tab IDs expire. Confirm the intended page from non-sensitive evidence before acting.
+
+Cloud Browser only
+  - Chats use a shared Browser profile: cookies and localStorage span chats, but windows are separate. Prefer an existing suitable tab. Keep tabs with unsaved work.
   - For user-held values read okou browser input-request --help before requesting input. Keep credentials and codes out of chat and commands. Use agent-browser for ordinary values.
   - For passkeys or unsupported controls see okou browser view --help. Viewing alone does not transfer control.
   - For a refused loopback connection check okou browser diagnose --json before reconnecting. A prior exit may be unrelated. See okou browser restart --help before any restart.`,

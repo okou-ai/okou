@@ -82,7 +82,14 @@ class InlineArtifactImages(
     private val unavailableEntry = Entry(InlineImageState(InlineImageStatus.Unavailable), null)
     private val reads = mutableMapOf<InlineImageRequest, Job>()
     /** The result cards' covers, dropped and read again with the pictures of the same chats. */
-    val covers = MessageArtifactCovers(service, scope, onFailure)
+    val covers =
+        MessageArtifactCovers(
+            service,
+            scope,
+            onFailure,
+            onRevoked = ::revokeInline,
+            onAuthorized = ::clearInlineRevocation,
+        )
 
     // Revocation drops the upload from this session. Clearing a failure to retry must
     // not make a still-pending message's staged file readable again.
@@ -175,6 +182,7 @@ class InlineArtifactImages(
                             }
                         }
                     }
+                    var revokedProblem: ArtifactProblem? = null
                     val result =
                         try {
                             val bitmap =
@@ -186,6 +194,7 @@ class InlineArtifactImages(
                                         current?.ensureActive()
                                         grant = authorized
                                         reconcileGrant(request, authorized)
+                                        covers.clearRevocation(request.source)
                                         val previousGrant = fallback?.grant
                                         val versionChanged =
                                             previousGrant != null &&
@@ -227,6 +236,7 @@ class InlineArtifactImages(
                             throw cancelled
                         } catch (unavailable: InlineCoverTemporarilyUnavailable) {
                             reconcileGrant(request, unavailable.originalGrant, originalOnly = true)
+                            covers.clearRevocation(request.source)
                             if (
                                 fallback != null &&
                                     fallback.bitmap != null &&
@@ -246,10 +256,12 @@ class InlineArtifactImages(
                                     unavailable.originalGrant,
                                 )
                         } catch (error: Exception) {
-                            when (onFailure(error)) {
+                            when (val problem = onFailure(error)) {
                                 ArtifactProblem.Denied,
-                                ArtifactProblem.Missing ->
+                                ArtifactProblem.Missing -> {
+                                    revokedProblem = problem
                                     InlineImageState(InlineImageStatus.Unavailable)
+                                }
                                 ArtifactProblem.Temporary ->
                                     fallback?.takeIf {
                                         it.bitmap != null &&
@@ -271,7 +283,10 @@ class InlineArtifactImages(
                                 result.bitmap != null && result.bitmap === fallback?.bitmap
                             }
                     put(request, Entry(result.copy(bitmap = null), retainedKey))
-                    if (result.status == InlineImageStatus.Unavailable) revoke(request.source)
+                    if (result.status == InlineImageStatus.Unavailable) {
+                        revokeInline(request.source)
+                        revokedProblem?.let { covers.revoke(request.source, it) }
+                    }
                 } finally {
                     if (reads[request] === current) reads.remove(request)
                 }
@@ -378,7 +393,12 @@ class InlineArtifactImages(
             }
             .toMap()
 
-    fun revoke(source: String) {
+    fun revoke(source: String, problem: ArtifactProblem? = null) {
+        revokeInline(source)
+        covers.revoke(source, problem)
+    }
+
+    private fun revokeInline(source: String) {
         val clearedKey = service.forgetUploadedVisual(source)
         val next = (denied.value - source) + source
         denied.value = if (next.size <= MaxRecentImages) next else next - next.first()
@@ -386,6 +406,26 @@ class InlineArtifactImages(
         entries.filterKeys { it.source == source }.values.forEach { it.value = unavailableEntry }
         if (clearedKey != null) clearUploadedPreviewKeys(setOf(clearedKey))
         entryChanges.value++
+    }
+
+    internal fun clearRevocation(source: String) {
+        clearInlineRevocation(source)
+        covers.clearRevocation(source)
+    }
+
+    private fun clearInlineRevocation(source: String) {
+        var changed = false
+        if (source in denied.value) {
+            denied.value -= source
+            changed = true
+        }
+        for ((request, slot) in entries.entries.toList()) {
+            if (request.source != source) continue
+            if (slot.value?.state?.status != InlineImageStatus.Unavailable) continue
+            discardEntry(request, slot)
+            changed = true
+        }
+        if (changed) entryChanges.value++
     }
 
     fun invalidate(

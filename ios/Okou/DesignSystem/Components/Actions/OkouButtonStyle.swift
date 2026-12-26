@@ -39,6 +39,7 @@ struct OkouButtonStyle: ButtonStyle {
       }
       .clipShape(buttonClipShape)
       .contentShape(buttonClipShape)
+      .okouHoverEffect(buttonClipShape)
       .opacity(isEnabled ? 1 : 0.5)
       .animation(reduceMotion ? nil : OkouMotion.press, value: configuration.isPressed)
   }

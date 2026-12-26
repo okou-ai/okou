@@ -243,12 +243,10 @@ internal class NotificationOnboardingAndSettingsTest : ComposeRuleFixture {
             openSettingsNotifications()
             assertDisplayed("Notifications", "Off")
             // First click while unprompted requests POST_NOTIFICATIONS runtime permission.
-            text("Notifications").performClick()
-            scenario.awaitPermissionRequested()
+            text("Notifications").clickAndExpect { scenario.awaitPermissionRequested() }
             assertTrue(registrar.permissionPrompted.value)
             // Subsequent click after prompt without rationale opens Android notification settings.
-            text("Notifications").performClick()
-            scenario.awaitNotificationSettingsOpened()
+            text("Notifications").clickAndExpect { scenario.awaitNotificationSettingsOpened() }
             val nm = app.getSystemService(NotificationManager::class.java)
             assertTrue(
                 nm.getNotificationChannel(PushNotificationRenderer.CHANNEL_ID_CHAT_RUNS) != null,
@@ -273,8 +271,7 @@ internal class NotificationOnboardingAndSettingsTest : ComposeRuleFixture {
         val registrar = installPushRegistrar()
         withMainActivity { scenario ->
             openSettingsNotifications()
-            text("Notifications").performClick()
-            scenario.awaitNotificationSettingsOpened()
+            text("Notifications").clickAndExpect { scenario.awaitNotificationSettingsOpened() }
             assertFalse(registrar.permissionPrompted.value)
         }
     }
@@ -291,8 +288,7 @@ internal class NotificationOnboardingAndSettingsTest : ComposeRuleFixture {
                     object : PushTokenProvider {
                         override suspend fun isAvailable(): Boolean {
                             return if (holdNextCheck.compareAndSet(true, false)) {
-                                firstCheckEntered.complete(Unit)
-                                releaseFirstCheck.await()
+                                firstCheckEntered.signalAndAwait { releaseFirstCheck.await() }
                             } else {
                                 true
                             }
@@ -330,10 +326,7 @@ internal class NotificationOnboardingAndSettingsTest : ComposeRuleFixture {
         val explanation = app.getString(SettingsR.string.settings_notifications_unavailable_detail)
         var playServicesAvailable = true
         val registrar =
-            installPushRegistrar(
-                available = { playServicesAvailable },
-                denyPostNotifications = true,
-            )
+            installPushRegistrar({ playServicesAvailable }, denyPostNotifications = true)
         withMainActivity { scenario ->
             openSettingsNotifications()
             text("Notifications").assertIsDisplayed()
@@ -370,14 +363,13 @@ class NotificationSettingStatusTest {
                     NotificationSettingStatus.Off,
             )
         for ((input, expected) in cases) {
-            assertEquals(
-                expected,
+            val actual =
                 resolveNotificationSettingStatus(
                     pushAvailable = input.first,
                     registrationState = input.second,
                     notificationsEnabled = input.third,
-                ),
-            )
+                )
+            assertEquals(expected, actual)
         }
     }
 }

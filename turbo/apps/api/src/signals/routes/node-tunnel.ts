@@ -243,10 +243,10 @@ function hasDisallowedBrowserServices(
   );
 }
 
-// Rollout fallback (surface: older CLI v11.63.4 / App v0.1366.0 -> new API).
-// Retired svc:local-agent is stripped from mixed Control requests so live
-// CLI v11.63.4 sandboxes keep working until the runner/CLI image rolls forward.
-// Follow-up: agency-deployment-compatibility-cleanup once the floor advances.
+// Older CLI and App builds include svc:local-agent in shared Control requests.
+// Remove this filter and the request enum value together once old sandboxes
+// have drained and the App version floor excludes all builds that send it.
+// Follow-up: agency-deployment-compatibility-cleanup.
 function stripRetiredServices(
   services: readonly NodeTunnelService[],
 ): readonly NodeTunnelService[] {

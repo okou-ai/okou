@@ -22,6 +22,7 @@ import android.view.View
 import android.widget.RemoteViews
 import java.util.Date
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -317,59 +318,51 @@ class StatusChatsWidgetProvider : AppWidgetProvider() {
         dispatchUpdate(context, appWidgetManager, intArrayOf(appWidgetId), newOptions)
     }
 
-    private fun dispatchUpdate(
+    internal fun dispatchUpdate(
         context: Context,
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray,
         explicitOptions: Bundle? = null,
-    ) {
+        beginAsync: () -> (() -> Unit)? = { goAsync()?.let { it::finish } },
+    ): Job? {
         val app = context.applicationContext as? OkouApplication
-        val store = app?.widgetSnapshotStore
-        if (store == null || store.hasCachedValue) {
-            updateWidgets(
-                context,
-                appWidgetManager,
-                appWidgetIds,
-                store?.peekCached(),
-                explicitOptions,
-            )
-            return
+        if (app == null) {
+            updateWidgets(context, appWidgetManager, appWidgetIds, null, explicitOptions)
+            return null
         }
-        val pendingResult = goAsync()
-        if (pendingResult == null) {
-            updateWidgets(
-                context,
-                appWidgetManager,
-                appWidgetIds,
-                store.peekCached(),
-                explicitOptions,
-            )
-            return
+        val onFinish = beginAsync()
+        if (onFinish == null) {
+            val cached = app.widgetSnapshotStore.peekCached()
+            val snapshot = cached?.takeIf {
+                app.authentication.state.value.authorizesWidgetSnapshot(it)
+            }
+            updateWidgets(context, appWidgetManager, appWidgetIds, snapshot, explicitOptions)
+            return null
         }
-        launchUncachedUpdate(
-            app = app,
+        return launchUpdate(
+            scope = app.applicationScope,
+            publisher = app.widgetSnapshotPublisher,
             context = context,
             appWidgetManager = appWidgetManager,
             appWidgetIds = appWidgetIds,
-            store = store,
             explicitOptions = explicitOptions,
-            onFinish = pendingResult::finish,
+            onFinish = onFinish,
         )
     }
 
     companion object {
-        internal fun launchUncachedUpdate(
-            app: OkouApplication,
+        internal fun launchUpdate(
+            scope: CoroutineScope,
+            publisher: StatusChatsWidgetPublisher,
             context: Context,
             appWidgetManager: AppWidgetManager,
             appWidgetIds: IntArray,
-            store: WidgetSnapshotStore,
             explicitOptions: Bundle? = null,
+            authReadyTimeoutMillis: Long = WIDGET_AUTH_READY_TIMEOUT_MS,
             onFinish: () -> Unit,
-        ): Job =
-            app.applicationScope.launch {
-                try {
-                    val snapshot = store.read()
+        ): Job = scope.launch {
+            try {
+                publisher.renderCurrent(authReadyTimeoutMillis) { snapshot ->
                     updateWidgets(
                         context,
                         appWidgetManager,
@@ -377,14 +370,15 @@ class StatusChatsWidgetProvider : AppWidgetProvider() {
                         snapshot,
                         explicitOptions,
                     )
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: RuntimeException) {
-                    // Best-effort launcher IPC must never crash the broadcast process.
-                } finally {
-                    onFinish()
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: RuntimeException) {
+                // Best-effort launcher IPC must never crash the broadcast process.
+            } finally {
+                onFinish()
             }
+        }
 
         internal fun updateWidgets(
             context: Context,

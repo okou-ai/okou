@@ -1,9 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.*
 import ai.okou.android.api.generated.*
-import ai.okou.android.api.httpError
 import java.io.IOException
 import java.net.ConnectException
 import kotlinx.coroutines.CompletableDeferred
@@ -103,8 +102,8 @@ internal class ChatListAutomaticReadModelTest : ChatListWorkspaceTestFixture() {
         assertEquals(unread, m.isProjectChatUnread())
     }
 
-    private fun TestScope.completeRead(d: CompletableDeferred<ReadState>, at: String? = CHAT_DATE) {
-        val _ = d.complete(ReadState(at))
+    private fun TestScope.completeRead(d: CompletableDeferred<ReadState>) {
+        val _ = d.complete(ReadState(CHAT_DATE))
         runCurrent()
     }
 
@@ -367,8 +366,7 @@ internal class ChatListAutomaticReadModelTest : ChatListWorkspaceTestFixture() {
             assertRead(service, model, 1, unread = false)
             assertFalse(CHAT_IN_PROJECT in model.uiState.value.projectUnreadChatIds())
             service.statusRead = {
-                readbackStarted.complete(Unit)
-                readback.await()
+                readbackStarted.signalAndAwait { readback.await() }
             }
             manualReceipt.complete(ReadState(CHAT_DATE))
             runStep { readbackStarted.await() }
@@ -386,14 +384,12 @@ internal class ChatListAutomaticReadModelTest : ChatListWorkspaceTestFixture() {
     fun markingUnreadAfterSwitchingChatsTakesPrecedenceOverTheOutstandingAutomaticRead() {
         val explicit = CompletableDeferred<ReadState>()
         var markingUnread = false
-        gatedDisplayedTest(
-            setup = {
-                markExplicitlyUnread = {
-                    markingUnread = true
-                    explicit.await()
-                }
-            },
-        ) { receipt, service, model, visit ->
+        gatedDisplayedTest({
+            markExplicitlyUnread = {
+                markingUnread = true
+                explicit.await()
+            }
+        }) { receipt, service, model, visit ->
             assertFalse(model.isProjectChatUnread())
             syncAndDisplayNext(service, visit)
             assertEquals(1, service.submissions)
@@ -415,14 +411,12 @@ internal class ChatListAutomaticReadModelTest : ChatListWorkspaceTestFixture() {
     @Test
     fun manualUnreadProceedsAsSoonAsAnAutomaticSubmissionFailsBeforeRetry() {
         var unreadWrites = 0
-        gatedDisplayedTest(
-            setup = {
-                markExplicitlyUnread = {
-                    unreadWrites++
-                    ReadState(null)
-                }
-            },
-        ) { receipt, service, model, visit ->
+        gatedDisplayedTest({
+            markExplicitlyUnread = {
+                unreadWrites++
+                ReadState(null)
+            }
+        }) { receipt, service, model, visit ->
             workspaceHistory.endVisit(visit)
             runRowAction(model, ChatRowAction.MarkUnread, CHAT_IN_PROJECT)
             assertEquals(0, unreadWrites)
@@ -477,8 +471,7 @@ internal class ChatListAutomaticReadModelTest : ChatListWorkspaceTestFixture() {
                 service.statusRead = { unreadIndicators(CHAT_IN_PROJECT, newerReadAt) }
                 model.refreshIndicators()
                 val next = history.synchronizeNextTerminal()
-                runCurrent()
-                assertTrue(model.isProjectChatUnread())
+                expectCurrent { assertTrue(model.isProjectChatUnread()) }
                 assertEquals(listOf(HISTORY_LAST_EVENT), service.readBoundaries)
                 runStep { reopened.confirmDisplayed(next) }
             }

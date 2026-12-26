@@ -96,9 +96,9 @@ const nodeTunnelServiceSchema = zEnum([
   "svc:resources",
   "svc:meta",
   "svc:fs",
-  // Retired service kept in the request enum so CLI v11.63.4 sandboxes sending
-  // mixed Control requests do not fail validation before rolling past this PR.
-  // Follow-up: agency-deployment-compatibility-cleanup once CLI floor advances.
+  // Accept older mixed Control requests until old CLI sandboxes drain and
+  // the App version floor excludes builds that still send this service.
+  // Remove with stripRetiredServices in agency-deployment-compatibility-cleanup.
   "svc:local-agent",
   "svc:exec",
   "svc:chrome",

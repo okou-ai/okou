@@ -3,6 +3,7 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 
 import {
+  hasHtmlPreviewNodes,
   markdownImageSources,
   preparePdfAssets,
 } from "../../lib/message-pdf/assets.ts";
@@ -15,6 +16,7 @@ import { triggerBlobDownload } from "../../views/okou-page/attachment-url.ts";
 import { requiredAttachmentSource$ } from "../attachment-download-source.ts";
 import { passArtifactPaywall$ } from "../okou-page/artifact-paywall.ts";
 import { hasMermaidNodes, mermaidRuntime$ } from "../mermaid-diagram.ts";
+import { cssTreeRuntime$ } from "../markdown-html-preview.ts";
 import { openSettingsBillingPlansDialog$ } from "../okou-page/settings/settings-dialog.ts";
 
 const MAX_MARKDOWN_EXPORT_BYTES = 5 * 1024 * 1024;
@@ -167,8 +169,13 @@ export const downloadMarkdownArtifact$ = command(
       "report";
     signal.throwIfAborted();
     const tree = parseMessagePdfTree(source, htmlPreview);
+    const cssTreeRuntime = hasHtmlPreviewNodes(tree)
+      ? get(cssTreeRuntime$)
+      : undefined;
+    const cssTree = cssTreeRuntime ? await cssTreeRuntime : undefined;
+    signal.throwIfAborted();
     const imageUrls = await resolveImageUrls(
-      markdownImageSources(tree, documentUrl),
+      markdownImageSources(tree, documentUrl, cssTree),
       baseUrl,
       resolveResource,
       signal,
@@ -181,7 +188,7 @@ export const downloadMarkdownArtifact$ = command(
       input.format === "pdf"
         ? await generateMessagePdfBlob(
             [source],
-            { imageUrls, htmlPreview, mermaidRuntime },
+            { imageUrls, htmlPreview, mermaidRuntime, cssTreeRuntime },
             signal,
             htmlPreview ? documentUrl : baseUrl,
           )
@@ -190,13 +197,10 @@ export const downloadMarkdownArtifact$ = command(
               kind: "docx",
               input: {
                 source,
-                assets: await preparePdfAssets(
-                  tree,
-                  imageUrls,
-                  signal,
-                  undefined,
-                  mermaidRuntime,
-                ),
+                assets: await preparePdfAssets(tree, imageUrls, signal, {
+                  ...(mermaidRuntime ? { mermaidRuntime } : {}),
+                  ...(cssTreeRuntime ? { cssTreeRuntime } : {}),
+                }),
                 baseUrl,
               },
             },

@@ -59,10 +59,9 @@ internal fun withConnectorAuthorization(
 ) =
     ConnectorApiFixture().use { connectors ->
         setup(connectors)
-        block(
-            connectors,
-            ConnectorModel(connectors.service, { true }, sessionFailure = { throw it }),
-        )
+        val connectorModel =
+            ConnectorModel(connectors.service, { true }, sessionFailure = { throw it })
+        block(connectors, connectorModel)
     }
 
 internal fun mailDiagramPng(): ByteArray =

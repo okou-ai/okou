@@ -1008,15 +1008,21 @@ export function createMailDraftBatchSignals(
     }),
     expand$,
     ...bulk,
-    confirm$: command(async ({ get, set }, signal: AbortSignal) => {
-      signal.throwIfAborted();
-      const pending = get(pending$);
-      // Individual reads after an edit may be newer than the review stream.
-      if (pending?.action === "delete") {
-        set(rememberRows$, pending.mails);
-      }
-      await set(bulk.confirm$, signal);
-    }),
+    confirm$: command(
+      async (
+        { get, set },
+        viewSignal: AbortSignal,
+        rootSignal: AbortSignal,
+      ) => {
+        viewSignal.throwIfAborted();
+        const pending = get(pending$);
+        // Individual reads after an edit may be newer than the review stream.
+        if (pending?.action === "delete") {
+          set(rememberRows$, pending.mails);
+        }
+        await set(bulk.confirm$, viewSignal, rootSignal);
+      },
+    ),
     prepareRow$,
     result$: computed((get) => {
       return get(result$);

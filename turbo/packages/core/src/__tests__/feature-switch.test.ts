@@ -28,8 +28,12 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.GmailMcpConnector,
     FeatureSwitchKey.GoogleOAuthRemediation,
     FeatureSwitchKey.AuditPermissionSearch,
+    FeatureSwitchKey.ChatExternalLinkCopy,
     FeatureSwitchKey.ChatForms,
+    FeatureSwitchKey.ChatMediaQuote,
+    FeatureSwitchKey.CollapseLongUserMessages,
     FeatureSwitchKey.ChatMediaGallery,
+    FeatureSwitchKey.ImagePanelThumbnails,
     FeatureSwitchKey.ChatRunActivity,
     FeatureSwitchKey.UsageSubscriptionTokens,
     FeatureSwitchKey.UnarchiveIntegrationReplies,
@@ -41,8 +45,10 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.RunEstimate,
     FeatureSwitchKey.ArtifactUploadFormat,
     FeatureSwitchKey.ImageModelGuidance,
+    FeatureSwitchKey.PresentationColorSwatches,
     FeatureSwitchKey.NewYear,
     FeatureSwitchKey.ComposerWebsiteCategories,
+    FeatureSwitchKey.DesktopOnboarding,
     FeatureSwitchKey.DesktopComputers,
   ])("enables %s for staff by default and honors Lab overrides", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
@@ -84,6 +90,18 @@ describe("isFeatureEnabled", () => {
         expect(isFeatureEnabled(key, context)).toBe(enabled);
         expect(getAllFeatureStates(context)[key]).toBe(enabled);
       }
+    }
+  });
+
+  it("keeps image preview modes off by default for other users, including staff", () => {
+    const key = FeatureSwitchKey.ImagePreviewMode;
+    for (const identity of [
+      {},
+      { userId: "external-user", orgId: "external-org" },
+      { userId: "staff-colleague", orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" },
+    ]) {
+      expect(isFeatureEnabled(key, identity)).toBe(false);
+      expect(getAllFeatureStates(identity)[key]).toBe(false);
     }
   });
 

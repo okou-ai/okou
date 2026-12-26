@@ -205,7 +205,7 @@ test("opens a new Project using an existing folder immediately and shows its ski
 
   click(await findFastControl("button", "Enter path", dialog));
   await fill(within(dialog).getByLabelText("Folder path"), existing.path);
-  click(await findFastControl("button", "Select folder", dialog));
+  click(await findFastControl("button", "Select “okou-app”", dialog));
 
   // Selecting a folder auto-fills an empty project name from its basename.
   expect(within(dialog).getByLabelText("Project name")).toHaveValue("okou-app");
@@ -278,6 +278,42 @@ test("lists a computer's folders through the node tunnel and opens a subfolder",
     within(dialog).findByLabelText("Project name"),
   ).resolves.toHaveValue("Campaign");
   expect(within(dialog).getByText("~/dev")).toBeInTheDocument();
+});
+
+test("edits the folder path inline to jump directly to a directory and recovers from Escape", async () => {
+  installDesktopDevice();
+  mockTunnelNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
+  const dialog = await openComputerFolders();
+  await findFastControl("button", "dev", dialog);
+
+  click(await findFastControl("button", "Enter path", dialog));
+  const pathInput = within(dialog).getByLabelText("Folder path");
+  expect(pathInput).toHaveValue(HOME);
+  expect(queryFastControl("button", "dev", dialog)).toBeInTheDocument();
+
+  await fill(pathInput, `${HOME}/dev`);
+  await userEvent.keyboard("{Enter}");
+  await findFastControl("button", "okou", dialog);
+  expect(within(dialog).queryByLabelText("Folder path")).toBeNull();
+  expect(within(dialog).getByText("dev")).toHaveAttribute(
+    "aria-current",
+    "location",
+  );
+
+  click(await findFastControl("button", "Enter path", dialog));
+  await fill(within(dialog).getByLabelText("Folder path"), `${HOME}/missing`);
+  await userEvent.keyboard("{Enter}");
+  await expect(
+    within(dialog).findByText("Folder not found."),
+  ).resolves.toBeInTheDocument();
+  expect(within(dialog).getByLabelText("Folder path")).toHaveValue(
+    `${HOME}/missing`,
+  );
+
+  await userEvent.keyboard("{Escape}");
+  expect(within(dialog).queryByLabelText("Folder path")).toBeNull();
+  expect(within(dialog).queryByText("Folder not found.")).toBeNull();
+  expect(queryFastControl("button", "okou", dialog)).toBeInTheDocument();
 });
 
 test("shows the node's permission error for a folder it cannot read", async () => {

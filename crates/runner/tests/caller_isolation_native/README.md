@@ -49,19 +49,9 @@ and tools/subagents, sealed dependencies, sudo/package functionality, retained
 home/history, alternate credential resolvers, real Run lifecycle/resource
 accounting are separate mandatory gates. The owning issue selects the required
 native architecture coverage; a receipt establishes only its observed architecture.
-Neither this command nor its ordinary tests establish production caller
-authorization. Task-specific observations and release decisions belong in the
-owning issue/PR, not this README.
-
-Run the ordinary receipt/lifecycle regressions without KVM or a policy compiler:
-
-```bash
-bash crates/runner/tests/behavior/tests/runner-behavior-caller-isolation-test.sh
-```
-
-These tests execute real owned subprocesses, including timeout, cancellation,
-owner SIGKILL and output bounds. Existing Security script shards run them; they
-do not substitute for actual native VM execution or full Gate F.
+This command does not establish production caller authorization. Task-specific
+observations and release decisions belong in the owning issue/PR, not this
+README.
 
 ## Packaged runtime prototype
 

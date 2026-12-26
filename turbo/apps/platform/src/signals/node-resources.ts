@@ -6,7 +6,7 @@ import { number, object, string, type infer as Infer } from "zod";
 import { captureNodeResourceStartup } from "../lib/posthog.ts";
 import { monotonicNow } from "../lib/time.ts";
 
-import { acquireControl$, ControlRefused } from "./node-tunnel-transport.ts";
+import { tryAcquireControl$, ControlRefused } from "./node-tunnel-transport.ts";
 import { onDomEventFn, onRef, resetSignal, setLoop } from "./utils.ts";
 
 const snapshot = object({
@@ -71,10 +71,13 @@ const readResources$ = command(
     signal: AbortSignal,
   ) => {
     const started = monotonicNow();
-    const control = await set(acquireControl$, id, signal);
+    const control = await set(tryAcquireControl$, id, signal);
     signal.throwIfAborted();
+    if (control.kind === "error") {
+      return control.error instanceof ControlRefused;
+    }
     const authenticatedMs = Math.round(monotonicNow() - started);
-    const { session, release } = control;
+    const { session, release } = control.lease;
     const consume = async () => {
       signal.throwIfAborted();
       const result = await nodeTunnelFetch(session, "svc:resources", {
@@ -83,8 +86,9 @@ const readResources$ = command(
         headers: { Accept: "text/event-stream" },
         signal,
       });
+      signal.throwIfAborted();
       if (result.status !== 200) {
-        return false;
+        return true;
       }
       let traffic: readonly Traffic[] = [];
       for await (const value of samples(result.body)) {
@@ -117,7 +121,8 @@ const readResources$ = command(
           },
         });
       }
-      return true;
+      // EOF ends this subscription. Reconnect on the next loop round.
+      return false;
     };
     return consume().finally(release);
   },
@@ -139,16 +144,11 @@ export function createResourceMonitor() {
           return;
         }
         setLoop(
-          async () => {
-            const [read] = await Promise.allSettled([
-              set(readResources$, id, viewer$, signal),
-            ]);
-            signal.throwIfAborted();
-
-            set(viewer$, { id, sample: null });
-            return read.status === "fulfilled"
-              ? !read.value
-              : read.reason instanceof ControlRefused;
+          () => {
+            return set(readResources$, id, viewer$, signal).finally(() => {
+              signal.throwIfAborted();
+              set(viewer$, { id, sample: null });
+            });
           },
           5000,
           signal,

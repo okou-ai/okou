@@ -155,7 +155,6 @@ jobs:
               .github/workflows/crates.yml | \
               .github/scripts/checks/changed-base-ref.sh | \
               scripts/crate-changed.sh | \
-              .github/scripts/tests/runner-firewall-contract-workflow-test.sh | \
               docker/toolchain/Dockerfile)
                 guest_home_cleanup_needed=true
                 ;;

@@ -253,7 +253,7 @@ private struct RemoteDeviceApprovalCardContent: View {
         title: String(localized: "Remote device access"), icon: "monitor",
         subtitle: summary, status: status(value), wrapsDetails: store.action.batch != nil)
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle(.rect(cornerRadius: OkouRadius.chat))
     .sheet(isPresented: $showsDetails) {
       OkouApprovalSheet(
         title: String(localized: "Remote device access"), detents: [.large]

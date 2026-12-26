@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_attachment_camera">Kamera</string>
+    <string name="chat_attachment_camera_unavailable">Kamera-App konnte nicht geöffnet werden</string>
+    <string name="chat_attachment_checking">Hochgeladene Datei wird geprüft…</string>
+    <string name="chat_attachment_count">Anzahl der Anhänge %1$d</string>
+    <string name="chat_attachment_failed">Upload fehlgeschlagen</string>
+    <string name="chat_attachment_files">Dateien auswählen</string>
+    <string name="chat_attachment_photos">Alle Fotos</string>
+    <string name="chat_attachment_remove">%1$s entfernen</string>
+    <string name="chat_attachment_reselect">Datei erneut auswählen</string>
+    <string name="chat_attachment_retry">Anhang erneut versuchen</string>
+    <string name="chat_attachment_uploading">Upload %1$d%%</string>
+    <string name="chat_attachment_waiting">Warten auf Upload…</string>
+</resources>

@@ -186,6 +186,7 @@ private final class SuggestionCell: UITableViewCell {
           .padding(.horizontal, OkouSpace.six)
           .padding(.vertical, OkouSpace.one)
       }
+      .okouHoverEffect()
       .accessibilityHidden(true)
     }
     .margins(.all, 0)

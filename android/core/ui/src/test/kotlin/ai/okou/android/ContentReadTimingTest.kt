@@ -1,7 +1,6 @@
 package ai.okou.android
 
-import ai.okou.android.preferences.TimezoneOption
-import ai.okou.android.preferences.timezoneLabel
+import ai.okou.android.preferences.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.material3.Text
@@ -14,12 +13,10 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.*
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlin.time.*
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.Instant
-import kotlin.time.TestTimeSource
-import kotlin.time.TimeMark
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
@@ -188,18 +185,23 @@ class ContentReadTimingTest : CoreUiContentFixture() {
     fun rememberExpiryClockTicksAtOneMinuteThenRemainingDurationAndStopsAfterExpiry() {
         var fakeNow = Instant.fromEpochSeconds(1_000L)
         val expiry = Instant.fromEpochSeconds(1_090L)
+        var reads = 0
         val observed = mutableListOf<Instant>()
         fun advanceClock(seconds: Int) {
             fakeNow += seconds.seconds
-            compose.mainClock.advanceTimeBy(seconds * 1_000L)
-            compose.waitForIdle()
+            compose.advanceAndSettle(seconds * 1_000L)
         }
         compose.setContent {
-            val current = rememberExpiryClock(listOf(expiry), now = { fakeNow })
+            val current =
+                rememberExpiryClock(listOf(expiry)) {
+                    reads++
+                    fakeNow
+                }
             if (observed.lastOrNull() != current) observed += current
         }
         compose.waitForIdle()
         assertEquals(listOf(Instant.fromEpochSeconds(1_000L)), observed)
+        assertEquals(1, reads)
 
         // First wake is capped at 1 minute (60s < 90s remaining).
         advanceClock(59)
@@ -229,12 +231,10 @@ class ContentReadTimingTest : CoreUiContentFixture() {
         var latest: Instant? = null
         fun advanceClock(seconds: Int) {
             fakeNow += seconds.seconds
-            compose.mainClock.advanceTimeBy(seconds * 1_000L)
-            compose.waitForIdle()
+            compose.advanceAndSettle(seconds * 1_000L)
         }
         fun setLifecycle(state: Lifecycle.State) {
-            compose.runOnIdle { owner.registry.currentState = state }
-            compose.waitForIdle()
+            compose.updateAndSettle { owner.registry.currentState = state }
         }
         compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.CREATED }
         compose.setContent {
@@ -266,6 +266,70 @@ class ContentReadTimingTest : CoreUiContentFixture() {
     }
 
     @Test
+    fun rememberExpiryClockAdvancesAcrossMultipleDeadlinesAndResumesAcrossBoundaries() {
+        val owner = MutableLifecycleOwner()
+        var fakeNow = Instant.fromEpochSeconds(4_000L)
+        val firstBoundary = Instant.fromEpochSeconds(4_005L)
+        val secondBoundary = Instant.fromEpochSeconds(4_020L)
+        val pausedBoundary = Instant.fromEpochSeconds(4_040L)
+        val finalExpiry = Instant.fromEpochSeconds(4_120L)
+        val observed = mutableListOf<Instant>()
+        fun advanceClock(seconds: Int) {
+            fakeNow += seconds.seconds
+            compose.advanceAndSettle(seconds * 1_000L)
+        }
+        fun setLifecycle(state: Lifecycle.State) {
+            compose.updateAndSettle { owner.registry.currentState = state }
+        }
+        compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.RESUMED }
+        compose.setContent {
+            CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                val current =
+                    rememberExpiryClock(
+                        listOf(finalExpiry, pausedBoundary, firstBoundary, secondBoundary),
+                        now = { fakeNow },
+                    )
+                if (observed.lastOrNull() != current) observed += current
+            }
+        }
+        compose.waitForIdle()
+        assertEquals(listOf(Instant.fromEpochSeconds(4_000L)), observed)
+
+        // Wakes at the earliest boundary even when deadlines are passed unsorted.
+        advanceClock(4)
+        assertEquals(1, observed.size)
+        advanceClock(1)
+        assertEquals(firstBoundary, observed.last())
+
+        // Continues ticking after the earlier boundary passes to reach the next deadline.
+        advanceClock(14)
+        assertEquals(firstBoundary, observed.last())
+        advanceClock(1)
+        assertEquals(secondBoundary, observed.last())
+
+        // Resuming across an intermediate boundary refreshes immediately and keeps ticking.
+        setLifecycle(Lifecycle.State.STARTED)
+        advanceClock(25)
+        assertEquals(secondBoundary, observed.last())
+        setLifecycle(Lifecycle.State.RESUMED)
+        assertEquals(Instant.fromEpochSeconds(4_045L), observed.last())
+
+        advanceClock(60)
+        assertEquals(Instant.fromEpochSeconds(4_105L), observed.last())
+
+        // Resuming past the final expiry refreshes once and stops scheduling further ticks.
+        setLifecycle(Lifecycle.State.STARTED)
+        advanceClock(20)
+        assertEquals(Instant.fromEpochSeconds(4_105L), observed.last())
+        setLifecycle(Lifecycle.State.RESUMED)
+        assertEquals(Instant.fromEpochSeconds(4_125L), observed.last())
+
+        val countAfterFinal = observed.size
+        advanceClock(120)
+        assertEquals(countAfterFinal, observed.size)
+    }
+
+    @Test
     fun rememberExpiryClockMemoizesEmptyExpiriesAndResetsOnChangeWithoutRedundantTick() {
         var fakeNow = Instant.fromEpochSeconds(3_000L)
         var reads = 0
@@ -286,16 +350,20 @@ class ContentReadTimingTest : CoreUiContentFixture() {
 
         // Recomposition with empty expiries does not re-read the clock.
         fakeNow += 30.seconds
-        compose.runOnIdle { recomposeTick.intValue += 1 }
-        compose.waitForIdle()
+        compose.updateAndSettle { recomposeTick.intValue += 1 }
         assertEquals(Instant.fromEpochSeconds(3_000L), observed)
         assertEquals(1, reads)
 
         // Switching to non-empty expiries reads once synchronously with no redundant resume tick.
-        compose.runOnIdle { expiries.value = listOf(fakeNow + 10.minutes) }
-        compose.waitForIdle()
+        compose.updateAndSettle { expiries.value = listOf(fakeNow + 10.minutes) }
         assertEquals(Instant.fromEpochSeconds(3_030L), observed)
         assertEquals(2, reads)
+
+        // Replacing an active schedule after its deadline must also read exactly once.
+        fakeNow += 15.minutes
+        compose.updateAndSettle { expiries.value = listOf(fakeNow + 60.minutes) }
+        assertEquals(Instant.fromEpochSeconds(3_930L), observed)
+        assertEquals(3, reads)
     }
 
     @Test
@@ -361,10 +429,8 @@ class ContentReadFreshnessTest {
 
         assertTrue(first.isFresh())
         assertEquals(first, first.forEntry())
-        assertEquals(
-            second.confirmedAt,
-            freshestMemorySnapshotMark(first.confirmedAt, second.confirmedAt),
-        )
+        val expected = second.confirmedAt
+        assertEquals(expected, freshestMemorySnapshotMark(first.confirmedAt, second.confirmedAt))
 
         clock += 5.minutes
         assertFalse(first.isFresh())
@@ -415,14 +481,19 @@ class ContentReadFreshnessTest {
     @Test
     fun aReadOnlyRefreshUpdatesTheBaselineWithoutReplacingInput() {
         val draft = RenameDraft("Original")
+        assertTrue(draft.canAdopt())
+        assertFalse(draft.canAdopt(readOnly = true))
         assertFalse(draft.receive("Remote", readOnly = true))
         assertEquals("Original", draft.input.text.toString())
+        assertFalse(draft.canAdopt())
         assertTrue(draft.form("Remote", true, null).canSave)
 
         draft.receive("Original")
+        assertTrue(draft.canAdopt())
         assertFalse(draft.form("Original", true, null).canSave)
         assertTrue(draft.receive("Newest"))
         assertEquals("Newest", draft.input.text.toString())
+        assertTrue(draft.canAdopt())
     }
 
     @Test
@@ -440,14 +511,17 @@ class ContentReadFreshnessTest {
     @Test
     fun confirmedReadsFillPristineNamesAndCompareEditsWithoutChangingTheirSelection() {
         val draft = RenameDraft("Original")
+        assertTrue(draft.canAdopt())
         assertFalse(draft.form("Remote", true, null).canSave)
         draft.receive("Remote")
         assertEquals("Remote", draft.input.text.toString())
+        assertTrue(draft.canAdopt())
 
         draft.input.edit {
             replace(0, length, "  Original  ")
             selection = TextRange(3, 7)
         }
+        assertFalse(draft.canAdopt())
         draft.receive("Different")
         assertEquals("  Original  ", draft.input.text.toString())
         assertEquals(TextRange(3, 7), draft.input.selection)
@@ -457,12 +531,14 @@ class ContentReadFreshnessTest {
         assertEquals(TextRange(3, 7), draft.input.selection)
         assertFalse(draft.form("Original", true, null).canSave)
         // Whitespace edits remain dirty against raw readbacks while Save compares trimmed values.
+        assertFalse(draft.canAdopt())
         assertFalse(draft.receive("Newest"))
         assertEquals("  Original  ", draft.input.text.toString())
         assertEquals(TextRange(3, 7), draft.input.selection)
         assertTrue(draft.form("Newest", true, null).canSave)
 
         draft.input.edit { replace(0, length, "Newest") }
+        assertTrue(draft.canAdopt())
         assertTrue(draft.receive("Fresh"))
         assertEquals("Fresh", draft.input.text.toString())
     }

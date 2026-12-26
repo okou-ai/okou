@@ -42,8 +42,9 @@ internal fun ComputerAccessSheet(
     enabled: Boolean,
     onChoose: (RemoteDevicePolicyChoice) -> Unit,
     onDismiss: () -> Unit,
+    allowGrants: Boolean,
 ) {
-    var review by remember(device.id) { mutableStateOf<RemoteDeviceDuration?>(null) }
+    var review by remember(device.id, allowGrants) { mutableStateOf<RemoteDeviceDuration?>(null) }
     val reviewed = review
     val back: () -> Unit = { review = null }
     SettingsSheet(
@@ -99,7 +100,7 @@ internal fun ComputerAccessSheet(
                     enabled = enabled,
                     showChevron = false,
                 )
-                for (duration in device.availableDurations) {
+                for (duration in device.availableDurations.takeIf { allowGrants }.orEmpty()) {
                     SettingsDivider(startInset = OkouListDefaults.DividerInset)
                     OkouValueRow(
                         stringResource(remoteDeviceDurationLabel(duration)),

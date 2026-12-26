@@ -77,8 +77,7 @@ internal class CustomConnectorEditorSessionTest {
         val session = CustomConnectorEditorSession.forCreate()
         assertEquals(CustomConnectorKind.Http, session.kind)
         assertNull(session.authMode)
-        assertFalse(session.isDirty)
-        assertFalse(session.canSubmit)
+        assertAllFalse(session.isDirty, session.canSubmit)
 
         session.selectKind(CustomConnectorKind.Mcp)
         assertEquals(CustomConnectorKind.Mcp, session.kind)
@@ -149,10 +148,8 @@ internal class CustomConnectorEditorSessionTest {
         assertEquals(expected, payload.prefixTemplates)
         val expectedList = listOf(HeaderInjection("Authorization", "Bearer {{secrets.secret}}"))
         assertEquals(expectedList, payload.headerInjections)
-        assertEquals(
-            listOf(CustomConnectorQueryInjection("tenant", "acme")),
-            payload.queryInjections,
-        )
+        val expectedValue = listOf(CustomConnectorQueryInjection("tenant", "acme"))
+        assertEquals(expectedValue, payload.queryInjections)
         assertEquals("secret", payload.fields.single().key)
     }
 
@@ -186,12 +183,10 @@ internal class CustomConnectorEditorSessionTest {
 
         val session = CustomConnectorEditorSession.forEdit(advanced)
         assertTrue(session.advancedApiPreserved)
-        assertFalse(session.isDirty)
-        assertFalse(session.canSubmit)
+        assertAllFalse(session.isDirty, session.canSubmit)
 
         session.displayName.setTextAndPlaceCursorAtEnd("Billing Renamed")
-        assertTrue(session.isDirty)
-        assertTrue(session.canSubmit)
+        assertAllTrue(session.isDirty, session.canSubmit)
 
         val preserved = session.buildWriteInput()
         assertEquals(advanced.fields, preserved.fields)
@@ -201,19 +196,15 @@ internal class CustomConnectorEditorSessionTest {
         session.selectAuthMode(CustomConnectorAuthMode.None)
         assertFalse(session.advancedApiPreserved)
         val switched = session.buildWriteInput()
-        assertTrue(switched.fields.isEmpty())
-        assertTrue(switched.headerInjections.isEmpty())
+        assertAllTrue(switched.fields.isEmpty(), switched.headerInjections.isEmpty())
         assertTrue(switched.queryInjections.isEmpty())
     }
 
     @Test
     fun oauthSessionTracksStoredSecretRetentionUnknownParamsPublicPkceAndBreakingEdits() {
-        val connector = oauthConnector()
-        val session = CustomConnectorEditorSession.forEdit(connector)
+        val session = CustomConnectorEditorSession.forEdit(oauthConnector())
         assertTrue(session.canKeepStoredClientSecret)
-        assertFalse(session.requiresClientSecretReentry)
-        assertFalse(session.isDirty)
-        assertFalse(session.canSubmit)
+        assertAllFalse(session.requiresClientSecretReentry, session.isDirty, session.canSubmit)
 
         // Duplicate scopes deduplicate in order and match canonical baseline cleanly.
         session.oauthScopesRaw.setTextAndPlaceCursorAtEnd("read write read\nwrite")
@@ -290,13 +281,11 @@ internal class CustomConnectorEditorSessionTest {
         assertFalse(session.isDirty)
 
         // Updating header injections on the server replaces untouched rows cleanly.
-        val injectionsUpdated =
-            serverUpdated.copy(
-                headerInjections =
-                    listOf(
-                        HeaderInjection(name = "X-Api-Key", valueTemplate = "{{secrets.secret}}"),
-                    ),
+        val newHeaderInjections =
+            listOf(
+                HeaderInjection(name = "X-Api-Key", valueTemplate = "{{secrets.secret}}"),
             )
+        val injectionsUpdated = serverUpdated.copy(headerInjections = newHeaderInjections)
         assertTrue(session.receiveConfirmed(injectionsUpdated))
         assertEquals("X-Api-Key", session.injections.single().nameState.text.toString())
         assertFalse(session.isDirty)
@@ -323,10 +312,9 @@ internal class CustomConnectorEditorSessionTest {
     fun redirectUrlBuildsCanonicalCallbackPath() {
         val actual = customConnectorOAuthRedirectUrl("https://app.okou.ai")
         assertEquals("https://app.okou.ai/connectors/custom/callback", actual)
-        assertEquals(
-            "https://staging.vm0.ai/connectors/custom/callback",
-            customConnectorOAuthRedirectUrl("https://staging.vm0.ai/some/path?foo=bar"),
-        )
+        val actualValue =
+            customConnectorOAuthRedirectUrl("https://staging.vm0.ai/some/path?foo=bar")
+        assertEquals("https://staging.vm0.ai/connectors/custom/callback", actualValue)
     }
 
     @Test

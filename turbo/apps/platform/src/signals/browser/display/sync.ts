@@ -9,14 +9,12 @@ import {
 import {
   createDeferredPromise,
   detach,
-  isAbortError,
   Reason,
   resetSignal,
   throttleCommand,
   type DeferredPromise,
 } from "../../utils.ts";
 import type { CdpClient } from "../cdp/client.ts";
-import { CdpFault, requestDetails } from "../cdp/errors.ts";
 import type { WindowSizeSync } from "../viewer/types.ts";
 import type { DisplaySize } from "./geometry.ts";
 import {
@@ -97,7 +95,7 @@ interface ModeRequest {
 /** The native write currently in flight, kept so cleanup can await its end. */
 interface Execution {
   readonly intent: DisplayIntent;
-  readonly operation: Promise<unknown>;
+  readonly idle: DeferredPromise<void>;
 }
 
 /** One retained native outcome, not a copied request-error/notification model. */
@@ -291,28 +289,6 @@ function createSyncExecutionPolicy(context: SyncCommands) {
   return { executionPolicy$ };
 }
 
-function settledDisplayResult(
-  operation: PromiseSettledResult<DisplayResult>,
-  aborted: boolean,
-): DisplayResult {
-  return operation.status === "fulfilled"
-    ? operation.value
-    : aborted || isAbortError(operation.reason)
-      ? { kind: "retired" }
-      : {
-          kind: "failed",
-          error:
-            operation.reason instanceof CdpFault
-              ? operation.reason
-              : new CdpFault(
-                  "display",
-                  "The browser display could not be synchronized. Try again.",
-                  undefined,
-                  requestDetails(operation.reason),
-                ),
-        };
-}
-
 function createSyncPublication(context: SyncCommands) {
   const { receipt$, host } = context;
   const publishResult$ = command(
@@ -431,25 +407,37 @@ function createSyncWorker(
         return;
       }
       const workSignal = set(resetWork$, signal);
-      const operation = set(transaction.execute$, executionPolicy, workSignal);
-      const execution: Execution = { intent, operation };
+      // Suspension waits for the native write to finish, never for the
+      // outcome of an obsolete policy. Only this worker publishes the result.
+      const idle = createDeferredPromise<void>(signal);
+      const execution: Execution = { intent, idle };
       set(execution$, execution);
-      const [settled] = await Promise.allSettled([operation]);
-      if (signal.aborted) {
-        if (get(execution$) === execution) {
-          set(execution$, null);
-        }
-        set(dispatch$, {
-          type: "finished",
-          intent,
-          outcome: { kind: "retired" },
-        });
-        signal.throwIfAborted();
-      }
-      if (get(execution$) === execution) {
-        set(execution$, null);
-      }
-      const result = settledDisplayResult(settled, workSignal.aborted);
+      let finished = false;
+      using _write = {
+        [Symbol.dispose]: () => {
+          if (get(execution$) === execution) {
+            set(execution$, null);
+          }
+          if (!finished) {
+            set(dispatch$, {
+              type: "finished",
+              intent,
+              outcome: { kind: "retired" },
+            });
+          }
+          if (!idle.settled()) {
+            idle.resolve();
+          }
+        },
+      };
+      const result = await set(
+        transaction.execute$,
+        executionPolicy,
+        workSignal,
+      );
+      signal.throwIfAborted();
+      workSignal.throwIfAborted();
+      finished = true;
       const accepted = set(dispatch$, {
         type: "finished",
         intent,
@@ -710,30 +698,20 @@ function createManualSync(context: SyncScheduling) {
         done: createDeferredPromise<void>(lifetime),
       };
       set(manual$, request);
+      using _manual = {
+        [Symbol.dispose]: () => {
+          if (get(manual$) === request) {
+            set(cancelManual$);
+            set(schedule$);
+          }
+        },
+      };
       set(schedule$);
-      const [result] = await Promise.allSettled([request.done.promise]);
-      if (signal.aborted) {
-        if (get(manual$) === request) {
-          set(cancelManual$);
-          set(schedule$);
-        }
-        signal.throwIfAborted();
-      }
-      // Record cancellation before retiring our own mutual-exclusion lifetime.
-      const superseded = lifetime.aborted;
-      const cancellation = lifetime.reason;
-      if (get(manual$) === request) {
-        set(cancelManual$);
-        set(schedule$);
-      }
+      await request.done.promise;
+      signal.throwIfAborted();
+      lifetime.throwIfAborted();
       if (client.signal.aborted || get(policy$).execution.kind === "closed") {
         throw cancelled();
-      }
-      if (superseded) {
-        throw cancellation;
-      }
-      if (result.status === "rejected") {
-        throw result.reason;
       }
     },
   );
@@ -778,19 +756,15 @@ function createModeChange(
       };
       set(modeRequest$, request);
       set(schedule$);
-      const [result] = await Promise.allSettled([request.done.promise]);
-      if (signal.aborted) {
-        if (get(modeRequest$) === request) {
-          set(modeRequest$, null);
-        }
-        signal.throwIfAborted();
-      }
-      if (get(modeRequest$) === request) {
-        set(modeRequest$, null);
-      }
-      if (result.status === "rejected") {
-        throw result.reason;
-      }
+      using _request = {
+        [Symbol.dispose]: () => {
+          if (get(modeRequest$) === request) {
+            set(modeRequest$, null);
+          }
+        },
+      };
+      await request.done.promise;
+      signal.throwIfAborted();
     },
   );
   return { changeMode$ };
@@ -804,7 +778,7 @@ function createIdleWait(context: SyncCommands) {
       signal.throwIfAborted();
       const execution = get(execution$);
       if (execution) {
-        await Promise.allSettled([execution.operation]);
+        await execution.idle.promise;
         signal.throwIfAborted();
       }
       if (get(policy$).execution.kind === "closed") {

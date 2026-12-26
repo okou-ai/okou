@@ -188,7 +188,7 @@ struct ChatSettingsView: View {
               .frame(minWidth: OkouControl.minimumTarget, minHeight: OkouControl.minimumTarget)
               .contentShape(Rectangle())
           }
-          .buttonStyle(.plain)
+          .okouPlainButtonStyle()
           .padding(.top, OkouSpace.sm)
         }
       }

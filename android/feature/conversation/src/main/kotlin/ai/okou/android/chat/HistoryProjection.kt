@@ -1,0 +1,753 @@
+package ai.okou.android.chat
+
+import ai.okou.android.api.generated.KnownRunFailureReason
+import java.util.Locale
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
+enum class HistoryRole {
+    User,
+    Assistant,
+    System,
+}
+
+enum class HistoryBlockKind {
+    Text,
+    Reference,
+    Feedback,
+    QuestionAnswer,
+    WorkflowRecap,
+    Voice,
+    Attachment,
+    Unsupported,
+    Error,
+}
+
+sealed interface HistoryFeedbackSource {
+    data object Reply : HistoryFeedbackSource
+
+    data class Suggestion(val suggestionId: String) : HistoryFeedbackSource
+
+    data class Mail(val id: String, val status: MailStatus, val sentId: String? = null) :
+        HistoryFeedbackSource {
+        enum class MailStatus {
+            Draft,
+            Sent,
+        }
+    }
+
+    data class Artifact(val fileId: String, val filename: String, val artifactId: String? = null) :
+        HistoryFeedbackSource
+}
+
+data class HistoryFeedback(
+    val quote: String,
+    val source: HistoryFeedbackSource = HistoryFeedbackSource.Reply,
+    val note: List<HistoryBlock> = emptyList(),
+    val suggestionTitle: String? = null,
+    val suggestionRationale: String? = null,
+    val forwardedChatTitle: String? = null,
+) {
+    val displayQuote: String
+        get() = if (source is HistoryFeedbackSource.Suggestion) sharedQuote else quote
+
+    internal val sharedQuote: String
+        get() =
+            if (suggestionTitle != null) {
+                val rationale = suggestionRationale?.takeIf { it.isNotBlank() }
+                if (rationale != null) "$suggestionTitle\n$rationale" else suggestionTitle
+            } else quote
+}
+
+data class HistoryBlock(
+    val kind: HistoryBlockKind,
+    val text: String,
+    val title: String? = null,
+    val attachment: ChatAttachmentReference? = null,
+    val inlineReference: HistoryInlineReference? = null,
+    val feedback: HistoryFeedback? = null,
+    val questionAnswer: HistoryQuestionAnswer? = null,
+    val runOnly: Boolean = false,
+    val voiceClipIds: List<String> = emptyList(),
+    val workflowRecap: HistoryWorkflowRecap? = null,
+) {
+    internal val isFilenameOnly: Boolean
+        get() = kind == HistoryBlockKind.Attachment && attachment == null
+
+    init {
+        require(kind != HistoryBlockKind.Feedback || feedback != null) {
+            "Feedback blocks require a HistoryFeedback payload"
+        }
+        require(kind != HistoryBlockKind.QuestionAnswer || questionAnswer != null) {
+            "QuestionAnswer blocks require a HistoryQuestionAnswer payload"
+        }
+        require(kind != HistoryBlockKind.WorkflowRecap || workflowRecap != null)
+    }
+}
+
+// A one-run handle must never reach the gallery, local files or share actions.
+private fun String.isRunOnlyFile() = startsWith("gmail_run_")
+
+private fun filenameBlock(name: String?, runOnly: Boolean = false) =
+    HistoryBlock(HistoryBlockKind.Attachment, "", name, runOnly = runOnly)
+
+fun ChatAttachmentReference.historyBlock() =
+    if (id.isRunOnlyFile()) filenameBlock(filename, runOnly = true)
+    else HistoryBlock(HistoryBlockKind.Attachment, "", filename, this)
+
+data class HistoryMessage(
+    val id: String,
+    val runId: String?,
+    val role: HistoryRole,
+    val blocks: List<HistoryBlock>,
+    val queued: Boolean = false,
+    val rejected: Boolean = false,
+    val status: String? = null,
+    val failureReason: String? = null,
+    val queuedWorkflow: QueuedWorkflow? = null,
+    val sourceSeqId: Long? = null,
+    val occurredAtMillis: Long? = null,
+    val trigger: HistoryTrigger? = null,
+    val runModel: HistoryModelSelection? = null,
+    val modelChange: HistoryModelChange? = null,
+    val inputOriginId: String? = null,
+    val streaming: Boolean = false,
+    val replyAnchorId: String? = null,
+    val visualization: VisualizationSelection? = null,
+)
+
+data class QueuedWorkflow(val name: String?, val triggerBrief: String?)
+
+fun HistoryMessage.isDeliveredInput() = role == HistoryRole.User && runId != null && !rejected
+
+fun HistoryMessage.isUnclaimedPrompt() =
+    role == HistoryRole.User && runId == null && !rejected && !queued
+
+internal fun HistoryMessage.startsDisplayTurn() = isUnclaimedPrompt() || isDeliveredInput()
+
+internal fun HistoryMessage.continuesDisplayTurn(previousRunId: String?) =
+    runId != null && runId == previousRunId && !isDeliveredInput()
+
+internal fun HistoryMessage.hasReplyBody() =
+    role == HistoryRole.Assistant &&
+        blocks.any { it.kind != HistoryBlockKind.Text || it.text.isNotBlank() }
+
+internal val HistoryMessage.isWorkflowRecap: Boolean
+    get() = blocks.singleOrNull()?.kind == HistoryBlockKind.WorkflowRecap
+
+internal fun HistoryMessage.hasCopyableReplyText(): Boolean =
+    isWorkflowRecap || blocks.any { it.kind == HistoryBlockKind.Text && it.text.isNotBlank() }
+
+fun HistoryMessage.visibleInConversation() =
+    when (status) {
+        null,
+        "run.completed" ->
+            queued ||
+                rejected ||
+                trigger != null ||
+                if (role == HistoryRole.Assistant) hasReplyBody() else blocks.isNotEmpty()
+        else -> true
+    }
+
+data class HistoryTranscript(
+    val messages: List<HistoryMessage>,
+    val execution: HistoryExecution,
+    val workSteps: Int,
+    val activeRunId: String? = null,
+    val persistedIds: Set<String> = emptySet(),
+    val liveRunIds: List<String> = listOfNotNull(activeRunId),
+    val terminatedRunIds: Set<String> = emptySet(),
+    val pendingInputIds: Set<String> = emptySet(),
+    // A replacement automation is visible in the queue even when it cannot be skipped.
+    val queuedAutomationIds: Set<String> = emptySet(),
+    val skippableAutomationIds: Set<String> = emptySet(),
+    val resources: ChatResourceReferences? = null,
+    val readBoundary: HistoryReadBoundary? = null,
+    /** The latest completed user input, which keys the thread's recommended follow-up. */
+    val followupKey: String? = null,
+    val inputReceipts: Map<String, FollowupDelivery> = emptyMap(),
+    val optionsSelections: Map<String, ChatOptionsSelection> = emptyMap(),
+    val responseRunIds: Set<String> = emptySet(),
+    val latestAssistantFailure: AssistantFailure? = null,
+) {
+    internal fun searchMessage(sequence: Long): HistoryMessage? = messages.firstOrNull {
+        it.sourceSeqId == sequence && it.visibleInConversation() && it.id !in pendingInputIds
+    }
+}
+
+internal fun HistoryTranscript.hasSettledInput(eventId: String) =
+    eventId in persistedIds && eventId !in pendingInputIds
+
+/** Project confirmed event facts, without reinterpreting unknown JSON as a text-only bubble. */
+fun projectHistory(
+    checkpoint: HistoryCheckpoint,
+    allowCreditAdvice: Boolean = true,
+): HistoryTranscript {
+    val timeline = projectHistoryTimeline(checkpoint)
+    val ordered = timeline.events
+    val queued = timeline.queuedAutomationIds
+    // Receipts and timing need original inputs, including those since replaced.
+    val promptOrigins = timeline.promptOrigins
+    val inputReceipts = mutableMapOf<String, FollowupDelivery>()
+    val optionsSelections = mutableMapOf<String, ChatOptionsSelection>()
+    // A replacement can confirm an earlier request, but only its own text belongs to its bubble.
+    val optionsContexts = mutableMapOf<String, ChatOptionsSelection>()
+    for (row in checkpoint.rows) {
+        if (row.type == "input.prompt") {
+            inputReceipts[row.id.lowercase(Locale.ROOT)] = FollowupDelivery.Sent
+            val first = row.userMessage.messageParts()?.firstOrNull() as? JsonObject
+            first?.optionsSelection(row, promptOrigins[row.id])?.let { selection ->
+                optionsSelections[selection.requestId] = selection
+                if (first.stringField("type") == "additional_info")
+                    optionsContexts[row.id] = selection
+            }
+        }
+        // Even when the original input is outside the page, its replacement
+        // identifies the exact request that settled.
+        val original = row.revokesId?.lowercase(Locale.ROOT) ?: continue
+        inputReceipts[original] =
+            when (row.type) {
+                "input.prompt" -> FollowupDelivery.Sent
+                "input.rejected" -> {
+                    optionsSelections.remove(original)
+                    FollowupDelivery.Rejected
+                }
+                "control.revoke" -> {
+                    optionsSelections.remove(original)
+                    FollowupDelivery.Revoked
+                }
+                else -> continue
+            }
+    }
+    // A steer starts another display turn but does not start another run.
+    val latestRecaps = mutableMapOf<Pair<String, String>, String>()
+    for (row in ordered) {
+        val workflowId = row.workflowRecap?.workflowId ?: continue
+        row.runId?.let { latestRecaps[it to workflowId] = row.id }
+    }
+    val responseRunIds = mutableSetOf<String>()
+    var previousModelRun: String? = null
+    var previousModel: HistoryModelSelection? = null
+    var runStartedAt: Long? = null
+    var skippedSave: HistoryEvent? = null
+    var lastBoundaryIndex = -1
+    var lastBoundaryRow: HistoryEvent? = null
+    var emittedIndex = 0
+    val messages = ordered.mapNotNull { row ->
+        val blocks = mutableListOf<HistoryBlock>()
+        var trigger: HistoryTrigger? = null
+        var visualization: VisualizationSelection? = null
+        var runModel: HistoryModelSelection? = null
+        var modelChange: HistoryModelChange? = null
+        var queuedWorkflow: QueuedWorkflow? = null
+        val origin = promptOrigins[row.id]?.takeUnless { it === row }
+        var occurredAtMillis: Long? = null
+        val legacyReason =
+            if (row.type == "output.error") row.outputError?.let(::legacyFailureReason) else null
+        val role =
+            when (row.type) {
+                "input.prompt",
+                "input.rejected",
+                "input.automation" -> {
+                    val document = row.userMessage
+                    val parts = document.messageParts()
+                    visualization =
+                        parts
+                            ?.asSequence()
+                            ?.mapNotNull {
+                                val part = it as? JsonObject
+                                if (part?.stringField("type") == "additional_info")
+                                    part.stringField("text")
+                                else null
+                            }
+                            ?.visualizationSelection()
+                    if (row.type == "input.prompt" || row.runId != null)
+                        occurredAtMillis = row.timeMillis()
+                    if (row.runId != null && row.type != "input.rejected") {
+                        runModel = historyModelSelection(parts)
+                        if (row.runId != previousModelRun) {
+                            modelChange = historyModelChange(previousModel, runModel)
+                            previousModelRun = row.runId
+                            previousModel = runModel
+                            runStartedAt = occurredAtMillis
+                        } else if (row.type == "input.prompt" && origin != null) {
+                            // A steer splits work at submission time, within its Run.
+                            val runStart = runStartedAt
+                            val submittedAt = origin.timeMillis()
+                            if (runStart != null && submittedAt != null)
+                                occurredAtMillis = maxOf(runStart, submittedAt)
+                        }
+                    }
+                    val automation = row.type == "input.automation"
+                    if (
+                        automation &&
+                            (document == null || document === JsonNull) &&
+                            row.id !in queued
+                    )
+                        return@mapNotNull null
+                    val workflow = parts?.firstNotNullOfOrNull { value ->
+                        (value as? JsonObject)?.takeIf { it.text("type") == "automation" }
+                    }
+                    if (!automation || (document != null && document !== JsonNull))
+                        blocks.addAll(userBlocks(document, parts, optionsContexts[row.id]))
+                    if (row.id in queued)
+                        queuedWorkflow =
+                            QueuedWorkflow(
+                                workflow?.text("workflowName"),
+                                workflow?.text("automationBrief"),
+                            )
+                    if (row.runId != null && row.type != "input.rejected")
+                        trigger = historyTrigger(parts, workflow, automation, blocks)
+                    HistoryRole.User
+                }
+                "output.message" -> {
+                    occurredAtMillis = row.timeMillis()
+                    val recap = row.workflowRecap
+                    val content = row.content
+                    val runId = row.runId
+                    if (runId != null && !content.isNullOrBlank()) responseRunIds.add(runId)
+                    if (recap != null) {
+                        val workflowId = recap.workflowId
+                        if (
+                            runId != null &&
+                                workflowId != null &&
+                                latestRecaps[runId to workflowId] != row.id
+                        ) {
+                            if (skippedSave?.runId != runId) skippedSave = row
+                            return@mapNotNull null
+                        }
+                        blocks.add(
+                            HistoryBlock(
+                                HistoryBlockKind.WorkflowRecap,
+                                recap.plainText(),
+                                workflowRecap = recap,
+                            ),
+                        )
+                    } else if (content != null) {
+                        blocks.add(HistoryBlock(HistoryBlockKind.Text, content))
+                    } else
+                        blocks.add(
+                            HistoryBlock(HistoryBlockKind.Unsupported, row.archiveJson()),
+                        )
+                    HistoryRole.Assistant
+                }
+                "run.failed" -> HistoryRole.System
+                "output.error" -> {
+                    occurredAtMillis = row.timeMillis()
+                    // System credit errors may contain a server-supplied upgrade or checkout URL.
+                    val creditAdvice = legacyReason == KnownRunFailureReason.INSUFFICIENT_CREDITS
+                    if (
+                        legacyReason != KnownRunFailureReason.SAFETY_POLICY_REFUSAL &&
+                            (!creditAdvice || allowCreditAdvice)
+                    ) {
+                        row.content
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let {
+                                blocks.add(HistoryBlock(HistoryBlockKind.Text, it))
+                            }
+                    }
+                    if (legacyReason == null)
+                        row.outputError?.let {
+                            blocks.add(HistoryBlock(HistoryBlockKind.Error, it))
+                        }
+                    HistoryRole.System
+                }
+                "run.cancelled",
+                "control.interrupt" -> HistoryRole.Assistant
+                "run.completed" -> {
+                    row.content?.let { blocks.add(HistoryBlock(HistoryBlockKind.Text, it)) }
+                    HistoryRole.Assistant
+                }
+                else -> return@mapNotNull null
+            }
+        val message =
+            HistoryMessage(
+                row.id,
+                row.runId,
+                role,
+                blocks,
+                row.id in queued,
+                row.type == "input.rejected",
+                if (row.type == "control.interrupt") "run.cancelled"
+                else row.type.takeIf { row.terminal || it == "output.error" },
+                if (row.type == "run.failed") row.failureReason else legacyReason?.wireValue,
+                queuedWorkflow = queuedWorkflow,
+                sourceSeqId = row.seqId,
+                occurredAtMillis =
+                    if (row.terminal || row.type == "control.interrupt") row.timeMillis()
+                    else occurredAtMillis,
+                trigger = trigger,
+                runModel = runModel,
+                modelChange = modelChange,
+                inputOriginId = origin?.id,
+                visualization = visualization,
+            )
+        // Keep the original list anchor when the first save disappears, only within its turn.
+        val projected =
+            when (val skipped = skippedSave) {
+                null -> message
+                else ->
+                    if (!message.continuesDisplayTurn(skipped.runId)) {
+                        skippedSave = null
+                        message
+                    } else if (message.hasReplyBody()) {
+                        skippedSave = null
+                        message.copy(replyAnchorId = skipped.id)
+                    } else {
+                        message
+                    }
+            }
+        if (!projected.queued && row.isAssistantFailureBoundary()) {
+            lastBoundaryIndex = emittedIndex
+            lastBoundaryRow = row
+        }
+        emittedIndex++
+        projected
+    }
+    return HistoryTranscript(
+        messages = messages,
+        execution = timeline.execution,
+        workSteps = timeline.workSteps,
+        activeRunId = timeline.activeRunId,
+        persistedIds = timeline.persistedIds,
+        liveRunIds = timeline.liveRunIds,
+        terminatedRunIds = timeline.terminatedRunIds,
+        pendingInputIds = timeline.pendingInputIds,
+        queuedAutomationIds = queued,
+        skippableAutomationIds = timeline.skippableAutomationIds,
+        resources = timeline.resources,
+        readBoundary = timeline.readBoundary,
+        followupKey = timeline.followupKey,
+        inputReceipts = inputReceipts,
+        optionsSelections = optionsSelections,
+        responseRunIds = responseRunIds,
+        latestAssistantFailure =
+            latestAssistantFailure(messages, lastBoundaryIndex, lastBoundaryRow),
+    )
+}
+
+private fun JsonObject.optionsSelection(
+    row: HistoryEvent,
+    origin: HistoryEvent?,
+): ChatOptionsSelection? {
+    val type = stringField("type")
+    if (type != "additional_info" && type != "text") return null
+    val text = stringField("text") ?: return null
+    if ("```json\n" !in text || "\"optionId\"" !in text) return null
+    val candidates = listOfNotNull(row.id, row.revokesId, origin?.id)
+    return candidates.firstNotNullOfOrNull { candidate ->
+        parseChatOptionsSelectionMessage(text, candidate)
+    }
+}
+
+fun projectUserMessageBlocks(document: JsonElement?): List<HistoryBlock> =
+    userBlocks(document, document.messageParts())
+
+internal fun HistoryBlock.isInlineUserContent(): Boolean =
+    kind == HistoryBlockKind.Text || kind == HistoryBlockKind.Reference && inlineReference != null
+
+internal fun HistoryBlock.isAttachmentBlock(): Boolean {
+    if (kind == HistoryBlockKind.Attachment) return true
+    if (kind != HistoryBlockKind.Reference) return false
+    val part = Json.parseToJsonElement(text) as? JsonObject
+    return when (part?.text("type")) {
+        "attachment",
+        "file",
+        "image" -> true
+        else -> false
+    }
+}
+
+fun List<HistoryBlock>.userSummaryText(): String {
+    val segments = mutableListOf<String>()
+    val attachmentTitles = mutableListOf<String>()
+    val inline = StringBuilder()
+
+    fun flushInline() {
+        if (inline.isNotEmpty()) {
+            val text = inline.toString()
+            if (text.isNotBlank()) segments += text
+            inline.clear()
+        }
+    }
+
+    for (block in this) {
+        when {
+            block.kind == HistoryBlockKind.Attachment ->
+                block.title?.takeIf { it.isNotBlank() }?.let { attachmentTitles += it }
+            block.isInlineUserContent() ->
+                inline.append(
+                    if (block.kind == HistoryBlockKind.Text) block.text else block.referenceLabel(),
+                )
+            block.kind == HistoryBlockKind.Feedback -> {
+                flushInline()
+                val feedback = checkNotNull(block.feedback)
+                if (feedback.displayQuote.isNotBlank()) segments += feedback.displayQuote
+                val noteText = feedback.note.userSummaryText()
+                if (noteText.isNotBlank()) segments += noteText
+            }
+            block.kind == HistoryBlockKind.QuestionAnswer -> {
+                flushInline()
+                if (block.text.isNotBlank()) segments += block.text
+            }
+            block.kind == HistoryBlockKind.Reference -> {
+                flushInline()
+                block.title?.takeIf { it.isNotBlank() }?.let { segments += it }
+            }
+            else -> flushInline()
+        }
+    }
+    flushInline()
+    segments += attachmentTitles
+    return segments.joinToString("\n")
+}
+
+private fun userBlocks(
+    value: JsonElement?,
+    parts: JsonArray?,
+    optionsContext: ChatOptionsSelection? = null,
+): List<HistoryBlock> {
+    if (parts.isNullOrEmpty())
+        return listOf(HistoryBlock(HistoryBlockKind.Unsupported, value.toString()))
+    val forwardedChatTitle = parts.firstNotNullOfOrNull { element ->
+        val obj = element as? JsonObject ?: return@firstNotNullOfOrNull null
+        obj.stringField("titleSnapshot")?.takeIf {
+            it.isNotBlank() && obj.chatResourceOrigin() is ChatResourceOrigin.Forwarded
+        }
+    }
+    return buildList {
+        // The snapshot removes files and run references before pairing suggestion context.
+        var previousPublicIndex = -1
+        for ((index, part) in parts.withIndex()) {
+            val objectPart = part as? JsonObject
+            val block =
+                when (objectPart?.stringField("type")) {
+                    "chat_fork",
+                    "chat_thread" -> part.inlineUserBlock() ?: continue
+                    "voice" ->
+                        objectPart.voiceClipIds()?.let { ids ->
+                            HistoryBlock(HistoryBlockKind.Voice, "", voiceClipIds = ids)
+                        } ?: HistoryBlock(HistoryBlockKind.Unsupported, "")
+                    "file" -> {
+                        add(objectPart.fileBlock())
+                        continue
+                    }
+                    "feedback" ->
+                        objectPart.feedbackBlock(
+                            suggestion =
+                                readSuggestionContext(parts.getOrNull(previousPublicIndex)),
+                            adjacent = previousPublicIndex == index - 1,
+                            forwardedChatTitle = forwardedChatTitle,
+                        )
+                    "text" -> {
+                        val text = objectPart.stringField("text")
+                        val answer = text?.let {
+                            if (index == 1 && optionsContext != null)
+                                optionsContext.asQuestionAnswer(it)
+                            else readChatQuestionAnswer(parts.getOrNull(index - 1), it)
+                        }
+                        if (answer != null) {
+                            HistoryBlock(
+                                kind = HistoryBlockKind.QuestionAnswer,
+                                text = text,
+                                questionAnswer = answer,
+                            )
+                        } else {
+                            part.inlineUserBlock()
+                        }
+                    }
+                    "attachment",
+                    "image",
+                    "annotation" -> objectPart.reference()
+                    else -> part.inlineUserBlock()
+                }
+            if (block != null) add(block)
+            previousPublicIndex = index
+        }
+    }
+}
+
+private fun JsonObject.fileBlock(): HistoryBlock {
+    val id = stringField("fileId")
+    val name = stringField("filenameSnapshot")?.takeIf(String::isNotBlank)
+    val mime = stringField("contentType")
+    if (id.isNullOrBlank() || name == null || mime.isNullOrBlank()) return filenameBlock(name)
+    if ("annotatedFileId" !in this && "annotations" !in this)
+        return ChatAttachmentReference(id, name, mime).historyBlock()
+
+    // Older events identify both the upload and its rendered PNG. Keep only the latter.
+    if (id.isRunOnlyFile()) return filenameBlock(name, runOnly = true)
+    val copyId = stringField("annotatedFileId")
+    if (copyId.isNullOrBlank() || copyId.equals(id, ignoreCase = true)) return filenameBlock(name)
+    val stem = name.substringBeforeLast('.').ifEmpty { name }
+    return ChatAttachmentReference(copyId, "$stem.annotated.png", "image/png").historyBlock()
+}
+
+private const val SuggestionContextPrefix = "Okou suggestion context v1:\n"
+
+private val suggestionContextKeys =
+    setOf(
+        "suggestionId",
+        "draftId",
+        "optionId",
+        "titleSnapshot",
+        "rationaleSnapshot",
+        "contextVersion",
+        "attachmentIds",
+    )
+
+private data class ParsedSuggestionContext(
+    val suggestionId: String,
+    val titleSnapshot: String,
+    val rationaleSnapshot: String,
+)
+
+private fun readSuggestionContext(part: JsonElement?): ParsedSuggestionContext? {
+    val objectPart = part as? JsonObject ?: return null
+    if (
+        objectPart.keys != setOf("type", "text") ||
+            objectPart.stringField("type") != "additional_info"
+    )
+        return null
+    val rawText = objectPart.stringField("text") ?: return null
+    if (!rawText.startsWith(SuggestionContextPrefix)) return null
+    val parsed =
+        try {
+            Json.parseToJsonElement(rawText.removePrefix(SuggestionContextPrefix))
+        } catch (_: Exception) {
+            return null
+        }
+            as? JsonObject ?: return null
+    if (parsed.keys != suggestionContextKeys) return null
+    val suggestionId = parsed.stringField("suggestionId")?.takeIf(::isStrictUuid) ?: return null
+    if (!isStrictUuid(parsed.stringField("draftId"))) return null
+    if (parsed.stringField("optionId") != "custom") return null
+    val title =
+        parsed.stringField("titleSnapshot")?.takeIf {
+            it.isNotEmpty() && it.hasAtMostCodePoints(120)
+        } ?: return null
+    val rationale =
+        parsed.stringField("rationaleSnapshot")?.takeIf { it.hasAtMostCodePoints(200) }
+            ?: return null
+    if (parsed.stringField("contextVersion").isNullOrEmpty()) return null
+    val attachmentIds = parsed["attachmentIds"] as? JsonArray ?: return null
+    val hasInvalidAttachment = attachmentIds.any { element ->
+        (element as? JsonPrimitive)?.takeIf { it.isString }?.content.isNullOrEmpty()
+    }
+    if (hasInvalidAttachment) return null
+    return ParsedSuggestionContext(suggestionId, title, rationale)
+}
+
+private val mailFeedbackSourceKeys = setOf("type", "id", "status", "sentId")
+
+private val artifactFeedbackSourceKeys = setOf("type", "fileId", "filenameSnapshot", "artifactId")
+
+private fun parseFeedbackSource(raw: JsonElement): HistoryFeedbackSource? {
+    val obj = raw as? JsonObject ?: return null
+    return when (obj.stringField("type")) {
+        "mail" -> {
+            if (!mailFeedbackSourceKeys.containsAll(obj.keys)) return null
+            val id = obj.stringField("id")?.takeIf { it.isNotEmpty() } ?: return null
+            val status =
+                when (obj.stringField("status")) {
+                    "draft" -> HistoryFeedbackSource.Mail.MailStatus.Draft
+                    "sent" -> HistoryFeedbackSource.Mail.MailStatus.Sent
+                    else -> return null
+                }
+            val sentId =
+                if ("sentId" in obj)
+                    obj.stringField("sentId")?.takeIf { it.isNotEmpty() } ?: return null
+                else null
+            HistoryFeedbackSource.Mail(id, status, sentId)
+        }
+        "artifact" -> {
+            if (!artifactFeedbackSourceKeys.containsAll(obj.keys)) return null
+            val fileId = obj.stringField("fileId")?.takeIf { it.isNotEmpty() } ?: return null
+            val filename =
+                obj.stringField("filenameSnapshot")?.takeIf { it.isNotEmpty() } ?: return null
+            val artifactId =
+                if ("artifactId" in obj)
+                    obj.stringField("artifactId")?.takeIf { it.isNotEmpty() } ?: return null
+                else null
+            HistoryFeedbackSource.Artifact(fileId, filename, artifactId)
+        }
+        else -> null
+    }
+}
+
+private fun JsonObject.feedbackBlock(
+    suggestion: ParsedSuggestionContext?,
+    adjacent: Boolean,
+    forwardedChatTitle: String?,
+): HistoryBlock {
+    val quote =
+        stringField("quote")?.takeIf { it.isNotEmpty() }
+            ?: return HistoryBlock(HistoryBlockKind.Unsupported, toString())
+    val rawNote =
+        get("note") as? JsonArray ?: return HistoryBlock(HistoryBlockKind.Unsupported, toString())
+    val parsedSource =
+        if ("source" in this)
+            parseFeedbackSource(getValue("source"))
+                ?: return HistoryBlock(HistoryBlockKind.Unsupported, toString())
+        else HistoryFeedbackSource.Reply
+    val source =
+        if (suggestion != null && adjacent)
+            HistoryFeedbackSource.Suggestion(suggestion.suggestionId)
+        else parsedSource
+    val note = rawNote.mapNotNull { it.inlineUserBlock() }
+    val feedback =
+        HistoryFeedback(
+            quote = quote,
+            source = source,
+            note = note,
+            suggestionTitle = suggestion?.titleSnapshot,
+            suggestionRationale = suggestion?.rationaleSnapshot,
+            forwardedChatTitle =
+                forwardedChatTitle.takeIf {
+                    source !is HistoryFeedbackSource.Suggestion &&
+                        source !is HistoryFeedbackSource.Artifact
+                },
+        )
+    return HistoryBlock(
+        kind = HistoryBlockKind.Feedback,
+        text = toString(),
+        title = feedback.displayQuote,
+        feedback = feedback,
+    )
+}
+
+// The public projection uses the same inline text in prompts and feedback notes.
+private fun JsonElement.inlineUserBlock(): HistoryBlock? {
+    val fields = this as? JsonObject
+    return when (fields?.stringField("type")) {
+        "model",
+        "additional_info",
+        "source",
+        "automation" -> null
+        "chat_fork" ->
+            if (fields.chatResourceOrigin() != null) null
+            else HistoryBlock(HistoryBlockKind.Unsupported, fields.toString())
+        "text" ->
+            fields.stringField("text")?.let { HistoryBlock(HistoryBlockKind.Text, it) }
+                ?: HistoryBlock(HistoryBlockKind.Unsupported, fields.toString())
+        "chat_thread" -> if ("runId" in fields) null else fields.inlineReferenceBlock()
+        "artifact",
+        "remote_device",
+        "project",
+        "template",
+        "workspace_file",
+        "workspace_skill" -> fields.inlineReferenceBlock()
+        else -> HistoryBlock(HistoryBlockKind.Unsupported, toString())
+    }
+}
+
+private fun JsonObject.reference(titleKey: String? = null) =
+    HistoryBlock(
+        HistoryBlockKind.Reference,
+        toString(),
+        titleKey?.let { stringField(it)?.takeIf(String::isNotBlank) },
+    )

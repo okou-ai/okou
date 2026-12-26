@@ -86,11 +86,13 @@ and pane widths.
     trailing `Use` chip (`Use this suggestion`). Tapping `Use`, or pressing
     `Space` or `Tab`, inserts the suggestion as editable draft text; tapping
     the suggestion text itself focuses the editor without inserting it.
-  - **Keyboard submit & AI sharing consent:** The Return key inserts a newline
-    (the toolbar `Send` button submits). Before sending user content, voice, or
-    share requests to third-party AI services, enforces the account's one-time
-    `Share with AI services` consent gate (configurable in
-    [Settings](settings.md#settings-layout)).
+  - **Keyboard submit & AI sharing consent:** In chat, hardware Return sends
+    through the same checks as the toolbar `Send` button. It never activates
+    `Stop`. The input method and open `@` or `/` menus keep priority for
+    confirmation. Shift-Return and the onscreen Return key insert a newline.
+    Before sending user content, voice, or share requests to third-party AI
+    services, the app checks the account's one-time `Share with AI services`
+    consent (configurable in [Settings](settings.md#settings-layout)).
 
 ## Short windows and keyboard
 
@@ -863,5 +865,6 @@ syncs.
     `"Send not confirmed. Retry to check before sending again."`); verify
     `Project
     skill` label, headerless `@` card, `File too large (max 512 MB).`, Send
-    disabled until attachments finish, Return inserting newline, and fitted
+    disabled until attachments finish, hardware Return sending, Shift-Return
+    and onscreen Return inserting a newline, and the fitted
     `New chat` fork sheet with `Discard draft?` guard.

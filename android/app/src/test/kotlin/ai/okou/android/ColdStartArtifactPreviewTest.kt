@@ -19,8 +19,7 @@ import androidx.core.view.allViews
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.viewmodel.*
-import java.time.LocalDate
-import java.time.ZoneId
+import java.time.*
 import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
@@ -136,9 +135,8 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
                     if (
                         request.requestUrl?.encodedPath ==
                             "/api/artifacts/catalog/${fixture.video.id}"
-                    ) {
+                    )
                         check(gate.await(10, TimeUnit.SECONDS))
-                    }
                     baseHandler(request)
                 }
             },
@@ -159,7 +157,7 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
                         SearchArtifactPreviewHost(
                             model = model,
                             searchArtifactId = fixture.slides.id,
-                            openingMode = ArtifactPreviewMode.Presentation,
+                            openingMode = ArtifactPreviewMode.HostedWeb,
                         )
                     }
                     val loading = tag("artifact_preview_loading")
@@ -182,16 +180,13 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
                         loading.assertIsDisplayed()
                         back.assertIsFocused()
 
-                        waitMainIdle {
-                            fixture.requestedSiteGrants.isNotEmpty()
-                        }
+                        waitMainIdle { fixture.requestedSiteGrants.isNotEmpty() }
                         grantResponse.countDown()
                         waitMainIdle {
                             owner.observePreview(fixture.slides.id).value?.content is
-                                ArtifactContent.HostedPresentation
+                                ArtifactContent.HostedWeb
                         }
-                        advance(32)
-                        loading.assertIsDisplayed()
+                        advanceAndExpect(32) { loading.assertIsDisplayed() }
 
                         compose.runOnIdle {
                             val view =
@@ -211,8 +206,7 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
 
     private fun assertLoadingThenRecovery(loading: SemanticsNodeInteraction, fail: () -> Unit) {
         loading.assertDoesNotExist()
-        advance(ContentReadFeedbackDelayMillis + 48)
-        loading.assertIsDisplayed()
+        advanceAndExpect(ContentReadFeedbackDelayMillis + 48) { loading.assertIsDisplayed() }
         compose.runOnIdle(fail)
         assertDisplayedWithout(text("Workspace recovery"), loading)
     }
@@ -233,8 +227,7 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
 
         val back = desc("Back")
         back.assertDisplayedAndEnabled()
-        val loading = desc("Loading connectors…")
-        assertLoadingThenRecovery(loading) { failed = true }
+        assertLoadingThenRecovery(desc("Loading connectors…")) { failed = true }
         back.performClick()
         compose.runOnIdle { assertTrue(closed) }
     }
@@ -255,11 +248,9 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
         back.assertDisplayedAndEnabled()
         val use = tag("workflow_use")
         use.assertIsDisplayed().assertIsNotEnabled()
-        val loading = tag("workflow_loading")
-        assertLoadingThenRecovery(loading) { failed = true }
+        assertLoadingThenRecovery(tag("workflow_loading")) { failed = true }
         use.assertIsNotEnabled()
-        back.performClick()
-        tag("workflow_directory").assertIsDisplayed()
+        back.clickAndExpect { tag("workflow_directory").assertIsDisplayed() }
     }
 
     @Test
@@ -363,26 +354,21 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
         assertEquals(heading.left + 16.dp, turn.bounds().left)
         assertOlderRows()
 
-        query.performTextReplacement("draft Launch")
-        waitSearchText("No matching messages")
+        query.replaceTextAndExpect("draft Launch") { waitSearchText("No matching messages") }
         assertMissing("Only searches loaded messages")
         compose.runOnIdle { assertFalse(visit.position.canScrollForward) }
-        query.performTextReplacement("  LAUNCH  ")
-        waitSearchNode(hasFindMatchCount(4))
+        query.replaceTextAndExpect("  LAUNCH  ") { waitSearchNode(hasFindMatchCount(4)) }
         assertDisplayed("Today", "Yesterday")
         assertOlderRows()
         compose.onAllNodes(hasText("Launch Checklist.txt"))[1].performClick()
         compose.runOnIdle { assertEquals(first, visit.target?.id) }
-        clickBack()
-        assertTrue(closed)
+        clickBackAndExpect { assertTrue(closed) }
     }
 
     @Test
     fun findKeepsTheTurnListUntilImeCommitAndRestoresFocusOnClear() {
-        val prompt =
-            HistoryEvent.decode(
-                promptEventWire("77777777-7777-4777-8777-777777777777", 36, "Hello"),
-            )
+        val event = promptEventWire("77777777-7777-4777-8777-777777777777", 36, "Hello")
+        val prompt = HistoryEvent.decode(event)
         val visit = findVisit(listOf(prompt, testHistoryEvent()))
         val ime = TestImeController()
         setSearchContent(ime) { ConversationFind(visit) {} }
@@ -423,8 +409,7 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
             }
 
             waitSearchText("Unavailable")
-            text(fixture.checklist.title).assertDoesNotExist()
-            text(fixture.summary.title).assertIsDisplayed()
+            assertMissingThenDisplayed(text(fixture.checklist.title), text(fixture.summary.title))
             query.assertTextContains("bu").assertIsFocused()
         }
 
@@ -441,22 +426,21 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
             compose.withViewModelStore { store ->
                 releaseLatches(searchGate.release) {
                     val model = compose.runOnUiThread {
-                        store.own(
-                            "artifacts",
+                        val artifactCatalogModel =
                             ArtifactCatalogModel(api.service.artifacts) {
                                 throw AssertionError(it)
-                            },
-                        )
+                            }
+                        store.own("artifacts", artifactCatalogModel)
                     }
                     val ime = TestImeController()
                     val query =
                         ime.composeArtifactQuery(model, "Files", fixture.checklist.title, "Product")
-                    assertNull(
+                    val actual =
                         model
                             .observeCatalog(ArtifactQuery(ArtifactFilter.Files, "Product"))
                             .value
-                            .reading,
-                    )
+                            .reading
+                    assertNull(actual)
 
                     ime.runConnection { setComposingText(committed, 1) }
                     query.assertTextContains(committed).assertIsFocused()
@@ -468,17 +452,14 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
                     shadowOf(Looper.getMainLooper()).idleFor(250, TimeUnit.MILLISECONDS)
                     compose.waitUntil(5_000) { searchGate.started.count == 0L }
                     ime.runConnection { setComposingRegion(0, committed.length) }
-                    searchGate.release.countDown()
-                    waitSearchText(fixture.summary.title)
+                    searchGate.release.signalAndAwait { waitSearchText(fixture.summary.title) }
                     text(fixture.checklist.title).assertDoesNotExist()
                     assertTrue(fixture.catalogQueries.contains("file" to committed))
                     assertTrue(fixture.catalogQueries.none { it.second == "Product" })
 
-                    desc("Clear search").performClick()
-                    waitSearchText(fixture.checklist.title)
+                    desc("Clear search").clickAndExpect { waitSearchText(fixture.checklist.title) }
                     query.assertIsFocused()
-                    tag("artifact_type_filter").performClick()
-                    text("Files").assertIsSelected()
+                    tag("artifact_type_filter").clickAndExpect { text("Files").assertIsSelected() }
                 }
             }
         }

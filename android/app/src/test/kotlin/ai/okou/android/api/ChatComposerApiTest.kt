@@ -48,7 +48,7 @@ class ChatComposerApiTest {
                         "/put/part2" -> ""
                         else -> error("Unexpected upload route $path")
                     }
-                jsonResponse(response)
+                response.toJsonResponse()
             }
             for ((name, size) in sizeFor) {
                 val staged = files.newFile(name)
@@ -74,38 +74,45 @@ class ChatComposerApiTest {
                 assertEquals(artifact, uploaded.url)
             }
             val transfers = requests.filter { it.method == "PUT" }
-            assertEquals(listOf(3L, chunk, 3L), transfers.map { it.bodySize })
-            assertEquals(listOf(42, 0, 42), transfers.map { it.body[it.bodySize - 1].toInt() })
-            assertEquals("android", transfers.first().getHeader("x-amz-meta-chat"))
+            val transfersByPath = transfers.associateBy { it.requestUrl!!.encodedPath }
+            assertEquals(setOf("/put/direct", "/put/part1", "/put/part2"), transfersByPath.keys)
+            assertEquals(3L, transfersByPath.getValue("/put/direct").bodySize)
+            assertEquals(chunk, transfersByPath.getValue("/put/part1").bodySize)
+            assertEquals(3L, transfersByPath.getValue("/put/part2").bodySize)
+            assertEquals(42, transfersByPath.getValue("/put/direct").body[2].toInt())
+            assertEquals(0, transfersByPath.getValue("/put/part1").body[chunk - 1].toInt())
+            assertEquals(42, transfersByPath.getValue("/put/part2").body[2].toInt())
+            assertEquals(
+                "android",
+                transfersByPath.getValue("/put/direct").getHeader("x-amz-meta-chat"),
+            )
             assertTrue(transfers.all { it.getHeader("Authorization") == null })
             assertTrue(
                 requests
                     .filter { it.method == "POST" }
-                    .all {
-                        it.getHeader("Authorization")?.startsWith("Bearer ") == true
-                    },
+                    .all { it.getHeader("Authorization")?.startsWith("Bearer ") == true },
             )
+            val paths = requests.map { it.requestUrl!!.encodedPath }
+            assertEquals(7, paths.size)
             assertEquals(
                 listOf(
                     "/api/uploads/prepare",
                     "/put/direct",
                     "/api/uploads/complete",
                     "/api/uploads/prepare",
-                    "/put/part1",
-                    "/put/part2",
-                    "/api/uploads/multipart/complete",
                 ),
-                requests.map { it.requestUrl!!.encodedPath },
+                paths.subList(0, 4),
             )
+            assertEquals(setOf("/put/part1", "/put/part2"), paths.subList(4, 6).toSet())
+            assertEquals("/api/uploads/multipart/complete", paths[6])
         }
 
     @Test
     fun realtimeDraftPutPreservesTheSignedSnapshotAndReturnsTheReceipt() =
         runComposerApiTest { fixture ->
-            val sync =
-                parseJsonObject(
-                    """{"epoch":3,"revision":4,"ydoc":"AAA=","signature":"${"a".repeat(64)}"}""",
-                )
+            val jsonText =
+                """{"epoch":3,"revision":4,"ydoc":"AAA=","signature":"${"a".repeat(64)}"}"""
+            val sync = parseJsonObject(jsonText)
 
             val body =
                 parseJsonObject(
@@ -118,7 +125,7 @@ class ChatComposerApiTest {
             val writes = CopyOnWriteArrayList<JsonObject>()
             fixture.chats.commandResponse = { request ->
                 writes += parseJsonObject(request.body.clone().readUtf8())
-                jsonResponse("""{"sync":$sync,"refresh":true}""")
+                """{"sync":$sync,"refresh":true}""".toJsonResponse()
             }
             for (target in listOf(ServerDraftTarget(), ServerDraftTarget(CHAT_PERSONAL))) {
                 val result = fixture.service.commitDraft(target, body)
@@ -131,8 +138,7 @@ class ChatComposerApiTest {
     @Test
     fun canonicalDraftsRoundTripBothTargetsAndAcceptActualEmpty204Responses() =
         runComposerApiTest { fixture ->
-            val targets = listOf(ServerDraftTarget(), ServerDraftTarget(CHAT_PERSONAL))
-            for (target in targets) {
+            for (target in listOf(ServerDraftTarget(), ServerDraftTarget(CHAT_PERSONAL))) {
                 assertEquals("", fixture.service.composerDraft(target).plainText())
                 val text = "  Web ↔ Android 你好 👋\n**literal**  "
                 fixture.service.saveComposerDraft(target, text)
@@ -218,14 +224,13 @@ class ChatComposerApiTest {
 
             val cursors = cold + (CHAT_PERSONAL to initial.cursor)
             val batch = fixture.service.historyCatchUp(cursors)
-            assertEquals(
+            val expected =
                 mapOf(
                     CHAT_PERSONAL to listOf(second.clientEventId),
                     CHAT_IN_PROJECT to emptyList<String>(),
                     thread to listOf(other.clientEventId),
-                ),
-                batch.events.mapValues { (_, rows) -> rows.map { it.id } },
-            )
+                )
+            assertEquals(expected, batch.events.mapValues { (_, rows) -> rows.map { it.id } })
             val tails = cursors.mapValues { (id, cursor) ->
                 val page = fixture.service.historyRows(id, cursor)
                 assertEquals(batch.events.getValue(id), page.rows)
@@ -340,12 +345,11 @@ class ChatComposerApiTest {
             }
             assertEquals(1, fixture.inputs.size)
             assertEquals(1, fixture.requests.count { it.method == "POST" })
-            assertEquals(
-                TextDisposition.Queued,
+            val actual =
                 fixture.service
                     .observeInput(CHAT_PERSONAL, checkNotNull(request.clientEventId))
-                    .disposition,
-            )
+                    .disposition
+            assertEquals(TextDisposition.Queued, actual)
             fixture.disconnectSend = false
             assertEquals(CHAT_PERSONAL, fixture.service.sendInput(request).threadId)
             assertEquals(1, fixture.inputs.size)
@@ -356,19 +360,18 @@ class ChatComposerApiTest {
     fun unavailableStatusAndRejectedInputRemainDifferentCanonicalObservations() =
         runComposerApiTest { fixture ->
             val request = input(CHAT_PERSONAL)
-            assertNull(
+            val result =
                 fixture.service
                     .observeInput(CHAT_PERSONAL, checkNotNull(request.clientEventId))
-                    .disposition,
-            )
+                    .disposition
+            assertNull(result)
             fixture.service.sendInput(request)
             fixture.inputDisposition = "rejected"
-            assertEquals(
-                TextDisposition.Rejected,
+            val actual =
                 fixture.service
                     .observeInput(CHAT_PERSONAL, checkNotNull(request.clientEventId))
-                    .disposition,
-            )
+                    .disposition
+            assertEquals(TextDisposition.Rejected, actual)
             for ((wire, expected) in
                 mapOf(
                     "consumed" to TextDisposition.Consumed,

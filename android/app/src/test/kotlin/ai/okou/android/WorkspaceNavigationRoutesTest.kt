@@ -1,8 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.api.generated.CreateThreadRequestReasoningEffort
-import ai.okou.android.artifacts.ArtifactChatReturn
-import ai.okou.android.artifacts.ArtifactDocumentChatOrigin
+import ai.okou.android.artifacts.*
 import ai.okou.android.chat.*
 import ai.okou.android.settings.*
 import ai.okou.android.state.*
@@ -61,37 +60,29 @@ internal class WorkspaceNavigationRoutesTest {
                 .map(WorkspaceDetailRoute::key)
 
         // Chat A (from HubArtifact) -> Resources(A) -> Chat B keeps [Hub, Chat A, Resources(A)].
-        val resourcesEntry =
-            ConversationLinkReturn(
-                WorkspaceNavigation(
-                    target = WorkspaceTarget.Chat("chat-a"),
-                    chatResourcesId = "chat-a",
-                    artifacts = ArtifactsDestination(sourceId = "chat-a"),
-                ),
-                "chat-a",
-                source,
-                fromPreview = true,
+        val navigation =
+            WorkspaceNavigation(
+                target = WorkspaceTarget.Chat("chat-a"),
+                chatResourcesId = "chat-a",
+                artifacts = ArtifactsDestination(sourceId = "chat-a"),
             )
+        val resourcesEntry =
+            ConversationLinkReturn(navigation, "chat-a", source, fromPreview = true)
         assertEquals(
             listOf("hub:Artifact", "thread:chat-a", "chat-resources:chat-a"),
             ancestorKeys(resourcesEntry) { WorkspaceDetailPage.Resources(it.threadId) },
         )
 
         // ForYou -> Chat A -> Chat B keeps [ForYou, Chat A] so popping Chat B is a strict prefix.
-        val forYouEntry =
-            ConversationLinkReturn(
-                WorkspaceNavigation(WorkspaceTarget.Chat("chat-a"), forYouReturnThread = "chat-a"),
-                "chat-a",
-                source,
-            )
+        val workspaceNavigation =
+            WorkspaceNavigation(WorkspaceTarget.Chat("chat-a"), forYouReturnThread = "chat-a")
+        val forYouEntry = ConversationLinkReturn(workspaceNavigation, "chat-a", source)
         val expected = listOf(mainPage(WorkspaceTarget.ForYou).key, "thread:chat-a")
         assertEquals(expected, ancestorKeys(forYouEntry))
 
         // Same-chat anchor jump and revoked source stop cleanly without exposing root origins.
-        assertEquals(
-            emptyList<String>(),
-            ancestorKeys(forYouEntry, currentMainKey = "thread:chat-a"),
-        )
+        val expectedValue = emptyList<String>()
+        assertEquals(expectedValue, ancestorKeys(forYouEntry, currentMainKey = "thread:chat-a"))
         assertEquals(emptyList<String>(), ancestorKeys(resourcesEntry) { null })
     }
 
@@ -121,9 +112,7 @@ internal class WorkspaceNavigationRoutesTest {
                 Triple(switches, account, pop),
                 Triple(settings(Dest.CreditBalance), settings(Dest.MemberCreditBalances), push),
                 Triple(overview, usage, push),
-            )) {
-            assertEquals(expected, workspaceScreenDirection(from, to))
-        }
+            )) assertEquals(expected, workspaceScreenDirection(from, to))
         assertEquals(2, usage.depth)
     }
 
@@ -139,10 +128,9 @@ internal class WorkspaceNavigationRoutesTest {
         assertEquals(expected, state.pending)
 
         assertTrue(state.completeReturn(linkOrigin, chatUnavailable = true))
-        assertEquals(
-            ArtifactChatReturn("art-1", rev1, openingFocus = "link:chat", chatUnavailable = true),
-            state.pending,
-        )
+        val expectedValue =
+            ArtifactChatReturn("art-1", rev1, openingFocus = "link:chat", chatUnavailable = true)
+        assertEquals(expectedValue, state.pending)
 
         assertFalse(
             state.completeReturn(null, chatUnavailable = false, fallbackArtifactId = "art-1"),
@@ -287,8 +275,7 @@ internal class WorkspaceNavigationRoutesTest {
         assertEquals(expected, conversationBrowserSessionUrl("thread-1", "https://app.okou.ai/"))
         val encoded = conversationBrowserSessionUrl("../other?x=1#frag", "https://app.okou.ai")
         assertEquals(listOf("browsers", "../other?x=1#frag"), encoded.pathSegments)
-        assertNull(encoded.encodedQuery)
-        assertNull(encoded.fragment)
+        assertAllNull(encoded.encodedQuery, encoded.fragment)
     }
 
     @Test
@@ -342,10 +329,9 @@ internal class WorkspaceNavigationRoutesTest {
                 draftEditable = state.canEditDraftModel(target),
             )
 
-        val overrideState =
-            stateWith(
-                ComposerEntry(createdThreadId = threadId, createdModel = DraftModelSelection(null)),
-            )
+        val composerEntry =
+            ComposerEntry(createdThreadId = threadId, createdModel = DraftModelSelection(null))
+        val overrideState = stateWith(composerEntry)
         assertFalse(overrideState.usesDraftModel(target))
         assertFalse(overrideState.canEditDraftModel(target))
         assertTrue(overrideState.displaysDraftModel(target))
@@ -366,8 +352,7 @@ internal class WorkspaceNavigationRoutesTest {
 
         val unknownPicker =
             picker(DefaultModelState(record = null, options = options), inheritedState)
-        assertFalse(unknownPicker.selectionKnown)
-        assertFalse(unknownPicker.enabled)
+        assertAllFalse(unknownPicker.selectionKnown, unknownPicker.enabled)
     }
 
     @Test

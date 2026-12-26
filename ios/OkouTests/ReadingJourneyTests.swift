@@ -131,6 +131,70 @@ final class ReadingJourneyTests: XCTestCase {
     XCTAssertEqual(chat.draft, "pending")
   }
 
+  func testResizingAndHidingTheListKeepTheSameReadVisitUntilDeliveryIsDisplayed() async throws {
+    let fixture = SearchUnreadFixture()
+    let store = fixture.workspace()
+    addTeardownBlock { await store.close().value }
+    let id = SearchUnreadFixture.id(1)
+    fixture.state.value.withLock {
+      $0.firstChatActive = false
+      $0.unread = [1, 2]
+    }
+    await store.refresh()
+    store.setPhase(.active)
+    let sidebar = store.sidebarInteraction
+    let listVisit = sidebar.visit
+    for layout in [SidebarInteraction.Layout.columns, .book, .stack] {
+      sidebar.arrange(layout)
+      XCTAssertTrue(sidebar.isOpen)
+      XCTAssertEqual(sidebar.showsChat, layout != .stack)
+      XCTAssertNil(store.selectedConversation)
+      XCTAssertEqual(sidebar.visit, listVisit)
+    }
+    try assertSidebar(store, id: id, unread: true)
+    XCTAssertTrue(fixture.state.value.withLock { $0.writes.isEmpty })
+
+    store.selectChat(id)
+    sidebar.setOpen(false)
+    let reader = try XCTUnwrap(store.selectedConversation)
+    await reader.refresh(waitForCurrent: true)
+    let visit = sidebar.visit
+    sidebar.arrange(.columns)
+    sidebar.toggleList()
+    sidebar.arrange(.book)
+    sidebar.arrange(.stack)
+    sidebar.arrange(.columns)
+    sidebar.toggleList()
+    XCTAssertEqual(sidebar.visit, visit)
+    XCTAssertTrue(sidebar.showsChat)
+    try assertSidebar(store, id: id, unread: true)
+    XCTAssertTrue(fixture.state.value.withLock { $0.writes.isEmpty })
+
+    // A late display notification from the retained chat must not mark it read
+    // while For You owns the detail, even if the sidebar has been hidden.
+    sidebar.arrange(.split(showingList: true))
+    sidebar.openForYou()
+    let deckVisit = sidebar.visit
+    sidebar.arrange(.split(showingList: false))
+    sidebar.arrange(.stack)
+    sidebar.arrange(.split(showingList: true))
+    XCTAssertTrue(sidebar.selectsForYou)
+    XCTAssertEqual(sidebar.visit, deckVisit)
+    let delivery = try XCTUnwrap(reader.currentWindow.readEventID)
+    reader.didDisplayLatest(delivery)
+    await reader.reconcileReadState()
+    try assertSidebar(store, id: id, unread: true)
+    XCTAssertTrue(fixture.state.value.withLock { $0.writes.isEmpty })
+
+    sidebar.setOpen(false)
+    XCTAssertFalse(sidebar.selectsForYou)
+    reader.didDisplayLatest(delivery)
+    sidebar.arrange(.stack)
+    await reader.reconcileReadState()
+    try assertSidebar(store, id: id, unread: false)
+    XCTAssertEqual(fixture.state.value.withLock { $0.readEvents }, [SearchUnreadFixture.rowID(161)])
+  }
+
   func testADeliveryOnlyBecomesReadWhenTheMatchingTerminalIsDisplayed() async throws {
     let service = SearchUnreadFixture()
     let chat = service.http.approvalConversation(threadID: SearchUnreadFixture.id(1))
@@ -179,5 +243,20 @@ final class ReadingJourneyTests: XCTestCase {
     await chat.reconcileReadState()
     XCTAssertNil(chat.readSyncError)
     XCTAssertEqual(service.state.value.withLock { $0.readEvents }, [boundary.eventID])
+  }
+
+  private func assertSidebar(
+    _ store: WorkspaceStore, id: String, unread: Bool, file: StaticString = #filePath,
+    line: UInt = #line
+  ) throws {
+    store.sidebar.select(.recent)
+    let inbox = try store.graph.get(store.sidebar.presentation).chats
+    let chat = try XCTUnwrap(inbox.threads.first { $0.id == id }, file: file, line: line)
+    XCTAssertEqual(store.sidebar.row(for: chat).marks.isUnread, unread, file: file, line: line)
+    XCTAssertEqual(chat.isUnread, unread, file: file, line: line)
+    store.sidebar.select(.unread)
+    let filtered = try store.graph.get(store.sidebar.presentation).chats
+    XCTAssertEqual(filtered.threadIDs.contains(id), unread, file: file, line: line)
+    XCTAssertTrue(filtered.threadIDs.contains(SearchUnreadFixture.id(2)), file: file, line: line)
   }
 }

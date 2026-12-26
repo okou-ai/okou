@@ -1735,7 +1735,8 @@ private fun ForYouRow(entry: ForYouEntry, modifier: Modifier) {
                 trailing = if (entry.unread > 0) OkouChatTrailing.Unread else OkouChatTrailing.None,
                 unread = entry.unread > 0,
                 minHeight = 0.dp,
-                trailingModifier = Modifier.testTag("for_you_unread"),
+                trailingModifier =
+                    if (entry.unread > 0) Modifier.testTag("for_you_unread") else Modifier,
             ) {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Icon(
@@ -2251,7 +2252,7 @@ private fun ChatRow(
                 onClick = open,
                 enabled = enabled,
                 onLongClick = openMenu,
-                onLongClickLabel = stringResource(R.string.chat_actions),
+                onLongClickLabel = stringResource(UiR.string.chat_actions),
                 shapes = shapes,
                 colors = itemColors,
                 contentPadding = SidebarRowContentPadding,
@@ -2292,6 +2293,7 @@ private fun ChatRow(
                         if (trailing == OkouChatTrailing.Draft) Modifier.testTag("chat_draft_icon")
                         else Modifier,
                     trailingTint = markTint,
+                    animateTrailing = activeSwipe?.leavesFilter != true,
                 ) {
                     OkouChatStatusColumn(parts?.emoji, tint = markTint)
                 }
@@ -2360,7 +2362,7 @@ fun ChatActionMenu(
         if (expanded && canManage)
             listOf(
                 WorkspaceMenuItem(
-                    stringResource(R.string.chat_manage),
+                    stringResource(UiR.string.chat_manage),
                     UiR.drawable.okou_ic_sliders_horizontal,
                     enabled = enabled,
                 ) {

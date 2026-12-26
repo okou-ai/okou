@@ -7,11 +7,11 @@ import { parseRawRows } from "../../lib/db-raw-rows";
 import type { FeishuPlatform } from "@okouai/core/feishu-platform";
 import { command, computed } from "ccstate";
 import { and, exists, or, asc, eq, inArray, isNull } from "drizzle-orm";
-import {
-  FEISHU_OAUTH_SCOPES,
-  type FeishuConnectStatus,
-  type FeishuInstallationStatus,
+import type {
+  FeishuConnectStatus,
+  FeishuInstallationStatus,
 } from "@okouai/api-contracts/contracts/feishu-connect";
+import { feishuSetupOAuthScopes } from "@okouai/api-contracts/validators/feishu-connect";
 import { feishuOrgConnections } from "@okouai/db/schema/feishu-org-connection";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
 
@@ -61,7 +61,7 @@ function feishuStatusResponse(
       botAvatarUrl: null,
       callbackUrl: null,
       oauthRedirectUrl: null,
-      oauthScopes: [...FEISHU_OAUTH_SCOPES],
+      oauthScopes: feishuSetupOAuthScopes(args.platform ?? "feishu"),
       connectUrl: null,
       callbackVerified: false,
       messageReceived: false,
@@ -82,7 +82,7 @@ function feishuStatusResponse(
     botAvatarUrl: installation.botAvatarUrl,
     callbackUrl: installation.callbackUrl,
     oauthRedirectUrl: installation.oauthRedirectUrl ?? null,
-    oauthScopes: [...FEISHU_OAUTH_SCOPES],
+    oauthScopes: installation.oauthScopes,
     connectUrl: installation.connectUrl ?? null,
     callbackVerified: installation.callbackVerified,
     messageReceived: installation.messageReceived,
@@ -176,7 +176,7 @@ function feishuInstallationStatusFromRow(
     botAvatarUrl: installation.botAvatarUrl,
     callbackUrl: feishuCallbackUrl(installation.id),
     oauthRedirectUrl: feishuAppCallbackUrl(installation.platform),
-    oauthScopes: [...FEISHU_OAUTH_SCOPES],
+    oauthScopes: feishuSetupOAuthScopes(installation.platform),
     connectUrl: installation.setupCompletedAt
       ? buildFeishuOAuthConnectUrl({
           installationId: installation.id,

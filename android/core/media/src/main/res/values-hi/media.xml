@@ -68,4 +68,10 @@
     <string name="inline_video_loading">वीडियो लोड हो रहा है…</string>
     <string name="inline_video_unavailable">वीडियो उपलब्ध नहीं है</string>
     <string name="artifact_find">खोजें</string>
+    <string name="chat_attachment_too_large">फ़ाइल 512 MiB से बड़ी है</string>
+    <string name="chat_attachment_type_image">इमेज</string>
+    <string name="chat_attachment_type_text">टेक्स्ट</string>
+    <string name="chat_attachments">अटैचमेंट</string>
+    <string name="artifact_site">वेबसाइट</string>
+    <string name="artifact_image">चित्र</string>
 </resources>

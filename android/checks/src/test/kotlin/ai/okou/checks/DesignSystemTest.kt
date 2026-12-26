@@ -3,21 +3,13 @@ package ai.okou.checks
 import java.io.File
 import org.jetbrains.kotlin.CoreEnvironmentDeprecation
 import org.jetbrains.kotlin.cli.create
-import org.jetbrains.kotlin.cli.jvm.compiler.EnvironmentConfigFiles
-import org.jetbrains.kotlin.cli.jvm.compiler.KotlinCoreEnvironment
+import org.jetbrains.kotlin.cli.jvm.compiler.*
 import org.jetbrains.kotlin.com.intellij.openapi.util.Disposer
 import org.jetbrains.kotlin.config.CompilerConfiguration
 import org.jetbrains.kotlin.lexer.KtTokens
-import org.jetbrains.kotlin.psi.KtDeclaration
-import org.jetbrains.kotlin.psi.KtFile
-import org.jetbrains.kotlin.psi.KtNamedDeclaration
-import org.jetbrains.kotlin.psi.KtNamedFunction
-import org.jetbrains.kotlin.psi.KtPsiFactory
-import org.jetbrains.kotlin.psi.KtSimpleNameExpression
-import org.jetbrains.kotlin.psi.KtTreeVisitorVoid
+import org.jetbrains.kotlin.psi.*
 import org.junit.AfterClass
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 /** The design system stays what the screens are built from: used components, and one code face. */
@@ -25,22 +17,20 @@ class DesignSystemTest {
     @Test
     fun everyDesignSystemComponentIsUsedByAScreen() {
         val unused = unusedComponents(mainSources())
-        assertTrue(
+        val message =
             "No screen uses these design-system components. Build the screen from them, or remove " +
                 "them; the catalog does not count:\n" +
-                unused.joinToString("\n"),
-            unused.isEmpty(),
-        )
+                unused.joinToString("\n")
+        assertTrue(message, unused.isEmpty())
     }
 
     @Test
     fun codeIsSetInGeistMono() {
         val errors =
             mainSources().flatMap { (path, file) -> references(path, file, SYSTEM_MONOSPACE) }
-        assertTrue(
-            "Use OkouMonoFontFamily, the face iOS sets code in:\n" + errors.joinToString("\n"),
-            errors.isEmpty(),
-        )
+        val message =
+            "Use OkouMonoFontFamily, the face iOS sets code in:\n" + errors.joinToString("\n")
+        assertTrue(message, errors.isEmpty())
     }
 
     /** An animated theme color trails a light/dark switch; animate a Float between two instead. */
@@ -48,11 +38,10 @@ class DesignSystemTest {
     fun themeColorsAreNotAnimated() {
         val errors =
             mainSources().flatMap { (path, file) -> references(path, file, COLOR_ANIMATION) }
-        assertTrue(
+        val message =
             "Animate a Float and lerp between the current theme colors:\n" +
-                errors.joinToString("\n"),
-            errors.isEmpty(),
-        )
+                errors.joinToString("\n")
+        assertTrue(message, errors.isEmpty())
     }
 
     @Test
@@ -197,9 +186,8 @@ class DesignSystemTest {
         file.accept(
             object : KtTreeVisitorVoid() {
                 override fun visitSimpleNameExpression(expression: KtSimpleNameExpression) {
-                    if (expression.getReferencedName() in names) {
+                    if (expression.getReferencedName() in names)
                         lines += file.viewProvider.document.getLineNumber(expression.textOffset) + 1
-                    }
                     super.visitSimpleNameExpression(expression)
                 }
             },

@@ -1,51 +1,16 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.*
 import ai.okou.android.api.generated.SendRequestVariant1UserMessage
-import ai.okou.android.api.httpError
 import java.io.IOException
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okio.ByteString.Companion.encodeUtf8
 import org.junit.Assert.*
 import org.junit.Test
-
-internal const val OptionsTestId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
-
-internal fun optionsFixturePayload(
-    title: String = "Choose outreach angle",
-    note: String? = "Variables can be refined after confirming.",
-    options: String =
-        """
-        [
-          {"id":"direct","label":"Direct pitch","description":"Short value proposition for busy leads","preview":"Hi {{name}},\n\nWe can cut **onboarding time** by 40%.\n\n`{{kept_in_code}}`"},
-          {"id":"warm","label":"Warm intro","description":"Opens with mutual context","preview":"Hi {{first_name}},\n\nSaw your note on {{topic}}."}
-        ]
-        """
-            .trimIndent(),
-    actions: String =
-        """
-        [
-          {"type":"prefill","label":"Customize","text":"Tweak {{option}} to sound more casual"},
-          {"type":"confirm","label":"Use this draft"}
-        ]
-        """
-            .trimIndent(),
-): String {
-    val noteEntry = note?.let { ""","note":${JsonPrimitive(it)}""" }.orEmpty()
-    return """{"v":1,"title":${JsonPrimitive(title)}$noteEntry,"options":$options,"actions":$actions}"""
-}
-
-internal fun optionsFixtureLink(
-    payload: String = optionsFixturePayload(),
-    requestId: String = OptionsTestId,
-    thread: String = CHAT_PERSONAL,
-): String =
-    "/options/$requestId?payload=${payload.encodeUtf8().base64Url().trimEnd('=')}&threadId=$thread"
 
 internal fun optionsFixtureRequest(
     payload: String = optionsFixturePayload(),
@@ -239,8 +204,7 @@ class OptionsActionModelTest {
 
         activateAndRun()
         val settled = card()
-        assertTrue(api.observations.isEmpty())
-        assertTrue(settled.isSettled)
+        assertAllTrue(api.observations.isEmpty(), settled.isSettled)
         assertEquals(FollowupState.Sent, settled.followup)
         assertEquals("warm", settled.selectedOption.id)
         assertEquals("Warm intro", settled.confirmedLabel)
@@ -266,10 +230,9 @@ class OptionsActionModelTest {
         assertTrue(api.writes.isEmpty())
 
         val message = transcript.messages.single()
-        assertEquals(
-            HistoryQuestionAnswerItem("warm", request.payload.title, listOf("Warm intro")),
-            message.blocks.single().questionAnswer?.items?.single(),
-        )
+        val expected =
+            HistoryQuestionAnswerItem("warm", request.payload.title, listOf("Warm intro"))
+        assertEquals(expected, message.blocks.single().questionAnswer?.items?.single())
         assertEquals(visibleAnswer, message.blocks.userSummaryText())
         assertTrue(message.eligibleForConversationShare(transcript))
         val hits =
@@ -313,8 +276,7 @@ class OptionsActionModelTest {
                 promptRow(parts = "$metadata,$answer"),
                 revokeRow("ffffffff-ffff-4fff-8fff-ffffffffffff", 2L, request.requestId),
             )
-        assertTrue(transcript.optionsSelections.isEmpty())
-        assertTrue(transcript.messages.isEmpty())
+        assertAllTrue(transcript.optionsSelections.isEmpty(), transcript.messages.isEmpty())
 
         activateAndRun()
         val revoked = card()
@@ -439,18 +401,13 @@ class OptionsActionModelTest {
     fun replyCopyUsesEachFenceSelectionAndReplayedReceiptWithoutActivatingOtherCards() =
         runWithModel {
             val thread = request.threadId
-            val message =
-                HistoryMessage(
-                    "reply",
-                    HISTORY_RUN,
-                    HistoryRole.Assistant,
-                    listOf(
-                        HistoryBlock(
-                            HistoryBlockKind.Text,
-                            "Choose\n\n$PlanOptionsFence\n\nThen\n\n$PlanOptionsFence\n\nEnd",
-                        ),
-                    ),
+            val historyBlock =
+                HistoryBlock(
+                    HistoryBlockKind.Text,
+                    "Choose\n\n$PlanOptionsFence\n\nThen\n\n$PlanOptionsFence\n\nEnd",
                 )
+            val historyBlocks = listOf(historyBlock)
+            val message = HistoryMessage("reply", HISTORY_RUN, HistoryRole.Assistant, historyBlocks)
             val second = checkNotNull(parseOptionsFence(PlanOptionsJson, thread, "reply/0", 1))
             suspend fun copy() =
                 listOf(message).copyText("Image", null, null, model.textSnapshot(thread))
@@ -484,15 +441,14 @@ class OptionsActionModelTest {
         val visible = card(inline)
         assertEquals(FollowupState.Revoked, visible.followup)
         assertEquals("Brief", visible.selectedOption.label)
-        assertEquals(
-            "Plan\nBrief\nFirst preview",
+        val actual =
             conversationMarkdownForCopy(
                 PlanOptionsFence,
                 "Image",
                 messageKey = "reply/0",
                 optionsText = model.textSnapshot(thread),
-            ),
-        )
+            )
+        assertEquals("Plan\nBrief\nFirst preview", actual)
     }
 
     @Test
@@ -641,13 +597,10 @@ class OptionsActionContractTest {
                 optionsFixtureLink(payload = oversizedPayload),
                 optionsFixtureLink(thread = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"),
             )
-        for (value in unavailableCases) {
-            assertTrue(
-                "Expected Unavailable for $value",
-                classifyConversationActionUrl(value, context)
-                    is ConversationActionBlock.Unavailable,
-            )
-        }
+        for (value in unavailableCases) assertTrue(
+            "Expected Unavailable for $value",
+            classifyConversationActionUrl(value, context) is ConversationActionBlock.Unavailable,
+        )
         assertNull(classifyConversationActionUrl(" $link", context))
         assertNull(classifyConversationActionUrl("https://user:pass@app.okou.ai$link", context))
 
@@ -698,13 +651,11 @@ class OptionsActionContractTest {
                 "[".repeat(200) + "]".repeat(200),
                 "{not-json",
             )
-        for (payload in invalidPayloads) {
-            assertTrue(
-                "Expected Unavailable for payload: $payload",
-                classifyConversationActionUrl(optionsFixtureLink(payload), context)
-                    is ConversationActionBlock.Unavailable,
-            )
-        }
+        for (payload in invalidPayloads) assertTrue(
+            "Expected Unavailable for payload: $payload",
+            classifyConversationActionUrl(optionsFixtureLink(payload), context)
+                is ConversationActionBlock.Unavailable,
+        )
     }
 
     @Test
@@ -716,27 +667,20 @@ class OptionsActionContractTest {
                 optionId = "direct",
                 optionLabel = "Direct  pitch\tA",
             )
-        assertEquals(
-            "Selected \"Direct pitch A\" for \"Choose outreach angle\".\n\n```json\n{\"requestId\":\"$OptionsTestId\",\"optionId\":\"direct\",\"optionLabel\":\"Direct  pitch\\tA\"}\n```",
-            formatted,
-        )
+        val expected =
+            "Selected \"Direct pitch A\" for \"Choose outreach angle\".\n\n```json\n{\"requestId\":\"$OptionsTestId\",\"optionId\":\"direct\",\"optionLabel\":\"Direct  pitch\\tA\"}\n```"
+        assertEquals(expected, formatted)
         val parsed = parseChatOptionsSelectionMessage(formatted, OptionsTestId.uppercase())
         assertEquals(ChatOptionsSelection(OptionsTestId, "direct", "Direct  pitch\tA"), parsed)
         assertNull(
             parseChatOptionsSelectionMessage(formatted, "dddddddd-dddd-4ddd-8ddd-dddddddddddd"),
         )
-        assertNull(
-            parseChatOptionsSelectionMessage(
-                "```json\n{\"requestId\":\"$OptionsTestId\",\"optionId\":\"direct\",\"optionLabel\":\"A\",\"extra\":1}\n```",
-                OptionsTestId,
-            ),
-        )
-        assertNull(
-            parseChatOptionsSelectionMessage(
-                "```json\n{\"requestId\":\"$OptionsTestId\",\"optionId\":\"direct\",\"optionLabel\":\"A\tB\"}\n```",
-                OptionsTestId,
-            ),
-        )
+        val source =
+            "```json\n{\"requestId\":\"$OptionsTestId\",\"optionId\":\"direct\",\"optionLabel\":\"A\",\"extra\":1}\n```"
+        assertNull(parseChatOptionsSelectionMessage(source, OptionsTestId))
+        val input =
+            "```json\n{\"requestId\":\"$OptionsTestId\",\"optionId\":\"direct\",\"optionLabel\":\"A\tB\"}\n```"
+        assertNull(parseChatOptionsSelectionMessage(input, OptionsTestId))
     }
 
     @Test

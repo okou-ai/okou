@@ -34,9 +34,22 @@ with input controls and navigation transitions.
   - Phones, tablets, split-screen, and continuous foldable windows follow these
     same size rules.
 - **iOS:**
-  - Presents the sidebar and the active conversation as **two separate
-    full-screen pages** on one native navigation stack—the chat never renders
-    beside the list because chat titles are long.
+  - iPad follows all four system orientations. Use the current window's
+    available space throughout rotation and resizing. Fit custom headers
+    beside the system window controls, including when the leading column
+    changes. Compact windows keep the list and conversation on one navigation
+    stack. In regular iPad windows let the system arrange, resize and toggle
+    the two columns. Prefer a 320pt sidebar and reserve 420pt for the detail.
+    Keep the selected chat or For You active across window changes.
+  - On iPhone, regular windows with room for a 320pt list and at least 420pt
+    of chat after safe areas and controls show them side by side. Accessibility
+    text sizes prefer a stack.
+  - In all layouts, chat titles stay on one line and end with an ellipsis
+    when they overflow.
+  - A vertical fold separates the list and detail at the system division.
+    A horizontal fold keeps the transcript above the fold and editing below.
+    Resizing preserves the current selection. Never select an unread row
+    just to fill an empty detail pane.
   - On wider screens (such as iPad), reading content centers within readable
     width caps (`440pt` for entry screens, For You, Computers, and Share;
     `760pt` for the conversation transcript).
@@ -92,7 +105,11 @@ clear of them at rest.
   - **Conversation bar:** Carries no title—the circular sidebar menu button
     sits at the leading edge and the `•••` chat menu sits at the trailing edge
     (the selected sidebar row names the open chat, and the `•••` menu is titled
-    with the chat).
+    with the chat). On a flat display, honor a vertical bar preference by
+    stacking those same controls at the preferred edge, clear of the camera.
+    On a partially open display, reserve a horizontal row above the transcript
+    for the controls. Omit the list toggle when the fold fixes the list in
+    place. Keep the sharing count horizontal.
   - **Behind floating bars:** Uses the native `.soft` progressive top
     scroll-edge blur (limited to the status bar band via content insets in the
     chat transcript so text under the header's glass controls stays sharp; the
@@ -207,8 +224,8 @@ platforms.
     death, the transient web view does not restore and returns to the
     underlying native screen.
   - **Session isolation & navigation safety:** Isolate web session storage from
-    hosted presentation previews and clear it on fresh sign-in handoff,
-    sign-out, or account reset. Keep in-view navigation strictly on Okou's
+    hosted website and presentation previews and clear it on fresh sign-in
+    handoff, sign-out, or account reset. Keep in-view navigation strictly on Okou's
     first-party web origin without ever exposing Web sign-in or sign-up forms;
     route external links and popups to Custom Tabs (and `mailto:` to email
     apps). On session transfer failure, auth redirect, network/TLS error, or
@@ -271,9 +288,9 @@ and restores focus while active write locks hold the panel open.
     and VoiceOver's escape gesture from the sidebar back to the chat.
   - Content that scrolls sideways (code blocks, tables) keeps its pan away from
     the leading edge so horizontal scrolling does not fight the return gesture.
-    Return actions coordinate keyboard dismissal with the pop; a cancelled
-    interactive swipe restores the same editor and selection through the
-    transition coordinator.
+    Return actions release keyboard focus before the page leaves its window.
+    A cancelled swipe restores the same editor and selection when navigation
+    settles. A completed swipe leaves the list footer ready for input.
   - With a hardware keyboard, `⌘1`–`⌘9` jump to the first nine chats outside
     Projects.
 
@@ -307,7 +324,10 @@ and restores focus while active write locks hold the panel open.
     workspace switcher and list menu over live Home, and cancels back to the
     intact query and selection if released early.
 - **iOS:**
-  - Uses native navigation-stack push/pop transitions and a single interactive
+  - On iPad, let the system transition between columns. Changing the selection
+    in an expanded sidebar replaces the detail without pushing a new page.
+  - On iPhone and in compact iPad windows, use native navigation-stack
+    push/pop transitions and a single interactive
     pop pan gesture between Sidebar, For You, and Chat, revealing live retained
     page hosts during the drag (crossfading under Reduce Motion) and reversing
     cleanly on cancel without losing drafts or scroll anchors.

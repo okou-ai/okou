@@ -248,19 +248,14 @@ sealed interface ArtifactContent {
 
     data object SqliteInvalid : FilePreview
 
-    data class WebsiteCover(val image: Image?) : ArtifactContent {
-        val bitmap: Bitmap?
-            get() = image?.bitmap
-    }
-
     // A successful authorization can return the same URL as the previous read.
-    class HostedPresentation(
+    class HostedWeb(
         val url: HttpUrl,
         val remainingRetries: Int,
         val browserUrl: HttpUrl = url,
+        val coverUrl: String? = null,
     ) : ArtifactContent {
-        val presentation: ai.okou.android.artifacts.HostedPresentation =
-            ai.okou.android.artifacts.HostedPresentation(url, remainingRetries)
+        val document: HostedWebDocument = HostedWebDocument(url, remainingRetries)
     }
 
     // A fresh authorization can reuse a cached media URL.
@@ -335,7 +330,7 @@ data class ChatUploadGrant(
 interface ArtifactWorkspaceResources {
     suspend fun relatedChats(threadId: String, communicating: Boolean): List<RelatedChatResource>
 
-    suspend fun relatedWorkflows(ids: Set<String>): List<WorkflowResource>
+    suspend fun visibleWorkflows(): List<WorkflowResource>
 
     suspend fun resolveChatUpload(fileId: String): ChatUploadGrant
 }
@@ -371,8 +366,7 @@ class ArtifactService(
         communicating: Boolean,
     ): List<RelatedChatResource> = workspaceResources.relatedChats(threadId, communicating)
 
-    suspend fun relatedWorkflows(ids: Set<String>): List<WorkflowResource> =
-        workspaceResources.relatedWorkflows(ids)
+    suspend fun visibleWorkflows(): List<WorkflowResource> = workspaceResources.visibleWorkflows()
 
     suspend fun mentionCandidates(threadId: String, keyword: String?): ArtifactMentionPage {
         val page =
@@ -1487,11 +1481,18 @@ private fun siteInfo(
     webOrigin: String,
 ): ArtifactInfo {
     val canonical = parseHttpsUrl(url)
+    val editable = canonical != null && isEditableHostedSiteUrl(canonical, webOrigin)
+    val resource =
+        when {
+            canonical == null -> ArtifactResource.Unsupported
+            editable -> ArtifactResource.Site(canonical)
+            else -> ArtifactResource.ResolvedHtml(canonical)
+        }
     return ArtifactInfo(
         item,
         source,
-        canonical?.let { ArtifactResource.Site(it) } ?: ArtifactResource.Unsupported,
-        canonical?.takeUnless { isEditableHostedSiteUrl(it, webOrigin) },
+        resource,
+        canonical.takeUnless { editable },
         linkSource =
             canonical?.let {
                 ArtifactLinkSource.Website(it, siteId, version?.toInt(), artifactId = item.id)

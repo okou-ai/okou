@@ -8,6 +8,8 @@ import android.util.Base64
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.*
@@ -38,10 +40,9 @@ class BrowserSessionCardTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val defaultSessionUrl = "/browsers/$BROWSER_TEST_THREAD"
     private val samplePng by lazy {
-        Base64.decode(
-            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4X28IAAQAAaCXWPbdAAAAAElFTkSuQmCC",
-            Base64.DEFAULT,
-        )
+        val encodedImage =
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4X28IAAQAAaCXWPbdAAAAAElFTkSuQmCC"
+        Base64.decode(encodedImage, Base64.DEFAULT)
     }
 
     private fun pngResponse() =
@@ -157,9 +158,7 @@ class BrowserSessionCardTest {
                 images = images,
                 allowLoopbackCleartext = true,
             )
-        if (changes != null) {
-            scope.launch { changes.collect(model::onChatChanges) }
-        }
+        if (changes != null) scope.launch { changes.collect(model::onChatChanges) }
         try {
             releaseLatches(*listOfNotNull(release).toTypedArray()) {
                 compose.setContent {
@@ -193,10 +192,10 @@ class BrowserSessionCardTest {
         withBrowserApi({
             val first = reads.incrementAndGet() == 1
             if (first) {
-                entered.countDown()
-                assertTrue(release.await(10, TimeUnit.SECONDS))
+                entered.signalAndAwait { assertTrue(release.await(10, TimeUnit.SECONDS)) }
             }
-            jsonResponse(browserSessionWire(name = if (first) "Old browser" else "Current browser"))
+            browserSessionWire(name = if (first) "Old browser" else "Current browser")
+                .toJsonResponse()
         }) { api ->
             withBrowserCard(api, release = release) {
                 awaitLatch(entered)
@@ -261,9 +260,8 @@ class BrowserSessionCardTest {
                 }
             },
             onBrowser = {
-                jsonResponse(
-                    browserSessionWire(name = currentName.get(), screenshotUrl = currentShot.get()),
-                )
+                browserSessionWire(name = currentName.get(), screenshotUrl = currentShot.get())
+                    .toJsonResponse()
             },
         ) { imageServer, api, transfers, images ->
             val signedFirst = imageServer.url("/shot-1.png?X-Amz-Signature=sig1").toString()
@@ -278,12 +276,8 @@ class BrowserSessionCardTest {
                 emitBrowserChange(changes)
                 compose.waitUntilAtLeastOneExists(hasText(name, substring = true), 5_000)
             }
-            withBrowserCard(
-                api,
-                changes = changes,
-                images = images,
-                release = secondResumeRelease,
-            ) {
+            val release = secondResumeRelease
+            withBrowserCard(api, changes = changes, images = images, release = release) {
                 compose.waitUntilAtLeastOneExists(hasText("Unsafe shot", substring = true), 5_000)
                 screenshotNodes().assertCountEquals(0)
                 assertEquals(0, recordedImages.size)
@@ -406,7 +400,7 @@ class BrowserSessionCardTest {
             },
             onBrowser = { imageServer ->
                 val signedShot = imageServer.url("/snap-shot.png?X-Amz-Signature=sig1").toString()
-                jsonResponse(browserSessionWire(screenshotUrl = signedShot))
+                browserSessionWire(screenshotUrl = signedShot).toJsonResponse()
             },
         ) { _, api, _, images ->
             val platformScale = mutableFloatStateOf(0f)
@@ -435,10 +429,8 @@ class BrowserSessionCardTest {
                 platformScale = platformScale,
             ) {
                 compose.waitUntilAtLeastOneExists(hasText("Live", substring = true), 5_000)
-                awaitLatch(
-                    downloadEntered,
-                    "Expected screenshot download; recorded=${recordedImages.size}",
-                )
+                val description = "Expected screenshot download; recorded=${recordedImages.size}"
+                awaitLatch(downloadEntered, description)
                 assertFrameOneSnap(
                     "Expected reduced-motion screenshot to snap to full opacity on frame 1",
                 ) {
@@ -455,11 +447,8 @@ class BrowserSessionCardTest {
                 platformScale = platformScale,
                 mounted = { mounted.value },
             ) {
-                assertFrameOneSnap(
-                    "Expected cached screenshot to snap to full opacity on frame 1",
-                ) {
-                    compose.runOnUiThread { mounted.value = true }
-                }
+                val reason = "Expected cached screenshot to snap to full opacity on frame 1"
+                assertFrameOneSnap(reason) { compose.runOnUiThread { mounted.value = true } }
                 assertEquals(1, recordedImages.size)
             }
         }
@@ -502,6 +491,45 @@ class BrowserSessionCardTest {
         compose.onNode(isDialog()).assertDoesNotExist()
     }
 
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp-mdpi")
+    fun datetimeLocalPickerPreservesSpaceSeparatedPartsAndNormalizesToT() {
+        val field =
+            browserInputField(
+                "when",
+                BrowserUserActionFieldKind.DATE_TIME,
+                BrowserUserActionInputType.DATETIME_LOCAL,
+            )
+        val state = TextFieldState("2026-03-01 10:15")
+        val picked = mutableListOf<String>()
+        compose.setContent {
+            OkouTheme(dark = false) {
+                BrowserDateTimeActions(field, state, enabled = true, secure = false) {
+                    picked += it
+                }
+            }
+        }
+        compose.onNodeWithText("Choose date").performClick()
+        compose.onNodeWithText("Select").assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals("2026-03-01T10:15", state.text.toString()) }
+        compose.onNode(isDialog()).assertDoesNotExist()
+
+        compose.runOnIdle { state.setTextAndPlaceCursorAtEnd("2026-03-02 11:45") }
+        compose.onNodeWithText("Choose time").performClick()
+        compose.onNodeWithText("Select").assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals("2026-03-02T11:45", state.text.toString()) }
+        compose.onNode(isDialog()).assertDoesNotExist()
+
+        compose.runOnIdle { state.setTextAndPlaceCursorAtEnd("2026-03-01 bad") }
+        compose.onNodeWithText("Choose date").performClick()
+        compose.onNodeWithText("Select").assertIsEnabled().performClick()
+        compose.runOnIdle {
+            assertEquals("2026-03-01T", state.text.toString())
+            assertEquals(listOf("2026-03-01T10:15", "2026-03-02T11:45", "2026-03-01T"), picked)
+        }
+        compose.onNode(isDialog()).assertDoesNotExist()
+    }
+
     private fun assertStatusColor(label: String, expected: Color) {
         compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
         compose.assertStatusColor(label, expected)
@@ -514,9 +542,8 @@ class BrowserSessionCardTest {
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
         withBrowserApi({
-            entered.countDown()
-            assertTrue(release.await(10, TimeUnit.SECONDS))
-            jsonResponse(browserSessionWire(name = "Cloud Browser"))
+            entered.signalAndAwait { assertTrue(release.await(10, TimeUnit.SECONDS)) }
+            browserSessionWire(name = "Cloud Browser").toJsonResponse()
         }) { api ->
             withBrowserCard(api, release = release, fontScale = 2f) {
                 awaitLatch(entered)
@@ -525,6 +552,52 @@ class BrowserSessionCardTest {
                 release.countDown()
                 compose.waitUntilAtLeastOneExists(hasText("Live", substring = true), 5_000)
                 assertEquals(loadingHeight, card().getUnclippedBoundsInRoot().height)
+            }
+        }
+    }
+
+    @Test
+    fun accessLossClearsLoadedSummaryAndScreenshotAndStopsQueuedResync() {
+        val secondReadEntered = CountDownLatch(1)
+        val releaseSecondRead = CountDownLatch(1)
+        val reads = AtomicInteger(0)
+        withScreenshotFixture(
+            dispatchImage = { pngResponse() },
+            onBrowser = { imageServer ->
+                when (reads.incrementAndGet()) {
+                    1 -> {
+                        val shot = imageServer.url("/shot.png?X-Amz-Signature=sig1").toString()
+                        browserSessionWire(name = "Access", screenshotUrl = shot).toJsonResponse()
+                    }
+                    else -> {
+                        secondReadEntered.signalAndAwait {
+                            assertTrue(releaseSecondRead.await(10, TimeUnit.SECONDS))
+                        }
+                        MockResponse()
+                            .setResponseCode(403)
+                            .setBody("""{"error":{"code":"FORBIDDEN","message":"Denied"}}""")
+                    }
+                }
+            },
+        ) { _, api, _, images ->
+            val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 4)
+            fun screenshotNodes() =
+                compose.onAllNodesWithTag("browser-session-screenshot", useUnmergedTree = true)
+            withBrowserCard(api, changes = changes, images = images, release = releaseSecondRead) {
+                compose.waitUntilAtLeastOneExists(hasText("Access", substring = true), 5_000)
+                compose.waitUntil(5_000) { screenshotNodes().fetchSemanticsNodes().isNotEmpty() }
+
+                emitBrowserChange(changes)
+                awaitLatch(secondReadEntered)
+                assertTrue(changes.tryEmit(ChatChanges(resync = true)))
+                compose.waitForIdle()
+                releaseSecondRead.countDown()
+
+                compose.waitUntilAtLeastOneExists(hasText("Couldn’t load browser details."), 5_000)
+                compose.waitForIdle()
+                compose.onNodeWithText("Access", substring = true).assertDoesNotExist()
+                screenshotNodes().assertCountEquals(0)
+                assertEquals(2, reads.get())
             }
         }
     }

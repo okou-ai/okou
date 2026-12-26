@@ -1,6 +1,5 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.R
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ComposerFeedbackSelection
 import ai.okou.android.chat.ComposerFeedbackSource
@@ -10,6 +9,7 @@ import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.conversationSelectionContextMenu
 import ai.okou.android.chat.trimWebWhitespace
+import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.visibleChat
 import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.runtime.Composable
@@ -177,17 +177,24 @@ internal fun rememberArtifactTextSelectionModifier(
                 val context = LocalContext.current
                 val inputModeManager = LocalInputModeManager.current
                 val selectAllLabel = stringResource(android.R.string.selectAll)
-                val quoteLabel = stringResource(R.string.conversation_selection_quote)
+                val quoteLabel = stringResource(ConversationR.string.conversation_selection_quote)
                 Modifier.conversationSelectionContextMenu(
                     selectionState = selectionState,
                     context = context,
                     selectAllLabel = selectAllLabel,
                     inputModeManager = inputModeManager,
                     quoteLabel = quoteLabel,
-                    source = target.source,
                     onQuote = { selection ->
                         val live = currentTarget
-                        if (live == null) false else live.onQuote(selection, currentOnAccepted)
+                        if (live == null) false
+                        else
+                            live.onQuote(
+                                ComposerFeedbackSelection(
+                                    quote = selection.quote,
+                                    source = live.source,
+                                ),
+                                currentOnAccepted,
+                            )
                     },
                 )
             }
@@ -203,7 +210,7 @@ internal fun rememberArtifactPdfSelectionQuoteAction(
     val currentTarget by rememberUpdatedState(quoteTarget)
     val currentOnAccepted by rememberUpdatedState(onAccepted)
     if (quoteTarget == null) return null
-    val quoteLabel = stringResource(R.string.conversation_selection_quote)
+    val quoteLabel = stringResource(ConversationR.string.conversation_selection_quote)
     return remember(quoteLabel) {
         PdfSelectionQuoteAction(
             label = quoteLabel,

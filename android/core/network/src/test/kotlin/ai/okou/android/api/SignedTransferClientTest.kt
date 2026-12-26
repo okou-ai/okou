@@ -2,14 +2,19 @@ package ai.okou.android.api
 
 import ai.okou.android.*
 import java.io.IOException
+import java.net.SocketTimeoutException
 import java.util.concurrent.*
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.runTest
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.mockwebserver.*
+import okio.BufferedSink
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -24,6 +29,76 @@ class SignedTransferClientTest {
             assertEquals("file", server.requireRequest().body.readUtf8())
         }
     }
+
+    @Test
+    fun streamedUploadsEnforceConfiguredReadTimeoutWhileClearingCallTimeout() = runTest {
+        withTransferClient(callTimeout = 300.milliseconds, readTimeout = 1_500.milliseconds) {
+            enqueue(MockResponse().setResponseCode(204).setHeadersDelay(500, TimeUnit.MILLISECONDS))
+            transfers.upload(url("/slow-ok"), "file".toRequestBody())
+            assertEquals("file", server.requireRequest().body.readUtf8())
+        }
+        withTransferClient(callTimeout = 300.milliseconds, readTimeout = 400.milliseconds) {
+            enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+            expectFailure<SocketTimeoutException> {
+                transfers.upload(url("/stalled"), "file".toRequestBody())
+            }
+            assertEquals(1, server.requestCount)
+        }
+    }
+
+    @Test
+    fun connectionRecoveryReplaysReplayablePutWithoutReplayingHttpRejectionsOrOneShotBodies() =
+        runTest {
+            withTransferClient {
+                enqueue(MockResponse().setBody("warm"))
+                assertEquals("warm", transfers.download(url("/warm"), 16).decodeToString())
+                enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+                enqueue(MockResponse().setResponseCode(204))
+                transfers.upload(url("/replayable"), "payload".toRequestBody())
+                assertEquals("/warm", server.requireRequest().path)
+                assertEquals("/replayable", server.requireRequest().path)
+                val retried = server.requireRequest()
+                assertEquals("/replayable", retried.path)
+                assertEquals("payload", retried.body.readUtf8())
+                assertEquals(3, server.requestCount)
+            }
+            withTransferClient {
+                enqueue(MockResponse().setBody("warm"))
+                assertEquals("warm", transfers.download(url("/warm"), 16).decodeToString())
+                enqueue(MockResponse().setResponseCode(503).setHeader("Retry-After", "0"))
+                enqueue(MockResponse().setResponseCode(204))
+                val rejected =
+                    expectFailure<SignedTransferHttpException> {
+                        transfers.upload(url("/reject"), "payload".toRequestBody())
+                    }
+                assertEquals(503, rejected.status)
+                assertEquals(0L, rejected.retryAfterSeconds)
+                assertEquals(2, server.requestCount)
+            }
+            withTransferClient {
+                enqueue(MockResponse().setBody("warm"))
+                assertEquals("warm", transfers.download(url("/warm"), 16).decodeToString())
+                enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+                enqueue(MockResponse().setResponseCode(204))
+                val writes = AtomicInteger(0)
+                val oneShot =
+                    object : RequestBody() {
+                        override fun contentType() = null
+
+                        override fun contentLength() = 7L
+
+                        override fun isOneShot() = true
+
+                        override fun writeTo(sink: BufferedSink) {
+                            writes.incrementAndGet()
+                            sink.writeUtf8("payload")
+                        }
+                    }
+                expectFailure<IOException> { transfers.upload(url("/oneshot"), oneShot) }
+                assertEquals(1, writes.get())
+                assertEquals(2, server.requestCount)
+            }
+        }
 
     @Test
     fun signedReadsPreserveValidServerRetryDelays() = runTest {
@@ -62,8 +137,7 @@ class SignedTransferClientTest {
         val dispatcher =
             object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
-                    received.complete(Unit)
-                    release.await()
+                    received.signalAndAwait { release.await() }
                     return MockResponse().setBody("late")
                 }
             }
@@ -116,13 +190,12 @@ class SignedTransferClientTest {
             enqueue(MockResponse().setChunkedBody("too large", 2))
             expectFailure<ResponseLimitExceeded> { transfers.download(url("/signed"), 3) }
             enqueue(MockResponse().setResponseCode(307).setHeader("Location", url("/replay")))
-            assertEquals(
-                307,
+            val actual =
                 expectFailure<SignedTransferHttpException> {
                         transfers.upload(url("/upload"), byteArrayOf(1))
                     }
-                    .status,
-            )
+                    .status
+            assertEquals(307, actual)
             assertEquals(2, server.requestCount)
         }
     }
@@ -148,12 +221,8 @@ class SignedTransferClientTest {
             ),
         )
         expectFailure<IllegalArgumentException> {
-            ApiTransport(
-                    "http://localhost:8080/".toHttpUrl(),
-                    WorkspaceTokenProvider { "unused" },
-                    version = "0.1.0",
-                )
-                .close()
+            val address = "http://localhost:8080/".toHttpUrl()
+            ApiTransport(address, WorkspaceTokenProvider { "unused" }, version = "0.1.0").close()
         }
         SignedTransferClient().use { transfers ->
             expectFailure<IllegalArgumentException> {
@@ -255,7 +324,8 @@ class SignedTransferClientTest {
     }
 
     private suspend fun withTransferClient(
-        callTimeout: Duration? = null,
+        callTimeout: Duration = DEFAULT_CALL_TIMEOUT,
+        readTimeout: Duration = DEFAULT_TRANSFER_IO_TIMEOUT,
         dispatcher: Dispatcher? = null,
         block: suspend TransferHarness.() -> Unit,
     ): Unit =
@@ -263,11 +333,11 @@ class SignedTransferClientTest {
             if (dispatcher != null) server.dispatcher = dispatcher
             server.start()
             val client =
-                if (callTimeout != null) {
-                    SignedTransferClient(callTimeout = callTimeout, allowLoopbackCleartext = true)
-                } else {
-                    SignedTransferClient(allowLoopbackCleartext = true)
-                }
+                SignedTransferClient(
+                    callTimeout = callTimeout,
+                    allowLoopbackCleartext = true,
+                    readTimeout = readTimeout,
+                )
             client.use { transfers -> TransferHarness(server, transfers).block() }
         }
 }

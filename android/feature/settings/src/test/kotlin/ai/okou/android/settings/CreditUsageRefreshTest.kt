@@ -7,10 +7,39 @@ import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 
+private fun pageOf(
+    period: ModelUsagePeriod?,
+    ids: List<String>,
+    page: Int,
+    pageSize: Int,
+    creditsPerRow: Double = 1.0,
+    idPrefix: String = "",
+    timestamp: String = period?.start ?: "2026-12-24T10:00:00Z",
+): CreditUsageRecordPage {
+    val rows =
+        ids.drop((page - 1) * pageSize).take(pageSize).map { id ->
+            CreditUsageRecordRow(
+                threadId = idPrefix + id,
+                title = "Thread $id",
+                credits = creditsPerRow,
+                tokens = 10.0,
+                breakdown = emptyList(),
+                lastActivityAt = timestamp,
+            )
+        }
+    return CreditUsageRecordPage(
+        period = period,
+        rows = rows,
+        totalCredits = ids.size * creditsPerRow,
+        pagination = CreditUsagePagination(page, pageSize, ids.size),
+    )
+}
+
 internal class UsageRecords : CreditUsageService {
     var threads = (1..65).toList()
     val requests = mutableListOf<Int>()
     var beforeResponse: suspend (Int) -> Unit = {}
+    var respond: (suspend (ModelUsageRange, String, Int, Int) -> CreditUsageRecordPage)? = null
 
     fun reader(scope: CoroutineScope) =
         CreditUsageSettings(
@@ -29,23 +58,16 @@ internal class UsageRecords : CreditUsageService {
         pageSize: Int,
     ): CreditUsageRecordPage {
         requests += page
-        val rows =
-            threads.drop((page - 1) * pageSize).take(pageSize).map {
-                CreditUsageRecordRow(
-                    threadId = "thread-$it",
-                    title = "Thread $it",
-                    credits = 1.0,
-                    tokens = 10.0,
-                    breakdown = emptyList(),
-                    lastActivityAt = "2026-12-13T10:00:00Z",
-                )
-            }
+        val custom = respond
+        if (custom != null) return custom(range, timezone, page, pageSize)
         val result =
-            CreditUsageRecordPage(
-                period = null,
-                rows = rows,
-                totalCredits = threads.size.toDouble(),
-                pagination = CreditUsagePagination(page, pageSize, threads.size),
+            pageOf(
+                null,
+                threads.map { it.toString() },
+                page,
+                pageSize,
+                idPrefix = "thread-",
+                timestamp = "2026-12-13T10:00:00Z",
             )
         beforeResponse(page)
         return result
@@ -58,14 +80,30 @@ internal class UsageRecords : CreditUsageService {
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class CreditUsageRefreshTest {
     private val records = UsageRecords()
+    private val dec24 = ModelUsagePeriod("2026-12-24T00:00:00.000Z", "2026-12-24T23:59:58.000Z")
+    private val dec25 = ModelUsagePeriod("2026-12-25T00:00:00.000Z", "2026-12-25T00:00:02.000Z")
 
-    private fun TestScope.loadThreePages(): CreditUsageSettings {
-        val model = records.reader(backgroundScope)
+    private fun TestScope.showUsage(source: UsageRecords): CreditUsageSettings {
+        val model = source.reader(backgroundScope)
         model.show("UTC", isAdmin = false)
         runCurrent()
+        return model
+    }
+
+    private fun TestScope.loadNextPage(model: CreditUsageSettings) {
+        model.loadMore()
+        runCurrent()
+    }
+
+    private fun TestScope.refreshUsage(model: CreditUsageSettings) {
+        model.refreshIfVisible()
+        runCurrent()
+    }
+
+    private fun TestScope.loadThreePages(): CreditUsageSettings {
+        val model = showUsage(records)
         repeat(2) {
-            model.loadMore()
-            runCurrent()
+            loadNextPage(model)
         }
         assertEquals(listOf(1, 2, 3), records.requests)
         assertEquals(60, model.state.value.myData.value!!.rows.size)
@@ -81,8 +119,7 @@ internal class CreditUsageRefreshTest {
         records.threads = (0..65).toList()
         records.beforeResponse = { if (it == 2) release.await() }
 
-        model.refreshIfVisible()
-        runCurrent()
+        refreshUsage(model)
         repeat(3) { model.refreshIfVisible() }
         model.loadMore()
         assertEquals(listOf(1, 2), records.requests)
@@ -98,11 +135,9 @@ internal class CreditUsageRefreshTest {
 
         records.requests.clear()
         model.setForeground(false)
-        model.refreshIfVisible()
-        runCurrent()
+        refreshUsage(model)
         assertTrue(records.requests.isEmpty())
-        model.setForeground(true)
-        runCurrent()
+        resume(model)
         assertEquals(listOf(1, 2, 3), records.requests)
         assertEquals(updated, model.state.value.myData.value)
     }
@@ -113,8 +148,7 @@ internal class CreditUsageRefreshTest {
         val confirmed = model.state.value.myData.value
         records.threads = (0..24).toList()
         records.beforeResponse = { if (it == 2) throw httpError(503, retryAfter = 0) }
-        model.refreshIfVisible()
-        runCurrent()
+        refreshUsage(model)
         assertEquals(listOf(1, 2, 1, 2, 1, 2), records.requests)
         assertEquals(confirmed, model.state.value.myData.value)
         assertNotNull(model.state.value.activeRefreshFailure)
@@ -124,10 +158,8 @@ internal class CreditUsageRefreshTest {
         assertEquals(confirmed, model.state.value.myData.value)
         records.beforeResponse = {}
         records.requests.clear()
-        model.setForeground(true)
-        runCurrent()
-        model.loadMore()
-        runCurrent()
+        resume(model)
+        loadNextPage(model)
         assertEquals(listOf(1, 2), records.requests)
         val shorter = model.state.value.myData.value!!
         assertEquals((0..24).map { "thread-$it" }, shorter.rows.map { it.threadId })
@@ -144,11 +176,9 @@ internal class CreditUsageRefreshTest {
         records.threads = (0..65).toList()
         records.beforeResponse = { if (it == 2) withContext(NonCancellable) { release.await() } }
         try {
-            model.refreshIfVisible()
-            runCurrent()
+            refreshUsage(model)
             assertEquals(listOf(1, 2), records.requests)
-            model.selectRange(ModelUsageRange.Yesterday)
-            runCurrent()
+            choose(model, ModelUsageRange.Yesterday)
         } finally {
             release.complete(Unit)
         }
@@ -167,8 +197,7 @@ internal class CreditUsageRefreshTest {
         records.threads = (0..65).toList()
         records.beforeResponse = { if (it == 2) withContext(NonCancellable) { release.await() } }
         try {
-            model.refreshIfVisible()
-            runCurrent()
+            refreshUsage(model)
             model.refreshIfVisible()
             model.leaveSettings()
         } finally {
@@ -185,13 +214,361 @@ internal class CreditUsageRefreshTest {
     fun denialOnTheSecondPageClearsTheWholeRangeAndItsCache() = runTest {
         val model = loadThreePages()
         records.beforeResponse = { if (it == 2) throw httpError(403) }
-        model.refreshIfVisible()
-        runCurrent()
+        refreshUsage(model)
         assertEquals(listOf(1, 2), records.requests)
         assertTrue(model.state.value.myData.initialFailure)
         assertNull(model.state.value.activeRefreshFailure)
         model.hide()
         model.show("UTC", isAdmin = false, foreground = false)
         assertNull(model.state.value.myData.value)
+    }
+
+    private fun UsageRecords.serve(
+        period: ModelUsagePeriod?,
+        ids: List<String>,
+        creditsPerRow: Double = 1.0,
+    ) {
+        respond = { _, _, page, size -> pageOf(period, ids, page, size, creditsPerRow) }
+    }
+
+    // The first refresh page still belongs to the previous period.
+    private fun expireOnSecondPage(next: ModelUsagePeriod?) {
+        val previous = checkNotNull(records.respond)
+        records.respond = { range, zone, page, size ->
+            if (page == 2) {
+                records.serve(next, emptyList())
+                pageOf(next, emptyList(), page, size)
+            } else previous(range, zone, page, size)
+        }
+    }
+
+    private fun TestScope.resume(model: CreditUsageSettings) {
+        model.setForeground(true)
+        runCurrent()
+    }
+
+    private fun TestScope.choose(model: CreditUsageSettings, range: ModelUsageRange) {
+        model.selectRange(range)
+        runCurrent()
+    }
+
+    private fun assertUsagePage(
+        model: CreditUsageSettings,
+        period: ModelUsagePeriod?,
+        ids: List<String>,
+        credits: Double,
+        total: Int,
+        page: Int,
+    ): CreditUsageRecordPage {
+        val actual = model.state.value.myData.value!!
+        assertEquals(period, actual.period)
+        assertEquals(ids, actual.rows.map { it.threadId })
+        assertEquals(credits, actual.totalCredits, 0.0)
+        assertEquals(page, actual.pagination.page)
+        assertEquals(total, actual.pagination.total)
+        assertEquals(total > ids.size, actual.hasMore)
+        return actual
+    }
+
+    private fun assertCachedPage(
+        model: CreditUsageSettings,
+        period: ModelUsagePeriod?,
+        ids: List<String>,
+        credits: Double,
+        total: Int,
+        page: Int = 1,
+    ) {
+        val recovered = assertUsagePage(model, period, ids, credits, total, page)
+        assertEquals(recovered, restoreCachedMyPage(model))
+    }
+
+    private fun restoreCachedMyPage(model: CreditUsageSettings): CreditUsageRecordPage? {
+        model.hide()
+        model.show("UTC", isAdmin = false, foreground = false)
+        return model.state.value.myData.value
+    }
+
+    @Test
+    fun todayAppendAllowsSameDayEndAdvanceAndRecoversToEmptyNewDayAcrossMidnight() = runTest {
+        val dec24Ids = (1..21).map { "dec24-$it" }
+        val dec24Early = ModelUsagePeriod("2026-12-24T00:00:00.000Z", "2026-12-24T23:59:57.000Z")
+        val dec24Later = ModelUsagePeriod("2026-12-24T00:00:00.000Z", "2026-12-24T23:59:59.000Z")
+        val dec25Empty = ModelUsagePeriod("2026-12-25T00:00:00.000Z", "2026-12-25T00:00:01.000Z")
+
+        val sameDayRecords = UsageRecords()
+        sameDayRecords.serve(dec24Early, dec24Ids)
+        val control = showUsage(sameDayRecords)
+        sameDayRecords.serve(dec24Later, dec24Ids)
+        loadNextPage(control)
+
+        assertEquals(listOf(1, 2), sameDayRecords.requests)
+        assertUsagePage(control, dec24Later, dec24Ids, 21.0, 21, page = 2)
+
+        records.serve(dec24Early, dec24Ids)
+        val model = showUsage(records)
+        assertEquals(listOf(1), records.requests)
+        records.requests.clear()
+        records.serve(dec25Empty, emptyList())
+        loadNextPage(model)
+
+        assertEquals(listOf(2, 1), records.requests)
+        assertCachedPage(model, dec25Empty, emptyList(), credits = 0.0, total = 0)
+    }
+
+    @Test
+    fun todayAppendAcrossMidnightRecoversFromPopulatedNewDayAndContinuesPaging() = runTest {
+        val dec24Ids = (1..25).map { "dec24-$it" }
+        val dec25Ids = (1..25).map { "dec25-$it" }
+        val dec25Second = ModelUsagePeriod("2026-12-25T00:00:00.000Z", "2026-12-25T00:00:05.000Z")
+
+        records.serve(dec24, dec24Ids)
+        val model = showUsage(records)
+        assertEquals(listOf(1), records.requests)
+        records.requests.clear()
+
+        records.serve(dec25, dec25Ids, 2.0)
+        loadNextPage(model)
+
+        assertEquals(listOf(2, 1), records.requests)
+        assertCachedPage(model, dec25, dec25Ids.take(20), credits = 50.0, total = 25)
+
+        records.requests.clear()
+        resume(model)
+        assertEquals(listOf(1), records.requests)
+        records.requests.clear()
+
+        records.serve(dec25Second, dec25Ids, 2.0)
+        loadNextPage(model)
+        assertEquals(listOf(2), records.requests)
+        assertCachedPage(model, dec25Second, dec25Ids, 50.0, 25, page = 2)
+    }
+
+    @Test
+    fun todayMultiPageRefreshAcrossMidnightRecoversWithoutMixingRowsOrOverfetching() = runTest {
+        val dec24Ids = (1..45).map { "dec24-$it" }
+        val dec25Ids = (1..45).map { "dec25-$it" }
+
+        fun refresh(
+            firstNewCall: Int,
+            newIds: List<String>,
+            credits: Double,
+            expected: List<Int>,
+        ): CreditUsageSettings {
+            val fixture = UsageRecords()
+            var call = 0
+            fixture.respond = { _, _, page, pageSize ->
+                if (++call < firstNewCall) pageOf(dec24, dec24Ids, page, pageSize)
+                else pageOf(dec25, newIds, page, pageSize, creditsPerRow = credits)
+            }
+            val model = showUsage(fixture)
+            loadNextPage(model)
+            assertEquals(listOf(1, 2), fixture.requests)
+            fixture.requests.clear()
+            refreshUsage(model)
+            assertEquals(expected, fixture.requests)
+            return model
+        }
+
+        // The day changes while page two is loading.
+        val empty = refresh(4, emptyList(), 1.0, listOf(1, 2, 1))
+        assertCachedPage(empty, dec25, emptyList(), credits = 0.0, total = 0)
+        val populated = refresh(4, dec25Ids, 2.0, listOf(1, 2, 1))
+        assertCachedPage(populated, dec25, dec25Ids.take(20), credits = 90.0, total = 45)
+
+        // The first refresh page already belongs to the new day.
+        val early = refresh(3, dec25Ids, 2.0, listOf(1))
+        assertCachedPage(early, dec25, dec25Ids.take(20), credits = 90.0, total = 45)
+    }
+
+    @Test
+    fun yesterdayAppendAndMultiPageRefreshRecoverAcrossMidnightRollover() = runTest {
+        val dec23Ids = (1..45).map { "dec23-$it" }
+        val dec24Ids = (1..45).map { "dec24-$it" }
+        val dec23Period = ModelUsagePeriod("2026-12-23T00:00:00.000Z", "2026-12-24T00:00:00.000Z")
+        val dec24Period = ModelUsagePeriod("2026-12-24T00:00:00.000Z", "2026-12-25T00:00:00.000Z")
+        val dec25Period = ModelUsagePeriod("2026-12-25T00:00:00.000Z", "2026-12-26T00:00:00.000Z")
+
+        records.serve(dec23Period, dec23Ids)
+        val model = showUsage(records)
+        choose(model, ModelUsageRange.Yesterday)
+        records.requests.clear()
+
+        loadNextPage(model)
+        assertEquals(listOf(2), records.requests)
+        assertEquals(dec23Ids.take(40), model.state.value.myData.value!!.rows.map { it.threadId })
+        records.requests.clear()
+
+        records.serve(dec24Period, dec24Ids, 2.0)
+        loadNextPage(model)
+
+        assertEquals(listOf(3, 1), records.requests)
+        assertCachedPage(model, dec24Period, dec24Ids.take(20), credits = 90.0, total = 45)
+
+        resume(model)
+        loadNextPage(model)
+        records.requests.clear()
+
+        expireOnSecondPage(dec25Period)
+        refreshUsage(model)
+
+        assertEquals(listOf(1, 2, 1), records.requests)
+        assertCachedPage(model, dec25Period, emptyList(), credits = 0.0, total = 0)
+    }
+
+    @Test
+    fun billingPeriodRenewalAndAbsenceRecoverWithoutRetainingOldRowsOrStalePeriod() = runTest {
+        val novIds = (1..45).map { "nov-$it" }
+        val decIds = (1..45).map { "dec-$it" }
+        val janIds = (1..25).map { "jan-$it" }
+        val nov = ModelUsagePeriod("2026-11-01T00:00:00.000Z", "2026-12-01T00:00:00.000Z")
+        val dec = ModelUsagePeriod("2026-12-01T00:00:00.000Z", "2027-01-01T00:00:00.000Z")
+        val jan = ModelUsagePeriod("2027-01-01T00:00:00.000Z", "2027-02-01T00:00:00.000Z")
+
+        records.serve(nov, novIds)
+        val model = showUsage(records)
+        choose(model, ModelUsageRange.BillingPeriod)
+        records.requests.clear()
+
+        // Append across billing period renewal.
+        records.serve(dec, decIds, 2.0)
+        loadNextPage(model)
+
+        assertEquals(listOf(2, 1), records.requests)
+        assertCachedPage(model, dec, decIds.take(20), credits = 90.0, total = 45)
+
+        // Multi-page refresh across billing period disappearance (period = null).
+        resume(model)
+        loadNextPage(model)
+        assertEquals(40, model.state.value.myData.value!!.rows.size)
+        records.requests.clear()
+
+        expireOnSecondPage(null)
+        refreshUsage(model)
+
+        assertEquals(listOf(1, 2, 1), records.requests)
+        assertCachedPage(model, null, emptyList(), credits = 0.0, total = 0)
+
+        // Append directly across billing period disappearance (period = null).
+        records.serve(jan, janIds, 3.0)
+        resume(model)
+        assertEquals(jan, model.state.value.myData.value!!.period)
+        records.requests.clear()
+
+        records.serve(null, emptyList())
+        loadNextPage(model)
+
+        assertEquals(listOf(2, 1), records.requests)
+        assertCachedPage(model, null, emptyList(), credits = 0.0, total = 0)
+    }
+
+    @Test
+    fun rollingRangesContinuePagingAndMultiPageRefreshWhilePeriodWindowAdvances() = runTest {
+        for (range in listOf(ModelUsageRange.Last24Hours, ModelUsageRange.Last7Days)) {
+            val fixture = UsageRecords()
+            var ids = (1..45).map { "roll-$it" }
+            var tick = 0
+            val periods = mutableListOf<ModelUsagePeriod>()
+            fixture.respond = { _, _, page, pageSize ->
+                tick += 1
+                val p =
+                    ModelUsagePeriod(
+                        start = "2026-12-24T00:00:${tick.toString().padStart(2, '0')}.000Z",
+                        end = "2026-12-25T00:00:${tick.toString().padStart(2, '0')}.000Z",
+                    )
+                periods += p
+                pageOf(p, ids, page, pageSize)
+            }
+            val model = showUsage(fixture)
+            choose(model, range)
+            fixture.requests.clear()
+
+            loadNextPage(model)
+
+            assertEquals(listOf(2), fixture.requests)
+            assertUsagePage(model, periods.last(), ids.take(40), 45.0, 45, page = 2)
+
+            fixture.requests.clear()
+            ids = (0..45).map { "roll-$it" }
+            refreshUsage(model)
+
+            assertEquals(listOf(1, 2), fixture.requests)
+            assertCachedPage(model, periods.last(), ids.take(40), 46.0, 46, page = 2)
+        }
+    }
+
+    @Test
+    fun rolloverRecoveryPreservesTransientFailureEvictsOnDenialAndStopsOnRangeChange() = runTest {
+        val dec24Ids = (1..25).map { "dec24-$it" }
+        val dec25Ids = (1..25).map { "dec25-$it" }
+
+        fun recover(
+            next: List<String>,
+            expected: List<Int>,
+            failure: () -> Exception,
+        ): Pair<CreditUsageSettings, CreditUsageRecordPage> {
+            val fixture = UsageRecords()
+            fixture.serve(dec24, dec24Ids)
+            val model = showUsage(fixture)
+            val confirmed = model.state.value.myData.value!!
+            fixture.requests.clear()
+            fixture.respond = { _, _, page, size ->
+                if (page == 1) throw failure()
+                pageOf(dec25, next, page, size)
+            }
+            loadNextPage(model)
+            assertEquals(expected, fixture.requests)
+            return model to confirmed
+        }
+        val (failed, savedPage) =
+            recover(emptyList(), listOf(2, 1, 2, 1, 2, 1)) { httpError(503, retryAfter = 0) }
+        assertEquals(savedPage, failed.state.value.myData.value)
+        assertTrue(failed.state.value.loadMoreFailed)
+        assertEquals(savedPage, restoreCachedMyPage(failed))
+        val (denied, _) = recover(dec25Ids, listOf(2, 1)) { httpError(403) }
+        assertNull(denied.state.value.myData.value)
+        assertTrue(denied.state.value.myData.initialFailure)
+        assertNull(restoreCachedMyPage(denied))
+
+        // Range change while rollover page 2 is held cancels before recovery page 1.
+        run {
+            val fixture = UsageRecords()
+            val release = CompletableDeferred<Unit>()
+            val yesterday = ModelUsagePeriod("2026-12-23T00:00:00.000Z", "2026-12-24T00:00:00.000Z")
+            val yesterdayIds = (1..5).map { "yday-$it" }
+            var rolledOver = false
+            val queries = mutableListOf<Pair<ModelUsageRange, Int>>()
+            fixture.respond = { range, _, page, pageSize ->
+                queries += range to page
+                when {
+                    range == ModelUsageRange.Yesterday ->
+                        pageOf(yesterday, yesterdayIds, page, pageSize)
+                    rolledOver && page == 2 -> {
+                        withContext(NonCancellable) { release.await() }
+                        pageOf(dec25, dec25Ids, page, pageSize)
+                    }
+                    else -> pageOf(dec24, dec24Ids, page, pageSize)
+                }
+            }
+            val model = showUsage(fixture)
+            val confirmedToday = model.state.value.myData.value!!
+            queries.clear()
+
+            rolledOver = true
+            try {
+                loadNextPage(model)
+                assertEquals(listOf(ModelUsageRange.Today to 2), queries)
+                choose(model, ModelUsageRange.Yesterday)
+            } finally {
+                release.complete(Unit)
+            }
+            runCurrent()
+
+            val expected = listOf(ModelUsageRange.Today to 2, ModelUsageRange.Yesterday to 1)
+            assertEquals(expected, queries)
+            assertEquals(yesterdayIds, model.state.value.myData.value!!.rows.map { it.threadId })
+            model.setForeground(false)
+            model.selectRange(ModelUsageRange.Today)
+            assertEquals(confirmedToday, model.state.value.myData.value)
+        }
     }
 }

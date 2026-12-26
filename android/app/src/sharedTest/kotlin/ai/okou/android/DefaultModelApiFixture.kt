@@ -29,9 +29,9 @@ internal class DefaultModelApiFixture(
             when (request.requestUrl?.encodedPath) {
                 "/api/v2/models" -> {
                     beforeCatalogReturn?.invoke()
-                    jsonResponse(v2Models)
+                    v2Models.toJsonResponse()
                 }
-                "/api/feature-switches/enabled" -> jsonResponse("""{"enabled":[]}""")
+                "/api/feature-switches/enabled" -> """{"enabled":[]}""".toJsonResponse()
                 "/api/user-model-preference" -> {
                     if (request.method == "PUT") {
                         val update = request.jsonBody()
@@ -64,7 +64,7 @@ internal class DefaultModelApiFixture(
                                     ),
                             )
                     }
-                    jsonResponse(preference.toString())
+                    preference.toString().toJsonResponse()
                 }
                 else -> null
             }
@@ -83,9 +83,7 @@ internal class DefaultModelApiFixture(
         get(): String {
             val autoItem =
                 """{"id":"auto","name":"Okou","shortName":"Okou","provider":"built-in"}"""
-            if (onlyAuto) {
-                return """{"preference":$preference,"models":[$autoItem]}"""
-            }
+            if (onlyAuto) return """{"preference":$preference,"models":[$autoItem]}"""
             val availabilityField =
                 when {
                     planRestricted -> ""","availability":"plan_restricted""""

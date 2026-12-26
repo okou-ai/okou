@@ -28,13 +28,11 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
             try {
                 val switches = WorkspaceFeatureSwitches(readEnabled = readEnabled)
                 store.put("switches", switches)
-                val defaultModelStore =
-                    DefaultModelStore(
-                        PreferenceDataStoreFactory.create(scope = backgroundScope) {
-                            File(dir, "default-model.preferences_pb")
-                        },
-                        backgroundScope,
-                    )
+                val preferences =
+                    PreferenceDataStoreFactory.create(scope = backgroundScope) {
+                        File(dir, "default-model.preferences_pb")
+                    }
+                val defaultModelStore = DefaultModelStore(preferences, backgroundScope)
                 val settings =
                     WorkspaceSettingsModel(
                         resources.last(),
@@ -104,14 +102,13 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
             failRead = false
             switches.read()
             val populated = settings.uiState.first { it.conversationOptions.value != null }
-            assertEquals(
+            val expectedValue =
                 ConversationSwitches(
                     debug = true,
                     usageSubscriptionTokens = false,
                     markdownHtmlPreview = true,
-                ),
-                populated.conversationOptions.value,
-            )
+                )
+            assertEquals(expectedValue, populated.conversationOptions.value)
             runStep { switches.applyEffective(mapOf("_geminiAntigravity" to true)) }
             val expected = checkNotNull(populated.conversationOptions.value).copy(googleAi = true)
             assertEquals(expected, settings.uiState.value.conversationOptions.value)

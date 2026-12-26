@@ -84,6 +84,7 @@ struct ComposerMentionMenu: View {
           }
           .padding(.horizontal, OkouSpace.lg)
           .frame(minHeight: OkouControl.minimumTarget)
+          .okouHoverEffect()
         }
         if !suggestions.isEmpty {
           ComposerSuggestionTable(

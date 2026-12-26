@@ -3,6 +3,7 @@ import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/mode
 // Per-binding observations must never be copied into another member's response.
 export interface SubscriptionCredentialState {
   readonly usageAuthRetryAfterMs?: number;
+  readonly lastRefreshedAtMs?: number;
   readonly quotaObservedAtMs?: number;
   readonly profileObservedAtMs?: number;
   readonly creditObservedAtMs?: number;

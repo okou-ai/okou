@@ -5,8 +5,7 @@ import ai.okou.android.artifacts.ArtifactContent
 import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouMotion
-import android.content.ClipData
-import android.content.ClipboardManager
+import android.content.*
 import android.os.Looper
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toArgb
@@ -31,8 +30,7 @@ import org.robolectric.shadows.ShadowClipboardManager
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
     private fun openFullCode() {
-        text("View full code").performClick()
-        awaitText("Full code")
+        text("View full code").clickAndExpect { awaitText("Full code") }
     }
 
     @Test
@@ -43,12 +41,10 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         awaitText("Showing 12 / 16 lines")
         rejectClipboardWrites()
         val copy = desc("Copy code")
-        copy.performClick()
-        awaitText("Couldn’t copy code.")
+        copy.clickAndExpect { awaitText("Couldn’t copy code.") }
         openFullCode()
         assertMissing("Couldn’t copy code.")
-        copy.performClick()
-        awaitText("Couldn’t copy code.")
+        copy.clickAndExpect { awaitText("Couldn’t copy code.") }
     }
 
     @Test
@@ -61,10 +57,8 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         openFullCode()
         desc("Copy code").performClick()
         val notice = awaitAnyMatch(hasText("Code copied"))
-        advance(4_700)
-        notice.assertIsDisplayed()
-        advance(650)
-        notice.assertDoesNotExist()
+        advanceAndExpect(4_700) { notice.assertIsDisplayed() }
+        advanceAndExpect(650) { notice.assertDoesNotExist() }
         assertClipboard(source)
     }
 
@@ -95,8 +89,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals(12, layout.lineCount)
         val width = with(compose.density) { layout.size.width.toDp() }
         assertTrue("Code width $width should extend beyond the card", width > card.bounds().width)
-        copy.performClick()
-        assertClipboard(original)
+        copy.clickAndExpect { assertClipboard(original) }
         assertMissing("Code copied")
         read.focus().assertIsFocused().press(Key.Enter)
         awaitText("Full code")
@@ -119,17 +112,14 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         val scroller = horizontalCodeScroll("conversation_full_code")
         val offset = scrollCodeHorizontally(scroller)
         assertEquals(selection, source.selectionRange())
-        desc("Expand code viewer").performClick()
-        tag("chat_list").assertDoesNotExist()
+        desc("Expand code viewer").clickAndExpect { tag("chat_list").assertDoesNotExist() }
         assertTrue(viewer.bounds().width > pane.width)
         assertEquals(offset, scroller.horizontalOffset(), 1f)
         assertEquals(selection, source.selectionRange())
-        desc("Collapse code viewer").performClick()
-        assertEquals(pane, viewer.bounds())
+        desc("Collapse code viewer").clickAndExpect { assertEquals(pane, viewer.bounds()) }
         assertEquals(offset, scroller.horizontalOffset(), 1f)
         assertEquals(selection, source.selectionRange())
-        desc("Copy code").performClick()
-        assertClipboard(original)
+        desc("Copy code").clickAndExpect { assertClipboard(original) }
         assertMissing("Code copied")
         back()
         try {
@@ -162,12 +152,10 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         awaitText("Full code")
         query.assertDoesNotExist()
         assertEquals(offset, fullSource.horizontalOffset(), 1f)
-        back()
-        awaitText("Showing 12 / 18 lines")
+        compose.pressBackAndExpect { awaitText("Showing 12 / 18 lines") }
         query.assertDoesNotExist()
         compose.waitUntil(10_000) { preview.horizontalOffset() == previewOffset }
-        back()
-        query.assertTextContains("release")
+        compose.pressBackAndExpect { query.assertTextContains("release") }
     }
 
     @Test
@@ -192,11 +180,10 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals(subscription, realtime.target.value)
         emit(2, itemLines(14..79))
         awaitText("val item79 = 79", partial = true)
-        val scrolling =
-            node(
-                SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and
-                    inTag("conversation_full_code"),
-            )
+        val matcher =
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and
+                inTag("conversation_full_code")
+        val scrolling = node(matcher)
         fun axis() =
             scrolling.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
         compose.waitUntil(10_000) { axis().maxValue() > 0f && axis().value() == axis().maxValue() }
@@ -216,11 +203,9 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         val offset = axis().value()
         emit(4, "val item81 = 81")
         awaitText("val item81 = 81", partial = true)
-        compose.waitForIdle()
-        assertEquals(offset, axis().value(), 1f)
+        compose.expectAfterIdle { assertEquals(offset, axis().value(), 1f) }
         emit(0, "The next reply is ready.", "51385000-0000-4000-8000-000000000004")
-        clickBack()
-        awaitText("The next reply is ready.")
+        clickBackAndExpect { awaitText("The next reply is ready.") }
         awaitText("Showing 12 / 81 lines")
         compose.waitUntil(10_000) { preview.horizontalOffset() == previewOffset }
     }
@@ -232,13 +217,11 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         awaitText("Showing 12 / 13 lines")
         // Without a language the header holds the copy button alone.
         text("Code").assertDoesNotExist()
-        desc("Copy code").performClick()
-        assertClipboard(source)
+        desc("Copy code").clickAndExpect { assertClipboard(source) }
         text("View full code").focus().assertIsFocused().press(Key.Enter)
         awaitText("Full code")
         awaitText("entry 13", partial = true)
-        clickBack()
-        waitExists(hasText("View full code") and isFocused(), 8_000)
+        clickBackAndExpect { waitExists(hasText("View full code") and isFocused(), 8_000) }
     }
 
     @Test
@@ -249,8 +232,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         val viewer =
             hasTestTag("artifact_image_transform") and hasContentDescription("Mermaid diagram")
         awaitMatch(viewer, 8_000).assertIsDisplayed()
-        clickBack()
-        waitExists(diagram and isFocused(), 8_000)
+        clickBackAndExpect { waitExists(diagram and isFocused(), 8_000) }
         node(viewer).assertDoesNotExist()
     }
 
@@ -258,16 +240,13 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
     fun unsupportedMermaidKeepsItsCodePreviewAndCopiesTheCompleteSource() {
         val source =
             "journey\n section Launch\n" +
-                (1..12).joinToString("\n", postfix = "\n") {
-                    "  Task $it: 5: Team"
-                }
+                (1..12).joinToString("\n", postfix = "\n") { "  Task $it: 5: Team" }
         startChat(settled("```mermaid\n$source```"))
         awaitText("Couldn’t render this diagram")
         awaitText("Showing 12 / 14 lines")
         tag("conversation_mermaid_preview").assertDoesNotExist()
         openFullCode()
-        desc("Copy code").performClick()
-        assertClipboard(source)
+        desc("Copy code").clickAndExpect { assertClipboard(source) }
     }
 
     @Test
@@ -282,30 +261,26 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         realtime.emitCode(at, 0, "$fence```\n\n$fence")
         val diagram = hasTestTag("conversation_mermaid_preview")
         waitExists(diagram)
-        val preview = horizontalCodeScroll("conversation_code_card")
-        val offset = scrollCodeHorizontally(preview)
+        val offset = scrollCodeHorizontally(horizontalCodeScroll("conversation_code_card"))
         tag("conversation_code_source").assertIsNotFocused()
         realtime.emitCode(at, 1, "```")
         compose.waitUntilNodeCount(diagram, 2, 10_000)
         val hide =
-            compose
-                .onNode(
+            node(
                     hasText("Diagram source") and
                         SemanticsMatcher.keyIsDefined(SemanticsActions.Collapse),
                 )
                 .assertExists()
         // The finished chart takes the source into its own frame at the same place.
         assertEquals(offset, horizontalCodeScroll("conversation_diagram").horizontalOffset(), 1f)
-        hide.performClick()
-        tag("conversation_code_source").assertDoesNotExist()
+        hide.clickAndExpect { tag("conversation_code_source").assertDoesNotExist() }
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
     fun startsAtTheTappedImageAndReturnsToItsMessageAfterPaging() {
         val fixture = openSentImageConversation()
-        desc(fixture.second).performClick()
-        awaitSentImage(fixture.second)
+        desc(fixture.second).clickAndExpect { awaitSentImage(fixture.second) }
         val scope = tag("artifact_preview_title")
         scope.assertTextEquals(fixture.second)
         waitMainIdle(10_000) { fixture.originalReads.contains(fixture.second) }
@@ -327,7 +302,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         } catch (failure: ComposeTimeoutException) {
             val previewSummary =
                 try {
-                    val preview = compose.runOnIdle { selectedAttachment() }
+                    val preview = onIdle { selectedAttachment() }
                     "${preview?.problem} ${preview?.content?.javaClass?.simpleName}"
                 } catch (error: Throwable) {
                     "diagnosticError=${error.javaClass.simpleName}: ${error.message}"
@@ -338,8 +313,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
                 failure,
             )
         }
-        back()
-        awaitText(fixture.prompt)
+        compose.pressBackAndExpect { awaitText(fixture.prompt) }
         assertDisplayed(desc(fixture.second), text("Notes.txt"))
     }
 
@@ -347,8 +321,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
     fun dragKeepsTheCurrentPageUntilSettledAndKeyboardCanLeaveARevokedItem() {
         val fixture = openSentImageConversation()
-        desc(fixture.first).performClick()
-        awaitSentImage(fixture.first)
+        desc(fixture.first).clickAndExpect { awaitSentImage(fixture.first) }
         fixture.denied = fixture.second
         val pager = tag("image_viewer_pager")
         pager.performTouchInput {
@@ -392,28 +365,22 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
     fun shareThatLosesAccessToAZoomedImageLeavesTheGroupNavigable() {
         val fixture = openSentImageConversation()
         val releaseOriginal = CountDownLatch(1)
-        fixture.beforeOriginal = { filename ->
-            if (filename == fixture.first) releaseOriginal.await()
-        }
+        fixture.beforeOriginal = { if (it == fixture.first) releaseOriginal.await() }
         releaseLatches(releaseOriginal) {
             // A decoded original can replace the thumbnail and reset zoom during setup.
             desc(fixture.first).performClick()
             val image =
                 hasTestTag("artifact_image_transform") and hasContentDescription(fixture.first)
-            val canZoom = image and hasImageAction("Zoom in")
             val zoom =
-                awaitMatch(canZoom, 5_000)
+                awaitMatch(image and hasImageAction("Zoom in"), 5_000)
                     .fetchSemanticsNode()
                     .config[SemanticsActions.CustomActions]
-                    .single {
-                        it.label == "Zoom in"
-                    }
-            compose.runOnIdle { assertTrue(zoom.action()) }
+                    .single { it.label == "Zoom in" }
+            onIdle { assertTrue(zoom.action()) }
             waitExists(image and hasImageAction("Fit image"), 5_000)
             waitDesc("Share image")
             fixture.denied = fixture.first
-            desc("Share image").performClick()
-            awaitText("Couldn’t share this file.")
+            desc("Share image").clickAndExpect { awaitText("Couldn’t share this file.") }
             awaitText("Image unavailable")
             assertMissing(tag("artifact_image_transform"), desc("Image actions"))
             assertNull(shadowOf(compose.activity).nextStartedActivity)
@@ -427,9 +394,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
     fun deniedDownloadKeepsAnAuthorizedChatImageVisible() {
         val fixture = openSentImageConversation()
         val releaseOriginal = CountDownLatch(1)
-        fixture.beforeOriginal = { filename ->
-            if (filename == fixture.first) releaseOriginal.await()
-        }
+        fixture.beforeOriginal = { if (it == fixture.first) releaseOriginal.await() }
         releaseLatches(releaseOriginal) {
             desc(fixture.first).performClick()
             awaitSentImage(fixture.first)
@@ -440,12 +405,11 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
             waitGone(hasContentDescription("Image actions"))
         }
         waitIdle { selectedAttachment()?.content is ArtifactContent.OriginalImage }
-        compose.runOnIdle { assertNull(selectedAttachment()?.access?.save) }
+        onIdle { assertNull(selectedAttachment()?.access?.save) }
         awaitSentImage(fixture.first)
         awaitDescription("Image actions").performClick()
         assertMissing(desc("Share image"), text("Save image"), text("Open with"))
-        text("Image details").performClick()
-        awaitText("Original resolution")
+        text("Image details").clickAndExpect { awaitText("Original resolution") }
         assertDisplayed("PNG")
         assertNull(shadowOf(compose.activity).nextStartedActivity)
     }
@@ -467,12 +431,10 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
                 assertTrue(ready.sharing.open(CHAT_PERSONAL))
             }
             awaitText("0 selected")
-            compose.runOnIdle { assertNull(ready.composer.draftPreviewVisit) }
-            back()
-            waitExists(thumbnail)
+            onIdle { assertNull(ready.composer.draftPreviewVisit) }
+            compose.pressBackAndExpect { waitExists(thumbnail) }
             tag("artifact_image_transform").assertDoesNotExist()
-            node(thumbnail).performClick()
-            awaitSentImage(gallery.first)
+            node(thumbnail).clickAndExpect { awaitSentImage(gallery.first) }
             tag("artifact_preview_title").assertTextEquals(gallery.first)
         }
 
@@ -554,7 +516,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         try {
             compose.waitUntil(10_000) { realtime.target.value?.runId == HISTORY_RUN }
         } catch (error: ComposeTimeoutException) {
-            val diagnosis = compose.runOnIdle {
+            val diagnosis = onIdle {
                 val history = ready.history
                 val snapshot = history.uiState.value
                 "history=${snapshot.phase}, liveRuns=${snapshot.transcript?.liveRunIds}, " +
@@ -572,7 +534,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         chunk: String,
         replyId: String = ReplyId,
     ) {
-        output(
+        val delta =
             RunOutputSignal.Delta(
                 SessionOutputDelta(
                     CHAT_PERSONAL,
@@ -583,8 +545,8 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
                     index,
                     chunk,
                 ),
-            ),
-        )
+            )
+        output(delta)
         shadowOf(Looper.getMainLooper())
             .idleFor(OkouMotion.streamFlushMillis.toLong(), TimeUnit.MILLISECONDS)
     }
@@ -633,9 +595,8 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals(expected, actual)
     }
 
-    private fun rejectClipboardWrites(): Unit = compose.runOnIdle {
-        val clipboard = compose.activity.clipboardManager()
-        Shadow.extract<ConversationClipboardShadow>(clipboard).rejection =
+    private fun rejectClipboardWrites(): Unit = onIdle {
+        Shadow.extract<ConversationClipboardShadow>(compose.activity.clipboardManager()).rejection =
             SecurityException("Clipboard blocked by fixture")
     }
 
@@ -660,13 +621,7 @@ class ChatPendingImageApplication : PendingChatAttachmentApplication("pending-ga
     override fun buildAcceptedHistory(event: String, message: JsonElement): List<String> {
         val run = "51475000-0000-4000-8000-000000000006"
         return listOf(
-            historyEventWire(
-                event,
-                40,
-                type = "input.prompt",
-                payload = """{"userMessage":$message}""",
-                run = run,
-            ),
+            promptPayloadWire(event, 40, """{"userMessage":$message}""", run = run),
             completedEventWire("51475000-0000-4000-8000-000000000007", 41, run = run),
         )
     }

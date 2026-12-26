@@ -52,6 +52,7 @@ interface NodeOptions {
     disconnect: () => void,
   ) => void;
   readonly resources?: readonly unknown[];
+  readonly endResources?: () => boolean;
   readonly chromeProfiles?: () => readonly {
     profileId: string;
     name: string;
@@ -240,6 +241,15 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
               !request.includes("text/event-stream")
             ) {
               throw new Error("Expected a node resource subscription");
+            }
+            if (options.endResources?.()) {
+              stream.send(
+                encoder.encode(
+                  "HTTP/1.1 200 OK\r\nContent-Length: 0" + HEAD_END,
+                ),
+              );
+              stream.end();
+              return;
             }
             stream.send(
               encoder.encode(

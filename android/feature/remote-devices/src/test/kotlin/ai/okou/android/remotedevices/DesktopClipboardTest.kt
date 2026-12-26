@@ -11,6 +11,9 @@ import org.junit.Assert.*
 import org.junit.Test
 
 internal class DesktopClipboardTest {
+    private val stream = Stream()
+    private val phone = Phone()
+    private val clipboard = DesktopClipboard()
 
     private class Stream : ComputerStream, DesktopLink {
         val sent = WireFixture()
@@ -72,8 +75,6 @@ internal class DesktopClipboardTest {
     @Test
     fun sendIsExplicitSerialAndNeedsAnAcknowledgementBeforeSuccess() = runTest {
         val exchange = ClipboardExchange { true }
-        val stream = Stream()
-        val phone = Phone()
         val serving = launch { exchange.serve(stream) }
         receiveFrame(stream, 9)
         assertTrue(stream.sent.sent.isEmpty())
@@ -95,8 +96,6 @@ internal class DesktopClipboardTest {
     @Test
     fun hostCopiesBeforeAndDuringAnUploadCannotCancelItOrAcknowledgeIt() = runTest {
         val exchange = ClipboardExchange { true }
-        val stream = Stream()
-        val phone = Phone()
         val serving = launch { exchange.serve(stream) }
         stream.frame(11)
         // The member taps Send while a host offer is still being read.
@@ -120,7 +119,6 @@ internal class DesktopClipboardTest {
 
     @Test
     fun missingAcknowledgementExpiresWithoutReplayingTheUpload() = runTest {
-        val stream = Stream()
         val exchange = ClipboardExchange { true }
         val serving = launch {
             val failure = runCatching { exchange.serve(stream) }.exceptionOrNull()
@@ -139,8 +137,6 @@ internal class DesktopClipboardTest {
     @Test
     fun hostChangesInvalidateEarlierOffersAndOnlyExplicitRequestsReadFiles() = runTest {
         val exchange = ClipboardExchange { true }
-        val stream = Stream()
-        val phone = Phone()
         val serving = launch { exchange.serve(stream) }
         stream.frame(11)
         receiveFrame(stream, 1, "private".encodeToByteArray())
@@ -166,8 +162,6 @@ internal class DesktopClipboardTest {
 
     @Test
     fun unsupportedSessionHidesTheToolAndADifferentSessionCanUnlockIt() = runTest {
-        val clipboard = DesktopClipboard()
-        val stream = Stream()
         val control = MutableStateFlow<Any?>(Any())
         val serving = launch { clipboard.run(stream, control) }
         runCurrent()
@@ -187,8 +181,6 @@ internal class DesktopClipboardTest {
 
     @Test
     fun failedHandshakeCanBeRetriedWithoutDismissingThePanel() = runTest {
-        val clipboard = DesktopClipboard()
-        val stream = Stream()
         val serving = launch { clipboard.run(stream, MutableStateFlow(Any())) }
         receiveFrame(stream, 8)
         assertEquals(TransferStatus.Unavailable, clipboard.exchange.value?.state?.value?.status)
@@ -202,8 +194,6 @@ internal class DesktopClipboardTest {
 
     @Test
     fun viewOnlyEndsTheHelperAndRetakingControlCannotUseAnOldCallback() = runTest {
-        val clipboard = DesktopClipboard()
-        val stream = Stream()
         val control = MutableStateFlow<Any?>(Any())
         val serving = launch { clipboard.run(stream, control) }
         stream.frame(11)

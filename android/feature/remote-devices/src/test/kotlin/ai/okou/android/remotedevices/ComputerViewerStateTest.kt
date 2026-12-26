@@ -10,8 +10,8 @@ import org.junit.Test
 internal class ComputerViewerStateTest {
     private val viewer = ViewerState()
 
-    private fun open(mode: ComputerMode): ViewerState.Attempt {
-        viewer.open(mode)
+    private fun open(mode: ComputerMode, deviceId: String = "dev-1"): ViewerState.Attempt {
+        viewer.open(deviceId, mode)
         return checkNotNull(viewer.page.value).attempt
     }
 
@@ -100,12 +100,55 @@ internal class ComputerViewerStateTest {
         viewer.toggleFullscreen()
         assertEquals(ViewerFailure.Disconnected, (viewer.page.value as ViewerState.Recovery).reason)
         viewer.connect(first) { error("failed attempt restarted") }
-        val retry = open(ComputerMode.Desktop)
-        viewer.connect(retry) { acquired ->
+        viewer.connect(open(ComputerMode.Desktop)) { acquired ->
             acquired("screen")
             assertFalse((viewer.page.value as ViewerState.Active).fullscreen)
             throw SessionException(ViewerFailure.Unsupported)
         }
         assertEquals(ViewerFailure.Unsupported, (viewer.page.value as ViewerState.Recovery).reason)
+    }
+
+    @Test
+    fun switchingDevicesStartsFreshAndAttemptOwnershipIgnoresStaleCalls() = runTest {
+        val first = open(ComputerMode.Desktop, deviceId = "dev-1")
+        first.desktop.control = false
+        first.desktop.resolution = CaptureLimit.Qhd
+        assertTrue(viewer.owns(first))
+
+        val sameDevice = open(ComputerMode.Terminal, deviceId = "dev-1")
+        assertSame(first.history, sameDevice.history)
+        assertSame(first.desktop, sameDevice.desktop)
+        assertFalse(viewer.owns(first))
+        assertTrue(viewer.owns(sameDevice))
+
+        val secondDevice = open(ComputerMode.Desktop, deviceId = "dev-2")
+        assertNotSame(sameDevice.history, secondDevice.history)
+        assertNotSame(sameDevice.desktop, secondDevice.desktop)
+        assertTrue(secondDevice.desktop.control)
+        assertEquals(CaptureLimit.FullHd, secondDevice.desktop.resolution)
+
+        val job =
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                viewer.connect(secondDevice) { acquired ->
+                    acquired("host-2")
+                    awaitCancellation()
+                }
+            }
+        assertTrue(viewer.owns(secondDevice, "host-2"))
+        assertFalse(viewer.owns(secondDevice, "host-1"))
+
+        viewer.retire(first)
+        viewer.fail(first, ViewerFailure.Offline)
+        assertTrue(job.isActive)
+        assertTrue(viewer.page.value is ViewerState.Active)
+
+        viewer.fail(secondDevice, ViewerFailure.Offline)
+        assertTrue(job.isCancelled)
+        assertEquals(ViewerFailure.Offline, (viewer.page.value as ViewerState.Recovery).reason)
+        assertFalse(viewer.owns(secondDevice, "host-2"))
+
+        val third = open(ComputerMode.Terminal, deviceId = "dev-2")
+        viewer.retire(third)
+        assertNull(viewer.page.value)
     }
 }

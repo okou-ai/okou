@@ -154,7 +154,8 @@ async fn host_actor_handles_concurrent_commands_events_and_shutdown_alongside_vi
             "relayOnly": true,
             "ticketKeys": [],
         }))?;
-        let (host, bound_raw) = HostHandle::start(identity, &start_config).await?;
+        let (host, bound_raw) =
+            HostHandle::start(identity, &start_config, Default::default()).await?;
         let bound_reg: IrohTransportRegistration = serde_json::from_slice(&bound_raw)?;
         assert_eq!(bound_reg.endpoint_id, initial_reg.endpoint_id);
         assert!(verify_endpoint_proof(

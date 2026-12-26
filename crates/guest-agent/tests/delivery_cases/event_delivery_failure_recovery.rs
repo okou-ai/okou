@@ -184,26 +184,22 @@ async fn run_event_failure_case(
     complete.assert_calls_async(1).await;
 
     let paths = guest_agent::paths::GuestPaths::from_runtime_dir(runtime_dir.clone());
-    let diagnostic: Option<FailureDiagnostic> =
-        if std::path::Path::new(paths.failure_diagnostic_file()).exists() {
-            Some(serde_json::from_slice(&std::fs::read(
-                paths.failure_diagnostic_file(),
-            )?)?)
-        } else {
-            None
-        };
+    let report = if std::path::Path::new(paths.failure_report_file()).exists() {
+        guest_contracts::failure_report::GuestFailureReport::decode(
+            &std::fs::read(paths.failure_report_file())?,
+            run_id,
+        )
+    } else {
+        None
+    };
     let attempts_per_batch = if http_status == 400 { 1 } else { 3 };
     assert!(events.calls_async().await >= attempts_per_batch);
 
     Ok(EventFailureRun {
         process_exit_code: output.status.code(),
         stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-        error_message: if std::path::Path::new(paths.finalization_error_file()).exists() {
-            Some(std::fs::read_to_string(paths.finalization_error_file())?)
-        } else {
-            None
-        },
-        diagnostic,
+        error_message: report.as_ref().and_then(|r| r.error_message.clone()),
+        diagnostic: report.and_then(|r| r.diagnostic),
     })
 }
 

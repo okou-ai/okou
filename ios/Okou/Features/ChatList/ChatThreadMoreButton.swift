@@ -55,6 +55,7 @@ private struct ChatThreadMoreControl: UIViewRepresentable {
 
   func makeUIView(context: Context) -> UIButton {
     let button = UIButton(type: .system)
+    button.enableOkouPointerInteraction()
     var configuration = UIButton.Configuration.glass()
     configuration.cornerStyle = .capsule
     configuration.contentInsets = .zero

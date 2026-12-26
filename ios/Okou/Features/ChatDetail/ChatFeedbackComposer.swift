@@ -14,6 +14,7 @@ struct ChatFeedbackComposer: View {
   var showsTrailingParagraph = true
   var expanded = false
   var mentionSource: ComposerMentionSource?
+  let sendFromKeyboard: (@MainActor () -> Void)?
   @State private var focusedBlock: UUID?
   @State private var contentHeight: CGFloat = 24
 
@@ -46,6 +47,7 @@ struct ChatFeedbackComposer: View {
                       OkouToolbarIcon("x").frame(
                         width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
                     }
+                    .okouHoverEffect(.circle)
                     .accessibilityLabel("Remove feedback")
                     .accessibilityIdentifier("remove-feedback-\(block.id)")
                   }
@@ -87,6 +89,7 @@ struct ChatFeedbackComposer: View {
                   },
                   focusRequested: { state.requestEditorFocus(block.id) },
                   inputReady: { state.voice?.startRequestedInputIfReady() },
+                  sendFromKeyboard: sendFromKeyboard,
                   placeholder: block.isFeedback
                     ? String(localized: "Ask or comment on this quote") : placeholder,
                   followup: block.isFeedback ? nil : followup,

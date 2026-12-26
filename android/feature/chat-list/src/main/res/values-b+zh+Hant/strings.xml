@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="chat_action_connection_failed">無法連線，請檢查網路連線後再試。</string>
-    <string name="chat_actions">聊天操作</string>
     <string name="chat_active">活躍</string>
     <string name="chat_archive">歸檔聊天</string>
     <string name="chat_archived">已封存</string>
@@ -19,7 +18,6 @@
     <string name="chat_inbox">聊天</string>
     <string name="chat_list_title">聊天</string>
     <string name="chat_loading">正在載入聊天…</string>
-    <string name="chat_manage">管理聊天</string>
     <string name="chat_mark_all_read_failed">未能將聊天標為已讀</string>
     <string name="chat_mark_read">標為已讀</string>
     <string name="chat_mark_unread">標為未讀</string>
@@ -81,7 +79,6 @@
     <string name="chat_swipe_read">已讀</string>
     <string name="chat_swipe_restore">恢復</string>
     <string name="chat_swipe_unread">未讀</string>
-    <string name="chat_sync_failed">無法更新聊天</string>
     <string name="chat_title_field">聊天標題</string>
     <string name="chat_unarchive">取消歸檔</string>
     <string name="chat_undo">復原</string>

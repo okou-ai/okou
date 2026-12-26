@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="result_slides">Diapositives</string>
+    <string name="result_document">Document</string>
+    <string name="result_spreadsheet">Feuille de calcul</string>
+    <string name="result_loading_preview">Chargement de l’aperçu</string>
+    <string name="result_download_preview">Touchez pour télécharger l’aperçu</string>
+    <plurals name="result_images">
+        <item quantity="one">%1$d image</item>
+        <item quantity="many">%1$d d’images</item>
+        <item quantity="other">%1$d images</item>
+    </plurals>
+</resources>

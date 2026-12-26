@@ -1,6 +1,8 @@
+import pLimit from "p-limit";
 import { syncVisibleGitFolders$ } from "./project-git.ts";
 import { sameMetadataEvents } from "../chat-database/same-metadata-events.ts";
 import { metadataEventCursor } from "../external/idb-metadata-event-store.ts";
+import { setupProjectArtifactCandidates$ } from "./project-artifact-candidates.ts";
 import { rememberProjectHome$ } from "./project-path.ts";
 import { createOptimisticEdits } from "../chat-database/optimistic-edits.ts";
 import { createProjectOperationId } from "@okouai/core/project-operation-id";
@@ -57,7 +59,6 @@ type OptimisticProjectArchive = Pick<
 interface OptimisticProjectMove {
   readonly id: string;
   readonly updates: readonly { projectId: string; sortOrder: string }[];
-  readonly confirmation: Promise<void>;
 }
 interface OptimisticProjectDelete {
   readonly id: string;
@@ -185,6 +186,9 @@ function createProjectState() {
   });
   return {
     ...edits,
+    // Queue writes for this account independently of optimistic event
+    // reconciliation. Each caller receives only its own result.
+    orderWrites: pLimit(1),
     events$: computed((get) => {
       return get(events$);
     }),
@@ -328,6 +332,7 @@ export const syncProjects$ = command(({ get, set }, signal: AbortSignal) => {
 });
 export const initializeProjectEventSource$ = command(
   ({ get, set }, signal: AbortSignal) => {
+    set(setupProjectArtifactCandidates$, signal);
     return set(get(projectState$).initialize$, signal);
   },
 );
@@ -483,11 +488,10 @@ export const reorderProject$ = command(
     }
     const owner = get(projectState$);
     const eventId = operation();
-    const previous = get(owner.moves.edits$).at(-1)?.confirmation;
-    const confirmation = (async () => {
-      // The preceding command reports its own failure. Wait for settlement so a
-      // later user move stays serialized without inheriting that rejection.
-      await Promise.allSettled(previous ? [previous] : []);
+    set(owner.moves.append$, { id: eventId, updates });
+    set(syncVisibleGitFolders$);
+    // Only matching persistent events settle these page-local moves.
+    await owner.orderWrites(async () => {
       signal.throwIfAborted();
       await set(waitForProjectCreation$, projectId, signal);
       await set(waitForProjectCreation$, targetId, signal);
@@ -500,12 +504,7 @@ export const reorderProject$ = command(
         [204],
         signal,
       );
-    })();
-    set(owner.moves.append$, { id: eventId, updates, confirmation });
-    set(syncVisibleGitFolders$);
-    // Failure or cancellation does not establish whether the server committed.
-    // Only matching persistent events settle these page-local moves.
-    await confirmation;
+    });
   },
 );
 

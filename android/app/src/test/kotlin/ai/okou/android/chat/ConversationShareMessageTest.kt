@@ -1,6 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import ai.okou.android.chat.HistoryFeedbackSource as FeedbackSource
+import ai.okou.android.chat.HistoryMessage as Message
 import android.content.ActivityNotFoundException
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
@@ -12,7 +14,6 @@ import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.*
-import kotlin.math.abs
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -51,7 +52,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
         var dark by mutableStateOf(false)
         compose.setContent {
             OkouTheme(dark = dark) {
-                ConversationShareMessage(message)
+                ConversationShareMessage(message, artifactParser = WorkspaceArtifactParser)
             }
         }
         val linksLine =
@@ -72,10 +73,8 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
                 "Expected no conversation link annotations on read-only share text: $expected",
                 text.getStringAnnotations(ConversationLinkAnnotation, 0, text.length).isEmpty(),
             )
-            assertTrue(
-                "Expected no artifact annotations on read-only share text: $expected",
-                text.getStringAnnotations("artifact", 0, text.length).isEmpty(),
-            )
+            val reason = "Expected no artifact annotations on read-only share text: $expected"
+            assertTrue(reason, text.getStringAnnotations("artifact", 0, text.length).isEmpty())
         }
         for (label in listOf("Spec", "Flow", "Note", "Nested")) {
             unmergedText(label).assertIsDisplayed()
@@ -90,9 +89,8 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
             "(/mail/",
         )
         fun assertAssistantForeground(isDark: Boolean) {
-            val palette = resolvePalette(OkouColorPalette.DEFAULT, dark = isDark)
             assertEquals(
-                palette.onSurface,
+                resolvePalette(OkouColorPalette.DEFAULT, dark = isDark).onSurface,
                 unmergedText(linksLine).textLayoutResult().layoutInput.style.color,
             )
         }
@@ -109,12 +107,11 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
         compose.setSystemThemedContent {
             ConversationShareChoice(message, selected, onClick = { selected = !selected })
         }
-        val row =
-            compose.onNode(
-                hasContentDescription("Okou", substring = true) and
-                    hasContentDescription("plan", substring = true) and
-                    isToggleable(),
-            )
+        val matcher =
+            hasContentDescription("Okou", substring = true) and
+                hasContentDescription("plan", substring = true) and
+                isToggleable()
+        val row = compose.onNode(matcher)
         val bounds = row.assertIsOff().bounds()
         // The message is only shown: its links belong to the row's one tap target.
         compose.onNodeWithText("Read the", substring = true).assertDoesNotExist()
@@ -172,8 +169,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
             assertDisplayedWithout(text(html), tag(preview))
             compose.runOnIdle { host = MarkdownHtmlPreviewHost { CompletableDeferred(false) } }
             waitTag("conversation_code_card")
-            partialText(html).assertIsDisplayed()
-            tag(preview).assertDoesNotExist()
+            assertDisplayedWithout(partialText(html), tag(preview))
         }
     }
 
@@ -297,7 +293,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
 
     @Test
     fun sharedFeedbackOmitsPrivateSourceAndAdaptsSelectionColors() {
-        val artifact = HistoryFeedbackSource.Artifact("f1", "launch-plan.md")
+        val artifact = FeedbackSource.Artifact("f1", "launch-plan.md")
         val message =
             shareMessage(
                 "user-feedback",
@@ -327,7 +323,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
         var dark by mutableStateOf(false)
         compose.setContent {
             OkouTheme(dark = dark) {
-                ConversationShareMessage(message)
+                ConversationShareMessage(message, artifactParser = WorkspaceArtifactParser)
             }
         }
         fun assertHierarchyAndColors(isDark: Boolean) {
@@ -365,12 +361,10 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
             """{"type":"file","fileId":"original","filenameSnapshot":"plan.v2.jpg","contentType":"image/jpeg","annotatedFileId":"marked","annotations":{"marks":[{"id":"hide","shape":"redact","rect":{"x":0.1,"y":0.2,"width":0.3,"height":0.4}}]}}"""
         val note =
             """{"type":"workspace_skill","workspaceId":"$CHAT_PERSONAL","name":"review","scope":"personal","path":"private/SKILL.md"}"""
-        val document =
-            Json.parseToJsonElement(
-                """{"version":1,"parts":[{"type":"additional_info","text":$metadata},$file,{"type":"feedback","quote":"Original quote","note":[$note]}]}""",
-            )
-        val blocks = projectUserMessageBlocks(document)
-        val message = HistoryMessage("input", HISTORY_RUN, HistoryRole.User, blocks)
+        val jsonText =
+            """{"version":1,"parts":[{"type":"additional_info","text":$metadata},$file,{"type":"feedback","quote":"Original quote","note":[$note]}]}"""
+        val blocks = projectUserMessageBlocks(Json.parseToJsonElement(jsonText))
+        val message = Message("input", HISTORY_RUN, HistoryRole.User, blocks)
         assertEquals("Original quote\n/review\nplan.v2.annotated.png", blocks.userSummaryText())
         val expected = ChatAttachmentReference("marked", "plan.v2.annotated.png", "image/png")
         assertEquals(expected, blocks.first().attachment)
@@ -393,7 +387,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
     @Config(qualifiers = "en-rUS-w320dp-h780dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun shareShowsTheEntireTriggerAndOnlyTheWorkflowNameUsedInTheSnapshot() {
-        fun trigger(name: String, body: String): HistoryMessage {
+        fun trigger(name: String, body: String): Message {
             val payload =
                 """{"userMessage":{"version":1,"parts":[$body,{"type":"automation","workflowName":"$name"}]}}"""
             val event =
@@ -403,11 +397,9 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
         val subject =
             """A new email arrived from team@example.test with subject "December planning and review for the launch of the new project - private budget"."""
         val mail = trigger("Private source", """{"type":"text","text":${JsonPrimitive(subject)}}""")
-        val attachment =
-            trigger(
-                "Weekly report",
-                """{"type":"file","fileId":"f1","filenameSnapshot":"brief.pdf","contentType":"application/pdf"}""",
-            )
+        val jsonText =
+            """{"type":"file","fileId":"f1","filenameSnapshot":"brief.pdf","contentType":"application/pdf"}"""
+        val attachment = trigger("Weekly report", jsonText)
         compose.setSystemThemedContent {
             Column {
                 ConversationShareMessage(mail)
@@ -427,12 +419,10 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun longWorkspacePathWrapsLiterallyWithoutALink() {
         val path = "notes/" + "abcdefghij".repeat(6) + "/[draft].md"
-        val document =
-            Json.parseToJsonElement(
-                """{"version":1,"parts":[{"type":"workspace_file","workspaceId":"12345678-1234-4234-8234-123456789abc","path":"$path","entryKind":"file"}]}""",
-            )
-        val message =
-            HistoryMessage("path", "run", HistoryRole.User, projectUserMessageBlocks(document))
+        val jsonText =
+            """{"version":1,"parts":[{"type":"workspace_file","workspaceId":"12345678-1234-4234-8234-123456789abc","path":"$path","entryKind":"file"}]}"""
+        val document = Json.parseToJsonElement(jsonText)
+        val message = Message("path", "run", HistoryRole.User, projectUserMessageBlocks(document))
         var dark by mutableStateOf(false)
         compose.setContent {
             val densityOverride = LocalDensity provides Density(LocalDensity.current.density, 2f)
@@ -460,20 +450,17 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
                 HistoryRole.User,
                 feedbackBlock(
                     "First quoted sentence for narrow screen review.",
-                    HistoryFeedbackSource.Reply,
+                    FeedbackSource.Reply,
                     textBlock("Update with final release summary."),
                 ),
                 attachmentBlock("release-notes.pdf"),
                 runId = "run-7",
                 sourceSeqId = 9L,
             )
+        val markdown =
+            "Reviewed [quarterly rollout milestone documentation](https://example.org/long/rollout/plan) and ![launch architecture overview](https://example.org/arch.png)."
         val assistantMessage =
-            testReply(
-                "Reviewed [quarterly rollout milestone documentation](https://example.org/long/rollout/plan) and ![launch architecture overview](https://example.org/arch.png).",
-                id = "compact-reply",
-                runId = "run-8",
-                sourceSeqId = 10L,
-            )
+            testReply(markdown, id = "compact-reply", runId = "run-8", sourceSeqId = 10L)
         compose.setContent {
             CompositionLocalProvider(
                 LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f),
@@ -529,7 +516,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun shareChoiceShowsItsKeyboardFocusWhetherOrNotItIsSelected() {
         val message =
-            HistoryMessage(
+            Message(
                 id = "focus-choice",
                 runId = "run-9",
                 role = HistoryRole.User,
@@ -547,11 +534,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
             CompositionLocalProvider(LocalInputModeManager provides keyboard) {
                 OkouTheme(dark = false) {
                     Box(Modifier.width(320.dp)) {
-                        ConversationShareChoice(
-                            message = message,
-                            selected = selected,
-                            onClick = { selected = !selected },
-                        )
+                        ConversationShareChoice(message, selected, { selected = !selected })
                     }
                 }
             }
@@ -565,9 +548,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
             val tolerance = 1.01f / 255f
             assertTrue(
                 "Expected focus outline $expected, saw $actual",
-                abs(actual.red - expected.red) <= tolerance &&
-                    abs(actual.green - expected.green) <= tolerance &&
-                    abs(actual.blue - expected.blue) <= tolerance,
+                isRgbClose(actual, expected, tolerance),
             )
         }
         row.focus(assertSuccess = false).assertIsFocused()
@@ -608,15 +589,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
         runId: String = "run",
         sourceSeqId: Long? = null,
         trigger: HistoryTrigger? = null,
-    ) =
-        HistoryMessage(
-            id,
-            runId,
-            role,
-            blocks.toList(),
-            sourceSeqId = sourceSeqId,
-            trigger = trigger,
-        )
+    ) = Message(id, runId, role, blocks.toList(), sourceSeqId = sourceSeqId, trigger = trigger)
 
     private fun textBlock(text: String) = HistoryBlock(HistoryBlockKind.Text, text)
 
@@ -626,11 +599,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
     private fun referenceBlock(title: String? = null, inline: HistoryInlineReference? = null) =
         HistoryBlock(HistoryBlockKind.Reference, "{}", title = title, inlineReference = inline)
 
-    private fun feedbackBlock(
-        quote: String,
-        source: HistoryFeedbackSource,
-        vararg note: HistoryBlock,
-    ) =
+    private fun feedbackBlock(quote: String, source: FeedbackSource, vararg note: HistoryBlock) =
         HistoryBlock(
             HistoryBlockKind.Feedback,
             "",

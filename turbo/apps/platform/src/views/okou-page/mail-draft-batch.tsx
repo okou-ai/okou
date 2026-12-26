@@ -57,6 +57,7 @@ import type {
 } from "../../signals/chat-page/thread-mail.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { smoothMailDraftExpansion$ } from "../../signals/external/feature-switch.ts";
+import { rootSignal$ } from "../../signals/root-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { MailFilters, MailResultText } from "./mail-list-controls.tsx";
 import { MailDraftStatusBadge } from "./mail-draft-card.tsx";
@@ -1319,12 +1320,16 @@ function MailDraftBatchConfirmation({
   confirm,
 }: BatchProps & {
   readonly confirming: boolean;
-  readonly confirm: (signal: AbortSignal) => Promise<void>;
+  readonly confirm: (
+    viewSignal: AbortSignal,
+    rootSignal: AbortSignal,
+  ) => Promise<void>;
 }) {
   const { t } = useTranslation();
   const pending = useGet(signals.pending$);
   const cancel = useSet(signals.cancel$);
-  const signal = useViewSignal();
+  const viewSignal = useViewSignal();
+  const rootSignal = useGet(rootSignal$);
   const busy = confirming;
   const sending = pending?.action === "send";
   const quantity = pending?.mails.length ?? 0;
@@ -1386,7 +1391,7 @@ function MailDraftBatchConfirmation({
             variant={sending ? "default" : "destructive"}
             disabled={busy}
             onClick={() => {
-              detach(confirm(signal), Reason.DomCallback);
+              detach(confirm(viewSignal, rootSignal), Reason.DomCallback);
             }}
           >
             {busy ? (

@@ -37,9 +37,7 @@ internal class SessionRootTest : MainActivityComposeFixture {
 
     private fun waitText(@StringRes id: Int) = waitText(string(id))
 
-    private fun updateAuth(block: TestAuthentication.() -> Unit) = onIdle {
-        auth().block()
-    }
+    private fun updateAuth(block: TestAuthentication.() -> Unit) = onIdle { auth().block() }
 
     private fun waitWorkspaceReady(workspaceName: String) {
         val label = "${string(R.string.auth_switch_workspace)}, $workspaceName"
@@ -67,8 +65,7 @@ internal class SessionRootTest : MainActivityComposeFixture {
         waitText("Join Invited Team")
         text(R.string.auth_create_workspace).assertIsDisplayed()
 
-        text("Join Invited Team").performClick()
-        waitWorkspaceReady("Invited Team")
+        text("Join Invited Team").clickAndExpect { waitWorkspaceReady("Invited Team") }
     }
 
     @Test
@@ -133,8 +130,7 @@ internal class SessionRootTest : MainActivityComposeFixture {
             text(R.string.auth_checking_workspace).assertExists()
             check.press(Key.Enter)
 
-            response.complete(Unit)
-            waitText(R.string.auth_check_failed)
+            response.signalAndAwait { waitText(R.string.auth_check_failed) }
             check.assertIsFocused().assertIsEnabled()
             assertEquals(bounds, check.bounds())
             assertEquals(1, requests.get())
@@ -160,11 +156,8 @@ internal class SessionRootTest : MainActivityComposeFixture {
             updateAuth {
                 val base = testAuthenticationState(workspace = null)
                 available = emptyList()
-                state.value =
-                    base.copy(
-                        session = base.session?.copy(choosingWorkspace = true),
-                        complete = false,
-                    )
+                val newSession = base.session?.copy(choosingWorkspace = true)
+                state.value = base.copy(session = newSession, complete = false)
             }
             waitText(R.string.auth_no_workspace)
             updateAuth {
@@ -176,15 +169,13 @@ internal class SessionRootTest : MainActivityComposeFixture {
             }
             text(R.string.auth_check_workspace).performClick()
             text(R.string.auth_checking_workspace).assertIsDisplayed()
-            text(R.string.auth_sign_out).performClick()
-            confirmation.assertIsDisplayed()
+            text(R.string.auth_sign_out).clickAndExpect { confirmation.assertIsDisplayed() }
 
             updateAuth { state.value = state.value.copy(complete = true) }
             compose.waitUntil(5_000) { restartedCheck.isCompleted }
             confirmation.assertIsDisplayed()
 
-            check.complete(Unit)
-            waitText(R.string.auth_check_failed)
+            check.signalAndAwait { waitText(R.string.auth_check_failed) }
             confirmation.assertIsDisplayed()
 
             updateAuth {
@@ -210,23 +201,19 @@ internal class SessionEntryProgressTest : ComposeRuleFixture {
         val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
         compose.runWithManualClock {
             compose.setContent {
-                SessionEntryScreen(
+                val sessionUiState =
                     SessionUiState(
                         generation = 0,
                         stage = SessionStage.LoadingWorkspace,
                         working = true,
-                    ),
-                    retry = {},
-                    chooseWorkspace = {},
-                    signOut = {},
-                )
+                    )
+                SessionEntryScreen(sessionUiState, retry = {}, chooseWorkspace = {}, signOut = {})
             }
             advanceFrame()
             val title = text(app.getString(R.string.auth_preparing_workspace))
             val bounds = title.displayedBounds()
 
-            advance(250)
-            title.assertIsDisplayed()
+            advanceAndExpect(250) { title.assertIsDisplayed() }
             assertEquals(bounds, title.bounds())
         }
     }

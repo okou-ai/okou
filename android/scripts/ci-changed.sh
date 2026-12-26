@@ -21,13 +21,15 @@ needed=false
 shallow_discovery=false
 while IFS= read -r -d '' path; do
   case "$path" in
+    android/*.[mM][dD] | ios/Okou/Resources/Fonts/*.[mM][dD])
+      continue
+      ;;
     rust-toolchain.toml | crates/Cargo.toml | crates/Cargo.lock | crates/okou-node-android/* | \
       crates/okou-node/src/* | crates/okou-node/build.rs | crates/okou-node/Cargo.toml | \
       crates/ably-subscriber/src/* | crates/ably-subscriber/build.rs | crates/ably-subscriber/Cargo.toml)
       needed=true
       ;;
-    android/* | mobile/design/* | scripts/check-mobile-design-docs.py | \
-      scripts/check-mobile-design-docs.test.py | .node-version | docs/android/* | docs/docs.md | \
+    android/* | .node-version | \
       .github/workflows/android.yml | .github/workflows/android-node.yml | .github/workflows/android-release-apk.yml | \
       .github/scripts/artifacts/*okou-android-apk.sh | .github/scripts/artifacts/*okou-android-aab.sh | \
       .github/scripts/download-verified.sh | .github/scripts/r2_cache_core.py | \

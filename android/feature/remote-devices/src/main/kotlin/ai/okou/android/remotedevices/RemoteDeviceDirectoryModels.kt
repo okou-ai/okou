@@ -103,7 +103,7 @@ data class RemoteDeviceItem(
         get() = !sharedWithMe
 
     val isLinkedComputer: Boolean
-        get() = !isAndroidHost && connections.isNotEmpty()
+        get() = connections.isNotEmpty()
 
     val canShare: Boolean
         get() = canManage && sharing != null

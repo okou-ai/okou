@@ -50,8 +50,7 @@ class ChatActionContinuationTest {
         val next =
             BankingCardKey.forCard(block.request, "capability-second-assistant/0", bankingUrl)
         val webId = "c00ceb02-fb2b-3ed3-b87a-b59ff1f6c327"
-        val webSort = "61ab6a41-090d-3b05-8d96-4e47bdf4288d"
-        assertEquals(BankingCardKey(webId, webSort), first)
+        assertEquals(BankingCardKey(webId, "61ab6a41-090d-3b05-8d96-4e47bdf4288d"), first)
         ComposerApiFixture().use { api ->
             val history = MutableStateFlow(historyWithInput(thread, webId, Delivery.Revoked))
             val prompt = block.request.callbackPrompt
@@ -59,17 +58,14 @@ class ChatActionContinuationTest {
             val actual = action.send(thread, first.clientEventId, prompt, first.sortEventId)
             assertEquals(Delivery.Revoked, actual)
             assertEquals(0, api.requests.count { it.method == "POST" })
-            assertEquals(
-                Delivery.Sent,
-                action.send(thread, next.clientEventId, prompt, next.sortEventId),
-            )
+            val actualValue = action.send(thread, next.clientEventId, prompt, next.sortEventId)
+            assertEquals(Delivery.Sent, actualValue)
             assertEquals(1, api.requests.count { it.method == "POST" })
-            assertEquals(
-                "4c1d2b33-2b00-335a-b4c1-857c882a9bf4",
+            val observed =
                 api.inputs
                     .getValue("fbcf4413-d6be-35b9-83ea-f1b5f9430aa5")
-                    .str("chatThreadSortEventId"),
-            )
+                    .str("chatThreadSortEventId")
+            assertEquals("4c1d2b33-2b00-335a-b4c1-857c882a9bf4", observed)
         }
     }
 
@@ -78,7 +74,8 @@ class ChatActionContinuationTest {
         val link =
             "https://app.okou.ai/connectors/github/reconnect/f0000000-0000-4000-8000-000000000022?threadId=$thread&callbackPrompt=Continue+account+maintenance"
         val block =
-            classifyConversationActionUrl(link, context) as ConversationActionBlock.Connector
+            classifyConversationActionUrl(link, context)
+                as ExternalConversationActionBlock.Connector
         val actual = connectorConversationId(block, "review-copy/0")
         assertEquals("9148b345-42a2-3383-bf30-32e5410143d0", actual)
     }
@@ -96,7 +93,8 @@ class ChatActionContinuationTest {
             )
         for ((link, webId) in links) {
             val block =
-                classifyConversationActionUrl(link, context) as ConversationActionBlock.Connector
+                classifyConversationActionUrl(link, context)
+                    as ExternalConversationActionBlock.Connector
             val id = connectorConversationId(block, "capability-first-assistant/0")
             assertEquals(webId, id)
             val prompt = checkNotNull(block.request.prompt)
@@ -105,8 +103,7 @@ class ChatActionContinuationTest {
                 val continuation = ChatActionContinuation(api.service, history)
                 assertEquals(Delivery.Sent, continuation.send(thread, id, prompt))
                 assertEquals(1, api.requests.count { it.method == "POST" })
-                val actual = api.inputs.getValue(id).str("chatThreadSortEventId")
-                assertEquals(webId, actual)
+                assertEquals(webId, api.inputs.getValue(id).str("chatThreadSortEventId"))
                 history.value = historyWithInput(thread, id, Delivery.Rejected)
                 assertEquals(Delivery.Rejected, continuation.send(thread, id, prompt))
                 assertEquals(1, api.requests.count { it.method == "POST" })
@@ -133,10 +130,8 @@ class ChatActionContinuationTest {
         assertEquals(Followup.Rejected, Followup.Sent.reconcile(Delivery.Rejected))
         assertEquals(Followup.Rejected, Followup.Rejected.reconcile(Delivery.Sent))
         assertEquals(Followup.Revoked, Followup.Revoked.reconcile(Delivery.Sent))
-        assertTrue(Followup.Idle.canSend)
-        assertTrue(Followup.Failed.canSend)
-        assertFalse(Followup.Sending.canSend)
-        assertFalse(Followup.Sent.canSend)
+        assertAllTrue(Followup.Idle.canSend, Followup.Failed.canSend)
+        assertAllFalse(Followup.Sending.canSend, Followup.Sent.canSend)
     }
 
     @Test
@@ -145,14 +140,12 @@ class ChatActionContinuationTest {
         val emissions = mutableListOf<Followup>()
         val plain = state.observeEntry("first", Followup.Idle)
         val plainJob = backgroundScope.launch { plain.collect { emissions += it } }
-        runCurrent()
-        assertEquals(listOf(Followup.Idle), emissions)
+        expectCurrent { assertEquals(listOf(Followup.Idle), emissions) }
 
         runStep { state.value = mapOf("second" to Followup.Sending) }
         assertEquals(listOf(Followup.Idle), emissions)
 
-        state.value = mapOf("first" to Followup.Sent, "second" to Followup.Failed)
-        runCurrent()
+        runStep { state.value = mapOf("first" to Followup.Sent, "second" to Followup.Failed) }
         assertEquals(listOf(Followup.Idle, Followup.Sent), emissions)
         plainJob.cancel()
 
@@ -164,12 +157,10 @@ class ChatActionContinuationTest {
                 entry.reconcile(snapshot?.transcript?.inputReceipts?.get(actionId))
             }
         val reconciledJob = backgroundScope.launch { withHistory.collect { reconciled += it } }
-        runCurrent()
-        assertEquals(listOf(Followup.Sent), reconciled)
+        expectCurrent { assertEquals(listOf(Followup.Sent), reconciled) }
 
         state.value = state.value + ("second" to Followup.Sent)
-        history.value = historyWithInput(thread, "other-event", Delivery.Rejected)
-        runCurrent()
+        runStep { history.value = historyWithInput(thread, "other-event", Delivery.Rejected) }
         assertEquals(listOf(Followup.Sent), reconciled)
 
         runStep { history.value = historyWithInput(thread, actionId, Delivery.Revoked) }
@@ -282,8 +273,7 @@ class ChatActionContinuationTest {
             val readStarted = CompletableDeferred<Unit>()
             val readBlocked = CompletableDeferred<InputObservation>()
             api.observe = { _, _ ->
-                readStarted.complete(Unit)
-                readBlocked.await()
+                readStarted.signalAndAwait { readBlocked.await() }
             }
             runStep { model.onChatChanges(ChatChanges(resync = true)) }
             assertTrue(readStarted.isCompleted)
@@ -313,8 +303,7 @@ class ChatActionContinuationTest {
             assertTrue(model.open(questionForm))
             model.edit(questionForm, "name", JsonPrimitive("Ada"))
             val labels = ChatQuestionAnswerLabels(yes = "是", no = "否", skipped = "已跳过")
-            model.submit(questionForm, labels = labels)
-            runCurrent()
+            runStep { model.submit(questionForm, labels = labels) }
 
             val acceptWrite = api.writes.single()
             assertTrue(
@@ -331,11 +320,9 @@ class ChatActionContinuationTest {
 
             val declineForm = questionForm.copy(requestId = "33333333-3333-4333-8333-333333333333")
             activateReady(declineForm)
-            model.decline(
-                declineForm,
-                labels = ChatQuestionAnswerLabels(yes = "是", no = "否", skipped = "已跳过"),
-            )
-            runCurrent()
+            val chatQuestionAnswerLabels =
+                ChatQuestionAnswerLabels(yes = "是", no = "否", skipped = "已跳过")
+            runStep { model.decline(declineForm, labels = chatQuestionAnswerLabels) }
             val declineWrite = api.writes.last()
             assertTrue(declineWrite.prompt.orEmpty().contains(""""action":"decline"}"""))
             val declineParts = checkNotNull(declineWrite.userMessage).parts
@@ -365,16 +352,14 @@ class ChatActionContinuationTest {
         val holdRead = CompletableDeferred<ModelAccountSubscription>()
         var cancelled = false
         val blockingService =
-            fakeCodexResetService(
-                onSubscription = {
-                    readStarted.complete(Unit)
-                    try {
-                        holdRead.await()
-                    } finally {
-                        cancelled = true
-                    }
-                },
-            )
+            fakeCodexResetService({
+                readStarted.complete(Unit)
+                try {
+                    holdRead.await()
+                } finally {
+                    cancelled = true
+                }
+            })
         withCodexResetModel(blockingService) { model ->
             runStep { model.activate(loading) }
             readStarted.await()
@@ -387,9 +372,7 @@ class ChatActionContinuationTest {
         val uncertain = ConversationWorkspaceRequest.Reset("subscription", "operation")
         val service =
             fakeCodexResetService(
-                onSubscription = { accountId ->
-                    resettableCodexSubscription(accountId)
-                },
+                onSubscription = { resettableCodexSubscription(it) },
                 onReset = { _, _ -> throw httpError(503) },
             )
         withCodexResetModel(service) { model ->
@@ -410,20 +393,18 @@ class ChatActionContinuationTest {
         val releaseFirst = CompletableDeferred<Unit>()
         val secondGate = SuspendGate()
         val service =
-            fakeCodexResetService(
-                onSubscription = { accountId ->
-                    if (++calls == 1) {
-                        firstStarted.complete(Unit)
-                        withContext(NonCancellable) {
-                            releaseFirst.await()
-                            throw httpError(400)
-                        }
-                    } else {
-                        secondGate.hold()
-                        resettableCodexSubscription(accountId, "fresh@example.com")
+            fakeCodexResetService({ accountId ->
+                if (++calls == 1) {
+                    firstStarted.complete(Unit)
+                    withContext(NonCancellable) {
+                        releaseFirst.await()
+                        throw httpError(400)
                     }
-                },
-            )
+                } else {
+                    secondGate.hold()
+                    resettableCodexSubscription(accountId, "fresh@example.com")
+                }
+            })
         withCodexResetModel(service) { model ->
             completeOnExit(releaseFirst, secondGate.release) {
                 runStep { model.activate(request) }
@@ -463,12 +444,11 @@ class ChatActionContinuationTest {
     ) =
         withActionCardModels(
             build = { scope ->
-                ConversationActionCardStores(
-                    codexResets =
-                        CodexResetModel(service = service, onFailure = { throw it }, scope = scope),
-                )
+                val codexResetModel =
+                    CodexResetModel(service = service, onFailure = { throw it }, scope = scope)
+                ConversationActionCardStores(codexResets = codexResetModel)
             },
-        ) { cards ->
-            block(checkNotNull(cards.codexResets))
+        ) {
+            block(checkNotNull(it.codexResets))
         }
 }

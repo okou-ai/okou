@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="options_action_select_option">选项</string>
+    <string name="options_action_confirmed">已提交选择</string>
+    <string name="options_action_read_failed">无法检查此请求，但仍可直接提交。</string>
+    <string name="options_action_write_failed">无法提交你的选择，请重试。</string>
+    <string name="gmail_run_attachment_scope">仅本次运行可用</string>
+</resources>

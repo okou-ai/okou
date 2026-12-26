@@ -84,9 +84,13 @@ function customUnknownEndpointGuidance(
 function permissionActions(
   request: ConnectorDiagnosticRequest,
   diagnostic: ResolvedDiagnostic,
-  origin: string,
+  evidence: Awaited<ReturnType<typeof loadCheckEvidence>>,
   awsContextIncomplete: boolean,
 ): CheckAction[] {
+  const { origin, definition } = evidence;
+  if (definition !== null && isIntegrationManagedCustomConnector(definition)) {
+    return [];
+  }
   if (
     awsContextIncomplete &&
     diagnostic.mode === "url" &&
@@ -197,6 +201,8 @@ function checkConnectionActions(
   evidence: Awaited<ReturnType<typeof loadCheckEvidence>>,
 ): ConnectorSearchAction[] {
   const { definition, account, allowedInChat, memberStatus } = evidence;
+  const integrationManaged =
+    definition !== null && isIntegrationManagedCustomConnector(definition);
   const connectionActions: ConnectorSearchAction[] = [];
   if (account !== null) {
     const action = runConnectorSearchAction(
@@ -205,8 +211,9 @@ function checkConnectionActions(
         slug:
           target.kind === "builtin"
             ? target.connectorSlug
-            : `custom:${target.customConnectorId}`,
+            : (definition?.slug ?? `custom:${target.customConnectorId}`),
         label,
+        integrationManaged,
       },
       account,
     );
@@ -236,12 +243,20 @@ function checkConnectionActions(
         !isIntegrationManagedCustomConnector(definition) ||
         !definition.connected
   ) {
-    connectionActions.push({
-      label: `Review ${label} accounts`,
-      supportsCallback: false,
-    });
+    connectionActions.push(
+      integrationManaged && definition
+        ? {
+            label: `Connect ${label}`,
+            selector: definition.slug,
+            supportsCallback: true,
+          }
+        : {
+            label: `Review ${label} accounts`,
+            supportsCallback: false,
+          },
+    );
   }
-  if (allowedInChat === false) {
+  if (allowedInChat === false && !integrationManaged) {
     connectionActions.push({
       label: `Review ${label} Chat account access`,
       supportsCallback: false,
@@ -254,17 +269,19 @@ async function unadmittedChatReconnectEvidence(
   target: Extract<ConnectorAccountTarget, { kind: "custom" }>,
 ) {
   const [account] = await resolveRunConnectorActionLookups([target]);
-  if (account?.state !== "not-admitted" || !account.chatReconnectAccount)
-    return null;
+  if (account?.state !== "not-admitted") return null;
   const [definition, origin] = await Promise.all([
     getCustomConnector(target.customConnectorId),
     getPlatformOrigin(),
   ]);
+  const integrationManaged =
+    definition !== null && isIntegrationManagedCustomConnector(definition);
+  if (!account.chatReconnectAccount && !integrationManaged) return null;
   return {
     account,
     definition,
     origin,
-    allowedInChat: true,
+    allowedInChat: account.chatReconnectAccount ? true : null,
     accountSummary: null,
     memberStatus: null,
   };
@@ -391,7 +408,7 @@ export async function printConnectorCheckJson(
         ? { kind: "command", ...link }
         : { kind: "link", ...link };
     }),
-    ...permissionActions(request, diagnostic, origin, incompleteUnknown),
+    ...permissionActions(request, diagnostic, evidence, incompleteUnknown),
   ];
   if (diagnostic.run.status === "not-configured") {
     actions.push({

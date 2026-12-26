@@ -16,8 +16,7 @@ import androidx.compose.ui.test.*
 import java.io.*
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.util.zip.CRC32
-import java.util.zip.ZipEntry
+import java.util.zip.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
@@ -131,8 +130,8 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
                     downloadAllowed = downloadAllowed,
                 )
             },
-        ) { model ->
-            block(model, zipId)
+        ) {
+            block(it, zipId)
         }
     }
 
@@ -158,13 +157,12 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
 
     @Test
     fun omitsDirectoryHeadingsForRootOnlyArchiveAndShowsAllEncryptedNotice() {
-        val zipBytes =
-            buildEncryptedZipBytes(
-                listOf(
-                    Triple("secret-a.txt", byteArrayOf(1, 2, 3), true),
-                    Triple("secret-b.pdf", byteArrayOf(4, 5, 6), true),
-                ),
+        val entries =
+            listOf(
+                Triple("secret-a.txt", byteArrayOf(1, 2, 3), true),
+                Triple("secret-b.pdf", byteArrayOf(4, 5, 6), true),
             )
+        val zipBytes = buildEncryptedZipBytes(entries)
         mountZipArtifact(zipBytes, title = "locked.zip") { _, _ ->
             waitTag("artifact_zip_all_encrypted_notice", 5_000)
             assertDisplayed("secret-a.txt", "secret-b.pdf")
@@ -292,8 +290,7 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
             openEntry("locked.docx")
             waitText(str(ArtifactsR.string.artifact_zip_entry_encrypted))
             desc(str(MediaR.string.artifact_share_file)).assertDoesNotExist()
-            toolbarMore().assertDoesNotExist()
-            tag("artifact_open_with_button").assertDoesNotExist()
+            assertMissing(toolbarMore(), tag("artifact_open_with_button"))
         }
     }
 
@@ -314,8 +311,7 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
     @Test
     fun switchingEntriesWhilePickingADestinationDiscardsOnlyTheOldSave() {
         val second = "Second entry".encodeToByteArray()
-        val archive = textZip("a.txt" to "First entry", "b.txt" to "Second entry")
-        mountZipArtifact(archive) { _, _ ->
+        mountZipArtifact(textZip("a.txt" to "First entry", "b.txt" to "Second entry")) { _, _ ->
             openEntry("a.txt")
             waitText("First entry")
             verifySaveAfterSwitch("Second entry", second)
@@ -346,13 +342,13 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
             shadowOf(compose.activity.contentResolver).registerOutputStream(uri, output)
             beforeResult()
             compose.activityRule.scenario.onActivity {
-                assertTrue(
+                val handled =
                     it.activityResultRegistry.dispatchResult(
                         launch.requestCode,
                         Activity.RESULT_OK,
                         Intent().setData(uri),
-                    ),
-                )
+                    )
+                assertTrue(handled)
             }
             return output
         }
@@ -443,30 +439,24 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
             // ACTION_VIEW directly with concrete Office MIME.
             openEntry("report.docx")
             awaitTagNode("artifact_open_with_button", 5_000).performClick()
-            awaitViewIntent(
-                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                "report.docx",
-                docxBytes,
-            )
+            val mimeType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            awaitViewIntent(mimeType, "report.docx", docxBytes)
             // Swipe right to installer.apk -> Open with is shown and prompts before staging/launch.
             swipePreview(right = true)
             waitText("installer.apk")
             tag("artifact_open_with_button").assertIsDisplayed()
-            toolbarMore().performClick()
-            waitText(str(MediaR.string.artifact_save))
+            toolbarMore().clickAndExpect { waitText(str(MediaR.string.artifact_save)) }
             desc(str(MediaR.string.artifact_share_file)).assertIsDisplayed()
             val overflowOpenWith = node(hasText(openWithLabel) and hasAnyAncestor(isPopup()))
             overflowOpenWith.assertIsDisplayed()
             val cache = File(compose.activity.cacheDir, "artifact-shares")
             val beforeApkCopies = cache.list()?.toSet().orEmpty()
-            overflowOpenWith.performClick()
-            waitText(packageTitle)
+            overflowOpenWith.clickAndExpect { waitText(packageTitle) }
             text(cancelLabel).clickAndSettle()
             text(packageTitle).assertDoesNotExist()
             assertNull(shadowOf(compose.activity).nextStartedActivity)
             assertEquals(beforeApkCopies, cache.list()?.toSet().orEmpty())
-            tag("artifact_open_with_button").performClick()
-            waitText(packageTitle)
+            tag("artifact_open_with_button").clickAndExpect { waitText(packageTitle) }
             text(packageConfirm).performClick()
             awaitViewIntent("application/vnd.android.package-archive", "installer.apk", apkBytes)
         }
@@ -488,8 +478,7 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
                 compose.runOnUiThread { compose.mainClock.scheduler.runCurrent() }
             }
             compose.waitUntil(5_000) { model.previewStore.overlays.zipEntryStack.isEmpty() }
-            compose.waitForIdle()
-            assertNull(shadowOf(compose.activity).nextStartedActivity)
+            compose.expectAfterIdle { assertNull(shadowOf(compose.activity).nextStartedActivity) }
             tag("artifact_action_feedback").assertDoesNotExist()
         }
     }

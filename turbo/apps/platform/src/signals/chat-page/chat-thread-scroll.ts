@@ -41,6 +41,7 @@ export interface ChatThreadScrollSignals {
   readonly scrollContainer$: Computed<HTMLElement | null>;
   readonly threadScrollPosition$: Computed<ThreadScrollPosition | null>;
   readonly awayFromBottom$: Computed<boolean>;
+  readonly userMessageFolding: ReturnType<typeof createUserMessageFolding>;
   readonly isProgrammaticScrollEvent$: Command<boolean, [EventTarget | null]>;
   readonly readCapturedThreadScrollPosition$: Command<
     ThreadScrollPosition | null,
@@ -454,6 +455,53 @@ function createInternalScrollSignals(
 }
 
 type InternalScrollSignals = ReturnType<typeof createInternalScrollSignals>;
+
+function createUserMessageFolding(
+  scroll: InternalScrollSignals,
+  runtime: ScrollRuntime,
+) {
+  // Each expanded message remembers where the reader opened it in this pane.
+  const offsets$ = state<ReadonlyMap<string, number>>(new Map());
+  const expanded$ = computed((get) => {
+    return get(offsets$);
+  });
+  const toggle$ = command(
+    async ({ get, set }, eventId: string, signal: AbortSignal) => {
+      const container = get(scroll.scrollContainer$);
+      const anchor = container && scrollAnchorForEvent(container, eventId);
+      if (!container || !anchor) {
+        return;
+      }
+      const next = new Map(get(offsets$));
+      const saved = next.get(eventId);
+      const offset =
+        saved ??
+        anchor.getBoundingClientRect().top -
+          container.getBoundingClientRect().top;
+      if (saved === undefined) {
+        next.set(eventId, offset);
+      } else {
+        next.delete(eventId);
+      }
+      set(offsets$, next);
+      await waitForAnimationFrame(signal);
+      if (
+        get(scroll.scrollContainer$) !== container ||
+        get(offsets$) !== next
+      ) {
+        return;
+      }
+      scrollToPosition(runtime, container, {
+        targetEventId: eventId,
+        viewportOffsetTop: offset,
+      });
+      // Recompute tail following too: a reply arriving while reading the
+      // expanded text must not pull the reader straight back to the end.
+      await set(scroll.syncThreadScrollPosition$, container, signal);
+    },
+  );
+  return { expanded$, toggle$ };
+}
 
 function createScrollNavigationSignals(
   threadId: string,
@@ -1133,6 +1181,7 @@ export function createChatThreadScrollSignals(
 
   return {
     ...hiddenLayout,
+    userMessageFolding: createUserMessageFolding(scroll, runtime),
     scrollContainerOnRef$: onRef(attachContainer$),
     scrollContentOnRef$: createScrollContentOnRef(threadId, navigation),
     scrollContainer$: scroll.scrollContainer$,

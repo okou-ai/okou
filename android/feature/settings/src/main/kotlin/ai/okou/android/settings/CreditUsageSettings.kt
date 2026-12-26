@@ -105,7 +105,12 @@ class CreditUsageSettings(
                     null
                 } else {
                     val query = CreditUsageQuery(current.myRange, timezone)
-                    readThrough(query, lastPage = current.myData.value?.pagination?.page ?: 1)
+                    val previous = current.myData.value
+                    readThrough(
+                        query,
+                        lastPage = previous?.pagination?.page ?: 1,
+                        previousPeriod = previous?.period,
+                    )
                 }
             },
             onSuccess = { (query, result) ->
@@ -346,12 +351,33 @@ class CreditUsageSettings(
     private suspend fun readPage(query: CreditUsageQuery, page: Int) =
         service.usageRecord(query.range, query.timezone, page, pageSize)
 
+    private fun samePeriod(
+        range: ModelUsageRange,
+        previous: ModelUsagePeriod?,
+        next: ModelUsagePeriod?,
+    ): Boolean =
+        when (range) {
+            ModelUsageRange.Today -> previous?.start == next?.start
+            ModelUsageRange.Yesterday,
+            ModelUsageRange.BillingPeriod -> previous == next
+            ModelUsageRange.Last24Hours,
+            ModelUsageRange.Last7Days -> true
+        }
+
     private suspend fun readThrough(
         query: CreditUsageQuery,
         lastPage: Int,
         base: CreditUsageRecordPage? = null,
+        previousPeriod: ModelUsagePeriod? = null,
     ): Pair<CreditUsageQuery, CreditUsageRecordPage>? {
         var result = base ?: readPage(query, 1)
+        if (
+            base == null &&
+                previousPeriod != null &&
+                !samePeriod(query.range, previousPeriod, result.period)
+        ) {
+            return query to result
+        }
         if (!result.hasMore || result.pagination.page >= lastPage) return query to result
 
         // Accumulate privately so a failed refresh cannot publish a partial range.
@@ -362,10 +388,14 @@ class CreditUsageSettings(
             currentCoroutineContext().ensureActive()
             if (!canReadMine()) return null
             val next = readPage(query, page)
+            if (!samePeriod(query.range, result.period, next.period)) {
+                currentCoroutineContext().ensureActive()
+                if (!canReadMine()) return null
+                return query to readPage(query, 1)
+            }
             next.rows.filterTo(rows) { seen.add(it.threadId) }
             result =
                 next.copy(
-                    period = next.period ?: result.period,
                     rows = rows,
                     hasMore =
                         next.rows.isNotEmpty() &&

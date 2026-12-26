@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.*
+import ai.okou.android.ChatListApiFixture as ChatApi
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.artifacts.ArtifactKind as Kind
 import ai.okou.android.chat.*
@@ -34,7 +35,7 @@ class InlineArtifactImagesTest : AppFilesFixture() {
 
     private fun withCatalogFixture(
         onSessionFailure: (Exception) -> Unit = { throw it },
-        block: suspend TestScope.(ChatListApiFixture, ArtifactCatalogModel) -> Unit,
+        block: suspend TestScope.(ChatApi, ArtifactCatalogModel) -> Unit,
     ) =
         withArtifactCatalog(
             timeout = 15.seconds,
@@ -44,15 +45,10 @@ class InlineArtifactImagesTest : AppFilesFixture() {
         )
 
     private fun withInlineImages(
-        block:
-            suspend TestScope.(
-                ChatListApiFixture,
-                InlineImageFixture,
-                InlineArtifactImages,
-            ) -> Unit,
+        block: suspend TestScope.(ChatApi, InlineImageFixture, InlineArtifactImages) -> Unit,
     ) =
         runTest(timeout = 15.seconds) {
-            ChatListApiFixture().use { api ->
+            ChatApi().use { api ->
                 val fixture = InlineImageFixture(api).also { it.install(earlier = false) }
                 val images =
                     InlineArtifactImages(api.service.artifacts, backgroundScope) { throw it }
@@ -99,7 +95,7 @@ class InlineArtifactImagesTest : AppFilesFixture() {
         request: InlineImageRequest,
         cached: StateFlow<InlineImageState?>,
     ) {
-        assertNull(cached.first { it == null })
+        cached.first { it == null }
         assertNull(images.get(request))
         assertNull(images.thumbnail(CHAT_PERSONAL, request.source))
     }
@@ -111,7 +107,7 @@ class InlineArtifactImagesTest : AppFilesFixture() {
             block()
         }
 
-    private suspend fun ChatListApiFixture.cacheUploadedPng(
+    private suspend fun ChatApi.cacheUploadedPng(
         id: String,
         filename: String,
     ): ChatAttachmentReference {
@@ -140,45 +136,50 @@ class InlineArtifactImagesTest : AppFilesFixture() {
     private fun stagedPngAttachment(
         id: String,
         filename: String,
-        bytes: ByteArray = onePixelPng,
     ): Pair<ChatAttachmentReference, File> =
         ChatAttachmentReference(
             id = id,
             filename = filename,
             contentType = "image/png",
-            size = bytes.size.toLong(),
-        ) to File(temporary.root, "staged-$filename").apply { writeBytes(bytes) }
+            size = onePixelPng.size.toLong(),
+        ) to File(temporary.root, "staged-$filename").apply { writeBytes(onePixelPng) }
 
-    private fun ChatListApiFixture.stubUploadResolver(
+    private class UploadResolver(@Volatile var gate: RequestGate?, @Volatile var denied: Boolean) {
+        val resolves = AtomicInteger()
+        val downloads = AtomicInteger()
+    }
+
+    private fun ChatApi.stubUploadResolver(
         attachmentId: String,
         uploadPath: String? = null,
-        denied: AtomicBoolean = AtomicBoolean(false),
-        resolveCount: AtomicInteger? = null,
-        downloadCount: AtomicInteger? = null,
-        beforeResolve: () -> Unit = {},
-    ): Unit = interceptCommand { request ->
-        val url = checkNotNull(request.requestUrl)
-        when {
-            url.encodedPath == "/api/web/file-url" &&
-                url.queryParameter("file_id") == attachmentId -> {
-                resolveCount?.incrementAndGet()
-                beforeResolve()
-                if (denied.get()) {
-                    MockResponse().setResponseCode(403)
-                } else {
-                    val fileUrl = server.url("${checkNotNull(uploadPath)}?X-Amz-Signature=s1")
-                    jsonResponse(
-                        """{"url":"$fileUrl","downloadUrl":"$fileUrl","previewImageUrl":null,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""",
-                    )
+        gate: RequestGate? = null,
+        denied: Boolean = false,
+    ) =
+        UploadResolver(gate, denied).also { resolver ->
+            interceptCommand { request ->
+                val url = checkNotNull(request.requestUrl)
+                when {
+                    url.encodedPath == "/api/web/file-url" &&
+                        url.queryParameter("file_id") == attachmentId -> {
+                        resolver.resolves.incrementAndGet()
+                        resolver.gate?.blockOnce()
+                        if (resolver.denied) {
+                            MockResponse().setResponseCode(403)
+                        } else {
+                            val fileUrl =
+                                server.url("${checkNotNull(uploadPath)}?X-Amz-Signature=s1")
+                            """{"url":"$fileUrl","downloadUrl":"$fileUrl","previewImageUrl":null,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}"""
+                                .toJsonResponse()
+                        }
+                    }
+                    uploadPath != null && url.encodedPath == uploadPath -> {
+                        resolver.downloads.incrementAndGet()
+                        MockResponse().setResponseCode(500)
+                    }
+                    else -> null
                 }
             }
-            uploadPath != null && url.encodedPath == uploadPath -> {
-                downloadCount?.incrementAndGet()
-                MockResponse().setResponseCode(500)
-            }
-            else -> null
         }
-    }
 
     @Test
     fun reopeningADocumentRechecksAnImageDeniedInAnotherChat() = withCatalogFixture { api, model ->
@@ -225,13 +226,152 @@ class InlineArtifactImagesTest : AppFilesFixture() {
         }
 
     @Test
+    fun revokingResultCardsClearsCrossChatMetadataPreservesWrittenLabelsAndRestoresAfterReauth() =
+        withCatalogFixture { api, model ->
+            val pdfRef = "cardpdf001.pdf"
+            val csvRef = "cardcsv001.csv"
+            val pdfLink = "/artifacts/$pdfRef"
+            val csvLink = "/artifacts/$csvRef"
+            val pdfStatus = AtomicInteger(200)
+            val csvStatus = AtomicInteger(200)
+            val pdfCalls = AtomicInteger(0)
+            val csvCalls = AtomicInteger(0)
+            val beforePdf = AtomicReference<() -> Unit> {}
+            val coverUrl = api.server.url("/card-covers/pdf.png").toString()
+            val fileUrl = api.server.url("/card-downloads/file").toString()
+
+            api.interceptCommand { request ->
+                when (checkNotNull(request.requestUrl).encodedPath) {
+                    "/api/artifact-references/$pdfRef" -> {
+                        pdfCalls.incrementAndGet()
+                        beforePdf.get().invoke()
+                        val code = pdfStatus.get()
+                        if (code != 200) MockResponse().setResponseCode(code)
+                        else
+                            """{"url":"$fileUrl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$fileUrl","downloadAllowed":true,"filename":"quarterly.pdf","contentType":"application/pdf","sizeBytes":245760,"previewImageUrl":"$coverUrl","artifactId":"art-card-pdf","target":{"kind":"file","id":"66666666-6666-4666-8666-666666666601"}}"""
+                                .toJsonResponse()
+                    }
+                    "/api/artifact-references/$csvRef" -> {
+                        csvCalls.incrementAndGet()
+                        val code = csvStatus.get()
+                        if (code != 200) MockResponse().setResponseCode(code)
+                        else
+                            """{"url":"$fileUrl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$fileUrl","downloadAllowed":true,"filename":"ledger.csv","contentType":"text/csv","sizeBytes":245760,"artifactId":"art-card-csv","target":{"kind":"file","id":"66666666-6666-4666-8666-666666666602"}}"""
+                                .toJsonResponse()
+                    }
+                    "/card-covers/pdf.png" ->
+                        MockResponse()
+                            .setHeader("Content-Type", "image/png")
+                            .setBody(Buffer().write(onePixelPng))
+                    else -> null
+                }
+            }
+
+            val images = model.inlineImages
+            val covers = images.covers
+            val chatAPdf = MessageCoverRequest(CHAT_PERSONAL, pdfLink, maxWidth = 640)
+            val chatACsv =
+                MessageCoverRequest(CHAT_PERSONAL, csvLink, hasPicture = false, maxWidth = 0)
+            val documentScope = artifactDocumentImageScope("document")
+            val docPdfNarrow = MessageCoverRequest(documentScope, "$pdfLink#page=2", maxWidth = 640)
+            val docPdfWide = docPdfNarrow.copy(maxWidth = 800)
+            val docCsv =
+                MessageCoverRequest(documentScope, csvLink, hasPicture = false, maxWidth = 0)
+
+            val activeAPdf =
+                covers
+                    .observe(chatAPdf)
+                    .stateIn(backgroundScope, SharingStarted.Eagerly, covers.get(chatAPdf))
+            val readyPdf = activeAPdf.first { it.status == MessageCoverStatus.Ready }
+            assertEquals("quarterly.pdf", readyPdf.filename)
+            assertEquals(245_760L, readyPdf.sizeBytes)
+            assertNotNull(readyPdf.bitmap)
+            val bareCard = ReplyArtifact(pdfLink, pdfRef)
+            val labeledCard = ReplyArtifact(pdfLink, "Quarterly Report")
+            assertEquals("quarterly.pdf", bareCard.displayTitle(readyPdf))
+            assertEquals("Quarterly Report", labeledCard.displayTitle(readyPdf))
+
+            val readyCsv =
+                covers.observe(chatACsv).first { it.status == MessageCoverStatus.Missing }
+            assertEquals("ledger.csv", readyCsv.filename)
+            assertEquals(245_760L, readyCsv.sizeBytes)
+
+            pdfStatus.set(403)
+            csvStatus.set(404)
+            model.setActive(visible = true, showCatalog = false)
+            model.select(pdfLink)
+            assertEquals(
+                ArtifactProblem.Denied,
+                model
+                    .observePreview(pdfLink)
+                    .first { it?.problem == ArtifactProblem.Denied }
+                    ?.problem,
+            )
+            val deniedPdf = activeAPdf.first { it.status == MessageCoverStatus.Denied }
+            assertNull(deniedPdf.bitmap)
+            assertNull(deniedPdf.filename)
+            assertNull(deniedPdf.sizeBytes)
+            assertEquals(pdfRef, bareCard.displayTitle(deniedPdf))
+            assertEquals("Quarterly Report", labeledCard.displayTitle(deniedPdf))
+
+            model.select(csvLink)
+            assertEquals(
+                ArtifactProblem.Missing,
+                model
+                    .observePreview(csvLink)
+                    .first { it?.problem == ArtifactProblem.Missing }
+                    ?.problem,
+            )
+            val missingCsv = covers.get(chatACsv)
+            assertEquals(MessageCoverStatus.Unavailable, missingCsv.status)
+            assertNull(missingCsv.filename)
+            assertNull(missingCsv.sizeBytes)
+
+            val pdfCallsAfterRevoke = pdfCalls.get()
+            val csvCallsAfterRevoke = csvCalls.get()
+            val docPdfState =
+                covers.observe(docPdfNarrow).stateIn(backgroundScope, SharingStarted.Eagerly, null)
+            assertEquals(
+                MessageCoverStatus.Denied,
+                docPdfState.first { it?.status == MessageCoverStatus.Denied }?.status,
+            )
+            assertEquals(
+                MessageCoverStatus.Unavailable,
+                covers.observe(docCsv).first { it.status == MessageCoverStatus.Unavailable }.status,
+            )
+            assertEquals(pdfCallsAfterRevoke, pdfCalls.get())
+            assertEquals(csvCallsAfterRevoke, csvCalls.get())
+
+            pdfStatus.set(200)
+            csvStatus.set(200)
+            val gate = RequestGate()
+            beforePdf.set(gate::blockOnce)
+            images.revisit(documentScope)
+            whileBlocked(gate) {
+                val wide =
+                    covers.observe(docPdfWide).first { it.status == MessageCoverStatus.Ready }
+                assertEquals("quarterly.pdf", wide.filename)
+                assertEquals(245_760L, wide.sizeBytes)
+                assertNotNull(wide.bitmap)
+                assertEquals(emptySet<String>(), images.unavailableSources(documentScope))
+            }
+            val restoredDocPdf = docPdfState.first { it?.status == MessageCoverStatus.Ready }
+            assertNotNull(restoredDocPdf?.bitmap)
+            val restoredChatAPdf = activeAPdf.first { it.status == MessageCoverStatus.Ready }
+            assertEquals("quarterly.pdf", restoredChatAPdf.filename)
+            assertEquals(245_760L, restoredChatAPdf.sizeBytes)
+            assertNotNull(restoredChatAPdf.bitmap)
+            val restoredDocCsv =
+                covers.observe(docCsv).first { it.status == MessageCoverStatus.Missing }
+            assertEquals("ledger.csv", restoredDocCsv.filename)
+            assertEquals(245_760L, restoredDocCsv.sizeBytes)
+        }
+
+    @Test
     fun aDocumentChangeLeavesAnInFlightChatImageReadAlone() =
         withInlineImages { _, fixture, images ->
-            val document =
-                imageRequest(
-                    "/artifacts/${fixture.earlierReference}",
-                    threadId = artifactDocumentImageScope("document"),
-                )
+            val source = "/artifacts/${fixture.earlierReference}"
+            val document = imageRequest(source, threadId = artifactDocumentImageScope("document"))
             val documentState = observeEagerly(images, document)
             documentState.awaitBitmap()
 
@@ -294,18 +434,7 @@ class InlineArtifactImagesTest : AppFilesFixture() {
         withCatalogFixture { api, model ->
             val attachment = api.cacheUploadedPng("uploaded-img-1", "photo.png")
             val gate = RequestGate()
-            val beforeResolve = AtomicReference<() -> Unit>(gate::blockOnce)
-            val resolveCount = AtomicInteger()
-            val downloadCount = AtomicInteger()
-            val denied = AtomicBoolean(false)
-            api.stubUploadResolver(
-                attachment.id,
-                uploadPath = "/chat-upload/photo.png",
-                denied = denied,
-                resolveCount = resolveCount,
-                downloadCount = downloadCount,
-                beforeResolve = { beforeResolve.get().invoke() },
-            )
+            val resolver = api.stubUploadResolver(attachment.id, "/chat-upload/photo.png", gate)
 
             val images = model.inlineImages
             val request = attachment.imageRequest()
@@ -321,12 +450,12 @@ class InlineArtifactImagesTest : AppFilesFixture() {
             }
 
             assertNotNull(observed.awaitReady().bitmap)
-            assertEquals(1, resolveCount.get())
-            assertEquals(0, downloadCount.get())
+            assertEquals(1, resolver.resolves.get())
+            assertEquals(0, resolver.downloads.get())
             assertTrue(emissions.none { it == null || it.bitmap == null })
 
             // Revocation hides the image immediately and blocks local preview on retry.
-            denied.set(true)
+            resolver.denied = true
             runStep { images.revisit(CHAT_PERSONAL) }
             assertNull(observed.awaitUnavailable().bitmap)
             assertNull(images.thumbnail(CHAT_PERSONAL, request.source))
@@ -334,12 +463,12 @@ class InlineArtifactImagesTest : AppFilesFixture() {
             // Even after invalidation clears denied, a previously revoked upload must wait
             // for fresh server authorization before displaying any cached bytes again.
             val retryGate = RequestGate()
-            beforeResolve.set(retryGate::blockOnce)
-            denied.set(false)
+            resolver.gate = retryGate
+            resolver.denied = false
             images.invalidate(setOf(CHAT_PERSONAL), discardActive = false)
             whileBlocked(retryGate) { assertNull(images.get(request)?.bitmap) }
             assertNotNull(observed.awaitReady().bitmap)
-            assertEquals(0, downloadCount.get())
+            assertEquals(0, resolver.downloads.get())
             collector.cancel()
         }
 
@@ -348,15 +477,13 @@ class InlineArtifactImagesTest : AppFilesFixture() {
         withCatalogFixture { api, model ->
             val (attachment, staged) = stagedPngAttachment("uploaded-restart-1", "restart.png")
             val gate = RequestGate()
-            val downloadCount = AtomicInteger()
-            val denied = AtomicBoolean(true)
-            api.stubUploadResolver(
-                attachment.id,
-                uploadPath = "/chat-upload/restart.png",
-                denied = denied,
-                downloadCount = downloadCount,
-                beforeResolve = gate::blockOnce,
-            )
+            val resolver =
+                api.stubUploadResolver(
+                    attachment.id,
+                    "/chat-upload/restart.png",
+                    gate,
+                    denied = true,
+                )
 
             // Retain bytes in the app-scoped Coil cache without recording a current-session
             // upload on ArtifactService (simulates app restart / sign-out / workspace
@@ -386,10 +513,10 @@ class InlineArtifactImagesTest : AppFilesFixture() {
 
             // Once the server grants access, persistent disk bytes are still reused without
             // downloading over the network.
-            denied.set(false)
+            resolver.denied = false
             runStep { images.revisit(CHAT_PERSONAL) }
             assertNotNull(observed.awaitReady().bitmap)
-            assertEquals(0, downloadCount.get())
+            assertEquals(0, resolver.downloads.get())
             collector.cancel()
         }
 
@@ -398,11 +525,7 @@ class InlineArtifactImagesTest : AppFilesFixture() {
         withCatalogFixture { api, model ->
             val attachment = api.cacheUploadedPng("uploaded-denied-1", "pending.png")
             val gate = RequestGate()
-            api.stubUploadResolver(
-                attachment.id,
-                denied = AtomicBoolean(true),
-                beforeResolve = gate::blockOnce,
-            )
+            api.stubUploadResolver(attachment.id, gate = gate, denied = true)
 
             val images = model.inlineImages
             val request = attachment.imageRequest()
@@ -418,7 +541,7 @@ class InlineArtifactImagesTest : AppFilesFixture() {
             // authorization.
             val observed = observeEagerly(images, request)
             whileBlocked(gate) { assertNull(images.get(request)?.bitmap) }
-            assertEquals(InlineImageStatus.Unavailable, observed.awaitUnavailable().status)
+            observed.awaitUnavailable()
         }
 
     @Test
@@ -441,11 +564,7 @@ class InlineArtifactImagesTest : AppFilesFixture() {
             val attachment =
                 api.cacheUploadedPng("uploaded-disk-preview-revoke-1", "disk-preview.png")
             val gate = RequestGate()
-            api.stubUploadResolver(
-                attachment.id,
-                denied = AtomicBoolean(true),
-                beforeResolve = gate::blockOnce,
-            )
+            api.stubUploadResolver(attachment.id, gate = gate, denied = true)
 
             val uploadedKey = uploadedAttachmentImageKey(attachment.id)
             // Simulate memory pressure evicting the warmed upload key before observe()
@@ -461,12 +580,12 @@ class InlineArtifactImagesTest : AppFilesFixture() {
 
                 runStep { images.revoke(attachment.authenticatedLink()) }
 
-                assertNull(observed.first { it != null && it.bitmap == null }?.bitmap)
+                observed.first { it != null && it.bitmap == null }
                 assertNull(images.get(request)?.bitmap)
                 assertNull(images.thumbnail(CHAT_PERSONAL, request.source))
                 assertNull(api.service.artifacts.images.cachedBitmap(uploadedKey, 240))
             }
-            assertEquals(InlineImageStatus.Unavailable, observed.awaitUnavailable().status)
+            observed.awaitUnavailable()
         }
 
     @Test
@@ -519,20 +638,13 @@ class InlineArtifactImagesTest : AppFilesFixture() {
     fun artifactImageViewerReusesRetainedUploadedOriginalWithoutDownloading() =
         withCatalogFixture { api, model ->
             val attachment = api.cacheUploadedPng("viewer-img-1", "fullsize.png")
-            val resolveCalls = AtomicInteger()
-            val imageDownloads = AtomicInteger()
-            api.stubUploadResolver(
-                attachment.id,
-                uploadPath = "/uploaded/fullsize.png",
-                resolveCount = resolveCalls,
-                downloadCount = imageDownloads,
-            )
+            val resolver = api.stubUploadResolver(attachment.id, "/uploaded/fullsize.png")
 
             val bytes =
                 awaitOriginalPreview(model, attachment.attachmentPreviewId(), attachment.filename)
             assertArrayEquals(onePixelPng, bytes)
-            assertEquals(1, resolveCalls.get())
-            assertEquals(0, imageDownloads.get())
+            assertEquals(1, resolver.resolves.get())
+            assertEquals(0, resolver.downloads.get())
         }
 
     @Test
@@ -550,9 +662,8 @@ class InlineArtifactImagesTest : AppFilesFixture() {
                         // keeping target.id pinned to the original file ID.
                         val revisedUrl =
                             api.server.url("/uploaded/edited-v2.png?X-Amz-Signature=sig2")
-                        jsonResponse(
-                            """{"url":"$revisedUrl","downloadUrl":"$revisedUrl","filename":"edited.png","contentType":"image/png","expiresAt":"2099-01-01T00:00:00Z","target":{"kind":"file","id":"$originalFileId"}}""",
-                        )
+                        """{"url":"$revisedUrl","downloadUrl":"$revisedUrl","filename":"edited.png","contentType":"image/png","expiresAt":"2099-01-01T00:00:00Z","target":{"kind":"file","id":"$originalFileId"}}"""
+                            .toJsonResponse()
                     }
                     "/uploaded/edited-v2.png" -> {
                         imageDownloads.incrementAndGet()
@@ -612,10 +723,8 @@ class InlineArtifactImagesTest : AppFilesFixture() {
                         else null
                     "/api/artifact-references/${fixture.earlierReference}" ->
                         if (responseStatus.get() == 426) {
-                            jsonResponse(
-                                    """{"error":{"code":"ANDROID_UPDATE_REQUIRED","message":"Update required"},"minimumSupportedVersion":"0.3.0"}""",
-                                )
-                                .setResponseCode(426)
+                            """{"error":{"code":"ANDROID_UPDATE_REQUIRED","message":"Update required"},"minimumSupportedVersion":"0.3.0"}"""
+                                .toJsonResponse(426)
                         } else null
                     else -> null
                 }
@@ -729,20 +838,18 @@ class InlineArtifactImagesTest : AppFilesFixture() {
                 ArchiveCase("report.docx", "application/zip", jarBytes),
             )
         val ids = mutableListOf<String>()
-        withArtifactFileCatalog(
-            setup = {
-                cases.forEachIndexed { i, c ->
-                    ids +=
-                        archiveFile(
-                            i + 1,
-                            c.name,
-                            c.mime,
-                            c.bytes,
-                            excludedDownloads.takeIf { c.format == null },
-                        )
-                }
-            },
-        ) { model ->
+        withArtifactFileCatalog({
+            cases.forEachIndexed { i, c ->
+                ids +=
+                    archiveFile(
+                        i + 1,
+                        c.name,
+                        c.mime,
+                        c.bytes,
+                        excludedDownloads.takeIf { c.format == null },
+                    )
+            }
+        }) { model ->
             cases.forEachIndexed { i, c ->
                 if (c.format != null)
                     model.awaitArchive(ids[i], c.name, c.format, listOf(checkNotNull(c.expected)))
@@ -781,12 +888,10 @@ class InlineArtifactImagesTest : AppFilesFixture() {
         // pre-skip bomb classification (>128 MiB ceiling and >100x ratio) without large test RAM.
         val downloads = AtomicInteger()
         var bombId = ""
-        withArtifactFileCatalog(
-            setup = {
-                val bytes = buildDeclaredBombTarGzBytes()
-                bombId = archiveFile(4, "bomb.tar.gz", "application/gzip", bytes, downloads)
-            },
-        ) { model ->
+        withArtifactFileCatalog({
+            val bytes = buildDeclaredBombTarGzBytes()
+            bombId = archiveFile(4, "bomb.tar.gz", "application/gzip", bytes, downloads)
+        }) { model ->
             model.select(bombId, ArtifactItem(bombId, "bomb.tar.gz", Kind.File, null))
             val preview =
                 model.observePreview(bombId).first { it?.content == ArtifactContent.ZipUnsafe }
@@ -829,9 +934,7 @@ class InlineArtifactImagesTest : AppFilesFixture() {
             assertEquals(photoId, it.inlineRevokeSource)
         }
         val clipId = externalMediaPreviewId("https://cdn.example.test/demo.mp4".toHttpUrl())
-        check(clipId, Kind.Video, video = true) {
-            assertTrue(it is PreviewTarget.ExternalMedia)
-        }
+        check(clipId, Kind.Video, video = true) { assertTrue(it is PreviewTarget.ExternalMedia) }
 
         val link = "https://a.okou.io/abc1234567.png"
         check(link, null, video = false) {
@@ -840,6 +943,14 @@ class InlineArtifactImagesTest : AppFilesFixture() {
         }
         check("https://a.okou.io/abc1234567.mp4", null, video = true) {
             assertTrue(it is PreviewTarget.MessageLink)
+        }
+        check("https://fixture.okou.app/", Kind.Website, video = false) {
+            assertTrue(it is PreviewTarget.MessageLink)
+            assertNull(it.inlineRevokeSource)
+        }
+        check("https://fixture.sites.vm0.io/", Kind.Website, video = false) {
+            assertTrue(it is PreviewTarget.MessageLink)
+            assertNull(it.inlineRevokeSource)
         }
 
         val artifactId = "10000000-1000-4000-8000-000000000001"
@@ -857,7 +968,7 @@ class InlineArtifactImagesTest : AppFilesFixture() {
         val std = ArtifactPreviewMode.Standard
         val img = ArtifactPreviewMode.Image
         val vid = ArtifactPreviewMode.Video
-        val pres = ArtifactPreviewMode.Presentation
+        val hosted = ArtifactPreviewMode.HostedWeb
         fun preview(name: String, kind: Kind) =
             ArtifactPreviewState(id, ArtifactItem(id, name, kind, null))
         for ((expected, target) in
@@ -867,13 +978,17 @@ class InlineArtifactImagesTest : AppFilesFixture() {
                 vid to attachId("att-vid", "clip.mp4", "video/mp4"),
                 img to externalMediaPreviewId("https://cdn.example.test/photo.jpg"),
                 vid to externalMediaPreviewId("https://cdn.example.test/demo.mp4"),
+                hosted to "https://fixture.okou.app/",
+                hosted to "https://fixture.sites.vm0.io/",
                 std to attachId("att-aud", "note.mp3", "audio/mpeg"),
-            )) {
-            assertEquals(expected, resolveArtifactPreviewMode(null, std, target))
-        }
-        assertEquals(pres, resolveArtifactPreviewMode(null, pres, id))
+            )) assertEquals(expected, resolveArtifactPreviewMode(null, std, target))
+        assertEquals(hosted, resolveArtifactPreviewMode(null, hosted, id))
         assertEquals(vid, resolveArtifactPreviewMode(null, vid, null))
         assertEquals(std, resolveArtifactPreviewMode(preview("Notes", Kind.File), img, id))
-        assertEquals(pres, resolveArtifactPreviewMode(preview("Deck", Kind.Presentation), std, id))
+        assertEquals(hosted, resolveArtifactPreviewMode(preview("Site", Kind.Website), std, id))
+        assertEquals(
+            hosted,
+            resolveArtifactPreviewMode(preview("Deck", Kind.Presentation), std, id),
+        )
     }
 }

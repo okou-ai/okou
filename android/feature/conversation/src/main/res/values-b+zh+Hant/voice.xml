@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_loading">正在載入錄音</string>
+    <string name="voice_play">播放錄音</string>
+    <string name="voice_pause">暫停錄音</string>
+    <string name="voice_retry">重試錄音</string>
+</resources>

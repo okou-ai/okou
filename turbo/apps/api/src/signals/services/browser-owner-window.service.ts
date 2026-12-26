@@ -1,9 +1,5 @@
 import { browserOwnerProfiles } from "@okouai/db/schema/browser-owner";
 import { browserChatSessions } from "@okouai/db/schema/browser-chat-session";
-import {
-  BROWSER_INITIAL_SCREEN_HEIGHT,
-  BROWSER_SCREEN_WIDTH,
-} from "../../lib/browser-constants";
 import { array, string } from "zod";
 import { command } from "ccstate";
 import { and, eq, exists } from "drizzle-orm";
@@ -19,12 +15,8 @@ import {
 } from "./browser-owner.service";
 import {
   BrowserUseProviderError,
+  prepareManagedBrowserUseWindow,
   tryCloseBrowserUseWindow,
-  initialBrowserUseWindow,
-  resizeBrowserUseSession,
-  prepareBrowserUseWindowDisplay,
-  restoreBrowserUseWindowTabUrls,
-  createBrowserUseWindow,
   type BrowserUseWindowCandidate,
   type BrowserUseNativeConnection,
 } from "./browser-use.service";
@@ -81,39 +73,19 @@ interface BrowserOwnerWindowInput extends BrowserUseNativeConnection {
   readonly initial: boolean;
 }
 
-async function prepareBrowserOwnerWindow(
-  input: BrowserOwnerWindowInput,
-  candidate: BrowserUseWindowCandidate,
+async function decodeSavedTabUrls(
   encryptedTabUrls: string | null,
+  userId: string,
   signal: AbortSignal,
-): Promise<void> {
-  if (input.initialDisplay) {
-    await prepareBrowserUseWindowDisplay(
-      input.cdpUrl,
-      candidate,
-      input.initialDisplay,
-      signal,
-    );
-  } else {
-    await resizeBrowserUseSession(
-      input.cdpUrl,
-      BROWSER_SCREEN_WIDTH,
-      BROWSER_INITIAL_SCREEN_HEIGHT,
-      candidate.primaryWindowId,
-      signal,
-    );
-  }
-  signal.throwIfAborted();
+): Promise<readonly string[]> {
   if (encryptedTabUrls === null) {
-    return;
+    return [];
   }
   const decoded = await decryptPersistentSecretValue(encryptedTabUrls, {
-    userId: input.owner.userId,
+    userId,
   });
   signal.throwIfAborted();
-  const urls = array(string().max(8192)).parse(JSON.parse(decoded));
-  await restoreBrowserUseWindowTabUrls(input, candidate, urls, signal);
-  signal.throwIfAborted();
+  return array(string().max(8192)).parse(JSON.parse(decoded));
 }
 
 /** Publish only a fully prepared native window. */
@@ -156,43 +128,17 @@ export const createBrowserOwnerWindow$ = command(
     if (!snapshot) {
       return unavailable;
     }
+    const tabUrls = await decodeSavedTabUrls(
+      snapshot.encryptedTabUrls,
+      input.owner.userId,
+      signal,
+    );
     const cleanup: WindowCandidateCleanup = {
       instanceId: input.instanceId,
       cdpUrl: input.cdpUrl,
       extension: input.extension,
       publicationUncertain: false,
     };
-    const creationWork = (async () => {
-      const candidate = input.initial
-        ? await initialBrowserUseWindow(input.cdpUrl, signal)
-        : await createBrowserUseWindow(
-            input.cdpUrl,
-            input.initialDisplay,
-            signal,
-          );
-      cleanup.candidate = candidate;
-      signal.throwIfAborted();
-      await prepareBrowserOwnerWindow(
-        input,
-        candidate,
-        snapshot.encryptedTabUrls,
-        signal,
-      );
-      signal.throwIfAborted();
-      cleanup.publicationUncertain = true;
-      const published = await set(
-        controlBrowserOwner$,
-        input.owner,
-        {
-          kind: "admit",
-          instanceId: input.instanceId,
-          primaryWindowId: candidate.primaryWindowId,
-        },
-        signal,
-      );
-      cleanup.publicationUncertain = false;
-      return published;
-    })();
     const runCleanup = () => {
       // This cleanup owns its deadline; even expiry cannot replace admission's
       // result. An unreferenced residual window is reclaimed at Browser stop.
@@ -204,21 +150,61 @@ export const createBrowserOwnerWindow$ = command(
         ),
       );
     };
-    const result = await settleIncludingAbort(creationWork);
+    const prepared = await prepareManagedBrowserUseWindow(
+      {
+        cdpUrl: input.cdpUrl,
+        extension: input.extension,
+        initial: input.initial,
+        initialDisplay: input.initialDisplay,
+        tabUrls,
+      },
+      signal,
+    );
+    cleanup.candidate = prepared.candidate;
+    if (signal.aborted) {
+      await runCleanup();
+      signal.throwIfAborted();
+    }
+    if (prepared.kind === "error") {
+      // Skip synchronous CDP cleanup when preparation itself failed at the
+      // provider boundary; a stalled/dropped socket would otherwise stack
+      // another 15 s deadline on top of the failure. Unadmitted windows are
+      // reclaimed when the physical Browser stops.
+      if (!(prepared.error instanceof BrowserUseProviderError)) {
+        await runCleanup();
+        signal.throwIfAborted();
+      }
+      throw prepared.error;
+    }
+    const publication = await settleIncludingAbort(async () => {
+      cleanup.publicationUncertain = true;
+      const published = await set(
+        controlBrowserOwner$,
+        input.owner,
+        {
+          kind: "admit",
+          instanceId: input.instanceId,
+          primaryWindowId: prepared.candidate.primaryWindowId,
+        },
+        signal,
+      );
+      cleanup.publicationUncertain = false;
+      return published;
+    });
     if (signal.aborted) {
       await runCleanup();
       signal.throwIfAborted();
     }
     const accepted =
-      result.ok &&
-      result.value.outcome === "accepted" &&
-      result.value.window?.primaryWindowId ===
-        cleanup.candidate?.primaryWindowId;
+      publication.ok &&
+      publication.value.outcome === "accepted" &&
+      publication.value.window?.primaryWindowId ===
+        prepared.candidate.primaryWindowId;
     if (!accepted) {
       await runCleanup();
       signal.throwIfAborted();
     }
-    if (!result.ok) {
+    if (!publication.ok) {
       if (cleanup.publicationUncertain) {
         throw new BrowserUseProviderError(
           502,
@@ -226,8 +212,8 @@ export const createBrowserOwnerWindow$ = command(
           "Managed Browser window publication could not be confirmed",
         );
       }
-      throw result.error;
+      throw publication.error;
     }
-    return accepted ? result.value : unavailable;
+    return accepted ? publication.value : unavailable;
   },
 );

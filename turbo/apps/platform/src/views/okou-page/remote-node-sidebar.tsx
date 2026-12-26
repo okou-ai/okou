@@ -24,6 +24,7 @@ import {
   MemoryStick,
   Monitor,
   Plus,
+  Smartphone,
   SquareTerminal,
   X,
 } from "lucide-react";
@@ -250,7 +251,7 @@ function useNode(connectionId: string) {
     t(($) => {
       return $.remoteDevices.title;
     });
-  return { title, terminal, desktop, device };
+  return { title, terminal, desktop, device, kind: connection?.kind };
 }
 function usePopout(
   tab: NodeTab,
@@ -284,7 +285,7 @@ function NodePanel({
   onClose,
 }: SidebarProps & { readonly panel: NodeSidebarSignals }) {
   const { t } = useTranslation();
-  const { title, terminal, desktop, device } = useNode(connectionId);
+  const { title, terminal, desktop, device, kind } = useNode(connectionId);
   const cwd = useGet(panel.cwd$);
   const monitor = useSet(mountRemoteHostStatus$);
   const requested = useGet(panel.tab$);
@@ -304,7 +305,11 @@ function NodePanel({
       className={cn(panelSurfaceClassName, "@container")}
     >
       <header ref={monitor} className={cn(panelHeaderClassName, "border-b-0")}>
-        <Laptop size={18} className="shrink-0" />
+        {kind === "android" ? (
+          <Smartphone size={18} className="shrink-0" />
+        ) : (
+          <Laptop size={18} className="shrink-0" />
+        )}
         <h2 title={title} className="truncate text-sm font-medium">
           {title}
         </h2>

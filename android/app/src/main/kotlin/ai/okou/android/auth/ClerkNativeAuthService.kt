@@ -2,9 +2,11 @@ package ai.okou.android.auth
 
 import com.clerk.api.Clerk
 import com.clerk.api.auth.types.VerificationType
+import com.clerk.api.credentials.shouldFallbackToOAuthFromGoogleOneTap
+import com.clerk.api.credentials.shouldSuppressAutomaticCredentialFlowError
+import com.clerk.api.credentials.shouldSuppressCredentialFlowError
 import com.clerk.api.network.model.error.ClerkErrorResponse
 import com.clerk.api.network.serialization.ClerkResult
-import com.clerk.api.network.serialization.errorMessage
 import com.clerk.api.signin.SignIn
 import com.clerk.api.signin.attemptFirstFactor
 import com.clerk.api.signin.sendEmailCode
@@ -13,12 +15,67 @@ import com.clerk.api.signup.sendEmailCode
 import com.clerk.api.signup.update
 import com.clerk.api.signup.verifyCode
 import com.clerk.api.sso.OAuthProvider
+import com.clerk.api.sso.OAuthResult
 import com.clerk.api.sso.SSOCancellationException
 
 private typealias ClerkFailure = ClerkResult.Failure<ClerkErrorResponse>
 
+internal sealed interface GoogleOneTapFailure {
+    data object Cancelled : GoogleOneTapFailure
+
+    data object FallbackToOAuth : GoogleOneTapFailure
+
+    data class Failed(val message: String?) : GoogleOneTapFailure
+}
+
+/**
+ * Classifies a failed native Google One Tap attempt.
+ *
+ * Cancellation is checked first because Clerk's `shouldSuppressAutomaticCredentialFlowError`
+ * matches every local `CredentialFlowException` (including `UserCancelled`) and
+ * `GetCredentialException`, while remaining `false` for Clerk API errors and `IOException` network
+ * failures. Any non-cancellation local credential-ceremony failure falls back to browser OAuth so
+ * devices without Google Play Services / Google accounts or unregistered debug builds stay
+ * signable.
+ */
+internal fun classifyClerkGoogleOneTapFailure(
+    failure: ClerkResult.Failure<ClerkErrorResponse>,
+    isCancelled: Boolean = failure.shouldSuppressCredentialFlowError,
+    isLocalFallback: Boolean =
+        failure.shouldFallbackToOAuthFromGoogleOneTap ||
+            failure.shouldSuppressAutomaticCredentialFlowError,
+): GoogleOneTapFailure =
+    when {
+        isCancelled -> GoogleOneTapFailure.Cancelled
+        isLocalFallback -> GoogleOneTapFailure.FallbackToOAuth
+        else -> GoogleOneTapFailure.Failed(failure.apiErrorMessage())
+    }
+
+private fun ClerkFailure.apiErrorMessage(): String? =
+    error?.errors?.firstOrNull()?.let { it.longMessage ?: it.message }
+
 /** iOS `NativeAuthFlow`'s requests, on Clerk's Android SDK. */
-internal class ClerkNativeAuthService : NativeAuthService {
+internal class ClerkNativeAuthService(
+    private val googleOneTapEnabled: () -> Boolean = { Clerk.isGoogleOneTapEnabled },
+    private val signInWithGoogleOneTap: suspend () -> ClerkResult<OAuthResult, ClerkErrorResponse> =
+        {
+            Clerk.auth.signInWithGoogleOneTap(transferable = true)
+        },
+    private val signInWithOAuth:
+        suspend (OAuthProvider) -> ClerkResult<OAuthResult, ClerkErrorResponse> =
+        { provider ->
+            Clerk.auth.signInWithOAuth(provider = provider, transferable = true)
+        },
+    private val classifyGoogleOneTapFailure:
+        (ClerkResult.Failure<ClerkErrorResponse>) -> GoogleOneTapFailure =
+        {
+            classifyClerkGoogleOneTapFailure(it)
+        },
+    private val currentSessionId: () -> String? = { Clerk.session?.id },
+    private val activateSession: suspend (String) -> ClerkResult<Any, ClerkErrorResponse> = {
+        Clerk.auth.setActive(it)
+    },
+) : NativeAuthService {
     private var signIn: SignIn? = null
     private var signUp: SignUp? = null
 
@@ -63,12 +120,29 @@ internal class ClerkNativeAuthService : NativeAuthService {
     }
 
     // A provider logs an existing account in or creates one (Clerk's transfer flow).
+    // Google tries native Credential Manager sign-in first when configured and falls back to
+    // browser OAuth if the native ceremony is unavailable locally on this device or build.
     override suspend fun startProvider(provider: NativeAuthProvider): NativeAuthResult {
         reset()
         val oauth = OAuthProvider.fromStrategy(provider.id)
-        return Clerk.auth.signInWithOAuth(provider = oauth, transferable = true).then { result ->
-            val created = result.signUp
-            val attempt = result.signIn
+        val result =
+            if (oauth == OAuthProvider.GOOGLE && googleOneTapEnabled()) {
+                when (val native = signInWithGoogleOneTap()) {
+                    is ClerkResult.Success -> native
+                    is ClerkResult.Failure ->
+                        when (val classified = classifyGoogleOneTapFailure(native)) {
+                            GoogleOneTapFailure.Cancelled -> return NativeAuthResult.Cancelled
+                            GoogleOneTapFailure.FallbackToOAuth -> signInWithOAuth(oauth)
+                            is GoogleOneTapFailure.Failed ->
+                                return NativeAuthResult.Failed(classified.message)
+                        }
+                }
+            } else {
+                signInWithOAuth(oauth)
+            }
+        return result.then { outcome ->
+            val created = outcome.signUp
+            val attempt = outcome.signIn
             when {
                 attempt?.status == SignIn.Status.COMPLETE -> finish(attempt.createdSessionId)
                 created != null -> continueSignUp(created)
@@ -166,8 +240,8 @@ internal class ClerkNativeAuthService : NativeAuthService {
     private suspend fun finish(sessionId: String?): NativeAuthResult =
         when {
             sessionId == null -> NativeAuthResult.Failed(null)
-            Clerk.session?.id == sessionId -> NativeAuthResult.Complete
-            else -> Clerk.auth.setActive(sessionId).then { NativeAuthResult.Complete }
+            currentSessionId() == sessionId -> NativeAuthResult.Complete
+            else -> activateSession(sessionId).then { NativeAuthResult.Complete }
         }
 
     private fun SignIn.offers(strategy: String): Boolean =
@@ -183,7 +257,7 @@ internal class ClerkNativeAuthService : NativeAuthService {
 
     private fun ClerkFailure.result(): NativeAuthResult =
         if (throwable is SSOCancellationException) NativeAuthResult.Cancelled
-        else NativeAuthResult.Failed(errorMessage.takeIf { error != null })
+        else NativeAuthResult.Failed(apiErrorMessage())
 
     private companion object {
         const val EmailCode = "email_code"

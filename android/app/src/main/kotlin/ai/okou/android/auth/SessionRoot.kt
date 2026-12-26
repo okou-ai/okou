@@ -31,6 +31,7 @@ import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.api.generated.OrganizationRole
 import ai.okou.android.chat.LocalConversationActionCards
+import ai.okou.android.chat.LocalConversationBuiltInCards
 import ai.okou.android.chat.LocalConversationCardModelsPending
 import ai.okou.android.chat.LocalConversationMathRenderer
 import ai.okou.android.chat.RaTeXMathRenderer
@@ -149,6 +150,7 @@ import com.clerk.api.ui.ClerkColors
 import com.clerk.api.ui.ClerkDesign
 import com.clerk.api.ui.ClerkTheme
 import com.clerk.api.ui.ClerkTypography
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @Composable
@@ -520,6 +522,7 @@ internal fun SessionRoot(
                         LocalConversationCardModelsPending provides
                             (ready == null && cached != null),
                         LocalConversationActionCards provides actionCards,
+                        LocalConversationBuiltInCards provides actionCards?.builtInCards,
                         LocalAuthenticatedWebOpener provides authenticatedWebOpener,
                     ) {
                         presentation.SaveableStateProvider("workspace", workspaceContent)
@@ -635,7 +638,7 @@ private fun WorkspaceSettingsContent(
     confirmedTimezone: String,
     open: (SettingsDestination) -> Unit,
     close: () -> Unit,
-    openChat: (String) -> Boolean,
+    openChat: suspend (String) -> String?,
     switchWorkspace: (String) -> Unit,
     joinWorkspace: (WorkspaceInvitation) -> Unit,
     createWorkspace: () -> Unit,
@@ -668,8 +671,6 @@ private fun WorkspaceSettingsContent(
         creditState != null &&
             (!creditState.showWorkspaceCredits ||
                 creditState.orgMembers.value?.let { it.size <= 1 } == true)
-    val feedbackScope = rememberCoroutineScope()
-    val unavailableChatMessage = stringResource(UiR.string.history_missing)
     val tools = settings?.builtInTools
     val showBuiltInTools = settings == null || tools != null
     val proactive = settings?.proactive
@@ -801,7 +802,9 @@ private fun WorkspaceSettingsContent(
                 onOpenMemberBalances = { openPage(SettingsDestination.MemberCreditBalances) },
                 rowFocusModifier = ::focusFor,
             )
-        SettingsDestination.CreditUsage ->
+        SettingsDestination.CreditUsage -> {
+            val openUsageChatScope = rememberCoroutineScope()
+            val openUsageChatJob = remember { arrayOfNulls<Job>(1) }
             CreditUsagePage(
                 workspaceName = workspaceName,
                 model = settings?.creditUsage,
@@ -810,14 +813,14 @@ private fun WorkspaceSettingsContent(
                 orgMembers = creditState?.orgMembers?.value.orEmpty(),
                 scroll = scroll,
                 onOpenChat = { threadId ->
-                    if (!openChat(threadId)) {
-                        feedbackScope.launch {
-                            snackbar.showFeedbackFailure(unavailableChatMessage)
-                        }
+                    openUsageChatJob[0]?.cancel()
+                    openUsageChatJob[0] = openUsageChatScope.launch {
+                        openChat(threadId)?.let { snackbar.showFeedbackFailure(it) }
                     }
                 },
                 startupReadFailed = startupReadFailed,
             )
+        }
         SettingsDestination.ModelUsage -> {
             if (showModelUsage) {
                 ModelUsagePage(

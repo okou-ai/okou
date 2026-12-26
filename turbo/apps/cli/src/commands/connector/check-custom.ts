@@ -22,13 +22,18 @@ import {
   printConnectorSetup,
 } from "./action-url";
 import { printLinkInstruction } from "../shared/action-link-instruction";
-import { runConnectorSearchAction } from "./search-guidance";
+import {
+  runConnectorSearchAction,
+  type ConnectorSearchAction,
+} from "./search-guidance";
 import { customConnectorSettingsGuidance } from "./custom-connector-guidance";
 
 type CustomConnectorCheckContext = {
   readonly id: string;
+  readonly slug: string | null;
   readonly label: string;
   readonly definitionAvailable: boolean;
+  readonly integrationManaged: boolean;
 } & (
   | { readonly kind: "run"; readonly account: RunConnectorAccountLookup }
   | {
@@ -49,8 +54,11 @@ export async function loadCustomConnectorCheckContext(
   ]);
   const context = {
     id: customConnectorId,
+    slug: definition?.slug ?? null,
     label: definition?.displayName ?? customConnectorId,
     definitionAvailable: definition !== null,
+    integrationManaged:
+      definition !== null && isIntegrationManagedCustomConnector(definition),
   };
   if (accounts !== null) {
     const account = accounts[0];
@@ -125,14 +133,20 @@ function printRunCustomConnectorStatus(
         console.log(
           "The account selected for this Chat needs to be reconnected before a new run can use it.",
         );
-      } else {
+      } else if (!context.integrationManaged) {
         console.log("Select an available account, then start a new run.");
+      } else if (!connectorActionCallbackAvailable()) {
+        console.log("After connecting, start a new run.");
       }
       break;
     case "metadata-unavailable":
       console.log(`Account used by this run: ${account.connectionId}`);
       console.log("Current account metadata is unavailable or deleted.");
-      console.log("Select an available account, then start a new run.");
+      if (!context.integrationManaged) {
+        console.log("Select an available account, then start a new run.");
+      } else if (!connectorActionCallbackAvailable()) {
+        console.log("After reconnecting, start a new run.");
+      }
       break;
     case "available":
       console.log(`Account used by this run: ${account.label}`);
@@ -175,17 +189,24 @@ export function printCustomConnectorCheckStatus(
     context.kind === "run"
       ? printRunCustomConnectorStatus(context)
       : printCurrentCustomConnectorStatus(context);
-  const action =
+  const action: ConnectorSearchAction | null =
     context.kind === "run"
       ? runConnectorSearchAction(
           {
             kind: "custom",
-            slug: `custom:${context.id}`,
+            slug: context.slug ?? `custom:${context.id}`,
             label: context.label,
+            integrationManaged: context.integrationManaged,
           },
           context.account,
         )
-      : null;
+      : needsReview && context.integrationManaged && context.slug
+        ? {
+            label: `Connect ${context.label}`,
+            selector: context.slug,
+            supportsCallback: true,
+          }
+        : null;
   if (action?.supportsCallback) {
     const setup = connectorSetupAction(
       platformOrigin,

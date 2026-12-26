@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conversation_queue_count">Coda (%1$d)</string>
+    <string name="conversation_queue_empty">Nessun elemento in coda</string>
+    <string name="conversation_run_queued">In coda…</string>
+    <string name="conversation_jump_latest">Vai all’ultimo messaggio</string>
+    <string name="conversation_new_reply">Nuova risposta</string>
+    <string name="conversation_view_progress">Mostra avanzamento</string>
+    <string name="conversation_processing">Sto pensando…</string>
+    <string name="conversation_reply_summary">Riepilogo della risposta</string>
+    <string name="conversation_turn_continued">Prosegue nel turno successivo</string>
+    <string name="conversation_replying">Risposta in corso…</string>
+    <string name="conversation_turn_done">Completato</string>
+    <string name="conversation_work_elapsed">Al lavoro da %1$s</string>
+    <string name="conversation_work_total">Ha lavorato per %1$s</string>
+    <string name="conversation_work_seconds">%1$d s</string>
+    <string name="conversation_work_minutes">%1$d min</string>
+    <string name="conversation_work_hours">%1$d h</string>
+    <string name="conversation_work_hours_minutes">%1$d h %2$d min</string>
+    <plurals name="conversation_reply_steps">
+        <item quantity="one">%d passaggio</item>
+        <item quantity="many">%d di passaggi</item>
+        <item quantity="other">%d passaggi</item>
+    </plurals>
+    <string name="conversation_share_reply">Condividi risposta</string>
+    <string name="conversation_view_run_logs">Visualizza i registri di esecuzione</string>
+    <string name="conversation_copy_reply">Copia risposta</string>
+    <string name="conversation_reply_copied">Risposta copiata</string>
+    <string name="conversation_reply_copy_failed">Impossibile copiare la risposta.</string>
+    <string name="conversation_queue">Coda</string>
+    <string name="conversation_queue_automation">Automazione del flusso di lavoro</string>
+    <string name="conversation_skip_automation">Salta questa automazione</string>
+    <string name="conversation_skip_failed">Impossibile saltare questa automazione</string>
+    <string name="conversation_open_browser">Apri il browser</string>
+    <string name="conversation_find">Cerca messaggi</string>
+    <string name="conversation_find_date_unavailable">Data sconosciuta</string>
+    <string name="conversation_find_empty">Nessun messaggio da cercare</string>
+    <string name="conversation_find_no_match">Nessun messaggio corrispondente</string>
+    <string name="conversation_find_you">Il tuo messaggio</string>
+    <string name="conversation_find_unavailable">Questo messaggio non è disponibile.</string>
+    <string name="conversation_find_attachment">Allegato</string>
+    <plurals name="conversation_find_matches">
+        <item quantity="one">%d messaggio corrispondente</item>
+        <item quantity="many">%d messaggi corrispondenti</item>
+        <item quantity="other">%d messaggi corrispondenti</item>
+    </plurals>
+    <string name="conversation_link_unavailable">Questo link alla conversazione non è disponibile</string>
+    <string name="conversation_feedback_suggestion">Suggerimento</string>
+    <string name="conversation_feedback_reply_one">Citato dalla tua risposta</string>
+    <plurals name="conversation_feedback_reply_many">
+        <item quantity="one">%1$d parte citata dalla tua risposta</item>
+        <item quantity="many">%1$d parti citate dalla tua risposta</item>
+        <item quantity="other">%1$d parti citate dalla tua risposta</item>
+    </plurals>
+    <plurals name="conversation_feedback_source_many">
+        <item quantity="one">%1$d parte citata da %2$s</item>
+        <item quantity="many">%1$d parti citate da %2$s</item>
+        <item quantity="other">%1$d parti citate da %2$s</item>
+    </plurals>
+    <string name="conversation_feedback_forward_one">Inoltrato da “%1$s”</string>
+    <plurals name="conversation_feedback_forward_many">
+        <item quantity="one">%1$d parte inoltrata da “%2$s”</item>
+        <item quantity="many">%1$d parti inoltrate da “%2$s”</item>
+        <item quantity="other">%1$d parti inoltrate da “%2$s”</item>
+    </plurals>
+    <string name="conversation_selection_quote">Cita</string>
+    <string name="conversation_selection_fork">Crea ramo</string>
+    <string name="response_feedback_good">Buona risposta</string>
+    <string name="response_feedback_bad">Risposta non soddisfacente</string>
+    <string name="response_feedback_title">Cosa si potrebbe migliorare?</string>
+    <string name="response_feedback_reasons">Motivi (facoltativi)</string>
+    <string name="response_feedback_formatting">Formattazione poco curata</string>
+    <string name="response_feedback_inaccurate">Risultato inesatto</string>
+    <string name="response_feedback_incomplete">Contenuto incompleto</string>
+    <string name="response_feedback_instructions">Istruzioni non seguite</string>
+    <string name="response_feedback_other">Altro</string>
+    <string name="response_feedback_slow">Troppo lento o bloccato</string>
+    <string name="response_feedback_comment">Commento aggiuntivo (facoltativo)</string>
+    <string name="response_feedback_count">%1$d / %2$d</string>
+    <string name="response_feedback_submit">Invia feedback</string>
+    <string name="response_feedback_load_failed">Impossibile caricare il feedback.</string>
+    <string name="response_feedback_save_failed">Impossibile salvare il feedback.</string>
+    <string-array name="conversation_taglines">
+        <item>Bentornato.</item>
+        <item>Qual è la prossima mossa?</item>
+        <item>È bello vederti.</item>
+        <item>Cos’hai in mente?</item>
+        <item>Pronto a partire?</item>
+        <item>Pronto a creare qualcosa?</item>
+        <item>Su cosa stiamo lavorando?</item>
+    </string-array>
+    <string-array name="conversation_taglines_named">
+        <item>Bentornato, %1$s.</item>
+        <item>Qual è la prossima mossa, %1$s?</item>
+        <item>È bello vederti, %1$s.</item>
+        <item>Cos’hai in mente, %1$s?</item>
+        <item>Un’altra vittoria oggi, %1$s?</item>
+        <item>Pronto a creare, %1$s?</item>
+        <item>%1$s è entrato nella chat.</item>
+        <item>Ti ho tenuto il posto, %1$s.</item>
+        <item>Facciamo in modo che oggi conti, %1$s.</item>
+        <item>Il caffè è pronto, %1$s.</item>
+        <item>Sapevo che saresti tornato, %1$s.</item>
+        <item>Cosa bolle in pentola, %1$s?</item>
+        <item>Nuove idee oggi, %1$s?</item>
+        <item>Puntualissimo, %1$s.</item>
+        <item>Su cosa stiamo lavorando, %1$s?</item>
+        <item>Il solito, %1$s?</item>
+    </string-array>
+    <string-array name="conversation_finish_phrases">
+        <item>Concluso il %1$s</item>
+        <item>Tutto fatto: %1$s</item>
+        <item>Consegnato il %1$s</item>
+        <item>Terminato il %1$s, al tuo servizio</item>
+        <item>Ecco fatto — %1$s</item>
+        <item>Missione completata, %1$s</item>
+        <item>Chiuso il %1$s</item>
+        <item>Fatto e finito — %1$s</item>
+    </string-array>
+    <string name="conversation_run_paused">Esecuzione in pausa: riprendi quando vuoi.</string>
+    <string name="conversation_reply_more">Altre azioni sulla risposta</string>
+    <string name="conversation_delivery_retry">Controlla e riprova</string>
+    <string name="conversation_stop_unconfirmed">L’interruzione non è stata confermata.</string>
+    <string name="conversation_stop_check">Controlla stato</string>
+    <string name="conversation_stop_again">Interrompi di nuovo</string>
+    <string name="conversation_load_failed">Impossibile caricare la chat</string>
+    <string name="conversation_load_failed_detail">Controlla la connessione e riprova. La tua bozza è ancora qui.</string>
+    <string name="conversation_share_chat">Condividi chat</string>
+</resources>

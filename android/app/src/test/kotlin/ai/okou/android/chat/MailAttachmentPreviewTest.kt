@@ -189,15 +189,14 @@ internal class MailAttachmentPreviewTest : MailAppPanelFixture() {
             unmergedTag("artifact_video_play_overlay").assertIsDisplayed()
             assertEquals(0, players.created.size)
             assertMissing("Open with")
-            desc("Play").performClick()
-            waitIdle(5_000) { players.activeCount == 1 }
-            val activePlayer = checkNotNull(compose.runOnIdle { players.current })
+            desc("Play").clickAndExpect { waitIdle(5_000) { players.activeCount == 1 } }
+            val activePlayer = checkNotNull(onIdle { players.current })
             assertTrue(activePlayer.video)
             val expected = Uri.fromFile(downloadedFiles.single()).toString()
             assertEquals(expected, activePlayer.currentUriString)
             assertNull(activePlayer.currentCacheKey)
             closeViewerAndAssertPanel {
-                compose.runOnIdle { players.activeCount == 0 } && !downloadedFiles[0].exists()
+                onIdle { players.activeCount == 0 } && !downloadedFiles[0].exists()
             }
             assertTrue(activePlayer.released)
         }
@@ -214,7 +213,8 @@ internal class MailAttachmentPreviewTest : MailAppPanelFixture() {
             },
         ) {
             openAttachment("archive.mp4")
-            val matcher = hasText(str(R.string.chat_attachment_too_large)) and inAttachmentSheet
+            val matcher =
+                hasText(str(MediaR.string.chat_attachment_too_large)) and inAttachmentSheet
             waitExists(matcher, 5_000)
             val videoSummary =
                 attachmentSummary(MediaR.string.artifact_video, MaxChatAttachmentBytes + 1L)
@@ -254,18 +254,18 @@ internal class MailAttachmentPreviewTest : MailAppPanelFixture() {
             },
         ) {
             val fileSummary = attachmentSummary(MediaR.string.artifact_file, 64L)
-            val panelDialog = compose.runOnIdle { checkNotNull(ShadowDialog.getLatestDialog()) }
+            val panelDialog = onIdle { checkNotNull(ShadowDialog.getLatestDialog()) }
             fun openLoadingSheet(name: String, started: AtomicReference<File?>): Dialog {
                 openAttachment(name)
                 compose.waitUntil(5_000) { started.get() != null }
                 waitExists(hasTestTag("mail-part-skeleton") and inAttachmentSheet, 5_000)
                 assertSheetItems(listOf(name, fileSummary))
-                val dialog = compose.runOnIdle { checkNotNull(ShadowDialog.getLatestDialog()) }
+                val dialog = onIdle { checkNotNull(ShadowDialog.getLatestDialog()) }
                 assertNotSame(panelDialog, dialog)
                 assertTrue(dialog.isShowing)
                 return dialog
             }
-            fun assertSameDialog(dialog: Dialog) = compose.runOnIdle {
+            fun assertSameDialog(dialog: Dialog) = onIdle {
                 assertSame(dialog, ShadowDialog.getLatestDialog())
                 assertTrue(dialog.isShowing)
             }
@@ -284,10 +284,9 @@ internal class MailAttachmentPreviewTest : MailAppPanelFixture() {
             // Loading -> Unavailable also keeps the same SettingsSheet dialog mounted.
             val failingDialog = openLoadingSheet("broken.bin", failStarted)
             failGate.complete(Unit)
-            waitExists(
-                hasText(str(R.string.chat_attachment_preview_unavailable)) and inAttachmentSheet,
-                5_000,
-            )
+            val matcher =
+                hasText(str(R.string.chat_attachment_preview_unavailable)) and inAttachmentSheet
+            waitExists(matcher, 5_000)
             assertSheetItems(listOf(fileSummary), listOf("Save", "Open with"))
             tag("mail-part-skeleton").assertDoesNotExist()
             assertSameDialog(failingDialog)

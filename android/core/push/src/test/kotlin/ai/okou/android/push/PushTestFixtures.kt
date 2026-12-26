@@ -1,8 +1,7 @@
 package ai.okou.android.push
 
 import ai.okou.android.auth.*
-import android.app.Activity
-import android.app.Application
+import android.app.*
 import android.content.Intent
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -165,11 +164,8 @@ class TestPushHostApplication : Application(), PushMessagingHost {
     override val pushForeground = PushForegroundTracker()
     override val pushDiagnostics by lazy { PushDiagnostics(authentication, scope) }
     override val notificationTray by lazy {
-        AndroidNotificationTray(
-            authentication,
-            SystemNotificationTrayStore(this) { Intent(it, Activity::class.java) },
-            pushForeground,
-        )
+        val store = SystemNotificationTrayStore(this) { Intent(it, Activity::class.java) }
+        AndroidNotificationTray(authentication, store, pushForeground)
     }
     private val defaultRegistrar by lazy {
         testPushRegistrar(

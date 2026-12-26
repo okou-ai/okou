@@ -719,14 +719,16 @@ export function createCustomReconnectConnectorSignals(
   descriptor: CustomReconnectConnectorActionDescriptor,
   shared: ThreadConnectorSignals,
 ): CustomReconnectConnectorSignals {
-  const { connection$ } = shared
-    .target({ kind: "custom", customConnectorId: descriptor.customConnectorId })
-    .connection(descriptor.connectionId);
+  const targetSignals = shared.target({
+    kind: "custom",
+    customConnectorId: descriptor.customConnectorId,
+  });
+  const { connection$ } = targetSignals.connection(descriptor.connectionId);
   const status$ = computed(async (get) => {
     const connector = (await get(customConnectors$)).find((candidate) => {
       return candidate.id.toLowerCase() === descriptor.customConnectorId;
     });
-    if (!connector || isIntegrationManagedCustomConnector(connector)) {
+    if (!connector) {
       return { kind: "unavailable" as const };
     }
     const account = await get(connection$);
@@ -754,6 +756,7 @@ export function createCustomReconnectConnectorSignals(
       );
       if (result) {
         result.attemptSignal.throwIfAborted();
+        set(targetSignals.invalidate$);
         await set(finishConnection$, result.attemptSignal);
       }
       return;
