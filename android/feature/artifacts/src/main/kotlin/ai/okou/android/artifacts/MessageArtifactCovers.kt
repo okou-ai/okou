@@ -165,6 +165,16 @@ internal constructor(
         revokeCanonical(canonicalSource(source), problem.toCoverRevokeStatus())
     }
 
+    internal fun revokeArtifact(artifactId: String, problem: ArtifactProblem?) {
+        val matched = slots.entries.filter { it.value.value?.artifactId == artifactId }
+        if (matched.isEmpty()) return
+        val status = problem.toCoverRevokeStatus()
+        val sources = matched.mapTo(mutableSetOf()) { canonicalSource(it.key.link) }
+        val inlineSources = matched.mapNotNullTo(mutableSetOf()) { inlineRevokeSource(it.key.link) }
+        sources.forEach { revokeCanonical(it, status) }
+        inlineSources.forEach(onRevoked)
+    }
+
     internal fun clearRevocation(source: String) {
         reconcileAuthorized(reading = null, source = canonicalSource(source))
     }
@@ -176,12 +186,12 @@ internal constructor(
     ) {
         if (artifactIds.isEmpty() && canonicalLinks.isEmpty()) return
         val links = canonicalLinks.mapTo(mutableSetOf(), ::canonicalSource)
-        val matching =
-            (slots.keys + reads.keys).filter { request ->
-                slots[request]?.value?.artifactId in artifactIds ||
-                    canonicalSource(request.link) in links
-            }
-        val sources = matching.mapTo(mutableSetOf()) { canonicalSource(it.link) } + links
+        val sources =
+            slots.entries
+                .filter { it.value.value?.artifactId in artifactIds }
+                .mapTo(mutableSetOf()) { canonicalSource(it.key.link) } + links
+        if (sources.isEmpty()) return
+        val matching = (slots.keys + reads.keys).filter { canonicalSource(it.link) in sources }
         if (revoked.value.isNotEmpty()) {
             val next = revoked.value - sources
             if (next.size != revoked.value.size) {
@@ -196,7 +206,7 @@ internal constructor(
     fun invalidate(threadIds: Set<String>?, discard: Boolean) {
         val matching =
             (slots.keys + reads.keys).filter { threadIds == null || it.threadId in threadIds }
-        if (revoked.value.isNotEmpty()) {
+        if (revoked.value.isNotEmpty() && (threadIds == null || !discard)) {
             val next =
                 if (threadIds == null) emptyMap()
                 else revoked.value - matching.mapTo(mutableSetOf()) { canonicalSource(it.link) }
@@ -250,13 +260,15 @@ internal constructor(
         for (request in requests) {
             reads.remove(request)?.cancel()
             val slot = slots[request] ?: continue
-            val isRevoked = canonicalSource(request.link) in revoked.value
+            val revokedStatus = revoked.value[canonicalSource(request.link)]
             if (discard) {
                 if (slot.subscriptionCount.value == 0) {
                     slots.remove(request, slot)
+                } else if (revokedStatus != null) {
+                    slot.value = Entry(MessageArtifactCover(revokedStatus))
                 } else {
                     slot.value = null
-                    if (!isRevoked) start(request)
+                    start(request)
                 }
                 changed = true
                 continue
@@ -265,7 +277,7 @@ internal constructor(
                 if (discardInactive) {
                     slots.remove(request, slot)
                     changed = true
-                } else if (!isRevoked && slot.value != null) {
+                } else if (revokedStatus == null && slot.value != null) {
                     slot.value = slot.value?.copy(needsRefresh = true)
                     changed = true
                 }
@@ -273,7 +285,7 @@ internal constructor(
             }
             val status = slot.value?.cover?.status
             if (
-                !isRevoked &&
+                revokedStatus == null &&
                     (status == MessageCoverStatus.Denied ||
                         status == MessageCoverStatus.Unavailable ||
                         status == MessageCoverStatus.Failed)
@@ -281,7 +293,7 @@ internal constructor(
                 slot.value = null
                 changed = true
                 start(request)
-            } else if (!isRevoked) {
+            } else if (revokedStatus == null) {
                 slot.value = slot.value?.copy(needsRefresh = true)
                 changed = true
                 start(request)

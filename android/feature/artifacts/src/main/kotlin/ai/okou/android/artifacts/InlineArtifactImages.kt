@@ -88,7 +88,7 @@ class InlineArtifactImages(
             scope,
             onFailure,
             onRevoked = ::revokeInline,
-            onAuthorized = ::clearRevocationFromCovers,
+            onAuthorized = ::clearInlineRevocation,
         )
 
     // Revocation drops the upload from this session. Clearing a failure to retry must
@@ -408,7 +408,12 @@ class InlineArtifactImages(
         entryChanges.value++
     }
 
-    private fun clearRevocationFromCovers(source: String) {
+    internal fun clearRevocation(source: String) {
+        clearInlineRevocation(source)
+        covers.clearRevocation(source)
+    }
+
+    private fun clearInlineRevocation(source: String) {
         var changed = false
         if (source in denied.value) {
             denied.value -= source
