@@ -6,6 +6,7 @@ import ai.okou.android.AppFilesFixture
 import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.SuspendGate
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.api.generated.ChatEvents
 import ai.okou.android.api.generated.ComposerDraft
@@ -38,10 +39,12 @@ import ai.okou.android.withTestMain
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -287,6 +290,67 @@ internal class HomeScreenWidgetPushReconciliationTest : AppFilesFixture() {
             assertEquals(listOf(CHAT_PERSONAL), reconciled.chats.map { it.threadId })
         }
     }
+
+    @Test
+    fun cancelledDelayedPushForArchivedChatReconcilesOnEquivalentConfirmationAndDeduplicates() =
+        runTest {
+            var now = 1_000L
+            runHarness(archiveSecond = true, wallMillis = { now }) {
+                assertEquals(1, widgetStore.writeCount)
+                assertEquals(1, refreshes.size)
+                assertEquals(0, checkNotNull(widgetStore.read()).unreadCount)
+                assertEquals(
+                    listOf(CHAT_PERSONAL),
+                    checkNotNull(widgetStore.read()).chats.map { it.threadId },
+                )
+
+                val pushGate = SuspendGate()
+                widgetStore.afterCacheUpdate = { pushGate.hold() }
+                var cancelled = false
+                val pushJob = launch {
+                    try {
+                        publisher.onRunPushReceived(pushPayload(title = "Archived Zeta"))
+                    } catch (error: CancellationException) {
+                        cancelled = true
+                        throw error
+                    }
+                }
+                pushGate.started.await()
+                pushJob.cancel()
+                pushJob.join()
+                widgetStore.afterCacheUpdate = {}
+
+                assertTrue(cancelled)
+                assertEquals(2, widgetStore.writeCount)
+                assertEquals(1, refreshes.size)
+                val stale = checkNotNull(widgetStore.read())
+                assertEquals(1, stale.unreadCount)
+                assertEquals(
+                    listOf(CHAT_IN_PROJECT, CHAT_PERSONAL),
+                    stale.chats.map { it.threadId },
+                )
+
+                // First equivalent foreground confirmation overwrites the stale cached push.
+                now = 2_000L
+                chats.refresh()
+                advanceUntilIdle()
+
+                val reconciled = checkNotNull(widgetStore.read())
+                assertEquals(3, widgetStore.writeCount)
+                assertEquals(2, refreshes.size)
+                assertEquals(reconciled, refreshes.last())
+                assertEquals(0, reconciled.unreadCount)
+                assertEquals(listOf(CHAT_PERSONAL), reconciled.chats.map { it.threadId })
+
+                // Subsequent equivalent confirmation is deduplicated again with no extra write.
+                now = 3_000L
+                chats.refresh()
+                advanceUntilIdle()
+
+                assertEquals(3, widgetStore.writeCount)
+                assertEquals(2, refreshes.size)
+            }
+        }
 
     @Test
     fun backgroundPushSurvivesFailedRefreshFilterChangesKeystrokesAndRejectsForeignWorkspace() =

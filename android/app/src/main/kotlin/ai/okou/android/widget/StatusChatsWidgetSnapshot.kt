@@ -13,6 +13,8 @@ import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -119,15 +121,27 @@ internal constructor(private val preferences: DataStore<Preferences>) : WidgetSn
     }
 
     override suspend fun write(snapshot: StatusChatsWidgetSnapshot): Boolean = access.withLock {
-        cached = snapshot
-        cacheInitialized = true
+        currentCoroutineContext().ensureActive()
+        val encoded = OkouJson.encodeToString(snapshot)
+        var settled = false
         try {
-            val encoded = OkouJson.encodeToString(snapshot)
             preferences.edit { prefs -> prefs[SNAPSHOT_KEY] = encoded }
+            cached = snapshot
+            cacheInitialized = true
+            settled = true
             true
         } catch (_: IOException) {
             // Keep in-memory cache accurate; callers may retry persistence on the next sync.
+            cached = snapshot
+            cacheInitialized = true
+            settled = true
             false
+        } finally {
+            if (!settled) {
+                // Cancellation or unexpected failure leaves disk state uncertain; reload on read.
+                cached = null
+                cacheInitialized = false
+            }
         }
     }
 
