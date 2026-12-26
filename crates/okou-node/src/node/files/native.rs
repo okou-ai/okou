@@ -84,17 +84,11 @@ impl Backend for Native<'_> {
 
     async fn open_write(self, path: String) -> Result<Upload> {
         let path = self.resolve(&path)?;
-        let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+        if path.file_name().is_none() {
             return Err(Error::BadRequest("path must name a file"));
-        };
-        if !tokio::fs::metadata(parent).await?.is_dir() {
-            return Err(Error::BadRequest("Parent is not a directory"));
         }
-        let temp = parent.join(format!(
-            ".{}.okou-tmp-{}",
-            name.to_string_lossy(),
-            uuid::Uuid::new_v4()
-        ));
+        // The destination name may already use the entire component length.
+        let temp = path.with_file_name(format!(".okou-tmp-{}", uuid::Uuid::new_v4()));
         let started_at = now_iso8601();
         let (file, temp) = tokio::task::spawn_blocking(move || {
             let file = std::fs::File::create_new(&temp)?;

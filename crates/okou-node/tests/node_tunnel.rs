@@ -1257,20 +1257,17 @@ async fn fs_picker_preserves_names_and_distinguishes_missing_from_wrong_kind() {
     let child = dir.path().join("Reports ");
     std::fs::create_dir(&child).unwrap();
     std::fs::write(child.join("note"), "body").unwrap();
-    for (request, expected) in [
-        ("list?path=Reports%20", "200"),
-        ("list?path=Reports", "404"),
-        ("list?path=Reports%20/note", "400"),
-        ("search?workspace=Reports%20/note", "400"),
-        ("read?path=Reports%20", "400"),
+    for (method, route, suffix, expected) in [
+        ("GET", "list?path", "Reports%20", "200"),
+        ("GET", "list?path", "Reports", "404"),
+        ("GET", "list?path", "Reports%20/note", "400"),
+        ("GET", "search?workspace", "Reports%20/note", "400"),
+        ("GET", "read?path", "Reports%20", "400"),
+        ("PUT", "write?path", "Reports%20/note/child", "400"),
+        ("PUT", "write?path", "missing/child", "404"),
     ] {
-        let (route, suffix) = request.split_once('=').unwrap();
-        let response = client
-            .http(
-                "svc:fs",
-                format!("GET /v1/fs/{route}={root}/{suffix} HTTP/1.1\r\n\r\n"),
-            )
-            .await;
+        let request = format!("{method} /v1/fs/{route}={root}/{suffix} HTTP/1.1\r\n\r\n");
+        let response = client.http("svc:fs", request.clone()).await;
         assert!(
             response.starts_with(&format!("HTTP/1.1 {expected}")),
             "{request}: {response}"
@@ -1322,10 +1319,12 @@ async fn fs_search_requires_a_readable_workspace_even_on_a_cache_hit() {
 }
 
 #[tokio::test]
-async fn fs_write_then_ranged_read_round_trips() {
+async fn fs_write_then_ranged_read_round_trips_a_long_filename() {
     let node = start_node().await;
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("note.txt");
+    // A valid 255-byte name leaves no room for a temporary suffix.
+    let path = dir.path().join(format!("{}.txt", "n".repeat(251)));
+    std::fs::write(&path, "previous").unwrap();
     let write = service_http(&node, "svc:fs",
         &format!(
             "PUT /v1/fs/write?path={} HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n",
