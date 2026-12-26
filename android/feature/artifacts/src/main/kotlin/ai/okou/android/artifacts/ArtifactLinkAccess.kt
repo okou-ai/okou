@@ -123,17 +123,14 @@ internal constructor(
                 }
             }
 
-        // A save may have been waiting for the operation that revoked access.
-        fun checkWriteAccess() {
-            latest?.exceptionOrNull()?.let { throw it }
-        }
+        fun observed(): ArtifactVisibility? = latest?.getOrThrow()
 
         fun invalidate() {
             latest = null
         }
 
         suspend fun current(read: suspend () -> ArtifactVisibility) = observe {
-            latest?.getOrThrow() ?: read()
+            observed() ?: read()
         }
     }
 
@@ -179,9 +176,7 @@ internal constructor(
                 requestVisibility(key) { policy ->
                     // A denial can discard this draft even if another read restores access.
                     if (!isCurrent()) throw CancellationException()
-                    policy.checkWriteAccess()
-                    writeAudience(key.artifactId, confirmed, draft, isCurrent) {
-                        policy.invalidate()
+                    policy.writeAudience(key.artifactId, confirmed, draft, isCurrent) {
                         accessUnconfirmed = true
                     }
                 }
@@ -201,7 +196,7 @@ internal constructor(
         }
     }
 
-    private suspend fun writeAudience(
+    private suspend fun ActivePolicy.writeAudience(
         artifactId: String,
         confirmed: ArtifactLink,
         draft: ArtifactAccessDraft,
@@ -221,6 +216,12 @@ internal constructor(
                         ArtifactVisibilityUpdateExpectedVisibility.valueOf(confirmed.audience.name)
                     },
             )
+        // The preceding operation may have already changed the scope this PATCH requires.
+        val expected = update.expectedVisibility
+        val previous = observed()
+        if (expected != null && previous != null && previous.visibility.name != expected.name)
+            return previous
+
         var safeToRetry = true
         return retryArtifactOperation(canRetry = { safeToRetry && isCurrent() }) {
             if (draft.audience == confirmed.audience) {
@@ -248,7 +249,10 @@ internal constructor(
                 throw cancelled
             } catch (error: Exception) {
                 safeToRetry = error.canRetryUnexecutedWrite()
-                if (!error.writeDidNotExecute()) onUnconfirmed()
+                if (!error.writeDidNotExecute()) {
+                    invalidate()
+                    onUnconfirmed()
+                }
                 throw error
             }
         }
@@ -629,13 +633,19 @@ internal constructor(
             if (result is ArtifactLinkUpdate.Failed) onSessionFailure(result.error)
             if (generation != requestGeneration) return@launch
             // A queued save may have received a newer baseline from another source.
-            mutable.value = mutable.value.afterSave(result, draft)
+            mutable.value =
+                mutable.value.afterSave(
+                    result,
+                    draft,
+                    changingAudience = draft.audience != confirmed.audience,
+                )
         }
     }
 
     private fun ArtifactLinkState.afterSave(
         result: ArtifactLinkUpdate,
         requested: ArtifactAccessDraft,
+        changingAudience: Boolean,
     ): ArtifactLinkState =
         when (result) {
             is ArtifactLinkUpdate.Confirmed -> {
@@ -647,7 +657,12 @@ internal constructor(
                     )
                         ArtifactLinkPhase.AccessChanged
                     else ArtifactLinkPhase.Ready
-                ArtifactLinkState(phase, saved)
+                // Keep a pending scope edit for review. A role-only edit belongs to its old scope.
+                val nextDraft =
+                    if (changingAudience && phase == ArtifactLinkPhase.AccessChanged)
+                        refreshedDraft(saved)
+                    else saved.draftFor()
+                ArtifactLinkState(phase, saved, nextDraft)
             }
             is ArtifactLinkUpdate.Failed ->
                 if (result.error.linkUnavailable()) ArtifactLinkState(ArtifactLinkPhase.Unavailable)

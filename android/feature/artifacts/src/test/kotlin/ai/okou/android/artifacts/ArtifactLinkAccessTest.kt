@@ -8,6 +8,9 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.*
 import org.junit.Assert.*
@@ -378,17 +381,20 @@ class ArtifactLinkAccessTest {
     }
 
     @Test
-    fun rejectedQueuedSaveKeepsTheOtherEditorsConfirmedAudience() = runTest {
+    fun queuedAudienceChangeKeepsTheNewAccessAndDraftUntilExplicitSave() = runTest {
         ArtifactsTestApi().use { api ->
             val id = artifactId(119)
             val address = "https://launch.example.com/"
-            val published = AtomicBoolean()
+            val patches = AtomicInteger()
             api.onPath("/api/host/sites/fixture/url") { siteUrlResponse(id) }
             api.onVisibility(id) { request ->
                 when {
                     request.method == "GET" -> sitePolicy(id, "private", "viewer", address)
-                    published.getAndSet(true) -> MockResponse().setResponseCode(400)
-                    else -> sitePolicy(id, "public", "viewer", address)
+                    patches.incrementAndGet() == 1 -> sitePolicy(id, "public", "viewer", address)
+                    Json.parseToJsonElement(request.body.readUtf8())
+                        .jsonObject["expectedVisibility"] == JsonPrimitive("public") ->
+                        sitePolicy(id, "organization", "editor", address)
+                    else -> MockResponse().setResponseCode(409)
                 }
             }
             val cache = ArtifactLinkCache(api.artifacts.links, backgroundScope, {})
@@ -404,9 +410,18 @@ class ArtifactLinkAccessTest {
             favorite.save()
             assertTrue(favorite.state.value.busy)
             val result = favorite.state.first { !it.busy }
-            assertEquals(ArtifactLinkPhase.SaveFailed, result.phase)
+            assertEquals(1, patches.get())
+            assertEquals(ArtifactLinkPhase.AccessChanged, result.phase)
+            assertEquals(ArtifactAudience.PUBLIC, catalog.state.value.usable?.audience)
             assertEquals(ArtifactAudience.PUBLIC, result.usable?.audience)
             assertEquals(draft, result.draft)
+            assertTrue(result.canSave)
+
+            favorite.save()
+            val saved = favorite.state.first { !it.busy }
+            assertEquals(ArtifactAudience.ORGANIZATION, saved.usable?.audience)
+            assertEquals(ArtifactAudienceRole.EDITOR, catalog.state.value.usable?.audienceRole)
+            assertEquals(2, patches.get())
         }
     }
 

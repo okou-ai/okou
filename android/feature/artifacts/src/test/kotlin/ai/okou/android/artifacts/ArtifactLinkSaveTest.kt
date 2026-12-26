@@ -23,6 +23,42 @@ class ArtifactLinkSaveTest {
     private val address = "https://launch.example.com/"
 
     @Test
+    fun queuedSaveAlreadyConfirmedByAnotherSourceDoesNotConflict() = runTest {
+        withSiteEditors { api, favorite, catalog ->
+            val patches = AtomicInteger()
+            api.onVisibility(id) { request ->
+                when {
+                    request.method == "GET" -> sitePolicy(id, "private", "viewer", address)
+                    patches.incrementAndGet() == 1 -> sitePolicy(id, "private", "viewer", address)
+                    else -> MockResponse().setResponseCode(409)
+                }
+            }
+            favorite.select(ArtifactAudience.PRIVATE)
+            catalog.select(ArtifactAudience.PRIVATE)
+            favorite.save()
+            catalog.save()
+            val saved = catalog.state.first { !it.busy }
+            assertEquals(1, patches.get())
+            assertEquals(ArtifactLinkPhase.Ready, saved.phase)
+            assertEquals(ArtifactAudience.PRIVATE, saved.usable?.audience)
+            assertEquals(ArtifactAudience.PRIVATE, favorite.state.value.usable?.audience)
+            assertFalse(saved.canSave)
+        }
+    }
+
+    @Test
+    fun serverConflictWithoutANewerLocalPolicyWithholdsBothLinks() = runTest {
+        withSiteEditors { api, favorite, catalog ->
+            api.onVisibility(id) { MockResponse().setResponseCode(409) }
+            favorite.select(ArtifactAudience.PRIVATE)
+            val failed = favorite.saveExpectingFailure()
+            assertTrue(failed.accessUnconfirmed)
+            assertNull(failed.usable)
+            assertNull(catalog.state.value.usable)
+        }
+    }
+
+    @Test
     fun failedRolePrecheckKeepsBothLinksUsableWithoutWriting() = runTest {
         withSiteEditors { api, favorite, catalog ->
             val patches = AtomicInteger()
