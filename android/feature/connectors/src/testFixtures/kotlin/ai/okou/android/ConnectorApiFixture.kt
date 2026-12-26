@@ -10,6 +10,8 @@ import java.util.concurrent.*
 import java.util.concurrent.atomic.*
 import kotlin.time.*
 import kotlin.time.Duration.Companion.hours
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.*
 
@@ -179,6 +181,7 @@ class ConnectorApiFixture(
     includeGrantExamples: Boolean = false,
     private val requireDeviceEnvironment: Boolean = false,
     includeStravaExample: Boolean = false,
+    transportDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : Closeable {
     private val https = FixtureHttpsServer()
     private val transport: ApiTransport
@@ -598,6 +601,7 @@ class ConnectorApiFixture(
                     if (unauthenticated) null else "connector-test"
                 },
                 version = "0.1.0",
+                dispatcher = transportDispatcher,
             )
         service = ConnectorService(transport) { onReverify?.invoke() }
     }

@@ -1,0 +1,255 @@
+package ai.okou.android.chat
+
+import ai.okou.android.CONNECTOR_CALENDAR
+import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
+import ai.okou.android.CONNECTOR_MANUAL_EXAMPLE
+import ai.okou.android.ConnectorApiFixture
+import ai.okou.android.SuspendGate
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.RequiredUpdate
+import ai.okou.android.api.httpError
+import ai.okou.android.chat.ConnectorCardPhase as Phase
+import ai.okou.android.chat.ConnectorConversationAction as Action
+import ai.okou.android.connectors.ConnectorAccountPolicyChoice
+import ai.okou.android.connectors.ConnectorModelTestFixture
+import ai.okou.android.connectors.PermissionDuration
+import java.io.IOException
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.*
+import org.junit.Assert.*
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class ConnectorCardRefreshTest : ConnectorModelTestFixture() {
+    private val resync = ChatChanges(resync = true)
+    private val overlays =
+        object : ConnectorCardOverlays {
+            override fun showAuthorization(owner: ConversationAuthorizationOwner) = true
+
+            override fun closeAuthorization(
+                owner: ConversationAuthorizationOwner,
+                returnFocus: Boolean,
+            ) = Unit
+
+            override fun isReviewingPermissions(id: String) = false
+        }
+
+    private fun withCards(
+        check:
+            suspend TestScope.(ConnectorApiFixture, ConnectorCardStores, List<ApiFailure>) -> Unit,
+    ) =
+        runTest(timeout = 10.seconds) {
+            val main = StandardTestDispatcher(testScheduler)
+            withMainModel(main, transportDispatcher = main) { api, model ->
+                val failures = mutableListOf<ApiFailure>()
+                val cards =
+                    ConnectorCardStores(
+                        api.service,
+                        ConnectorTestContinuation(),
+                        ConversationConnectorAuthorization(model, overlays),
+                        onAccepted = { fail("Unexpected follow-up") },
+                        onSessionFailure = { failures += it },
+                        scope = backgroundScope,
+                    )
+                api.service.setAccountPolicy(
+                    CONNECTOR_CALENDAR,
+                    CONNECTOR_CALENDAR_PRIMARY,
+                    ConnectorAccountPolicyChoice.Deny,
+                )
+                fun request(action: Action) = ConnectorConversationRequest("thread", null, action)
+                cards.authorization.activate(
+                    "auth",
+                    request(Action.Authorize(CONNECTOR_CALENDAR, null)),
+                )
+                cards.policy.activate(
+                    "member",
+                    request(
+                        Action.MemberApproval(
+                            CONNECTOR_CALENDAR,
+                            false,
+                            CONNECTOR_CALENDAR_PRIMARY,
+                            "member",
+                        ),
+                    ),
+                )
+                cards.policy.activate(
+                    "rules",
+                    request(
+                        Action.Permissions(
+                            listOf(
+                                Permission(CONNECTOR_CALENDAR, "读取日历与日程"),
+                                Permission(CONNECTOR_CALENDAR, "创建和更新日程"),
+                            ),
+                            allow = true,
+                            duration = PermissionDuration.Hour,
+                            batch = true,
+                        ),
+                    ),
+                )
+                cards.awaitReady()
+                for (id in listOf("member", "rules")) {
+                    cards.policy.selectDuration(id, PermissionDuration.Week)
+                    assertEquals(
+                        PermissionDuration.Week,
+                        cards.policy.entries.value.getValue(id).chosenDuration,
+                    )
+                }
+                assertNotNull(cards.authorization.entries.value.getValue("auth").account)
+                api.chatConnectorReads.clear()
+                api.firewallReads.clear()
+                check(api, cards, failures)
+            }
+        }
+
+    private suspend fun ConnectorCardStores.awaitReady() {
+        val _ = authorization.entries.first { it["auth"]?.phase == Phase.Ready }
+        val _ =
+            policy.entries.first {
+                it["member"]?.phase == Phase.Ready && it["rules"]?.phase == Phase.Ready
+            }
+    }
+
+    private fun ConnectorApiFixture.assertCompletedReads(count: Int) {
+        assertEquals(count, scopedAccountReads())
+        assertEquals(
+            count,
+            chatConnectorReads.count { it.first == "/api/connector-account-access/policies" },
+        )
+        assertEquals(count, firewallReads.size)
+    }
+
+    @Test fun resyncInBackoffIsCoveredByTheNextAttempt() = retryWithResync(late = false)
+
+    @Test fun changesAfterRetryDispatchRequireOneMoreRead() = retryWithResync(late = true)
+
+    private fun retryWithResync(late: Boolean) = withCards { api, cards, _ ->
+        val starts = mutableListOf<Long>()
+        val gate = SuspendGate()
+        // Fail each card's first request before HTTP, then hold the retry at the same boundary.
+        api.onToken = {
+            starts += currentTime
+            if (currentTime == 0L) throw ApiFailure.Network(IOException())
+            gate.hold()
+        }
+        cards.onChatChanges(resync)
+        advanceTimeBy(1_000)
+        if (!late) cards.onChatChanges(resync)
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertEquals(listOf(0L, 0L, 0L, 3_000L, 3_000L, 3_000L), starts)
+        if (late) {
+            advanceTimeBy(500)
+            repeat(2) { cards.onChatChanges(resync) }
+        }
+        api.onToken = null
+        gate.release.complete(Unit)
+        cards.awaitReady()
+        api.assertCompletedReads(if (late) 2 else 1)
+    }
+
+    @Test
+    fun resyncDoesNotResetTheRetryAfterBudget() = withCards { api, cards, _ ->
+        val attempts = mutableListOf<Long>()
+        api.onToken = {
+            attempts += currentTime
+            throw httpError(429, retryAfter = 9)
+        }
+        cards.onChatChanges(resync)
+        advanceTimeBy(1_000)
+        cards.onChatChanges(resync)
+        advanceTimeBy(17_000)
+        runCurrent()
+        assertEquals(listOf(0L, 9_000L, 18_000L).flatMap { time -> List(3) { time } }, attempts)
+        val auth = cards.authorization.entries.value.getValue("auth")
+        assertEquals(Phase.ReadFailed, auth.phase)
+        assertNotNull(auth.review)
+        for (entry in cards.policy.entries.value.values) {
+            assertEquals(Phase.ReadFailed, entry.phase)
+            assertEquals(PermissionDuration.Week, entry.chosenDuration)
+        }
+    }
+
+    @Test fun forbiddenDropsQueuedReadsAndDetails() = accessLoss(httpError(403), Phase.Unavailable)
+
+    @Test fun missingDropsQueuedReadsAndDetails() = accessLoss(httpError(404), Phase.Unavailable)
+
+    @Test
+    fun unauthorizedDropsQueuedReadsAndDetails() = accessLoss(httpError(401), Phase.ReadFailed)
+
+    @Test
+    fun requiredUpdateDropsQueuedReadsAndDetails() =
+        accessLoss(ApiFailure.UpdateRequired(RequiredUpdate(null)), Phase.ReadFailed)
+
+    private fun accessLoss(error: ApiFailure, phase: Phase) = withCards { api, cards, failures ->
+        val gate = SuspendGate()
+        var starts = 0
+        api.onToken = {
+            starts++
+            gate.hold()
+            throw error
+        }
+        cards.onChatChanges(resync)
+        advanceTimeBy(1_000)
+        assertEquals(3, starts)
+        cards.onChatChanges(resync)
+        gate.release.complete(Unit)
+        runCurrent()
+        assertEquals(3, starts)
+        assertEquals(if (phase == Phase.ReadFailed) 3 else 0, failures.size)
+        val auth = cards.authorization.entries.value.getValue("auth")
+        assertEquals(phase, auth.phase)
+        assertNull(auth.review)
+        for (id in listOf("member", "rules")) {
+            val entry = cards.policy.entries.value.getValue(id)
+            assertEquals(phase, entry.phase)
+            assertNull(entry.review)
+            assertNull(entry.chosenDuration)
+        }
+
+        // A later signal can establish access again without restoring a previous choice.
+        api.onToken = null
+        cards.onChatChanges(resync)
+        cards.awaitReady()
+        api.assertCompletedReads(1)
+        assertTrue(cards.policy.entries.value.values.all { it.chosenDuration == null })
+    }
+
+    @Test
+    fun denialWhenRetryingAFollowupClearsTheVerifiedAccount() =
+        runTest(timeout = 10.seconds) {
+            withMainModel(StandardTestDispatcher(testScheduler), includeGrantExamples = true) {
+                api,
+                model ->
+                val auth =
+                    ConnectorAuthorizationCardStore(
+                        api.service,
+                        ConnectorTestContinuation().apply { rejectSend = true },
+                        ConversationConnectorAuthorization(model, overlays),
+                        {},
+                        { throw it },
+                        backgroundScope,
+                    )
+                val action = Action.Authorize(CONNECTOR_MANUAL_EXAMPLE, null)
+                auth.activate("auth", ConnectorConversationRequest("thread", "Continue", action))
+                val ready = auth.entries.first { it["auth"]?.phase == Phase.Ready }
+                assertTrue(auth.openAuthorization("auth", ready.getValue("auth")))
+                model.await { it.detail.data != null && it.accounts.data != null }
+                model.startAuthorization(null, "manual", mapOf("workspace" to "Example workspace"))
+                val failed =
+                    auth.entries
+                        .first { it["auth"]?.followup == FollowupState.Failed }
+                        .getValue("auth")
+                assertNotNull(failed.verifiedConnectionId)
+
+                api.denyAccountReads = true
+                auth.retryFollowup("auth")
+                val denied =
+                    auth.entries.first { it["auth"]?.phase == Phase.Unavailable }.getValue("auth")
+                assertNull(denied.verifiedConnectionId)
+                assertNull(denied.review)
+                assertEquals(1, api.manualRequests.get())
+            }
+        }
+}

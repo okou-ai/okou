@@ -50,6 +50,9 @@ internal constructor(
             withOutcome = { entry, phase, followup ->
                 entry.copy(phase = phase, followup = followup)
             },
+            withoutReview = { entry, phase ->
+                entry.copy(phase = phase, review = null, verifiedConnectionId = null)
+            },
             onPrepare = ::prepare,
             onPrune = ::pruneInactive,
         )
@@ -278,12 +281,12 @@ internal constructor(
         // Retire a denied attempt before checking for recovery. It cannot send on recovery.
         if (entry.phase == Phase.Unavailable && panel.value?.entryId == id) return
         book.launchRead(id, entry) {
-            val latest = it.readTarget()
+            val latest = it.readTarget(id)
             if (it.followup == FollowupState.Failed) it.resolveContinuation(latest) else latest
         }
     }
 
-    private suspend fun Entry.readTarget(): Entry =
+    private suspend fun Entry.readTarget(id: String): Entry =
         when (val target = action) {
             is Authorize -> {
                 val detail = service.detail(target.slug)
@@ -302,7 +305,7 @@ internal constructor(
             }
             is CustomAuthorization -> {
                 val review = readCustom(target)
-                if (review == null) Entry(request, phase = Phase.Unavailable)
+                if (review == null) book.accessLost(id, this)
                 else Entry(request, phase = Phase.Ready, review = review)
             }
         }
@@ -485,7 +488,7 @@ internal constructor(
         val entry = current.copy(verifiedConnectionId = expected.verifiedConnectionId)
         if (book.publishRecorded(id, entry)) return
         val purpose = if (expected.canRetryFollowup) ReadPurpose.Retry else ReadPurpose.Confirm
-        book.launchRead(id, entry, purpose) { expected.resolveContinuation(it.readTarget()) }
+        book.launchRead(id, entry, purpose) { expected.resolveContinuation(it.readTarget(id)) }
     }
 
     private fun refreshSiblingCustomCards(
