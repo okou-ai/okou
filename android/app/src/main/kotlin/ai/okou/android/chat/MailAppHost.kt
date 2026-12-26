@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.BuildConfig
+import ai.okou.android.api.scopeHash
 import ai.okou.android.artifacts.LocalFilePreviewItem
 import ai.okou.android.artifacts.LocalFileState
 import ai.okou.android.artifacts.localFilePreviewKind
@@ -258,6 +259,10 @@ internal object AppMailAttachmentHost : MailAttachmentHost {
     ) {
         val resolvedType = resolveAttachmentContentType(part.contentType, part.filename)
         val size = part.size.takeIf { it >= 0L }
+        val accessKey =
+            remember(draftId, part.partId, revision) {
+                scopeHash(listOf(draftId, part.partId.orEmpty(), revision.orEmpty()))
+            }
         val previewKind =
             if (tooLarge || part.partId == null) null
             else localFilePreviewKind(resolvedType, part.filename)
@@ -266,8 +271,7 @@ internal object AppMailAttachmentHost : MailAttachmentHost {
                 LocalFileViewer(
                     item =
                         LocalFilePreviewItem(
-                            accessKey =
-                                "$draftId:${part.partId ?: part.filename}:${revision.orEmpty()}",
+                            accessKey = accessKey,
                             kind = previewKind,
                             filename = part.filename,
                             contentType = resolvedType,
@@ -287,6 +291,7 @@ internal object AppMailAttachmentHost : MailAttachmentHost {
                 size = size,
                 file = file,
                 tooLarge = tooLarge,
+                saveKey = accessKey,
                 loadingKey = part.partId ?: draftId,
                 close = close,
             )

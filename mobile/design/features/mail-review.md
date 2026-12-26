@@ -334,6 +334,11 @@ that stops being ready.
       download, show `No preview is available for this file` with `Save` and
       `Open with`. If the file is unavailable, show `Preview unavailable`
       without either action.
+    - In either preview, if the system file picker stays open while Android
+      recreates the preview, wait for the same attachment to reload and save
+      it once to the chosen destination. Stop if the user cancels or leaves,
+      the download fails, access is lost, or the draft, attachment, or
+      message changes.
   - **Reconnect:** When the provider account requires reconnection, open the
     connector reconnect panel exclusively (keeping verification alive if
     navigating away) and refresh the draft on verified success.
@@ -408,6 +413,9 @@ that stops being ready.
   - Verify draft content rendering, selection `Quote`, CID image reload on Gmail
     draft replacement, full-screen vs. panel attachment preview, `Check status`
     reconciliation, and `320dp` / `200%` wrapping in light and dark themes.
+  - In both attachment previews, verify that choosing a destination before or
+    after reload saves the same file once. Replacing a Gmail message must
+    leave the original destination untouched.
 - On iOS:
   - Check short and long reviewed Gmail drafts (full-height `"Draft"` / `"Email"`
     sheet, inline `"Send this email?"` confirmation, large text stacking, known
