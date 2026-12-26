@@ -22,7 +22,7 @@
     "undici": "7.30.2"
   },
   "devDependencies": {
-    "@mswjs/interceptors": "0.41.3",
+    "@mswjs/interceptors": "0.45.16",
     "@playwright/test": "^1.66.0",
     "standardwebhooks": "1.4.2",
     "typescript": "7.0.2"
