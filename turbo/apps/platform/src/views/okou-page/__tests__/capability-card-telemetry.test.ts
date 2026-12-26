@@ -38,7 +38,7 @@ test("the first visible frame reports all four cards without a click or scroll",
   const rect = HTMLElement.prototype.getBoundingClientRect;
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
     function (this: HTMLElement) {
-      if (this.matches("main")) {
+      if (this.localName === "main") {
         return new DOMRect(0, 0, 900, 600);
       }
       if (this.matches("[data-chat-composer]")) {
@@ -61,7 +61,7 @@ test("the first visible frame reports all four cards without a click or scroll",
       .map((entry) => {
         return entry?.card;
       })
-      .toSorted(),
+      .sort(),
   ).toStrictEqual(["create", "find_people", "research", "workflow"]);
   expect(events("clicked")).toStrictEqual([]);
 });
