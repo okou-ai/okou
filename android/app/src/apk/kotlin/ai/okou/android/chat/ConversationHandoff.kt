@@ -200,8 +200,12 @@ internal constructor(
             scope = scope,
             canRead = { cards.isVisible(request) && mutable.value[request]?.isSettled != true },
             onStart = {
-                previous = mutable.value[request] ?: Entry()
-                put(request, previous.copy(busy = true))
+                // CoalescedRead skips onFailure when another read is queued. Keep the idle entry.
+                val current = mutable.value[request] ?: Entry()
+                if (!current.busy) {
+                    previous = current
+                    put(request, current.copy(busy = true))
+                }
             },
             read = { readEntry(request, previous) },
             onSuccess = { next ->

@@ -273,6 +273,37 @@ class ConversationHandoffTest {
     }
 
     @Test
+    fun trailingReadAfterExhaustionSettlesOrRestoresTheCachedConsent() {
+        for (leave in listOf(false, true)) {
+            val cached = authorized()
+            val lastRetry = gate()
+            var reads = 0
+            handoffTest({
+                when (++reads) {
+                    1 -> return@handoffTest cached
+                    4 -> lastRetry.await()
+                    5 -> if (leave) awaitCancellation()
+                }
+                throw httpError(503)
+            }) {
+                activate(consentReq)
+                refreshWallet()
+                // Queue a refresh while the last attempt of the first refresh is in flight.
+                scope.advanceAndRun(6_000)
+                assertEquals(4, reads)
+                refreshWallet()
+                release(lastRetry)
+                assertEquals(5, reads)
+                if (leave) deactivate(consentReq) else scope.advanceUntilIdle()
+                assertEquals(
+                    ConversationHandoffModel.Entry(result = cached, failed = !leave),
+                    entry(consentReq),
+                )
+            }
+        }
+    }
+
+    @Test
     fun resyncDuringRetryAfterDoesNotGrantAnotherBudget() {
         for (request in listOf(planReq, consentReq, spendReq)) {
             val attempts = mutableListOf<Long>()
