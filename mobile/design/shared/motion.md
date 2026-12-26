@@ -129,7 +129,8 @@ The text the reader typed becomes the message. One `send` progress (`200ms`,
   bubble. Its frame, wrap width, and size move together, and the bubble's fill
   is complete halfway. The bubble itself stays empty until the text lands.
 - The transcript moves up under it to its new end, and the composer folds
-  behind it. On Android, the composer follows the message. If the reader
+  behind it. On Android, the composer starts at its displayed height even
+  when the sent draft spans several lines or includes quotes. If the reader
   resumes editing, it reopens from its current height as the message finishes
   traveling. A second send starts folding from the height on screen. A reader
   far up in the chat first returns to just above the new message, so the

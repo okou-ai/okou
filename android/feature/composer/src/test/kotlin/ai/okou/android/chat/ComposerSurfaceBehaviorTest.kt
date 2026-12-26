@@ -128,6 +128,28 @@ internal class ComposerSurfaceBehaviorTest : ActivityFileFixture() {
         }
 
     @Test
+    fun clearingAMultilineDraftWaitsForTheSendToFoldTheCard() = withDraftComposer { model ->
+        val motion = mountWithMotion(model, ComposerTarget(CHAT_PERSONAL))
+        val closed = cardHeight()
+        editor.performClick().performTextInput("One")
+        val singleLine = cardHeight()
+        editor.performTextInput("\nTwo\nThree\nFour\nFive\nSix")
+        val open = cardHeight()
+        assertTrue(open > singleLine)
+        compose.runWithManualClock {
+            desc(compose.activity.getString(UiR.string.composer_send)).performClick()
+            repeat(3) { nextFrameAndSettle() }
+            editor.assertTextEquals("")
+            assertEquals(open, cardHeight())
+            compose.mainClock.advanceTimeUntil(500) { motion.fraction in 0.25f..0.65f }
+            val folding = cardHeight()
+            assertTrue(folding > closed && folding < open)
+            advanceAndSettle(400)
+            assertEquals(closed, cardHeight())
+        }
+    }
+
+    @Test
     fun sendingARestoredQuoteFoldsFromTheOpenSurface() {
         val draft =
             EditableComposerDraft(
@@ -138,15 +160,16 @@ internal class ComposerSurfaceBehaviorTest : ActivityFileFixture() {
         withDraftComposer(draft) { model ->
             val motion = mountWithMotion(model, ComposerTarget())
             text("Quoted message").assertIsDisplayed()
+            val open = cardHeight()
+            assertTrue(open >= 116.dp)
             compose.runWithManualClock {
                 desc(compose.activity.getString(UiR.string.composer_send)).performClick()
                 repeat(3) { nextFrameAndSettle() }
                 editor.assertExists()
-                val held = cardHeight()
-                assertTrue(held >= 116.dp)
+                assertEquals(open, cardHeight())
                 compose.mainClock.advanceTimeUntil(1_000) { motion.fraction in 0.25f..0.65f }
                 val folding = cardHeight()
-                assertTrue(folding > 48.dp && folding < held)
+                assertTrue(folding > 48.dp && folding < open)
                 advanceAndSettle(400)
                 assertEquals(48.dp, cardHeight())
             }
@@ -164,10 +187,11 @@ internal class ComposerSurfaceBehaviorTest : ActivityFileFixture() {
                 expansion = expansion,
                 open = open,
                 modifier = Modifier.fillMaxWidth().testTag("chat_input_card"),
+                sendMotion = motion,
                 leading = { Box(Modifier.size(48.dp)) },
                 trailing = { Box(Modifier.size(48.dp)) },
             ) {
-                Box(Modifier.fillMaxWidth().sendSource(motion, expansion))
+                Box(Modifier.fillMaxWidth())
             }
             SendFlightOverlay(motion)
         }

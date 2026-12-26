@@ -84,7 +84,6 @@ object OkouComposerSurfaceDefaults {
         val local = remember { Animatable(target) }
         val reducedMotion = rememberReducedMotion()
         LaunchedEffect(flight, expanded, reducedMotion) {
-            flight?.targetComposer(expanded)
             if (local.value == target) return@LaunchedEffect
             // Keep the landing height even if focus changes on the very frame the send ends.
             if (flight != null || reducedMotion) local.snapTo(target)
@@ -168,6 +167,7 @@ internal fun OkouComposerSurfaceLayout(
     expansion: () -> Float,
     open: Boolean,
     modifier: Modifier = Modifier,
+    sendMotion: SendMotion? = null,
     openTop: Dp = OkouComposerSurfaceDefaults.OpenTop,
     openBottom: Dp = OkouComposerSurfaceDefaults.OpenBottom,
     compactContentHeight: Dp = 0.dp,
@@ -183,6 +183,7 @@ internal fun OkouComposerSurfaceLayout(
 ) {
     // Read and written only while measuring, so it needs no snapshot state.
     val restingHeight = remember { IntArray(1) }
+    val flight = sendMotion?.flight
     Layout(
         content = {
             Box(Modifier.layoutId(SurfaceSlot.Leading)) { leading() }
@@ -269,7 +270,8 @@ internal fun OkouComposerSurfaceLayout(
                     openBottomPx,
             )
         val height =
-            lerp(compactHeight, openHeight, fraction)
+            (flight?.measureComposer(open, if (open) openHeight else compactHeight)
+                    ?: lerp(compactHeight, openHeight, fraction))
                 .coerceIn(
                     constraints.minHeight,
                     constraints.maxHeight,
@@ -282,6 +284,7 @@ internal fun OkouComposerSurfaceLayout(
                 it.measure(Constraints(barWidth, barWidth, 0, constraints.maxHeight))
             }
         layout(width, height) {
+            sendMotion?.placeComposer(fraction, height)
             val contentY =
                 lerp(
                     ((compactHeight - content.height) / 2).coerceAtLeast(0),

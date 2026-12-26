@@ -1516,12 +1516,12 @@ private fun ComposerInputCard(
             val feedbackCap = if (metrics.shortWindow || metrics.compactForIme) 140.dp else 280.dp
             val maxFeedbackHeight =
                 minOf(feedbackCap, (editorSpace - 48.dp).coerceAtLeast(metrics.minimumTextHeight))
-            // Quoted passages always stand above a full toolbar, even on a restored draft.
-            val expansion = { 1f }
             OkouComposerSurfaceLayout(
-                expansion = expansion,
+                // Quoted passages always stand above a full toolbar row.
+                expansion = { 1f },
                 open = true,
-                modifier = Modifier.fillMaxWidth().sendSource(wiring.sendMotion, expansion),
+                modifier = Modifier.fillMaxWidth(),
+                sendMotion = wiring.sendMotion,
                 openTop = 0.dp,
                 openBottom = FeedbackToolbarHeight,
                 contentInset = 0.dp,
@@ -1560,6 +1560,7 @@ private fun ComposerInputCard(
                 expansion = metrics.surfaceExpansion,
                 open = metrics.surfaceOpen,
                 modifier = Modifier.fillMaxWidth(),
+                sendMotion = wiring.sendMotion,
                 // The editor pads its own text; the text keeps the iOS 17 / 62 dp.
                 openTop = OkouComposerSurfaceDefaults.OpenTop - metrics.textPadding,
                 openBottom = OkouComposerSurfaceDefaults.OpenBottom - metrics.textPadding,
@@ -1620,11 +1621,9 @@ private fun ComposerInputCard(
                         placeholderLines =
                             if (controls.suggestion != null && metrics.surfaceOpen) 2 else 1,
                         editorModifier =
-                            Modifier.sendSource(
-                                wiring.sendMotion,
-                                expansion = metrics.surfaceExpansion,
-                                text = { wiring.controller.textLayout() },
-                            ),
+                            Modifier.sendSource(wiring.sendMotion) {
+                                wiring.controller.textLayout()
+                            },
                     )
                     if (wiring.restoreFocusOnResize) {
                         LaunchedWhenInteractive(wiring.editorFocus) {

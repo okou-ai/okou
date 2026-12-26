@@ -103,9 +103,9 @@ internal class SendMotionTest : CoreUiContentFixture() {
                     }
                 }
                 Box(
-                    Modifier.align(Alignment.BottomStart)
-                        .width(280.dp)
-                        .sendSource(motion, expansion = { 0f }, text = { sourceLayout }),
+                    Modifier.align(Alignment.BottomStart).width(280.dp).sendSource(motion) {
+                        sourceLayout
+                    },
                 ) {
                     Text(
                         prompt,

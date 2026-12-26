@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -94,10 +95,17 @@ class SendMotion {
     private var activityAlpha by mutableFloatStateOf(1f)
     private var follow: ((Float) -> Unit)? = null
 
-    /** The placed composer and, for a plain draft, its text layout at [takeOff]. */
+    /** The unpadded text of a plain draft at [takeOff]. */
     internal var source: LayoutCoordinates? = null
     internal var sourceText: (() -> TextLayoutResult?)? = null
-    internal var sourceExpansion: () -> Float = { 0f }
+    private var sourceExpansion = 0f
+    private var sourceHeight = 0
+
+    /** Record what was placed, before clearing a multiline draft or replacing a quoted editor. */
+    fun placeComposer(expansion: Float, height: Int) {
+        sourceExpansion = expansion
+        sourceHeight = height
+    }
 
     /** The newest local message the transcript shows; the next one to appear is the one sent. */
     var shownMessageId: String? = null
@@ -122,7 +130,8 @@ class SendMotion {
         flight =
             SendFlight(
                 if (plainText) departure() else null,
-                sourceExpansion(),
+                sourceExpansion,
+                sourceHeight,
                 opensConversation,
                 shownMessageId,
             )
@@ -262,6 +271,7 @@ class SendFlight
 internal constructor(
     internal val departure: Departure?,
     expansion: Float,
+    height: Int,
     val opensConversation: Boolean,
     val previousMessageId: String?,
 ) {
@@ -269,17 +279,30 @@ internal constructor(
     private var foldStart = expansion
     private var foldStartFraction = 0f
     private var foldTarget = 0f
+    private var startHeight = height.toFloat()
+    private var targetHeight = height
+
+    private fun fold(start: Float, target: Float) =
+        start + progressStep(target - start, foldStartFraction, fraction)
 
     val composerExpansion: Float
-        get() = foldStart + progressStep(foldTarget - foldStart, foldStartFraction, fraction)
+        get() = fold(foldStart, foldTarget)
 
-    /** Reverse from the visible height and use the rest of the send to reach the new target. */
-    fun targetComposer(open: Boolean) {
+    /**
+     * Clearing a draft can change the measured height even at the same expansion. When the editor
+     * changes size or direction, continue both from here over the rest of the send.
+     */
+    fun measureComposer(open: Boolean, targetPx: Int): Int {
+        val height = fold(startHeight, targetHeight.toFloat())
         val target = if (open) 1f else 0f
-        if (target == foldTarget) return
-        foldStart = composerExpansion
-        foldStartFraction = fraction
-        foldTarget = target
+        if (target != foldTarget || targetPx != targetHeight) {
+            foldStart = composerExpansion
+            startHeight = height
+            foldStartFraction = fraction
+            foldTarget = target
+            targetHeight = targetPx
+        }
+        return height.roundToInt()
     }
 
     var messageId: String? by mutableStateOf(null)
@@ -291,27 +314,18 @@ internal constructor(
 
 val LocalSendMotion = staticCompositionLocalOf<SendMotion?> { null }
 
-/**
- * Records the displayed [expansion] even when the composer has no single text layout to fly. For
- * plain drafts, mark the editor's [text] without its padding and hide it once it takes off.
- */
-fun Modifier.sendSource(
-    motion: SendMotion?,
-    expansion: () -> Float,
-    text: (() -> TextLayoutResult?)? = null,
-): Modifier {
-    if (motion == null) return this
-    val source = onPlaced {
-        motion.source = it
-        motion.sourceText = text
-        motion.sourceExpansion = expansion
-    }
-    if (text == null) return source
-    return source.graphicsLayer {
-        val left = motion.flight?.departure?.text?.layoutInput?.text
-        alpha = if (left != null && left == text()?.layoutInput?.text) 0f else 1f
-    }
-}
+/** Mark a plain editor's [text] without its padding and hide it once it takes off. */
+fun Modifier.sendSource(motion: SendMotion?, text: () -> TextLayoutResult?): Modifier =
+    if (motion == null) this
+    else
+        onPlaced {
+            motion.source = it
+            motion.sourceText = text
+        }
+            .graphicsLayer {
+                val left = motion.flight?.departure?.text?.layoutInput?.text
+                alpha = if (left != null && left == text()?.layoutInput?.text) 0f else 1f
+            }
 
 /** The empty editor's hint, which waits until the text on its way out has cleared it. */
 fun Modifier.sendHint(motion: SendMotion?): Modifier =
