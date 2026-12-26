@@ -3,9 +3,7 @@
 package ai.okou.android.settings
 
 import ai.okou.android.*
-import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
-import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.httpError
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.auth.WorkspaceIdentity
@@ -56,6 +54,7 @@ private fun TestScope.proactiveModel(
     identity: WorkspaceIdentity = api.identity,
     scope: CoroutineScope = backgroundScope,
     authorized: () -> Boolean = { true },
+    onSessionFailure: (Exception) -> Unit = {},
     notice: (Notice) -> Unit = {},
 ) =
     ProactiveSettingsModel(
@@ -64,13 +63,41 @@ private fun TestScope.proactiveModel(
         identity,
         cache,
         authorized,
-        {},
+        onSessionFailure,
         notice,
         clock = TimeSource.Monotonic,
     )
 
 private suspend fun ProactiveSettingOwner.awaitConfirmed(enabled: Boolean) = state.first {
     it.choice == null && it.confirmed?.matches(enabled) == true
+}
+
+private suspend fun TestScope.withControlledReads(
+    beforeRead: suspend () -> String,
+    identity: WorkspaceIdentity =
+        WorkspaceIdentity("https://example.test", "member", "session", "workspace"),
+    block: suspend (ProactiveSettingsModel) -> Unit,
+) {
+    ApiTransport(
+            identity.apiOrigin.toHttpUrl(),
+            tokens = { beforeRead() },
+            version = "0.1.0",
+            dispatcher = StandardTestDispatcher(testScheduler),
+        )
+        .use { transport ->
+            val model =
+                ProactiveSettingsModel(
+                    this,
+                    ProactivePreferencesService(transport),
+                    identity,
+                    cache = null,
+                    authorized = { true },
+                    onSessionFailure = { throw it },
+                    notice = {},
+                    clock = TimeSource.Monotonic,
+                )
+            block(model)
+        }
 }
 
 class ProactiveSettingsModelTest {
@@ -126,97 +153,86 @@ class ProactiveSettingsModelTest {
     private fun TestScope.nextNotice(notices: MutableStateFlow<List<Notice>>) =
         async(start = CoroutineStart.UNDISPATCHED) { notices.first { it.isNotEmpty() }.single() }
 
-    private fun TestScope.preference(
-        setting: Setting = Setting.MorningBrief,
-        onSessionFailure: (Exception) -> Unit = { throw it },
-        read: suspend () -> ProactivePreference,
-    ) =
-        ProactiveSettingOwner(
-            setting,
-            this,
-            read,
-            writePreference = { error("Unexpected write") },
-            identity = WorkspaceIdentity("https://example.test", "member", "session", "workspace"),
-            cache = null,
-            authorized = { true },
-            onSessionFailure = onSessionFailure,
-            onConfirmedWrite = {},
-            clock = TimeSource.Monotonic,
-            reportSaveFailure = { error("Unexpected write failure") },
-        )
+    @Test
+    fun preferenceRetryConsumesEarlierRefreshButKeepsOneAfterDispatch() =
+        withProactive { api, fixture ->
+            for (late in listOf(false, true)) {
+                val start = testScheduler.currentTime
+                val attempts = mutableListOf<Long>()
+                val held = CompletableDeferred<Unit>()
+                withControlledReads(
+                    beforeRead = {
+                        attempts += testScheduler.currentTime - start
+                        if (attempts.size == 1) throw httpError(503)
+                        if (attempts.size == 2) held.await()
+                        fixture.morningEnabled = attempts.size == 3
+                        "fixture-token"
+                    },
+                    identity = api.identity,
+                ) { model ->
+                    val owner = model.morning
+                    runStep { owner.show() }
+                    advanceAndRun(1_000)
+                    model.refresh()
+                    advanceAndRun(2_500)
+                    if (late) repeat(2) { model.refresh() }
+                    held.complete(Unit)
+                    val settled = owner.awaitConfirmed(late)
+                    val expected = if (late) listOf(0L, 3_000L, 3_500L) else listOf(0L, 3_000L)
+                    assertEquals(expected, attempts)
+                    assertNull(settled.initialReadStartedAt)
+                }
+            }
+        }
 
     @Test
-    fun preferenceRetryConsumesEarlierRefreshButKeepsOneAfterDispatch() = runTest {
-        for (late in listOf(false, true)) {
-            val start = testScheduler.currentTime
-            val attempts = mutableListOf<Long>()
-            val held = CompletableDeferred<Unit>()
-            val owner = preference {
-                attempts += testScheduler.currentTime - start
-                if (attempts.size == 1) throw httpError(503)
-                if (attempts.size == 2) held.await()
-                ProactivePreference(attempts.size == 3, ProactiveStatus.Enabled, false)
-            }
+    fun pendingPreferenceRefreshCannotRestartRateLimitBudget() = runTest {
+        val attempts = mutableListOf<Long>()
+        withControlledReads({
+            attempts += testScheduler.currentTime
+            throw httpError(429, retryAfter = 9)
+        }) { model ->
+            val owner = model.morning
             runStep { owner.show() }
+            val started = checkNotNull(owner.ui.initialReadStartedAt)
             advanceAndRun(1_000)
-            owner.refresh()
-            advanceAndRun(2_500)
-            if (late) repeat(2) { owner.refresh() }
-            settleAfter { held.complete(Unit) }
-            val expected = if (late) listOf(0L, 3_000L, 3_500L) else listOf(0L, 3_000L)
-            assertEquals(expected, attempts)
-            assertEquals(late, owner.ui.enabled)
+            model.refresh()
+            advanceAndRun(8_000)
+            assertEquals(started, owner.ui.initialReadStartedAt)
+            advanceUntilIdle()
+            assertEquals(listOf(0L, 9_000L, 18_000L), attempts)
+            assertTrue(owner.ui.readFailed)
             assertNull(owner.ui.initialReadStartedAt)
         }
     }
 
     @Test
-    fun pendingPreferenceRefreshCannotRestartRateLimitBudget() = runTest {
-        val attempts = mutableListOf<Long>()
-        val owner = preference {
-            attempts += testScheduler.currentTime
-            throw httpError(429, retryAfter = 9)
-        }
-        runStep { owner.show() }
-        val started = checkNotNull(owner.ui.initialReadStartedAt)
-        advanceAndRun(1_000)
-        owner.refresh()
-        advanceAndRun(8_000)
-        assertEquals(started, owner.ui.initialReadStartedAt)
-        advanceUntilIdle()
-        assertEquals(listOf(0L, 9_000L, 18_000L), attempts)
-        assertTrue(owner.ui.readFailed)
-        assertNull(owner.ui.initialReadStartedAt)
-    }
-
-    @Test
-    fun preferenceDenialClearsConfirmationAndDropsPendingRefresh() = runTest {
-        val update = ApiFailure.UpdateRequired(RequiredUpdate("1.0.0"))
-        for (failure in listOf(httpError(401), httpError(403), httpError(404), update)) {
-            val reported = mutableListOf<Exception>()
-            val held = CompletableDeferred<Unit>()
-            var attempts = 0
-            val owner =
-                preference(Setting.Suggestions, onSessionFailure = { reported += it }) {
-                    if (++attempts == 1) ProactivePreference(true, ProactiveStatus.Enabled, false)
-                    else {
-                        held.await()
-                        throw failure
-                    }
+    fun preferenceDenialClearsConfirmationAndDropsPendingRefresh() {
+        for (status in listOf(401, 403, 404, 426)) {
+            withProactive { api, fixture ->
+                val reported = mutableListOf<Exception>()
+                val model = proactiveModel(api, onSessionFailure = { reported += it })
+                val owner = model.suggestions
+                owner.show()
+                owner.awaitConfirmed(false)
+                fixture.sourcesReadStatus = status
+                val feed = BlockingGate()
+                val schedule = BlockingGate()
+                fixture.beforeSourcesReadResponse = feed::block
+                fixture.beforeSuggestionsReadResponse = schedule::block
+                releaseLatches(feed.release, schedule.release) {
+                    model.refresh()
+                    feed.awaitStarted()
+                    schedule.awaitStarted()
+                    model.refresh()
+                    val denied = feed.release.signalAndAwait { owner.state.first { it.hidden } }
+                    assertNull(denied.confirmed)
+                    assertEquals(2, fixture.readCount("feed-sources"))
+                    if (status == 401 || status == 426)
+                        assertTrue(reported.single().isWorkspaceSessionFailure())
+                    else assertTrue(reported.isEmpty())
                 }
-            runStep { owner.show() }
-            assertTrue(owner.ui.canChoose)
-            runStep { owner.refresh() }
-            advanceAndRun(1_000)
-            owner.refresh()
-            settleAfter { held.complete(Unit) }
-            assertEquals(2, attempts)
-            assertNull(owner.ui.confirmed)
-            assertTrue(owner.ui.hidden)
-            assertEquals(
-                if (failure.isWorkspaceSessionFailure()) listOf(failure) else emptyList(),
-                reported,
-            )
+            }
         }
     }
 
@@ -517,37 +533,10 @@ class ForYouSourceSettingsTest {
         assertEquals(1, fixture.reads.count { it == "feed-sources" })
     }
 
-    private fun TestScope.withFailingSources(
-        read: suspend () -> Nothing,
-        block: (ProactiveSettingsModel) -> Unit,
-    ) {
-        val identity = WorkspaceIdentity("https://example.test", "member", "session", "workspace")
-        ApiTransport(
-                identity.apiOrigin.toHttpUrl(),
-                tokens = { read() },
-                version = "0.1.0",
-                dispatcher = StandardTestDispatcher(testScheduler),
-            )
-            .use { transport ->
-                val model =
-                    ProactiveSettingsModel(
-                        this,
-                        ProactivePreferencesService(transport),
-                        identity,
-                        cache = null,
-                        authorized = { true },
-                        onSessionFailure = { throw it },
-                        notice = {},
-                        clock = TimeSource.Monotonic,
-                    )
-                block(model)
-            }
-    }
-
     @Test
     fun refreshDuringSharedBackoffKeepsLaterRowsOnTheSameRetrySchedule() = runTest {
         val attempts = mutableListOf<Long>()
-        withFailingSources({
+        withControlledReads({
             attempts += testScheduler.currentTime
             throw httpError(429, retryAfter = 9)
         }) { model ->
@@ -570,7 +559,7 @@ class ForYouSourceSettingsTest {
     fun refreshDuringTheSharedRetryDoesNotStartAParallelRequestForALaterRow() = runTest {
         val attempts = mutableListOf<Long>()
         val retry = CompletableDeferred<Unit>()
-        withFailingSources({
+        withControlledReads({
             attempts += testScheduler.currentTime
             if (attempts.size == 2) retry.await()
             throw httpError(429, retryAfter = 9)
@@ -595,7 +584,7 @@ class ForYouSourceSettingsTest {
     fun denialOfTheSharedRequestStopsRowsJoiningAfterRefresh() = runTest {
         var attempts = 0
         val held = CompletableDeferred<Unit>()
-        withFailingSources({
+        withControlledReads({
             attempts++
             held.await()
             throw httpError(403)
@@ -606,6 +595,9 @@ class ForYouSourceSettingsTest {
             model.refresh()
             runStep { late.show() }
             settleAfter { held.complete(Unit) }
+            val afterDenial = model[Setting.SystemUpdates]
+            runStep { afterDenial.show() }
+            assertTrue(afterDenial.state.value.readFailed)
             assertEquals(1, attempts)
             assertTrue(first.state.value.readFailed)
             assertTrue(late.state.value.readFailed)
@@ -616,7 +608,7 @@ class ForYouSourceSettingsTest {
     fun feedDenialStopsTheSuggestionsScheduleDuringBackoff() = runTest {
         val held = CompletableDeferred<Unit>()
         var attempts = 0
-        withFailingSources({
+        withControlledReads({
             if (++attempts == 1) {
                 held.await()
                 throw httpError(403)
@@ -1080,20 +1072,13 @@ class ProactiveFeedAccessTest {
             offers.awaitConfirmed(true)
             suggestions.awaitConfirmed(false)
 
-            withGate(
-                attach = { schedule ->
-                    api.interceptCommandPath("/api/preferences/proactive-suggestions", "GET") {
-                        schedule.block()
-                        null
-                    }
-                },
-            ) { schedule ->
+            withGate(attach = { fixture.beforeSuggestionsReadResponse = it::block }) { schedule ->
                 fixture.offers = false
                 model.refresh()
                 schedule.awaitStarted()
                 offers.awaitConfirmed(false)
 
-                // Only Offers has joined the next feed snapshot when it is denied.
+                // The older schedule is still held when the next feed read loses access.
                 fixture.sourcesReadStatus = 403
                 model.refresh()
                 val _ = offers.state.first { it.readFailed }
@@ -1103,6 +1088,25 @@ class ProactiveFeedAccessTest {
                 assertNull(suggestions.state.value.choice)
             }
         }
+
+    @Test
+    fun anEarlierFeedFailureCannotMaskScheduleAccessLoss() = withProactive { api, fixture ->
+        val model = proactiveModel(api)
+        val suggestions = model.suggestions
+        suggestions.show()
+        suggestions.awaitConfirmed(false)
+
+        fixture.suggestionsEligible = false
+        fixture.sourcesReadStatus = 400
+        withGate(attach = { fixture.beforeSuggestionsReadResponse = it::block }) { schedule ->
+            model.refresh()
+            schedule.awaitStarted()
+            val stale = suggestions.state.first { it.readFailed }
+            assertTrue(stale.canChoose)
+        }
+        val denied = suggestions.state.first { it.hidden }
+        assertNull(denied.confirmed)
+    }
 
     @Test fun failedSaveCannotRestoreARevokedSource() = checkSaveDuringDenial(400)
 
@@ -1180,5 +1184,92 @@ class ProactiveFeedAccessTest {
                 assertEquals(2, fixture.reads.count { it == "feed-sources" })
             }
         }
+    }
+}
+
+class ProactiveSuggestionsRefreshTest {
+    @get:Rule val temporary = TemporaryFolder()
+
+    @Test
+    fun failedScheduleRefreshKeepsOnlyTheLastConfirmedPair() = withProactive { api, fixture ->
+        val file = temporary.newFolder().resolve("settings.preferences_pb")
+        val cache = WorkspaceSettingsCache.create(backgroundScope) { file }
+        val model = proactiveModel(api, cache)
+        val suggestions = model.suggestions
+        val whatsNew = model[Setting.WhatsNew]
+        suggestions.show()
+        whatsNew.show()
+        val original = checkNotNull(suggestions.awaitConfirmed(false).confirmed)
+        whatsNew.awaitConfirmed(true)
+
+        val feed = BlockingGate()
+        val schedule = BlockingGate()
+        val retry = BlockingGate()
+        fixture.beforeSourcesReadResponse = feed::block
+        fixture.beforeSuggestionsReadResponse = schedule::block
+        releaseLatches(feed.release, schedule.release, retry.release) {
+            model.refresh()
+            feed.awaitStarted()
+            schedule.awaitStarted()
+            fixture.cardsEnabled = true
+            fixture.whatsNew = false
+            fixture.readStatus = 503
+            fixture.beforeSuggestionsReadResponse = retry::block
+            model.refresh()
+            feed.release.countDown()
+            schedule.release.countDown()
+            retry.awaitStarted()
+            whatsNew.awaitConfirmed(false)
+            assertEquals(original, suggestions.state.value.confirmed)
+        }
+
+        val failed = suggestions.state.first { it.readFailed }
+        assertEquals(original, failed.confirmed)
+        assertEquals(
+            original,
+            cache
+                .load(api.identity, Setting.Suggestions.cacheKey, ProactivePreference.serializer())
+                ?.value,
+        )
+        assertEquals(3, fixture.reads.count { it == "feed-sources" })
+        assertEquals(5, fixture.reads.count { it == "suggestions" })
+    }
+
+    @Test
+    fun resumingDuringASavePairsTheNewFeedWithANewSchedule() = withProactive { api, fixture ->
+        val suggestions = coroutineScope {
+            val model = proactiveModel(api, scope = this)
+            val offers = model[Setting.Offers]
+            model.show()
+            offers.awaitConfirmed(true)
+            model.suggestions.awaitConfirmed(false)
+
+            val save = BlockingGate()
+            val feed = BlockingGate()
+            val schedule = BlockingGate()
+            fixture.beforeSourceWriteResponse = { save.block() }
+            fixture.beforeSourcesReadResponse = feed::block
+            fixture.beforeSuggestionsReadResponse = schedule::block
+            releaseLatches(save.release, feed.release, schedule.release) {
+                offers.choose(false)
+                save.awaitStarted()
+                model.hidePage()
+                model.show()
+                feed.awaitStarted()
+                schedule.awaitStarted()
+                // The old GETs saw both channels off. The next pair sees both on.
+                fixture.cardsEnabled = true
+                fixture.suggestionsEnabled = true
+                save.release.signalAndAwait { offers.awaitConfirmed(false) }
+            }
+            model.suggestions
+        }
+        val settled = suggestions.state.value
+        assertEquals(true, settled.confirmed?.enabled)
+        assertEquals(true, settled.confirmed?.cardsEnabled)
+        assertFalse(settled.readFailed)
+        assertEquals(3, fixture.reads.count { it == "feed-sources" })
+        assertEquals(3, fixture.reads.count { it == "suggestions" })
+        assertEquals(listOf(Setting.Offers to false), fixture.writes)
     }
 }

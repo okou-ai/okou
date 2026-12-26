@@ -7,6 +7,7 @@ import ai.okou.android.api.CoalescedWriteAttempt
 import ai.okou.android.api.attemptCoalescedWrite
 import ai.okou.android.api.definitivelyRejectedWrite
 import ai.okou.android.api.generated.settings.ForYouSources
+import ai.okou.android.api.generated.settings.ProactiveSuggestionsPreference
 import ai.okou.android.api.isAuthorizationLostOrNotFound
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.auth.WorkspaceIdentity
@@ -14,7 +15,6 @@ import ai.okou.android.markContentReadStart
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -56,39 +56,29 @@ private val ProactiveSetting.failureNotice: SettingsNotice
 
 /** Independently writable preferences, owned by the authorized workspace. */
 class ProactiveSettingsModel(
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
     service: ProactivePreferencesService,
     identity: WorkspaceIdentity,
     cache: WorkspaceSettingsCache?,
     private val authorized: () -> Boolean,
-    onSessionFailure: (Exception) -> Unit,
+    private val onSessionFailure: (Exception) -> Unit,
     notice: (SettingsNotice) -> Unit,
     nowMillis: () -> Long = System::currentTimeMillis,
     onFeedSourcesChanged: () -> Unit = {},
     clock: TimeSource = MemorySnapshotClock,
 ) {
-    private val feedSources =
-        ProactiveFeedSourcesRead(scope, authorized, service::readFeedSources) { saved, error ->
-            val sessionLost = error.isWorkspaceSessionFailure()
-            for (setting in ProactiveSetting.entries) {
-                if (setting.usesFeedSources)
-                    this[setting].revokeFeedAccess(
-                        keepConfirmation = !sessionLost && setting in saved,
-                    )
-            }
-            if (sessionLost) onSessionFailure(error)
-        }
     private val settings =
         ProactiveSetting.entries.associateWith { setting ->
             ProactiveSettingOwner(
                 setting,
                 scope,
-                readPreference = { service.read(setting) { feedSources.read(setting) } },
+                startRead = { read(setting) },
+                cancelRead = { cancelRead(setting) },
                 writePreference = { enabled ->
                     try {
-                        service.update(setting, enabled).also { feedSources.invalidate(setting) }
+                        service.update(setting, enabled).also { invalidateFeed(setting) }
                     } catch (error: ApiFailure) {
-                        feedSources.invalidate(setting, error)
+                        invalidateFeed(setting, error)
                         throw error
                     }
                 },
@@ -99,7 +89,6 @@ class ProactiveSettingsModel(
                 nowMillis,
                 onConfirmedWrite = onFeedSourcesChanged,
                 clock = clock,
-                refreshCovered = { feedSources.covers(setting) },
             ) {
                 notice(setting.failureNotice)
             }
@@ -109,121 +98,209 @@ class ProactiveSettingsModel(
 
     operator fun get(setting: ProactiveSetting): ProactiveSettingOwner = settings.getValue(setting)
 
+    // One retry budget per endpoint. All three retire session failures after clearing the row
+    // state.
+    private fun <T : Any> reader(
+        read: suspend () -> T,
+        onSuccess: (T) -> Unit,
+        onFailure: (Exception, Boolean) -> Unit,
+    ) =
+        CoalescedRead(
+            scope = scope,
+            canRead = authorized,
+            read = read,
+            onSuccess = onSuccess,
+            isAccessDenied = Throwable::isAuthorizationLostOrNotFound,
+            onFailure = { error, denied ->
+                onFailure(error, denied)
+                if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
+            },
+        )
+
+    private val morningRead =
+        reader(service::readMorningBrief, morningBrief::publish) { _, denied ->
+            morningBrief.failRead(denied)
+        }
+
+    private var schedule: ProactiveSuggestionsPreference? = null
+    private var cardsEnabled: Boolean? = null
+    private val scheduleRead =
+        reader(service::readSuggestionsSchedule, ::receiveSchedule) { _, denied ->
+            waitingForFeed.remove(ProactiveSetting.Suggestions)
+            cardsEnabled = null
+            suggestions.failRead(denied)
+        }
+
+    // A late cache restore joins the same request or consumes its settled result.
+    private val waitingForFeed = mutableSetOf<ProactiveSetting>()
+    private val savedSinceDispatch = mutableSetOf<ProactiveSetting>()
+    private var feedResult: Result<ForYouSources>? = null
+    private var feedInvalidated = false
+    private val feed =
+        reader(
+            read = {
+                feedInvalidated = false
+                savedSinceDispatch.clear()
+                service.readFeedSources()
+            },
+            onSuccess = ::receiveFeed,
+            onFailure = { error, denied ->
+                if (denied) revokeFeed(error) else finishFeed(Result.failure(error))
+            },
+        )
+
     fun show() {
         settings.values.forEach { it.show() }
     }
 
     fun hidePage() {
         settings.values.forEach { it.hidePage() }
-        feedSources.cancel()
+        clearFeed()
     }
 
     fun leaveSettings() {
         settings.values.forEach { it.leaveSettings() }
-        feedSources.cancel()
+        clearFeed()
     }
 
     fun refresh() {
-        feedSources.refresh()
+        feedResult = null
+        if (feed.running) {
+            savedSinceDispatch.clear()
+            feed.refresh()
+        }
         settings.values.forEach { it.refresh() }
     }
 
     fun synchronizeAfterSessionFailure() {
         settings.values.forEach { it.synchronizeAfterSessionFailure() }
-        if (!authorized()) feedSources.cancel()
-    }
-}
-
-/** The page owns one feed retry budget across independent row reads and writes. */
-private class ProactiveFeedSourcesRead(
-    scope: CoroutineScope,
-    authorized: () -> Boolean,
-    load: suspend () -> ForYouSources,
-    onDenied: (Set<ProactiveSetting>, Exception) -> Unit,
-) {
-    // Only the shared reader retries feed failures. Row retries are for the schedule request.
-    private class FeedReadFailed(cause: Exception) : Exception(cause)
-
-    // A write retires the snapshot for new readers. Rows already waiting on this refresh
-    // can still use the same result, including when Suggestions retries its schedule.
-    private class Snapshot {
-        val result = CompletableDeferred<ForYouSources>()
-        val consumers = mutableSetOf<ProactiveSetting>()
-        val independentSaves = mutableSetOf<ProactiveSetting>()
-        var invalidated = false
+        if (!authorized()) clearFeed()
     }
 
-    private var current: Snapshot? = null
-    private val reader =
-        CoalescedRead(
-            scope = scope,
-            canRead = authorized,
-            read = {
-                // A retry dispatched after a write also satisfies readers arriving after the write.
-                val snapshot = checkNotNull(current)
-                snapshot.invalidated = false
-                snapshot.independentSaves.clear()
-                load()
-            },
-            onSuccess = ::publish,
-            isAccessDenied = Throwable::isAuthorizationLostOrNotFound,
-            onFailure = { error, denied ->
-                // Access applies to the whole feed, even when a schedule or save is keeping
-                // a row off this snapshot. Only newer confirmed writes supersede this read.
-                val snapshot = checkNotNull(current)
-                if (denied) onDenied(snapshot.independentSaves, error)
-                snapshot.result.completeExceptionally(if (denied) error else FeedReadFailed(error))
-            },
-            onFinish = { current?.result?.cancel() },
-        )
+    private fun read(setting: ProactiveSetting) {
+        if (setting == ProactiveSetting.MorningBrief) {
+            morningRead.refresh()
+            return
+        }
+        val result = feedResult
+        result?.exceptionOrNull()?.let { error ->
+            this[setting].failRead(error.isAuthorizationLostOrNotFound())
+            return
+        }
 
-    private fun publish(sources: ForYouSources) {
-        if (!reader.pending) current?.result?.complete(sources)
+        // A post-write join can move existing readers onto a later feed dispatch.
+        // Start both halves of Suggestions together whenever its target feed changes.
+        val needsRefresh = feedInvalidated && !feed.pending
+        val moveSuggestions = needsRefresh && ProactiveSetting.Suggestions in waitingForFeed
+        if (result == null) waitingForFeed.add(setting)
+        if (setting == ProactiveSetting.Suggestions || moveSuggestions) {
+            schedule = null
+            cardsEnabled = null
+            scheduleRead.refresh()
+        }
+        when {
+            result != null -> deliver(setting, result)
+            needsRefresh -> feed.refresh()
+            else -> feed.join()
+        }
     }
 
-    fun invalidate(setting: ProactiveSetting, error: ApiFailure? = null) {
+    private fun receiveSchedule(value: ProactiveSuggestionsPreference) {
+        if (scheduleRead.pending) return
+        schedule = value
+        publishSuggestions()
+    }
+
+    private fun publishSuggestions() {
+        val current = schedule ?: return
+        val cards = cardsEnabled ?: return
+        suggestions.publish(current.toPreference(cards))
+        schedule = null
+        cardsEnabled = null
+    }
+
+    private fun receiveFeed(sources: ForYouSources) {
+        if (!feed.pending) finishFeed(Result.success(sources))
+    }
+
+    private fun finishFeed(result: Result<ForYouSources>) {
+        if (!feedInvalidated) feedResult = result
+        for (setting in waitingForFeed) deliver(setting, result)
+        waitingForFeed.clear()
+    }
+
+    private fun deliver(setting: ProactiveSetting, result: Result<ForYouSources>) {
+        val sources = result.getOrNull()
+        if (sources == null) {
+            // The schedule may still report that this account is no longer eligible.
+            this[setting].failRead(denied = false)
+            return
+        }
+        when (setting) {
+            ProactiveSetting.Suggestions -> {
+                cardsEnabled = sources.suggestions
+                publishSuggestions()
+            }
+            ProactiveSetting.WhatsNew ->
+                this[setting].publish(sources.whatsNew.toSourcePreference())
+            ProactiveSetting.Offers -> this[setting].publish(sources.offers.toSourcePreference())
+            ProactiveSetting.SystemUpdates ->
+                this[setting].publish(sources.systemUpdates.toSourcePreference())
+            ProactiveSetting.MorningBrief -> error("Morning Brief does not use the feed")
+        }
+    }
+
+    private fun revokeFeed(error: Exception) {
+        feedResult = Result.failure(error)
+        val sessionLost = error.isWorkspaceSessionFailure()
+        // This also reaches rows waiting for their schedule or save. Only a newer
+        // independent confirmation can supersede access loss on an older request.
+        for (setting in ProactiveSetting.entries) {
+            if (setting.usesFeedSources)
+                this[setting].revokeFeedAccess(!sessionLost && setting in savedSinceDispatch)
+        }
+    }
+
+    private fun cancelRead(setting: ProactiveSetting): Boolean {
+        if (setting == ProactiveSetting.MorningBrief) {
+            val pending = morningRead.pending
+            morningRead.cancel()
+            return pending
+        }
+        val pending = waitingForFeed.remove(setting) && feed.pending
+        if (setting != ProactiveSetting.Suggestions) return pending
+        val schedulePending = scheduleRead.pending
+        scheduleRead.cancel()
+        schedule = null
+        cardsEnabled = null
+        return pending || schedulePending
+    }
+
+    private fun invalidateFeed(setting: ProactiveSetting, error: ApiFailure? = null) {
         if (!setting.usesFeedSources) return
-        val snapshot = current ?: return
-        snapshot.invalidated = true
-        snapshot.consumers.remove(setting)
-        if (error == null) snapshot.independentSaves.add(setting)
-        else if (error.isAuthorizationLostOrNotFound() && snapshot.consumers.isEmpty()) cancel()
+        feedResult = null
+        if (!feed.running) return
+        feedInvalidated = true
+        if (error == null) savedSinceDispatch.add(setting)
+        else if (error.isAuthorizationLostOrNotFound() && waitingForFeed.isEmpty()) clearFeed()
     }
 
-    fun covers(setting: ProactiveSetting) =
-        !reader.pending && current?.consumers?.contains(setting) == true
-
-    fun refresh() {
-        if (reader.running) {
-            // A new page refresh includes rows that have finished saving.
-            current?.independentSaves?.clear()
-            reader.refresh()
-        } else current = null
-    }
-
-    suspend fun read(setting: ProactiveSetting): ForYouSources {
-        val previous = current
-        val needsRead = previous == null || previous.invalidated && setting !in previous.consumers
-        val snapshot =
-            if (previous == null || needsRead && previous.result.isCompleted)
-                Snapshot().also { current = it }
-            else previous
-        snapshot.consumers.add(setting)
-        if (needsRead) reader.refresh()
-        return snapshot.result.await()
-    }
-
-    fun cancel() {
-        reader.cancel()
-        current = null
+    private fun clearFeed() {
+        feed.cancel()
+        feedResult = null
+        waitingForFeed.clear()
+        savedSinceDispatch.clear()
+        feedInvalidated = false
     }
 }
 
 /** Serializes one preference while siblings continue to read and write. */
-class ProactiveSettingOwner(
+class ProactiveSettingOwner
+internal constructor(
     private val setting: ProactiveSetting,
     private val scope: CoroutineScope,
-    private val readPreference: suspend () -> ProactivePreference,
+    private val startRead: () -> Unit,
+    private val cancelRead: () -> Boolean,
     private val writePreference: suspend (Boolean) -> ProactivePreference,
     private val identity: WorkspaceIdentity,
     private val cache: WorkspaceSettingsCache?,
@@ -232,7 +309,6 @@ class ProactiveSettingOwner(
     private val nowMillis: () -> Long = System::currentTimeMillis,
     private val onConfirmedWrite: () -> Unit,
     private val clock: TimeSource = MemorySnapshotClock,
-    private val refreshCovered: () -> Boolean = { false },
     private val reportSaveFailure: () -> Unit,
 ) {
     private enum class WriteOutcome {
@@ -248,38 +324,7 @@ class ProactiveSettingOwner(
     private var restored = false
     private var refreshAfterWrite = false
     private var writing: Job? = null
-    private val reader =
-        CoalescedRead(
-            scope = scope,
-            canRead = { visible && authorized() && writing == null },
-            read = {
-                restore()
-                val current = mutable.value
-                if (current.confirmed == null && current.initialReadStartedAt == null) {
-                    mutable.value =
-                        current.copy(
-                            readFailed = false,
-                            initialReadStartedAt = markContentReadStart(clock),
-                        )
-                }
-                requireCurrent()
-                readPreference()
-            },
-            onSuccess = ::publish,
-            isAccessDenied = Throwable::isAuthorizationLostOrNotFound,
-            onFailure = { error, denied ->
-                if (denied) discardConfirmation()
-                else
-                    mutable.value =
-                        mutable.value.copy(readFailed = true, initialReadStartedAt = null)
-                if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
-            },
-            onFinish = {
-                val current = mutable.value
-                if (current.initialReadStartedAt != null)
-                    mutable.value = current.copy(initialReadStartedAt = null)
-            },
-        )
+    private var restoring: Job? = null
 
     fun show() {
         if (visible) return
@@ -291,7 +336,7 @@ class ProactiveSettingOwner(
         if (!visible) return
         visible = false
         refreshAfterWrite = false
-        reader.cancel()
+        stopRead()
     }
 
     fun leaveSettings() {
@@ -301,7 +346,30 @@ class ProactiveSettingOwner(
 
     fun refresh() {
         if (!authorized() || !visible) return
-        if (writing != null) refreshAfterWrite = true else reader.refresh()
+        if (writing != null) {
+            refreshAfterWrite = true
+            return
+        }
+        if (!restored && cache != null) {
+            if (restoring?.isActive == true) return
+            restoring = scope.launch {
+                val saved = cache.load(identity, setting.cacheKey, ProactivePreference.serializer())
+                requireCurrent()
+                restored = true
+                mutable.value = mutable.value.copy(confirmed = saved?.value)
+                refresh()
+            }
+            return
+        }
+        val current = mutable.value
+        if (current.confirmed == null && current.initialReadStartedAt == null) {
+            mutable.value =
+                current.copy(
+                    readFailed = false,
+                    initialReadStartedAt = markContentReadStart(clock),
+                )
+        }
+        startRead()
     }
 
     fun choose(enabled: Boolean) {
@@ -314,19 +382,23 @@ class ProactiveSettingOwner(
                 state.choice == null && state.confirmed?.matches(enabled) == true
         )
             return
-        // A shared feed retry can already have consumed the row's queued refresh.
-        if (reader.pending && !refreshCovered()) refreshAfterWrite = true
-        reader.cancel()
+        if (stopRead()) refreshAfterWrite = true
         mutable.value = state.copy(choice = ProactiveChoice(enabled, visit))
         submitChanges()
     }
 
-    private suspend fun restore() {
-        if (restored) return
-        val saved = cache?.load(identity, setting.cacheKey, ProactivePreference.serializer())
-        requireCurrent()
-        restored = true
-        mutable.value = mutable.value.copy(confirmed = saved?.value)
+    private fun stopRead(): Boolean {
+        restoring?.cancel()
+        restoring = null
+        val current = mutable.value
+        if (current.initialReadStartedAt != null)
+            mutable.value = current.copy(initialReadStartedAt = null)
+        return cancelRead()
+    }
+
+    internal fun failRead(denied: Boolean) {
+        if (denied) discardConfirmation()
+        else mutable.value = mutable.value.copy(readFailed = true, initialReadStartedAt = null)
     }
 
     private fun submitChanges() {
@@ -416,7 +488,7 @@ class ProactiveSettingOwner(
             error.status == 409 &&
             error.code == "MORNING_BRIEF_STATE_CONFLICT"
 
-    private fun publish(value: ProactivePreference) {
+    internal fun publish(value: ProactivePreference) {
         mutable.value =
             mutable.value.copy(
                 confirmed = value,
@@ -447,7 +519,7 @@ class ProactiveSettingOwner(
 
     internal fun revokeFeedAccess(keepConfirmation: Boolean) {
         refreshAfterWrite = false
-        reader.cancel()
+        stopRead()
         // Discard queued choices and retries. A dispatched save can still confirm its own value.
         if (!keepConfirmation) discardConfirmation()
     }
@@ -472,7 +544,7 @@ class ProactiveSettingOwner(
     fun synchronizeAfterSessionFailure() {
         if (authorized()) return
         refreshAfterWrite = false
-        reader.cancel()
+        stopRead()
         val retiringWrite = writing
         writing = null
         clearPendingChoice()

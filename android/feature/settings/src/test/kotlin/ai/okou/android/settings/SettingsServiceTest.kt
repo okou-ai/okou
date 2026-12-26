@@ -175,14 +175,16 @@ class SettingsServiceTest {
             server.enqueueJson(USER_PREFERENCES_JSON, USER_PREFERENCES_DARK_JSON)
 
             val proactive = service.proactivePreferences
-            val brief = proactive.read(ProactiveSetting.MorningBrief, proactive::readFeedSources)
+            val brief = proactive.readMorningBrief()
             assertEquals(ProactiveStatus.Enabled, brief.status)
             val actualStatus = proactive.update(ProactiveSetting.MorningBrief, false).status
             assertEquals(ProactiveStatus.Paused, actualStatus)
             val feedSources = proactive.readFeedSources()
             assertTrue(feedSources.suggestions)
-            val suggestions = proactive.read(ProactiveSetting.Suggestions) { feedSources }
+            val suggestions =
+                proactive.readSuggestionsSchedule().toPreference(feedSources.suggestions)
             assertEquals(true, suggestions.cardsEnabled)
+            assertEquals(ProactiveStatus.Enabled, suggestions.status)
             assertEquals(false, proactive.update(ProactiveSetting.Suggestions, false).enabled)
             assertEquals(false, proactive.update(ProactiveSetting.WhatsNew, false).enabled)
 
