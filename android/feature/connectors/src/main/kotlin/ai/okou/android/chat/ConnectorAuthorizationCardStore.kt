@@ -93,6 +93,8 @@ internal constructor(
         override val followup: FollowupState = FollowupState.Idle,
         val review: Review? = null,
         val verifiedConnectionId: String? = null,
+        // Custom changes can use the other identifier even after the review was discarded.
+        internal val alternateChangeKey: String? = null,
     ) : ConnectorCardEntry {
         val action = request.action as Authorization
         val account
@@ -244,19 +246,14 @@ internal constructor(
             return
         book.refreshActive { _, entry ->
             changes.resync ||
+                entry.alternateChangeKey?.let { it in changes.connectorSlugs } == true ||
                 when (val action = entry.action) {
                     is Authorize -> action.slug in changes.connectorSlugs
                     is CustomConnect ->
-                        changes.connectorAccountAccess ||
-                            action.slug in changes.connectorSlugs ||
-                            entry.customConnector?.id?.let {
-                                "custom:${it.lowercase(Locale.ROOT)}" in changes.connectorSlugs
-                            } == true
+                        changes.connectorAccountAccess || action.slug in changes.connectorSlugs
                     is CustomReconnect ->
                         changes.connectorAccountAccess ||
-                            "custom:${action.customConnectorId}" in changes.connectorSlugs ||
-                            entry.customConnector?.slug?.let { it in changes.connectorSlugs } ==
-                                true
+                            "custom:${action.customConnectorId}" in changes.connectorSlugs
                 }
         }
     }
@@ -306,7 +303,18 @@ internal constructor(
             is CustomAuthorization -> {
                 val review = readCustom(target)
                 if (review == null) book.accessLost(id, this)
-                else Entry(request, phase = Phase.Ready, review = review)
+                else
+                    Entry(
+                        request,
+                        phase = Phase.Ready,
+                        review = review,
+                        alternateChangeKey =
+                            when (target) {
+                                is CustomConnect ->
+                                    "custom:${review.connector.id.lowercase(Locale.ROOT)}"
+                                is CustomReconnect -> review.connector.slug
+                            },
+                    )
             }
         }
 

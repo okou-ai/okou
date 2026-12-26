@@ -8,6 +8,7 @@ import ai.okou.android.SuspendGate
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.httpError
+import ai.okou.android.billingConnector
 import ai.okou.android.chat.ConnectorCardPhase as Phase
 import ai.okou.android.chat.ConnectorConversationAction as Action
 import ai.okou.android.connectors.ConnectorAccountPolicyChoice
@@ -216,10 +217,12 @@ internal class ConnectorCardRefreshTest : ConnectorModelTestFixture() {
         assertTrue(cards.policy.entries.value.values.all { it.chosenDuration == null })
     }
 
-    @Test
-    fun denialWhenRetryingAFollowupClearsTheVerifiedAccount() =
+    private fun withAuthorization(
+        check: suspend (ConnectorApiFixture, ConnectorAuthorizationCardStore) -> Unit,
+    ) =
         runTest(timeout = 10.seconds) {
-            withMainModel(StandardTestDispatcher(testScheduler), includeGrantExamples = true) {
+            val main = StandardTestDispatcher(testScheduler)
+            withMainModel(main, transportDispatcher = main, includeGrantExamples = true) {
                 api,
                 model ->
                 val auth =
@@ -231,25 +234,59 @@ internal class ConnectorCardRefreshTest : ConnectorModelTestFixture() {
                         { throw it },
                         backgroundScope,
                     )
-                val action = Action.Authorize(CONNECTOR_MANUAL_EXAMPLE, null)
-                auth.activate("auth", ConnectorConversationRequest("thread", "Continue", action))
-                val ready = auth.entries.first { it["auth"]?.phase == Phase.Ready }
-                assertTrue(auth.openAuthorization("auth", ready.getValue("auth")))
-                model.await { it.detail.data != null && it.accounts.data != null }
-                model.startAuthorization(null, "manual", mapOf("workspace" to "Example workspace"))
-                val failed =
-                    auth.entries
-                        .first { it["auth"]?.followup == FollowupState.Failed }
-                        .getValue("auth")
-                assertNotNull(failed.verifiedConnectionId)
-
-                api.denyAccountReads = true
-                auth.retryFollowup("auth")
-                val denied =
-                    auth.entries.first { it["auth"]?.phase == Phase.Unavailable }.getValue("auth")
-                assertNull(denied.verifiedConnectionId)
-                assertNull(denied.review)
-                assertEquals(1, api.manualRequests.get())
+                check(api, auth)
             }
         }
+
+    @Test
+    fun customCardsCanRecoverByTheOtherConnectorIdentifier() = withAuthorization { api, auth ->
+        val connector = billingConnector("20000000-0000-4000-8000-000000000001")
+        val accountId = "30000000-0000-4000-8000-000000000001"
+        api.addCustomConnector(connector)
+        api.addCustomAccount(accountId, connector.id)
+
+        suspend fun recover(id: String, action: Action, key: String) {
+            auth.activate(id, ConnectorConversationRequest("thread", null, action))
+            val _ = auth.entries.first { it[id]?.phase == Phase.Ready }
+            api.onToken = { throw httpError(403) }
+            auth.onChatChanges(resync)
+            val denied = auth.entries.first { it[id]?.phase == Phase.Unavailable }.getValue(id)
+            assertNull(denied.review)
+
+            api.onToken = null
+            auth.onChatChanges(ChatChanges(connectorSlugs = setOf(key)))
+            val ready = auth.entries.first { it[id]?.phase == Phase.Ready }.getValue(id)
+            assertEquals(accountId, ready.customAccount?.id)
+            auth.deactivate(id)
+        }
+        recover("connect", Action.CustomConnect(connector.slug), "custom:${connector.id}")
+        recover("reconnect", Action.CustomReconnect(connector.id, accountId), connector.slug)
+    }
+
+    @Test
+    fun denialWhenRetryingAFollowupClearsTheVerifiedAccount() = withAuthorization { api, auth ->
+        val action = Action.Authorize(CONNECTOR_MANUAL_EXAMPLE, null)
+        auth.activate("auth", ConnectorConversationRequest("thread", "Continue", action))
+        val ready = auth.entries.first { it["auth"]?.phase == Phase.Ready }
+        assertTrue(auth.openAuthorization("auth", ready.getValue("auth")))
+        val _ =
+            auth.authorization.uiState.first {
+                it.detail.data?.entry?.slug == CONNECTOR_MANUAL_EXAMPLE && it.accounts.data != null
+            }
+        auth.authorization.startAuthorization(
+            null,
+            "manual",
+            mapOf("workspace" to "Example workspace"),
+        )
+        val failed =
+            auth.entries.first { it["auth"]?.followup == FollowupState.Failed }.getValue("auth")
+        assertNotNull(failed.verifiedConnectionId)
+
+        api.denyAccountReads = true
+        auth.retryFollowup("auth")
+        val denied = auth.entries.first { it["auth"]?.phase == Phase.Unavailable }.getValue("auth")
+        assertNull(denied.verifiedConnectionId)
+        assertNull(denied.review)
+        assertEquals(1, api.manualRequests.get())
+    }
 }
