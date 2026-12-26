@@ -241,6 +241,50 @@ internal class ModelUsageUiTest : MainActivityFixture() {
             awaitReopened = { awaitText("Today") },
         )
 
+    private fun assertVerticalOrder(vararg labels: String) {
+        // Measure before scrolling, so even off-screen sections share the same coordinates.
+        val bounds = labels.map { text(it).bounds() }
+        for (i in 1 until labels.size) {
+            assertTrue(
+                "${labels[i - 1]} ${bounds[i - 1]} overlaps or follows ${labels[i]} ${bounds[i]}",
+                bounds[i - 1].bottom <= bounds[i].top,
+            )
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h800dp", fontScale = 2f)
+    fun subscriptionsStackTheWorkspaceNoteAndProvidersWhileLoadingAndAfterArrival() {
+        app.fixture.googleAiLinked = true
+        val accounts = LatchGate()
+        app.transport.interceptCommandPath("/api/me/3rd-party-subscriptions") {
+            accounts.hold(10)
+            null
+        }
+        val note = str(SettingsR.string.settings_accounts_scope, "Workspace A")
+        releaseLatches(accounts.release) {
+            openSettings()
+            awaitLabel("Subscriptions").scrollAndClick()
+            waitMainIdle("Waiting for subscription accounts") { accounts.started.count == 0L }
+            awaitText("Claude")
+            assertVerticalOrder(note, "ChatGPT", "Claude")
+        }
+
+        awaitText("google-work@example.com")
+        assertVerticalOrder(
+            note,
+            "ChatGPT",
+            "personal@example.com",
+            "work@example.com",
+            "Claude",
+            "claude@example.com",
+            "Google AI",
+            "google-personal@example.com",
+            "google-work@example.com",
+        )
+        text("google-work@example.com").scrollAndAssertDisplayed()
+    }
+
     @Test
     fun creditBalanceAndUsageOpenFromOverviewAndMemberBalancesReturnsToBalance() {
         openSettings()
@@ -251,10 +295,21 @@ internal class ModelUsageUiTest : MainActivityFixture() {
         text("Credit balance").clickAndExpect { awaitText("860", substring = true) }
         awaitText("2,400", substring = true)
         awaitText("Member balances")
+        assertVerticalOrder(
+            str(SettingsR.string.settings_credit_scope, "Workspace A"),
+            "Personal usage pack",
+            "Member balances",
+            "Workspace balance",
+        )
         assertSingleTimeFormatReceiver()
 
         text("Member balances").scrollAndClick()
         awaitText("Alex Chen", substring = true)
+        assertVerticalOrder(
+            str(SettingsR.string.settings_credit_member_balances_scope, "Workspace A"),
+            "Alex Chen",
+            "Sam Patel",
+        )
         partialText("Sam Patel").scrollAndAssertDisplayed()
         text("No active usage pack credits").scrollAndAssertDisplayed()
         text("Credit additions (1)").scrollAndClick()

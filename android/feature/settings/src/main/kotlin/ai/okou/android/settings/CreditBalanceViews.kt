@@ -30,6 +30,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -78,7 +79,7 @@ private data class CreditAdditionRowData(
 )
 
 @Composable
-internal fun CreditBalance(
+internal fun ColumnScope.CreditBalance(
     workspace: String,
     state: CreditBalanceState,
     waitingForWorkspace: Boolean,
@@ -124,7 +125,7 @@ internal fun CreditBalance(
 }
 
 @Composable
-internal fun MemberCreditBalancesPage(
+internal fun ColumnScope.MemberCreditBalancesPage(
     workspace: String,
     state: CreditBalanceState,
     waitingForWorkspace: Boolean,
@@ -180,7 +181,7 @@ internal fun MemberCreditBalancesPage(
 }
 
 @Composable
-private fun PersonalUsagePack(
+private fun ColumnScope.PersonalUsagePack(
     member: UsagePackCredits,
     dark: Boolean,
     nowMillis: Long,
@@ -277,7 +278,7 @@ private fun PersonalUsagePack(
 }
 
 @Composable
-private fun WorkspaceBalance(
+private fun ColumnScope.WorkspaceBalance(
     summary: WorkspaceCreditSummary,
     dark: Boolean,
     nowMillis: Long,

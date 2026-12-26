@@ -35,6 +35,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -113,6 +114,17 @@ internal fun WorkspaceSettingsTopBar(
     )
 }
 
+internal typealias SettingsPageContent =
+    @Composable
+    ColumnScope.(
+        SettingsDestination,
+        viewportHeight: Dp,
+        scroll: ScrollState,
+        open: (SettingsDestination) -> Unit,
+        close: () -> Unit,
+        openChat: suspend (String) -> String?,
+    ) -> Unit
+
 @Composable
 internal fun WorkspaceSettingsScreenHost(
     destination: SettingsDestination,
@@ -120,16 +132,7 @@ internal fun WorkspaceSettingsScreenHost(
     backStep: WorkspaceBackStep,
     settingsProgress: @Composable (SettingsDestination) -> Unit,
     settingsActions: @Composable (SettingsDestination) -> Unit,
-    settingsContent:
-        @Composable
-        (
-            SettingsDestination,
-            viewportHeight: Dp,
-            scroll: ScrollState,
-            open: (SettingsDestination) -> Unit,
-            close: () -> Unit,
-            openChat: suspend (String) -> String?,
-        ) -> Unit,
+    settingsContent: SettingsPageContent,
 ) {
     val onBack = { state.actions.back(backStep) }
     if (destination == SettingsDestination.Account) {

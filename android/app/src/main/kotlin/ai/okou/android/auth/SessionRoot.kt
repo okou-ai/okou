@@ -21,6 +21,7 @@ import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsMenuTrigger
+import ai.okou.android.SettingsPageColumn
 import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsScreen
 import ai.okou.android.SettingsSection
@@ -87,6 +88,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -159,7 +161,7 @@ internal fun SessionRoot(
     account: NativeAccount? = null,
     appUpdates: @Composable ((SnackbarHostState) -> Unit)? = null,
     notifications: @Composable (() -> Unit)? = null,
-    pushDiagnostics: @Composable (() -> Unit)? = null,
+    pushDiagnostics: (@Composable ColumnScope.() -> Unit)? = null,
     updateAvailable: Boolean = false,
     incomingShare: IncomingShare? = null,
     consumeIncomingShare: (String) -> IncomingShare? = { null },
@@ -621,7 +623,7 @@ private fun SettingsDestination.belongsToOverviewOrigin(origin: SettingsDestinat
     }
 
 @Composable
-private fun WorkspaceSettingsContent(
+private fun ColumnScope.WorkspaceSettingsContent(
     destination: SettingsDestination,
     viewportHeight: Dp,
     scroll: ScrollState,
@@ -640,7 +642,7 @@ private fun WorkspaceSettingsContent(
     signOut: () -> Unit,
     appUpdates: @Composable ((SnackbarHostState) -> Unit)?,
     notifications: @Composable (() -> Unit)?,
-    pushDiagnostics: @Composable (() -> Unit)?,
+    pushDiagnostics: (@Composable ColumnScope.() -> Unit)?,
     snackbar: SnackbarHostState,
     onFeedbackInOverlay: (Boolean) -> Unit,
     returnFocus: WorkspaceSettingsReturn,
@@ -887,7 +889,7 @@ private fun WorkspaceSettingsContent(
         SettingsDestination.ModelAccounts,
         SettingsDestination.CreditBalance,
         SettingsDestination.MemberCreditBalances ->
-            Box(Modifier.fillMaxWidth().onFocusChanged { pageHasFocus = it.hasFocus }) {
+            SettingsPageColumn(Modifier.onFocusChanged { pageHasFocus = it.hasFocus }) {
                 WorkspaceSettingsDataPage(
                     destination = destination,
                     workspace = workspaceName,
@@ -977,10 +979,7 @@ private fun WorkspaceSettingsContent(
         SettingsDestination.Instructions -> {
             val instructionsOpen = destination == SettingsDestination.Instructions
             val preferenceModel = ready?.preferences
-            Column(
-                Modifier.fillMaxWidth().onFocusChanged { pageHasFocus = it.hasFocus },
-                verticalArrangement = Arrangement.spacedBy(24.dp),
-            ) {
+            SettingsPageColumn(Modifier.onFocusChanged { pageHasFocus = it.hasFocus }) {
                 SettingsScreen(
                     profile = { SettingsProfileCard(account) },
                     appUpdates =

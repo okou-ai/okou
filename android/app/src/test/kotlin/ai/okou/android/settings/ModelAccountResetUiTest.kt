@@ -975,7 +975,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
         WorkspaceSettingsState(accounts = SettingsRead(items.toList()))
 
     @Composable
-    private fun TestModelAccounts(
+    private fun ColumnScope.TestModelAccounts(
         state: WorkspaceSettingsState,
         activateAccount: (String) -> Unit = {},
         resetAccount: (SubItem) -> Unit = {},
