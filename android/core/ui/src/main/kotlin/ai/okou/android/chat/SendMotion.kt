@@ -38,6 +38,7 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -131,12 +132,13 @@ class SendMotion {
     /**
      * Call right before the draft becomes a message. Only a message that is [plainText] flies; one
      * with files, quotes or mentions looks different in its bubble. A send that [opensConversation]
-     * waits for the page its first message creates.
+     * waits for the page its first message creates. A short window shows line breaks as spaces, so
+     * keep the original [singleLineDraft] for the bubble.
      */
-    fun takeOff(plainText: Boolean, opensConversation: Boolean) {
+    fun takeOff(plainText: Boolean, opensConversation: Boolean, singleLineDraft: String? = null) {
         flight =
             SendFlight(
-                if (plainText) departure() else null,
+                if (plainText) departure(singleLineDraft) else null,
                 sourceExpansion,
                 sourceHeight,
                 opensConversation,
@@ -151,7 +153,7 @@ class SendMotion {
         composerCard = card
     }
 
-    private fun departure(): Departure? {
+    private fun departure(singleLineDraft: String?): Departure? {
         val editor = source?.takeIf { it.isAttached } ?: return null
         val text = sourceText?.invoke() ?: return null
         val content = text.layoutInput.text
@@ -182,6 +184,8 @@ class SendMotion {
                 ?.let { it.positionInWindow().y + it.size.height },
             scrollY = if (scrollX == null) scroll.coerceAtMost(text.size.height - height) else 0,
             scrollX = scrollX,
+            multilineText =
+                singleLineDraft?.takeIf { it != content.text }?.let { AnnotatedString(it) },
         )
     }
 
@@ -300,8 +304,11 @@ internal class Departure(
     val scrollY: Int = 0,
     /** Distance from the paragraph's left edge to a horizontally clipped viewport. */
     val scrollX: Int? = null,
+    /** The message before a single-line editor replaced its line breaks with spaces. */
+    val multilineText: AnnotatedString? = null,
 ) {
-    val wrapWidth = if (scrollX == null) bounds.width else text.size.width.toFloat()
+    val wrapWidth =
+        if (scrollX == null || multilineText != null) bounds.width else text.size.width.toFloat()
     private val sentRevision = revision.intValue
 
     // Clearing advances the editor revision even if the next draft has identical text.
@@ -447,7 +454,7 @@ fun SendFlightOverlay(motion: SendMotion) {
         content = {
             if (measured?.reflows == true) {
                 Text(
-                    text = measured.departure.text.layoutInput.text.text,
+                    text = measured.text.layoutInput.text.text,
                     modifier = Modifier.clearAndSetSemantics {},
                     color = ink,
                     style = landingStyle,
@@ -490,15 +497,15 @@ fun SendFlightOverlay(motion: SendMotion) {
                     if (frame.isEmpty) return@drawWithContent
                     if (end != null) drawSendBubble(fill, frame, start, openCard, fraction, path)
 
-                    val scrollX = departure.scrollX
+                    // Keep the editor pixels through the lift. Restored lines wrap in the visible
+                    // width and no longer share the single-line editor's horizontal scroll.
+                    val travel = if (end == null) 0f else sendWidthFraction(fraction, grows)
+                    val target = landing?.takeUnless { it.reflows && travel == 0f }
+                    val scrollX =
+                        if (target != null && departure.multilineText != null) null
+                        else departure.scrollX
                     val cropX = if (scrollX == null) 0f else inset
-                    val x =
-                        frame.left + inset -
-                            when {
-                                scrollX == null -> 0f
-                                end == null -> scrollX.toFloat()
-                                else -> scrollX * (1f - sendWidthFraction(fraction, grows))
-                            }
+                    val x = frame.left + inset - (scrollX ?: 0) * (1f - travel)
                     val scrollY = sendScroll(departure.scrollY, start, moving, end, fraction)
                     val y = frame.top + inset - scrollY
                     val cropY =
@@ -510,12 +517,12 @@ fun SendFlightOverlay(motion: SendMotion) {
                         frame.right - cropX,
                         clipBottom,
                     ) {
-                        if (landing?.reflows == true) {
+                        if (target?.reflows == true) {
                             translate(x, y) { this@drawWithContent.drawContent() }
                         } else {
                             // Anchor cached lines to the reading edge. For a horizontally scrolled
                             // line, x already accounts for the field's reading direction.
-                            val text = landing?.text ?: departure.text
+                            val text = target?.text ?: departure.text
                             val rtl = text.layoutInput.layoutDirection == LayoutDirection.Rtl
                             val left =
                                 if (rtl && scrollX == null) frame.right - inset - text.size.width
@@ -559,7 +566,8 @@ internal fun resolveFlightEndLayout(
     val startLayout = departure.text
     val sameStyle = startLayout.matchesLayoutStyle(landingStyle)
     if (
-        sameStyle &&
+        departure.multilineText == null &&
+            sameStyle &&
             !startLayout.hasVisualOverflow &&
             (startLayout.lineCount == 1 && departure.wrapWidth <= endTextWidthPx ||
                 startLayout.layoutInput.constraints.maxWidth == endTextWidthPx)
@@ -567,7 +575,7 @@ internal fun resolveFlightEndLayout(
         return startLayout
     }
     return measurer.measure(
-        startLayout.layoutInput.text,
+        departure.multilineText ?: startLayout.layoutInput.text,
         landingStyle,
         constraints = Constraints(maxWidth = endTextWidthPx),
     )

@@ -152,9 +152,10 @@ same color joins the two edges as they part, then pinches away within a
 bubble narrows. The toolbar stays clear. A compact composer has no separate
 text row, so only the message lifts. A scrolled draft lifts from the text
 in view, both for a single line scrolled sideways and for a multiline draft
-that wraps into fewer lines in a wider bubble. When line breaks stay the
-same, the text follows the reading edge of the bubble, including the right
-edge in right-to-left layouts.
+that wraps into fewer lines in a wider bubble. In a short window, the
+single-line editor shows line breaks as spaces. The bubble restores those
+breaks as it opens, before it lands. When wrapping stays the same, the text
+follows the reading edge, including the right edge in right-to-left layouts.
 
 The `Sending…` mark, and the matching screen-reader state, appear only when a
 message is still unconfirmed after `2s`.

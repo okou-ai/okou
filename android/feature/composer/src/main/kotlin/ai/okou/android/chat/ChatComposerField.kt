@@ -769,6 +769,7 @@ fun ChatComposerField(
         sendMotion?.takeOff(
             plainText = state.attachments.isEmpty() && mentions.isEmpty() && !state.hasFeedback,
             opensConversation = target.threadId == null,
+            singleLineDraft = if (shortWindow) current.entry(target).text else null,
         )
         haptics(OkouHaptic.Send)
         focus.clearFocus()

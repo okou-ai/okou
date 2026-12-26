@@ -140,16 +140,36 @@ internal class SendMotionTest : CoreUiContentFixture() {
 
     @Test
     fun rtlLinesKeepTheirRightEdgeWhenTheBubbleHasSpaceOnTheLeft() {
+        // One word fits per line in both widths. The two right edges coincide throughout.
+        val word = "W".repeat(11)
+        checkTextHandoff("$word $word", LayoutDirection.Rtl) { before, moving, landed ->
+            assertEquals(before.right, moving.right)
+            assertEquals(before.right, landed.right)
+        }
+    }
+
+    @Test
+    fun singleLineEditorRestoresExplicitLineBreaksBeforeLanding() {
+        checkTextHandoff("x\nx\nxxxxx", LayoutDirection.Ltr) { before, moving, landed ->
+            // All three lines must already be visible while the real message is still hidden.
+            assertTrue(landed.height > 2 * before.height)
+            assertEquals(landed.height.toFloat(), moving.height.toFloat(), 1f)
+        }
+    }
+
+    private fun checkTextHandoff(
+        draft: String,
+        direction: LayoutDirection,
+        check: (IntRect, IntRect, IntRect) -> Unit,
+    ) {
         val motion = SendMotion()
         val revision = mutableIntStateOf(0)
         var source: TextLayoutResult? = null
         var sent by mutableStateOf(false)
-        // One word fits per line in both widths. The two right edges coincide throughout.
-        val word = "W".repeat(11)
         compose.setOkouContent {
             CompositionLocalProvider(
                 LocalDensity provides Density(1f),
-                LocalLayoutDirection provides LayoutDirection.Rtl,
+                LocalLayoutDirection provides direction,
             ) {
                 Box(Modifier.size(320.dp, 200.dp).background(Color.White).testTag("stage")) {
                     val modifier =
@@ -164,7 +184,7 @@ internal class SendMotionTest : CoreUiContentFixture() {
                                 .sendSource(motion, revision) { source }
                         }
                     Text(
-                        "$word $word",
+                        if (sent) draft else draft.replace('\n', ' '),
                         modifier,
                         color = MaterialTheme.colorScheme.onSurface,
                         style = MaterialTheme.typography.userMessageBody,
@@ -174,16 +194,24 @@ internal class SendMotionTest : CoreUiContentFixture() {
                 }
             }
         }
-        fun rightEdge(): Int {
+        fun inkBounds(): IntRect {
             val pixels = compose.onNodeWithTag("stage").captureToImage().toPixelMap()
-            return (0 until pixels.width).last { x ->
-                (0 until pixels.height).any { y -> pixels[x, y].red < 0.5f }
-            }
+            val columns = 0 until pixels.width
+            val rows = 0 until pixels.height
+            fun column(x: Int) = rows.any { y -> pixels[x, y].red < 0.5f }
+            fun row(y: Int) = columns.any { x -> pixels[x, y].red < 0.5f }
+            return IntRect(
+                columns.first(::column),
+                rows.first(::row),
+                columns.last(::column) + 1,
+                rows.last(::row) + 1,
+            )
         }
-        val before = rightEdge()
+        val before = inkBounds()
+        lateinit var moving: IntRect
         compose.withManualClock {
             compose.runOnIdle {
-                motion.takeOff(plainText = true, opensConversation = false)
+                motion.takeOff(plainText = true, opensConversation = false, singleLineDraft = draft)
                 assertTrue(motion.claim("sent"))
                 sent = true
             }
@@ -191,10 +219,10 @@ internal class SendMotionTest : CoreUiContentFixture() {
             compose.runOnIdle { motion.begin(0f) { 0f } }
             compose.mainClock.advanceTimeUntil { motion.fraction >= 0.7f }
             assertNotNull(motion.flight)
-            assertEquals(before, rightEdge())
+            moving = inkBounds()
         }
         compose.waitForIdle()
-        assertEquals(before, rightEdge())
+        check(before, moving, inkBounds())
     }
 
     @Test
