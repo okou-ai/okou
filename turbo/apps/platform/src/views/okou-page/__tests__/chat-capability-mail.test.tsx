@@ -13,7 +13,7 @@ import {
 } from "./chat-capability-connector-test-helpers.ts";
 import { screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse } from "msw";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
   click,
   queryAllByRoleFast,
@@ -435,9 +435,9 @@ test("Open a trusted email card with safe, complete details", async () => {
     expect(within(details).getByText(text)).toBeInTheDocument();
   }
   expect(within(details).getByText("team").closest("strong")).not.toBeNull();
-  await expect(
-    within(details).findByRole("img", { name: "Okou logo" }),
-  ).resolves.toHaveAttribute("src", expect.stringMatching(/^blob:/u));
+  const logo = await within(details).findByRole("img", { name: "Okou logo" });
+  const logoUrl = logo.getAttribute("src");
+  expect(logoUrl).toMatch(/^blob:/u);
   expect(
     within(details).getByRole("img", { name: "Launch chart" }),
   ).toHaveAttribute("referrerpolicy", "no-referrer");
@@ -471,6 +471,13 @@ test("Open a trusted email card with safe, complete details", async () => {
   await expect(
     within(text).findByText("Launch notes for Q3"),
   ).resolves.toBeInTheDocument();
+  click(labelledButton("Close", text));
+  await waitFor(() => {
+    expect(text).not.toBeInTheDocument();
+  });
+  const revoke = vi.spyOn(URL, "revokeObjectURL");
+  await closeMail(details);
+  expect(revoke).toHaveBeenCalledWith(logoUrl);
 });
 
 async function findPreview(

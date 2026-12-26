@@ -1,55 +1,15 @@
 import { parseTrustedPlatformLink } from "./trusted-platform-url.ts";
-import { command, state, type Command } from "ccstate";
+import { command } from "ccstate";
 import type { Element, Root, RootContent } from "hast";
 import { SKIP, visit } from "unist-util-visit";
 import { markdownCardKey } from "../../lib/markdown/pipeline.ts";
 import type { MailDraftBatchCardSignalsRegistry } from "./mail-draft-batch.ts";
 import type { MarkdownMailDraftBatchLink } from "./parse-body-blocks.ts";
-import type { ChatEvent } from "./chat-event-types.ts";
 import type { MarkdownCardRef } from "./markdown-card-ref.ts";
 import {
   parseMailDraftUrl,
   type MailDraftCardSignalsRegistry,
 } from "./mail-draft.ts";
-
-export type MailCardAccess = Command<void, [visible: boolean]>;
-
-// Duplicate links share one card. Leave its request alone until the last
-// occurrence scrolls out of the transcript.
-export function createMailCardVisibility() {
-  const visible$ = state<ReadonlySet<MailCardAccess>>(new Set());
-  return command(
-    (
-      { get, set },
-      events: readonly ChatEvent[],
-      trees: ReadonlyMap<
-        string,
-        { readonly mailAccess?: readonly MailCardAccess[] }
-      >,
-    ) => {
-      const previous = get(visible$);
-      const next = new Set(
-        events.flatMap((event) => {
-          return trees.get(event.id)?.mailAccess ?? [];
-        }),
-      );
-      if (!previous.size && !next.size) {
-        return;
-      }
-      for (const card$ of previous) {
-        if (!next.has(card$)) {
-          set(card$, false);
-        }
-      }
-      for (const card$ of next) {
-        if (!previous.has(card$)) {
-          set(card$, true);
-        }
-      }
-      set(visible$, next);
-    },
-  );
-}
 
 interface MarkdownMailDraftBatchOptions {
   readonly registry: MailDraftBatchCardSignalsRegistry;
@@ -67,7 +27,6 @@ export const embedMarkdownMailDrafts$ = command(
       sourceLinks: sourceBatchLinks,
     }: MarkdownMailDraftBatchOptions,
   ) => {
-    const access: MailCardAccess[] = [];
     const batches = new Map<string, MarkdownMailDraftBatchLink[]>();
     for (const link of sourceBatchLinks) {
       const key = markdownCardKey(link.href);
@@ -83,13 +42,7 @@ export const embedMarkdownMailDrafts$ = command(
       }
     >();
     visit(tree, "element", (node, _index, parent) => {
-      const card = node.data?.card;
-      if (card) {
-        if (card.kind === "gmail-attachment") {
-          access.push(card.signals.setVisible$);
-        } else if (card.kind === "mail-draft") {
-          access.push(card.signals.setCardVisible$);
-        }
+      if (node.data?.card) {
         return SKIP;
       }
       if (node.tagName !== "a" || typeof node.properties.href !== "string") {
@@ -111,7 +64,6 @@ export const embedMarkdownMailDrafts$ = command(
             parent.tagName === "p" &&
             tree.children.includes(parent)
           ) {
-            access.push(card.signals.setPreviewVisible$);
             standalone.set(parent, { card, cardUrl: node.properties.href });
           } else {
             node.data = { ...node.data, card };
@@ -123,7 +75,6 @@ export const embedMarkdownMailDrafts$ = command(
       const descriptor = link && parseMailDraftUrl(link);
       if (descriptor) {
         const signals = set(registry.register$, descriptor);
-        access.push(signals.setCardVisible$);
         node.data = {
           ...node.data,
           card: {
@@ -148,6 +99,5 @@ export const embedMarkdownMailDrafts$ = command(
           }
         : node;
     });
-    return access.length ? access : undefined;
   },
 );

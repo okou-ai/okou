@@ -1435,8 +1435,10 @@ export function MailDraftDetails({
   readonly signals: MailDraftSignals;
 }) {
   const { t } = useTranslation();
-  const attachmentPreviews = useGet(signals.attachmentPreviews$);
-  const attachmentPreviewsLoading = attachmentPreviews === undefined;
+  const previews = useLoadable(signals.attachmentPreviews$);
+  const attachmentPreviews =
+    previews.state === "hasData" ? previews.data : null;
+  const attachmentPreviewsLoading = previews.state === "loading";
   const attachments =
     draft.version === 3 && !draft.gmailReview ? draft.attachments : [];
   // While previews load, the draft's own list stands in with loading tiles.

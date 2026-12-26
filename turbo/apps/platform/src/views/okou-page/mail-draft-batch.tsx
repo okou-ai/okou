@@ -262,6 +262,7 @@ function MailDraftBatchSelection({
               return member.mailDraftId;
             }),
             !allExpanded,
+            signal,
           );
         }}
       >
@@ -935,13 +936,14 @@ function MailDraftBatchEmailDetails({
 function MailDraftBatchEmail({ row, signals, batchTitle }: BatchEmailProps) {
   const { t } = useTranslation();
   const expand = useSet(signals.expand$);
+  const signal = useViewSignal();
   const state = useBatchEmailState(row, signals);
   return (
     <Collapsible.Root
       open={state.expanded && !state.loading}
       onOpenChange={() => {
         // A second press while the panel is still closed cancels the request.
-        expand([row.mailDraftId], !state.expanded);
+        expand([row.mailDraftId], !state.expanded, signal);
       }}
       data-testid="mail-draft-batch-row"
       data-mail-draft-id={row.mailDraftId}

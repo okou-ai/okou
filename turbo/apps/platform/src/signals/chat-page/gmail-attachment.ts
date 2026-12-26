@@ -9,8 +9,8 @@ import {
   getOnlyAvailableBuiltinConnectorStatusBrowserAuthMethodDetail,
 } from "../okou-page/settings/connectors.ts";
 import type { ThreadConnectorSignals } from "./thread-connector-signals.ts";
-import { apiClient$ } from "../api-client.ts";
-import { detach, Reason, resetSignal } from "../utils.ts";
+import { apiClient$, type ContractClient } from "../api-client.ts";
+import { resetSignal } from "../utils.ts";
 import { accept } from "../../lib/accept.ts";
 import type { CardInputReceipts } from "./action-callback.ts";
 import { createCardSignalsRegistry } from "./card-signal-map.ts";
@@ -22,10 +22,36 @@ export interface GmailAttachmentDescriptor extends GmailAttachmentRequest {
 
 type Status = "ready" | "busy" | "submitted" | "closed";
 
+// One client per thread and Gmail account. Replacing it invalidates the
+// metadata reads without starting requests for cards nobody is reading.
+export function createGmailAttachmentClient() {
+  const current$ = state<ContractClient<typeof webFilesContract> | null>(null);
+  const reset$ = resetSignal();
+  const setup$ = command(({ get, set }, signal: AbortSignal) => {
+    set(
+      current$,
+      get(apiClient$)(webFilesContract, undefined, set(reset$, signal)),
+    );
+  });
+  const client$ = computed((get) => {
+    const client = get(current$);
+    if (!client) {
+      throw new Error("Gmail attachment access requires a chat");
+    }
+    return client;
+  });
+  return { client$, setup$ };
+}
+
+type AttachmentClient = ReturnType<
+  typeof createGmailAttachmentClient
+>["client$"];
+
 function createGmailAttachmentRequest(
   { threadId, sourceEventId, originalUrl }: GmailAttachmentDescriptor,
   receipts$: CardInputReceipts,
   connectors: ThreadConnectorSignals,
+  client$: AttachmentClient,
 ) {
   const id = gmailAttachmentInputId(threadId, sourceEventId);
   const receipt$ = computed((get) => {
@@ -43,18 +69,27 @@ function createGmailAttachmentRequest(
     }
     return { method, connector };
   });
-  // The click needs to be available for OAuth. Check local metadata only.
-  const checkAccess$ = command(async ({ get }, signal: AbortSignal) => {
+  const reload$ = state(0);
+  const refreshAccess$ = command(({ set }) => {
+    set(reload$, (version) => {
+      return version + 1;
+    });
+  });
+  // Check account metadata only. OAuth and transfers require a click.
+  const access$ = computed(async (get) => {
+    if (get(receipt$)) {
+      return { kind: "submitted" } as const;
+    }
+    get(reload$);
     const response = await accept(
-      get(apiClient$)(webFilesContract).gmailAttachmentAccess({
+      get(client$).gmailAttachmentAccess({
         params,
-        fetchOptions: { cache: "no-store", signal },
+        fetchOptions: { cache: "no-store" },
       }),
       [200, 404, 409],
-      signal,
+      undefined,
       { showErrorToast: false },
     );
-    signal.throwIfAborted();
     if (
       response.status !== 200 ||
       (response.body.kind === "connect" && !(await get(oauth$)))
@@ -62,46 +97,6 @@ function createGmailAttachmentRequest(
       return { kind: "unavailable" } as const;
     }
     return response.body;
-  });
-  type Access = Awaited<ReturnType<typeof checkAccess$.write>>;
-  const account$ = state<Access | null>(null);
-  const access$ = computed((get) => {
-    return get(receipt$) ? ({ kind: "submitted" } as const) : get(account$);
-  });
-  const loadAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
-    // Network failures must leave Retry available on the card.
-    using _lookup = {
-      [Symbol.dispose]() {
-        if (!signal.aborted && !get(account$)) {
-          set(account$, { kind: "unavailable" });
-        }
-      },
-    };
-    const access = await set(checkAccess$, signal);
-    signal.throwIfAborted();
-    set(account$, access);
-  });
-  const resetAccess$ = resetSignal();
-  const visible$ = state(false);
-  const refreshAccess$ = command(({ get, set }) => {
-    if (get(visible$) && !get(receipt$)) {
-      const signal = set(resetAccess$);
-      set(account$, null);
-      detach(
-        set(loadAccess$, signal),
-        Reason.Daemon,
-        "Check Gmail attachment access",
-      );
-    }
-  });
-  const setVisible$ = command(({ set }, visible: boolean) => {
-    set(visible$, visible);
-    if (visible) {
-      set(refreshAccess$);
-    } else {
-      set(resetAccess$);
-      set(account$, null);
-    }
   });
 
   const submit$ = command(
@@ -134,8 +129,6 @@ function createGmailAttachmentRequest(
     oauth$,
     submit$,
     refreshAccess$,
-    loadAccess$,
-    setVisible$,
   };
 }
 
@@ -143,17 +136,11 @@ function createGmailAttachmentSignals(
   descriptor: GmailAttachmentDescriptor,
   receipts$: CardInputReceipts,
   connectors: ThreadConnectorSignals,
+  client$: AttachmentClient,
 ) {
   const { sender, filenames } = descriptor;
-  const {
-    receipt$,
-    access$,
-    oauth$,
-    submit$,
-    refreshAccess$,
-    loadAccess$,
-    setVisible$,
-  } = createGmailAttachmentRequest(descriptor, receipts$, connectors);
+  const { receipt$, access$, oauth$, submit$, refreshAccess$ } =
+    createGmailAttachmentRequest(descriptor, receipts$, connectors, client$);
   const localStatus$ = state<Status>("ready");
   const status$ = computed((get): Status => {
     const receipt = get(receipt$);
@@ -172,13 +159,10 @@ function createGmailAttachmentSignals(
   const continue$ = command(
     async ({ get, set }, retryCheck: boolean, signal: AbortSignal) => {
       if (retryCheck) {
-        await set(loadAccess$, signal);
+        set(refreshAccess$);
       }
-      const access = get(access$);
+      const access = await get(access$);
       signal.throwIfAborted();
-      if (!access) {
-        return "cancelled";
-      }
       if (access.kind === "submitted" || get(receipt$)) {
         return "submitted";
       }
@@ -258,8 +242,6 @@ function createGmailAttachmentSignals(
     sender,
     filenames,
     status$,
-    refreshAccess$,
-    setVisible$,
     access$,
     cancel$,
     approve$,
@@ -273,6 +255,7 @@ export type GmailAttachmentSignals = ReturnType<
 export function createGmailAttachmentRegistry(
   receipts$: CardInputReceipts,
   connectors: ThreadConnectorSignals,
+  client$: AttachmentClient,
 ) {
   return createCardSignalsRegistry<
     GmailAttachmentDescriptor,
@@ -282,7 +265,12 @@ export function createGmailAttachmentRegistry(
       return descriptor.sourceEventId + "/" + descriptor.originalUrl;
     },
     (descriptor) => {
-      return createGmailAttachmentSignals(descriptor, receipts$, connectors);
+      return createGmailAttachmentSignals(
+        descriptor,
+        receipts$,
+        connectors,
+        client$,
+      );
     },
   );
 }

@@ -1,5 +1,5 @@
 import { useLoadableSet } from "ccstate-react/experimental";
-import { useGet } from "ccstate-react";
+import { useResolved } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Button, cn } from "@okouai/ui";
 import type { MailDraftSignals } from "../../signals/chat-page/mail-draft.ts";
@@ -15,7 +15,7 @@ export function GmailBounceAccessCard({
 }) {
   const { t } = useTranslation();
   const { offer$, connect$ } = signals.bounceAccess;
-  const offer = useGet(offer$);
+  const offer = useResolved(offer$);
   const [loading, connect] = useLoadableSet(connect$);
   const busy = loading.state === "loading";
   const view = useViewSignal();

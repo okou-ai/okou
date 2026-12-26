@@ -8,6 +8,7 @@ import { toast } from "@okouai/ui/components/ui/sonner";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
+import type { MailClient } from "./mail-draft.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { connectorCatalogItemBySlug } from "../external/connectors.ts";
 import {
@@ -77,12 +78,16 @@ export function createGmailBounceAccess(
   draft$: Computed<Promise<MailDraft | null>>,
   reloadVersion$: Computed<number>,
   limitReads: LimitFunction,
+  client$: Computed<MailClient>,
 ) {
   // A later mailbox change can revoke a grant during the check window.
   const confirmedVersion$ = state<number | null>(null);
-  const checkAccess$ = command(async ({ get }, signal: AbortSignal) => {
+  const offer$ = computed(async (get) => {
+    if (get(confirmedVersion$) === get(reloadVersion$)) {
+      return null;
+    }
+    const client = get(client$);
     const sentMessageId = pendingSentMessage(await get(draft$));
-    signal.throwIfAborted();
     if (!sentMessageId) {
       return null;
     }
@@ -91,26 +96,22 @@ export function createGmailBounceAccess(
     ) {
       return null;
     }
-    const client = get(apiClient$)(mailContract);
     const response = await limitReads(() => {
-      signal.throwIfAborted();
       return accept(
         client.gmailBounceAccess({
           params: { mailDraftId },
           body: { sentMessageId },
-          fetchOptions: { cache: "no-store", signal },
+          fetchOptions: { cache: "no-store" },
         }),
         [200, 404],
-        signal,
+        undefined,
         { showErrorToast: false },
       );
     });
-    signal.throwIfAborted();
     if (response.status !== 200 || response.body.kind !== "connect") {
       return null;
     }
     const gmail = await get(gmail$);
-    signal.throwIfAborted();
     const method =
       gmail &&
       getOnlyAvailableBuiltinConnectorStatusBrowserAuthMethodDetail(gmail);
@@ -128,26 +129,8 @@ export function createGmailBounceAccess(
       },
     };
   });
-  const currentOffer$ =
-    state<Awaited<ReturnType<typeof checkAccess$.write>>>(null);
-  const offer$ = computed((get) => {
-    return get(confirmedVersion$) === get(reloadVersion$)
-      ? null
-      : get(currentOffer$);
-  });
-  const load$ = command(async ({ get, set }, signal: AbortSignal) => {
-    if (get(confirmedVersion$) === get(reloadVersion$)) {
-      return;
-    }
-    const result = await set(checkAccess$, signal);
-    signal.throwIfAborted();
-    set(currentOffer$, result);
-  });
-  const clear$ = command(({ set }) => {
-    set(currentOffer$, null);
-  });
   const connect$ = command(async ({ get, set }, signal: AbortSignal) => {
-    const offer = get(offer$);
+    const offer = await get(offer$);
     signal.throwIfAborted();
     if (!offer) {
       return;
@@ -199,5 +182,5 @@ export function createGmailBounceAccess(
       }),
     );
   });
-  return { offer$, connect$, load$, clear$ };
+  return { offer$, connect$ };
 }

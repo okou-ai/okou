@@ -495,20 +495,19 @@ test("A tall transcript fills its visible history and remains pinned when a new 
   expect(transcript.queryByText("Locator answer 1")).toBeNull();
 });
 
-test("A Gmail lookup follows its transcript page and restarts on return", async () => {
+test("Returning to a Gmail card reuses the pending lookup in this chat", async () => {
   const url = `${RUN_PATH}#gmail-attachment?connectionId=0bc97d7a-816c-4aab-995b-d3f4894f32b0&messageId=19a0b123abcde456&from=billing%40example.com&file=invoice.pdf`;
   const started = context.mocks.deferred<AbortSignal>();
   const release = context.mocks.deferred<void>();
-  const reopened = context.mocks.deferred<AbortSignal>();
+  let reads = 0;
   context.mocks.api(
     webFilesContract.gmailAttachmentAccess,
     async ({ request, respond }) => {
+      reads++;
       if (!started.settled()) {
         started.resolve(request.signal);
-        await release.promise;
-      } else if (!reopened.settled()) {
-        reopened.resolve(request.signal);
       }
+      await release.promise;
       return respond(200, { kind: "ready" });
     },
   );
@@ -527,13 +526,18 @@ test("A Gmail lookup follows its transcript page and restarts on return", async 
     expect(first.aborted).toBeFalsy();
     jumpToHistoryOffset(pane, 0);
     await transcript.findByText("Locator question 1");
-    expect(first.aborted).toBeTruthy();
+    expect(transcript.queryByText("invoice.pdf")).toBeNull();
+    expect(first.aborted).toBeFalsy();
     jumpToHistoryOffset(pane, pane.scrollHeight - pane.clientHeight);
     await transcript.findByText("invoice.pdf");
-    expect((await reopened.promise).aborted).toBeFalsy();
   } finally {
     release.resolve();
   }
+  const approve = await findFastControl("button", "Allow once and continue");
+  await waitFor(() => {
+    expect(approve).toBeEnabled();
+  });
+  expect(reads).toBe(1);
 });
 
 test("Jumping through resized history discards page heights measured at the previous width", async () => {

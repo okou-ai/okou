@@ -130,10 +130,11 @@ A parentless attempt needs an explicit owner that cancels the last attempt.
 Long-running loops always need a parent.
 
 Pass the signal as the last argument to a request or command. Keep signals,
-pending promises and custom request objects out of presentation state. The
-chat window tracks which cards are visible. A card starts its access check
-when it enters, stores the result and cancels the check when it leaves.
-A second occurrence of the same card shares the first lookup.
+pending promises and custom request objects out of presentation state.
+For transcript cards, register the signals once per resource and let the
+view read the async computed. Use the existing notification or retry command
+to invalidate the read. Scrolling a card out of the render window does not
+end the thread or invalidate shared data.
 
 For lazy reads, use the contract client for the appropriate lifetime. A
 shared subscription list can outlive a settings page. A panel's requests

@@ -107,7 +107,7 @@ function createTargetSignals(
 // Only card registration creates entries. Notifications never create readers
 // for connectors that this thread has not used.
 export function createThreadConnectorSignals(
-  refreshGmailAttachments$?: Command<void, []>,
+  refreshGmailAttachments$?: Command<void, [AbortSignal]>,
 ) {
   const targets = new Map<string, ReturnType<typeof createTargetSignals>>();
   const accessReload$ = state(0);
@@ -120,7 +120,7 @@ export function createThreadConnectorSignals(
     }
     return signals;
   }
-  const changed$ = command(({ set }, payload: unknown) => {
+  const changed$ = command(({ set }, payload: unknown, signal: AbortSignal) => {
     const value = connectorChangeTarget(payload);
     const signals =
       value && targets.get(connectorAccountTargetKey(value).toLowerCase());
@@ -131,7 +131,7 @@ export function createThreadConnectorSignals(
         value?.kind === "builtin" &&
         value.connectorSlug === "gmail"
       ) {
-        set(refreshGmailAttachments$);
+        set(refreshGmailAttachments$, signal);
       }
     }
     return false;
