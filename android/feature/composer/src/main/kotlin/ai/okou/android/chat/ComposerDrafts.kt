@@ -34,11 +34,12 @@ val EditableComposerDraft.needsSave: Boolean
 val EditableComposerDraft.inlineContent: ComposerInlineContent
     get() = ComposerInlineContent(text, mentions, structuredParts)
 
-// The blank editor is not a deletion. Preserve only a previously accepted reset.
-fun EditableComposerDraft.cleared() =
+// The blank editor is not a deletion. A pending thread send owns its snapshot in memory.
+// A previously accepted reset still needs its signed version across process death.
+fun EditableComposerDraft.cleared(isThread: Boolean = false) =
     EditableComposerDraft(
         revision = revision,
-        sync = sync,
+        sync = sync.takeUnless { isThread && !resetAfterSend },
         resetAfterSend = resetAfterSend,
     )
 
