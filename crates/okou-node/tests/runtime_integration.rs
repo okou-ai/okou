@@ -56,20 +56,16 @@ async fn standalone_uses_ephemeral_identity_and_cleans_legacy_key_file() {
     let seen_endpoints: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let captured = seen_endpoints.clone();
     api.mock_async(move |when, then| {
-        when.method(POST)
-            .path("/api/node-tunnel/v3/register")
-            .is_true(move |req: &HttpMockRequest| {
-                if let Ok(body) = serde_json::from_slice::<RegisterPayload>(req.body_ref()) {
-                    captured
-                        .lock()
-                        .unwrap()
-                        .push(body.iroh_transport.endpoint_id);
-                    true
-                } else {
-                    false
-                }
-            });
-        then.status(403);
+        when.method(POST).path("/api/node-tunnel/v3/register");
+        then.respond_with(move |req: &HttpMockRequest| {
+            let body: RegisterPayload =
+                serde_json::from_slice(req.body_ref()).expect("valid register payload");
+            captured
+                .lock()
+                .unwrap()
+                .push(body.iroh_transport.endpoint_id);
+            HttpMockResponse::builder().status(403).build()
+        });
     })
     .await;
 

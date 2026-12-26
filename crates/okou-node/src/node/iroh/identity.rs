@@ -77,7 +77,7 @@ impl IrohIdentity {
 /// Desktop and Standalone releases. Only regular files are removed (symlinks and directories are
 /// left untouched), missing files are ignored, and removal errors warn without blocking startup.
 /// Surface: Desktop and Standalone host upgrade. Removable once both minimum supported versions
-/// exclude key-writing releases and the upgrade window has elapsed.
+/// exclude key-writing releases and the upgrade window has elapsed (tracked in #60062).
 pub fn remove_legacy_file(path: &Path) {
     let meta = match fs::symlink_metadata(path) {
         Ok(meta) => meta,

@@ -3296,6 +3296,7 @@ async fn desktop_uses_ephemeral_identity_and_cleans_legacy_key_file() {
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null())
+            .kill_on_drop(true)
             .spawn()
             .unwrap()
     };
