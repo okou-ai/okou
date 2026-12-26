@@ -676,6 +676,12 @@ and home relay updates from the control stream.
 
 ### `svc:fs`
 
+File paths use `/` separators and belong to the selected node. Use the paths
+from the directory picker as returned. Resolve search hits relative to the
+requested workspace. On Android, `~` and `/` refer to a virtual root of shared
+folders. The first component below that root is a mount ID. The phone resolves
+each path and enforces the current folder grant.
+
 - `GET /v1/fs/list?path=` → the directory listing shape of the legacy
   `/directories` endpoint.
 - `GET /v1/fs/search?workspace=&q=&limit=` → the result shape of the legacy
@@ -684,9 +690,14 @@ and home relay updates from the control stream.
   workspace is `{connectionId, path}`), so search works on nodes without a
   workspace mapping. Ignore rules and ranking match the Desktop `@` search.
 - `GET /v1/fs/read?path=` → streamed file body (absolute or `~` / `~/...`);
-  supports a single `Range: bytes=a-b` (`206`).
+  supports one byte range (`bytes=a-b`, `bytes=a-` or `bytes=-n`) with `206`
+  and `Content-Range`. Duplicate, multiple or unsatisfiable ranges return
+  `416`. If the opened file has no known length, a full read streams to EOF
+  without `Accept-Ranges` and a range request returns `416` without
+  `Content-Range`.
 - `PUT /v1/fs/write?path=` → streams the body to a temporary file in the target
-  directory (absolute or `~` / `~/...`) and atomically renames it; `204`.
+  directory (absolute or `~` / `~/...`). Only a complete upload can be
+  committed by atomic rename (`204`). Read-only folders reject writes.
 
 Desktop nodes also expose read-only Git review under the same FS grant.
 `path` is the project's directory (absolute or `~` / `~/...`). File paths are

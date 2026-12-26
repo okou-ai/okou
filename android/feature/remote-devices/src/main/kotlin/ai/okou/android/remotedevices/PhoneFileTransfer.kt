@@ -15,7 +15,6 @@ import kotlinx.coroutines.asExecutor
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -54,12 +53,10 @@ private fun reply(
     status: Int,
     body: JsonObject? = null,
     length: Long? = null,
-    range: String? = null,
 ): ByteArray = buildJsonObject {
     put("status", status)
     if (body != null) put("body", body)
     if (length != null) put("length", length)
-    if (range != null) put("range", range)
 }
     .toString()
     .encodeToByteArray()
@@ -81,25 +78,6 @@ internal fun phonePath(path: String): List<String> {
     return parts
 }
 
-internal fun phoneRange(value: String, size: Long): LongRange? {
-    if (size <= 0 || !value.startsWith("bytes=")) return null
-    val spec = value.removePrefix("bytes=")
-    if ('-' !in spec) return null
-    // Match the node's unsigned byte positions. Clip before converting to signed file offsets.
-    fun parse(raw: String): Long? {
-        if (raw.any { it !in '0'..'9' }) return null
-        return raw.toULongOrNull()?.coerceAtMost(size.toULong())?.toLong()
-    }
-    val left = spec.substringBefore('-').trim()
-    val right = spec.substringAfter('-').trim()
-    val start =
-        if (left.isEmpty()) size - (parse(right) ?: return null) else parse(left) ?: return null
-    val end =
-        if (left.isEmpty() || right.isEmpty()) size - 1
-        else (parse(right) ?: return null).coerceAtMost(size - 1)
-    return if (start <= end) start..end else null
-}
-
 /** Called by one native HTTP request. Only cancellation can race a provider call. */
 @Keep
 internal class PhoneFileTransfer(
@@ -116,15 +94,17 @@ internal class PhoneFileTransfer(
     var writing = false
         private set
 
+    @Volatile private var reading = false
     @Volatile private var input: InputStream? = null
     @Volatile private var output: PhoneUpload? = null
     @Volatile private var homeMounts: Set<String>? = null
     private var remaining: Long? = null
     private var parent = emptyList<String>()
 
-    // All mounted requests need revocation, but only open streams show transfer activity.
+    // An open descriptor can still be rejected by the host's range check.
+    // Track its mount for revocation before publishing any transfer activity.
     val activeMount: String?
-        get() = if (input != null || output != null) mount else null
+        get() = if (reading || output != null) mount else null
 
     fun checkSelection(next: FolderState) {
         homeMounts?.let { mounts ->
@@ -237,9 +217,7 @@ internal class PhoneFileTransfer(
                             )
                         "read" -> {
                             require(relative.isNotEmpty())
-                            val file = tree.resolve(relative)
-                            val range = request["range"]?.jsonPrimitive?.contentOrNull
-                            openRead(tree, file, range)
+                            openRead(tree, tree.resolve(relative))
                         }
                         "write" -> {
                             require(relative.isNotEmpty())
@@ -266,16 +244,11 @@ internal class PhoneFileTransfer(
             reply(status(error))
         }
 
-    private fun openRead(tree: DocumentTree, file: PhoneDocument, range: String?): ByteArray {
+    private fun openRead(tree: DocumentTree, file: PhoneDocument): ByteArray {
         val descriptor = tree.open(file)
         // The listing may describe a different revision. Read unknown-length pipes to EOF
         // so the provider can also report an error when it closes a reliable pipe.
         val size = descriptor.statSize.takeIf { it >= 0 }
-        val span = if (range != null && size != null) phoneRange(range, size) else null
-        if (range != null && span == null) {
-            descriptor.close()
-            return reply(416, range = size?.let { "bytes */$it" })
-        }
         val stream = ParcelFileDescriptor.AutoCloseInputStream(descriptor)
         synchronized(this) {
             if (cancelled.get()) {
@@ -284,27 +257,40 @@ internal class PhoneFileTransfer(
             }
             input = stream
         }
-        if (span == null) {
-            remaining = size
-            return reply(200, length = size)
-        }
-        var offset = span.first
-        while (offset > 0) {
-            checkSession()
-            val skipped = stream.skip(offset)
-            if (skipped <= 0) {
-                if (stream.read() == -1) throw EOFException()
-                offset--
-            } else offset -= skipped
-        }
-        remaining = span.last - span.first + 1
-        return reply(206, length = remaining, range = "bytes ${span.first}-${span.last}/$size")
+        remaining = size
+        return reply(200, length = size)
     }
+
+    // Rust has resolved the range against this descriptor's size. Position the same
+    // stream before the host sends headers so provider failures can still abort the read.
+    fun selectRange(start: Long, length: Long): Int =
+        try {
+            checkGrant()
+            val stream = checkNotNull(input)
+            var offset = start
+            while (offset > 0) {
+                checkSession()
+                val skipped = stream.skip(offset)
+                if (skipped <= 0) {
+                    if (stream.read() == -1) throw EOFException()
+                    offset--
+                } else offset -= skipped
+            }
+            checkGrant()
+            remaining = length
+            200
+        } catch (error: Exception) {
+            status(error)
+        }
 
     fun read(): ByteArray? {
         val length = remaining
         if (length == 0L) return null
         checkGrant()
+        if (!reading) {
+            reading = true
+            owner.updateActivity(session)
+        }
         val data = ByteArray(minOf(65536L, length ?: Long.MAX_VALUE).toInt())
         val count = checkNotNull(input).read(data)
         checkGrant()
