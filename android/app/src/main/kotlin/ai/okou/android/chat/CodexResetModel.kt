@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.isAuthorizationLostFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.targetUnavailable
@@ -48,6 +49,7 @@ internal constructor(
         val account: SubscriptionItem? = null,
         val outcome: SubscriptionResetOutcome? = null,
         val retryingApply: Boolean = false,
+        val removed: Boolean = false,
     )
 
     private val mutable = MutableStateFlow<Map<ResetRequest, Entry>>(emptyMap())
@@ -109,21 +111,29 @@ internal constructor(
             cards.requestPending(request)
             return
         }
-        when (mutable.value[request]?.phase) {
+        val current = mutable.value[request]
+        when (current?.phase) {
             Phase.Reading,
             Phase.Applying -> cards.requestPending(request)
-            Phase.ResetDone -> refreshCompleted(request, mutable.value.getValue(request))
+            Phase.ResetDone -> if (!current.removed) refreshCompleted(request, current)
             else -> read(request)
         }
     }
 
     private fun read(request: ResetRequest) {
         val previous = mutable.value[request]
-        if (previous != null && previous.phase !in setOf(Phase.Ready, Phase.ReadFailed)) return
+        val canRead =
+            previous == null ||
+                previous.phase == Phase.Ready ||
+                previous.phase == Phase.ReadFailed ||
+                previous.phase == Phase.Unavailable && !previous.removed
+        if (!canRead) return
+        val restoringAccess = previous?.phase == Phase.Unavailable
         cards.launchExclusive(
             key = request,
             onStarted = {
-                put(request, (previous ?: Entry(Phase.Reading)).copy(phase = Phase.Reading))
+                if (restoringAccess) cards.markActive(request)
+                else put(request, (previous ?: Entry(Phase.Reading)).copy(phase = Phase.Reading))
             },
             onFinally = {
                 mutable.update { entries ->
@@ -137,20 +147,26 @@ internal constructor(
             },
         ) {
             try {
-                val entry =
+                val account =
                     readWithBoundedRetry({ scope.isActive && cards.isVisible(request) }) {
-                        resetAccount(request)?.let { Entry(Phase.Ready, account = it) }
+                        resetAccount(request)
                     }
                 ensureActive()
-                put(request, entry ?: Entry(Phase.Unavailable))
+                if (account == null) {
+                    cards.clearPending(request)
+                    put(request, Entry(Phase.Unavailable, removed = true))
+                } else {
+                    put(request, Entry(Phase.Ready, account = account))
+                }
             } catch (error: ApiFailure) {
                 ensureActive()
-                fail(request, previous ?: Entry(Phase.Reading), error, Phase.ReadFailed)
+                failRead(request, previous ?: Entry(Phase.Reading), error)
             }
         }
     }
 
     private fun refreshCompleted(request: ResetRequest, entry: Entry) {
+        if (entry.removed) return
         cards.launchExclusive(
             key = request,
             onStarted = { cards.markActive(request) },
@@ -162,10 +178,18 @@ internal constructor(
                         resetAccount(request)
                     }
                 ensureActive()
-                put(request, entry.copy(account = account))
+                if (account == null) {
+                    cards.clearPending(request)
+                    put(request, entry.copy(account = null, removed = true))
+                } else {
+                    put(request, entry.copy(account = account, removed = false))
+                }
             } catch (error: ApiFailure) {
                 ensureActive()
-                if (error.targetUnavailable()) put(request, entry.copy(account = null))
+                if (error.losesAccountAccess()) {
+                    cards.clearPending(request)
+                    put(request, entry.copy(account = null, removed = error.isConfirmedRemoval()))
+                }
                 if (error.isWorkspaceSessionFailure()) onFailure(error)
             }
         }
@@ -187,6 +211,7 @@ internal constructor(
         ) {
             try {
                 val receipt = service.resetSubscription(request.accountId, request.idempotencyKey)
+                ensureActive()
                 put(
                     request,
                     submission.copy(
@@ -196,12 +221,19 @@ internal constructor(
                     ),
                 )
             } catch (error: ApiFailure) {
-                fail(
+                ensureActive()
+                val rejectedWrite = !retrying && error.targetUnavailable()
+                put(
                     request,
-                    submission.copy(retryingApply = false),
-                    error,
-                    Phase.RetryApply,
+                    submission.copy(
+                        phase = if (rejectedWrite) Phase.ReadFailed else Phase.RetryApply,
+                        retryingApply = false,
+                    ),
                 )
+                if (error.isWorkspaceSessionFailure()) {
+                    cards.clearPending(request)
+                    onFailure(error)
+                }
             }
         }
     }
@@ -214,11 +246,15 @@ internal constructor(
     private suspend fun resetAccount(request: ResetRequest) =
         service.subscription(request.accountId).takeIf { it.id == request.accountId }
 
-    private fun fail(request: ResetRequest, entry: Entry, error: ApiFailure, fallback: Phase) {
-        put(
-            request,
-            entry.copy(phase = if (error.targetUnavailable()) Phase.Unavailable else fallback),
-        )
+    private fun failRead(request: ResetRequest, previous: Entry, error: ApiFailure) {
+        if (error.losesAccountAccess()) {
+            cards.clearPending(request)
+            put(request, Entry(Phase.Unavailable, removed = error.isConfirmedRemoval()))
+        } else if (previous.phase == Phase.Unavailable) {
+            put(request, Entry(Phase.Unavailable, removed = previous.removed))
+        } else {
+            put(request, previous.copy(phase = Phase.ReadFailed))
+        }
         if (error.isWorkspaceSessionFailure()) onFailure(error)
     }
 
@@ -254,3 +290,9 @@ internal val SubscriptionItem.isCodex: Boolean
 
 internal fun SubscriptionItem.matchesReviewedAccount(other: SubscriptionItem): Boolean =
     id == other.id && visibleName == other.visibleName
+
+private fun ApiFailure.isConfirmedRemoval(): Boolean =
+    this is ApiFailure.Http && (status == 404 || status == 410)
+
+private fun ApiFailure.losesAccountAccess(): Boolean =
+    isAuthorizationLostFailure() || isConfirmedRemoval()
