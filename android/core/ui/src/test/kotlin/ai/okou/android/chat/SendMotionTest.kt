@@ -5,6 +5,7 @@ import ai.okou.android.drawFrame
 import ai.okou.android.setOkouContent
 import ai.okou.android.updateAndSettle
 import ai.okou.android.withManualClock
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -13,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -28,6 +30,38 @@ import org.robolectric.annotation.*
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class SendMotionTest : CoreUiContentFixture() {
+
+    @Test
+    fun upperSurfaceNarrowsToAConnectionThenLeavesClearSpaceAboveTheComposer() {
+        var fraction by mutableFloatStateOf(0f)
+        compose.setOkouContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                val path = remember { Path() }
+                Canvas(Modifier.size(320.dp, 208.dp).background(Color.White).testTag("surface")) {
+                    val start = Rect(28f, 84f, 128f, 136f)
+                    val end = Rect(200f, 18f, 300f, 70f)
+                    val frame = sendFrame(start, end, fraction, grows = false)
+                    val card = Rect(24f, 112f, 296f, 208f)
+                    drawRect(Color.Black, card.topLeft, card.size)
+                    drawSendBubble(Color.Black, frame, start, card, fraction, path)
+                }
+            }
+        }
+        fun pixels() = compose.onNodeWithTag("surface").captureToImage().toPixelMap()
+        // The upper edge starts at the width of the open card, well beyond the short text.
+        assertEquals(Color.Black, pixels()[240, 100])
+        compose.updateAndSettle { fraction = 0.6f }
+        val joined = pixels()
+        assertEquals(Color.Black, joined[140, 104])
+        assertEquals(Color.White, joined[100, 104])
+        compose.updateAndSettle { fraction = 0.8f }
+        val separated = pixels()
+        assertTrue((0 until separated.width).all { separated[it, 97] == Color.White })
+        compose.updateAndSettle { fraction = 1f }
+        val landed = pixels()
+        assertEquals(Color.Black, landed[250, 44])
+        assertEquals(Color.White, landed[140, 44])
+    }
 
     @Test
     fun resolveFlightEndLayoutReusesUnchangedLayoutsAndMeasuresOnceOnWrapChange() {

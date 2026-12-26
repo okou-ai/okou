@@ -1497,6 +1497,7 @@ private fun ComposerInputCard(
     Box(
         Modifier.fillMaxWidth()
             .onGloballyPositioned {
+                wiring.sendMotion?.placeComposerCard(it)
                 val position = it.positionInWindow()
                 val x = position.x.roundToInt()
                 val y = position.y.roundToInt()
@@ -1622,13 +1623,15 @@ private fun ComposerInputCard(
                         placeholderModifier = Modifier.sendHint(wiring.sendMotion),
                         placeholderLines =
                             if (controls.suggestion != null && metrics.surfaceOpen) 2 else 1,
-                        editorModifier =
+                        editorModifier = { scroll ->
                             Modifier.sendSource(
                                 wiring.sendMotion,
                                 wiring.controller.editor.externalRevision,
+                                scroll,
                             ) {
                                 wiring.controller.textLayout()
-                            },
+                            }
+                        },
                     )
                     if (wiring.restoreFocusOnResize) {
                         LaunchedWhenInteractive(wiring.editorFocus) {

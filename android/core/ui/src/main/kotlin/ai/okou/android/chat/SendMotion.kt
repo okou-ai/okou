@@ -2,13 +2,10 @@ package ai.okou.android.chat
 
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouMotion
-import ai.okou.android.designsystem.foundations.OkouRadius
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -25,21 +22,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.lerp
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextLayoutResult
@@ -100,7 +95,11 @@ class SendMotion {
     /** The unpadded text of a plain draft at [takeOff]. */
     internal var source: LayoutCoordinates? = null
     internal lateinit var sourceRevision: IntState
+    internal var sourceScroll: ScrollState? = null
     internal var sourceText: (() -> TextLayoutResult?)? = null
+    internal var composerCard: LayoutCoordinates? = null
+        private set
+
     private var sourceExpansion = 0f
     private var sourceHeight = 0
 
@@ -145,6 +144,11 @@ class SendMotion {
         departures++
     }
 
+    /** The card folds from the top. Its bottom edge follows the keyboard independently. */
+    fun placeComposerCard(card: LayoutCoordinates) {
+        composerCard = card
+    }
+
     private fun departure(): Departure? {
         val editor = source?.takeIf { it.isAttached } ?: return null
         val text = sourceText?.invoke() ?: return null
@@ -161,6 +165,8 @@ class SendMotion {
             ),
             sourceRevision,
             left,
+            composerCard?.takeIf { it.isAttached }?.let { it.positionInWindow().y + it.size.height },
+            (sourceScroll?.value ?: 0).coerceAtMost(text.size.height - height),
         )
     }
 
@@ -276,6 +282,8 @@ internal class Departure(
     val bounds: Rect,
     private val revision: IntState,
     val textOffsetX: Float = 0f,
+    val composerBottom: Float? = null,
+    val scrollY: Int = 0,
 ) {
     private val sentRevision = revision.intValue
 
@@ -343,6 +351,7 @@ val LocalSendMotion = staticCompositionLocalOf<SendMotion?> { null }
 fun Modifier.sendSource(
     motion: SendMotion?,
     revision: IntState,
+    scroll: ScrollState? = null,
     text: () -> TextLayoutResult?,
 ): Modifier =
     if (motion == null) this
@@ -350,6 +359,7 @@ fun Modifier.sendSource(
         onPlaced {
             motion.source = it
             motion.sourceRevision = revision
+            motion.sourceScroll = scroll
             motion.sourceText = text
         }
             .graphicsLayer {
@@ -400,8 +410,7 @@ fun SendFlightOverlay(motion: SendMotion) {
     val endOffsetX =
         remember(endLayout, departure) {
             when {
-                endLayout == null -> 0f
-                endLayout === startLayout -> departure.textOffsetX
+                endLayout == null || endLayout === startLayout -> departure.textOffsetX
                 else -> (0 until endLayout.lineCount).minOf(endLayout::getLineLeft)
             }
         }
@@ -412,133 +421,79 @@ fun SendFlightOverlay(motion: SendMotion) {
                 (startLayout.matchesLayoutStyle(landingStyle) &&
                     startLayout.hasSameLineBreaks(endLayout))
         }
-    if (sameWrap) {
-        val page = remember { CoordinatesHolder() }
-        Box(
-            Modifier.size(0.dp)
-                .onPlaced { page.value = it }
-                .clearAndSetSemantics {}
-                .drawBehind {
-                    val origin = page.value?.takeIf { it.isAttached } ?: return@drawBehind
-                    val fraction = motion.fraction
-                    val inset = UserBubbleInset.roundToPx().toFloat()
-                    val offset = origin.windowToLocal(Offset.Zero)
-                    val start = departure.bounds.translate(offset).inflate(inset)
-                    val end =
-                        flight.bubble
-                            ?.takeIf { it.isAttached }
-                            ?.let { origin.localBoundingBoxOf(it, clipBounds = false) }
-                            ?.translate(0f, -motion.remainingScroll)
-                    val frame = if (end == null) start else lerp(start, end, fraction)
-                    val early = (fraction * 2f).coerceAtMost(1f)
-                    if (end != null) {
-                        drawRoundRect(
-                            fill,
-                            frame.topLeft,
-                            frame.size,
-                            CornerRadius(OkouRadius.chat.toPx()),
-                            alpha = early,
-                        )
-                    }
-                    clipRect(frame.left, frame.top, frame.right, frame.bottom) {
-                        val contentOrigin = frame.topLeft + Offset(inset, inset)
-                        when {
-                            end == null ->
-                                drawText(
-                                    startLayout,
-                                    color = ink,
-                                    topLeft = contentOrigin - Offset(departure.textOffsetX, 0f),
-                                    // Without a bubble to reach, the text leaves where it stood.
-                                    alpha = 1f - early,
-                                )
-                            endLayout == null ->
-                                drawText(
-                                    startLayout,
-                                    color = ink,
-                                    topLeft = contentOrigin - Offset(departure.textOffsetX, 0f),
-                                )
-                            else ->
-                                drawText(
-                                    endLayout,
-                                    color = ink,
-                                    topLeft = contentOrigin - Offset(endOffsetX, 0f),
-                                )
-                        }
-                    }
-                },
-        )
-    } else {
-        ReflowingFlightOverlay(motion, flight, departure, landingStyle, ink, fill)
-    }
-}
-
-@Composable
-private fun ReflowingFlightOverlay(
-    motion: SendMotion,
-    flight: SendFlight,
-    departure: Departure,
-    landingStyle: TextStyle,
-    ink: Color,
-    fill: Color,
-) {
+    val page = remember { CoordinatesHolder() }
+    val path = remember { Path() }
+    val grows = endLayout != null && endLayout.size.height > departure.bounds.height
     Layout(
         content = {
-            Box(
-                Modifier.drawBehind {
-                        if (flight.bubble?.isAttached == true) {
-                            val early = (motion.fraction * 2f).coerceAtMost(1f)
-                            drawRoundRect(
-                                fill,
-                                cornerRadius = CornerRadius(OkouRadius.chat.toPx()),
-                                alpha = early,
-                            )
-                        }
-                    }
-                    .clipToBounds()
-                    .padding(UserBubbleInset),
-            ) {
+            if (!sameWrap) {
                 Text(
-                    text = departure.text.layoutInput.text.text,
-                    modifier =
-                        Modifier.clearAndSetSemantics {}
-                            .wrapContentHeight(Alignment.Top, unbounded = true),
+                    text = startLayout.layoutInput.text.text,
+                    modifier = Modifier.clearAndSetSemantics {},
                     color = ink,
                     style = landingStyle,
                 )
             }
         },
-        modifier = Modifier.size(0.dp).clearAndSetSemantics {},
+        modifier =
+            Modifier.size(0.dp)
+                .onPlaced { page.value = it }
+                .clearAndSetSemantics {}
+                .drawWithContent {
+                    val origin = page.value?.takeIf { it.isAttached } ?: return@drawWithContent
+                    val fraction = motion.fraction
+                    val inset = insetPx.toFloat()
+                    val offset = origin.windowToLocal(Offset.Zero)
+                    val card =
+                        motion.composerCard
+                            ?.takeIf { it.isAttached }
+                            ?.let { origin.localBoundingBoxOf(it, clipBounds = false) }
+                    val start =
+                        sendStart(departure.bounds, offset, inset, departure.composerBottom, card)
+                    val end =
+                        flight.bubble
+                            ?.takeIf { it.isAttached }
+                            ?.let { origin.localBoundingBoxOf(it, clipBounds = false) }
+                            ?.translate(0f, -motion.remainingScroll)
+                    val frame = if (end == null) start else sendFrame(start, end, fraction, grows)
+                    if (end != null) drawSendBubble(fill, frame, start, card, fraction, path)
+
+                    val x = frame.left + inset
+                    val y = frame.top + inset - sendScroll(departure.scrollY, start, frame, end)
+                    val crop = if (startLayout.size.height > departure.bounds.height) inset else 0f
+                    clipRect(frame.left, frame.top + crop, frame.right, frame.bottom - crop) {
+                        when {
+                            end == null ->
+                                drawText(
+                                    startLayout,
+                                    color = ink,
+                                    topLeft = Offset(x - departure.textOffsetX, y),
+                                    alpha = 1f - (fraction * 2f).coerceAtMost(1f),
+                                )
+                            sameWrap ->
+                                drawText(
+                                    endLayout ?: startLayout,
+                                    color = ink,
+                                    topLeft = Offset(x - endOffsetX, y),
+                                )
+                            else -> translate(x, y) { this@drawWithContent.drawContent() }
+                        }
+                    }
+                },
     ) { measurables, _ ->
-        val fraction = motion.fraction
-        val inset = UserBubbleInset.roundToPx().toFloat()
-        val startWidth = departure.bounds.width + 2f * inset
-        val startHeight = departure.bounds.height + 2f * inset
-        val bubble = flight.bubble?.takeIf { it.isAttached }
-        val targetWidth =
-            if (bubble == null) startWidth
-            else lerp(startWidth, bubble.size.width.toFloat(), fraction)
-        val targetHeight =
-            if (bubble == null) startHeight
-            else lerp(startHeight, bubble.size.height.toFloat(), fraction)
-        val widthPx = ceil(targetWidth).toInt().coerceAtLeast(1)
-        val heightPx = ceil(targetHeight).toInt().coerceAtLeast(1)
-        val placeable = measurables.first().measure(Constraints.fixed(widthPx, heightPx))
-        layout(0, 0) {
-            val origin = coordinates?.takeIf { it.isAttached } ?: return@layout
-            val offset = origin.windowToLocal(Offset.Zero)
-            val start = departure.bounds.translate(offset).inflate(inset)
-            val end =
-                flight.bubble
-                    ?.takeIf { it.isAttached }
-                    ?.let { origin.localBoundingBoxOf(it, clipBounds = false) }
-                    ?.translate(0f, -motion.remainingScroll)
-            val frame = if (end == null) start else lerp(start, end, fraction)
-            placeable.placeWithLayer(0, 0) {
-                translationX = frame.left
-                translationY = frame.top
-                alpha = if (end == null) 1f - (fraction * 2f).coerceAtMost(1f) else 1f
+        // Cached glyphs only read progress during drawing. A changing wrap needs new constraints
+        // only when the paragraph width changes, never for the moving fill or its height.
+        val text =
+            measurables.firstOrNull()?.let {
+                val width =
+                    lerp(
+                        departure.bounds.width,
+                        endTextWidthPx.toFloat(),
+                        sendWidthFraction(motion.fraction, grows),
+                    )
+                it.measure(Constraints.fixedWidth(ceil(width).toInt().coerceAtLeast(1)))
             }
-        }
+        layout(0, 0) { text?.place(0, 0) }
     }
 }
 
