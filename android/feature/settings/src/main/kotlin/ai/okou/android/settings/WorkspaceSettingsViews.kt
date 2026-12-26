@@ -738,9 +738,9 @@ fun ModelAccounts(
     val accounts = state.accounts.value
     val accountActionsEnabled =
         actionsEnabled && state.switching.isEmpty() && state.resetting.isEmpty()
-    val (reviewedReset, setReviewedReset) =
-        remember { mutableStateOf<ModelAccountSubscription?>(null) }
+    var resetTarget by remember { mutableStateOf<ModelAccountSubscription?>(null) }
     var pendingResetFocusAccountId by remember { mutableStateOf<String?>(null) }
+    val reviewedReset = resetTarget
     val confirmResetAccount = reviewedReset?.let { reviewed ->
         accounts?.find { it.matchesReviewedAccount(reviewed) }
     }
@@ -761,9 +761,9 @@ fun ModelAccounts(
         OkouConfirmationDialog(
             title = stringResource(R.string.settings_account_reset_title),
             confirm = stringResource(R.string.settings_account_reset_action),
-            onDismiss = { setReviewedReset(null) },
+            onDismiss = { resetTarget = null },
             onConfirm = {
-                setReviewedReset(null)
+                resetTarget = null
                 resetAccount(reviewedReset)
             },
             confirmEnabled = !resetBusy,
@@ -771,7 +771,7 @@ fun ModelAccounts(
             Text(stringResource(R.string.settings_account_reset_confirm, accountName, remaining))
         }
     } else if (reviewedReset != null) {
-        SideEffect { setReviewedReset(null) }
+        SideEffect { resetTarget = null }
     }
     if (accounts?.isEmpty() == true) {
         ContentEmpty(
@@ -849,7 +849,7 @@ fun ModelAccounts(
                                             { connectAccount(provider, account.id) },
                                             { disconnectAccount(account.id) },
                                             { restoreFocus ->
-                                                setReviewedReset(account)
+                                                resetTarget = account
                                                 pendingResetFocusAccountId =
                                                     account.id.takeIf { restoreFocus }
                                             },

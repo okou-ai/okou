@@ -730,8 +730,11 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             fixture.resetCreditsByAccount[original.id] = 1L
             refresh(unnamed.copy(subscriptionResetCredits = 1L))
             model.reset(reviewed)
+            // Leave before readback so the model's local debit must use the refreshed balance.
+            model.visible(null)
             val settled = model.await { it.resetting.isEmpty() }
             assertTrue(settled.actionFailures.isEmpty())
+            assertEquals(0L, settled.accounts.value.orEmpty().single().subscriptionResetCredits)
             assertEquals(listOf(original.id), fixture.resetRequests.map { it.first })
             assertEquals(0L, fixture.resetCreditsByAccount[original.id])
         }

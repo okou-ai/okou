@@ -266,8 +266,9 @@ row, and focus `Subscriptions`). iOS Settings does not currently ship this page.
   `Usage unavailable`, last observation time, authorization expiry/restart flows,
   disconnect confirmation, and idempotent Codex usage reset confirmation.
 - On Android: verify Subscriptions switching spinner, hidden-identity TalkBack
-  labels, 10-account limit state, Google AI redirect-URL flow, reset expiry
-  `Error` highlight at `<= 24h`, and Model usage chart scrubbing/keyboard
+  labels, 10-account limit state, Google AI redirect-URL flow, fresh reset
+  confirmation after an account name change, reset expiry `Error` highlight
+  at `<= 24h`, and Model usage chart scrubbing/keyboard
   selection, `By model` highlight toggle, pause/return Snackbar clearing, empty
   states, and `320dp` / `200%` layout.
 - On iOS: verify composer model-mark icon and attention badge, half-to-full
