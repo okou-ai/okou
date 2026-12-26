@@ -88,7 +88,7 @@ Robolectric shadows, and helper functions in non-`*Test.kt` support files (with
 no `@Test` methods and no concrete `@RunWith` classes). `android/scripts/check.sh`
 runs `android/scripts/check-app-test-sharding.py` to enforce file isolation,
 weight-table hygiene, and complete LPT partitions, and `ci-gate-android` runs
-`check-app-test-sharding.py --verify-junit` across all six shard reports to
+`check-app-test-sharding.py --verify-junit` across all eight shard reports to
 confirm 100% class coverage with zero omissions, duplicates, failures, or skips.
 
 Each top-level test class group can have at most **20 JUnit cases**, counting each parameterized
