@@ -486,23 +486,27 @@ internal constructor(
             } catch (error: Exception) {
                 if (generation != requestGeneration) return@launch
                 onSessionFailure(error)
-                val latest = mutable.value
-                mutable.value =
-                    when {
-                        error.linkUnavailable() -> ArtifactLinkState(ArtifactLinkPhase.Unavailable)
-                        error is ApiFailure.IncompatibleResponse ->
-                            ArtifactLinkState(ArtifactLinkPhase.ReadFailed)
-                        background && latest.usable != null -> latest.copy(refreshing = false)
-                        else ->
-                            latest.copy(
-                                phase = ArtifactLinkPhase.ReadFailed,
-                                refreshing = false,
-                            )
-                    }
+                mutable.value = mutable.value.afterReadFailure(error)
             } finally {
                 if (generation == requestGeneration) readJob = null
             }
         }
+    }
+
+    private fun ArtifactLinkState.afterReadFailure(error: Exception): ArtifactLinkState {
+        if (error.linkUnavailable()) return ArtifactLinkState(ArtifactLinkPhase.Unavailable)
+        if (error is ApiFailure.IncompatibleResponse || confirmed == null)
+            return ArtifactLinkState(ArtifactLinkPhase.ReadFailed)
+
+        // A save in another preview can confirm or invalidate access while this read is pending.
+        val nextPhase =
+            when {
+                usable != null -> phase
+                artifactProblem(error) != ArtifactProblem.Temporary -> ArtifactLinkPhase.ReadFailed
+                accessUnconfirmed -> ArtifactLinkPhase.SaveFailed
+                else -> ArtifactLinkPhase.Ready
+            }
+        return copy(phase = nextPhase, refreshing = false)
     }
 
     fun cancelRead() {

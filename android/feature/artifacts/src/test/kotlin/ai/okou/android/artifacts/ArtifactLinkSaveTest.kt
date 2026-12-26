@@ -1,5 +1,8 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.LatchGate
+import ai.okou.android.releaseLatches
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
@@ -21,13 +24,14 @@ class ArtifactLinkSaveTest {
 
     @Test
     fun failedRolePrecheckKeepsBothLinksUsableWithoutWriting() = runTest {
-        withSiteRoleChange { api, favorite, catalog ->
+        withSiteEditors { api, favorite, catalog ->
             val patches = AtomicInteger()
             api.onVisibility(id) { request ->
                 if (request.method == "PATCH") patches.incrementAndGet()
                 MockResponse().setResponseCode(500)
             }
 
+            favorite.selectRole(ArtifactAudienceRole.EDITOR)
             val failed = favorite.saveExpectingFailure()
             assertEquals(0, patches.get())
             assertEquals(ArtifactAudienceRole.VIEWER, failed.usable?.audienceRole)
@@ -37,12 +41,13 @@ class ArtifactLinkSaveTest {
 
     @Test
     fun rejectedRoleChangeKeepsBothLinksUsable() = runTest {
-        withSiteRoleChange { api, favorite, catalog ->
+        withSiteEditors { api, favorite, catalog ->
             api.onVisibility(id) { request ->
                 if (request.method == "PATCH") MockResponse().setResponseCode(400)
                 else sitePolicy(id, "public", "viewer", address)
             }
 
+            favorite.selectRole(ArtifactAudienceRole.EDITOR)
             val failed = favorite.saveExpectingFailure()
             assertEquals(ArtifactAudienceRole.VIEWER, failed.usable?.audienceRole)
             assertEquals(ArtifactAudienceRole.VIEWER, catalog.state.value.usable?.audienceRole)
@@ -51,7 +56,7 @@ class ArtifactLinkSaveTest {
 
     @Test
     fun failedPrecheckCannotRestoreSharingAfterAnUnconfirmedWrite() = runTest {
-        withSiteRoleChange { api, favorite, catalog ->
+        withSiteEditors { api, favorite, catalog ->
             val patches = AtomicInteger()
             api.onVisibility(id) { request ->
                 when {
@@ -64,6 +69,7 @@ class ArtifactLinkSaveTest {
                 }
             }
 
+            favorite.selectRole(ArtifactAudienceRole.EDITOR)
             repeat(2) {
                 val failed = favorite.saveExpectingFailure()
                 assertEquals(1, patches.get())
@@ -71,6 +77,46 @@ class ArtifactLinkSaveTest {
                 assertNull(failed.usable)
                 assertTrue(catalog.state.value.accessUnconfirmed)
                 assertNull(catalog.state.value.usable)
+            }
+        }
+    }
+
+    @Test
+    fun failedRefreshKeepsTheDraftEditableUntilAnotherPreviewConfirmsAccess() = runTest {
+        withSiteEditors { api, favorite, catalog ->
+            val failed = api.failSiteSave(favorite)
+            api.onVisibility(id) { MockResponse().setResponseCode(503) }
+            favorite.refresh()
+            val retry = favorite.state.first { it.phase != ArtifactLinkPhase.Loading }
+            assertNull(retry.usable)
+            assertTrue(retry.accessUnconfirmed)
+            assertTrue(retry.canSave)
+            assertEquals(failed.draft, retry.draft)
+
+            api.makePrivate(catalog)
+            assertEquals(ArtifactAudience.PRIVATE, favorite.state.value.usable?.audience)
+            assertEquals(failed.draft, favorite.state.value.draft)
+        }
+    }
+
+    @Test
+    fun lateAddressFailureKeepsTheAccessConfirmedByAnotherPreview() = runTest {
+        withSiteEditors { api, favorite, catalog ->
+            val failed = api.failSiteSave(favorite)
+            val gate = LatchGate()
+            api.onPath("/api/host/sites/fixture/url") {
+                gate.hold(5)
+                MockResponse().setResponseCode(503)
+            }
+            releaseLatches(gate.release) {
+                favorite.refresh()
+                testScheduler.runCurrent()
+                assertTrue(gate.started.await(5, TimeUnit.SECONDS))
+                api.makePrivate(catalog)
+                gate.release.countDown()
+                val settled = favorite.state.first { it.phase != ArtifactLinkPhase.Loading }
+                assertEquals(ArtifactAudience.PRIVATE, settled.usable?.audience)
+                assertEquals(failed.draft, settled.draft)
             }
         }
     }
@@ -105,6 +151,27 @@ class ArtifactLinkSaveTest {
         }
     }
 
+    private suspend fun ArtifactsTestApi.failSiteSave(
+        editor: ArtifactLinkEditor,
+    ): ArtifactLinkState {
+        onVisibility(id) { request ->
+            if (request.method == "PATCH") MockResponse().setResponseCode(500)
+            else sitePolicy(id, "public", "viewer", address)
+        }
+        editor.select(ArtifactAudience.ORGANIZATION)
+        editor.selectRole(ArtifactAudienceRole.EDITOR)
+        val failed = editor.saveExpectingFailure()
+        assertTrue(failed.accessUnconfirmed)
+        return failed
+    }
+
+    private suspend fun ArtifactsTestApi.makePrivate(editor: ArtifactLinkEditor) {
+        onVisibility(id) { sitePolicy(id, "private", "viewer", address) }
+        editor.select(ArtifactAudience.PRIVATE)
+        editor.save()
+        assertEquals(ArtifactAudience.PRIVATE, editor.state.first { !it.busy }.usable?.audience)
+    }
+
     private suspend fun ArtifactLinkEditor.load(): ArtifactLink {
         refresh()
         return checkNotNull(state.first { it.phase != ArtifactLinkPhase.Loading }.usable)
@@ -120,7 +187,7 @@ class ArtifactLinkSaveTest {
         return failed
     }
 
-    private suspend fun TestScope.withSiteRoleChange(
+    private suspend fun TestScope.withSiteEditors(
         block: suspend (ArtifactsTestApi, ArtifactLinkEditor, ArtifactLinkEditor) -> Unit,
     ) {
         ArtifactsTestApi().use { api ->
@@ -138,7 +205,6 @@ class ArtifactLinkSaveTest {
                 )
             assertEquals(ArtifactAudienceRole.VIEWER, favorite.load().audienceRole)
             assertEquals(ArtifactAudienceRole.VIEWER, catalog.load().audienceRole)
-            favorite.selectRole(ArtifactAudienceRole.EDITOR)
             block(api, favorite, catalog)
         }
     }
