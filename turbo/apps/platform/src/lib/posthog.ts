@@ -247,6 +247,34 @@ export function captureKeyboardShortcut(shortcut: string): void {
   });
 }
 
+export type CapabilitySurface = "home" | "project" | "empty_thread";
+export type CapabilityCard = "find_people" | "research" | "create" | "workflow";
+export type CapabilityAction =
+  | "card"
+  | "explore"
+  | "presentation"
+  | "image"
+  | "document"
+  | "website"
+  | "chart"
+  | "scheduled"
+  | "triggers"
+  | "advanced";
+
+export function captureCapabilityCard(properties: {
+  surface: CapabilitySurface;
+  card: CapabilityCard;
+  impression_id: string;
+  action?: CapabilityAction;
+}): void {
+  runPostHog(() => {
+    posthog.capture(
+      properties.action ? "capability_card_clicked" : "capability_card_shown",
+      properties,
+    );
+  });
+}
+
 export function captureTaskCompletedSuccessfully(): void {
   runPostHog(() => {
     posthog.capture("task_completed_successfully", { surface: "chat_thread" });

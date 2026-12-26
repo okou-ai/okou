@@ -148,15 +148,18 @@ function ExploreCapabilityCard({
   });
   const swap = useHomeSwap(signals);
   const art = kind === "search" ? "people" : "research";
-  const explore = () => {
-    swap({ kind: "explore", explore: kind });
-  };
+  const setCard = useSet(signals.taskChips.home.cards[kind].ref$);
   return (
     <section
+      ref={setCard}
       className={cn(CAPABILITY_CARD, "min-h-42 @2xl:col-span-9")}
       aria-label={title}
     >
-      <CapabilityCardCover onClick={explore} />
+      <CapabilityCardCover
+        onClick={() => {
+          swap({ kind: "explore", explore: kind, cover: true });
+        }}
+      />
       <CapabilityArt card={art} />
       <CapabilityCopy
         title={title}
@@ -164,7 +167,13 @@ function ExploreCapabilityCard({
         className="max-w-36"
       />
       <div className={CHOICE_ROW}>
-        <Button variant="neutral" size="sm" onClick={explore}>
+        <Button
+          variant="neutral"
+          size="sm"
+          onClick={() => {
+            swap({ kind: "explore", explore: kind });
+          }}
+        >
           {t(($) => {
             return $.chat.capabilityHome.explore;
           })}
@@ -230,8 +239,10 @@ function WorkflowCapabilityCard({
     return $.chat.taskChips.tasks.workflow;
   });
   const swap = useHomeSwap(signals);
+  const setCard = useSet(signals.taskChips.home.cards.workflow.ref$);
   return (
     <section
+      ref={setCard}
       className={cn(CAPABILITY_CARD, "min-h-48 @2xl:col-span-8")}
       aria-label={title}
     >
@@ -240,7 +251,7 @@ function WorkflowCapabilityCard({
           swap({
             kind: "workflow",
             workflow: WORKFLOW_KINDS[0].kind,
-            kinds: true,
+            cover: true,
           });
         }}
       />
@@ -295,6 +306,7 @@ function CapabilityCards({
     { returnObjects: true },
   );
   const swap = useHomeSwap(signals);
+  const setCreateCard = useSet(signals.taskChips.home.cards.create.ref$);
   // Explore takes the top row in halves. Below it the row runs 5:4, which still
   // fits Create's five choices on one line and gives Workflow the width its
   // wide flow drawing needs.
@@ -309,6 +321,7 @@ function CapabilityCards({
       <ExploreCapabilityCard signals={signals} kind="search" />
       <ExploreCapabilityCard signals={signals} kind="research" />
       <section
+        ref={setCreateCard}
         className={cn(CAPABILITY_CARD, "min-h-48 @2xl:col-span-10")}
         aria-label={createTitle}
       >
@@ -317,7 +330,7 @@ function CapabilityCards({
             swap({
               kind: "task",
               task: CREATE_TASKS[0].task,
-              kinds: true,
+              cover: true,
               transition: !templatePages,
             });
           }}

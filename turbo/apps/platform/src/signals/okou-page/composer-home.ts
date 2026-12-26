@@ -14,6 +14,8 @@ import {
   waitForBrowserPaint,
 } from "../utils.ts";
 import type { ComposerTask } from "./composer-task-chips.ts";
+import type { CapabilitySurface } from "../../lib/posthog.ts";
+import { createCapabilityCards } from "./capability-card-telemetry.ts";
 import type {
   WorkflowRecommendationActions,
   WorkflowRecommendationDraft,
@@ -30,16 +32,20 @@ type HomeCapabilityTarget = HomeCapability | Exclude<ComposerTask, "workflow">;
  * one of its choices opens that kind on its own.
  */
 export type HomeSwap = (
-  | { readonly kind: "explore"; readonly explore: HomeExploreKind }
+  | {
+      readonly kind: "explore";
+      readonly explore: HomeExploreKind;
+      readonly cover?: boolean;
+    }
   | {
       readonly kind: "task";
-      readonly task: ComposerTask;
-      readonly kinds?: boolean;
+      readonly task: Exclude<ComposerTask, "workflow">;
+      readonly cover?: boolean;
     }
   | {
       readonly kind: "workflow";
       readonly workflow: HomeWorkflowKind;
-      readonly kinds?: boolean;
+      readonly cover?: boolean;
     }
   | { readonly kind: "close" }
 ) & {
@@ -203,6 +209,7 @@ function createHolidayCardRef(
  * still finishes its layout and draft work after the new page is captured.
  */
 function createHomeSwapCommand(
+  cards: ReturnType<typeof createCapabilityCards>,
   home: {
     readonly openExplore$: Command<void, [HomeExploreKind]>;
     readonly openWorkflow$: Command<void, [HomeWorkflowKind]>;
@@ -218,17 +225,27 @@ function createHomeSwapCommand(
       signal.throwIfAborted();
       switch (change.kind) {
         case "explore": {
+          set(cards[change.explore].click$, change.cover ? "card" : "explore");
           set(home.openExplore$, change.explore);
           break;
         }
         case "task": {
+          set(
+            cards.create.click$,
+            change.cover
+              ? "card"
+              : change.task === "visualization"
+                ? "chart"
+                : change.task,
+          );
           set(openTask$, change.task);
-          set(home.offerKinds$, change.kinds === true);
+          set(home.offerKinds$, change.cover === true);
           break;
         }
         case "workflow": {
+          set(cards.workflow.click$, change.cover ? "card" : change.workflow);
           set(home.openWorkflow$, change.workflow);
-          set(home.offerKinds$, change.kinds === true);
+          set(home.offerKinds$, change.cover === true);
           break;
         }
         case "close": {
@@ -259,7 +276,9 @@ export function createComposerHomeSignals(
   openTask$: Command<void, [ComposerTask]>,
   clearTask$: Command<boolean, []>,
   actions: WorkflowRecommendationActions,
+  surface: CapabilitySurface,
 ) {
+  const cards = createCapabilityCards(surface);
   // A template page's search. Every page opens, and every type switch lands,
   // on an empty search, so a query never silently narrows another catalog.
   const templateQuery$ = state("");
@@ -323,7 +342,8 @@ export function createComposerHomeSignals(
       });
     }),
     activateCapability$,
-    swap$: createHomeSwapCommand(home, openPage$),
+    cards,
+    swap$: createHomeSwapCommand(cards, home, openPage$),
   };
 }
 
