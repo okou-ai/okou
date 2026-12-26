@@ -198,6 +198,51 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
         }
 
     @Test
+    fun retryAfterCreditIncreaseSpendsOneOfTheRefreshedCreditsAndCachesTheRest() =
+        withSettingsApi({
+            resetCreditsByAccount[primary] = 1L
+            resetStatus = 500
+        }) { api, fixture ->
+            val cache = settingsCache()
+            val store = newStore()
+            var failRefresh = false
+            val service = api.service.withRefreshFailure { failRefresh }
+            val model = settings(api, store = store, cache = cache, service = service)
+            model.openAccounts()
+            model.resetCurrentAccount(primary)
+            model.awaitAndDismissNotice(Notice.ModelAccountResetFailed)
+            assertEquals(1L, fixture.resetCreditsByAccount[primary])
+
+            val expiry = "2030-12-12T20:00:00Z"
+            fixture.resetCreditsByAccount[primary] = 3L
+            fixture.resetExpiryByAccount[primary] = expiry
+            model.reopen(SettingsDestination.ModelAccounts)
+            model.uiState.first { it.account(primary).subscriptionResetCredits == 3L }
+
+            fixture.resetStatus = 200
+            failRefresh = true
+            model.resetCurrentAccount(primary)
+            val settled =
+                model.uiState.first { it.resetting.isEmpty() && it.accounts.refreshFailure != null }
+            assertEquals(2, fixture.resetRequests.size)
+            assertEquals(fixture.resetRequests[0], fixture.resetRequests[1])
+            assertEquals(2L, fixture.resetCreditsByAccount[primary])
+            assertEquals(2L, settled.account(primary).availableResetCredits())
+            assertEquals(expiry, settled.account(primary).subscriptionResetCreditsNextExpiresAt)
+
+            store.clear()
+            val restored = settings(api, cache = cache, service = service)
+            val cached = restored.openAccounts().account(primary)
+            assertEquals(2L, cached.availableResetCredits())
+            assertEquals(expiry, cached.subscriptionResetCreditsNextExpiresAt)
+
+            fixture.resetCreditsByAccount[primary] = 1L
+            failRefresh = false
+            restored.reopen(SettingsDestination.ModelAccounts)
+            restored.uiState.first { it.account(primary).subscriptionResetCredits == 1L }
+        }
+
+    @Test
     fun nothingToResetAndNoCreditOutcomesShowExpectedNoticesAndUpdateCache() =
         withSettingsApi({
             resetCreditsByAccount[primary] = 2L

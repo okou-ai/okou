@@ -794,7 +794,7 @@ class WorkspaceSettingsModel(
         val account = state.accounts.value?.find { it.matchesReviewedAccount(reviewed) } ?: return
         val accountId = account.id
         val provider = account.provider ?: return
-        val baselineCredits = account.availableResetCredits() ?: return
+        val availableCredits = account.availableResetCredits() ?: return
         if (
             !authorized() ||
                 accountAccess.prompt.value != null ||
@@ -805,7 +805,7 @@ class WorkspaceSettingsModel(
 
         val pending =
             pendingResetKeys.getOrPut(accountId) {
-                PendingResetKey(UUID.randomUUID().toString(), baselineCredits)
+                PendingResetKey(UUID.randomUUID().toString(), availableCredits)
             }
         mutable.update { latest -> latest.copy(resetting = latest.resetting + accountId) }
         deferAccountsRefreshForWrite()
@@ -822,20 +822,15 @@ class WorkspaceSettingsModel(
                     pendingResetKeys.remove(accountId)
                     shouldRefresh = true
                     when (result.outcome) {
-                        SubscriptionResetOutcome.RESET,
-                        SubscriptionResetOutcome.ALREADYREDEEMED -> {
-                            updateAccountResetCredits(accountId) { current ->
-                                val decremented = (pending.baselineCredits - 1L).coerceAtLeast(0L)
-                                if (current != null) minOf(current, decremented) else decremented
-                            }
-                            saveCachedAccounts()
-                        }
+                        SubscriptionResetOutcome.RESET ->
+                            updateAccountResetCredits(accountId, availableCredits - 1L)
+                        SubscriptionResetOutcome.ALREADYREDEEMED ->
+                            updateAccountResetCredits(accountId, pending.baselineCredits - 1L)
                         SubscriptionResetOutcome.NOTHINGTORESET -> {
                             reportActionFailure(SettingsNotice.ModelAccountResetNothingToReset)
                         }
                         SubscriptionResetOutcome.NOCREDIT -> {
-                            updateAccountResetCredits(accountId) { 0L }
-                            saveCachedAccounts()
+                            updateAccountResetCredits(accountId, 0L)
                             reportActionFailure(SettingsNotice.ModelAccountResetNoCredit)
                         }
                     }
@@ -863,7 +858,7 @@ class WorkspaceSettingsModel(
         job.start()
     }
 
-    private fun updateAccountResetCredits(accountId: String, next: (Long?) -> Long) {
+    private fun updateAccountResetCredits(accountId: String, credits: Long) {
         mutable.update { latest ->
             latest.copy(
                 accounts =
@@ -871,7 +866,6 @@ class WorkspaceSettingsModel(
                         value =
                             latest.accounts.value?.map {
                                 if (it.id == accountId) {
-                                    val credits = next(it.subscriptionResetCredits)
                                     it.copy(
                                         subscriptionResetCredits = credits,
                                         subscriptionResetCreditsNextExpiresAt =
@@ -883,6 +877,7 @@ class WorkspaceSettingsModel(
                     ),
             )
         }
+        saveCachedAccounts()
     }
 
     private fun reconcilePendingResetKeys(
