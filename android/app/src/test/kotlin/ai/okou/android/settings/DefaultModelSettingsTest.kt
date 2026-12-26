@@ -870,11 +870,10 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
                 fixture.gptUltraAvailable = false
                 m.foreground(false)
                 m.foreground(true)
-                val _ =
-                    m.await {
-                        val gpt = checkNotNull(it.options?.choices?.first { c -> c.id == GPT })
-                        Effort.ULTRA !in gpt.efforts
-                    }
+                val _ = m.await {
+                    val gpt = checkNotNull(it.options?.choices?.first { c -> c.id == GPT })
+                    Effort.ULTRA !in gpt.efforts
+                }
                 m.select(GPT)
                 assertNull(m.ui.pending?.modelSettingsPatch)
             }
