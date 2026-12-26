@@ -678,9 +678,9 @@ jobs:
           OKOU_AVD_ROOT: ${{ runner.temp }}/okou-release
           SENTRY_DSN_ANDROID: ${{ vars.SENTRY_DSN_ANDROID }}
           POSTHOG_KEY: ${{ vars.POSTHOG_KEY }}
-          # R8 runs in the Gradle daemon. Use Parallel GC only for the two optimized CI builds.
+          # Cold Kotlin compilation and R8 share a JVM. Leave room for R8's JIT-compiled methods.
           GRADLE_OPTS: &r8-gradle-opts >-
-            -Dorg.gradle.jvmargs='-Xmx6g -Dfile.encoding=UTF-8 -XX:+UseParallelGC'
+            -Dorg.gradle.jvmargs='-Xmx6g -XX:ReservedCodeCacheSize=768m -Dfile.encoding=UTF-8 -XX:+UseParallelGC'
             -Dorg.gradle.parallel=true
             -Dorg.gradle.workers.max=4
             -Dorg.gradle.project.android.experimental.r8.enableR8ConfigurationAnalyzer=false
@@ -803,84 +803,6 @@ jobs:
           if-no-files-found: warn
           retention-days: 1
       - *report-r2-gradle-cache
-
-  release-cold-comparison:
-    needs: [detect, node]
-    if: >-
-      !cancelled() && github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.head_ref == 'fix/issue-60166-android-release-timeouts' &&
-      needs.detect.result == 'success' && needs.detect.outputs.needed == 'true' &&
-      (needs.node.result == 'success' ||
-        (needs.node.result == 'skipped' && needs.detect.outputs.node-r2-hit == 'true'))
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        format: [apk, aab]
-        code: [default, 768m]
-        sample: [1, 2]
-    steps:
-      - *android-checkout
-      - *android-ci-version
-      - *android-java
-      - *android-gradle
-      - *restore-android-r2
-      - *authorize-release-avd
-      - *android-sdk
-      - *android-kvm
-      - *node-jni
-      - *node-jni-r2
-      - name: Sample aggregate JVM and host counters on the disposable CI runner
-        run: |
-          set -euo pipefail
-          init="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
-          mkdir -p "$init"
-          cat > "$init/cold-build.gradle" <<'GROOVY'
-          import java.lang.management.ManagementFactory as MF
-          import java.util.concurrent.TimeUnit
-          import javax.management.ObjectName
-
-          def log = org.gradle.api.logging.Logging.getLogger('cold-build')
-          def os = new ObjectName('java.lang:type=OperatingSystem')
-          def timer = new Timer('cold-build', true)
-          def sample = {
-              long ms = MF.runtimeMXBean.uptime
-              long cpu = MF.platformMBeanServer.getAttribute(os, 'ProcessCpuTime')
-              def heap = MF.memoryMXBean.heapMemoryUsage
-              def gc = MF.garbageCollectorMXBeans.collect { it.collectionTime }
-              def jit = MF.compilationMXBean.totalCompilationTime
-              def pools = MF.memoryPoolMXBeans.findAll { it.name.startsWith('CodeHeap') }
-              def code = pools.collect { p -> p.name + '=' + (p.usage.used >> 10) + '/' + (p.usage.max >> 10) }
-              def mem = new File('/proc/meminfo').readLines().findAll { it.startsWith('MemAvailable:') || it.startsWith('SwapFree:') }
-              def swap = new File('/proc/vmstat').readLines().findAll { it.startsWith('pswp') }
-              def threads = MF.threadMXBean
-              def active = threads.getThreadInfo(threads.allThreadIds, 40).count { t ->
-                  t?.threadState == Thread.State.RUNNABLE && t.stackTrace.any { it.className.startsWith('com.android.tools.r8.') }
-              }
-              log.lifecycle("Cold build elapsedMs=$ms cpuMs=${TimeUnit.NANOSECONDS.toMillis(cpu)} gcMs=$gc jitMs=$jit heapMiB=${heap.used >> 20}/${heap.max >> 20} codeKiB=$code r8Runnable=$active $mem $swap")
-              if (ms >= 1200000) timer.cancel()
-          }
-          timer.schedule(sample as TimerTask, 1000L, 45000L)
-          GROOVY
-      - name: Smoke-test a cold optimized build
-        timeout-minutes: 20
-        env:
-          ORG_GRADLE_PROJECT_okouNodeJniDir: ${{ runner.temp }}/node-jni
-          OKOU_AVD_ROOT: ${{ runner.temp }}/okou-release
-          SENTRY_DSN_ANDROID: ${{ vars.SENTRY_DSN_ANDROID }}
-          POSTHOG_KEY: ${{ vars.POSTHOG_KEY }}
-          FORMAT: ${{ matrix.format }}
-          CODE_CACHE: ${{ matrix.code }}
-          GRADLE_OPTS: *r8-gradle-opts
-        run: |
-          set -euo pipefail
-          if [[ "$CODE_CACHE" != default ]]; then
-            GRADLE_OPTS=${GRADLE_OPTS/-Xmx6g/-Xmx6g -XX:ReservedCodeCacheSize=$CODE_CACHE}
-          fi
-          export GRADLE_OPTS="$GRADLE_OPTS -Dorg.gradle.caching=false"
-          exec bash android/scripts/test-release.sh --format "$FORMAT" --install-emulator
 
   # Refresh only from a clean main runner that never installs the app. Cache
   # maintenance is outside the Android validation gate.
