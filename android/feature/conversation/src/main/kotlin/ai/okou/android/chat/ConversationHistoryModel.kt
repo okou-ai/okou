@@ -216,6 +216,7 @@ class ConversationHistoryModel(
     private var generation = 0L
     private var retired = false
     private var revision = 0L
+    private var readAttempt = 0L
     private var job: Job? = null
     private var detailJob: Job? = null
     private var foregroundDetail: HistoryReadRequest? = null
@@ -346,9 +347,17 @@ class ConversationHistoryModel(
 
     private fun current(ticket: Long) = !retired && authorized() && ticket == generation
 
+    private fun isCurrentRead(ticket: Long, attempt: Long) =
+        current(ticket) && attempt == readAttempt
+
     private suspend fun requireCurrent(ticket: Long) {
         currentCoroutineContext().ensureActive()
         if (!current(ticket)) throw CancellationException("Conversation owner retired")
+    }
+
+    private suspend fun requireCurrentRead(ticket: Long, attempt: Long) {
+        requireCurrent(ticket)
+        if (attempt != readAttempt) throw CancellationException("Conversation read superseded")
     }
 
     fun open(thread: ConfirmedChat, refreshIfSame: Boolean = false) {
@@ -479,6 +488,7 @@ class ConversationHistoryModel(
             job?.cancel()
         }
         val ticket = generation
+        val attempt = ++readAttempt
         val resyncAtStart = resyncRevision
         val liveBaseline =
             confirmed?.history?.checkpoint?.takeIf {
@@ -515,24 +525,24 @@ class ConversationHistoryModel(
         )
         job = scope.launch {
             val warming = cache.pendingWarmWrite(thread.id)
-            showCachedHistory(thread.id, ticket, startedAt)
+            showCachedHistory(thread.id, ticket, attempt, startedAt)
             // Neither the first frame nor the network read waits for the writer.
             val update = warming?.let { pending ->
                 launch {
                     if (thread.id in pending.await())
-                        showCachedHistory(thread.id, ticket, startedAt)
+                        showCachedHistory(thread.id, ticket, attempt, startedAt)
                 }
             }
             try {
-                val (saved, fetched) = readWithRetry(thread.id, ticket)
+                val (saved, fetched) = readWithRetry(thread.id, ticket, attempt)
                 update?.cancel()
                 var next = CachedHistory(fetched.checkpoint, wallMillis())
-                requireCurrent(ticket)
+                requireCurrentRead(ticket, attempt)
                 dirty[thread.id] = cache.trackPendingHistory(next, saved)
                 try {
                     val committed = cache.saveHistory(next.checkpoint, next.confirmedAt, saved)
                     val disk = committed ?: cache.loadHistory(thread.id)
-                    requireCurrent(ticket)
+                    requireCurrentRead(ticket, attempt)
                     if (disk != null) {
                         next = disk
                         dirty.remove(thread.id)
@@ -540,7 +550,7 @@ class ConversationHistoryModel(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
-                    requireCurrent(ticket)
+                    requireCurrentRead(ticket, attempt)
                     Log.w("ConversationHistory", "Could not save the conversation history cache")
                 }
                 // Room may select a different prefix at the same cursor.
@@ -550,7 +560,7 @@ class ConversationHistoryModel(
                         ?.takeIf { it.history.checkpoint === next.checkpoint }
                         ?.copy(thread = currentThread, history = next)
                         ?: projectTimeline(currentThread, next)
-                requireCurrent(ticket)
+                requireCurrentRead(ticket, attempt)
                 confirmed = timeline
                 val transcript = timeline.transcript
                 readQueues[thread.id]?.observeHistory(transcript.readBoundary)
@@ -592,10 +602,9 @@ class ConversationHistoryModel(
                     ),
                 )
             } catch (cancelled: CancellationException) {
-                val currentState = mutable.value
-                if (current(ticket) && currentState.readRound === readRound) {
+                if (isCurrentRead(ticket, attempt)) {
                     publish(
-                        currentState.copy(
+                        mutable.value.copy(
                             readRound = null,
                             refreshStartedStale = false,
                             consecutiveReadFailures = 0,
@@ -604,12 +613,12 @@ class ConversationHistoryModel(
                 }
                 throw cancelled
             } catch (error: Exception) {
-                requireCurrent(ticket)
+                requireCurrentRead(ticket, attempt)
                 if (error is ApiFailure.Http && error.status in setOf(403, 404)) {
                     evictHistory(thread.id, error)
                 } else {
                     reportAuthorization(error)
-                    if (current(ticket)) {
+                    if (isCurrentRead(ticket, attempt)) {
                         val state = mutable.value
                         val unavailable = thread.id in missingThreads
                         val retryable = !unavailable && chatReadRetryDelayMillis(error, 0) != null
@@ -633,7 +642,12 @@ class ConversationHistoryModel(
         }
     }
 
-    private suspend fun showCachedHistory(threadId: String, ticket: Long, startedAt: Long) {
+    private suspend fun showCachedHistory(
+        threadId: String,
+        ticket: Long,
+        attempt: Long,
+        startedAt: Long,
+    ) {
         val retained = confirmed?.history
         val pending = dirty[threadId]
         val saved =
@@ -642,14 +656,15 @@ class ConversationHistoryModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                requireCurrent(ticket)
+                requireCurrentRead(ticket, attempt)
                 Log.w("ConversationHistory", "Could not read the conversation history cache")
                 pending?.history
             }
+        requireCurrentRead(ticket, attempt)
         if (saved == null || saved === retained) return
         val currentThread = mutable.value.thread?.takeIf { it.id == threadId } ?: return
         val timeline = projectTimeline(currentThread, saved)
-        requireCurrent(ticket)
+        requireCurrentRead(ticket, attempt)
         if (pending != null && saved !== pending.history) dirty.remove(threadId)
         confirmed = timeline
         clearThreadMissing(threadId)
@@ -699,6 +714,7 @@ class ConversationHistoryModel(
     private suspend fun readWithRetry(
         threadId: String,
         ticket: Long,
+        attempt: Long,
     ): Pair<CachedHistory?, HistorySyncResult> {
         var failures = 0
         var retryIndex = 0
@@ -713,14 +729,14 @@ class ConversationHistoryModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                requireCurrent(ticket)
+                requireCurrentRead(ticket, attempt)
                 val retryDelay = chatReadRetryDelayMillis(error, retryIndex)
                 if (visit == null || retryDelay == null) throw error
                 failures = (failures + 1).coerceAtMost(continuousRetryDelays.size)
                 retryIndex = nextContinuousRetryIndex(retryIndex, error.retryAfterSeconds())
                 publish(mutable.value.copy(consecutiveReadFailures = failures))
                 delay(retryDelay)
-                requireCurrent(ticket)
+                requireCurrentRead(ticket, attempt)
                 if (visit == null) throw CancellationException("Conversation visit ended")
             }
         }
@@ -838,6 +854,7 @@ class ConversationHistoryModel(
 
     private fun showMissing(threadId: String, error: Exception?) {
         invalidationEpoch++
+        readAttempt++
         clearPendingCatchUp()
         job?.cancel()
         detailJob?.cancel()
