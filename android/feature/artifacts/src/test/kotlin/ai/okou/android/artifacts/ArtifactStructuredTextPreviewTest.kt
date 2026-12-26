@@ -150,7 +150,11 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
         scrollBy(grid, 20_000f)
         text("Header7").assertIsDisplayed()
         updateAndSettle { scope.launch { position.scrollTo(position.maxValue) } }
-        text("3999").performScrollTo().assertIsDisplayed()
+        text("3999").assertExists()
+        // Measuring the remaining rows can extend the reading frame beyond its initial range.
+        // The cell's nearest scrollable ancestor only scrolls the grid horizontally.
+        updateAndSettle { scope.launch { position.scrollTo(position.maxValue) } }
+        text("3999").assertIsDisplayed()
         assertEquals("tnum", text("3999").textLayout().layoutInput.style.fontFeatureSettings)
         grid.performTouchInput { swipeLeft() }
         text("Next document").assertIsDisplayed()
