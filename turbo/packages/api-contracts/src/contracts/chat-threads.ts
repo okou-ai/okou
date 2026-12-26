@@ -757,9 +757,12 @@ export const chatThreadDraftContract = c.router({
     pathParams: chatThreadIdPathParamsSchema,
     body: object({
       ...chatThreadByIdContract.patch.body.shape,
-      // Older servers must reject a conditional receipt instead of stripping
-      // an unknown field and clearing a newer edit in the same epoch.
-      sent: union([boolean(), literal("ifUnchanged")]).optional(),
+      // An older server must reject a conditional write instead of stripping
+      // an unknown flag and clearing or merging into a newer draft.
+      sent: union([
+        boolean(),
+        zEnum(["ifUnchanged", "replaceIfUnchanged"]),
+      ]).optional(),
     }).superRefine(requireUserMessageForDraftAttachments),
     responses: {
       200: draftReceiptSchema,

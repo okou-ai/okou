@@ -91,10 +91,10 @@ interface CanonicalApi {
     ): Response<DraftReceipt>
 
     @PUT("/api/chat-threads/{id}/composer-draft")
-    suspend fun `resetThreadDraft`(
+    suspend fun `commitThreadDraftIfUnchanged`(
         @Header("Authorization") token: String,
         @Path("id") `pathId`: String,
-        @Body body: ResetThreadDraft,
+        @Body body: ConditionalThreadDraft,
     ): Response<DraftReceipt>
 
     @GET("/api/feed/summary")

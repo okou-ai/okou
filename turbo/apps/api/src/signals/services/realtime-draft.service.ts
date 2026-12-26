@@ -166,9 +166,7 @@ function editBranch(body: ThreadComposerDraftRequest, base: DraftSnapshot) {
     .update(JSON.stringify(content))
     .digest()
     .readUInt32BE(0);
-  return body.sent
-    ? emptyDraft()
-    : editDraft(Buffer.from(base.ydoc, "base64"), content, writer);
+  return editDraft(Buffer.from(base.ydoc, "base64"), content, writer);
 }
 
 export const commitDraft$ = command(
@@ -184,7 +182,8 @@ export const commitDraft$ = command(
     if (!base || signature(target, base) !== base.signature) {
       return badRequestMessage("Reload the draft before editing");
     }
-    if (body.sent && body.draftUserMessage !== null) {
+    const sent = body.sent === true || body.sent === "ifUnchanged";
+    if (sent && body.draftUserMessage !== null) {
       return badRequestMessage(
         "A send receipt must not contain a replacement draft",
       );
@@ -195,10 +194,10 @@ export const commitDraft$ = command(
       {
         kind: "sync",
         epoch: base.epoch,
-        branch: editBranch(body, base),
-        sent: Boolean(body.sent),
+        branch: sent ? emptyDraft() : editBranch(body, base),
+        sent,
         expectedSignature:
-          body.sent === "ifUnchanged" ? base.signature : undefined,
+          typeof body.sent === "string" ? base.signature : undefined,
       },
       signal,
     );
@@ -276,8 +275,8 @@ const writeDraft$ = command(
       ) {
         return badRequestMessage("Reload the draft before editing");
       }
-      // Recheck the original signature on every lost compare-and-swap. A
-      // delayed receipt must not consume another edit in the same epoch.
+      // Recheck on every lost compare-and-swap. A delivery receipt or an
+      // independent replacement cannot consume another edit in the same epoch.
       if (
         edit.kind === "sync" &&
         (edit.epoch !== epoch ||

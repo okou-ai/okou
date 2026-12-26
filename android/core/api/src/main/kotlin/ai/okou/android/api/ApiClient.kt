@@ -6,6 +6,7 @@ import ai.okou.android.api.generated.ChatEvents
 import ai.okou.android.api.generated.ChatSnapshot
 import ai.okou.android.api.generated.ChatThreadUsageRequest
 import ai.okou.android.api.generated.ComposerDraft
+import ai.okou.android.api.generated.ConditionalThreadDraft
 import ai.okou.android.api.generated.CreateConversationShareRequest
 import ai.okou.android.api.generated.CreateProjectRequest
 import ai.okou.android.api.generated.CreateThreadRequest
@@ -34,7 +35,6 @@ import ai.okou.android.api.generated.RenameProjectRequest
 import ai.okou.android.api.generated.RenameThreadRequest
 import ai.okou.android.api.generated.ReorderPinnedThreadRequest
 import ai.okou.android.api.generated.ReorderProjectRequest
-import ai.okou.android.api.generated.ResetThreadDraft
 import ai.okou.android.api.generated.RunActivityRequest
 import ai.okou.android.api.generated.RunsQueue
 import ai.okou.android.api.generated.SaveThreadDraft
@@ -169,19 +169,23 @@ private constructor(val transport: ApiTransport, private val ownsTransport: Bool
         transport
             .sendWrite(service, 200, renewOnUnauthorized = false) {
                 val threadId = target.threadId
+                val sent = body["sent"]
                 when {
                     threadId == null ->
                         syncWorkspaceDraft(
                             it,
                             OkouJson.decodeFromJsonElement<SaveWorkspaceDraft>(body),
                         )
-                    body["sent"] == JsonPrimitive(true) -> {
-                        // A Boolean receipt would also clear unseen edits in the same epoch.
-                        val receipt = JsonObject(body + ("sent" to JsonPrimitive("ifUnchanged")))
-                        resetThreadDraft(
+                    sent == JsonPrimitive(true) || sent is JsonPrimitive && sent.isString -> {
+                        // Thread clears and independent replacements require an exact version.
+                        val conditional =
+                            if (sent == JsonPrimitive(true))
+                                JsonObject(body + ("sent" to JsonPrimitive("ifUnchanged")))
+                            else body
+                        commitThreadDraftIfUnchanged(
                             it,
                             threadId,
-                            OkouJson.decodeFromJsonElement<ResetThreadDraft>(receipt),
+                            OkouJson.decodeFromJsonElement<ConditionalThreadDraft>(conditional),
                         )
                     }
                     else ->
