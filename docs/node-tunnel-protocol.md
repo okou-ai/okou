@@ -722,8 +722,9 @@ grant, so direct reads and writes there return `403 permission_denied`.
     incomplete. This includes mounts below virtual home. An unavailable
     requested workspace or an access denial fails the request. Desktop checks
     read access to the workspace directory even on a cache hit. It also
-    honors local Git exclusions and checks ancestor rules at the target
-    of a directory link.
+    honors local Git exclusions, including the shared `info/exclude` of
+    a linked Git worktree, and checks ancestor rules at the target of a
+    directory link.
     Walker errors and unreadable or malformed project rules mark a scan
     incomplete even when some files still match. To avoid blocking on a
     pipe or device in place of a rule file, native nodes skip the affected

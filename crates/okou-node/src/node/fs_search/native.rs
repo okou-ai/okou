@@ -1,6 +1,7 @@
 //! Local filesystem traversal and desktop background refresh.
 
 use super::*;
+use std::fs::{File, metadata};
 use std::io::{self, BufRead, BufReader, ErrorKind};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use tokio::sync::Mutex;
@@ -77,43 +78,88 @@ async fn scan(root: &Path, max_files: usize) -> Arc<Snapshot> {
         .unwrap_or_else(|_| Snapshot::from_files(Vec::new(), true))
 }
 
-// WalkBuilder reports malformed globs but suppresses I/O errors, including
-// invalid UTF-8 lines. Leave matching and precedence to the walker.
-fn check_rule_text(path: &Path) -> io::Result<()> {
+fn open_rule(path: &Path) -> io::Result<BufReader<File>> {
     use std::os::unix::fs::OpenOptionsExt;
 
-    let file = std::fs::File::options()
+    File::options()
         .read(true)
         .custom_flags(libc::O_NONBLOCK)
-        .open(path)?;
-    let mut reader = BufReader::new(file);
-    let mut line = String::new();
-    while reader.read_line(&mut line)? != 0 {
-        line.clear();
-    }
-    Ok(())
+        .open(path)
+        .map(BufReader::new)
 }
 
-// The walker opens rule files itself before yielding a directory. A FIFO
-// would block that open even if our own read used O_NONBLOCK.
-fn can_visit(dir: &Path, incomplete: &AtomicBool) -> bool {
-    for name in [".ignore", ".gitignore", ".git/info/exclude"] {
-        let path = dir.join(name);
-        match std::fs::metadata(&path) {
-            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {}
-            Ok(meta) if meta.is_file() => {
-                if !incomplete.load(Relaxed) && check_rule_text(&path).is_err() {
-                    incomplete.store(true, Relaxed);
-                }
-            }
-            Ok(meta) if !meta.is_dir() => {
-                incomplete.store(true, Relaxed);
-                return false;
-            }
-            _ => incomplete.store(true, Relaxed),
+// The walker opens these paths itself before yielding a directory. A special
+// file can block that open even when our own read uses O_NONBLOCK.
+fn safe_to_open(path: &Path) -> io::Result<bool> {
+    let meta = metadata(path)?;
+    if meta.is_dir() {
+        return Err(ErrorKind::IsADirectory.into());
+    }
+    Ok(meta.is_file())
+}
+
+fn safe_rule(path: &Path, check_text: bool) -> io::Result<bool> {
+    let safe = safe_to_open(path)?;
+    // WalkBuilder reports malformed globs but suppresses I/O errors,
+    // including invalid UTF-8 lines. Leave matching to the walker.
+    if safe && check_text {
+        let mut reader = open_rule(path)?;
+        let mut line = String::new();
+        while reader.read_line(&mut line)? != 0 {
+            line.clear();
         }
     }
-    true
+    Ok(safe)
+}
+
+fn safe_git_exclude(dir: &Path, check_text: bool) -> io::Result<bool> {
+    let git = dir.join(".git");
+    if !metadata(&git)?.is_file() {
+        return safe_rule(&git.join("info/exclude"), check_text);
+    }
+
+    // A linked worktree has a .git file. Follow the same two pointers as
+    // ignore's walker, including a dot-relative commondir such as "../..".
+    let Some(line) = open_rule(&git)?.lines().next().transpose()? else {
+        return Ok(true);
+    };
+    let Some(git_dir) = line.strip_prefix("gitdir: ") else {
+        return Ok(true);
+    };
+    let marker = Path::new(git_dir).join("commondir");
+    if !safe_to_open(&marker)? {
+        return Ok(false);
+    }
+    let Some(common) = open_rule(&marker)?.lines().next().transpose()? else {
+        return Ok(true);
+    };
+    let common = if common.starts_with('.') {
+        Path::new(git_dir).join(common)
+    } else {
+        PathBuf::from(common)
+    };
+    safe_rule(&common.join("info/exclude"), check_text)
+}
+
+fn can_visit(dir: &Path, incomplete: &AtomicBool) -> bool {
+    let visit = |result: io::Result<bool>| match result {
+        Ok(true) => true,
+        Ok(false) => {
+            incomplete.store(true, Relaxed);
+            false
+        }
+        Err(e) => {
+            // Missing rules are normal. Keep partial results on read errors.
+            if !matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) {
+                incomplete.store(true, Relaxed);
+            }
+            true
+        }
+    };
+    let check_text = || !incomplete.load(Relaxed);
+    visit(safe_rule(&dir.join(".ignore"), check_text()))
+        && visit(safe_rule(&dir.join(".gitignore"), check_text()))
+        && visit(safe_git_exclude(dir, check_text()))
 }
 
 fn scan_with_walker(root: &Path, max_files: usize) -> Arc<Snapshot> {
@@ -362,6 +408,52 @@ mod tests {
         let link = project.join("outside");
         symlink(clean, &link).unwrap();
         assert!(!index.search(&link, "", 10).await.truncated);
+    }
+
+    #[tokio::test]
+    async fn linked_worktrees_check_the_shared_git_exclude_file() {
+        use std::fs;
+        use std::os::unix::{fs::symlink, net::UnixListener};
+
+        let dir = tempfile::tempdir().unwrap();
+        let common = dir.path().join(".git-common");
+        let admin = common.join("worktrees/topic");
+        let exclude = common.join("info/exclude");
+        let project = dir.path().join("topic");
+        let src = project.join("src");
+        fs::create_dir_all(&admin).unwrap();
+        fs::create_dir_all(common.join("info")).unwrap();
+        fs::create_dir_all(&src).unwrap();
+        fs::write(
+            project.join(".git"),
+            format!("gitdir: {}\n", admin.display()),
+        )
+        .unwrap();
+        let marker = admin.join("commondir");
+        fs::write(&marker, "../..\n").unwrap();
+        fs::write(src.join("note"), "").unwrap();
+        fs::write(src.join("skip.log"), "").unwrap();
+
+        for (rules, partial) in [(b"*.log\n".as_slice(), false), (b"\xff\n*.log\n", true)] {
+            fs::write(&exclude, rules).unwrap();
+            let index = Arc::new(WorkspaceFileIndex::default());
+            let result = index.search(&src, "", 10).await;
+            assert_eq!(result.items, [item("note", "file")]);
+            assert_eq!(result.truncated, partial);
+        }
+
+        let socket = dir.path().join("rules.sock");
+        let _listener = UnixListener::bind(&socket).unwrap();
+        for path in [exclude, marker] {
+            fs::remove_file(&path).unwrap();
+            symlink(&socket, &path).unwrap();
+            let index = Arc::new(WorkspaceFileIndex::default());
+            let result = index.search(&project, "", 10).await;
+            assert!(
+                result.items.is_empty() && result.truncated,
+                "{path:?}: {result:?}"
+            );
+        }
     }
 
     #[tokio::test]
