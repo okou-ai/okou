@@ -721,4 +721,137 @@ internal class ChatListPresentationTest : ChatListTestFixture() {
         val missingGroup: ChatListGroup? = null
         assertEquals(-1, missingGroup.actionRowIndex(displayedGroup, allThreads[0], 0))
     }
+
+    @Test
+    fun archivedAndRecalledProjectsFilterGroupsAndApplyStrictUnreadCutoff() {
+        val cutoff = "2026-11-14T00:00:00.000Z"
+        val archived =
+            ConfirmedProject(
+                id = CHAT_PROJECT,
+                name = "Research",
+                createdAt = CHAT_DATE,
+                updatedAt = cutoff,
+                sortOrder = "a0",
+                archived = true,
+                lastArchivedAt = cutoff,
+                connectionId = CHAT_PERSONAL,
+                path = "/project",
+            )
+        val restored = archived.copy(name = "Research plans", archived = false)
+        val empty = archived.copy(id = "empty")
+        val old = testConfirmedChat("old", "Old unread", CHAT_PROJECT, pinnedAt = CHAT_DATE)
+        val boundary = old.copy(id = "boundary", archived = true)
+        val fresh = old.copy(id = "new", pinnedAt = null)
+        val muted = fresh.copy(id = "muted", muted = true)
+        val unread =
+            Indicators(
+                emptyMap(),
+                mapOf(
+                    old.id to CHAT_DATE,
+                    boundary.id to cutoff,
+                    fresh.id to "2026-11-14T00:00:00.001Z",
+                    muted.id to "2026-11-14T00:00:01Z",
+                ),
+            )
+        val threads = listOf(old, boundary, fresh, muted)
+        val state =
+            ChatListUiState(
+                threads,
+                projectList = ProjectListUiState(rows = listOf(archived, empty)),
+                indicators = unread,
+            )
+        fun ChatListUiState.groups(filter: Filter) =
+            chatListGroups(this, filter).filter { it.project != null }
+
+        assertTrue(state.groups(Filter.Inbox).isEmpty())
+        assertTrue(state.groups(Filter.Unread).isEmpty())
+        assertFalse(state.canMarkAllRead())
+        val expectedArchived = listOf(threads, emptyList<ConfirmedChat>())
+        assertEquals(expectedArchived, state.groups(Filter.Archived).map { it.threads })
+        assertEquals(listOf(muted), state.groups(Filter.Muted).single().threads)
+
+        val recalled =
+            state.withUpdates(projectList = ProjectListUiState(rows = listOf(restored, empty)))
+        assertTrue(old.id in recalled.unreadChatIds())
+        assertEquals(setOf(fresh.id, muted.id), recalled.projectUnreadChatIds())
+        assertEquals(listOf(fresh), recalled.groups(Filter.Unread).single().threads)
+        assertTrue(recalled.canMarkAllRead())
+        assertEquals(listOf(old, fresh, muted), recalled.groups(Filter.Inbox).single().threads)
+        val expectedRecalledArchived = listOf(listOf(boundary), emptyList<ConfirmedChat>())
+        assertEquals(expectedRecalledArchived, recalled.groups(Filter.Archived).map { it.threads })
+    }
+
+    @Test
+    fun replayedProjectRecallPreservesRankAndUnreadCutoffInListGroups() {
+        val cutoff = "2026-11-14T00:00:00.000Z"
+        val otherId = "99999999-9999-4999-8999-999999999999"
+        val archivedProject =
+            ConfirmedProject(
+                id = CHAT_PROJECT,
+                name = "Research",
+                createdAt = CHAT_DATE,
+                updatedAt = cutoff,
+                sortOrder = "a0",
+                archived = true,
+                lastArchivedAt = cutoff,
+                connectionId = CHAT_PERSONAL,
+                path = "/project",
+            )
+        val otherProject = confirmedProject("Later", otherId, sortOrder = "a1")
+        val snapshot =
+            ProjectCheckpoint(ProjectArchive(listOf(otherProject, archivedProject), CHAT_EVENT, 17))
+        val recalledCheckpoint =
+            snapshot.copy(
+                events =
+                    listOf(
+                        projectEvent(
+                            kind = ProjectEventsEventsItemKind.RENAMED,
+                            name = "Research",
+                            id = "11111111-1111-4111-8111-111111111111",
+                            seqId = 18,
+                            archived = false,
+                            lastArchivedAt = cutoff,
+                        ),
+                        projectEvent(
+                            kind = ProjectEventsEventsItemKind.RENAMED,
+                            name = "Research plans",
+                            id = "22222222-2222-4222-8222-222222222222",
+                            seqId = 19,
+                        ),
+                    ),
+            )
+        val old = testConfirmedChat("old", "Old unread", CHAT_PROJECT)
+        val boundary = old.copy(id = "boundary")
+        val fresh = old.copy(id = "fresh")
+        val indicators =
+            Indicators(
+                emptyMap(),
+                mapOf(
+                    old.id to CHAT_DATE,
+                    boundary.id to cutoff,
+                    fresh.id to "2026-11-14T00:00:00.001Z",
+                ),
+            )
+        val archivedState =
+            ChatListUiState(
+                threads = listOf(old, boundary, fresh),
+                projectList = ProjectListUiState(rows = replayProjects(snapshot)),
+                indicators = indicators,
+            )
+        val archivedInbox = chatListGroups(archivedState, Filter.Inbox).mapNotNull { it.project }
+        assertEquals(listOf("Later"), archivedInbox.map { it.name })
+        assertTrue(chatListGroups(archivedState, Filter.Unread).all { it.threads.isEmpty() })
+
+        val recalledState =
+            archivedState.withUpdates(
+                projectList = ProjectListUiState(rows = replayProjects(recalledCheckpoint)),
+            )
+        val inboxProjects = chatListGroups(recalledState, Filter.Inbox).mapNotNull { it.project }
+        assertEquals(listOf("Research plans", "Later"), inboxProjects.map { it.name })
+        assertEquals("a0", inboxProjects.first().sortOrder)
+        assertEquals(setOf(fresh.id), recalledState.projectUnreadChatIds())
+        val unreadGroup = chatListGroups(recalledState, Filter.Unread).single { it.project != null }
+        assertEquals("Research plans", unreadGroup.project?.name)
+        assertEquals(listOf(fresh), unreadGroup.threads)
+    }
 }
