@@ -191,22 +191,47 @@ class MailDraftModel(
         DeleteUnconfirmed,
     }
 
-    internal enum class PendingWrite(val unconfirmedError: Error) {
-        Send(Error.SendUnconfirmed),
-        Delete(Error.DeleteUnconfirmed),
-        OutlookDeleteAcknowledged(Error.DeleteUnconfirmed),
-    }
-
     enum class Write {
         Send,
         Delete,
     }
 
-    private class ActiveWrite(val action: Write, val batchId: String?) {
-        var approved = true
+    private enum class BatchOutcome(val clearSelection: Boolean = true) {
+        Sent,
+        Queued,
+        Deleted,
+        Discarded,
+        Failed(false),
+        Unconfirmed,
+        NotStarted(false),
+        Skipped,
+    }
 
-        // A lazy detail or another batch can confirm this member before the response arrives.
+    private class WriteAttempt(val action: Write, val batchId: String?) {
+        var approved = true
+        var outlookDeleteAcknowledged = false
+        val unconfirmedError: Error
+            get() = if (action == Write.Send) Error.SendUnconfirmed else Error.DeleteUnconfirmed
+
         var confirmedStatus: MailDraftStatus? = null
+        var receipt = BatchOutcome.NotStarted
+
+        // A read can settle this attempt before its response or while the next draft is pending.
+        val batchOutcome: BatchOutcome
+            get() {
+                if (receipt != BatchOutcome.Unconfirmed && receipt != BatchOutcome.Queued)
+                    return receipt
+                return when (confirmedStatus) {
+                    MailDraftStatus.SENT ->
+                        if (action == Write.Send) BatchOutcome.Sent else BatchOutcome.Skipped
+                    MailDraftStatus.QUEUED -> BatchOutcome.Queued
+                    MailDraftStatus.DELETED ->
+                        if (action == Write.Send) BatchOutcome.Deleted else BatchOutcome.Discarded
+                    MailDraftStatus.DRAFT -> BatchOutcome.Failed
+                    MailDraftStatus.SENDING,
+                    null -> receipt
+                }
+            }
     }
 
     data class Entry(
@@ -438,13 +463,14 @@ class MailDraftModel(
     private val gmailReads = mutableMapOf<String, Job>()
     private val openReviews = mutableSetOf<String>()
     // A batch can own a draft before its detail or a second batch's summary has loaded.
-    private val activeWrites = mutableMapOf<String, ActiveWrite>()
+    private val activeWrites = mutableMapOf<String, WriteAttempt>()
+    // Releasing a reservation does not end an uncertain write. Keep its identity for readback.
+    private val unconfirmedWrites = mutableMapOf<String, WriteAttempt>()
     private var checkpoint: GmailBatchSelection? = null
 
     internal fun chooseGmail(review: GmailReview, choice: GmailChoice) =
         reviewedSend.choose(review, choice)
 
-    private val unconfirmedWrites = mutableMapOf<String, PendingWrite>()
     private var nextBatchResultId = 0L
 
     init {
@@ -1200,7 +1226,7 @@ class MailDraftModel(
     private inner class BatchRead(id: String) {
         val changedDraftIds = mutableSetOf<String>()
         // A batch card can finish its first load after the write has left activeWrites.
-        val outlookDeletes = mutableMapOf<String, ActiveWrite>()
+        val outlookDeletes = mutableMapOf<String, WriteAttempt>()
         private var atDispatch: BatchEntry? = null
         val request =
             mailRead(
@@ -1458,10 +1484,14 @@ class MailDraftModel(
         provider: MailDraftProvider?,
         status: MailDraftStatus?,
         overlapsDelete: Boolean = false,
-    ): Boolean =
-        status == MailDraftStatus.DELETED &&
-            provider == MailDraftProvider.OUTLOOK &&
-            (overlapsDelete || unconfirmedWrites[id] == PendingWrite.Delete && id in activeWrites)
+    ): Boolean {
+        if (status != MailDraftStatus.DELETED || provider != MailDraftProvider.OUTLOOK) return false
+        val pending = unconfirmedWrites[id]
+        return overlapsDelete ||
+            pending?.action == Write.Delete &&
+                !pending.outlookDeleteAcknowledged &&
+                id in activeWrites
+    }
 
     private fun resolvePendingWrite(
         id: String,
@@ -1469,20 +1499,20 @@ class MailDraftModel(
         canVerifyOutlookDelete: Boolean = true,
     ): Boolean {
         val pending = unconfirmedWrites[id]
-        val write = activeWrites[id]
+        val write = pending ?: activeWrites[id] ?: return false
         val resolved =
             when (status) {
                 MailDraftStatus.SENT,
                 MailDraftStatus.DELETED ->
-                    pending != null || write?.confirmedStatus == MailDraftStatus.QUEUED
-                MailDraftStatus.QUEUED -> pending == PendingWrite.Send
+                    pending != null || write.confirmedStatus == MailDraftStatus.QUEUED
+                MailDraftStatus.QUEUED -> pending?.action == Write.Send
                 MailDraftStatus.DRAFT ->
-                    pending == PendingWrite.OutlookDeleteAcknowledged && canVerifyOutlookDelete
+                    pending?.outlookDeleteAcknowledged == true && canVerifyOutlookDelete
                 MailDraftStatus.SENDING -> false
             }
         if (resolved) {
             unconfirmedWrites.remove(id)
-            write?.confirmedStatus = status
+            write.confirmedStatus = status
         }
         return resolved
     }
@@ -2217,7 +2247,38 @@ class MailDraftModel(
         mutate(id, reviewed, sending = false)
     }
 
-    private data class BatchWrites(val activeIds: List<String>, val clearedIds: MutableSet<String>)
+    private inner class BatchWrites(
+        private val action: Write,
+        val activeIds: List<String>,
+        val clearedIds: MutableSet<String>,
+    ) {
+        private val initiallySkipped = clearedIds.size
+        val attempts = activeIds.associateWith { activeWrites.getValue(it) }
+
+        fun result(rateLimited: Boolean = false): BatchActionResult {
+            val counts = mutableMapOf<BatchOutcome, Int>().withDefault { 0 }
+            for ((id, write) in attempts) {
+                val outcome = write.batchOutcome
+                counts[outcome] = counts.getValue(outcome) + 1
+                // A readback can allow retry, but it must not restore a cleared selection.
+                if (write.receipt.clearSelection) clearedIds += id
+            }
+            return BatchActionResult(
+                id = ++nextBatchResultId,
+                action = action,
+                sent = counts.getValue(BatchOutcome.Sent),
+                queued = counts.getValue(BatchOutcome.Queued),
+                deleted = counts.getValue(BatchOutcome.Deleted),
+                discarded = counts.getValue(BatchOutcome.Discarded),
+                failed = counts.getValue(BatchOutcome.Failed),
+                awaitingConfirmation = counts.getValue(BatchOutcome.Unconfirmed),
+                notStarted = counts.getValue(BatchOutcome.NotStarted),
+                skipped = initiallySkipped + counts.getValue(BatchOutcome.Skipped),
+                rateLimited = rateLimited,
+                clearedIds = clearedIds,
+            )
+        }
+    }
 
     private fun prepareBatchWrites(
         batchId: String,
@@ -2260,15 +2321,7 @@ class MailDraftModel(
             clearedIds += id
         }
         if (activeIds.isEmpty()) {
-            publishBatchResult(
-                batchId,
-                BatchActionResult(
-                    id = ++nextBatchResultId,
-                    action = action,
-                    skipped = clearedIds.size,
-                    clearedIds = clearedIds,
-                ),
-            )
+            publishBatchResult(batchId, BatchWrites(action, activeIds, clearedIds).result())
             return null
         }
         if (batchReviewStreams.remove(batchId)?.also { it.job.cancel() } != null) {
@@ -2276,7 +2329,7 @@ class MailDraftModel(
             clearBatchReviewStreaming(batchId)
         }
         if (!afterPolicyCheck) beginWrites(activeIds, action, batchId)
-        return BatchWrites(activeIds, clearedIds)
+        return BatchWrites(action, activeIds, clearedIds)
     }
 
     internal fun sendBatch(
@@ -2295,8 +2348,7 @@ class MailDraftModel(
         reviewed: Map<String, MailReviewDraft>,
         reviewedGmail: Boolean,
     ) {
-        val (activeIds, clearedIds) = writes
-        var skipped = clearedIds.size
+        val activeIds = writes.activeIds
         val sequential =
             reviewedGmail &&
                 activeIds.any {
@@ -2307,35 +2359,17 @@ class MailDraftModel(
         val confirmed = activeIds.associateWith {
             reviewed[it] ?: batchRowReview(batchId, it)?.summary
         }
-        if (!sequential) {
-            for (id in activeIds) unconfirmedWrites[id] = PendingWrite.Send
-        }
+        if (!sequential) activeIds.forEach { trackPendingWrite(it) }
         mutableBatchActions.update {
             it +
                 (batchId to
                     BatchActionState(active = Write.Send, completed = 0, total = activeIds.size))
         }
         scope.launch {
-            var sent = 0
-            var queued = 0
-            var deleted = 0
-            var failed = 0
-            var awaitingConfirmation = 0
-            var notStarted = 0
             var rateLimited = false
             var authFailed = false
             val refreshIds = linkedSetOf<String>()
             val suppressPendingRefresh = linkedSetOf<String>()
-            fun countConfirmedSend(id: String): Boolean {
-                when (activeWrites[id]?.confirmedStatus) {
-                    MailDraftStatus.SENT -> sent++
-                    MailDraftStatus.QUEUED -> queued++
-                    MailDraftStatus.DELETED -> deleted++
-                    else -> return false
-                }
-                clearedIds += id
-                return true
-            }
 
             try {
                 val byId =
@@ -2345,6 +2379,7 @@ class MailDraftModel(
                             it.mailDraftId.lowercase()
                         }
                 for ((index, id) in activeIds.withIndex()) {
+                    val write = writes.attempts.getValue(id)
                     val item =
                         if (byId != null) byId[id.lowercase()]
                         else {
@@ -2354,7 +2389,6 @@ class MailDraftModel(
                                     rateLimited ||
                                     featureSwitches.snapshot.value[GoogleRemediation] != true
                             ) {
-                                notStarted += activeIds.size - index
                                 break
                             }
                             updateBatchProgress(batchId, index, activeIds.size)
@@ -2380,100 +2414,74 @@ class MailDraftModel(
                                 }
                             }
                         }
-                    val outcome = item?.outcome
-                    if (
-                        outcome == null ||
-                            outcome == MailDraftBatchSendOutcome.QUEUED ||
-                            outcome == MailDraftBatchSendOutcome.SENDING
-                    ) {
-                        if (countConfirmedSend(id)) continue
-                    }
-                    when (outcome) {
-                        MailDraftBatchSendOutcome.SENT -> {
+                    when (item?.outcome) {
+                        MailDraftBatchSendOutcome.SENT,
+                        MailDraftBatchSendOutcome.DELETED -> {
+                            val sent = item.outcome == MailDraftBatchSendOutcome.SENT
                             val draft = item.mailDraft
                             if (draft != null) {
                                 acceptWriteDraft(id, draft)
                                 suppressPendingRefresh += id
                             } else {
-                                applyBatchMemberStatus(id, MailDraftStatus.SENT)
+                                applyBatchMemberStatus(
+                                    id,
+                                    if (sent) MailDraftStatus.SENT else MailDraftStatus.DELETED,
+                                )
                             }
-                            sent++
-                            clearedIds += id
+                            write.receipt = if (sent) BatchOutcome.Sent else BatchOutcome.Deleted
                         }
                         MailDraftBatchSendOutcome.QUEUED -> {
+                            if (write.confirmedStatus != null) continue
                             applyBatchMemberStatus(id, MailDraftStatus.QUEUED)
                             suppressPendingRefresh += id
-                            queued++
-                            clearedIds += id
+                            write.receipt = BatchOutcome.Queued
                         }
                         MailDraftBatchSendOutcome.SENDING -> {
+                            if (write.confirmedStatus != null) continue
                             val draft = item.mailDraft
-                            if (
-                                draft != null &&
-                                    draft.needsReconnect &&
-                                    draft.status == MailDraftStatus.DRAFT
-                            ) {
-                                unconfirmedWrites.remove(id)
-                                acceptWriteDraft(id, draft)
-                                suppressPendingRefresh += id
-                                failed++
+                            if (draft == null) {
+                                applyBatchMemberStatus(
+                                    id,
+                                    MailDraftStatus.SENDING,
+                                    Error.SendUnconfirmed,
+                                )
                             } else {
-                                if (draft != null) {
-                                    acceptWriteDraft(id, draft)
-                                    suppressPendingRefresh += id
-                                } else {
-                                    applyBatchMemberStatus(
-                                        id,
-                                        MailDraftStatus.SENDING,
-                                        Error.SendUnconfirmed,
-                                    )
+                                if (draft.needsReconnect && draft.status == MailDraftStatus.DRAFT) {
+                                    unconfirmedWrites.remove(id)
+                                    write.receipt = BatchOutcome.Failed
+                                    writes.clearedIds += id
                                 }
-                                awaitingConfirmation++
-                            }
-                            clearedIds += id
-                        }
-                        MailDraftBatchSendOutcome.DELETED -> {
-                            val draft = item.mailDraft
-                            if (draft != null) {
                                 acceptWriteDraft(id, draft)
                                 suppressPendingRefresh += id
-                            } else {
-                                applyBatchMemberStatus(id, MailDraftStatus.DELETED)
                             }
-                            deleted++
-                            clearedIds += id
                         }
                         MailDraftBatchSendOutcome.RATE_LIMITED -> {
                             unconfirmedWrites.remove(id)
                             setMemberError(batchId, id, Error.RateLimited)
                             suppressPendingRefresh += id
-                            notStarted++
+                            write.receipt = BatchOutcome.NotStarted
                             rateLimited = true
                         }
                         MailDraftBatchSendOutcome.NOT_STARTED -> {
                             unconfirmedWrites.remove(id)
                             suppressPendingRefresh += id
-                            notStarted++
+                            write.receipt = BatchOutcome.NotStarted
                             refreshIds += id
                         }
                         MailDraftBatchSendOutcome.FAILED -> {
                             unconfirmedWrites.remove(id)
                             setMemberError(batchId, id, Error.WriteRejected)
                             suppressPendingRefresh += id
-                            failed++
+                            write.receipt = BatchOutcome.Failed
                             refreshIds += id
                         }
                         MailDraftBatchSendOutcome.SKIPPED -> {
                             unconfirmedWrites.remove(id)
                             suppressPendingRefresh += id
-                            skipped++
-                            clearedIds += id
+                            write.receipt = BatchOutcome.Skipped
                             refreshIds += id
                         }
-                        null -> {
-                            awaitingConfirmation++
-                            clearedIds += id
-                        }
+                        null -> Unit
                     }
                 }
             } catch (error: ApiFailure) {
@@ -2484,8 +2492,8 @@ class MailDraftModel(
                             unconfirmedWrites.remove(id)
                             setMemberError(batchId, id, Error.RateLimited)
                             suppressPendingRefresh += id
+                            writes.attempts.getValue(id).receipt = BatchOutcome.NotStarted
                         }
-                        notStarted += activeIds.size
                         rateLimited = true
                     }
                     error.isDefinitivelyRejectedMailWrite() -> {
@@ -2494,19 +2502,12 @@ class MailDraftModel(
                             unconfirmedWrites.remove(id)
                             setMemberError(batchId, id, Error.WriteRejected)
                             suppressPendingRefresh += id
+                            writes.attempts.getValue(id).receipt = BatchOutcome.Failed
                         }
-                        failed += activeIds.size
                         report(error)
                         if (!authFailed) refreshIds += activeIds
                     }
-                    else -> {
-                        for (id in activeIds) {
-                            if (countConfirmedSend(id)) continue
-                            awaitingConfirmation++
-                            clearedIds += id
-                        }
-                        report(error)
-                    }
+                    else -> report(error)
                 }
             } finally {
                 if (
@@ -2522,28 +2523,16 @@ class MailDraftModel(
                             !rateLimited && !authFailed && id !in suppressPendingRefresh,
                     )
                 }
-                publishBatchResult(
-                    batchId,
-                    BatchActionResult(
-                        id = ++nextBatchResultId,
-                        action = Write.Send,
-                        sent = sent,
-                        queued = queued,
-                        deleted = deleted,
-                        failed = failed,
-                        awaitingConfirmation = awaitingConfirmation,
-                        notStarted = notStarted,
-                        skipped = skipped,
-                        rateLimited = rateLimited,
-                        clearedIds = clearedIds,
-                    ),
-                )
+                val result = writes.result(rateLimited)
+                publishBatchResult(batchId, result)
                 if (!rateLimited && !authFailed && currentCoroutineContext().isActive) {
                     for (id in refreshIds) {
                         if (drafts.isVisible(id)) refresh(id)
                     }
                     val refreshBatchAfterSend =
-                        queued == 0 && awaitingConfirmation == 0 && batchId in visibleBatches
+                        result.queued == 0 &&
+                            result.awaitingConfirmation == 0 &&
+                            batchId in visibleBatches
                     val needsReviewStream =
                         (refreshIds.isNotEmpty() || batchReviewNeedsRefresh.remove(batchId)) &&
                             batchId in reviewingBatches &&
@@ -2559,25 +2548,32 @@ class MailDraftModel(
         }
     }
 
+    private fun trackPendingWrite(id: String): WriteAttempt {
+        val write = activeWrites.getValue(id)
+        write.receipt = BatchOutcome.Unconfirmed
+        unconfirmedWrites[id] = write
+        return write
+    }
+
     private suspend fun submitReviewed(
         id: String,
         messageId: String,
         answer: GmailAnswer?,
         action: GmailAction,
     ): GmailSendResult {
-        when (action) {
-            GmailAction.Send -> unconfirmedWrites[id] = PendingWrite.Send
-            GmailAction.Trash -> unconfirmedWrites[id] = PendingWrite.Delete
-            GmailAction.Read -> return service.reviewGmail(id, messageId, answer, action)
-        }
+        if (action == GmailAction.Read) return service.reviewGmail(id, messageId, answer, action)
+        val write = trackPendingWrite(id)
         val result = service.reviewGmail(id, messageId, answer, action)
         // Prompts and declines complete without a write.
-        if (result !is GmailSendResult.Updated) unconfirmedWrites.remove(id)
+        if (result !is GmailSendResult.Updated) {
+            unconfirmedWrites.remove(id)
+            write.receipt = BatchOutcome.NotStarted
+        }
         return result
     }
 
     private suspend fun sendDirect(id: String): MailDraft {
-        unconfirmedWrites[id] = PendingWrite.Send
+        trackPendingWrite(id)
         return service.send(id)
     }
 
@@ -2630,6 +2626,8 @@ class MailDraftModel(
             if (fresh.provider == MailDraftProvider.GMAIL)
                 reviewedSend.review(id, fresh, batchId, GmailAction.Send)
             else sendDirect(id)
+        // Approval on another device can advance the send without a local submission.
+        if (result?.status?.isInFlight == true && !hasDispatchedWrite(id)) trackPendingWrite(id)
         val outcome =
             when (result?.status) {
                 null ->
@@ -2657,9 +2655,8 @@ class MailDraftModel(
         ids: List<String>,
         reviewed: Map<String, MailReviewDraft> = emptyMap(),
     ) {
-        val (activeIds, clearedIds) =
-            prepareBatchWrites(batchId, ids, reviewed, Write.Delete) ?: return
-        var skipped = clearedIds.size
+        val writes = prepareBatchWrites(batchId, ids, reviewed, Write.Delete) ?: return
+        val activeIds = writes.activeIds
         mutableBatchActions.update {
             it +
                 (batchId to
@@ -2671,10 +2668,6 @@ class MailDraftModel(
         }
         val generation = batchReviewGeneration(batchId)
         scope.launch {
-            var discarded = 0
-            var failed = 0
-            var awaitingConfirmation = 0
-            var notStarted = 0
             var rateLimited = false
             var authStopped = false
             val refreshIds = linkedSetOf<String>()
@@ -2682,6 +2675,7 @@ class MailDraftModel(
             try {
                 while (index < activeIds.size) {
                     val id = activeIds[index++]
+                    val write = writes.attempts.getValue(id)
                     val member = approvedBatchMember(batchId, id)
                     val current = batchRowReview(batchId, id)
                     val summary = current?.summary
@@ -2694,8 +2688,7 @@ class MailDraftModel(
                                 allowActiveWrite = true,
                             )
                     ) {
-                        skipped++
-                        clearedIds += id
+                        write.receipt = BatchOutcome.Skipped
                         finishWrite(id)
                         updateBatchProgress(batchId, index, activeIds.size)
                         continue
@@ -2710,10 +2703,10 @@ class MailDraftModel(
                             val currentMember = approvedBatchMember(batchId, id)
                             val effectiveStatus = currentMember.effectiveStatus(fresh)
                             if (batchReviewGeneration(batchId) != generation) {
-                                notStarted++
+                                writes.clearedIds += id
                                 stopLoop = true
                             } else if (currentMember == null || !currentMember.isAvailable) {
-                                skipped++
+                                write.receipt = BatchOutcome.Skipped
                             } else if (
                                 fresh.toReviewDraft() != (reviewed[id] ?: summary) ||
                                     fresh.gmailReview != GmailReviewState.READY ||
@@ -2724,28 +2717,28 @@ class MailDraftModel(
                                 if (effectiveStatus == MailDraftStatus.DRAFT) {
                                     setMemberError(batchId, id, Error.ReviewChanged)
                                 }
-                                skipped++
+                                write.receipt = BatchOutcome.Skipped
                             } else {
                                 val result =
                                     reviewedSend.review(id, fresh, batchId, GmailAction.Trash)
                                 if (result != null) acceptWriteDraft(id, result)
-                                if (result?.gmailReview == GmailReviewState.TRASHED) discarded++
-                                else skipped++
+                                write.receipt =
+                                    if (result?.gmailReview == GmailReviewState.TRASHED)
+                                        BatchOutcome.Discarded
+                                    else BatchOutcome.Skipped
                                 stopLoop = batchReviewGeneration(batchId) != generation
                             }
-                            clearedIds += id
                             allowPendingRefresh = false
                         } else {
                             val result = deleteDirect(id, summary.provider)
-                            when (result.status) {
-                                MailDraftStatus.DELETED -> discarded++
-                                MailDraftStatus.DRAFT -> failed++
-                                null -> awaitingConfirmation++
-                                else -> skipped++
-                            }
-                            if (result.status != MailDraftStatus.DRAFT || result.needsReconnect) {
-                                clearedIds += id
-                            }
+                            write.receipt =
+                                when (result.status) {
+                                    MailDraftStatus.DELETED -> BatchOutcome.Discarded
+                                    MailDraftStatus.DRAFT -> BatchOutcome.Failed
+                                    null -> BatchOutcome.Unconfirmed
+                                    else -> BatchOutcome.Skipped
+                                }
+                            if (result.needsReconnect) writes.clearedIds += id
                             val failure = result.verificationFailure
                             if (failure != null) {
                                 rateLimited = failure.isMailRateLimited()
@@ -2761,7 +2754,7 @@ class MailDraftModel(
                                 unconfirmedWrites.remove(id)
                                 setMemberError(batchId, id, Error.RateLimited)
                                 allowPendingRefresh = false
-                                notStarted++
+                                write.receipt = BatchOutcome.NotStarted
                                 rateLimited = true
                                 stopLoop = true
                             }
@@ -2769,7 +2762,7 @@ class MailDraftModel(
                                 unconfirmedWrites.remove(id)
                                 setMemberError(batchId, id, Error.WriteRejected)
                                 allowPendingRefresh = false
-                                failed++
+                                write.receipt = BatchOutcome.Failed
                                 authStopped = true
                                 report(error)
                                 stopLoop = true
@@ -2780,26 +2773,15 @@ class MailDraftModel(
                                 unconfirmedWrites.remove(id)
                                 setMemberError(batchId, id, Error.WriteRejected)
                                 allowPendingRefresh = false
-                                failed++
+                                write.receipt = BatchOutcome.Failed
                                 refreshIds += id
                             }
-                            else -> {
-                                when (activeWrites[id]?.confirmedStatus) {
-                                    MailDraftStatus.DELETED -> discarded++
-                                    MailDraftStatus.SENT -> skipped++
-                                    else -> awaitingConfirmation++
-                                }
-                                clearedIds += id
-                                report(error)
-                            }
+                            else -> report(error)
                         }
                     } finally {
                         finishWrite(id, allowPendingRefresh = allowPendingRefresh)
                     }
-                    if (stopLoop) {
-                        notStarted += activeIds.size - index
-                        break
-                    }
+                    if (stopLoop) break
                     updateBatchProgress(batchId, index, activeIds.size)
                 }
             } finally {
@@ -2809,20 +2791,7 @@ class MailDraftModel(
                         allowPendingRefresh = !rateLimited && !authStopped,
                     )
                 }
-                publishBatchResult(
-                    batchId,
-                    BatchActionResult(
-                        id = ++nextBatchResultId,
-                        action = Write.Delete,
-                        discarded = discarded,
-                        failed = failed,
-                        awaitingConfirmation = awaitingConfirmation,
-                        notStarted = notStarted,
-                        skipped = skipped,
-                        rateLimited = rateLimited,
-                        clearedIds = clearedIds,
-                    ),
-                )
+                publishBatchResult(batchId, writes.result(rateLimited))
                 if (!rateLimited && !authStopped && currentCoroutineContext().isActive) {
                     for (id in refreshIds) {
                         if (drafts.isVisible(id)) refresh(id)
@@ -2875,8 +2844,7 @@ class MailDraftModel(
     )
 
     private suspend fun deleteDirect(id: String, provider: MailDraftProvider): DeleteResult {
-        val write = activeWrites.getValue(id)
-        unconfirmedWrites[id] = PendingWrite.Delete
+        val write = trackPendingWrite(id)
         try {
             service.delete(id)
         } finally {
@@ -2895,7 +2863,7 @@ class MailDraftModel(
         }
 
         // An Outlook acknowledgement can also mean the user needs to reconnect.
-        unconfirmedWrites[id] = PendingWrite.OutlookDeleteAcknowledged
+        write.outlookDeleteAcknowledged = true
         val verified =
             try {
                 permits.withPermit { service.get(id) }
@@ -2914,7 +2882,7 @@ class MailDraftModel(
         return DeleteResult(verified.status, verified.needsReconnect)
     }
 
-    private fun retireProvisionalReads(id: String, write: ActiveWrite) {
+    private fun retireProvisionalReads(id: String, write: WriteAttempt) {
         // A read can return the provisional status even after the DELETE response was lost.
         cancelRead(id)
         if (drafts.isVisible(id) && id !in mutable.value) put(id, Entry(writing = Write.Delete))
@@ -2931,7 +2899,7 @@ class MailDraftModel(
     }
 
     private fun beginWrites(ids: List<String>, action: Write, batchId: String? = null) {
-        for (id in ids) activeWrites[id] = ActiveWrite(action, batchId)
+        for (id in ids) activeWrites[id] = WriteAttempt(action, batchId)
         for (id in ids) {
             mutable.value[id]?.let { entry ->
                 val writing =

@@ -249,6 +249,10 @@ that stops being ready.
     draft if a refresh changes its reviewed content or reports it missing
     before dispatch. Even if a later refresh restores the original content,
     the user must confirm the draft again.
+    For both actions, count each draft once. Include confirmations received
+    while later drafts are in progress. Distinguish an interrupted request
+    with an unknown outcome from a draft that never started. An individual
+    retry does not change the result of the earlier batch attempt.
   - **Bulk Send:** Confirms in the
     [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs)
     previewing up to 3 emails + remaining count
