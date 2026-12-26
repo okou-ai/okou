@@ -1123,8 +1123,7 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
                             ),
                     ),
                 )
-            val ambiguous =
-                f.appendOutputError(7, "Claude usage limit reached for Opus and Sonnet")
+            val ambiguous = f.appendOutputError(7, "Claude usage limit reached for Opus and Sonnet")
             assertEquals(RecoveryLimit.Model, ambiguous.classification.limit)
             assertNull(ambiguous.classification.limitModel)
             assertEquals(emptyList<String>(), ambiguous.resetTimes)

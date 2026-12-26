@@ -449,12 +449,8 @@ internal fun recoveryResetTimes(
             listOfNotNull(classification.limitModel?.let { usage.modelWindow(it)?.rawResetAt })
         RecoveryLimit.Unknown ->
             buildList {
-                if (usage.fiveHour?.isExhausted == true) {
-                    usage.fiveHour.rawResetAt?.let(::add)
-                }
-                if (usage.weekly?.isExhausted == true) {
-                    usage.weekly.rawResetAt?.let(::add)
-                }
+                usage.fiveHour?.takeIf { it.isExhausted }?.rawResetAt?.let(::add)
+                usage.weekly?.takeIf { it.isExhausted }?.rawResetAt?.let(::add)
             }
         null -> emptyList()
     }
