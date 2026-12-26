@@ -10,6 +10,7 @@ path = "src/main.rs"
 [dependencies]
 ably-subscriber = { workspace = true }
 nix = { workspace = true, features = ["term", "fs", "user"] }
+nucleo-matcher = { workspace = true, features = ["unicode-casefold", "unicode-normalization"] }
 vt100 = { workspace = true, features = ["std"] }
 sysinfo = { workspace = true, features = ["system", "network", "disk"] }
 aws-lc-rs = { workspace = true, features = ["aws-lc-sys"] }
@@ -23,6 +24,7 @@ http-body = { workspace = true }
 http-body-util = { workspace = true }
 hyper = { workspace = true, features = ["client", "server", "http1"] }
 hyper-util = { workspace = true, features = ["tokio"] }
+ignore = { workspace = true }
 iroh = { workspace = true, features = ["tls-aws-lc-rs", "fast-apple-datapath"] }
 iroh-relay = { workspace = true, optional = true, features = ["server"] }
 jsonwebtoken = { workspace = true, features = ["aws_lc_rs"] }
@@ -47,11 +49,7 @@ url = { workspace = true, features = ["std"] }
 uuid = { workspace = true, features = ["v4", "serde", "std"] }
 zeroize = { workspace = true }
 
-# Android file requests go through the embedded Files handler. The desktop
-# index and its MPL-2.0 matcher must stay out of the APK.
 [target.'cfg(not(target_os = "android"))'.dependencies]
-ignore = { workspace = true }
-nucleo-matcher = { workspace = true, features = ["unicode-casefold", "unicode-normalization"] }
 # Keep the system relay verifier out of Android's iroh build.
 iroh = { workspace = true, features = ["platform-verifier"] }
 

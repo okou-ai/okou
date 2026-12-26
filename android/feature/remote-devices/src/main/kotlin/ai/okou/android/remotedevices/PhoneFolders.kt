@@ -190,6 +190,7 @@ internal constructor(
             // newer grant, but a cancelled screen refresh must not discard startup's result.
             if (revision <= publishedRevision) return
             publishedRevision = revision
+            if (mutableState.value != next) session?.invalidateSearch()
             mutableState.value = next
         }
         session?.revokeChanged(next)

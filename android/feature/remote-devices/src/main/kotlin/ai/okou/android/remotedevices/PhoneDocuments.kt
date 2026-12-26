@@ -34,6 +34,8 @@ internal data class PhoneChildren(
     val truncated: Boolean,
 )
 
+internal fun isIgnoreFile(name: String) = name == ".ignore" || name == ".gitignore"
+
 internal class AmbiguousDocument : IOException()
 
 private const val LocalStorage = "com.android.externalstorage.documents"
@@ -152,18 +154,51 @@ internal class DocumentTree(
             PhoneChildren(entries, minOf(limit, rows.size), rows.size > entries.size)
         }
 
-    private fun child(parent: PhoneDocument, name: String): PhoneDocument? {
-        // Scan through the cursor until a duplicate is found, including beyond search's budget.
-        val matches = query(childrenUri(parent)) { it.documents(2) { title, _ -> title == name } }
+    private fun child(
+        parent: PhoneDocument,
+        name: String,
+        rules: ((PhoneDocument?) -> Unit)? = null,
+    ): PhoneDocument? {
+        // Resolve the exact child and collect ancestor rules from the same cursor.
+        // Keep at most two rows per name so ambiguous siblings cannot supply rules.
+        val rows =
+            query(childrenUri(parent)) { cursor ->
+                if (rules == null) cursor.documents(2) { title, _ -> title == name }
+                else {
+                    val counts = mutableMapOf<String, Int>()
+                    cursor.documents(6) { title, _ ->
+                        if (title != name && !isIgnoreFile(title)) return@documents false
+                        val count = counts.getOrDefault(title, 0)
+                        counts[title] = count + 1
+                        count < 2
+                    }
+                }
+            }
+        val matches = rows.filter { it.name == name }
         if (matches.size > 1) throw AmbiguousDocument()
         val child = matches.firstOrNull() ?: return null
         if (child.uri == root || !contains(child.uri)) throw SecurityException()
+        if (rules != null) {
+            for ((title, siblings) in rows.groupBy { it.name }) {
+                if (!isIgnoreFile(title)) continue
+                // With two rows the name is ambiguous, even if a file would appear later.
+                val rule = siblings.singleOrNull()
+                if (rule?.directory != true) rules(rule)
+            }
+        }
         return child
     }
 
-    fun resolve(parts: List<String>): PhoneDocument =
-        parts.fold(directory()) { parent, part ->
-            child(parent, part) ?: throw FileNotFoundException()
+    // A null rule means its name was ambiguous. The requested child can still be unique.
+    fun resolve(
+        parts: List<String>,
+        rules: ((PhoneDocument?, Int) -> Unit)? = null,
+    ): PhoneDocument =
+        parts.foldIndexed(directory()) { index, parent, part ->
+            val collect = rules?.let { read ->
+                { file: PhoneDocument? -> read(file, parts.size - index) }
+            }
+            child(parent, part, collect) ?: throw FileNotFoundException()
         }
 
     fun open(file: PhoneDocument): ParcelFileDescriptor {

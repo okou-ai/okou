@@ -17,6 +17,7 @@ use jni::{
 use okou_node::node::{
     embedded::{Files, Handlers},
     files::{self, Backend, ByteRange, Error, Reader, Writer},
+    fs_search::provider::ProviderIndex,
     http::{self, Request, Response, ResponseBody},
     iroh::stream::IrohBiStream,
     ticket::now_unix,
@@ -29,6 +30,7 @@ pub(crate) fn handlers(env: &mut Env, owner: JObject) -> JniResult<Handlers> {
     let mut handlers = Handlers::default();
     if !owner.is_null() {
         handlers.files = Some(Box::new(JavaObject {
+            index: Arc::new(ProviderIndex::new(2)),
             vm: env.get_java_vm()?,
             object: env.new_global_ref(owner)?,
         }));
@@ -37,6 +39,7 @@ pub(crate) fn handlers(env: &mut Env, owner: JObject) -> JniResult<Handlers> {
 }
 
 struct JavaObject {
+    index: Arc<ProviderIndex>,
     vm: JavaVM,
     object: Global<JObject<'static>>,
 }
@@ -69,6 +72,7 @@ impl Files for JavaObject {
                 })
                 .map_err(io::Error::other)?;
             let request = Arc::new(JavaObject {
+                index: self.index.clone(),
                 vm: self.vm.clone(),
                 object,
             });
@@ -103,6 +107,7 @@ struct Opened {
 }
 
 trait Operation: Send + Sync + 'static {
+    fn index(&self) -> &ProviderIndex;
     fn begin(&self, request: Value) -> io::Result<Opened>;
     fn select_range(&self, range: ByteRange) -> io::Result<i32>;
     fn read(&self) -> io::Result<Option<Vec<u8>>>;
@@ -111,6 +116,10 @@ trait Operation: Send + Sync + 'static {
 }
 
 impl Operation for JavaObject {
+    fn index(&self) -> &ProviderIndex {
+        &self.index
+    }
+
     fn begin(&self, request: Value) -> io::Result<Opened> {
         let bytes = self
             .vm
@@ -238,10 +247,30 @@ impl<T: Operation> Backend for Saf<T> {
     }
 
     async fn search(self, path: String, query: String, limit: usize) -> files::Result<Value> {
-        self.begin(json!({"op": "search", "path": path, "q": query, "limit": limit}))
-            .await?
-            .body
-            .ok_or_else(unavailable)
+        spawn_blocking(move || {
+            let request = |request| {
+                let opened = self.0.begin(request).map_err(|_| unavailable())?;
+                check_status(i32::from(opened.status), 200)?;
+                Ok::<_, Error>(opened.body)
+            };
+            let scope = request(json!({"op": "search", "path": path}))?.ok_or_else(unavailable)?;
+            let result = self.0.index().search(
+                &path,
+                &query,
+                limit,
+                serde_json::from_value(scope).map_err(|_| unavailable())?,
+                |id| {
+                    request(json!({"op": "directory", "id": id}))?
+                        .map(serde_json::from_value)
+                        .transpose()
+                        .map_err(|_| unavailable())
+                },
+                || request(json!({"op": "checkSearch"})).map(|_| ()),
+            )?;
+            serde_json::to_value(result).map_err(|_| unavailable())
+        })
+        .await
+        .map_err(|_| unavailable())?
     }
 
     async fn open_read(self, path: String) -> files::Result<Document<T>> {

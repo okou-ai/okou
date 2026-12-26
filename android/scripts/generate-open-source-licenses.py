@@ -457,21 +457,36 @@ class LicenseCatalog:
         )
         bsd = self.license_text("BSD-3-Clause", read_text(self.licenses / "iroh-BSD3.txt"))
         tokio = self.license_text("MIT", read_text(self.licenses / "tokio.txt"))
+        ignore = self.license_text("MIT", read_text(self.licenses / "ignore-MIT.txt"))
+        matcher = self.license_text(
+            "MPL-2.0", read_text(self.licenses / "nucleo-matcher-MPL-2.0.txt")
+        )
         for crate, version, terms in (
+            ("ignore", "0.4.35", (ignore,)),
             ("iroh", "1.7.0", (apache, bsd)),
             ("jni", "0.22.5", (apache,)),
+            ("nucleo-matcher", "0.3.1", (matcher,)),
             ("rustls-platform-verifier", "0.7.1", (apache,)),
             ("serde", "1.0.230", (apache,)),
             ("serde_json", "1.0.157", (apache,)),
             ("tokio", "1.55.0", (tokio,)),
             ("tokio-util", "0.7.20", (tokio,)),
         ):
+            website = f"https://crates.io/crates/{crate}/{version}"
+            notices = ()
+            if crate == "nucleo-matcher":
+                website = f"https://crates.io/api/v1/crates/{crate}/{version}/download"
+                notices = (
+                    self.store_text(
+                        f"Download the unmodified source code for {crate} {version} at {website}"
+                    ),
+                )
             records.append(
                 Record(
                     f"crate:{crate}",
                     crate,
-                    Attribution(terms),
-                    f"https://crates.io/crates/{crate}/{version}",
+                    Attribution(terms, notices),
+                    website,
                     sources=(f"{crate} {version}",),
                 )
             )

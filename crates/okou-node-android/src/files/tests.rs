@@ -4,7 +4,10 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 #[derive(Default)]
 struct Documents {
+    index: std::sync::OnceLock<ProviderIndex>,
     request: Mutex<Option<Value>>,
+    directory_reads: Mutex<usize>,
+    deny_search: Mutex<bool>,
     written: Mutex<Vec<u8>>,
     received: tokio::sync::Notify,
     committed: Mutex<bool>,
@@ -15,17 +18,34 @@ struct Documents {
 }
 
 impl Operation for Documents {
+    fn index(&self) -> &ProviderIndex {
+        self.index.get_or_init(|| ProviderIndex::new(2))
+    }
+
     fn begin(&self, req: Value) -> io::Result<Opened> {
         let body = match req["op"].as_str() {
             Some("list") => Some(
                 json!({"path":"/","homePath":"/","parentPath":null,"directories":[{"name":"Reports","path":"/f1"}],"truncated":false}),
             ),
-            Some("search") => {
-                Some(json!({"items":[{"path":"note","kind":"file"}],"truncated":false}))
+            Some("search") => Some(json!({"revision":1,"truncated":false})),
+            Some("directory") => {
+                *self.directory_reads.lock().unwrap() += 1;
+                Some(
+                    json!({"entries":[{"name":"note"},{"name":"n ote"}],"rules":[],"truncated":false}),
+                )
+            }
+            Some("checkSearch") if *self.deny_search.lock().unwrap() => {
+                return Ok(Opened {
+                    status: 403,
+                    body: None,
+                    length: None,
+                });
             }
             _ => None,
         };
-        *self.request.lock().unwrap() = Some(req);
+        if !matches!(req["op"].as_str(), Some("checkSearch" | "directory")) {
+            *self.request.lock().unwrap() = Some(req);
+        }
         Ok(Opened {
             status: self.status.as_u16(),
             body,
@@ -105,11 +125,38 @@ async fn only_signed_file_routes_reach_the_provider() {
         u64::MAX,
     )
     .await;
-    assert!(search.contains(r#""kind":"file""#));
+    let (_, body) = search.split_once("\r\n\r\n").unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(body).unwrap(),
+        json!({"items":[{"kind":"file","path":"n ote"}],"truncated":false})
+    );
     assert_eq!(
         *docs.request.lock().unwrap(),
-        Some(json!({"op":"search","path":"/f1","q":"n o","limit":7}))
+        Some(json!({"op":"search","path":"/f1"}))
     );
+}
+
+#[tokio::test]
+async fn changing_query_and_limit_reuses_the_walk_but_rechecks_access() {
+    let docs = Arc::new(Documents::default());
+    for (params, path) in [("q=n&limit=1", "note"), ("q=n%20o&limit=5", "n ote")] {
+        let request = format!("GET /v1/fs/search?workspace=~/f1&{params} HTTP/1.1\r\n\r\n");
+        let result = exchange(&docs, &request, u64::MAX).await;
+        let (_, body) = result.split_once("\r\n\r\n").unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(body).unwrap(),
+            json!({"items":[{"kind":"file","path":path}],"truncated":false})
+        );
+    }
+    *docs.deny_search.lock().unwrap() = true;
+    let result = exchange(
+        &docs,
+        "GET /v1/fs/search?workspace=/f1&q=note HTTP/1.1\r\n\r\n",
+        u64::MAX,
+    )
+    .await;
+    assert!(result.starts_with("HTTP/1.1 403") && !result.contains("note"));
+    assert_eq!(*docs.directory_reads.lock().unwrap(), 1);
 }
 
 #[tokio::test]
@@ -279,7 +326,7 @@ async fn wire_addresses_reach_the_provider_without_native_path_expansion() {
     assert_eq!(
         *docs.request.lock().unwrap(),
         Some(json!({
-            "op":"search","path":"/drives/C/Users/Ada L","q":"report","limit":100
+            "op":"search","path":"/drives/C/Users/Ada L"
         }))
     );
 }
