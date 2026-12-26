@@ -32,6 +32,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp-mdpi")
@@ -122,6 +123,7 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun lazyCollapsedHeadersSkipOffscreenProjectsOnIndicatorUpdatesAndCacheAcrossDraws() {
         val projectCount = 40
         val chatsPerProject = 20
@@ -234,15 +236,20 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
         tag("collapsed_list").performScrollToIndex(35)
         compose.waitForIdle()
         val expected35 = collapsedProjectActivity(rowsByProject[35], indicators, unreadIds)
-        text("${projectName(35)}:${expected35.unread}:${expected35.running}:1").assertIsDisplayed()
+        val targetNode = text("${projectName(35)}:${expected35.unread}:${expected35.running}:1")
+        targetNode.assertIsDisplayed()
         val readsAfterScroll = compose.runOnIdle {
             val reads = countingByProject[35].reads
             assertEquals(chatsPerProject, reads)
             reads
         }
+        targetNode.captureToImage()
         val drawsBefore = compose.runOnIdle { targetDrawPasses }
+        assertTrue(drawsBefore > 0)
         updateAndSettle { drawTick.intValue++ }
+        targetNode.captureToImage()
         updateAndSettle { unrelatedTick.intValue++ }
+        text("${projectName(35)}:${expected35.unread}:${expected35.running}:2").captureToImage()
         compose.runOnIdle {
             assertTrue(targetDrawPasses > drawsBefore)
             assertEquals(readsAfterScroll, countingByProject[35].reads)
@@ -515,45 +522,48 @@ internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
                 compose.mainClock.advanceTimeUntil(128) {
                     next in header.fetchSemanticsNode().config
                 }
+                compose.waitForIdle()
+            }
+
+            fun updateManual(block: () -> Unit) {
+                compose.runOnUiThread(block)
+                compose.waitForIdle()
+                nextFrameAndSettle()
             }
 
             compose.runWithManualClock {
                 // Collapsed status transition from unread to running settles cleanly with motion.
-                compose.runOnUiThread { uiState.value = uiState.value.copy(indicators = running) }
-                compose.mainClock.advanceTimeBy(64)
-                compose.mainClock.advanceTimeBy(200)
+                updateManual { uiState.value = uiState.value.copy(indicators = running) }
+                advanceAndSettle(64)
+                advanceAndSettle(200)
                 header.assert(stateDesc("Active 1"))
                 unreadBadge.assertDoesNotExist()
 
                 // Expand and collapse with motion; clearing activity while expanded stays clean.
-                compose.runOnUiThread { uiState.value = uiState.value.copy(indicators = unread) }
-                compose.mainClock.advanceTimeBy(200)
+                updateManual { uiState.value = uiState.value.copy(indicators = unread) }
+                advanceAndSettle(200)
                 unreadBadge.assertIsDisplayed()
                 toggle(expand = true)
-                compose.mainClock.advanceTimeBy(32)
-                compose.mainClock.advanceTimeBy(1_000)
+                advanceAndSettle(32)
+                advanceAndSettle(1_000)
                 unreadBadge.assertDoesNotExist()
                 header.assert(noStateDesc)
                 text("Project chat").assertIsDisplayed()
 
-                compose.runOnUiThread {
-                    uiState.value = uiState.value.copy(indicators = EmptyIndicators)
-                }
-                compose.mainClock.advanceTimeByFrame()
-                compose.mainClock.advanceTimeByFrame()
+                updateManual { uiState.value = uiState.value.copy(indicators = EmptyIndicators) }
+                nextFrameAndSettle()
                 toggle(expand = false)
-                compose.mainClock.advanceTimeBy(160)
-                compose.mainClock.advanceTimeBy(1_000)
+                advanceAndSettle(160)
+                advanceAndSettle(1_000)
                 unreadBadge.assertDoesNotExist()
                 header.assert(noStateDesc)
                 assertMissing("Project chat")
 
                 // Reduced motion settles status and fold transitions immediately.
-                compose.runOnUiThread {
+                updateManual {
                     animationScale.floatValue = 0f
                     uiState.value = uiState.value.copy(indicators = unread)
                 }
-                compose.mainClock.advanceTimeByFrame()
                 unreadBadge.assertIsDisplayed()
                 header.assert(stateDesc("Unread 1"))
                 toggle(expand = true)
