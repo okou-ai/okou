@@ -264,7 +264,8 @@ commitments.
   - Uses **opaque, borderless, flat tonal surfaces** with no blur and no
     control shadows (`FloatingControl`, `ComposerFill`, `CardFill`,
     `TonalFill`, `FieldFill`); only floating layers (menus, sheets, dialogs)
-    take Material elevation.
+    take Material elevation. Floating controls keep at least `1.09:1` contrast
+    against the page, sidebar and grouped ground in every theme.
   - Uses `Outline` (`gray-600`, keeping `3:1` contrast on the page) only where
     a boundary is essential to recognize control state or focus (checkboxes,
     off-state switches, focused text fields, latched terminal modifier keys),

@@ -35,18 +35,12 @@ class OkouColors(val tokens: OkouColorTokens, val dark: Boolean) {
 
     /** A Web white glyph can clear 3:1 while the same fill needs black for 4.5:1 text. */
     val primaryActionLabel: Color =
-        if (onPrimaryAction == Color.White && 1.05f / (primaryAction.luminance() + 0.05f) < 4.5f)
-            Color.Black
-        else onPrimaryAction
+        if (onPrimaryAction.contrastAgainst(primaryAction) >= 4.5f) onPrimaryAction else Color.Black
 
     /** Golden Hour's darkened press falls below 4.5:1 against black. Keep the native ripple. */
     val primaryActionPressed: Color =
-        if (
-            primaryActionLabel == Color.Black &&
-                (tokens.primaryPressed.luminance() + 0.05f) / 0.05f < 4.5f
-        )
-            primaryAction
-        else tokens.primaryPressed
+        if (primaryActionLabel.contrastAgainst(tokens.primaryPressed) >= 4.5f) tokens.primaryPressed
+        else primaryAction
 
     /** Web `RunningIndicator`'s sky-600, in both appearances; also the unread dot. */
     val running: Color = Color(0xFF0084D1)
@@ -85,13 +79,15 @@ class OkouColors(val tokens: OkouColorTokens, val dark: Boolean) {
         tokens.stateSelected.compositeOver(if (dark) groupedRow else groupedBackground)
 
     /**
-     * A neutral control that stands on its own over a page (iOS `OkouGlassControl`): one opaque
-     * tonal fill between `gray-200` and `gray-300` (`gray-300` at night), with no outline and no
-     * shadow. The selected theme's ramp keeps the shape distinct on the page, sidebar and grouped
-     * ground.
+     * Flat controls need to read against the grouped ground, the darkest light-mode background.
+     * Lighter ramps such as Citrus Spark need the full gray-300 stop to keep the shape visible.
      */
     val floatingControl: Color =
-        if (dark) tokens.gray300 else lerp(tokens.gray200, tokens.gray300, 0.35f)
+        if (dark) tokens.gray300
+        else {
+            val fill = lerp(tokens.gray200, tokens.gray300, 0.35f)
+            if (fill.contrastAgainst(groupedBackground) >= 1.09f) fill else tokens.gray300
+        }
     val floatingControlPressed: Color =
         if (dark) tokens.gray400 else tokens.statePressed.compositeOver(floatingControl)
 
@@ -131,6 +127,12 @@ fun okouColors(dark: Boolean, palette: OkouColorPalette = OkouColorPalette.DEFAU
     if (dark) palette.darkColors else palette.lightColors
 
 val LocalOkouColors = staticCompositionLocalOf { OkouLightColors }
+
+private fun Color.contrastAgainst(background: Color): Float {
+    val a = luminance()
+    val b = background.luminance()
+    return (maxOf(a, b) + 0.05f) / (minOf(a, b) + 0.05f)
+}
 
 /**
  * Every palette uses ink for Material's `primary` (text, focus, selection and progress). Keep the
