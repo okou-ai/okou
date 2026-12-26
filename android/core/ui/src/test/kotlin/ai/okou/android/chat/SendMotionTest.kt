@@ -139,6 +139,65 @@ internal class SendMotionTest : CoreUiContentFixture() {
     }
 
     @Test
+    fun rtlLinesKeepTheirRightEdgeWhenTheBubbleHasSpaceOnTheLeft() {
+        val motion = SendMotion()
+        val revision = mutableIntStateOf(0)
+        var source: TextLayoutResult? = null
+        var sent by mutableStateOf(false)
+        // One word fits per line in both widths. The two right edges coincide throughout.
+        val word = "W".repeat(11)
+        compose.setOkouContent {
+            CompositionLocalProvider(
+                LocalDensity provides Density(1f),
+                LocalLayoutDirection provides LayoutDirection.Rtl,
+            ) {
+                Box(Modifier.size(320.dp, 200.dp).background(Color.White).testTag("stage")) {
+                    val modifier =
+                        if (sent) {
+                            Modifier.width(238.dp)
+                                .sendDestination(motion, "sent")
+                                .padding(UserBubbleInset)
+                        } else {
+                            Modifier.align(Alignment.BottomStart)
+                                .padding(start = UserBubbleInset)
+                                .width(272.dp)
+                                .sendSource(motion, revision) { source }
+                        }
+                    Text(
+                        "$word $word",
+                        modifier,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.userMessageBody,
+                        onTextLayout = { if (!sent) source = it },
+                    )
+                    SendFlightOverlay(motion)
+                }
+            }
+        }
+        fun rightEdge(): Int {
+            val pixels = compose.onNodeWithTag("stage").captureToImage().toPixelMap()
+            return (0 until pixels.width).last { x ->
+                (0 until pixels.height).any { y -> pixels[x, y].red < 0.5f }
+            }
+        }
+        val before = rightEdge()
+        compose.withManualClock {
+            compose.runOnIdle {
+                motion.takeOff(plainText = true, opensConversation = false)
+                assertTrue(motion.claim("sent"))
+                sent = true
+            }
+            compose.drawFrame()
+            compose.runOnIdle { motion.begin(0f) { 0f } }
+            compose.mainClock.advanceTimeUntil { motion.fraction >= 0.7f }
+            assertNotNull(motion.flight)
+            assertEquals(before, rightEdge())
+        }
+        compose.waitForIdle()
+        assertEquals(before, rightEdge())
+    }
+
+    @Test
     fun resolveFlightEndLayoutReusesUnchangedLayoutsAndMeasuresOnceOnWrapChange() {
         var measurer: TextMeasurer? = null
         var landingStyle: TextStyle? = null
@@ -161,7 +220,7 @@ internal class SendMotionTest : CoreUiContentFixture() {
             )
         val shortWidth = shortLayout.getLineRight(0) - shortLayout.getLineLeft(0)
         val bounds = Rect(0f, 0f, shortWidth, shortLayout.size.height.toFloat())
-        val shortDeparture = Departure(shortLayout, bounds, revision, shortLayout.getLineLeft(0))
+        val shortDeparture = Departure(shortLayout, bounds, revision)
         assertNull(resolveFlightEndLayout(shortDeparture, 0, style, textMeasurer))
         val endTextWidthPx = shortWidth.roundToInt() + 16
         val actual = resolveFlightEndLayout(shortDeparture, endTextWidthPx, style, textMeasurer)

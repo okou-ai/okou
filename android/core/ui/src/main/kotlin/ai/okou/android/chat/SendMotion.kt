@@ -177,7 +177,6 @@ class SendMotion {
                 Size(right - left, height.toFloat()),
             ),
             sourceRevision,
-            left,
             composerCard
                 ?.takeIf { it.isAttached }
                 ?.let { it.positionInWindow().y + it.size.height },
@@ -297,7 +296,6 @@ internal class Departure(
     val text: TextLayoutResult,
     val bounds: Rect,
     private val revision: IntState,
-    val textOffsetX: Float = 0f,
     val composerBottom: Float? = null,
     val scrollY: Int = 0,
     /** Distance from the paragraph's left edge to a horizontally clipped viewport. */
@@ -416,9 +414,6 @@ private class FlightLanding(
     val reflows =
         text !== departure.text &&
             (!departure.text.matchesLayoutStyle(style) || !departure.text.hasSameLineBreaks(text))
-    val textOffsetX =
-        if (text === departure.text) departure.textOffsetX
-        else (0 until text.lineCount).minOf(text::getLineLeft)
 }
 
 @Composable
@@ -518,11 +513,17 @@ fun SendFlightOverlay(motion: SendMotion) {
                         if (landing?.reflows == true) {
                             translate(x, y) { this@drawWithContent.drawContent() }
                         } else {
+                            // Anchor cached lines to the reading edge. For a horizontally scrolled
+                            // line, x already accounts for the field's reading direction.
+                            val text = landing?.text ?: departure.text
+                            val rtl = text.layoutInput.layoutDirection == LayoutDirection.Rtl
+                            val left =
+                                if (rtl && scrollX == null) frame.right - inset - text.size.width
+                                else x
                             drawText(
-                                landing?.text ?: departure.text,
+                                text,
                                 color = ink,
-                                topLeft =
-                                    Offset(x - (landing?.textOffsetX ?: departure.textOffsetX), y),
+                                topLeft = Offset(left, y),
                                 alpha =
                                     if (end == null) 1f - (fraction * 2f).coerceAtMost(1f) else 1f,
                             )
