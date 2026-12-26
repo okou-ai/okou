@@ -249,8 +249,11 @@ class CoalescedWriteTest {
     }
 
     @Test
-    fun scopeHashDistinguishesPartBoundaries() {
-        assertEquals(64, scopeHash(listOf("a", "bc")).length)
+    fun scopeHashPreservesPersistedKeysAndPartBoundaries() {
+        assertEquals(
+            "04ba152c8f97c7d1ee80f9a6716519940da83306d127deec63743c8299ed875e",
+            scopeHash(listOf("café", "", "📁")),
+        )
         assertNotEquals(scopeHash(listOf("a", "bc")), scopeHash(listOf("ab", "c")))
     }
 
@@ -261,6 +264,10 @@ class CoalescedWriteTest {
         val renewed = base.signedUrl("cred-2", "20261216T010000Z", "600", "token-2", "sig-2")
 
         assertEquals(base, first.withoutImageSignature())
+        assertEquals(
+            "7f8c65928b54463c71f1aa3ccb6064c7cd8a9b417830eeff9cf3b6476bea591c",
+            imageVersion("connector", first),
+        )
         assertEquals(imageVersion("connector", first), imageVersion("connector", renewed))
         assertNotEquals(
             imageVersion("connector", first),
