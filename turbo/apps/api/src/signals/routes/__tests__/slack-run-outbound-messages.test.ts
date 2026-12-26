@@ -150,6 +150,42 @@ function send(
   );
 }
 
+async function captureSlackDelivery(blockErrors?: string[]) {
+  const { token, workspace } = await slackSender();
+  if (!workspace) {
+    throw new Error("Expected a connected Slack workspace");
+  }
+  context.mocks.slack.useRealClient.mockReturnValue(true);
+  const posts: URLSearchParams[] = [];
+  server.use(
+    http.post("https://slack.com/api/users.info", () => {
+      return HttpResponse.json({
+        ok: true,
+        user: {
+          id: workspace.slackUserId,
+          team_id: workspace.slackWorkspaceId,
+        },
+      });
+    }),
+    http.post("https://slack.com/api/chat.postMessage", async ({ request }) => {
+      posts.push(new URLSearchParams(await request.text()));
+      if (blockErrors) {
+        return HttpResponse.json({
+          ok: false,
+          error: "invalid_blocks",
+          response_metadata: { messages: blockErrors },
+        });
+      }
+      return HttpResponse.json({
+        ok: true,
+        channel: sharedChannel,
+        ts: messageTime,
+      });
+    }),
+  );
+  return { token, posts, slackUserId: workspace.slackUserId };
+}
+
 async function assertDelivery(
   token: string,
   text: string,
@@ -560,5 +596,188 @@ test(
         ],
       }),
     );
+  },
+);
+
+test.each([
+  {
+    name: "the exact section limit",
+    parts: ["x".repeat(3000)],
+  },
+  {
+    name: "a report with a link and a mention after a line break",
+    parts: [
+      "A".repeat(2990) + "\n",
+      "<https://example.org/report|Report> <@U_REVIEWER>",
+    ],
+  },
+  {
+    name: "independent links containing underscores on a long line",
+    parts: [
+      "<https://example.org/run_1|First> " + "a".repeat(2960) + " ",
+      "<https://example.org/run_2|Second>",
+    ],
+  },
+  {
+    name: "a single line with a compound emoji and a fenced code sample",
+    parts: [
+      "a".repeat(2999),
+      "👩🏽‍💻" + "b".repeat(2980),
+      "```\nfirst line\nsecond line\n```",
+    ],
+  },
+])(
+  "delivers $name in one attributed thread reply",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async ({ parts }) => {
+    const { token, posts, slackUserId } = await captureSlackDelivery();
+    const text = parts.join("");
+    const result = await send(
+      token,
+      { channel: sharedChannel, text, threadTs: threadTime },
+      200,
+    );
+    expect(result.body).toStrictEqual({
+      ok: true,
+      channel: sharedChannel,
+      ts: messageTime,
+    });
+    expect(posts).toHaveLength(1);
+    const [post] = posts;
+    expect(post?.get("text")).toBe(text);
+    expect(post?.get("channel")).toBe(sharedChannel);
+    expect(post?.get("thread_ts")).toBe(threadTime);
+    expect(JSON.parse(string().parse(post?.get("blocks")))).toStrictEqual([
+      ...parts.map((part) => {
+        return { type: "section", text: { type: "mrkdwn", text: part } };
+      }),
+      { type: "divider" },
+      {
+        type: "context",
+        elements: [{ type: "mrkdwn", text: `Triggered by <@${slackUserId}>` }],
+      },
+    ]);
+  },
+);
+
+test(
+  "rejects a section that cannot be split safely before posting to Slack",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const { token, posts } = await captureSlackDelivery();
+    const text = "<https://example.org/" + "a".repeat(3000) + "|Details>";
+    const denied = await send(token, { channel: sharedChannel, text }, 400);
+    expect(denied.body).toMatchObject({
+      error: { code: "SLACK_ERROR", message: expect.stringContaining("3000") },
+    });
+    expect(posts).toHaveLength(0);
+  },
+);
+
+test(
+  "keeps custom sections unchanged and accounts for attribution in the Slack block limit",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const { token, posts } = await captureSlackDelivery();
+    const blocks = Array.from({ length: 48 }, (_, index) => {
+      return {
+        type: "section",
+        block_id: `entry-${index}`,
+        text: {
+          type: "plain_text",
+          text: index === 0 ? "x".repeat(3000) : `Entry ${index}`,
+        },
+      };
+    });
+    const text = "summary";
+    await send(token, { channel: sharedChannel, text, blocks }, 200);
+    const denied = await send(
+      token,
+      {
+        channel: sharedChannel,
+        text,
+        blocks: [...blocks, { type: "divider" }],
+      },
+      400,
+    );
+    expect(denied.body).toMatchObject({
+      error: { message: expect.stringContaining("48") },
+    });
+    expect(posts).toHaveLength(1);
+    expect(JSON.parse(string().parse(posts[0]?.get("blocks")))).toStrictEqual([
+      ...blocks,
+      { type: "divider" },
+      expect.objectContaining({ type: "context" }),
+    ]);
+  },
+);
+
+test(
+  "reports oversized custom text without posting or rewriting the caller's layout",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const { token, posts } = await captureSlackDelivery();
+    const section = await send(
+      token,
+      {
+        channel: sharedChannel,
+        blocks: [
+          { type: "divider" },
+          { type: "section", text: { type: "mrkdwn", text: "x".repeat(3001) } },
+        ],
+      },
+      400,
+    );
+    expect(section.body).toMatchObject({
+      error: { message: expect.stringContaining("blocks[1].text.text") },
+    });
+    const markdown = await send(
+      token,
+      {
+        channel: sharedChannel,
+        blocks: [
+          { type: "markdown", text: "x".repeat(6000) },
+          { type: "markdown", text: "y".repeat(6001) },
+        ],
+      },
+      400,
+    );
+    expect(markdown.body).toMatchObject({
+      error: { message: expect.stringContaining("12000") },
+    });
+    expect(posts).toHaveLength(0);
+  },
+);
+
+test(
+  "returns only the field and threshold from Slack's block length diagnostics",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const { token, posts } = await captureSlackDelivery([
+      "[ERROR] invalid value containing private data",
+      "[ERROR] must be less than 151 characters [json-pointer:/blocks/0/text/text]",
+    ]);
+    const denied = await send(
+      token,
+      {
+        channel: sharedChannel,
+        text: "Heading",
+        blocks: [
+          {
+            type: "header",
+            text: { type: "plain_text", text: "h".repeat(151) },
+          },
+        ],
+      },
+      400,
+    );
+    expect(denied.body).toStrictEqual({
+      error: {
+        code: "SLACK_ERROR",
+        message:
+          "Slack API error: invalid_blocks (/blocks/0/text/text must be less than 151 characters)",
+      },
+    });
+    expect(posts).toHaveLength(1);
   },
 );

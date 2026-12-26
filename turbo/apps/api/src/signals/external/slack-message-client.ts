@@ -1,5 +1,6 @@
 import { THREAD_CONTEXT_MESSAGE_LIMIT } from "../../lib/integration-conversation-context";
 import { WebClient } from "@slack/web-api";
+import { array, object, string } from "zod";
 
 import type { ChatSlackMessageFile } from "@okouai/db/jsonb-contracts/chat-slack-context";
 import type {
@@ -14,13 +15,19 @@ type OpenDmResult =
   | { readonly kind: "ok"; readonly channelId: string }
   | { readonly kind: "slack_error"; readonly error: string };
 
+interface SlackApiError {
+  readonly kind: "slack_error";
+  readonly error: string;
+  readonly detail?: string;
+}
+
 type PostMessageResult =
   | {
       readonly kind: "ok";
       readonly ts: string | undefined;
       readonly channel: string | undefined;
     }
-  | { readonly kind: "slack_error"; readonly error: string };
+  | SlackApiError;
 
 type GetMessagePermalinkResult =
   | { readonly kind: "ok"; readonly permalink: string }
@@ -521,17 +528,41 @@ function buildUserInfoResolver(client: WebClient): SlackUserInfoResolver {
   };
 }
 
+// Provider messages may echo user content. Only surface a numeric limit and
+// a known Block Kit field path, never the original diagnostic.
+function blockLengthDetail(data: unknown): string | undefined {
+  const parsed = object({
+    response_metadata: object({ messages: array(string()) }),
+  }).safeParse(data);
+  if (!parsed.success) {
+    return undefined;
+  }
+  for (const message of parsed.data.response_metadata.messages) {
+    const match =
+      /^\[ERROR\] must be less than (\d{1,6}) characters \[json-pointer:(\/blocks\/\d{1,2}(?:\/(?:text|fields|elements|accessory|\d{1,2})){1,6})\]$/u.exec(
+        message,
+      );
+    if (match) {
+      return `${match[2]} must be less than ${match[1]} characters`;
+    }
+  }
+  return undefined;
+}
+
 async function callSlackApi<T>(
   request: Promise<T>,
   fallbackError?: string,
-): Promise<
-  | { readonly kind: "ok"; readonly value: T }
-  | { readonly kind: "slack_error"; readonly error: string }
-> {
+): Promise<{ readonly kind: "ok"; readonly value: T } | SlackApiError> {
   const result = await settle(request);
   if (!result.ok) {
     if (isSlackPlatformError(result.error)) {
-      return { kind: "slack_error", error: result.error.data.error };
+      const { data } = result.error;
+      return {
+        kind: "slack_error",
+        error: data.error,
+        detail:
+          data.error === "invalid_blocks" ? blockLengthDetail(data) : undefined,
+      };
     }
     if (fallbackError !== undefined) {
       return { kind: "slack_error", error: fallbackError };
