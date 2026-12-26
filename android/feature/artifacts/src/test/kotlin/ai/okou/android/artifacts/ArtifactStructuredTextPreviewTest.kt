@@ -68,12 +68,24 @@ internal abstract class ArtifactPreviewFixture {
             ?.getItemAt(0)
             ?.text
             ?.toString()
+
+    protected fun parseStructured(
+        format: DocumentFormat,
+        raw: String,
+    ): ArtifactStructuredText = checkNotNull(parseArtifactStructuredText(format, raw))
+
+    protected fun copyButton(labelRes: Int) =
+        compose.onNodeWithContentDescription(compose.activity.getString(labelRes))
+
+    protected fun scrollBy(node: SemanticsNodeInteraction, dx: Float) {
+        node.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(dx, 0f)) }
+    }
 }
 
 @OptIn(ExperimentalTestApi::class)
 @Config(qualifiers = "en-rUS-w320dp-h840dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
+internal class ArtifactLargeTablePreviewTest : ArtifactPreviewFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h840dp-mdpi", fontScale = 2f)
@@ -87,19 +99,18 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
         checkInitialTableCells(DocumentFormat.Tsv, wide = true)
     }
 
-    private fun numericTable(rowCount: Int, separator: String = ",") =
+    private fun numericTable(rowCount: Int, format: DocumentFormat = DocumentFormat.Csv) =
         (0 until rowCount).joinToString("\n") { row ->
-            (0..7).joinToString(separator) { column ->
+            (0..7).joinToString(if (format == DocumentFormat.Tsv) "\t" else ",") { column ->
                 if (row == 0) "Header$column" else (8 * row + column).toString()
             }
         }
 
     private fun checkInitialTableCells(format: DocumentFormat, wide: Boolean) {
         val size = mutableIntStateOf(11)
-        val separator = if (format == DocumentFormat.Csv) "," else "\t"
         setThemedContent {
             key(size.intValue) {
-                val raw = remember { numericTable(size.intValue, separator) }
+                val raw = remember { numericTable(size.intValue, format) }
                 val table = remember { parseStructured(format, raw) }
                 StructuredPreview("numbers", "numbers", raw, table, wide = wide)
             }
@@ -131,15 +142,32 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h840dp-mdpi", fontScale = 2f)
     fun largeCsvReachesLastCellAndHandsOffAtTheHorizontalEdge() {
-        val raw = numericTable(500)
-        val table = parseStructured(DocumentFormat.Csv, raw)
+        checkTableNavigation(DocumentFormat.Csv, wide = false)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w960dp-h840dp-mdpi")
+    fun wideTsvReachesLastCellAndHandsOffAtTheHorizontalEdge() {
+        checkTableNavigation(DocumentFormat.Tsv, wide = true)
+    }
+
+    private fun checkTableNavigation(format: DocumentFormat, wide: Boolean) {
+        val raw = numericTable(500, format)
+        val table = parseStructured(format, raw)
         val position = ScrollState(0)
         lateinit var scope: CoroutineScope
         setThemedContent {
             scope = rememberCoroutineScope()
             HorizontalPager(rememberPagerState(pageCount = { 2 }), Modifier.fillMaxSize()) { page ->
                 if (page == 0) {
-                    StructuredPreview("csv", "numbers.csv", raw, table, position = position)
+                    StructuredPreview(
+                        "numbers",
+                        "numbers",
+                        raw,
+                        table,
+                        position = position,
+                        wide = wide,
+                    )
                 } else {
                     Text("Next document")
                 }
@@ -149,6 +177,13 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
         val grid = tag("artifact_csv_table_grid")
         scrollBy(grid, 20_000f)
         text("Header7").assertIsDisplayed()
+        // Move 49 single-line rows. Row 50 is outside the initial view on both displays.
+        val rowHeight =
+            text("23").fetchSemanticsNode().positionInRoot.y -
+                text("15").fetchSemanticsNode().positionInRoot.y
+        updateAndSettle { scope.launch { position.scrollTo((49 * rowHeight).toInt()) } }
+        text("407").assertIsDisplayed()
+        text("3999").assertDoesNotExist()
         updateAndSettle { scope.launch { position.scrollTo(position.maxValue) } }
         text("3999").assertExists()
         // Measuring the remaining rows can extend the reading frame beyond its initial range.
@@ -185,8 +220,14 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
         assertEquals(width, header.getUnclippedBoundsInRoot().width)
         copyButton(UiR.string.conversation_table_copy).performClick()
         compose.waitUntil(5_000) { clipboard() != null }
-        assertEquals(numericTable(500, "\t"), clipboard())
+        assertEquals(numericTable(500, DocumentFormat.Tsv), clipboard())
     }
+}
+
+@OptIn(ExperimentalTestApi::class)
+@Config(qualifiers = "en-rUS-w320dp-h840dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
 
     @Test
     fun csvTableRendersScrollsKeepsCopyActionFixedAndCopiesTsv() {
@@ -778,23 +819,11 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
         assertNotNull(tag("artifact_csv_table").fetchSemanticsNode())
     }
 
-    private fun parseStructured(
-        format: DocumentFormat,
-        raw: String,
-    ): ArtifactStructuredText = checkNotNull(parseArtifactStructuredText(format, raw))
-
-    private fun copyButton(labelRes: Int) =
-        compose.onNodeWithContentDescription(compose.activity.getString(labelRes))
-
     private fun descendant(tag: String, ancestorTag: String) =
         compose.onNode(hasTestTag(tag) and hasAnyAncestor(hasTestTag(ancestorTag)))
 
     private fun horizontalRange(node: SemanticsNodeInteraction) =
         node.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange]
-
-    private fun scrollBy(node: SemanticsNodeInteraction, dx: Float) {
-        node.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(dx, 0f)) }
-    }
 
     private fun waitForSyntaxHighlight(node: SemanticsNodeInteraction) =
         compose.waitUntil(5_000) {

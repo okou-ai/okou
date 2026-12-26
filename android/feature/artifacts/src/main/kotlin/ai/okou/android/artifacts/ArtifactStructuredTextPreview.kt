@@ -55,6 +55,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -177,7 +181,23 @@ private fun ArtifactTablePreview(
             onFeedback = onCopyFeedback,
         )
     val horizontalScroll = rememberScrollState()
-    BoxWithConstraints(modifier.fillMaxWidth()) {
+    // Right-click can offer native Select all before there is any selected text. Compose
+    // registers only mounted cells, so include the rest before the menu action can run.
+    var expandForMouseMenu by remember(display.rows) { mutableStateOf(false) }
+    val tableModifier =
+        modifier.fillMaxWidth().pointerInput(display.rows) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    when (event.type) {
+                        PointerEventType.Press ->
+                            expandForMouseMenu = event.buttons.isSecondaryPressed
+                        PointerEventType.Scroll -> expandForMouseMenu = false
+                    }
+                }
+            }
+        }
+    BoxWithConstraints(tableModifier) {
         val widths =
             structuredTableColumnWidths(
                 rows = rows,
@@ -225,7 +245,7 @@ private fun ArtifactTablePreview(
                         rows = display.rows,
                         widths = widths,
                         highlightQuery = display.activeHighlightQuery,
-                        selectionActive = selectionActive,
+                        selectionActive = { expandForMouseMenu || selectionActive() },
                     )
                 }
                 if (display.emptyFilter) {

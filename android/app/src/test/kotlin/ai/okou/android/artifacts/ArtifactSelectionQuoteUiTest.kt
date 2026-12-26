@@ -9,6 +9,7 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.state.*
 import android.os.Looper
 import androidx.compose.foundation.text.contextmenu.data.*
+import androidx.compose.foundation.text.contextmenu.provider.LocalTextContextMenuDropdownProvider
 import androidx.compose.foundation.text.contextmenu.provider.LocalTextContextMenuToolbarProvider
 import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.runtime.*
@@ -293,8 +294,7 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
         assertQuoteWorks("timeout", forbiddenHeader = "Showing the first")
     }
 
-    @Test
-    fun csvSelectAllQuotesTheWholeBodyIncludingRowsBeyondTheFirstScreen() {
+    private fun csvPreviewWithExpectedBody(): Pair<ArtifactPreviewState, String> {
         val rows = (1..100).map { listOf("Item ${it.toString().padStart(3, '0')}", "Value $it") }
         val table = ArtifactStructuredText.Table("CSV", listOf(listOf("Item", "Value")) + rows)
         val preview =
@@ -308,13 +308,44 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
                 ),
                 contentType = "text/csv",
             )
+        return preview to rows.flatten().joinToString("\n")
+    }
+
+    @Test
+    fun csvSelectAllQuotesTheWholeBodyIncludingRowsBeyondTheFirstScreen() {
+        val (preview, body) = csvPreviewWithExpectedBody()
         val quotes = mutableListOf<ComposerFeedbackSelection>()
         val target = recordingQuoteTarget("file-csv", "metrics.csv", "art-csv", quotes)
         val provider = renderArtifactPreview({ preview }, target = { target })
         val menu = longClickMenu(provider, "Item 001")
         val expanded = selectAll(provider, menu).second
         invokeMenuItem(provider, expanded.single { it.key == MenuKeys.Quote })
-        assertEquals(rows.flatten().joinToString("\n"), quotes.single().quote)
+        assertEquals(body, quotes.single().quote)
+    }
+
+    @Test
+    fun csvMouseSelectAllWithoutPriorSelectionCopiesTheWholeBody() {
+        val (preview, body) = csvPreviewWithExpectedBody()
+        val dropdown = CapturingToolbarProvider()
+        renderWithContextMenu {
+            CompositionLocalProvider(LocalTextContextMenuDropdownProvider provides dropdown) {
+                TestArtifactPreview(preview)
+            }
+        }
+        fun choose(key: Any) {
+            partialText("Item 001").performMouseInput { click(button = MouseButton.Secondary) }
+            waitMainIdle(5_000) { dropdown.dataProvider != null }
+            val action = readMenuItems(dropdown).single { it.key == key }
+            updateAndSettle {
+                action.onClick.invoke(FakeSession())
+                dropdown.dismiss()
+            }
+        }
+        partialText("Item 100").assertDoesNotExist()
+        resetClipboard()
+        choose(TextContextMenuKeys.SelectAllKey)
+        choose(TextContextMenuKeys.CopyKey)
+        assertEquals(body, awaitClipboardUpdate())
     }
 
     @Test
