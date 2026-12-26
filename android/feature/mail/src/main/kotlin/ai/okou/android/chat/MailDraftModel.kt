@@ -1239,16 +1239,27 @@ class MailDraftModel(
             }
         val accepted = if (reconciled) batch.copy(drafts = drafts) else batch
         val batchChanged = previous != null && previous.drafts != accepted.drafts
-        batchEntries.update { it + (id to BatchEntry(accepted)) }
-        batchIndexes[id] = BatchMemberIndex.build(accepted.drafts)
         val availableIds =
             accepted.drafts.mapNotNullTo(hashSetOf()) { member ->
                 member.mailDraftId.takeIf { member.isAvailable }
             }
-        reviewedSend.closeBatchExcept(id, availableIds)
         if (id in reviewingBatches) {
-            updateBatchReview(id) { if (it.openedBatch) it else it.copy(openedBatch = true) }
+            updateBatchReview(id) { review ->
+                // A paused or truncated stream may never confirm a missing row. Retire the
+                // disabled dialog before a later summary can re-enable a deselected draft.
+                val confirmation =
+                    review.confirmation?.takeUnless { dialog ->
+                        !review.checkingGmailReview &&
+                            dialog.drafts.any { (draftId, _) ->
+                                draftId !in review.selectedIds && draftId in availableIds
+                            }
+                    }
+                review.copy(openedBatch = true, confirmation = confirmation)
+            }
         }
+        batchEntries.update { it + (id to BatchEntry(accepted)) }
+        batchIndexes[id] = BatchMemberIndex.build(accepted.drafts)
+        reviewedSend.closeBatchExcept(id, availableIds)
         pruneBatchReviewSelections()
         reconcileDraftReviews()
         batchMisses.update { if (id in it) it - id else it }

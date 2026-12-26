@@ -252,6 +252,45 @@ class MailRefreshConcurrencyTest {
         assertEquals(listOf(firstMailId), fixture.reads)
     }
 
+    @Test
+    fun recoveredMemberCannotReviveABulkConfirmationAfterTheStreamWasInterrupted() {
+        for (action in MailDraftModel.Write.entries) {
+            mailTest {
+                val ids = listOf(firstMailId, secondMailId)
+                idle { model.activateBatch(mailBatchId, reviewing = true) }
+                model.toggleBatchSelectAll(mailBatchId, ids, selectAll = true)
+                model.openBatchConfirmation(
+                    mailBatchId,
+                    action,
+                    ids.map { it to fixture[it].toReviewDraft() },
+                )
+
+                // The summary deselects the missing row, but its stream never confirms the miss.
+                val release = CompletableDeferred<Unit>()
+                fixture.reviewStreamHandler = { flow { release.await() } }
+                fixture.unavailableBatchMembers = setOf(firstMailId)
+                try {
+                    step { fixture.emitDraftChange(firstMailId) }
+                    val interrupted = model.batchReviews.value.getValue(mailBatchId)
+                    assertEquals(setOf(secondMailId), interrupted.selectedIds)
+                    assertNotNull(interrupted.confirmation)
+                    step { model.pauseBatch(mailBatchId) }
+                } finally {
+                    release.complete(Unit)
+                }
+
+                fixture.unavailableBatchMembers = emptySet()
+                fixture.reviewStreamHandler = null
+                idle { model.observeBatchResumed(mailBatchId, refresh = false) }
+                val recovered = model.batchReviews.value.getValue(mailBatchId)
+                val rows = model.batchMemberReviews.value.getValue(mailBatchId)
+                assertTrue(rows.getValue(firstMailId).canSend)
+                assertEquals(setOf(secondMailId), recovered.selectedIds)
+                assertNull(recovered.confirmation)
+            }
+        }
+    }
+
     private suspend fun MailTestScope.holdReadPermits(): CompletableDeferred<Unit> {
         val heldIds = List(4) { "held-$it" }
         val release = CompletableDeferred<Unit>()

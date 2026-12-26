@@ -242,7 +242,9 @@ that stops being ready.
     (`Each email will be sent separately.` for multiple drafts). If the batch
     lists a selected draft as unavailable, disable confirmation and replace
     the preview with `Email draft unavailable`. A missing draft in the review
-    stream or a denied detail read closes the affected confirmation. Re-verifies
+    stream or a denied detail read closes the affected confirmation. If the
+    draft becomes available again first, close the pending Send or Discard
+    dialog and leave that draft unselected. Re-verifies
     batch-send availability before submitting (closing without sending if
     disabled, showing a temporary notice if the check fails). Announces partial
     outcomes politely (`sent`, `queued`, `already deleted`, `failed`,
