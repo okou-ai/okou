@@ -751,7 +751,7 @@ fun ModelAccounts(
     if (confirmResetAccount != null && confirmResetCredits != null) {
         val provider = confirmResetAccount.provider
         val accountName =
-            accountVisibleName(confirmResetAccount)
+            confirmResetAccount.visibleName
                 ?: provider?.let { stringResource(it.title) }
                 ?: stringResource(R.string.settings_model_accounts)
         val locale = LocalLocale.current.platformLocale
@@ -884,16 +884,11 @@ fun ModelAccounts(
     }
 }
 
-internal fun accountVisibleName(account: ModelAccountSubscription): String? =
-    account.accountEmail?.takeIf(String::isNotBlank)
-        ?: account.workspaceName?.takeIf(String::isNotBlank)
-
 @Composable
 private fun accountDisplayName(
     account: ModelAccountSubscription,
     index: Int,
-): String =
-    accountVisibleName(account) ?: stringResource(R.string.settings_model_account_fallback, index)
+): String = account.visibleName ?: stringResource(R.string.settings_model_account_fallback, index)
 
 @Composable
 private fun ModelAccountRow(
@@ -914,7 +909,7 @@ private fun ModelAccountRow(
     onResetFocusRestored: () -> Unit,
     nowMillis: () -> Long,
 ) {
-    val visibleName = accountVisibleName(account)
+    val visibleName = account.visibleName
     val accessibleName = accountDisplayName(account, index)
     val isActive = account.isActive == true
     val plan =

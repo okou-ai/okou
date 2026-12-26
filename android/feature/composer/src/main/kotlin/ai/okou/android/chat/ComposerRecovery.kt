@@ -40,9 +40,15 @@ enum class RecoveryResetOutcome {
     @SerialName("alreadyRedeemed") ALREADYREDEEMED,
 }
 
+/** Reviewed account identity for a new recovery reset confirmation; never persisted. */
+data class ReviewedRecoveryAccount(
+    val accountId: String,
+    val visibleName: String? = null,
+)
+
 data class DisplayedRecoveryAccount(
     val accountId: String?,
-    val resetAccountId: String?,
+    val resetAccount: ReviewedRecoveryAccount?,
 )
 
 data class ComposerRecoveryContext(
@@ -55,7 +61,7 @@ data class ComposerRecoverySnapshot(
     val selection: RecoverySelection,
     val canSend: Boolean,
     val accountId: String?,
-    val resetAccountId: String?,
+    val resetAccount: ReviewedRecoveryAccount?,
     val resetTimes: List<String> = emptyList(),
     val canResetAccount: Boolean = false,
     val supportsPriorityTier: Boolean = false,
@@ -100,7 +106,11 @@ internal fun ComposerRecovery.forJournal(): ComposerRecovery? =
     }
 
 internal fun newRecoveryReset(data: ComposerRecoverySnapshot) =
-    RecoveryReset(checkNotNull(data.resetAccountId), UUID.randomUUID().toString(), data.resetTimes)
+    RecoveryReset(
+        checkNotNull(data.resetAccount).accountId,
+        UUID.randomUUID().toString(),
+        data.resetTimes,
+    )
 
 internal fun newContinuation(data: ComposerRecoverySnapshot): SendRequestVariant1 {
     val selected = data.selection

@@ -7,6 +7,7 @@ import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.remotedevices.ChromeProfileGrant
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryService
 import ai.okou.android.remotedevices.chromeProfileGrant
+import ai.okou.android.settings.ModelAccountSubscription
 import ai.okou.android.settings.SubscriptionResetOutcome
 import ai.okou.android.workflows.ComposerWorkflow
 import ai.okou.android.workflows.ComposerWorkflowSnapshot
@@ -301,7 +302,12 @@ internal fun AssistantRecoveryModel.composerRecovery(): ComposerRecoveryAccess =
             val displayed =
                 uiState.value.data
                     ?.takeIf { it.selection == selected }
-                    ?.let { DisplayedRecoveryAccount(it.account?.id, it.resetAccount?.id) }
+                    ?.let {
+                        DisplayedRecoveryAccount(
+                            it.account?.id,
+                            it.resetAccount?.reviewedRecoveryAccount(),
+                        )
+                    }
             return ComposerRecoveryContext(selected, generation, displayed)
         }
 
@@ -339,13 +345,16 @@ private fun FailureRecoveryData.toComposerSnapshot(): ComposerRecoverySnapshot {
         selection = selected,
         canSend = canSend,
         accountId = account?.id,
-        resetAccountId = resetAccount?.id,
+        resetAccount = resetAccount?.reviewedRecoveryAccount(),
         resetTimes = resetTimes,
         canResetAccount = canResetAccount,
         supportsPriorityTier = supportsPriority,
         hasQueuedMessage = hasQueuedMessage,
     )
 }
+
+internal fun ModelAccountSubscription.reviewedRecoveryAccount(): ReviewedRecoveryAccount =
+    ReviewedRecoveryAccount(id, visibleName)
 
 private fun SubscriptionResetOutcome.toComposerOutcome(): RecoveryResetOutcome =
     when (this) {
