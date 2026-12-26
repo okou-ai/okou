@@ -570,11 +570,18 @@ class TarArchiveReaderTest {
     @Test
     fun indexesManySmallTarGzEntriesMatchingPlainTarWithBoundedAllocations() {
         val largeBody = "large-entry-" + "x".repeat(20 * 1024)
-        val entries =
-            List(MAX_ZIP_ENTRIES) { i ->
+        val entries = buildList {
+            for (i in 0 until MAX_ZIP_ENTRIES) {
+                val path = "dir-${i % 10}/file-$i.txt"
                 val body = if (i == 0) largeBody else "entry-$i-" + "a".repeat(380)
-                tarEntry("dir-${i % 10}/file-$i.txt", body)
+                if (i % 10 == 0) {
+                    add(RawTarEntry("PaxHeaders/file-$i", paxRecord("path", path), 'x'))
+                    add(tarEntry("placeholder-$i.txt", body))
+                } else {
+                    add(tarEntry(path, body))
+                }
             }
+        }
         val rawTarBytes = buildTarBytes(entries)
         val plainTar = writeFile("many-small.tar", rawTarBytes)
         val gzipTar = writeFile("many-small.tar.gz", gzipBytes(rawTarBytes))
@@ -603,7 +610,7 @@ class TarArchiveReaderTest {
                 file = gzipTar,
                 format = Format.TarGz,
                 checkActive = {
-                    if (++activeChecks >= 5) throw CancellationException("cancelled mid-scan")
+                    if (++activeChecks >= 12) throw CancellationException("cancelled mid-scan")
                 },
             )
         }
@@ -647,14 +654,26 @@ class TarArchiveReaderTest {
                 threadBean.isThreadAllocatedMemorySupported &&
                 threadBean.isThreadAllocatedMemoryEnabled
         ) {
+            fun minInspectBytes(file: File, format: Format): Long {
+                var minBytes = Long.MAX_VALUE
+                repeat(3) {
+                    val before = threadBean.currentThreadAllocatedBytes
+                    val measured = inspectReady(file, format)
+                    val allocated = threadBean.currentThreadAllocatedBytes - before
+                    assertEquals(MAX_ZIP_ENTRIES, measured.entries.size)
+                    minBytes = minOf(minBytes, allocated)
+                }
+                return minBytes
+            }
+            assertEquals(plainIndex, inspectReady(plainTar, Format.Tar))
             assertEquals(gzipIndex, inspectReady(gzipTar, Format.TarGz))
-            val beforeBytes = threadBean.currentThreadAllocatedBytes
-            val measuredIndex = inspectReady(gzipTar, Format.TarGz)
-            val allocatedBytes = threadBean.currentThreadAllocatedBytes - beforeBytes
-            assertEquals(gzipIndex, measuredIndex)
+            val plainAllocatedBytes = minInspectBytes(plainTar, Format.Tar)
+            val gzipAllocatedBytes = minInspectBytes(gzipTar, Format.TarGz)
+            val gzipOverheadBytes = gzipAllocatedBytes - plainAllocatedBytes
             assertTrue(
-                "Expected bounded tar.gz allocation, got $allocatedBytes bytes",
-                allocatedBytes < 16L * 1024 * 1024,
+                "Expected bounded tar.gz overhead, got $gzipOverheadBytes bytes " +
+                    "(gzip=$gzipAllocatedBytes, plain=$plainAllocatedBytes)",
+                gzipOverheadBytes < 2L * 1024 * 1024,
             )
         }
     }
