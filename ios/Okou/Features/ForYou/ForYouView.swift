@@ -84,7 +84,7 @@ struct ForYouView: View {
       ForYouCover(veiled: isComposing, veilAnimation: dockMotion)
         .ignoresSafeArea()
       VStack(spacing: 0) {
-        ForYouHeader(isBusy: visit.busy, back: goBack)
+        ForYouHeader(workspace: workspace, isBusy: visit.busy, back: goBack)
           .containerCornerOffset(.horizontal, sizeToFit: true)
         content
           .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -215,7 +215,8 @@ struct ForYouView: View {
       .transition(panelTransition)
     } else if visit.loaded {
       standalone(onCard: false) {
-        ForYouCaughtUp(done: goBack).disabled(visit.busy)
+        ForYouCaughtUp(done: workspace.sidebarInteraction.isSplit ? nil : goBack)
+          .disabled(visit.busy)
       }
       .transition(panelTransition)
     } else {

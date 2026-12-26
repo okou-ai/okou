@@ -27,7 +27,7 @@ struct ChatSidebarHeader: View {
   /// The workspace name fades as rows scroll under the bar. The glass controls stay visible.
   var body: some View {
     let sidebar = store.sidebarInteraction
-    let canCollapse = sidebar.layout == .columns && sidebar.hasListColumn
+    let canCollapse = sidebar.hasListColumn && sidebar.layout != .book
     HStack(spacing: OkouSpace.md) {
       workspaceSwitcher
       // A named filter and the collapse button leave too little room for a readable title.

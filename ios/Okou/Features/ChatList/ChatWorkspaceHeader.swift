@@ -21,7 +21,6 @@ private struct ChatWorkspaceHeaderContent: View {
   let store: WorkspaceStore
   let height: CGFloat
   let vertical: Bool
-  @LoadableValue private var unreadThreads: Loadable<Bool>
   /// The selected chat and its resident owner, kept in the workspace session's Store.
   @ResolvedValue private var selection: String??
   @ResolvedValue private var selectedConversation: ConversationStore??
@@ -30,14 +29,8 @@ private struct ChatWorkspaceHeaderContent: View {
     self.vertical = vertical
     self.store = store
     self.height = height
-    _unreadThreads = LoadableValue(store.sidebar.hasUnreadThreads)
     _selection = ResolvedValue(store.selectedThreadValue)
     _selectedConversation = ResolvedValue(store.selectedConversationValue, equals: { $0 === $1 })
-  }
-
-  private var hasUnread: Bool {
-    if case .hasData(true) = unreadThreads { return true }
-    return false
   }
 
   var body: some View {
@@ -68,14 +61,7 @@ private struct ChatWorkspaceHeaderContent: View {
           .accessibilityLabel("Back")
           .accessibilityIdentifier("chat-back-to-for-you")
         } else if !sidebar.hasListColumn {
-          Button(action: sidebar.toggleList) {
-            OkouToolbarIcon("menu")
-              .modifier(OkouUnreadBadge(isVisible: hasUnread))
-              .modifier(OkouGlassControl(shape: .circle))
-          }
-          .accessibilityLabel("Open sidebar")
-          .accessibilityValue(hasUnread ? Text("Unread") : Text(verbatim: ""))
-          .accessibilityIdentifier("open-sidebar")
+          OpenSidebarButton(store: store)
         }
         if !vertical { Spacer(minLength: OkouSpace.sm) }
         if let threadID = selection ?? store.selectedThreadID {
@@ -86,5 +72,32 @@ private struct ChatWorkspaceHeaderContent: View {
     .buttonStyle(.plain)
     .padding(.horizontal, vertical ? OkouControl.pageInset : OkouSpace.lg)
     .frame(height: vertical ? nil : height)
+  }
+}
+
+struct OpenSidebarButton: View {
+  let sidebar: SidebarInteraction
+  @LoadableValue private var unreadThreads: Loadable<Bool>
+
+  init(store: WorkspaceStore) {
+    sidebar = store.sidebarInteraction
+    _unreadThreads = LoadableValue(store.sidebar.hasUnreadThreads)
+  }
+
+  private var hasUnread: Bool {
+    if case .hasData(true) = unreadThreads { return true }
+    return false
+  }
+
+  var body: some View {
+    Button(action: sidebar.toggleList) {
+      OkouToolbarIcon("menu")
+        .modifier(OkouUnreadBadge(isVisible: hasUnread))
+        .modifier(OkouGlassControl(shape: .circle))
+    }
+    .accessibilityLabel("Open sidebar")
+    .accessibilityValue(hasUnread ? Text("Unread") : Text(verbatim: ""))
+    .accessibilityIdentifier("open-sidebar")
+    .buttonStyle(.plain)
   }
 }
