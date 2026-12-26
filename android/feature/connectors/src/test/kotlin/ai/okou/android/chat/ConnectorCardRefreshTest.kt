@@ -22,20 +22,20 @@ import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 
+internal object ConnectorTestOverlays : ConnectorCardOverlays {
+    override fun showAuthorization(owner: ConversationAuthorizationOwner) = true
+
+    override fun closeAuthorization(
+        owner: ConversationAuthorizationOwner,
+        returnFocus: Boolean,
+    ) = Unit
+
+    override fun isReviewingPermissions(id: String) = false
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class ConnectorCardRefreshTest : ConnectorModelTestFixture() {
     private val resync = ChatChanges(resync = true)
-    private val overlays =
-        object : ConnectorCardOverlays {
-            override fun showAuthorization(owner: ConversationAuthorizationOwner) = true
-
-            override fun closeAuthorization(
-                owner: ConversationAuthorizationOwner,
-                returnFocus: Boolean,
-            ) = Unit
-
-            override fun isReviewingPermissions(id: String) = false
-        }
 
     private fun withCards(
         check:
@@ -49,7 +49,7 @@ internal class ConnectorCardRefreshTest : ConnectorModelTestFixture() {
                     ConnectorCardStores(
                         api.service,
                         ConnectorTestContinuation(),
-                        ConversationConnectorAuthorization(model, overlays),
+                        ConversationConnectorAuthorization(model, ConnectorTestOverlays),
                         onAccepted = { fail("Unexpected follow-up") },
                         onSessionFailure = { failures += it },
                         scope = backgroundScope,
@@ -229,7 +229,7 @@ internal class ConnectorCardRefreshTest : ConnectorModelTestFixture() {
                     ConnectorAuthorizationCardStore(
                         api.service,
                         ConnectorTestContinuation().apply { rejectSend = true },
-                        ConversationConnectorAuthorization(model, overlays),
+                        ConversationConnectorAuthorization(model, ConnectorTestOverlays),
                         {},
                         { throw it },
                         backgroundScope,
@@ -412,6 +412,9 @@ internal class ConnectorCardRefreshTest : ConnectorModelTestFixture() {
                 val restored = auth.entries.first { it[id]?.phase == Phase.Ready }.getValue(id)
                 assertEquals(accountId, restored.customAccount?.id)
                 assertTrue(auth.customAuthorization.state.value?.busy == true)
+                auth.hideAuthorizationForNavigation()
+                assertFalse(auth.currentCard(id).canOpenAuthorization)
+                assertFalse(auth.openAuthorization(id, restored))
             }
         } finally {
             api.onToken = null

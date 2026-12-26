@@ -153,12 +153,14 @@ fun ConnectorConversationAuthorizationHost(model: ConnectorAuthorizationCardStor
             panel.connectionId,
             model::closeAuthorization,
             presented = panel.presented,
+            verificationOnly = panel.accessLost,
         )
     } else {
         CustomConnectorAuthorizationHost(
             model.customAuthorization,
             model::closeAuthorization,
             presented = panel.presented,
+            verificationOnly = panel.accessLost,
         )
     }
 }
@@ -170,6 +172,7 @@ fun ConnectorAccountAuthorizationHost(
     connectionId: String?,
     close: () -> Unit,
     presented: Boolean = true,
+    verificationOnly: Boolean = false,
 ) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { authorization.resume() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { authorization.pause() }
@@ -211,5 +214,6 @@ fun ConnectorAccountAuthorizationHost(
         accountsFailed = accountsFailed,
         loadingStartedAt = state.detail.startedAt ?: state.accounts.startedAt,
         contentKey = slug to connectionId,
+        verificationOnly = verificationOnly,
     )
 }

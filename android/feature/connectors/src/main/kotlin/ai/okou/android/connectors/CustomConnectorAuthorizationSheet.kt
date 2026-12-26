@@ -84,12 +84,27 @@ fun CustomConnectorAuthorizationHost(
     authorization: CustomConnectorAuthorization,
     close: () -> Unit,
     presented: Boolean = true,
+    verificationOnly: Boolean = false,
 ) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { authorization.resume() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { authorization.pause() }
     if (!presented) return
     val state by authorization.state.collectAsStateWithLifecycle()
     val current = state ?: return
+    if (verificationOnly) {
+        ConnectorSheetHost(
+            verificationOnlySheetSpec(
+                cancel = close,
+                canDismiss = current.canDismissConversationPanel,
+                busy = current.busy,
+                verify =
+                    if (current.reconciling || current.awaitingBrowserReceipt)
+                        authorization::checkAuthorization
+                    else null,
+            ),
+        )
+        return
+    }
     CustomConnectorAuthorizationSheet(
         authorization = authorization,
         state = current,

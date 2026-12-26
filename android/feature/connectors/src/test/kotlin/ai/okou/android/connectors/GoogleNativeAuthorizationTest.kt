@@ -869,7 +869,7 @@ private class FakeStravaNativeAuthorizer(
     }
 }
 
-private class FakeGoogleNativeAuthorizer(
+internal class FakeGoogleNativeAuthorizer(
     private val available: Boolean = true,
     private val onAuthorize:
         suspend (ConnectorAuthorization.GoogleNative) -> GoogleNativeAuthOutcome =

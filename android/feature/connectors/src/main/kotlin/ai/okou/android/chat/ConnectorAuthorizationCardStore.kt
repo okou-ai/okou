@@ -158,7 +158,7 @@ internal constructor(
         val custom
             get() = customTarget != null
 
-        fun canReopen(id: String): Boolean = !presented && entryId == id
+        fun canReopen(id: String): Boolean = !accessLost && !presented && entryId == id
     }
 
     val entries = book.entries
@@ -471,17 +471,14 @@ internal constructor(
     }
 
     private fun dismissInactiveAuthorization(active: AuthorizationPanel) {
-        if (active.presented) {
-            if (!active.accessLost) return
-            // A browser or device handoff can be dismissible while verification is pending.
-            if (
-                authorization.uiState.value.action?.authorization != null ||
-                    customAuthorization.state.value?.step != null
-            )
-                return
-        }
+        if (active.presented && (!active.accessLost || active.hasPendingVerification())) return
         closeAuthorization(returnFocus = false)
     }
+
+    // A handoff can still be awaiting a result even when the user may dismiss it.
+    private fun AuthorizationPanel.hasPendingVerification(): Boolean =
+        if (custom) customAuthorization.state.value?.awaitingBrowserReceipt == true
+        else authorization.uiState.value.action?.pendingVerification != null
 
     private fun finishAuthorization(
         verifiedConnectionId: String? = null,
