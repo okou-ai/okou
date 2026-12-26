@@ -378,43 +378,19 @@ describe("website template items", () => {
     }
   });
 
-  it("retains previous website archive digests for older runners during rollout", () => {
-    const pkg = findWebsiteTemplatePackage("template:beauty-mistgallery");
-    expect(pkg?.source.archive?.sha256).toBe(
-      "7e7ba35324b81ebbb58996fad659016fba91964b7aac04366f4a474b24e090af",
-    );
-    const current = resolvePrivateRegistryResourceArchive(
-      "template:beauty-mistgallery",
-      "7e7ba35324b81ebbb58996fad659016fba91964b7aac04366f4a474b24e090af",
-      "7e7ba35324b81ebbb58996fad659016fba91964b7aac04366f4a474b24e090af",
-    );
-    expect(current).toEqual({
+  it("resolves the private website archive only for its pinned digest", () => {
+    const id = "template:beauty-mistgallery";
+    const digest =
+      "7e7ba35324b81ebbb58996fad659016fba91964b7aac04366f4a474b24e090af";
+    expect(findWebsiteTemplatePackage(id)?.source.archive?.sha256).toBe(digest);
+    expect(resolvePrivateRegistryResourceArchive(id, digest, digest)).toEqual({
       storageName: "registry-resource@template:beauty-mistgallery",
       versionId:
         "bd9a86a6db4f1bdb84339559d6bba7fc2202a88d87dea701e802e3350057e380",
-      sha256:
-        "7e7ba35324b81ebbb58996fad659016fba91964b7aac04366f4a474b24e090af",
+      sha256: digest,
     });
-
-    const previous = resolvePrivateRegistryResourceArchive(
-      "template:beauty-mistgallery",
-      "37accaebf4a4116fe076baffa74e8d61ee66ca446f4de4624c961eab4795a159",
-      "7e7ba35324b81ebbb58996fad659016fba91964b7aac04366f4a474b24e090af",
-    );
-    expect(previous).toEqual({
-      storageName: "registry-resource@template:beauty-mistgallery",
-      versionId:
-        "cc4bc5b9cf967b937d9caf3fd88410dd064e1f32cd10917ab7636a2cbd132de1",
-      sha256:
-        "37accaebf4a4116fe076baffa74e8d61ee66ca446f4de4624c961eab4795a159",
-    });
-
     expect(
-      resolvePrivateRegistryResourceArchive(
-        "template:beauty-mistgallery",
-        "0".repeat(64),
-        "7e7ba35324b81ebbb58996fad659016fba91964b7aac04366f4a474b24e090af",
-      ),
+      resolvePrivateRegistryResourceArchive(id, "0".repeat(64), digest),
     ).toBeUndefined();
   });
 });
