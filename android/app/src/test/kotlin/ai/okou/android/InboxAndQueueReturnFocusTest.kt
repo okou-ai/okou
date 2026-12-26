@@ -11,18 +11,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 internal class InboxAndQueueReturnFocusTest : WorkspaceReturnFocusFixture() {
+    // Keep the rule's touch window to prevent automatic focus on Filter or the timeline.
+    // LocalInputModeManager drives the opening and return modes independently.
     private var mode by mutableStateOf(InputMode.Touch)
     private val project = hasText("Research") and inTag("chat_list")
     private val chat = hasChatRow()
     private val filter = hasTestTag("chat_list_filter")
-
-    // In a keyboard-mode window Android can immediately refocus the filter or timeline after
-    // clearFocus(). Let LocalInputModeManager drive each mode change without that default focus.
-    private fun withPlatformTouchMode(block: () -> Unit) =
-        withTouchMode(true) {
-            compose.activityRule.scenario.recreate()
-            block()
-        }
 
     private fun openTrigger(target: SemanticsMatcher, row: Boolean) {
         val trigger = awaitMatch(target).assertIsDisplayed()
@@ -52,7 +46,7 @@ internal class InboxAndQueueReturnFocusTest : WorkspaceReturnFocusFixture() {
         target: SemanticsMatcher,
         openPanel: () -> Unit = {},
         dismiss: (InputMode) -> Unit = { dismissMenu(it) },
-    ) = withPlatformTouchMode {
+    ) {
         ChatListApiFixture().use { api ->
             withWorkspaceApp(api, { mode }, includeManage = true) { focus ->
                 waitExists(project)
@@ -146,7 +140,7 @@ internal class InboxAndQueueReturnFocusTest : WorkspaceReturnFocusFixture() {
 
     @Test fun moveFromKeyboardToKeyboard() = checkMove(InputMode.Keyboard, InputMode.Keyboard)
 
-    private fun checkMove(openMode: InputMode, returnMode: InputMode) = compose.withKeyboardInput {
+    private fun checkMove(openMode: InputMode, returnMode: InputMode) {
         ChatListApiFixture().use { api ->
             api.installProjectMoveCommand()
             mode = openMode
@@ -176,7 +170,7 @@ internal class InboxAndQueueReturnFocusTest : WorkspaceReturnFocusFixture() {
 
     @Test fun queueFromKeyboardToKeyboard() = checkQueue(InputMode.Keyboard, InputMode.Keyboard)
 
-    private fun checkQueue(openMode: InputMode, returnMode: InputMode) = withPlatformTouchMode {
+    private fun checkQueue(openMode: InputMode, returnMode: InputMode) {
         ChatListApiFixture().use { api ->
             val queued =
                 historyEventWire(
