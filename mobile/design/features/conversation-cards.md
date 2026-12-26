@@ -354,8 +354,12 @@ progress tracking, foreground/policy refresh, and explicit continuation.
     another change arrives, continuing only with the same healthy account or
     managed integration, disabling the action on check failure, and keeping
     confirmed first sends with their original chat across navigation). Closing
-    without verification rechecks any default seen during auth; losing access
-    ends auto-continuation; observing a different default shows the new account
+    without verification rechecks any default seen during auth. On confirmed
+    access loss, remove account details and form fields immediately, even during
+    submission. Keep only the controls needed to finish or cancel a pending
+    verification. Consume an existing provider result without starting another
+    authorization. Restoring access requires a fresh user action to continue.
+    Observing a different default shows the new account
     and waits for user action; tapping `Connect` only opens the panel; explicit
     reconnects stay bound to the requested account. Manual secret fields clear
     in memory on dismissal.
@@ -812,6 +816,12 @@ and a primary filled `Choose file` button:
     and billing/Link Wallet cards vs. website APK/debug card behavior (banking
     starting unchecked + explicit `Continue`, Workspace plan / presentation
     paywall cards, Link Wallet consent continuation).
+  - Hold a connector submission open and revoke access. Verify that the
+    account and fields disappear before the submission completes. Restore
+    access, finish verification, and check that the old form stays closed,
+    the submission runs once, and no message is sent automatically. For a
+    pending Google handoff, check that a successful result is verified and
+    that a fallback result cannot start a new browser authorization.
   - Verify MCP write-in answers, optional `Clear` and `Skip all` receipts,
     native date/time pickers, `OnSurfaceVariant` load failure without a manual
     retry button, Options preview/switcher/prefill/receipt reconciliation,

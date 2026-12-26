@@ -27,6 +27,7 @@ internal abstract class ConnectorModelTestFixture {
 
     protected suspend fun withMainModel(
         main: CoroutineDispatcher,
+        transportDispatcher: CoroutineDispatcher = Dispatchers.IO,
         configure: (ConnectorApiFixture) -> Unit = {},
         includeGrantExamples: Boolean = false,
         includeStravaExample: Boolean = false,
@@ -42,7 +43,11 @@ internal abstract class ConnectorModelTestFixture {
         },
         exercise: suspend (ConnectorApiFixture, ConnectorModel) -> Unit,
     ): Unit =
-        ConnectorApiFixture(includeGrantExamples, includeStravaExample = includeStravaExample)
+        ConnectorApiFixture(
+                includeGrantExamples,
+                includeStravaExample = includeStravaExample,
+                transportDispatcher = transportDispatcher,
+            )
             .use { fixture ->
                 configure(fixture)
                 Dispatchers.setMain(main)

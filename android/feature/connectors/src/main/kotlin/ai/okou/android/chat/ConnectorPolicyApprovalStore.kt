@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
-import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.chat.ConnectorCardPhase as Phase
 import ai.okou.android.chat.ConnectorConversationAction.MemberApproval
 import ai.okou.android.chat.ConnectorConversationAction.Permissions
@@ -15,6 +14,7 @@ import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.connectors.MemberApprovalReview
 import ai.okou.android.connectors.PermissionDuration
+import ai.okou.android.connectors.isConnectorUnavailable
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.CancellationException
@@ -164,6 +164,7 @@ internal constructor(
             withOutcome = { entry, phase, followup ->
                 entry.copy(phase = phase, followup = followup)
             },
+            onAccessLost = { _, entry, phase -> entry.copy(phase = phase, review = null) },
             onPrepare = ::prepare,
             onPrune = ::pruneInactive,
             normalize = { it.withActivePermissions(clock.now()) },
@@ -391,9 +392,10 @@ internal constructor(
     private suspend fun loadWithRetry(id: String, entry: Entry, canRead: () -> Boolean): Entry {
         val review =
             when (val action = entry.action) {
-                is MemberApproval -> readWithBoundedRetry(canRead) { loadMember(id, entry, action) }
+                is MemberApproval ->
+                    book.readWithRetry(id, canRead) { loadMember(id, entry, action) }
                 is Permissions -> loadPermissionsWithRetry(id, entry, action, canRead)
-            } ?: return entry.withChosenDuration(null).copy(phase = Phase.Unavailable)
+            } ?: return book.accessLost(id, entry)
         return review.copy(
             phase =
                 when {
@@ -439,10 +441,7 @@ internal constructor(
         synchronized(activePermissionBatches) { activePermissionBatches.add(session) }
         val rows =
             try {
-                readWithBoundedRetry(canRead) {
-                    book.cards.takePending(id)
-                    loadPermissionsAttempt(grouped, session)
-                }
+                book.readWithRetry(id, canRead) { loadPermissionsAttempt(grouped, session) }
             } finally {
                 synchronized(activePermissionBatches) { activePermissionBatches.remove(session) }
             } ?: return null
@@ -715,10 +714,10 @@ internal constructor(
             try {
                 loadWithRetry(id, current) { scope.isActive }
             } catch (error: ApiFailure) {
+                currentCoroutineContext().ensureActive()
+                val failed = book.readFailure(id, current, error)
                 book.report(error)
-                val phase =
-                    if (error.isConnectorUnavailable()) Phase.Unavailable else Phase.ReadFailed
-                current.copy(phase = phase)
+                failed
             }
         return book.put(id, refreshed.copy(revision = entries.value.getValue(id).revision))
     }

@@ -81,6 +81,13 @@ enum class ConnectorResult {
     CustomDeleted,
 }
 
+/** Remaining work that does not require showing the authorization form again. */
+internal enum class PendingVerification {
+    AwaitProvider,
+    CheckAuthorization,
+    CheckExternalReceipt,
+}
+
 data class ConnectorAction(
     val target: ConnectorAccountTarget,
     val busy: Boolean = false,
@@ -94,6 +101,25 @@ data class ConnectorAction(
 ) {
     val reconciling: Boolean
         get() = authorization is ConnectorAuthorization.Receipt
+
+    internal val pendingVerification: PendingVerification?
+        get() =
+            when (authorization) {
+                is ConnectorAuthorization.Browser,
+                is ConnectorAuthorization.StravaNative ->
+                    PendingVerification.CheckAuthorization.takeIf { browserOpened }
+                is ConnectorAuthorization.Receipt,
+                is ConnectorAuthorization.DeviceVerification,
+                is ConnectorAuthorization.GoogleNativeVerification ->
+                    PendingVerification.CheckAuthorization
+                is ConnectorAuthorization.External ->
+                    PendingVerification.CheckExternalReceipt.takeIf { awaitingExternalReceipt }
+                is ConnectorAuthorization.Device ->
+                    PendingVerification.AwaitProvider.takeIf { browserOpened }
+                is ConnectorAuthorization.GoogleNative ->
+                    PendingVerification.AwaitProvider.takeIf { googleNativeLaunched }
+                null -> null
+            }
 
     val blocksOtherActions: Boolean
         get() = busy || authorization != null

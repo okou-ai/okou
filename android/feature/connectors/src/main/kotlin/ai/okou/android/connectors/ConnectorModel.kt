@@ -1893,6 +1893,14 @@ class ConnectorModel(
         if (mutableState.value.target == target) permissions.syncAccountAccess()
     }
 
+    // A card may lose access after its panel was dismissed. Drop its snapshots without
+    // refreshing the directory or interrupting the current panel owner's verification.
+    internal fun forgetInactiveService(target: ConnectorTarget) {
+        if (mutableState.value.target == target) return
+        recentServices.remove(target)
+        evictServiceAccounts(target)
+    }
+
     fun invalidateExternalChange(target: ConnectorTarget, connectionId: String?) {
         if (!authorized()) return
         connectionId?.let { memberPolicies.cancelAccount(target, it) }

@@ -698,6 +698,35 @@ class ConnectorPermissionBatchRetryTest {
     }
 
     @Test
+    fun deniedPartialSaveRecheckDropsTheLockedDurationAndPendingRefresh() = withBatchEnv { env ->
+        val id = cardId(13)
+        env.policy.activate(id, batchReq())
+        val _ = env.policy.awaitPhase(id, Phase.Ready)
+        env.api.onWrite = { slug -> if (slug == "slack") statusResponse(503) else null }
+        env.policy.selectDuration(id, Dur.Week)
+        env.policy.confirmPolicy(id, env.policy.entries.value.getValue(id))
+        val failed = env.policy.awaitPhase(id, Phase.ApplyFailed)
+        assertEquals(Dur.Week, failed.selectedDuration)
+        assertEquals(Dur.Week, failed.chosenDuration)
+
+        val before = env.api.snapshot()
+        holdSlack(
+            env,
+            statusResponse(403),
+            after = before,
+            whileHeld = { env.policy.onChatChanges(ChatChanges(resync = true)) },
+        ) {
+            env.policy.confirmPolicy(id, failed)
+        }
+        val denied = env.policy.awaitPhase(id, Phase.Unavailable)
+        assertNull(denied.review)
+        assertNull(denied.selectedDuration)
+        assertNull(denied.chosenDuration)
+        env.api.assertBatchReads(github = 1, slack = 1, before = before)
+        assertEquals(listOf("github", "slack"), env.api.writes.toList())
+    }
+
+    @Test
     fun midAttemptInvalidationRejectsStaleInFlightGroupCompletionOnRetry() = withBatchEnv { env ->
         val id = cardId(12)
         val request = batchReq(listOf(github, linear, slack))
