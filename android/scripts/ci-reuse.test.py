@@ -11,7 +11,7 @@ import stat
 import subprocess
 import tempfile
 import unittest
-from unittest import mock
+import unittest.mock
 
 SCRIPT = Path(__file__).with_name("ci-reuse.py")
 CI_CHANGED_SCRIPT = Path(__file__).with_name("ci-changed.sh")
@@ -947,11 +947,11 @@ class CiReuseResolveTest(unittest.TestCase):
         try:
             os.chdir(self.checkout)
             with (
-                mock.patch.dict(os.environ, env, clear=False),
-                mock.patch.object(mod, "COMMAND_TIMEOUT_SECONDS", 0.1),
-                mock.patch.object(mod, "BUDGET_SECONDS", 0.2),
-                mock.patch("sys.stdout", stdout_buf),
-                mock.patch("sys.stderr", stderr_buf),
+                unittest.mock.patch.dict(os.environ, env, clear=False),
+                unittest.mock.patch.object(mod, "COMMAND_TIMEOUT_SECONDS", 0.1),
+                unittest.mock.patch.object(mod, "BUDGET_SECONDS", 0.2),
+                unittest.mock.patch("sys.stdout", stdout_buf),
+                unittest.mock.patch("sys.stderr", stderr_buf),
             ):
                 rc = mod.main(["resolve", "--base", self.main_1])
         finally:
