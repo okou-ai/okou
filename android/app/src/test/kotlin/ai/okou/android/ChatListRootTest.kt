@@ -911,23 +911,6 @@ private fun ChatApi.interceptThread(
         handler = handler,
     )
 
-private fun ChatApi.installProjectMoveCommand(
-    events: MutableList<Pair<Long, String>> = rowEventTail(),
-): Unit =
-    interceptThread("project", method = "PUT") { request ->
-        val body = request.jsonBody()
-        assertEquals(CHAT_PROJECT, body.str("projectId"))
-        events +=
-            24L to
-                chatEventWire(
-                    body.str("eventId"),
-                    24,
-                    kind = "project_updated",
-                    extra = ",\"projectId\":\"$CHAT_PROJECT\"",
-                )
-        """{"threadId":"$CHAT_PERSONAL","projectId":"$CHAT_PROJECT"}""".toJsonResponse()
-    }
-
 private fun renamedChatEvent(
     seq: Long,
     title: String,

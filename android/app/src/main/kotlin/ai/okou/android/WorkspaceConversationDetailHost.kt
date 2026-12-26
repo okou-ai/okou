@@ -124,6 +124,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -251,27 +253,28 @@ internal fun rememberWorkspaceDetailBarMetrics(
 
 @Stable
 internal class WorkspaceQueueState(
-    val openState: MutableState<Boolean>?,
-    val restoreTriggerState: MutableState<Boolean>?,
+    private val openState: MutableState<Boolean>?,
+    private val restoreFocusState: MutableState<Boolean>?,
     val position: LazyListState?,
-    val trigger: FocusRequester,
-    private val triggerFocusedState: MutableState<Boolean>,
     val countState: State<Int>?,
 ) {
     val open: Boolean
         get() = openState?.value == true
 
-    val openedFromKeyboard: Boolean
-        get() = restoreTriggerState?.value == true
+    val returning: Boolean
+        get() = !open && restoreFocusState?.value == true
 
-    var triggerFocused: Boolean
-        get() = triggerFocusedState.value
-        set(value) {
-            triggerFocusedState.value = value
-        }
+    fun show() {
+        restoreFocusState?.value = true
+        openState?.value = true
+    }
 
     fun dismiss() {
         openState?.value = false
+    }
+
+    fun finishFocusReturn() {
+        restoreFocusState?.value = false
     }
 }
 
@@ -288,9 +291,7 @@ internal fun rememberWorkspaceQueueState(
     // The queue can move a notice between windows without restarting its accessible timeout.
     WorkspaceFeedbackTimeout(session.conversationSnackbar)
     val position = if (open) key(session.controlThreadId) { rememberLazyListState() } else null
-    val trigger = remember(session.controlThreadId) { FocusRequester() }
-    val triggerFocusedState = remember(session.controlThreadId) { mutableStateOf(false) }
-    val restoreTriggerState =
+    val restoreFocusState =
         if (canOpenQueue) key(session.controlThreadId) { rememberSavedBoolean() } else null
     val countState =
         if (
@@ -306,24 +307,16 @@ internal fun rememberWorkspaceQueueState(
                 session.controlThreadId,
             )
         } else null
-    LaunchedEffect(session.conversationMissing) {
-        if (session.conversationMissing) openState?.value = false
-    }
-    LaunchedEffect(state.chrome.composerOverlayDismiss) {
-        if (state.chrome.composerOverlayDismiss > 0) {
+    LaunchedEffect(session.conversationMissing, state.chrome.composerOverlayDismiss) {
+        if (session.conversationMissing || state.chrome.composerOverlayDismiss > 0) {
             openState?.value = false
-            restoreTriggerState?.value = false
+            restoreFocusState?.value = false
         }
-    }
-    if (!open && restoreTriggerState?.value == true && (countState?.value ?: 0) == 0) {
-        LaunchedEffect(restoreTriggerState) { restoreTriggerState.value = false }
     }
     return WorkspaceQueueState(
         openState = openState,
-        restoreTriggerState = restoreTriggerState,
+        restoreFocusState = restoreFocusState,
         position = position,
-        trigger = trigger,
-        triggerFocusedState = triggerFocusedState,
         countState = countState,
     )
 }
@@ -446,28 +439,23 @@ internal fun WorkspaceDetailActionsHost(state: WorkspaceState, frame: WorkspaceF
     val browserTitle = stringResource(BrowserR.string.conversation_browser_session_title)
     val queueCount = queue.countState?.value ?: 0
     if (queueCount > 0) {
-        val restoreTrigger = queue.restoreTriggerState
-        LaunchedWhenInteractive(
-            session.controlThreadId,
-            queue.open,
-            restoreTrigger?.value == true,
-        ) {
-            if (!queue.open && restoreTrigger?.value == true) {
-                restoreTrigger.value = false
-                queue.trigger.restoreFocusIfKeyboard(platform.returnInputMode)
+        val trigger = remember(session.controlThreadId) { FocusRequester() }
+        var focused by remember(session.controlThreadId) { mutableStateOf(false) }
+        val focusManager = LocalFocusManager.current
+        val inputMode = LocalInputModeManager.current
+        if (queue.returning) {
+            LaunchedWhenInteractive(trigger) {
+                queue.finishFocusReturn()
+                trigger.restoreFocusIfKeyboard(inputMode)
             }
         }
         ConversationQueueButton(
             queueCount,
             onClick = {
-                queue.restoreTriggerState?.value =
-                    platform.returnInputMode.inputMode.isKeyboardFocus(queue.triggerFocused)
-                queue.openState?.value = true
+                if (focused) focusManager.clearFocus()
+                queue.show()
             },
-            modifier =
-                Modifier.focusRequester(queue.trigger).onFocusChanged {
-                    queue.triggerFocused = it.isFocused
-                },
+            modifier = Modifier.focusRequester(trigger).onFocusChanged { focused = it.isFocused },
         )
     }
     val manageThread = actionableThread.takeIf { models.chats != null }
@@ -1421,7 +1409,10 @@ private fun WorkspaceConversationTranscriptHost(
                         else 8.dp,
                     restorePaneFocus = { chrome.resourcesFocus.requestFocus() },
                     queueOpen = currentMain && queue.open,
-                    queueOpenedFromKeyboard = queue.openedFromKeyboard,
+                    onEmptyQueueFocusRestored =
+                        if (currentMain && queue.returning && queue.countState?.value == 0)
+                            queue::finishFocusReturn
+                        else null,
                     queuePosition = queue.position,
                     dismissQueue = queue::dismiss,
                     overlayDismissEpoch = frame.deepLinkEpoch,

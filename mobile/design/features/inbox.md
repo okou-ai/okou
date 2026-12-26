@@ -494,8 +494,9 @@ actions on the same object and rolling back failed unconfirmed projections.
     `Search projects` above eight Projects, then a card with `New project` and,
     inside a Project, `Remove from project`. `Create and move` creates the
     Project and moves the chat atomically with idempotent retry on uncertain
-    outcomes. Moving into a collapsed Project focuses its header; global pin
-    order stays intact across moves and Project deletions.
+    outcomes. Moving into a collapsed Project reveals its header and restores
+    focus there for keyboard navigation. Global pin order stays intact across
+    moves and Project deletions.
   - **iOS:** Opens a modal picker listing workspace Projects with
     `Search projects`, `New project` (`folder-plus`, creating and moving the
     chat via the native name dialog), and `Remove from project` (`folder-minus`)
@@ -545,6 +546,11 @@ actions on the same object and rolling back failed unconfirmed projections.
 - Verify LTR/RTL chat swipes (sky read/unread, brand dark gray archive/restore,
   system red delete), status presets + `Clear status`, Project create/rename/
   archive/delete, `Move to project`, and Delete chat confirmation.
+- On Android, switch between touch and keyboard while a row menu, Manage chat,
+  rename, delete confirmation, or New project from Filter is open. Check the
+  originating row or Filter on dismissal and the collapsed Project header after
+  a move. Apply the [return rule](../shared/components.md) when the target is
+  ready. Switching to keyboard after a touch return must leave focus alone.
 - On Android: verify `Switch workspace, <name>`, `Filter`, `Back to chat` (and
   its absence beside two-pane chats), rows dissolving behind the header, avatar
   `New version` dot, long-press `New Message` -> `New project`, regular vs.

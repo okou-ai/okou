@@ -19,7 +19,6 @@ import ai.okou.android.designsystem.components.statusandfeedback.OkouEmptyState
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.conversation.R
-import ai.okou.android.isKeyboardFocus
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberLocalActivityDates
@@ -78,6 +77,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -192,7 +192,7 @@ fun ConversationRoute(
     feedbackBottomPadding: Dp = 8.dp,
     restorePaneFocus: (() -> Unit)? = null,
     queueOpen: Boolean = false,
-    queueOpenedFromKeyboard: Boolean = false,
+    onEmptyQueueFocusRestored: (() -> Unit)? = null,
     queuePosition: LazyListState? = null,
     dismissQueue: () -> Unit = {},
     codeReading: ConversationCodeReading? = null,
@@ -530,15 +530,11 @@ fun ConversationRoute(
                 val timelineFocus = remember { FocusRequester() }
                 val returningCode = codeReading?.returning?.takeIf { it.threadId == threadId }
                 val inputMode = LocalInputModeManager.current
-                var returnFromKeyboardQueue by remember { mutableStateOf(false) }
-                LaunchedWhenInteractive(queueOpen) {
-                    if (
-                        !queueOpen &&
-                            queue.isEmpty() &&
-                            inputMode.inputMode.isKeyboardFocus(returnFromKeyboardQueue)
-                    )
-                        timelineFocus.requestFocus()
-                    returnFromKeyboardQueue = queueOpen && queueOpenedFromKeyboard
+                if (onEmptyQueueFocusRestored != null) {
+                    LaunchedWhenInteractive(timelineFocus) {
+                        onEmptyQueueFocusRestored()
+                        timelineFocus.restoreFocusIfKeyboard(inputMode)
+                    }
                 }
                 // Defer status changes that would resize the row under an active reading gesture.
                 val committed = remember { ConversationBookkeeping(incomingTimeline) }
@@ -1450,6 +1446,7 @@ fun ConversationRoute(
                                     .fillMaxSize()
                                     .testTag("conversation")
                                     .focusRequester(timelineFocus)
+                                    .focusProperties { canFocus = !showQueue }
                                     .focusable()
                                     .then(
                                         if (awaitingFindPosition)

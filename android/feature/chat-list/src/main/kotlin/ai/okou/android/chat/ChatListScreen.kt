@@ -122,6 +122,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -1838,10 +1839,12 @@ private fun ProjectRow(
             .joinToString()
     var menuOpen by remember { mutableStateOf(false) }
     val rowFocus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    val inputMode = LocalInputModeManager.current
     val interactive = LocalDestinationInteractive.current
     if (focusAfterMove != null) {
         LaunchedWhenInteractive(focusAfterMove) {
-            rowFocus.requestFocus()
+            rowFocus.restoreFocusIfKeyboard(inputMode)
             onMoveFocusFinished(focusAfterMove)
         }
     }
@@ -1854,7 +1857,8 @@ private fun ProjectRow(
         if (!canOpenMenu) null
         else
             ({
-                restoreMenuFocus = rowFocused
+                if (rowFocused) focusManager.clearFocus()
+                restoreMenuFocus = true
                 menuOpen = true
             })
     if (menuOpen && !canOpenMenu) {
@@ -1863,7 +1867,7 @@ private fun ProjectRow(
     if (!menuOpen && !deleteDialogOpen && restoreMenuFocus) {
         LaunchedWhenInteractive(Unit) {
             restoreMenuFocus = false
-            rowFocus.requestFocus()
+            rowFocus.restoreFocusIfKeyboard(inputMode)
         }
     }
     val shapes = chatRowShapes()
@@ -1949,8 +1953,8 @@ private fun ProjectRow(
                             enabled = canRename,
                         ) {
                             menuOpen = false
-                            rename(restoreMenuFocus)
                             restoreMenuFocus = false
+                            rename(true)
                         },
                     )
                     add(
@@ -2170,8 +2174,10 @@ private fun ChatRow(
     var menuOpen by remember(threadId) { mutableStateOf(false) }
     val localFocus = remember { FocusRequester() }
     val rowFocus = undoFocus ?: localFocus
+    val focusManager = LocalFocusManager.current
+    val inputMode = LocalInputModeManager.current
     val interactive = LocalDestinationInteractive.current
-    if (interactive && renameFocus != null)
+    if (interactive && enabled && renameFocus != null)
         RestoreRenameOriginFocus(renameFocus, rowFocus, onRenameFocusFinished)
     var rowFocused by remember { mutableStateOf(false) }
     var restoreMenuFocus by remember { mutableStateOf(false) }
@@ -2179,16 +2185,17 @@ private fun ChatRow(
     if (menuOpen && !canOpenMenu) {
         LaunchedEffect(Unit) { menuOpen = false }
     }
-    if (!menuOpen && restoreMenuFocus) {
+    if (!menuOpen && enabled && restoreMenuFocus) {
         LaunchedWhenInteractive(Unit) {
             restoreMenuFocus = false
-            if (enabled) rowFocus.requestFocus()
+            rowFocus.restoreFocusIfKeyboard(inputMode)
         }
     }
     val openMenu: (() -> Unit)? =
         if (canOpenMenu) {
             {
-                restoreMenuFocus = rowFocused
+                if (rowFocused) focusManager.clearFocus()
+                restoreMenuFocus = true
                 menuOpen = true
             }
         } else null
@@ -2312,11 +2319,8 @@ private fun ChatRow(
             canManage = menuOpen && actions.any { !it.isDirectChatAction() },
             close = { menuOpen = false },
             manage = {
-                manage(
-                    WorkspaceRenameTarget.Chat(threadId, fromConversation = false),
-                    restoreMenuFocus,
-                )
                 restoreMenuFocus = false
+                manage(WorkspaceRenameTarget.Chat(threadId, fromConversation = false), true)
             },
         )
     }
