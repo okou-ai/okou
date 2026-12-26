@@ -199,7 +199,7 @@ internal class PhoneFileTransfer(
         }
         val result =
             searchFolders(
-                roots.map { SearchDirectory(treeFor(it), it) },
+                roots.map { SearchRoot(treeFor(it), it) },
                 emptyList(),
                 request,
                 ::checkSession,
@@ -229,7 +229,7 @@ internal class PhoneFileTransfer(
                             reply(
                                 200,
                                 searchFolders(
-                                    listOf(SearchDirectory(tree)),
+                                    listOf(SearchRoot(tree)),
                                     relative,
                                     request,
                                     ::checkSession,

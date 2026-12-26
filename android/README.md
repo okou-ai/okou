@@ -419,9 +419,13 @@ directory exposes opaque mounts for confirmed trees. Searching `~` or `/`
 returns paths relative to that directory, including the mount. All mounts
 share a single search budget per request. Paths allow 32 components
 including the mount. Listings and searches report truncation when the
-depth limit hides children. They also omit siblings with the same display
-name detected during traversal, skip their subtrees and report truncation.
-Direct access checks all siblings and returns `409` for ambiguous names.
+depth limit hides children. Search also omits paths over 4,096 UTF-16 code
+units before ranking matches and reports truncation. This limit applies to
+the returned relative path, so the mount counts only for home searches.
+Listings and searches omit siblings with the same display name detected
+during traversal, skip their subtrees and report truncation. A duplicate
+outside the scan budget can still make a result ambiguous. Direct access
+checks all siblings and returns `409` for ambiguous names.
 List, bounded search
 (up to 4,096 entries and 128 directories) and streamed reads use the
 storage provider. The host supports a single byte range when the opened

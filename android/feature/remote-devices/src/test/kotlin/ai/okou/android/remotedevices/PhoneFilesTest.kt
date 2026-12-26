@@ -83,6 +83,7 @@ internal class PhoneFilesTest {
         listedSize: Long? = null,
         subfolders: Map<String, String> = emptyMap(),
         siblings: List<Pair<String, String>> = emptyList(),
+        siblingParent: String = "r",
     ) {
         val note = File(context.cacheDir, "note.txt").apply { writeText("hello") }
         val provider =
@@ -157,12 +158,6 @@ internal class PhoneFilesTest {
                                         .add(Document.COLUMN_MIME_TYPE, "image/jpeg")
                                 }
                                 document("sub")
-                                siblings.forEachIndexed { index, (name, type) ->
-                                    newRow()
-                                        .add(Document.COLUMN_DOCUMENT_ID, "sibling$index")
-                                        .add(Document.COLUMN_DISPLAY_NAME, name)
-                                        .add(Document.COLUMN_MIME_TYPE, type)
-                                }
                             }
                             "second" -> document("other")
                             "sub" -> {
@@ -176,6 +171,14 @@ internal class PhoneFilesTest {
                             }
                         }
                         subfolders[parentDocumentId]?.let { document(it) }
+                        if (parentDocumentId == siblingParent) {
+                            siblings.forEachIndexed { index, (name, type) ->
+                                newRow()
+                                    .add(Document.COLUMN_DOCUMENT_ID, "sibling$index")
+                                    .add(Document.COLUMN_DISPLAY_NAME, name)
+                                    .add(Document.COLUMN_MIME_TYPE, type)
+                            }
+                        }
                     }
 
                 override fun openDocument(
@@ -419,6 +422,87 @@ internal class PhoneFilesTest {
             assertTrue(results.getValue("truncated").jsonPrimitive.boolean)
             assertEquals(404, session.transfer().open("list", "$parent/missing").status)
             assertEquals(400, session.transfer().open("list", "$child/folder32").status)
+        } finally {
+            phone.deactivate()
+        }
+    }
+
+    @Test
+    fun searchChecksTheReturnedPathBeforeRankingAndLimitingMatches() = runTest {
+        // Leave three UTF-16 units after the mount and directory separators.
+        val folders = (1..15).map { "folder$it".padEnd(255, 'x') } + "x".repeat(215)
+        val prefix = folders.joinToString("/", postfix = "/")
+        val exact = "a🚀"
+        val mountedLimit = "y".repeat(4096 - prefix.length)
+        installProvider(
+            subfolders = (listOf("r") + folders).zipWithNext().toMap(),
+            siblingParent = folders.last(),
+            siblings =
+                listOf(exact, "note", mountedLimit, "${mountedLimit}z").map { it to "text/plain" },
+        )
+        val phone = PhoneFolders({ context }, "test-search-length")
+        val mount = phone.addReadOnly(tree)
+        phone.activate(Long.MAX_VALUE)
+        val session = checkNotNull(phone.session)
+        fun search(path: String, query: String = "", limit: Int = 100) =
+            session.transfer().open("search", path, ""","q":"$query","limit":$limit""").body
+        fun paths(result: JsonObject) =
+            result
+                .getValue("items")
+                .jsonArray
+                .filter {
+                    it.jsonObject.getValue("kind").jsonPrimitive.content == "file"
+                }
+                .map { it.jsonObject.getValue("path").jsonPrimitive.content }
+        try {
+            val home = search("/")
+            assertEquals(4096, "$mount/$prefix$exact".length)
+            assertEquals(listOf("$mount/Reports/note.txt", "$mount/$prefix$exact"), paths(home))
+            assertTrue(home.getValue("truncated").jsonPrimitive.boolean)
+            assertEquals(listOf("$mount/Reports/note.txt"), paths(search("~", "note", 1)))
+            assertEquals(
+                listOf("$mount/$prefix$exact"),
+                paths(search("/", "Projects/$prefix$exact")),
+            )
+
+            val mounted = search("/$mount")
+            assertTrue(mounted.getValue("truncated").jsonPrimitive.boolean)
+            assertEquals(
+                setOf("Reports/note.txt", "$prefix$exact", "${prefix}note", "$prefix$mountedLimit"),
+                paths(mounted).toSet(),
+            )
+            val nested = search("/$mount/${prefix.dropLast(1)}")
+            assertFalse(nested.getValue("truncated").jsonPrimitive.boolean)
+            assertEquals(
+                setOf(exact, "note", mountedLimit, "${mountedLimit}z"),
+                paths(nested).toSet(),
+            )
+        } finally {
+            phone.deactivate()
+        }
+    }
+
+    @Test
+    fun directAccessStillChecksForDuplicatesBeyondTheSearchBudget() = runTest {
+        val archive = "Archive" to Document.MIME_TYPE_DIR
+        // Reports, Archive, then enough files to fill the budget and the one-row lookahead.
+        val files = List(4095) { "photo-$it" to "image/jpeg" }
+        installProvider(siblings = listOf(archive) + files + archive)
+        val phone = PhoneFolders({ context }, "test-search-duplicate")
+        val path = "/${phone.addReadOnly(tree)}"
+        phone.activate(Long.MAX_VALUE)
+        val session = checkNotNull(phone.session)
+        try {
+            val search =
+                session.transfer().open("search", path, ""","q":"Archive","limit":1""").body
+            assertTrue(search.getValue("truncated").jsonPrimitive.boolean)
+            val hit = search.getValue("items").jsonArray.single().jsonObject
+            assertEquals("Archive", hit.getValue("path").jsonPrimitive.content)
+            val listing = session.transfer().open("list", path).body
+            assertTrue(listing.getValue("truncated").jsonPrimitive.boolean)
+            val only = listing.getValue("directories").jsonArray.single().jsonObject
+            assertEquals("$path/Reports", only.getValue("path").jsonPrimitive.content)
+            assertEquals(409, session.transfer().open("list", "$path/Archive").status)
         } finally {
             phone.deactivate()
         }

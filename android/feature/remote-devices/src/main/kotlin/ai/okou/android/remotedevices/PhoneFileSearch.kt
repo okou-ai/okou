@@ -57,7 +57,33 @@ internal fun DocumentTree.listFolders(
     )
 }
 
-private data class Hit(val path: String, val directory: Boolean, val score: Int)
+// Depth is absolute (including the mount). Only the path relative to the search
+// origin goes on the wire, and only home searches match the mount's display name.
+private class SearchPath(
+    private val homeFolder: PhoneFolder?,
+    val depth: Int,
+    val value: String = homeFolder?.mount.orEmpty(),
+) {
+    private val maxChildNameLength: Int
+        get() = MaxWorkspaceFilePathLength - value.length - if (value.isEmpty()) 0 else 1
+
+    val canDescend: Boolean
+        get() = depth < MaxPhonePathDepth && maxChildNameLength > 0
+
+    fun child(name: String): SearchPath? {
+        if (name.length > maxChildNameLength) return null
+        return SearchPath(homeFolder, depth + 1, if (value.isEmpty()) name else "$value/$name")
+    }
+
+    fun match(needle: String, directory: Boolean): Hit? {
+        val label =
+            if (homeFolder == null || needle.isEmpty()) value
+            else value.replaceRange(0, homeFolder.mount.length, homeFolder.name)
+        return score(label, needle)?.let { Hit(this, directory, it) }
+    }
+}
+
+private class Hit(val path: SearchPath, val directory: Boolean, val score: Int)
 
 // The desktop index and its native matcher are excluded from Android. Prefer literal
 // basename and path matches over subsequences in the bounded provider result.
@@ -81,15 +107,16 @@ private fun score(path: String, needle: String): Int? {
     }
 }
 
-internal data class SearchDirectory(
+internal class SearchRoot(val tree: DocumentTree, val folder: PhoneFolder? = null)
+
+private class SearchDirectory(
     val tree: DocumentTree,
-    val root: PhoneFolder? = null,
-    val prefix: String = "",
+    val path: SearchPath,
     val document: PhoneDocument? = null,
 )
 
 internal fun searchFolders(
-    roots: List<SearchDirectory>,
+    roots: List<SearchRoot>,
     relative: List<String>,
     request: JsonObject,
     check: () -> Unit,
@@ -103,12 +130,13 @@ internal fun searchFolders(
     var truncated = roots.size > budget
     // A home search has one shared traversal budget. Its relative paths must resolve
     // through the same opaque mounts as a home listing, even for identically named trees.
-    for (dir in roots.take(budget)) {
-        dir.root?.let { folder ->
+    for (root in roots.take(budget)) {
+        val path = SearchPath(root.folder, 1 + relative.size)
+        if (root.folder != null) {
             budget--
-            score(folder.name, needle)?.let { hits.add(Hit(folder.mount, true, it)) }
+            path.match(needle, directory = true)?.let(hits::add)
         }
-        pending.add(dir)
+        pending.add(SearchDirectory(root.tree, path))
     }
     while (pending.isNotEmpty()) {
         check()
@@ -118,8 +146,7 @@ internal fun searchFolders(
         }
         val dir = pending.removeFirst()
         val parent = dir.document ?: dir.tree.resolve(relative)
-        val depth = 1 + relative.size + dir.prefix.count { it == '/' }
-        val available = childLimit(depth, budget)
+        val available = childLimit(dir.path.depth, budget)
         val children = dir.tree.children(parent, available)
         if (children.truncated) truncated = true
         budget -= children.scanned
@@ -130,28 +157,30 @@ internal fun searchFolders(
                     row.directory && row.name in skippedDirectories
             )
                 continue
-            val path = dir.prefix + row.name
+            val path = dir.path.child(row.name)
+            if (path == null) {
+                truncated = true
+                continue
+            }
             if (row.directory) {
-                if (depth + 1 < MaxPhonePathDepth)
-                    pending.add(dir.copy(prefix = "$path/", document = row))
+                if (path.canDescend) pending.add(SearchDirectory(dir.tree, path, row))
                 else truncated = true
             }
-            val label = dir.root?.let { "${it.name}/$path" } ?: path
-            score(label, needle)?.let { rank ->
-                val result = dir.root?.let { "${it.mount}/$path" } ?: path
-                hits.add(Hit(result, row.directory, rank))
-            }
+            path.match(needle, row.directory)?.let(hits::add)
         }
     }
     val order =
-        if (needle.isEmpty()) compareBy<Hit> { v -> v.path.count { it == '/' } }.thenBy { it.path }
-        else compareByDescending<Hit> { it.score }.thenBy { it.path.length }.thenBy { it.path }
+        if (needle.isEmpty()) compareBy<Hit> { it.path.depth }.thenBy { it.path.value }
+        else
+            compareByDescending<Hit> { it.score }
+                .thenBy { it.path.value.length }
+                .thenBy { it.path.value }
     return buildJsonObject {
         putJsonArray("items") {
             hits.sortedWith(order).take(limit).forEach {
                 add(
                     buildJsonObject {
-                        put("path", it.path)
+                        put("path", it.path.value)
                         put("kind", if (it.directory) "directory" else "file")
                     },
                 )

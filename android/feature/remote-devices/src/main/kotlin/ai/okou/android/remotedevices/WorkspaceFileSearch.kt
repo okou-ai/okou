@@ -5,6 +5,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 private const val SearchLimit = 8
+internal const val MaxWorkspaceFilePathLength = 4096
 
 @Serializable data class WorkspaceFileMatch(val path: String, val kind: String)
 
@@ -27,7 +28,7 @@ internal suspend fun readWorkspaceFiles(
     require(items.size <= SearchLimit)
     for ((path, kind) in items) {
         require(kind == "file" || kind == "directory")
-        require(path.length in 1..4096 && '\u0000' !in path)
+        require(path.length in 1..MaxWorkspaceFilePathLength && '\u0000' !in path)
         require(path.split('/').none { it.isEmpty() || it == "." || it == ".." })
     }
     return items.distinct()
