@@ -244,7 +244,11 @@ class ArtifactPreviewBackFocus {
         val requester = remember { FocusRequester() }
         val input = LocalInputModeManager.current
         LaunchedWhenInteractive(requester) {
-            if (restore) requester.restoreFocusIfKeyboard(input)
+            if (restore) {
+                // An inactive toolbar may have missed the outgoing button's focus loss.
+                isFocused = false
+                requester.restoreFocusIfKeyboard(input)
+            }
         }
         return focusRequester(requester).onFocusChanged {
             if (latestInteractive) isFocused = it.isFocused

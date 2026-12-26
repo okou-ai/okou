@@ -2,6 +2,9 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.chat.BrowserUserActionState as ActionState
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -24,76 +27,97 @@ import org.robolectric.annotation.Config
 class BrowserActionFocusTest {
     @get:Rule val compose = createComposeRule(ComposeUiTestConfig(inputMode = InputMode.Keyboard))
 
+    private var mode by mutableStateOf(InputMode.Touch)
+    private val input = testInputModeManager({ mode })
+    private var response by mutableStateOf(CompletableDeferred<BrowserUserAction>())
+
     @Test
-    fun checkedActionReturnsToContinueUsingModeWhenTheResponseArrives() {
+    fun checkedActionReturnsToContinueUsingModeWhenTheResponseArrives() = withActions {
+        val check = compose.onNodeWithText("Check status")
+        val next = compose.onNodeWithText("Continue")
+        for ((opening, returning) in focusReturnModes) {
+            compose.runOnIdle {
+                response = CompletableDeferred()
+                mode = opening
+            }
+            if (opening == InputMode.Keyboard) {
+                check.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            } else check.assertIsNotFocused()
+            check.performClick()
+            val pending = compose.onNodeWithText("Checking…").assertIsNotEnabled()
+            if (opening == InputMode.Keyboard) pending.assertIsFocused()
+            completeCheck(returning)
+            next.assertIsEnabled()
+            if (returning == InputMode.Keyboard) next.assertIsFocused()
+            else {
+                next.assertIsNotFocused()
+                compose.runOnIdle { mode = InputMode.Keyboard }
+                next.assertIsNotFocused()
+            }
+        }
+    }
+
+    @Test
+    fun finishingCheckLeavesFocusOnCloseAfterUserMovesAway() = withActions {
+        compose.runOnIdle { mode = InputMode.Keyboard }
+        compose
+            .onNodeWithText("Check status")
+            .performSemanticsAction(SemanticsActions.RequestFocus)
+            .assertIsFocused()
+            .performClick()
+        compose.onNodeWithText("Checking…").assertIsFocused()
+        val close = compose.onNodeWithText("Close")
+        close.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        completeCheck(InputMode.Keyboard)
+        compose.onNodeWithText("Continue").assertIsNotFocused()
+        close.assertIsFocused()
+    }
+
+    private fun completeCheck(returning: InputMode) {
+        compose.runOnIdle {
+            mode = returning
+            response.complete(browserInputResponse(state = ActionState.SUCCEEDED))
+        }
+    }
+
+    private fun withActions(test: () -> Unit) =
         BrowserUserActionTestFixture().use { api ->
-            var mode by mutableStateOf(InputMode.Touch)
-            val input = testInputModeManager({ mode })
-            var attempt by mutableIntStateOf(0)
-            val results = focusReturnModes.map { CompletableDeferred<BrowserUserAction>() }
             compose.setContent {
                 OkouTheme {
                     CompositionLocalProvider(LocalInputModeManager provides input) {
-                        key(attempt) {
-                            val scope = rememberCoroutineScope()
-                            val model = remember {
-                                val result = results[attempt]
-                                val service =
-                                    object : BrowserUserActionService by api.service {
-                                        var initial = true
-
-                                        override suspend fun read(
-                                            request: BrowserUserActionRequest,
-                                        ): BrowserUserAction {
-                                            if (!initial) return result.await()
-                                            initial = false
-                                            return browserInputResponse(
-                                                state = ActionState.APPLYING,
-                                            )
-                                        }
-                                    }
-                                BrowserUserActionModel(
-                                    service,
-                                    api.continuation,
-                                    {},
-                                    { throw it },
-                                    scope,
-                                )
-                            }
-                            model.activeEntry(browserInputRequest)?.let { entry ->
-                                BrowserActionButtons(entry, model, close = {})
-                            }
+                        Column {
+                            Button(onClick = {}) { Text("Close") }
+                            key(response) { CheckButtons(api, response) }
                         }
                     }
                 }
             }
+            test()
+        }
 
-            val check = compose.onNodeWithText("Check status")
-            val next = compose.onNodeWithText("Continue")
-            for ((index, modes) in focusReturnModes.withIndex()) {
-                val (opening, returning) = modes
-                compose.runOnIdle {
-                    attempt = index
-                    mode = opening
+    @Composable
+    private fun CheckButtons(
+        api: BrowserUserActionTestFixture,
+        result: CompletableDeferred<BrowserUserAction>,
+    ) {
+        val scope = rememberCoroutineScope()
+        val model = remember {
+            val service =
+                object : BrowserUserActionService by api.service {
+                    var initial = true
+
+                    override suspend fun read(
+                        request: BrowserUserActionRequest,
+                    ): BrowserUserAction {
+                        if (!initial) return result.await()
+                        initial = false
+                        return browserInputResponse(state = ActionState.APPLYING)
+                    }
                 }
-                if (opening == InputMode.Keyboard) {
-                    check.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-                } else check.assertIsNotFocused()
-                check.performClick()
-                val pending = compose.onNodeWithText("Checking…").assertIsNotEnabled()
-                if (opening == InputMode.Keyboard) pending.assertIsFocused()
-                compose.runOnIdle {
-                    mode = returning
-                    results[index].complete(browserInputResponse(state = ActionState.SUCCEEDED))
-                }
-                next.assertIsEnabled()
-                if (returning == InputMode.Keyboard) next.assertIsFocused()
-                else {
-                    next.assertIsNotFocused()
-                    compose.runOnIdle { mode = InputMode.Keyboard }
-                    next.assertIsNotFocused()
-                }
-            }
+            BrowserUserActionModel(service, api.continuation, {}, { throw it }, scope)
+        }
+        model.activeEntry(browserInputRequest)?.let { entry ->
+            BrowserActionButtons(entry, model, close = {})
         }
     }
 }

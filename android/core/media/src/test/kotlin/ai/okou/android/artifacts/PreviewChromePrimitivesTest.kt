@@ -13,7 +13,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
@@ -421,11 +420,10 @@ class PreviewChromePrimitivesTest {
     @Test
     fun overflowWaitsForThePanelAndUsesItsDismissalMode() = withKeyboardInput {
         var mode by mutableStateOf(InputMode.Touch)
-        val input = testInputModeManager({ mode })
         var panel by mutableStateOf(false)
         compose.setContent {
             InteractiveTheme {
-                CompositionLocalProvider(LocalInputModeManager provides input) {
+                FocusReturnTestContent(mode) {
                     ViewerOverflowMenu(
                         UiR.string.chat_more_actions,
                         overflowActions = ViewerOverflowActions(panelOpen = panel),
@@ -441,13 +439,15 @@ class PreviewChromePrimitivesTest {
                 more.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
             } else more.assertIsNotFocused()
             more.performClick()
+            compose.onNodeWithTag("workspace_popup").assertIsDisplayed()
+            more.assertIsNotFocused()
             compose.onNodeWithText("Details").performClick()
+            compose.onNodeWithTag("workspace_popup").assertDoesNotExist()
             compose.runOnIdle { assertTrue(panel) }
             more.assertIsNotFocused()
-            compose.runOnIdle {
-                mode = returning
-                panel = false
-            }
+            compose.runOnIdle { mode = returning }
+            more.assertIsNotFocused()
+            compose.runOnIdle { panel = false }
             if (returning == InputMode.Keyboard) more.assertIsFocused()
             else {
                 more.assertIsNotFocused()
@@ -460,13 +460,12 @@ class PreviewChromePrimitivesTest {
     @Test
     fun previewBackHandoffUsesModeWhenReplacementBecomesInteractive() = withKeyboardInput {
         var mode by mutableStateOf(InputMode.Keyboard)
-        val input = testInputModeManager({ mode })
         var interactive by mutableStateOf(true)
         var toolbar by mutableIntStateOf(0)
         val backFocus = ArtifactPreviewBackFocus()
         compose.setContent {
-            InteractiveTheme(interactive) {
-                CompositionLocalProvider(LocalInputModeManager provides input) {
+            InteractiveTheme {
+                FocusReturnTestContent(mode, interactive) {
                     key(toolbar) {
                         ImageViewerToolbar(
                             backLabel = UiR.string.okou_back,
@@ -487,20 +486,21 @@ class PreviewChromePrimitivesTest {
         val back = compose.onNodeWithContentDescription("Back")
         for ((replacement, returning) in focusReturnModes) {
             back.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            compose.runOnIdle { interactive = false }
             compose.runOnIdle {
                 mode = replacement
-                interactive = false
                 toolbar++
             }
             back.assertIsNotFocused()
-            compose.runOnIdle {
-                mode = returning
-                interactive = true
-            }
+            compose.runOnIdle { mode = returning }
+            back.assertIsNotFocused()
+            compose.runOnIdle { interactive = true }
             if (returning == InputMode.Keyboard) back.assertIsFocused()
             else {
                 back.assertIsNotFocused()
                 compose.runOnIdle { mode = InputMode.Keyboard }
+                back.assertIsNotFocused()
+                compose.runOnIdle { toolbar++ }
                 back.assertIsNotFocused()
             }
         }

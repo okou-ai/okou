@@ -198,10 +198,10 @@ internal fun BrowserActionButtons(
     val input = LocalInputModeManager.current
     val focus = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
-    var checked by remember(request) { mutableStateOf(false) }
+    var checkRequested by remember(request) { mutableStateOf(false) }
     // A tapped check can finish in keyboard mode. A passive refresh only follows existing focus.
-    val keepFocus = remember(showCheck) { focused || checked }
-    if (checked && entry.operation == null) SideEffect { checked = false }
+    val keepFocus = remember(showCheck) { focused || checkRequested }
+    if (checkRequested && entry.operation == null) SideEffect { checkRequested = false }
     LaunchedWhenInteractive(showCheck, enabled = enabled) {
         if (keepFocus) focus.restoreFocusIfKeyboard(input)
     }
@@ -212,11 +212,15 @@ internal fun BrowserActionButtons(
                 label = if (pending) pendingLabel else idleLabel,
                 onClick = {
                     if (showCheck) {
-                        checked = true
+                        checkRequested = true
                         model.check(request)
                     } else model.continueRequest(request)
                 },
-                modifier = Modifier.focusRequester(focus).onFocusChanged { focused = it.isFocused },
+                modifier =
+                    Modifier.focusRequester(focus).onFocusChanged {
+                        if (focused && !it.isFocused) checkRequested = false
+                        focused = it.isFocused
+                    },
                 enabled = enabled,
                 treatment =
                     if (showCheck) OkouActionTreatment.Outline else OkouActionTreatment.Primary,

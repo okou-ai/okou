@@ -1,7 +1,6 @@
 package ai.okou.android.settings
 
 import ai.okou.android.*
-import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -9,7 +8,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import org.junit.Test
@@ -23,7 +21,6 @@ internal class ModelPickerFocusTest : SettingsLayoutFixture() {
         withTouchMode(false) {
             compose.activityRule.scenario.recreate()
             var mode by mutableStateOf(InputMode.Keyboard)
-            val input = testInputModeManager({ mode })
             var interactive by mutableStateOf(true)
             val model =
                 DefaultModelChoice(
@@ -40,29 +37,24 @@ internal class ModelPickerFocusTest : SettingsLayoutFixture() {
             var choice by mutableStateOf(model)
             compose.setContent {
                 OkouTheme {
-                    CompositionLocalProvider(
-                        LocalInputModeManager provides input,
-                        LocalDestinationInteractive provides interactive,
-                    ) {
-                        Column {
-                            val back = remember { FocusRequester() }
-                            Button(onClick = {}, modifier = Modifier.focusRequester(back)) {
-                                Text("Back")
-                            }
-                            ModelPickerContent(
-                                page = ModelPickerPage.Settings,
-                                openPage = {},
-                                choices = listOf(choice),
-                                selectedId = model.id,
-                                effort = ModelEffort.MEDIUM,
-                                speed = ModelSpeed.Standard,
-                                select = {},
-                                selectEffort = {},
-                                selectFast = {},
-                                focusedModel = remember { mutableStateOf(null) },
-                                backFocus = back,
-                            )
+                    FocusReturnTestContent(mode, interactive) {
+                        val back = remember { FocusRequester() }
+                        Button(onClick = {}, modifier = Modifier.focusRequester(back)) {
+                            Text("Back")
                         }
+                        ModelPickerContent(
+                            page = ModelPickerPage.Settings,
+                            openPage = {},
+                            choices = listOf(choice),
+                            selectedId = model.id,
+                            effort = ModelEffort.MEDIUM,
+                            speed = ModelSpeed.Standard,
+                            select = {},
+                            selectEffort = {},
+                            selectFast = {},
+                            focusedModel = remember { mutableStateOf(null) },
+                            backFocus = back,
+                        )
                     }
                 }
             }
@@ -79,10 +71,9 @@ internal class ModelPickerFocusTest : SettingsLayoutFixture() {
                 }
                 picker.assertDoesNotExist()
                 modelRow.assertIsNotFocused()
-                compose.runOnIdle {
-                    mode = returning
-                    interactive = true
-                }
+                compose.runOnIdle { mode = returning }
+                modelRow.assertIsNotFocused()
+                compose.runOnIdle { interactive = true }
                 if (returning == InputMode.Keyboard) modelRow.assertIsFocused()
                 else {
                     modelRow.assertIsNotFocused()

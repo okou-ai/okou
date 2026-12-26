@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -21,16 +20,12 @@ class ConversationCodeFocusTest {
     @Test
     fun narrowingFullCodeReturnsFromExpandOnlyWhenInteractiveInKeyboardMode() {
         var mode by mutableStateOf(InputMode.Keyboard)
-        val input = testInputModeManager({ mode })
         var wide by mutableStateOf(true)
         var interactive by mutableStateOf(true)
         val source = ConversationCodeSource("kotlin", "val x = 1", closed = true)
         compose.setContent {
             OkouTheme {
-                CompositionLocalProvider(
-                    LocalInputModeManager provides input,
-                    LocalDestinationInteractive provides interactive,
-                ) {
+                FocusReturnTestContent(mode, interactive) {
                     FullCodePage(source, wide, expanded = false, back = {}, expand = {})
                 }
             }
@@ -48,10 +43,9 @@ class ConversationCodeFocusTest {
             }
             expand.assertDoesNotExist()
             back.assertIsNotFocused()
-            compose.runOnIdle {
-                mode = returning
-                interactive = true
-            }
+            compose.runOnIdle { mode = returning }
+            back.assertIsNotFocused()
+            compose.runOnIdle { interactive = true }
             if (returning == InputMode.Keyboard) back.assertIsFocused()
             else {
                 back.assertIsNotFocused()
