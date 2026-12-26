@@ -218,8 +218,10 @@ that stops being ready.
     draft.` in `OnSurfaceVariant`, checkbox disabled, row still clickable to
     open detail) and confirmed unavailable or deleted rows (kept in place under
     `All` without checkbox, activation, or chevron) without blocking other
-    streamed rows. Preserves already-delivered rows if the stream fails or ends
-    early, and cancels active streams on panel dismissal or lifecycle pause.
+    streamed rows. A successful detail read restores the summary and eligible
+    actions for a failed row. Preserves already-delivered rows if the stream
+    fails or ends early, and cancels active streams on panel dismissal or
+    lifecycle pause.
     Empty states: `No drafts left` when `Drafts` has no remaining unsent items,
     `No matching emails` otherwise. Batch and attachment rows use the shared
     [inset grouped rows](../shared/components.md#list-rows-and-segmented-lists)

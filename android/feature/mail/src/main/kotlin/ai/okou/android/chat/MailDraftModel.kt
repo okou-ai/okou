@@ -1453,7 +1453,8 @@ class MailDraftModel(
         val existing = mutableBatchMemberReviews.value[batchId]?.get(memberId)
         if (existing?.busy == true) return
         if (item.failed) {
-            if (existing?.summary?.status?.isTerminal == true) return
+            if (existing?.unavailable == true || existing?.summary?.status?.isTerminal == true)
+                return
             putBatchMemberReview(
                 batchId,
                 memberId,
@@ -1836,12 +1837,8 @@ class MailDraftModel(
                 val currentMembers = batches[batchId] ?: BatchMemberReviewMap.empty()
                 val existing = currentMembers[id]
                 val next =
-                    if (
-                        sourceBatchId != batchId &&
-                            existing != null &&
-                            (existing.unavailable || existing.failed)
-                    ) {
-                        // Only this batch's own review can restore an unavailable or failed row.
+                    if (sourceBatchId != batchId && existing?.unavailable == true) {
+                        // Only this batch can restore access to an unavailable row.
                         existing.copy(error = detailError.takeIf { it.isUnconfirmed })
                     } else {
                         summary.asBatchMemberReview(id, existing, detailError)

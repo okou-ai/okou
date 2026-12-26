@@ -513,6 +513,37 @@ class MailDraftBounceModelTest {
 }
 
 class MailDraftSendReadbackTest {
+    @Test
+    fun aFreshDetailRecoversAFailedSummaryButNotAnUnavailableBatchRow() = mailTest {
+        fun row(id: String) = model.batchMemberReviews.value.getValue(mailBatchId).getValue(id)
+        fixture.reviewStreamHandler = {
+            flow {
+                emit(MailReviewItem(firstMailId, fixture[firstMailId].toReviewDraft()))
+                emit(MailReviewItem(secondMailId, draft = null))
+            }
+        }
+        idle { model.activateBatch(mailBatchId, reviewing = true) }
+        assertTrue(row(secondMailId).unavailable)
+        fixture.reviewStreamHandler = {
+            flow {
+                emit(MailReviewItem(firstMailId, draft = null, failed = true))
+                emit(MailReviewItem(secondMailId, draft = null, failed = true))
+            }
+        }
+        idle { model.observeBatchResumed(mailBatchId, refresh = true) }
+        assertTrue(row(firstMailId).failed)
+        assertTrue(row(secondMailId).unavailable)
+        activateReviewing(firstMailId, secondMailId)
+        deactivate(firstMailId, secondMailId)
+        val recovered = row(firstMailId)
+        assertEquals(fixture[firstMailId].toReviewDraft(), recovered.summary)
+        assertAllTrue(recovered.canSend, recovered.canDelete)
+        val unavailable = row(secondMailId)
+        assertTrue(unavailable.unavailable)
+        assertNull(unavailable.summary)
+        assertAllFalse(unavailable.canSend, unavailable.canDelete)
+    }
+
     private suspend fun MailTestScope.sendWithoutReceipt() {
         idle { model.activateBatch(mailBatchId, reviewing = true) }
         fixture.onSendBatch = { throw lostResponse() }
