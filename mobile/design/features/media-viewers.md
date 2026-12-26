@@ -136,8 +136,11 @@ the video stage.
     - _Responsive layout:_ Single-row bar when width leaves `>= 160dp` for the
       progress slider; two-row bar on portrait phones (full-width slider above
       controls); dedicated time row below controls on narrow/large-font layouts
-      (such as `320dp` at `200%`). Measure layout mode from reserved time and
-      speed widths so mounting or buffering never jumps bar height.
+      (such as `320dp` at `200%`). Reserve space for hour-format elapsed and
+      total time and the widest speed label at the current text scale from
+      first display. Keep the time slot empty until the duration is known.
+      Mounting, buffering and duration discovery keep the slider, controls
+      and video frame in place.
   - **Playback lifecycle:** Inline/attachment video tiles start playing
     immediately on tap; catalog, search, resource, card, swiped-neighbor, and
     foreground-resumed videos open paused on the poster without fetching remote
@@ -263,6 +266,10 @@ user-activated external links off to the system browser.
     (`0.5x–2x`), player-level mute (including `No audio track`), single-row /
     two-row / `320dp` `200%` control-bar reflow, and restricted `Preview only`
     status kept inside `Details` without overlaying the video canvas.
+  - At a fixed `480dp` width, check both short and hour-long videos before
+    Play, during buffering and once the duration appears. Repeat with large
+    text at `320dp`. Verify the [page count](artifacts.md#continuous-browsing)
+    clears the full bar in each state.
   - Verify PDF password unlocking, link confirmation, pager locking, and
     restricted `Preview only` status kept inside `Details` without overlaying
     PDF pages; verify hosted website and presentation WebView isolation,

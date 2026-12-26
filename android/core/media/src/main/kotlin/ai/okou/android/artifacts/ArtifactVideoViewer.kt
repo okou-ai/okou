@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -40,6 +40,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -53,13 +54,17 @@ import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import coil3.compose.AsyncImagePainter
 import coil3.compose.rememberAsyncImagePainter
 
-val VideoControlsBarHeight = 112.dp
-val VideoSingleRowControlsBarHeight = 72.dp
-private val VideoSingleRowMinWidth = 480.dp
+private val VideoControlsHorizontalPadding = 12.dp
+private val VideoControlsVerticalPadding = 8.dp
 
-fun videoControlsReservedHeight(availableWidth: Dp): Dp =
-    if (availableWidth >= VideoSingleRowMinWidth) VideoSingleRowControlsBarHeight
-    else VideoControlsBarHeight
+@Composable
+internal fun rememberVideoControlsLayout(widthPx: Int): PlaybackControlsLayout {
+    val inset = with(LocalDensity.current) { VideoControlsHorizontalPadding.roundToPx() }
+    return rememberPlaybackControlsLayout(widthPx - inset * 2)
+}
+
+internal val PlaybackControlsLayout.videoHeight: Dp
+    get() = maxOf(72.dp, height + VideoControlsVerticalPadding * 2)
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -294,17 +299,19 @@ fun VideoViewerPage(
                 .testTag("artifact_video_controls"),
             contentAlignment = Alignment.Center,
         ) {
-            if (active) ViewerBottomControls(videoControlsReservedHeight(maxWidth))
+            val layout = rememberVideoControlsLayout(constraints.maxWidth)
+            if (active) ViewerBottomControls(layout.videoHeight)
             Box(
                 Modifier.fillMaxWidth()
-                    .heightIn(min = videoControlsReservedHeight(maxWidth))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .height(layout.videoHeight)
+                    .padding(horizontal = VideoControlsHorizontalPadding),
                 contentAlignment = Alignment.Center,
             ) {
                 if (hasPlayableSource && failureLabel == null) {
                     MediaPlaybackControlBar(
                         controller = controller,
                         active = active && !paging,
+                        layout = layout,
                         showBuffering = preparingSpinner,
                         bufferingTag = "artifact_video_buffering",
                     )

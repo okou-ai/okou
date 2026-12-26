@@ -339,10 +339,11 @@ class ImageViewerPagerContainmentTest {
                             playbackSpeed = speed,
                             muted = muted,
                         )
-                    Box(Modifier.size(360.dp, 120.dp).testTag("control_host")) {
+                    BoxWithConstraints(Modifier.size(360.dp, 120.dp).testTag("control_host")) {
                         MediaPlaybackControlBar(
                             controller = controller,
                             active = active,
+                            layout = rememberPlaybackControlsLayout(constraints.maxWidth),
                             modifier = Modifier.focusRequester(barFocus),
                         )
                     }
