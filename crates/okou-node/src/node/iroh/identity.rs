@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 const ENDPOINT_PROOF_DOMAIN: &str = "okou-iroh-endpoint-proof-v3";
 
 /// Legacy plaintext key filename created by older Desktop/Standalone releases.
-pub const LEGACY_IDENTITY_FILE_NAME: &str = "iroh-identity.key";
+pub(crate) const LEGACY_IDENTITY_FILE_NAME: &str = "iroh-identity.key";
 
 /// In-memory Ed25519 identity backing an `iroh::Endpoint`.
 #[derive(Clone)]
@@ -78,7 +78,7 @@ impl IrohIdentity {
 /// left untouched), missing files are ignored, and removal errors warn without blocking startup.
 /// Surface: Desktop and Standalone host upgrade. Removable once both minimum supported versions
 /// exclude key-writing releases and the upgrade window has elapsed (tracked in #60062).
-pub fn remove_legacy_file(path: &Path) {
+pub(crate) fn remove_legacy_file(path: &Path) {
     let meta = match fs::symlink_metadata(path) {
         Ok(meta) => meta,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return,

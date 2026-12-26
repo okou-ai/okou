@@ -219,7 +219,6 @@ async fn run_relay(listen: SocketAddr, tap_marker: Option<String>) -> Result<(),
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn run_serve(
     node_id: String,
     ticket_keys: PathBuf,

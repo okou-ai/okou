@@ -35,7 +35,7 @@ async fn shutdown_before_discovery_skips_registration() {
 
 #[tokio::test]
 async fn standalone_uses_ephemeral_identity_and_cleans_legacy_key_file() {
-    use okou_node::node::iroh::identity::{IrohTransportRegistration, LEGACY_IDENTITY_FILE_NAME};
+    use okou_node::node::iroh::identity::IrohTransportRegistration;
     use okou_node::runtime::{NodeRuntimeOptions, run_node_service};
     use tokio_util::sync::CancellationToken;
 
@@ -49,7 +49,7 @@ async fn standalone_uses_ephemeral_identity_and_cleans_legacy_key_file() {
     let config_dir = home.path().join("config");
     std::fs::create_dir(&config_dir).unwrap();
     let config_path = config_dir.join("node.json");
-    let legacy_key = config_dir.join(LEGACY_IDENTITY_FILE_NAME);
+    let legacy_key = config_dir.join("iroh-identity.key");
     std::fs::write(&legacy_key, b"legacy-plaintext-key").unwrap();
 
     let api = MockServer::start_async().await;
