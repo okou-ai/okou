@@ -64,12 +64,13 @@ internal sealed class WorkflowEditSession {
     class File(initial: WorkflowEdit.File) : WorkflowEditSession() {
         val path = (initial.target as? WorkflowFileTarget.New)?.let { TextFieldState(it.path) }
         val content = TextFieldState(initial.text)
+        private val body by derivedStateOf { WorkflowFileBody(content.text.toString()) }
         private var target by mutableStateOf(initial.target)
         override val draft by
             derivedStateOf(structuralEqualityPolicy()) {
-                val text = content.text.toString()
-                if (path != null) WorkflowEdit.File(workflowInputPath(path.text), text)
-                else WorkflowEdit.File(target, text)
+                val destination =
+                    path?.let { WorkflowFileTarget.New(workflowInputPath(it.text)) } ?: target
+                WorkflowEdit.File(destination, body)
             }
 
         override fun receiveConfirmed(detail: WorkflowDetail, contentEditable: Boolean): Boolean =

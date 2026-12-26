@@ -10,6 +10,8 @@ import ai.okou.android.feature.workflows.R
 import ai.okou.android.state.WorkflowTab
 import ai.okou.android.workflows.WorkflowFileConflict as FileConflict
 import java.nio.charset.CharacterCodingException
+import java.util.Collections
+import java.util.IdentityHashMap
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import org.junit.Assert.*
@@ -890,12 +892,67 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
     }
 
     @Test
-    fun fileLimitsUseUtf8BytesAndCreditOnlyThePathBeingReplaced() {
-        val files = listOf(FileItem("notes", 3.0), FileItem("other", MAX_WORKFLOW_BYTES - 3.0))
+    fun renamingAnUploadReusesValidationUntilTheBodyChanges() {
+        val text = "a".repeat(64 * 1024)
+        val editing = WorkflowEditSession.File(WorkflowEdit.File("", text))
+        val path = checkNotNull(editing.path)
+        // Each body computes its validated UTF-8 size once, even for equal text.
+        val bodies = Collections.newSetFromMap(IdentityHashMap<WorkflowFileBody, Boolean>())
+        repeat(24) {
+            val name = "a".repeat(it + 1) + ".txt"
+            path.edit { replace(0, length, name) }
+            val draft = editing.draft
+            assertEquals(name, draft.path)
+            assertEquals(text.length.toLong(), draft.body.byteCount)
+            bodies.add(draft.body)
+        }
+        assertEquals(1, bodies.size)
+
+        editing.content.edit { replace(0, 1, "文") }
+        val changed = editing.draft
+        bodies.add(changed.body)
+        assertEquals(2, bodies.size)
+        assertEquals(text.length + 2L, changed.body.byteCount)
+    }
+
+    @Test
+    fun fileSaveTracksUtf8EditsAndCreditsOnlyThePathBeingReplaced() {
+        val existing = WorkflowDetailFileContentsItem("notes", "old")
+        val sibling = WorkflowDetailFileContentsItem("other", "a".repeat(MAX_WORKFLOW_BYTES - 3))
+        val detail =
+            testWorkflowDetail()
+                .copy(
+                    files =
+                        listOf(
+                            FileItem(existing.path, 3.0),
+                            FileItem(sibling.path, MAX_WORKFLOW_BYTES - 3.0),
+                        ),
+                    fileContents = listOf(existing, sibling),
+                )
+        val state = WorkflowState().copy(detail = detail)
+        val editing = WorkflowEditSession.File(WorkflowEdit.File(existing.path, "文"))
+        fun status() = WorkflowEditStatus(state, detail, editing.draft)
+
+        assertTrue(status().canSave)
+        assertEquals(existing, status().replacement)
+        val path = checkNotNull(editing.path)
+        path.edit { replace(0, length, "new") }
+        assertFalse(status().canSave)
+        assertNull(status().replacement)
+        path.edit { replace(0, length, existing.path) }
+        assertTrue(status().canSave)
+
+        for (invalid in listOf("文a", "\u0000", "\uD800")) {
+            editing.content.edit { replace(0, length, invalid) }
+            assertFalse(status().canSave)
+        }
+        editing.content.edit { replace(0, length, "字") }
+        assertTrue(status().canSave)
+    }
+
+    @Test
+    fun onlyAReplacementFitsAtTheFileCountLimit() {
         val upload = WorkflowEdit.File("notes", "文")
-        assertTrue(upload.fitsFileLimits(files))
-        assertFalse(upload.copy(text = "文a").fitsFileLimits(files))
-        assertFalse(WorkflowEdit.File("new", upload.text).fitsFileLimits(files))
         val full = List(MAX_WORKFLOW_FILES) { FileItem("file-$it", 0.0) }
         assertFalse(upload.fitsFileLimits(full))
         assertTrue(WorkflowEdit.File("file-0", upload.text).fitsFileLimits(full))

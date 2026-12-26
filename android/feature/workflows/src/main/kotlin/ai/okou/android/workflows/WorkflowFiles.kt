@@ -15,6 +15,12 @@ internal const val MAX_WORKFLOW_BYTES = 5 * 1024 * 1024
 
 internal class WorkflowFileConflict(val latest: WorkflowDetail? = null) : Exception()
 
+internal data class WorkflowFileBody(val text: String) {
+    val byteCount = text.takeIf { it.isWorkflowText() }?.utf8Size()
+
+    override fun toString() = "WorkflowFileBody"
+}
+
 internal sealed interface WorkflowFileTarget {
     val path: String
 
@@ -72,7 +78,7 @@ internal fun workflowPathError(
 
 // Metadata records UTF-8 bytes. A replacement frees its previous slot and bytes.
 internal fun WorkflowEdit.File.fitsFileLimits(files: List<WorkflowDetailFilesItem>): Boolean {
-    val bytes = byteCount ?: return false
+    val bytes = body.byteCount ?: return false
     var count = 1
     var remaining = MAX_WORKFLOW_BYTES.toLong()
     for (file in files) {

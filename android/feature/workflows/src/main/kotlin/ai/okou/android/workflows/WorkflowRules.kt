@@ -72,7 +72,6 @@ import ai.okou.android.feature.workflows.R
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import java.util.Locale
-import okio.utf8Size
 
 internal enum class RuleSource(
     @StringRes val label: Int,
@@ -198,18 +197,22 @@ internal class WorkflowEditStatus(state: WorkflowState, draft: WorkflowEdit) {
 internal sealed interface WorkflowEdit {
     val changed: Boolean
 
-    data class File(val target: WorkflowFileTarget, val text: String) : WorkflowEdit {
-        constructor(path: String, text: String) : this(WorkflowFileTarget.New(path), text)
+    data class File(val target: WorkflowFileTarget, val body: WorkflowFileBody) : WorkflowEdit {
+        constructor(
+            path: String,
+            text: String,
+        ) : this(WorkflowFileTarget.New(path), WorkflowFileBody(text))
 
         constructor(
             file: WorkflowDetailFileContentsItem,
             text: String = file.content,
-        ) : this(WorkflowFileTarget.Existing(file), text)
+        ) : this(WorkflowFileTarget.Existing(file), WorkflowFileBody(text))
 
         val path
             get() = target.path
 
-        val byteCount = text.takeIf { it.isWorkflowText() }?.utf8Size()
+        val text
+            get() = body.text
 
         override val changed
             get() =
