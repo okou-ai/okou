@@ -12,6 +12,7 @@ import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.listsandrows.OkouGroupedItem
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
+import ai.okou.android.designsystem.components.listsandrows.OkouSectionHeader
 import ai.okou.android.designsystem.components.statusandfeedback.OkouLoadErrorRow
 import ai.okou.android.designsystem.components.statusandfeedback.OkouLoadingRow
 import ai.okou.android.feature.chatlist.R
@@ -102,10 +103,14 @@ internal fun computerPage(browser: ProjectFolderBrowser, source: ProjectComputer
                             val group = matches.filter { it.shared == shared }
                             if (group.isEmpty()) continue
                             item {
-                                SettingsSheetDescription(
+                                OkouSectionHeader(
                                     stringResource(
                                         if (shared) R.string.project_folder_shared
                                         else R.string.project_folder_my,
+                                    ),
+                                    Modifier.padding(
+                                        top = if (shared) 16.dp else 0.dp,
+                                        bottom = 8.dp,
                                     ),
                                 )
                             }

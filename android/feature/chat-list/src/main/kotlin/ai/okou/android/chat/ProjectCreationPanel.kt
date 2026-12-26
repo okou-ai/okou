@@ -201,6 +201,8 @@ private fun projectForm(
                 noticeIsError = false,
                 submit = submit,
                 showLabel = true,
+                // Keep the selection and permanent-binding note visible after returning.
+                focusOnOpen = selection == null,
             )
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OkouGroupedItem(0, 1) {

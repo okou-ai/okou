@@ -540,8 +540,10 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
         text("~").performClick()
         text("Atlas").performClick()
         text("Select “Atlas”").performClick()
-        desc("Project name").assertTextContains("Atlas")
+        desc("Project name").assertTextContains("Atlas").assertIsNotFocused()
         text("~/Atlas").assertIsDisplayed()
+        text("You can’t change or remove the folder after creating the project.")
+            .assertIsDisplayed()
         desc("Clear folder").performClick()
         desc("Project name").assertTextContains("Atlas")
         onIdle {

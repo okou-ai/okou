@@ -466,7 +466,8 @@ silent while preserving in-memory state.
     truncated. A typed path must open successfully
     before it can be selected.
   - Entering a folder only browses. Select the current folder explicitly to
-    return to the form. Back inside the picker preserves the previous choice.
+    return to the form without reopening the keyboard. Back inside the picker
+    preserves the previous choice.
     Show the computer and path, a clear action, and a warning that the binding
     cannot change after creation. Suggest a name from the folder only when the
     name is blank. Changing or clearing the folder preserves an entered name.

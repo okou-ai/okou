@@ -243,6 +243,7 @@ internal fun WorkspaceNameFormBody(
     saveFailure: String? = null,
     inputTransformation: InputTransformation? = null,
     showLabel: Boolean = false,
+    focusOnOpen: Boolean = true,
 ) {
     val requiredMessage = stringResource(UiR.string.okou_name_required)
     val lengthMessage =
@@ -262,6 +263,7 @@ internal fun WorkspaceNameFormBody(
         readOnly = readOnly,
         modifier = Modifier.testTag("name_dialog_field"),
         showLabel = showLabel,
+        focusOnOpen = focusOnOpen,
         placeholder = label.takeUnless { showLabel },
         message = validationMessage ?: notice?.let { stringResource(it) },
         hasError = validationMessage != null || noticeIsError,
