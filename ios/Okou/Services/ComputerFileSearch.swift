@@ -3,9 +3,12 @@ import Foundation
 import IrohLib
 
 struct ComputerFolderListing: Decodable, Sendable {
-  struct Directory: Decodable, Sendable {
+  struct Directory: Decodable, Sendable, Identifiable {
     let name: String
     let path: String
+
+    // A remote filesystem can distinguish canonically equivalent names.
+    var id: Data { Data(path.utf8) }
   }
   let path: String
   let parentPath: String?

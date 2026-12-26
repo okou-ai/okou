@@ -1881,6 +1881,13 @@ internal class ChatListProjectMetadataModelTest : ChatListTestFixture() {
     }
 
     @Test
+    fun aConfirmedFolderMustKeepItsExactPathAfterApiTrimming() {
+        assertFalse("/home/Atlas ".validProjectPath())
+        assertFalse("/home/Atlas\uFEFF".validProjectPath())
+        assertTrue("/home/Atlas /notes".validProjectPath())
+    }
+
+    @Test
     fun aFolderIsPartOfTheCreateAndMoveReceiptIdentity() {
         val writes = mutableListOf<CreateProjectRequest>()
         catchUpModelTest({

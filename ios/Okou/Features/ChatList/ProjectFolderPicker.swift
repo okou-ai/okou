@@ -283,7 +283,7 @@ struct ProjectDirectoryPicker: View {
     } else if current.directories.isEmpty {
       Text(computerText("No subfolders"))
     }
-    ForEach(current.directories, id: \.path) { folder in
+    ForEach(current.directories) { folder in
       Button {
         open(folder.path)
       } label: {

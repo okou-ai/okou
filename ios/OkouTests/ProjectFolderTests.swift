@@ -11,7 +11,7 @@ final class ProjectFolderTests: XCTestCase {
   func testOnlyConfirmedAbsoluteFoldersCanBecomeBindings() throws {
     let host = UUID()
     for path in [
-      "", "relative", "~/Project", "/x\n", "/a\rb", "/a\0b",
+      "", "relative", "~/Project", "/x\n", "/a\rb", "/a\0b", "/Atlas ", "/Atlas\u{FEFF}",
       "/" + String(repeating: "😀", count: 512)
     ] {
       XCTAssertNil(ChatProjectFolder(connectionID: host, path: path))
@@ -31,6 +31,17 @@ final class ProjectFolderTests: XCTestCase {
     XCTAssertTrue(draft.canCreate)
     XCTAssertNil(draft.folder)
     XCTAssertEqual(draft.name, "Field notes")
+  }
+
+  func testFolderRowsAndBindingsKeepDistinctBytesForEquivalentNames() throws {
+    let host = UUID()
+    let first = ComputerFolderListing.Directory(name: "é", path: "/é")
+    let second = ComputerFolderListing.Directory(name: "e\u{301}", path: "/e\u{301}")
+    XCTAssertEqual(first.path, second.path)
+    XCTAssertNotEqual(first.id, second.id)
+    XCTAssertNotEqual(
+      try XCTUnwrap(ChatProjectFolder(connectionID: host, path: first.path)),
+      try XCTUnwrap(ChatProjectFolder(connectionID: host, path: second.path)))
   }
 
   func testBrowseRequestsHomeAndEncodesOnePath() throws {

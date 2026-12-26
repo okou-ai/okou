@@ -1,3 +1,4 @@
+import ChatDomain
 import Foundation
 
 public struct ChatProject: Codable, Equatable, Identifiable, Sendable {
@@ -52,7 +53,7 @@ public struct ChatProjectFolder: Sendable, Equatable {
 
   public init?(connectionID: UUID, path: String) {
     guard path.hasPrefix("/"), path.utf16.count <= 1_024,
-      path.trimmingCharacters(in: .whitespacesAndNewlines) == path,
+      path.trimmingCharacters(in: .ecmaScriptWhitespace) == path,
       !path.utf8.contains(where: { $0 == 0 || $0 == 10 || $0 == 13 })
     else { return nil }
     self.connectionID = connectionID
