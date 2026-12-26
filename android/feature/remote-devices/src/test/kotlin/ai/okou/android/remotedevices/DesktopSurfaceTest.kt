@@ -352,7 +352,14 @@ internal class DesktopSurfaceTest {
         compose.onNodeWithText("Esc").assertDoesNotExist()
         trackpad.assertIsDisplayed()
 
-        // Touch-only soft IME hide still dismisses keyboard mode as before.
+        // Touch-only soft IME hide still dismisses keyboard mode, including KEYBOARD_UNDEFINED.
+        compose.runOnIdle {
+            config.value =
+                Configuration(compose.activity.resources.configuration).apply {
+                    keyboard = Configuration.KEYBOARD_UNDEFINED
+                    hardKeyboardHidden = Configuration.HARDKEYBOARDHIDDEN_NO
+                }
+        }
         compose.onNodeWithText("Keyboard").performClick()
         compose.onNodeWithText("Esc").assertIsDisplayed()
         setImeVisible(true)

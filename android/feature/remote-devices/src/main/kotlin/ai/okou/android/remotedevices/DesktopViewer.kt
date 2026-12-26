@@ -561,7 +561,8 @@ private fun DesktopKeyboard(keys: DesktopKeys, onDismiss: () -> Unit) {
     val field = keys.field
     val configuration = LocalConfiguration.current
     val hardwareKeyboard =
-        configuration.keyboard != Configuration.KEYBOARD_NOKEYS &&
+        (configuration.keyboard == Configuration.KEYBOARD_QWERTY ||
+            configuration.keyboard == Configuration.KEYBOARD_12KEY) &&
             configuration.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO
     val activeInput = WindowInsets.isImeVisible || hardwareKeyboard
     var shown by remember { mutableStateOf(false) }

@@ -583,8 +583,10 @@ private class OkouDecoratedScene<T : Any>(
             parentLifecycleOwner = layerState.hostLifecycleOwner,
         ) {
             val sceneLifecycleOwner = LocalLifecycleOwner.current
+            val entrySourceOwner =
+                if (handingOffToCurrent) layerState.hostLifecycleOwner else sceneLifecycleOwner
             CompositionLocalProvider(
-                LocalOkouSceneLifecycleOwner provides sceneLifecycleOwner,
+                LocalOkouSceneLifecycleOwner provides entrySourceOwner,
                 LocalOkouParentInteractive provides sceneInteractiveCheck,
                 LocalOkouSceneContentSuppressed provides isSupersededExiting,
                 content = renderedDelegate.content,
@@ -733,13 +735,8 @@ fun <T : Any> OkouNavDisplay(
     val sceneLifecycleDecorator =
         remember(layerState) {
             NavEntryDecorator<T> { entry ->
-                val handoffToCurrent =
-                    LocalOkouSceneContentSuppressed.current &&
-                        entry.contentKey in layerState.currentSceneEntryContentKeys
                 val hostOwner = layerState.hostLifecycleOwner
-                val sourceOwner =
-                    if (handoffToCurrent) hostOwner
-                    else LocalOkouSceneLifecycleOwner.current ?: hostOwner
+                val sourceOwner = LocalOkouSceneLifecycleOwner.current ?: hostOwner
                 MirrorEntryLifecycleOwner(
                     sourceOwner = sourceOwner,
                     scopeKey = hostOwner.lifecycle,
