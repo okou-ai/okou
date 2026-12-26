@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.feature.composer.R as ComposerR
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
@@ -48,32 +49,6 @@ internal class ForYouRestorationRootTest : ForYouRootFixture() {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w400dp-h800dp")
-    fun narrowRecreationRestoresKeyboardFocusReturnForDirectionAndSource() = withHardwareKeyboard {
-        openFeed()
-        dockWrite.focus(assertSuccess = false)
-        dockWrite.assertIsFocused().press(Key.Enter)
-        awaitDestination("Personal chat")
-        input.performTextInput("Keyboard draft")
-
-        recreate()
-        awaitDestination("Personal chat")
-        input.assertTextContains("Keyboard draft")
-        closeDirection()
-        dockWrite.assertIsFocused()
-
-        sourceChip.performScrollTo().focus(assertSuccess = false)
-        sourceChip.assertIsFocused().press(Key.Enter)
-        awaitConversation("Personal chat")
-
-        recreate()
-        awaitConversation("Personal chat")
-        compose.pressSystemBack()
-        awaitText(FIRST_SUGGESTION_TITLE)
-        sourceChip.assertIsFocused()
-    }
-
-    @Test
     @Config(qualifiers = "en-rUS-w1200dp-h800dp")
     fun twoPaneRecreationRestoresLastOpenedCardAndDirectionEditorState() {
         openFeed()
@@ -107,5 +82,36 @@ internal class ForYouRestorationRootTest : ForYouRootFixture() {
         input.assertTextContains(draft)
         assertEquals(selection, input.selectionRange())
         tag("chat_list").assertIsDisplayed()
+    }
+}
+
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+internal class ForYouKeyboardRestorationRootTest :
+    ForYouRootFixture(ComposeUiTestConfig(inputMode = InputMode.Keyboard)) {
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun narrowRecreationRestoresKeyboardFocusReturnForDirectionAndSource() {
+        openFeed()
+        dockWrite.focus(assertSuccess = false)
+        dockWrite.assertIsFocused().press(Key.Enter)
+        awaitDestination("Personal chat")
+        input.performTextInput("Keyboard draft")
+
+        recreate()
+        awaitDestination("Personal chat")
+        input.assertTextContains("Keyboard draft")
+        closeDirection()
+        dockWrite.assertIsFocused()
+
+        sourceChip.performScrollTo().focus(assertSuccess = false)
+        sourceChip.assertIsFocused().press(Key.Enter)
+        awaitConversation("Personal chat")
+
+        recreate()
+        awaitConversation("Personal chat")
+        compose.pressSystemBack()
+        awaitText(FIRST_SUGGESTION_TITLE)
+        sourceChip.assertIsFocused()
     }
 }
