@@ -555,4 +555,50 @@ class BrowserSessionCardTest {
             }
         }
     }
+
+    @Test
+    fun accessLossClearsLoadedSummaryAndScreenshotAndStopsQueuedResync() {
+        val secondReadEntered = CountDownLatch(1)
+        val releaseSecondRead = CountDownLatch(1)
+        val reads = AtomicInteger(0)
+        withScreenshotFixture(
+            dispatchImage = { pngResponse() },
+            onBrowser = { imageServer ->
+                when (reads.incrementAndGet()) {
+                    1 -> {
+                        val shot = imageServer.url("/shot.png?X-Amz-Signature=sig1").toString()
+                        browserSessionWire(name = "Access", screenshotUrl = shot).toJsonResponse()
+                    }
+                    else -> {
+                        secondReadEntered.signalAndAwait {
+                            assertTrue(releaseSecondRead.await(10, TimeUnit.SECONDS))
+                        }
+                        MockResponse()
+                            .setResponseCode(403)
+                            .setBody("""{"error":{"code":"FORBIDDEN","message":"Denied"}}""")
+                    }
+                }
+            },
+        ) { _, api, _, images ->
+            val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 4)
+            fun screenshotNodes() =
+                compose.onAllNodesWithTag("browser-session-screenshot", useUnmergedTree = true)
+            withBrowserCard(api, changes = changes, images = images, release = releaseSecondRead) {
+                compose.waitUntilAtLeastOneExists(hasText("Access", substring = true), 5_000)
+                compose.waitUntil(5_000) { screenshotNodes().fetchSemanticsNodes().isNotEmpty() }
+
+                emitBrowserChange(changes)
+                awaitLatch(secondReadEntered)
+                assertTrue(changes.tryEmit(ChatChanges(resync = true)))
+                compose.waitForIdle()
+                releaseSecondRead.countDown()
+
+                compose.waitUntilAtLeastOneExists(hasText("Couldn’t load browser details."), 5_000)
+                compose.waitForIdle()
+                compose.onNodeWithText("Access", substring = true).assertDoesNotExist()
+                screenshotNodes().assertCountEquals(0)
+                assertEquals(2, reads.get())
+            }
+        }
+    }
 }
