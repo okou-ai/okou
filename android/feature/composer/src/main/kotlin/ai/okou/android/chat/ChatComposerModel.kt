@@ -215,8 +215,8 @@ class ChatComposerModel(
     fun confirmRecoveryReset(
         target: ComposerTarget,
         failureId: String,
-        accountId: String,
-    ) = owner.recover(connection, target, failureId, reset = true, confirmedAccount = accountId)
+        account: ReviewedRecoveryAccount,
+    ) = owner.recover(connection, target, failureId, reset = true, confirmedAccount = account)
 
     fun checkRecoveryReset(target: ComposerTarget, failureId: String, key: String) =
         owner.recover(connection, target, failureId, reset = true, originalResetKey = key)

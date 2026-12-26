@@ -63,8 +63,7 @@ internal sealed interface ConversationCardOverlay : ConversationOverlay {
         val target: ComposerTarget? = null,
         val selection: RecoverySelection? = null,
         val failureId: String? = null,
-        val accountId: String? = null,
-        val accountLabel: String? = null,
+        val account: ReviewedRecoveryAccount? = null,
     ) : Review()
 
     class MailReview(
@@ -220,17 +219,17 @@ private constructor(
                             val recovery = recovery
                             val composer = composer
                             val selection = target.selection
-                            val accountId = target.accountId
+                            val account = target.account
                             recovery != null &&
                                 composer != null &&
                                 selection != null &&
-                                accountId != null &&
+                                account != null &&
                                 recoveryResetEligible(
                                     recovery.uiState.value,
                                     composer.uiState.value,
                                     target.target,
                                     selection,
-                                    accountId,
+                                    account,
                                 )
                         }
                     else -> target.open()
@@ -267,14 +266,14 @@ private constructor(
                         val composer = composer ?: return false
                         val composerTarget = target.target ?: return false
                         val selection = target.selection ?: return false
-                        val accountId = target.accountId ?: return false
+                        val account = target.account ?: return false
                         combine(recovery.uiState, composer.uiState) { read, input ->
                                 recoveryResetEligible(
                                     read,
                                     input,
                                     composerTarget,
                                     selection,
-                                    accountId,
+                                    account,
                                 )
                             }
                             .first { !it }

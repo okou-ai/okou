@@ -330,8 +330,7 @@ internal fun AssistantRecoveryPanel(
                                             target = target,
                                             selection = read.selection,
                                             failureId = failure.id,
-                                            accountId = account.id,
-                                            accountLabel = account.visibleLabel(),
+                                            account = account.reviewedRecoveryAccount(),
                                         ),
                                     )
                             },
@@ -352,13 +351,12 @@ internal fun recoveryResetEligible(
     input: ComposerState,
     target: ComposerTarget,
     selection: RecoverySelection,
-    accountId: String,
+    account: ReviewedRecoveryAccount,
 ): Boolean {
     if (read.selection != selection) return false
     val data = read.data ?: return false
     if (!data.classification.canContinue) return false
-    val account = data.resetAccount ?: return false
-    if (account.id != accountId) return false
+    if (data.resetAccount?.reviewedRecoveryAccount() != account) return false
     val entry = input.entry(target)
     val attempt = entry.recovery?.takeIf { it.selection == read.selection }
     val unknownReset = attempt?.reset != null && attempt.outcome == null
@@ -381,7 +379,7 @@ internal fun RecoveryInformation(data: FailureRecoveryData) {
             NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 2 }
         }
     val facts = buildList {
-        data.account?.visibleLabel()?.let {
+        data.account?.visibleName?.let {
             add(RecoveryFact(stringResource(R.string.recovery_account), it))
         }
         for (value in data.resetTimes) {

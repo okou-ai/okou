@@ -93,7 +93,7 @@ internal constructor(
         if (
             entry.phase != Phase.Ready ||
                 entry.account?.canReset() != true ||
-                entry.account.label() != reviewed.label()
+                !entry.account.matchesReviewedAccount(reviewed)
         )
             return
         submitReset(request, entry, retrying = false)
@@ -252,7 +252,5 @@ internal fun SubscriptionItem.canReset(): Boolean = isCodex && availableResetCre
 internal val SubscriptionItem.isCodex: Boolean
     get() = type == ModelAccountType.CODEX_OAUTH_TOKEN
 
-internal fun SubscriptionItem.visibleLabel(): String? =
-    accountEmail?.takeIf(String::isNotBlank) ?: workspaceName?.takeIf(String::isNotBlank)
-
-internal fun SubscriptionItem.label(): String = visibleLabel() ?: id
+internal fun SubscriptionItem.matchesReviewedAccount(other: SubscriptionItem): Boolean =
+    id == other.id && visibleName == other.visibleName

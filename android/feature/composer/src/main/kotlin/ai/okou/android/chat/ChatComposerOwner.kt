@@ -1808,7 +1808,7 @@ internal class ChatComposerOwner(
         target: ComposerTarget,
         failureId: String,
         reset: Boolean,
-        confirmedAccount: String? = null,
+        confirmedAccount: ReviewedRecoveryAccount? = null,
         originalResetKey: String? = null,
     ) {
         val recovery = connection.recovery ?: return
@@ -1822,17 +1822,17 @@ internal class ChatComposerOwner(
         if (previous?.selection == selected && state.hasRejectedContinuation(previous)) return
         val generation = context.generation
         val displayed = context.displayed
-        val expectedAccount =
-            previous?.takeIf { it.selection == selected && it.outcome == null }?.reset?.accountId
-                ?: displayed?.resetAccountId
-        if (reset && expectedAccount == null) return
-        if (confirmedAccount != null && expectedAccount != confirmedAccount) return
         val unconfirmed = previous?.takeIf { it.outcome == null }?.reset
         if (confirmedAccount != null && unconfirmed != null) return
         if (originalResetKey != null && unconfirmed?.idempotencyKey != originalResetKey) return
         if (previous?.submitted == true && previous.selection == selected) return
         if (previous?.reset != null && previous.outcome == null && previous.selection != selected)
             return
+        val expectedResetAccount =
+            if (reset && unconfirmed == null) displayed?.resetAccount else null
+        val expectedAccount = unconfirmed?.accountId ?: expectedResetAccount?.accountId
+        if (reset && expectedAccount == null) return
+        if (confirmedAccount != null && expectedResetAccount != confirmedAccount) return
         val phase =
             when {
                 reset && unconfirmed != null -> RecoveryOperationPhase.CheckingReset
@@ -1847,6 +1847,8 @@ internal class ChatComposerOwner(
                     requireCurrent(op)
                     if (!data.canSend) throw RecoveryUnavailable()
                     if (reset && data.accountId != expectedAccount) throw RecoveryUnavailable()
+                    if (expectedResetAccount != null && data.resetAccount != expectedResetAccount)
+                        throw RecoveryUnavailable()
                     var attempt =
                         mutable.value.entry(target).recovery?.takeIf { it.selection == selected }
                     if (
@@ -1862,7 +1864,7 @@ internal class ChatComposerOwner(
                         attempt = null
                     }
                     if (attempt == null) {
-                        if (reset && data.resetAccountId == null) throw RecoveryUnavailable()
+                        if (reset && data.resetAccount == null) throw RecoveryUnavailable()
                         attempt =
                             ComposerRecovery(
                                 selected,
@@ -1877,7 +1879,7 @@ internal class ChatComposerOwner(
                     ) {
                         // A new explicit choice is safe before input dispatch when no reset was
                         // attempted or noCredit definitively spent nothing. Keep the input UUIDs.
-                        if (data.resetAccountId == null) throw RecoveryUnavailable()
+                        if (data.resetAccount == null) throw RecoveryUnavailable()
                         attempt =
                             attempt.copy(
                                 send = attempt.send ?: newContinuation(data),
@@ -1896,6 +1898,16 @@ internal class ChatComposerOwner(
                             throw RecoveryUnavailable()
                         requireDurableReset(op, attempt)
                         recovery.requireWritable(selected, generation)
+                        if (expectedResetAccount != null) {
+                            val latest = recovery.current(threadId, failureId)
+                            if (
+                                latest == null ||
+                                    latest.selection != selected ||
+                                    latest.generation != generation ||
+                                    latest.displayed?.resetAccount != expectedResetAccount
+                            )
+                                throw RecoveryUnavailable()
+                        }
                         // From this call onward the outcome may be unknown. Never restore the
                         // previous intent after a reset could have reached the provider.
                         op.unsentReset = null

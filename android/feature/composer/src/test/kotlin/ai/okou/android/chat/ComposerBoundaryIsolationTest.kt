@@ -41,8 +41,13 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
 
     private class FakeRecoveryAccess(
         var selection: Selection?,
-        var displayed: DisplayedRecoveryAccount? = DisplayedRecoveryAccount("acct-1", "acct-1"),
+        var displayed: DisplayedRecoveryAccount? =
+            DisplayedRecoveryAccount("acct-1", ReviewedRecoveryAccount("acct-1")),
         var snapshot: ComposerRecoverySnapshot,
+        var onValidate: suspend (Selection, Long) -> ComposerRecoverySnapshot = { _, _ ->
+            snapshot
+        },
+        var onRequireWritable: suspend (Selection, Long) -> Unit = { _, _ -> },
         var onReset: suspend (String, String) -> ResetOutcome = { _, _ -> ResetOutcome.RESET },
     ) : ComposerRecoveryAccess {
         private val generation = 1L
@@ -59,12 +64,13 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
         ): ComposerRecoverySnapshot {
             if (this.selection != selection || this.generation != generation)
                 throw RecoveryUnavailable()
-            return snapshot
+            return onValidate(selection, generation)
         }
 
         override suspend fun requireWritable(selection: Selection, generation: Long) {
             if (this.selection != selection || this.generation != generation)
                 throw RecoveryUnavailable()
+            onRequireWritable(selection, generation)
         }
 
         override suspend fun resetAccount(accountId: String, idempotencyKey: String): ResetOutcome {
@@ -243,7 +249,7 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
                 selection = selection,
                 canSend = true,
                 accountId = null,
-                resetAccountId = null,
+                resetAccount = null,
             )
         val recovery = FakeRecoveryAccess(selection, displayed = null, snapshot = snapshot)
         val history = MutableStateFlow(ComposerHistoryEvidence(threadId = CHAT_PERSONAL))
@@ -273,7 +279,7 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
                 selection = selection,
                 canSend = true,
                 accountId = "acct-1",
-                resetAccountId = "acct-1",
+                resetAccount = ReviewedRecoveryAccount("acct-1"),
                 resetTimes = listOf("2026-12-25T00:00:00Z"),
                 canResetAccount = true,
                 supportsPriorityTier = true,
@@ -312,6 +318,92 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
             assertEquals(ResetOutcome.RESET, model.uiState.value.entry(existing).recovery?.outcome)
             assertEquals("continue", service.requests.single().prompt)
             assertEquals("Keep my ordinary unsent draft", model.uiState.value.entry(existing).text)
+        }
+    }
+
+    @Test
+    fun recoveryResetChecksReviewedNameAtConfirmValidateAndPreDispatchWhileKeepingUncertainRetry() {
+        val selection = Selection(CHAT_PERSONAL, "fail-reset", "gpt-5", priority = false)
+        val initial = ReviewedRecoveryAccount("acct-1", "live@example.test")
+        var snapshot =
+            ComposerRecoverySnapshot(
+                selection = selection,
+                canSend = true,
+                accountId = "acct-1",
+                resetAccount = initial,
+                canResetAccount = true,
+            )
+        var failReset = false
+        var mutateBeforeDispatch: (() -> Unit)? = null
+        val recovery =
+            FakeRecoveryAccess(
+                selection = selection,
+                displayed = DisplayedRecoveryAccount("acct-1", initial),
+                snapshot = snapshot,
+                onValidate = { _, _ -> snapshot },
+                onRequireWritable = { _, _ -> mutateBeforeDispatch?.invoke() },
+                onReset = { _, _ ->
+                    if (failReset) throw ApiFailure.Network(IOException("reset timeout"))
+                    ResetOutcome.ALREADYREDEEMED
+                },
+            )
+        withIsolatedComposer(recovery = recovery) { service, store, model, _ ->
+            settleAfter { model.open(existing) }
+
+            // Stale visible name or missing label is rejected before starting validation.
+            settleAfter {
+                model.confirmRecoveryReset(
+                    existing,
+                    "fail-reset",
+                    ReviewedRecoveryAccount("acct-1", "stale@example.test"),
+                )
+            }
+            settleAfter {
+                model.confirmRecoveryReset(
+                    existing,
+                    "fail-reset",
+                    ReviewedRecoveryAccount("acct-1", null),
+                )
+            }
+            assertTrue(recovery.resetCalls.isEmpty())
+            assertTrue(service.requests.isEmpty())
+
+            // A change first observed during validate() (new name or hidden identity) blocks write.
+            snapshot = snapshot.copy(resetAccount = ReviewedRecoveryAccount("acct-1", "new@test"))
+            settleAfter { model.confirmRecoveryReset(existing, "fail-reset", initial) }
+            snapshot = snapshot.copy(resetAccount = ReviewedRecoveryAccount("acct-1", null))
+            settleAfter { model.confirmRecoveryReset(existing, "fail-reset", initial) }
+            assertTrue(recovery.resetCalls.isEmpty())
+            assertNull(store.load(identity).journal.entries[existing.key]?.recovery)
+
+            // A change observed after validate() and before dispatch aborts and restores journal.
+            snapshot = snapshot.copy(resetAccount = initial)
+            val preDispatch = ReviewedRecoveryAccount("acct-1", "late@example.test")
+            mutateBeforeDispatch = {
+                recovery.displayed = DisplayedRecoveryAccount("acct-1", preDispatch)
+            }
+            settleAfter { model.confirmRecoveryReset(existing, "fail-reset", initial) }
+            assertTrue(recovery.resetCalls.isEmpty())
+            assertNull(model.uiState.value.entry(existing).recovery)
+            assertNull(store.load(identity).journal.entries[existing.key]?.recovery)
+
+            // Fresh consent dispatches once; uncertain retry still succeeds after label removal.
+            mutateBeforeDispatch = null
+            snapshot = snapshot.copy(resetAccount = preDispatch)
+            failReset = true
+            settleAfter { model.confirmRecoveryReset(existing, "fail-reset", preDispatch) }
+            val resetIntent = checkNotNull(model.uiState.value.entry(existing).recovery?.reset)
+            assertEquals(1, recovery.resetCalls.size)
+
+            failReset = false
+            recovery.displayed = DisplayedRecoveryAccount("acct-1", null)
+            snapshot = snapshot.copy(resetAccount = null)
+            settleAfter {
+                model.checkRecoveryReset(existing, "fail-reset", resetIntent.idempotencyKey)
+            }
+            assertEquals(2, recovery.resetCalls.size)
+            assertEquals(resetIntent.idempotencyKey, recovery.resetCalls[1].second)
+            assertEquals("continue", service.requests.single().prompt)
         }
     }
 
@@ -373,7 +465,11 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
                     selection
                         .takeIf { it.threadId == threadId && it.failureId == failureId }
                         ?.let {
-                            ComposerRecoveryContext(it, 1L, DisplayedRecoveryAccount("a1", "a1"))
+                            ComposerRecoveryContext(
+                                it,
+                                1L,
+                                DisplayedRecoveryAccount("a1", ReviewedRecoveryAccount("a1")),
+                            )
                         }
 
                 override suspend fun validate(
@@ -385,7 +481,7 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
                         selection = selection,
                         canSend = true,
                         accountId = "a1",
-                        resetAccountId = "a1",
+                        resetAccount = ReviewedRecoveryAccount("a1"),
                         canResetAccount = true,
                     )
                 }

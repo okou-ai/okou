@@ -188,7 +188,7 @@ internal fun ModelAccountDialogs(access: ModelAccountAccess) {
         is AccountPrompt.Link -> LinkAccountSheet(current, access)
         is AccountPrompt.Disconnect -> {
             val provider = current.account.provider ?: return
-            val name = accountVisibleName(current.account) ?: stringResource(provider.title)
+            val name = current.account.visibleName ?: stringResource(provider.title)
             OkouConfirmationDialog(
                 title =
                     stringResource(
@@ -291,7 +291,7 @@ private fun LinkAccountSheet(link: AccountPrompt.Link, access: ModelAccountAcces
                 Text(
                     stringResource(
                         R.string.settings_account_replace,
-                        accountVisibleName(link.account) ?: provider,
+                        link.account.visibleName ?: provider,
                     ),
                     style = MaterialTheme.typography.bodyMedium,
                 )

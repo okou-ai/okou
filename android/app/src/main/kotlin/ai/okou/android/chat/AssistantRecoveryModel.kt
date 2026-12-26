@@ -288,12 +288,36 @@ class AssistantRecoveryModel(
             },
         ) {
             requireCurrent(selected, generation)
+            val attemptTicket = readTicket
             val checkpoint = history.readBackgroundHistory(selected.threadId, sync)
             requireWritable(selected, generation)
-            resources(selected, checkpoint, generation).also {
+            resources(selected, checkpoint, generation).also { validated ->
                 requireWritable(selected, generation)
+                publishValidated(selected, generation, attemptTicket, validated)
             }
         }
+
+    private fun publishValidated(
+        selected: RecoverySelection,
+        generation: Long,
+        attemptTicket: Long,
+        validated: FailureRecoveryData,
+    ) {
+        if (
+            closed ||
+                !authorized() ||
+                !active ||
+                revision != generation ||
+                readTicket != attemptTicket
+        )
+            return
+        val current = mutable.value
+        if (current.selection != selected || current.phase != ChatReadPhase.Ready) return
+        readTicket++
+        job?.cancel()
+        job = null
+        mutable.value = FailureRecoveryState(selected, ChatReadPhase.Ready, validated)
+    }
 
     private data class FailureSnapshot(
         val failure: AssistantFailure,

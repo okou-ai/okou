@@ -37,8 +37,7 @@ private fun ResetConfirmation(cards: ConversationActionCards, target: Reset) {
     val entry = model.activeEntry(target.request)
     if (entry.phase == CodexResetModel.Phase.Unavailable) return
     val account = entry.account
-    val label = target.account.label()
-    val displayLabel = target.account.visibleLabel() ?: stringResource(R.string.recovery_account)
+    val displayLabel = target.account.visibleName ?: stringResource(R.string.recovery_account)
     OkouConfirmationDialog(
         title = stringResource(R.string.recovery_reset_title),
         confirm = stringResource(R.string.recovery_reset_title),
@@ -49,7 +48,7 @@ private fun ResetConfirmation(cards: ConversationActionCards, target: Reset) {
         confirmEnabled =
             entry.phase == CodexResetModel.Phase.Ready &&
                 account?.canReset() == true &&
-                account.label() == label,
+                account.matchesReviewedAccount(target.account),
     ) {
         Text(stringResource(R.string.recovery_reset_confirmation, displayLabel))
     }
@@ -62,10 +61,10 @@ private fun RecoveryResetConfirmation(cards: ConversationActionCards, target: Re
     val composerTarget = target.target ?: return
     val selection = target.selection ?: return
     val failureId = target.failureId ?: return
-    val accountId = target.accountId ?: return
+    val account = target.account ?: return
     val read by recovery.uiState.collectAsStateWithLifecycle()
     val input by composer.uiState.collectAsStateWithLifecycle()
-    if (!recoveryResetEligible(read, input, composerTarget, selection, accountId)) return
+    if (!recoveryResetEligible(read, input, composerTarget, selection, account)) return
     val chatState = cards.chats?.uiState?.collectAsStateWithLifecycle()?.value
     val savingModel =
         composerTarget.threadId?.let { id -> chatState?.hasPendingModelSwitch(id) } == true
@@ -77,7 +76,7 @@ private fun RecoveryResetConfirmation(cards: ConversationActionCards, target: Re
         onDismiss = { cards.closeOverlay(target) },
         onConfirm = {
             if (cards.closeOverlay(target)) {
-                composer.confirmRecoveryReset(composerTarget, failureId, accountId)
+                composer.confirmRecoveryReset(composerTarget, failureId, account)
             }
         },
         confirmEnabled = !busy && !savingModel && entry.pending == null,
@@ -85,7 +84,7 @@ private fun RecoveryResetConfirmation(cards: ConversationActionCards, target: Re
         Text(
             stringResource(
                 R.string.recovery_reset_confirmation,
-                target.accountLabel ?: stringResource(R.string.recovery_account),
+                account.visibleName ?: stringResource(R.string.recovery_account),
             ),
         )
     }

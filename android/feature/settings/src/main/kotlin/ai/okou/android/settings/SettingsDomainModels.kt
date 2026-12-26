@@ -197,7 +197,11 @@ data class ModelAccountSubscription(
     val subscriptionResetCreditsNextExpiresAt: String? = null,
     val needsReconnect: Boolean,
     val lastRefreshErrorCode: String?,
-)
+) {
+    val visibleName: String?
+        get() =
+            accountEmail?.takeIf(String::isNotBlank) ?: workspaceName?.takeIf(String::isNotBlank)
+}
 
 data class ModelAccountSubscriptions(val subscriptions: List<ModelAccountSubscription>)
 

@@ -499,6 +499,10 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
             f.journal.load(f.api.identity).journal.entries[target.key]!!.recovery,
         )
         f.remote.credits = 0
+        f.remote.subscriptions =
+            subscriptionsBody(
+                """{"id":"${f.remote.account}","type":"codex-oauth-token","framework":"codex","isActive":true,"createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","accountEmail":"renamed@example.test","subscriptionResetCredits":0,"subscriptionUsage":{"fiveHour":{"usedPercent":100,"remainingPercent":0,"resetAt":"2026-11-18T00:00:00.000Z","windowSeconds":18000},"weekly":null},"needsReconnect":false,"lastRefreshErrorCode":null}""",
+            )
         runStep { f.refreshRecovery() }
         assertEquals(1, f.remote.resets.size)
         f.recoverAndWait()
@@ -517,13 +521,23 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
     fun accountReplacementBeforeOrDuringResetRequiresANewDisplayedChoice() = runTest {
         val replacementAccount = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
         withRecovery { f ->
-            val displayedAccount = checkNotNull(f.recoveryData.resetAccount).id
+            val displayedAccount =
+                checkNotNull(f.recoveryData.resetAccount).reviewedRecoveryAccount()
             f.remote.account = replacementAccount
             f.refreshRecovery()
             f.composer.confirmRecoveryReset(target, FAILURE, displayedAccount)
             f.idle()
             f.assertNoWrites()
-            f.composer.confirmRecoveryReset(target, FAILURE, f.remote.account)
+            val refreshedAccount =
+                checkNotNull(f.recoveryData.resetAccount).reviewedRecoveryAccount()
+            f.composer.confirmRecoveryReset(
+                target,
+                FAILURE,
+                refreshedAccount.copy(visibleName = "stale@example.test"),
+            )
+            f.idle()
+            f.assertNoWrites()
+            f.composer.confirmRecoveryReset(target, FAILURE, refreshedAccount)
             f.idle()
             assertEquals(f.remote.account, f.remote.resets.single().first)
             assertEquals(1, f.remote.inputs.size)

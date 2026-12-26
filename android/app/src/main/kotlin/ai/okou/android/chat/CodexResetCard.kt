@@ -116,7 +116,7 @@ internal fun CodexResetCard(
     ConversationApprovalCard(
         title = title,
         icon = UiR.drawable.okou_ic_update,
-        subtitle = account?.visibleLabel(),
+        subtitle = account?.visibleName,
         status =
             when {
                 applying -> pendingLabel
@@ -171,7 +171,7 @@ private fun CodexResetDetails(account: ModelAccountSubscription) {
     val quotas = remember(account) { account.quotas() }
     val quotaDeadlines = remember(quotas) { quotas.mapNotNull { it.resetAt } }
     val currentTime = rememberModelAccountResetClock(account, quotaDeadlines)
-    val accountLabel = account.visibleLabel()
+    val accountLabel = account.visibleName
     val summaryReset =
         if (quotas.none { it.resetAt != null }) recoveryDate(account.subscriptionNextResetAt)
         else null
