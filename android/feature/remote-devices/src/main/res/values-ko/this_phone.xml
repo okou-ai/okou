@@ -2,6 +2,7 @@
 <resources>
     <string name="phone_title">이 휴대전화</string>
     <string name="phone_local_name">%1$s · 이 기기</string>
+    <string name="phone_quota_included">%1$d / %2$d · 이 기기 포함</string>
     <string name="phone_entry">이 휴대전화 연결</string>
     <string name="phone_start">온라인 전환</string>
     <string name="phone_stop">오프라인 전환</string>

@@ -2,6 +2,7 @@
 <resources>
     <string name="phone_title">このスマートフォン</string>
     <string name="phone_local_name">%1$s · この端末</string>
+    <string name="phone_quota_included">%1$d / %2$d · この端末を含む</string>
     <string name="phone_entry">この端末をオンラインにする</string>
     <string name="phone_start">オンラインにする</string>
     <string name="phone_stop">オフラインにする</string>

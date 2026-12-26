@@ -17,11 +17,11 @@ card per computer (borderless `CardFill` on Android; `Card` on
 `GroupedBackground` on iOS; `20`-unit radius, `10` apart, `12` padding and
 spacing):
 
-- **Header row (opens detail):** A `56`-wide computer illustration without a
-  tile (a display for shared computers and unknown software, a Mac mini
-  illustration when the display name contains `mac mini` or the standard Mac
-  illustration for other Okou Desktop Macs, a server for Okou Node, or a
-  `smartphone` glyph for a linked Android host), the name on at most two lines,
+- **Header row (opens detail):** A `56`-wide device illustration without a
+  tile (a phone illustration for a linked Android host, a display for shared
+  computers and unknown software, a Mac mini illustration when the display name
+  contains `mac mini` or the standard Mac illustration for other Okou Desktop
+  Macs, or a server for Okou Node), the name on at most two lines,
   the muted status line after a
   `6`-unit dot (`Success` green when online, muted otherwise, omitted for shared
   computers), and a trailing chevron.
@@ -37,22 +37,32 @@ spacing):
   and a primary filled `Connect a computer` button (or the workspace computer
   limit notice when full).
 
-A linked Android host uses the `smartphone` glyph in the directory and detail
-header. It counts toward the owner's device limit. Show presence, last seen,
-rename, and delete. Show the owner's [agent access policy](#agent-access-policy)
-when provided and offer **Stop network access** while forwarding is active.
-Keep desktop and terminal sessions, computer updates, and sharing
-off the phone entry.
+A linked Android host uses the phone illustration in the directory and detail
+header (small icon slots such as search results and notifications keep the
+monochrome `smartphone` glyph). It counts toward the owner's device limit. Show
+presence, last seen, rename, and delete. Show the owner's
+[agent access policy](#agent-access-policy) when provided and offer **Stop
+network access** while forwarding is active. Keep desktop and terminal sessions,
+computer updates, and sharing off the phone entry.
 
 ### This phone on Android
 
-Show **This phone** in the unfiltered `All` and `My computers` lists in every
-Android build. It uses no slot until registration. When an owned Android host matches
-the saved ID for this installation and workspace, show its existing card in
-the usual order, with a local label. A matching name or a shared row never
-gets local controls. The active workspace is implicit.
+Show **This phone** in its own top section above **My computers** in the
+unfiltered `All` and `My computers` lists in every Android build, driven by
+local installation state without waiting for workspace readiness or the remote
+directory. It uses no slot until registration. While the top **This phone**
+section is shown, keep this installation's card in place across unlinked,
+linked, online, paused, offline, and unlinking states (showing the server name
+when linked or the device model before linking, and showing the agent access
+summary line whenever an active grant applies), exclude only this installation's
+owned Android host from **My computers** below (leaving any other linked Android
+phones in **My computers**), and annotate a finite **My computers** quota as
+`used / limit · includes this phone` while this phone occupies a slot. When
+searching, collapse the top section and match this phone inside **My computers**
+with the `· This phone` label; hide it in `Shared with me`. A matching name or a
+shared row never gets local controls. The active workspace is implicit.
 
-- The grouped detail header uses the phone glyph, device name, local status
+- The grouped detail header uses the phone illustration, device name, local status
   and actions. Only a ready host is online. A connecting host can be
   cancelled. A reconnecting host stays stoppable. Keep the filled **Go
   offline** and outlined **Pause** actions together, stacked for narrow
@@ -148,11 +158,14 @@ gets local controls. The active workspace is implicit.
     [secondary-filter menu](../shared/components.md#search-bars-and-filters),
     tinting the filter button when narrowed to `My computers` or
     `Shared with me`.
-  - **Default `All` (blank query):** Shows `My computers` (`used / limit`), then
-    `Shared with me`, then [Okou Cloud Computers](#okou-cloud-computers). While
-    computers load or fail, the skeleton or failure stands in their place above
-    the cloud card. Hides Okou Cloud Computers when a search query is active or
-    scope is narrowed.
+  - **Default `All` (blank query):** Shows `This phone`, then `My computers`
+    (`used / limit`, or `used / limit · includes this phone` when this phone is
+    linked), then `Shared with me`, then
+    [Okou Cloud Computers](#okou-cloud-computers). While computers load or fail,
+    the skeleton or failure stands in their place between `This phone` and the
+    cloud card. Hides `This phone` when a search query is active or scope is
+    narrowed to `Shared with me`, and hides Okou Cloud Computers whenever a
+    search query is active or scope is narrowed.
   - Card status also displays `Update available` or `Updating…` when applicable.
   - **Additional empty states:** `No shared computers` when `Shared with me` is
     empty (offering tonal `Show all computers` to reset scope to `All`), and
@@ -483,10 +496,13 @@ iOS, outdated computers surface the Help card message
 - Verify `My computers` (`used / limit`) above `Shared with me`, recent-access
   sorting within each section, owned host live
   presence probing (never probing shared hosts), isolated per-host degradation,
-  the `20`-radius computer card (including the Mac mini vs. standard Mac
-  illustrations), Android host (`smartphone` glyph, owner access policy and
-  network revocation where applicable, no desktop, terminal, or sharing
-  controls), `Connect a computer` baseline checking with
+  the `20`-radius computer card (including the Mac mini, standard Mac, display,
+  server, and phone illustrations), Android host (phone illustration, owner
+  access policy and network revocation where applicable, no desktop, terminal,
+  or sharing controls; on Android, fixed top `This phone` section independent of
+  workspace readiness, filtering only this phone from `My computers`, and
+  `used / limit · includes this phone` when linked), `Connect a computer`
+  baseline checking with
   `No new computer found. Check the workspace and try again.`, two-step
   `Allow agent access?` duration confirmation (reverification on grants only),
   and strict `Shared with me` read-only gating on both Android and iOS.

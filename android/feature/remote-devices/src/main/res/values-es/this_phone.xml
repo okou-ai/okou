@@ -2,6 +2,7 @@
 <resources>
     <string name="phone_title">Este teléfono</string>
     <string name="phone_local_name">%1$s · Este teléfono</string>
+    <string name="phone_quota_included">%1$d / %2$d · incluye este teléfono</string>
     <string name="phone_entry">Conectar este teléfono</string>
     <string name="phone_start">Conectar</string>
     <string name="phone_stop">Desconectar</string>

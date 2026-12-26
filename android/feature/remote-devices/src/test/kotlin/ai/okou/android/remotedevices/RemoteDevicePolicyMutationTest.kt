@@ -245,6 +245,28 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
         assertEquals(expected, computersReturnRowPosition(all, true, key, showConnect = true))
         val position = RowPosition(key, 1)
         assertEquals(position, computersReturnRowPosition(all, true, key, showConnect = false))
+        // With the top This phone section (heading + card), this phone sits at 1 and remote rows
+        // shift by 2.
+        assertEquals(
+            RowPosition(computerRowKey(ThisPhoneId), 1),
+            computersReturnRowPosition(
+                all,
+                showCloudCard = true,
+                key = computerRowKey(ThisPhoneId),
+                showConnect = true,
+                showPhone = true,
+            ),
+        )
+        assertEquals(
+            RowPosition(key, 4),
+            computersReturnRowPosition(
+                all,
+                showCloudCard = true,
+                key = key,
+                showConnect = true,
+                showPhone = true,
+            ),
+        )
     }
 
     @Test

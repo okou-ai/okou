@@ -330,6 +330,9 @@ class RemoteDeviceDirectoryModel(
             viewModelScope.launch {
                 var previous: PhoneLink = PhoneLink.Loading
                 phone.link.collect { current ->
+                    if (current is PhoneLink.Linked) {
+                        cancelLocalPhonePresenceProbes(current.id)
+                    }
                     if (
                         current is PhoneLink.Linked &&
                             current.id != previous.savedId &&
@@ -688,7 +691,10 @@ class RemoteDeviceDirectoryModel(
     fun checkConnection(deviceId: String) {
         if (!canLoad()) return
         invalidateDirectory()
-        val device = mutableState.value.deviceById(deviceId)?.takeUnless { it.sharedWithMe }
+        val device =
+            mutableState.value.deviceById(deviceId)?.takeUnless {
+                it.sharedWithMe || it.isThisPhone()
+            }
         val hostIds = device?.connections?.mapTo(mutableSetOf()) { it.id }.orEmpty()
         if (device != null && hostIds.isNotEmpty()) {
             checkedHosts = CheckedHosts(directoryInvalidationVersion, hostIds)
@@ -1250,6 +1256,23 @@ class RemoteDeviceDirectoryModel(
         checkedHosts = if (remaining.isEmpty()) null else checked.copy(hostIds = remaining)
     }
 
+    private fun RemoteDeviceItem.isThisPhone(): Boolean =
+        phone?.link?.value?.let { routeId(it) == ThisPhoneId } == true
+
+    private fun cancelLocalPhonePresenceProbes(phoneId: String) {
+        val device = mutableState.value.deviceById(phoneId)?.takeIf { it.isThisPhone() } ?: return
+        val hostIds = device.connections.mapTo(mutableSetOf()) { it.id }
+        if (hostIds.isEmpty()) return
+        hostIds.forEach { presenceJobs.remove(it)?.cancel() }
+        probedHostsThisVisit -= hostIds
+        removeCheckedHosts(hostIds)
+        mutableState.update { current ->
+            val cleaned = current.presenceByHostId - hostIds
+            if (cleaned.size == current.presenceByHostId.size) current
+            else current.copy(presenceByHostId = cleaned)
+        }
+    }
+
     private fun refreshOwnedHostPresences(
         devices: List<RemoteDeviceItem>,
         skipHostIds: Set<String> = emptySet(),
@@ -1258,7 +1281,7 @@ class RemoteDeviceDirectoryModel(
         val ownedHosts =
             devices
                 .asSequence()
-                .filterNot { it.sharedWithMe }
+                .filterNot { it.sharedWithMe || it.isThisPhone() }
                 .flatMap { it.connections.asSequence() }
                 .distinctBy { it.id }
         for (connection in ownedHosts) {
@@ -1272,7 +1295,7 @@ class RemoteDeviceDirectoryModel(
         force: Boolean,
         skipHostIds: Set<String> = emptySet(),
     ) {
-        if (!canLoad() || device.sharedWithMe) return
+        if (!canLoad() || device.sharedWithMe || device.isThisPhone()) return
         for (connection in device.connections) {
             if (connection.id in skipHostIds) continue
             if (!force && connection.id in probedHostsThisVisit) continue

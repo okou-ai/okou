@@ -197,6 +197,7 @@ struct ComputerImage: View {
   let computer: ChatComputer
 
   private var image: String {
+    if computer.isAndroid { return "ComputerPhone" }
     if computer.shared { return "ComputerDisplay" }
     if computer.isMac {
       return computer.device.displayName.localizedCaseInsensitiveContains("mac mini")
@@ -206,11 +207,7 @@ struct ComputerImage: View {
   }
 
   var body: some View {
-    if computer.isAndroid {
-      OkouIcon("smartphone", size: OkouIconSize.mediaOverlay)
-    } else {
-      Image(image).resizable().scaledToFit().accessibilityHidden(true)
-    }
+    Image(image).resizable().scaledToFit().accessibilityHidden(true)
   }
 }
 
