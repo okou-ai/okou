@@ -1108,8 +1108,8 @@
       "title": "{{plan}}-Plan wiederherstellen?"
     },
     "sidebar": {
-      "description": "Mehr Credits und Cloud-Computer",
       "getPlan": "Upgrade auf {{plan}}",
+      "proDescription": "Mehr Credits pro Monat",
       "topUpFrom": "Ab {{amount}} aufladen"
     },
     "toasts": {
@@ -5383,12 +5383,9 @@
     "upgrade": {
       "action": "Upgrade auf {{plan}}",
       "features": {
-        "creditsPerMonth": "{{credits}} Credits / Monat",
-        "emailSupport": "E-Mail-Support",
         "keepUsagePacks": "Aktuelle Mitglieds-Nutzungspakete beibehalten",
         "prioritySupport": "Vorrangiger Support"
       },
-      "proDescription": "Pro-Tarif mit einem Mitglieds-Nutzungspaket für {{price}}.",
       "recommended": "Empfohlen",
       "teamDescription": "Mit Team mehr Aufgaben parallel ausführen."
     }

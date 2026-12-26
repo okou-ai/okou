@@ -1105,8 +1105,8 @@
       "title": "{{plan}} 플랜을 복원하시겠습니까?"
     },
     "sidebar": {
-      "description": "더 많은 크레딧과 클라우드 컴퓨터",
       "getPlan": "{{plan}} 플랜으로 업그레이드",
+      "proDescription": "매월 더 많은 크레딧 제공",
       "topUpFrom": "{{amount}}부터 충전"
     },
     "toasts": {
@@ -5356,12 +5356,9 @@
     "upgrade": {
       "action": "{{plan}}으로 업그레이드",
       "features": {
-        "creditsPerMonth": "월 {{credits}} 크레딧",
-        "emailSupport": "이메일 지원",
         "keepUsagePacks": "현재 멤버 사용량 팩 유지",
         "prioritySupport": "우선 지원"
       },
-      "proDescription": "{{price}} 멤버 사용량 팩이 포함된 Pro 요금제입니다.",
       "recommended": "추천",
       "teamDescription": "Team으로 더 많은 작업을 동시에 실행하세요."
     }

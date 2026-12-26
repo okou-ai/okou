@@ -1105,8 +1105,8 @@
       "title": "Pulihkan paket {{plan}}?"
     },
     "sidebar": {
-      "description": "Lebih banyak kredit dan komputer cloud",
       "getPlan": "Tingkatkan ke {{plan}}",
+      "proDescription": "Lebih banyak kredit setiap bulan",
       "topUpFrom": "Isi saldo mulai {{amount}}"
     },
     "toasts": {
@@ -5356,12 +5356,9 @@
     "upgrade": {
       "action": "Upgrade ke {{plan}}",
       "features": {
-        "creditsPerMonth": "{{credits}} kredit / bulan",
-        "emailSupport": "Dukungan email",
         "keepUsagePacks": "Pertahankan paket penggunaan anggota saat ini",
         "prioritySupport": "Dukungan prioritas"
       },
-      "proDescription": "Paket Pro dengan paket penggunaan anggota seharga {{price}}.",
       "recommended": "Direkomendasikan",
       "teamDescription": "Jalankan lebih banyak tugas secara paralel dengan Team."
     }

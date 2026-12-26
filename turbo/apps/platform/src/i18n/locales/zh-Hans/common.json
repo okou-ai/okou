@@ -1105,8 +1105,8 @@
       "title": "恢复{{plan}}套餐？"
     },
     "sidebar": {
-      "description": "更多积分和云电脑",
       "getPlan": "升级到 {{plan}}",
+      "proDescription": "每月获得更多积分",
       "topUpFrom": "{{amount}} 起充值"
     },
     "toasts": {
@@ -5356,12 +5356,9 @@
     "upgrade": {
       "action": "升级到{{plan}}",
       "features": {
-        "creditsPerMonth": "每月 {{credits}} 积分",
-        "emailSupport": "邮件支持",
         "keepUsagePacks": "保留当前成员用量包配置",
         "prioritySupport": "优先支持"
       },
-      "proDescription": "Pro 套餐，包含 {{price}} 的成员用量包。",
       "recommended": "推荐",
       "teamDescription": "升级 Team，支持更多任务并行。"
     }
