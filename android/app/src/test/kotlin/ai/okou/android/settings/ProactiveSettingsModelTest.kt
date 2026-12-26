@@ -517,16 +517,14 @@ class ForYouSourceSettingsTest {
         assertEquals(1, fixture.reads.count { it == "feed-sources" })
     }
 
-    @Test
-    fun refreshDuringSharedBackoffKeepsLaterRowsOnTheSameRetrySchedule() = runTest {
-        val attempts = mutableListOf<Long>()
+    private fun TestScope.withFailingSources(
+        read: suspend () -> Nothing,
+        block: (ProactiveSettingsModel) -> Unit,
+    ) {
         val identity = WorkspaceIdentity("https://example.test", "member", "session", "workspace")
         ApiTransport(
                 identity.apiOrigin.toHttpUrl(),
-                tokens = {
-                    attempts += testScheduler.currentTime
-                    throw httpError(429, retryAfter = 9)
-                },
+                tokens = { read() },
                 version = "0.1.0",
                 dispatcher = StandardTestDispatcher(testScheduler),
             )
@@ -542,19 +540,123 @@ class ForYouSourceSettingsTest {
                         notice = {},
                         clock = TimeSource.Monotonic,
                     )
-                val first = model[Setting.WhatsNew]
-                val late = model[Setting.Offers]
-                runStep { first.show() }
-                advanceAndRun(100)
-                model.refresh()
-                // Another row reaches the feed after restoring its cache.
-                advanceAndRun(100)
-                late.show()
-                advanceUntilIdle()
-                assertEquals(listOf(0L, 9_000L, 18_000L), attempts)
-                assertTrue(first.state.value.readFailed)
-                assertTrue(late.state.value.readFailed)
+                block(model)
             }
+    }
+
+    @Test
+    fun refreshDuringSharedBackoffKeepsLaterRowsOnTheSameRetrySchedule() = runTest {
+        val attempts = mutableListOf<Long>()
+        withFailingSources({
+            attempts += testScheduler.currentTime
+            throw httpError(429, retryAfter = 9)
+        }) { model ->
+            val first = model[Setting.WhatsNew]
+            val late = model[Setting.Offers]
+            runStep { first.show() }
+            advanceAndRun(100)
+            model.refresh()
+            // Another row reaches the feed after restoring its cache.
+            advanceAndRun(100)
+            late.show()
+            advanceUntilIdle()
+            assertEquals(listOf(0L, 9_000L, 18_000L), attempts)
+            assertTrue(first.state.value.readFailed)
+            assertTrue(late.state.value.readFailed)
+        }
+    }
+
+    @Test
+    fun refreshDuringTheSharedRetryDoesNotStartAParallelRequestForALaterRow() = runTest {
+        val attempts = mutableListOf<Long>()
+        val retry = CompletableDeferred<Unit>()
+        withFailingSources({
+            attempts += testScheduler.currentTime
+            if (attempts.size == 2) retry.await()
+            throw httpError(429, retryAfter = 9)
+        }) { model ->
+            val first = model[Setting.WhatsNew]
+            val late = model[Setting.Offers]
+            runStep { first.show() }
+            advanceAndRun(200)
+            runStep { late.show() }
+            advanceAndRun(8_900)
+            model.refresh()
+            // Cross the point where an independent retry for the late row would be due.
+            advanceAndRun(300)
+            settleAfter { retry.complete(Unit) }
+            assertEquals(listOf(0L, 9_000L, 18_400L), attempts)
+            assertTrue(first.state.value.readFailed)
+            assertTrue(late.state.value.readFailed)
+        }
+    }
+
+    @Test
+    fun denialOfTheSharedRequestStopsRowsJoiningAfterRefresh() = runTest {
+        var attempts = 0
+        val held = CompletableDeferred<Unit>()
+        withFailingSources({
+            attempts++
+            held.await()
+            throw httpError(403)
+        }) { model ->
+            val first = model[Setting.WhatsNew]
+            val late = model[Setting.Offers]
+            runStep { first.show() }
+            model.refresh()
+            runStep { late.show() }
+            settleAfter { held.complete(Unit) }
+            assertEquals(1, attempts)
+            assertTrue(first.state.value.readFailed)
+            assertTrue(late.state.value.readFailed)
+        }
+    }
+
+    @Test
+    fun lateRowSharesTheQueuedRefreshAfterTheLastRetryFails() =
+        withProactive({ sourcesReadStatus = 429 }) { api, fixture ->
+            val model = proactiveModel(api)
+            val first = model[Setting.WhatsNew]
+            val late = model[Setting.Offers]
+            withGate(
+                attach = { gate ->
+                    fixture.beforeSourcesReadResponse = {
+                        if (fixture.reads.size == 3) gate.block()
+                    }
+                },
+            ) { gate ->
+                runStep { first.show() }
+                gate.awaitStarted()
+                fixture.sourcesReadStatus = 200
+                model.refresh()
+                runStep { late.show() }
+                gate.release.countDown()
+                val settled = late.state.first { it.confirmed != null || it.readFailed }
+                assertEquals(true, settled.enabled)
+                first.awaitConfirmed(true)
+                assertEquals(4, fixture.reads.count { it == "feed-sources" })
+            }
+        }
+
+    @Test
+    fun rowsJoiningAfterRefreshWaitForTheNewSnapshot() = withProactive { api, fixture ->
+        val model = proactiveModel(api)
+        val first = model[Setting.WhatsNew]
+        val late = model[Setting.Offers]
+        withGate(attach = { gate -> fixture.beforeSourcesReadResponse = gate::block }) { gate ->
+            runStep { first.show() }
+            gate.awaitStarted()
+            fixture.whatsNew = false
+            fixture.offers = false
+            model.refresh()
+            runStep { late.show() }
+            gate.release.countDown()
+            for (row in listOf(first, late)) {
+                val initial = row.state.first { it.confirmed != null || it.readFailed }
+                assertEquals(false, initial.enabled)
+            }
+            assertEquals(2, fixture.reads.count { it == "feed-sources" })
+        }
     }
 
     @Test

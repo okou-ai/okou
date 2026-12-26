@@ -15,11 +15,10 @@ import ai.okou.android.markContentReadStart
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -69,13 +68,13 @@ class ProactiveSettingsModel(
     onFeedSourcesChanged: () -> Unit = {},
     clock: TimeSource = MemorySnapshotClock,
 ) {
-    private val feedSources = ProactiveFeedSourcesRead(scope, service::readFeedSources)
+    private val feedSources = ProactiveFeedSourcesRead(scope, authorized, service::readFeedSources)
     private val settings =
         ProactiveSetting.entries.associateWith { setting ->
             ProactiveSettingOwner(
                 setting,
                 scope,
-                readPreference = { service.read(setting) { feedSources.read(setting) } },
+                readPreference = { service.read(setting, feedSources::read) },
                 writePreference = { enabled ->
                     try {
                         service.update(setting, enabled)
@@ -114,8 +113,7 @@ class ProactiveSettingsModel(
     }
 
     fun refresh() {
-        // A scheduled retry covers the refresh. Rows still restoring must share its delay.
-        if (feedSources.failedReaders.none { get(it).reading }) feedSources.invalidate()
+        feedSources.refresh()
         settings.values.forEach { it.refresh() }
     }
 
@@ -124,56 +122,62 @@ class ProactiveSettingsModel(
     }
 }
 
-/** Shares one feed request across rows. Each row's coalescer owns its retry budget. */
+/** The four source rows share a single retry budget and the result of the current refresh. */
 private class ProactiveFeedSourcesRead(
     private val scope: CoroutineScope,
+    private val authorized: () -> Boolean,
     private val load: suspend () -> ForYouSources,
 ) {
-    private class Read(val result: Deferred<Result<ForYouSources>>) {
+    // Only the shared reader retries feed failures. Row retries are for the schedule request.
+    private class FeedReadFailed(cause: Exception) : Exception(cause)
+
+    private inner class Read {
         var readers = 0
-        val failedFor = mutableSetOf<ProactiveSetting>()
+        val result = CompletableDeferred<ForYouSources>()
+        val reader =
+            CoalescedRead(
+                scope = scope,
+                canRead = authorized,
+                read = load,
+                onSuccess = ::publish,
+                isAccessDenied = Throwable::isAuthorizationLostOrNotFound,
+                onFailure = { error, denied ->
+                    result.completeExceptionally(if (denied) error else FeedReadFailed(error))
+                },
+                onFinish = { result.cancel() },
+            )
+
+        private fun publish(sources: ForYouSources) {
+            // Keep all waiters on the same read until it covers the latest refresh.
+            if (!reader.pending) result.complete(sources)
+        }
     }
 
-    // Cache restore can stagger rows. Each row consumes a shared failure once per attempt.
-    private val attempts = mutableListOf<Read>()
+    private var current: Read? = null
 
-    val failedReaders: Set<ProactiveSetting>
-        get() = attempts.lastOrNull()?.failedFor.orEmpty()
+    fun refresh() {
+        val read = current ?: return
+        if (read.result.isCompleted) invalidate() else read.reader.refresh()
+    }
 
-    suspend fun read(setting: ProactiveSetting): ForYouSources {
-        val read = attempts.firstOrNull { setting !in it.failedFor } ?: startRead()
+    suspend fun read(): ForYouSources {
+        val read = current ?: Read().also { current = it }
         read.readers++
         try {
-            val result = read.result.await()
-            if (result.isFailure) read.failedFor.add(setting)
-            else if (attempts.lastOrNull() === read) attempts.removeAll { it !== read }
-            return result.getOrThrow()
+            if (!read.result.isCompleted) read.reader.join()
+            return read.result.await()
         } finally {
             read.readers--
             if (read.readers == 0 && !read.result.isCompleted) {
-                attempts.remove(read)
-                read.result.cancel()
+                if (current === read) invalidate()
+                read.reader.cancel()
             }
         }
     }
 
-    private fun startRead(): Read {
-        val result =
-            scope.async(start = CoroutineStart.LAZY) {
-                try {
-                    Result.success(load())
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    Result.failure(error)
-                }
-            }
-        return Read(result).also { attempts.add(it) }
-    }
-
     // A later refresh must start after the write settles. Existing waiters still own their read.
     fun invalidate() {
-        attempts.clear()
+        current = null
     }
 }
 
@@ -237,9 +241,6 @@ class ProactiveSettingOwner(
                     mutable.value = current.copy(initialReadStartedAt = null)
             },
         )
-
-    internal val reading: Boolean
-        get() = reader.running
 
     fun show() {
         if (visible) return
