@@ -48,6 +48,11 @@ class ForYouDestinationResolutionTest : AppFilesFixture() {
         override suspend fun enableAutomation(id: String) = Unit
     }
 
+    private class Controls(var listEventsRead: suspend (Long?) -> ChatEvents) {
+        var listReads = 0
+        var workspaceAuthorized = true
+    }
+
     private class Harness(
         val service: Service,
         val model: ForYouModel,
@@ -55,10 +60,26 @@ class ForYouDestinationResolutionTest : AppFilesFixture() {
         val composer: ChatComposerModel,
         val chatsStore: ViewModelStore,
         val savedDrafts: MutableList<Pair<ServerDraftTarget, String>>,
-        var listEventsRead: suspend (Long?) -> ChatEvents,
-        var listReads: Int,
-        var workspaceAuthorized: Boolean,
-    )
+        private val controls: Controls,
+    ) {
+        var listEventsRead: suspend (Long?) -> ChatEvents
+            get() = controls.listEventsRead
+            set(value) {
+                controls.listEventsRead = value
+            }
+
+        var listReads: Int
+            get() = controls.listReads
+            set(value) {
+                controls.listReads = value
+            }
+
+        var workspaceAuthorized: Boolean
+            get() = controls.workspaceAuthorized
+            set(value) {
+                controls.workspaceAuthorized = value
+            }
+    }
 
     private fun withHarness(block: suspend TestScope.(Harness) -> Unit) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
@@ -72,7 +93,9 @@ class ForYouDestinationResolutionTest : AppFilesFixture() {
         val chatsStore = ViewModelStore()
         val service = Service()
         val savedDrafts = mutableListOf<Pair<ServerDraftTarget, String>>()
-        lateinit var harness: Harness
+        val controls = Controls { since ->
+            if (since == null) eventsPage(chatEventWire()) else ChatEvents(emptyList(), false)
+        }
         val chatService =
             object : TestChatService() {
                 override suspend fun chatSnapshot(): ChatSnapshot =
@@ -81,8 +104,8 @@ class ForYouDestinationResolutionTest : AppFilesFixture() {
                     )
 
                 override suspend fun chatEvents(since: Long?): ChatEvents {
-                    harness.listReads++
-                    return harness.listEventsRead(since)
+                    controls.listReads++
+                    return controls.listEventsRead(since)
                 }
 
                 override suspend fun indicators(): Indicators = Indicators(emptyMap(), emptyMap())
@@ -103,7 +126,7 @@ class ForYouDestinationResolutionTest : AppFilesFixture() {
                         identity = identity,
                         dispatcher = dispatcher,
                         readDetail = chatService::threadDetail,
-                        authorized = { harness.workspaceAuthorized },
+                        authorized = { controls.workspaceAuthorized },
                         monotonicMillis = { testScheduler.currentTime },
                     )
                     .also { chatsStore.put("chats", it) }
@@ -112,7 +135,7 @@ class ForYouDestinationResolutionTest : AppFilesFixture() {
                         composerService,
                         journal,
                         identity,
-                        { harness.workspaceAuthorized },
+                        { controls.workspaceAuthorized },
                         {},
                         {},
                         sendActions = chats.composerSendActions(),
@@ -122,11 +145,11 @@ class ForYouDestinationResolutionTest : AppFilesFixture() {
                 ForYouModel(
                         service,
                         CompletableDeferred(WorkspaceForYouResponses(chats, composer)),
-                        { harness.workspaceAuthorized },
+                        { controls.workspaceAuthorized },
                         {},
                     )
                     .also { store.put("for-you", it) }
-            harness =
+            val harness =
                 Harness(
                     service = service,
                     model = model,
@@ -134,12 +157,7 @@ class ForYouDestinationResolutionTest : AppFilesFixture() {
                     composer = composer,
                     chatsStore = chatsStore,
                     savedDrafts = savedDrafts,
-                    listEventsRead = { since ->
-                        if (since == null) eventsPage(chatEventWire())
-                        else ChatEvents(emptyList(), false)
-                    },
-                    listReads = 0,
-                    workspaceAuthorized = true,
+                    controls = controls,
                 )
             runStep { chats.refresh() }
             assertEquals(listOf(CHAT_PERSONAL), chats.uiState.value.threads.map { it.id })
