@@ -83,9 +83,7 @@ durations for the top-level class and its nested classes. Review groups over
 **30 seconds** for a split even when they meet the case limit.
 
 Each JVM shard checks case counts in its JUnit XML and fails if any group exceeds
-the limit. It warns when an individual case exceeds five seconds. Compare
-equivalent runs before attributing a slow case to its body. The first case in
-a JVM to use an SDK and graphics mode may pay for sandbox initialization.
+the limit.
 
 Debug device CI assigns individual cases through `DeviceShardFilter`. It uses
 AndroidJUnitRunner's description hash by default and can move an expensive case

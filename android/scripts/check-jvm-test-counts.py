@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check JVM class size and flag slow cases in Gradle JUnit reports."""
+"""Check JVM class size using the JUnit XML in one or more test results directories."""
 
 from collections import Counter
 from pathlib import Path
@@ -8,20 +8,6 @@ from xml.parsers import expat
 
 
 MAX_CASES = 20
-TARGET_CASE_SECONDS = 5
-
-
-def warn_if_slow(attributes):
-    # A cold Robolectric sandbox can dominate the first case. Timing is advisory.
-    try:
-        seconds = float(attributes.get("time", 0))
-    except ValueError:
-        return
-    if seconds > TARGET_CASE_SECONDS:
-        case = ".".join(attributes[key] for key in ("classname", "name") if key in attributes)
-        # Parameterized display names are data in a GitHub Actions command.
-        case = case.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-        print(f"::warning::JVM case {case} took {seconds}s (target <= {TARGET_CASE_SECONDS}s)")
 
 
 def violations(*directories):
@@ -45,7 +31,6 @@ def violations(*directories):
                 class_name = attributes["classname"].split("$", 1)[0]
                 counts[class_name] += 1
                 directory_cases += 1
-                warn_if_slow(attributes)
 
         for report in sorted(directory_path.glob("TEST-*.xml")):
             parser = expat.ParserCreate()
