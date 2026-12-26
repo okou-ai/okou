@@ -255,6 +255,63 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
     }
 
     @Test
+    fun gmailApprovalRetriesOnlyTheChatFollowUpAfterDeliveryFails() {
+        gmailRead("inbox@example.org")
+        val firstSend = SuspendGate()
+        api.send = {
+            firstSend.hold()
+            throw ApiFailure.Network(IOException("chat offline"))
+        }
+        render { ElicitationActionCard(request) }
+        completeOnExit(firstSend.release) {
+            awaitCardText("Allow once").performClick()
+            compose.waitUntil(5_000) { firstSend.started.isCompleted }
+            val submitting =
+                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Submitting…")
+            unmergedNode(submitting).assertIsDisplayed()
+            text("Allow once").assertIsNotEnabled()
+            assertMissing("Tell Okou I approved")
+        }
+
+        await("Tell Okou I approved")
+        assertDisplayed("Gmail · inbox@example.org", "Couldn’t send the follow-up.")
+        assertMissing("Allow once", "Always", "Decline")
+        withHeldSend {
+            text("Tell Okou I approved").performClick()
+            awaitCardText("Sending…").assertIsNotEnabled()
+        }
+        await("Response submitted")
+        assertMissing("Tell Okou I approved", "Couldn’t send the follow-up.")
+        onIdle {
+            assertEquals(1, backend.answers.size)
+            assertEquals(2, api.writes.size)
+            assertEquals(request.requestId, api.writes.last().clientEventId)
+            assertEquals(api.writes.first(), api.writes.last())
+        }
+    }
+
+    @Test
+    fun workspaceResyncOffersToSendARefusalSavedOnAnotherDevice() {
+        switches.value = FeatureSwitchSnapshot(full = setOf("_googleOAuthRemediation"))
+        val cards = render { ElicitationActionCard(request) }
+        await("Always")
+        resync(cards) {
+            backend.onRead = { _, _ -> answeredMemberForm("Declined on web", refused = true) }
+        }
+        await("Tell Okou I declined")
+        assertDisplayedWithout("File access", "Allow once", "Always", "Don't allow")
+        onIdle { assertTrue(api.writes.isEmpty()) }
+
+        text("Tell Okou I declined").clickAndExpect { await("Response submitted") }
+        assertMissing("Tell Okou I declined")
+        onIdle {
+            assertTrue(backend.answers.isEmpty())
+            assertEquals("Declined on web", api.writes.single().prompt)
+            assertEquals(request.requestId, api.writes.single().clientEventId)
+        }
+    }
+
+    @Test
     fun loadFailureUsesSupportingColorAndRecoversOnResyncWithoutManualRetry() {
         backend.onRead = { _, _ -> throw httpError(503, retryAfter = 0L) }
         val cards = render { ElicitationActionCard(request) }

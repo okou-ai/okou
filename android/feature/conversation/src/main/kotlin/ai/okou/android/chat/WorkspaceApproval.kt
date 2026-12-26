@@ -127,13 +127,10 @@ fun McpElicitationPayload.workspaceApproval(
 internal fun WorkspaceApprovalCard(
     payload: McpElicitationPayload,
     approval: WorkspaceApproval,
-    state: ElicitationCardState,
-    showInput: Boolean,
-    enabled: Boolean,
     note: ActionStatusNote?,
     presentation: ConversationApprovalPresentation? = null,
     modifier: Modifier,
-    choose: (McpElicitationOption) -> Unit,
+    actions: @Composable () -> Unit,
 ) {
     ChatCardSurface(
         modifier.fillMaxWidth().conversationFrame().testTag("elicitation-action-card"),
@@ -163,7 +160,7 @@ internal fun WorkspaceApprovalCard(
                 )
             }
             if (note != null) ConversationActionNote(note)
-            if (showInput) WorkspaceApprovalButtons(approval, state, enabled, choose)
+            actions()
         }
     }
 }
@@ -316,7 +313,7 @@ private fun ApprovalButton(
 }
 
 @Composable
-private fun WorkspaceApprovalButtons(
+internal fun WorkspaceApprovalButtons(
     approval: WorkspaceApproval,
     state: ElicitationCardState,
     enabled: Boolean,

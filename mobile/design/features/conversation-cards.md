@@ -522,6 +522,11 @@ skips it; expired or mismatched requests show `Action unavailable`).
 ### Platform differences (MCP form elicitation requests)
 
 - **Android:**
+  - On Gmail and other Google Workspace approvals, keep the summary visible
+    and show progress on the selected button through the first chat send.
+    If delivery fails or another device saved the decision without a chat
+    receipt, replace the choices with the saved-decision action. Show
+    `Sending…` on that button while sending and remove it on receipt.
   - Shows the `250ms` delayed skeleton during loading on inline and
     member-confirmation cards (multi-field form summary cards keep their fixed
     summary height immediately while disabled with `Checking request…`), and
@@ -785,6 +790,10 @@ and a primary filled `Choose file` button:
   - Verify that a single or batch firewall confirmation sends a requested
     follow-up once. Check that revocation during a save blocks the message
     and that retrying a failed send leaves valid permissions untouched.
+  - Fail chat delivery after a Gmail approval and restore a Google Workspace
+    refusal from another device. Verify each card sends the saved decision
+    only on tap, never asks for another answer and shows `Response submitted`
+    after successful delivery.
   - Verify streaming bare URL boundary holding, `message-circle` inline chat
     chips (chat, run, and message anchors), and universal `Action unavailable`
     fallback cards with wrapper/quote-border stripping; check that workflow
