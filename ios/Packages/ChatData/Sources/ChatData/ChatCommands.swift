@@ -46,8 +46,7 @@ public actor ChatCommands {
 
   public func createThread(
     modelSelection: ChatModelSelection? = nil,
-    reasoningEffort: String? = nil, composerOptions: ChatComposerOptions? = nil,
-    projectID: String? = nil,
+    reasoningEffort: String? = nil, projectID: String? = nil,
     clientThreadID: String = UUID().uuidString
   ) async throws -> ChatThread {
     let selection = try await newThreadSelection(modelSelection, reasoningEffort: reasoningEffort)
@@ -132,9 +131,8 @@ public actor ChatCommands {
   }
 
   /// Like Web, a message carries no model settings: the chat's saved model, effort and Fast
-  /// setting apply, and the member default changes only through `saveDefault`. It carries
-  /// Computer Use or cloud browser access only for an explicit `computerAccess` choice;
-  /// otherwise the chat keeps its saved access.
+  /// setting apply, and the member default changes only through `saveDefault`. Only a
+  /// supplied first-send choice adds computer access fields to the message.
   public func send(
     threadID: String, text: String, attachments: [ChatAttachment] = [],
     document: ChatDraftDocument? = nil,
@@ -448,7 +446,6 @@ public actor ChatCommands {
       try container.encode(userMessage, forKey: .userMessage)
       try container.encode(hasTextContent, forKey: .hasTextContent)
       try container.encodeIfPresent(sourceRunId, forKey: .sourceRunId)
-      // An omitted pair keeps the chat's saved access; explicit null clears the host.
       if let computerAccess {
         try container.encode(computerAccess.computerUseHostId, forKey: .computerUseHostId)
         try container.encode(computerAccess.cloudBrowserEnabled, forKey: .cloudBrowserEnabled)

@@ -27,6 +27,39 @@ final class AccountEntitlementTests: XCTestCase {
     XCTAssertFalse(config.canUseFast(changed))
   }
 
+  func testThreadSelectionAndConnectorAccessWithOnlyChatMetadata() async throws {
+    let api = ChatHTTPFixture.api { request in
+      try request.require("GET", "/api/chat-threads/\(fixtureThread)/metadata")
+      return .init(
+        body: """
+          {"id":"\(fixtureThread)","title":"Trip","selectedModel":"codex-model",
+          "modelSettings":{"codex-model":{"effort":"high"}},"serviceTier":"priority",
+          "pinnedAt":null,"archived":false,"hidden":false,"muted":false,"workspace":null}
+          """)
+    }
+    let models = ChatModelService(client: api.client)
+    let selection = try await models.selection(threadID: fixtureThread)
+    XCTAssertEqual(selection.model, "codex-model")
+    XCTAssertEqual(selection.serviceTier, "priority")
+    XCTAssertEqual(selection.modelSettings["codex-model"]?.effort, "high")
+    try await ChatComposerAccess(client: api.client).validate(threadID: fixtureThread)
+  }
+
+  func testUnavailableThreadCannotAuthorizeConnectorChanges() async throws {
+    for status in [403, 404] {
+      let api = ChatHTTPFixture.api { request in
+        try request.require("GET", "/api/chat-threads/\(fixtureThread)/metadata")
+        return try .accessFailure(status, message: "Chat unavailable")
+      }
+      do {
+        try await ChatComposerAccess(client: api.client).validate(threadID: fixtureThread)
+        XCTFail("An unavailable chat passed validation")
+      } catch let error as APIClientError {
+        XCTAssertEqual(error.statusCode, status)
+      }
+    }
+  }
+
   func testUpdatingOneChatDoesNotChangeTheNextChatsDefaults() async throws {
     let trace = RequestEvidence()
     let api = trace.server { req in

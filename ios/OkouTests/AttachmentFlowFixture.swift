@@ -386,6 +386,7 @@ final class AttachmentFlowFixture: Sendable {
 
   struct Message: Codable {
     let clientEventId: String
+    let cloudBrowserEnabled: Bool?
     let hasTextContent: Bool
     let userMessage: Document
     struct Document: Codable {

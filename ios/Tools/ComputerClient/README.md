@@ -10,7 +10,9 @@ Only computers advertising Tunnel v3 and service sessions can open a viewer. The
 
 ## Device acceptance
 
-Check a new and an existing chat. Type `@` and select a computer to add it to the draft. Open the leading Add button and check that the connector tools still offer Cloud browser. Computers appears directly below Connectors, before Clear draft. Open it, confirm the same directory as in Settings → Connections, and close it to return to the unchanged draft. Starting Picture in Picture from this entry should also return to chat.
+In a new chat, open Add → Connectors. Change the Cloud Browser toggle in a workspace with browser access and reopen the sheet to check that the draft keeps the choice. In an existing chat, check that the same row shows workspace availability as read-only text. Verify that an in-message browser request still requires approval.
+
+In both chats, type `@` and select a computer to add it to the draft. Open the leading Add button. Computers appears directly below Connectors, before Clear draft. Open it, confirm the same directory as in Settings → Connections, and close it to return to the unchanged draft. Starting Picture in Picture from this entry should also return to chat.
 
 From Settings → Computers, use a disposable computer registered with verified V3 presence. Confirm that launching the app and displaying the directory do not request Local Network access. Repeat with Terminal. Test a direct connection and repeat with Local Network access denied and an authorized relay available. Confirm a routeless connection fails without opening a WebView. Verify both H.264 and HEVC, the first changing frames, and disconnecting with a static image.
 

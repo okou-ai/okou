@@ -48,11 +48,13 @@ final class StartingAChatTests: XCTestCase {
     let service = AttachmentFlowFixture()
     let app = await open(service)
     app.startNewChat(projectID: storeThreadID)
+    app.newModelSelection.connectors.setDraftCloudBrowserEnabled(true)
     app.newComposer.text = "meeting"
     await app.sendNewChat()
     let sent = try XCTUnwrap(service.state.value.withLock { $0.accepted.first?.message })
     XCTAssertNil(sent.clientThreadId)
     XCTAssertEqual(sent.threadId, AttachmentFlowFixture.threadID)
+    XCTAssertEqual(try service.sentMessages().first?.cloudBrowserEnabled, true)
     XCTAssertEqual(app.selectedConversation?.thread.projectId, storeThreadID)
     XCTAssertEqual(service.state.value.withLock { $0.creations }, 1)
   }
@@ -114,13 +116,15 @@ final class StartingAChatTests: XCTestCase {
   func testExplicitRetryPublishesTheSavedFirstMessageWithItsOriginalIdentity() async throws {
     let service = AttachmentFlowFixture(failSend: true)
     let app = await open(service)
+    app.newModelSelection.connectors.setDraftCloudBrowserEnabled(false)
     app.newComposer.text = "first"
     await app.sendNewChat()
     let saved = try XCTUnwrap(app.shell.firstInput)
     await app.checkFirstInput(retry: true)
     XCTAssertEqual(app.selectedThreadID, saved.request.threadID)
-    XCTAssertEqual(
-      try service.sentMessages().map(\.clientEventId), [saved.message.id, saved.message.id])
+    let messages = try service.sentMessages()
+    XCTAssertEqual(messages.map(\.clientEventId), [saved.message.id, saved.message.id])
+    XCTAssertEqual(messages.map(\.cloudBrowserEnabled), [false, false])
     XCTAssertEqual(service.state.value.withLock { $0.accepted.count }, 1)
   }
 

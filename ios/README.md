@@ -85,19 +85,21 @@ before continuing the conversation. The composer uses a combined send/stop
 control: a nonempty draft can be sent while work is active, and the empty-draft
 control can stop active work.
 
-Sending preserves the conversation's confirmed connector account choices and
-Cloud Browser / Computer Use selection. The same conversation shares these
-settings with the PWA. Each account inherits its saved default enablement or has
-an explicit conversation override, and
-the conversation selects one enabled current account. Connector permissions belong
-to the current user and connector across conversations and accounts. Supported
-connectors expose permissions even when all saved accounts are disabled. Remote
-host overrides belong to the conversation.
-New-chat account and host choices remain with the workspace composer until the
-first message creates a conversation. Account overrides and current
-choices are saved before the first message; a failed initialization retains the
-draft for ordinary retry. An uncertain settings write requires fresh
-readback before another message can be sent.
+Sending preserves the conversation's confirmed connector account choices.
+The same conversation shares these settings with the PWA. Each account uses
+its saved default unless the conversation overrides it. The conversation
+selects one enabled account. Connector permissions belong to the current user
+and connector across conversations and accounts. Supported connectors expose
+permissions even when all saved accounts are disabled.
+New-chat account choices remain with the workspace composer until the first
+message creates a conversation. Account overrides and current choices are
+saved before the first message. A failed initialization retains the draft
+for ordinary retry. An uncertain settings write requires fresh readback
+before another message can be sent.
+
+In a new chat, the composer keeps the Cloud Browser choice for the first
+message. In an existing chat, Connectors shows whether the workspace supports
+Cloud Browser. Users approve browser requests on the message card.
 
 ## Local setup
 
