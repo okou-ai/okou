@@ -72,7 +72,6 @@ struct ConversationRowProjection {
     if window.hasEarlierMessages {
       result.append(.earlier)
     }
-    var answerForUsage: ChatMessage?
     for (index, item) in items.enumerated() {
       let continuesGroup = index > 0 && continues(item, after: items[index - 1])
       let spacing: CGFloat = index == 0 ? 20 : (continuesGroup ? 8 : 24)
@@ -100,51 +99,44 @@ struct ConversationRowProjection {
         }
         let pendingRetry = transcript.pending.first { $0.id == message.id }?.needsRetry
         let showsActions = !isWorkHistory && pendingRetry == nil && endsTurn(at: index, in: items)
-        if showsActions, let runID = message.runID,
-          items.dropFirst(index + 1).first == .usage(runID: runID)
-        {
-          answerForUsage = message
-        }
         result.append(
           .message(
             message, showsAvatar: !continuesGroup, topSpacing: spacing,
             pendingRetry: pendingRetry,
             isSending: pendingRetry == true && isSending, isWorkHistory: isWorkHistory,
-            showsActions: showsActions && answerForUsage == nil,
+            actions: showsActions ? .inline : .none,
             collapsedWorkSources: collapsedWorkSources)
         )
       case .usage(let runID):
+        var answerForUsage: ChatMessage?
         var insertion = result.endIndex
-        if answerForUsage == nil {
-          while insertion > 0 {
-            switch result[insertion - 1] {
-            case .failure(let status, _, _, _) where status.runID == runID:
-              insertion -= 1
-              continue
-            case .message(let status, _, _, _, _, _, _, _)
-            where status.isCancelled && status.runID == runID:
-              insertion -= 1
-              continue
-            default: break
-            }
-            break
+        while insertion > 0 {
+          switch result[insertion - 1] {
+          case .failure(let status, _, _, _) where status.runID == runID:
+            insertion -= 1
+            continue
+          case .message(let status, _, _, _, _, _, _, _)
+          where status.isCancelled && status.runID == runID:
+            insertion -= 1
+            continue
+          default: break
           }
-          if insertion > 0, insertion < result.endIndex,
-            case .message(
-              let answer, let avatar, let spacing, let retry, let sending, false, true, let sources) =
-              result[insertion - 1], answer.runID == runID
-          {
-            answerForUsage = answer
-            result[insertion - 1] = .message(
-              answer, showsAvatar: avatar, topSpacing: spacing, pendingRetry: retry,
-              isSending: sending, isWorkHistory: false, showsActions: false,
-              collapsedWorkSources: sources)
-          } else {
-            insertion = result.endIndex
-          }
+          break
+        }
+        if insertion > 0,
+          case .message(
+            let answer, let avatar, let spacing, let retry, let sending, false, .inline, let sources
+          ) = result[insertion - 1], answer.runID == runID
+        {
+          answerForUsage = answer
+          result[insertion - 1] = .message(
+            answer, showsAvatar: avatar, topSpacing: spacing, pendingRetry: retry,
+            isSending: sending, isWorkHistory: false, actions: .usageRow,
+            collapsedWorkSources: sources)
+        } else {
+          insertion = result.endIndex
         }
         result.insert(.usage(runID: runID, actionsFor: answerForUsage), at: insertion)
-        answerForUsage = nil
       }
     }
     // Text still streaming from the running run, until its durable event takes the same id.

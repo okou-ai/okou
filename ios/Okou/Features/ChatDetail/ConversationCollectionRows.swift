@@ -28,13 +28,19 @@ struct ConversationCollectionRow: Equatable, Identifiable {
       && imageContinuations == other.imageContinuations
   }
 
+  enum ActionPlacement: Equatable {
+    case none
+    case inline
+    case usageRow
+  }
+
   enum Content: Equatable {
     case dateDivider(before: String, label: String)
     case earlier
     case share(ChatShareGroup, topSpacing: CGFloat)
     case message(
       ChatMessage, showsAvatar: Bool, topSpacing: CGFloat, pendingRetry: Bool?, isSending: Bool,
-      isWorkHistory: Bool = false, showsActions: Bool = false,
+      isWorkHistory: Bool = false, actions: ActionPlacement = .none,
       collapsedWorkSources: [String] = [])
     case work(ChatWorkSection, expanded: Bool, showsAvatar: Bool, topSpacing: CGFloat)
     case footer(ChatExecutionState, showsAvatar: Bool)
@@ -87,7 +93,7 @@ struct ConversationCollectionRow: Equatable, Identifiable {
     case .message(_, _, let spacing, _, _, _, _, _), .work(_, _, _, let spacing),
       .failure(_, _, _, let spacing), .share(_, let spacing):
       spacing
-    case .usage(_, let answer): answer == nil ? 0 : OkouSpace.sm
+    case .usage: 0
     case .dateDivider, .earlier, .footer, .finished, .question: nil
     }
   }
