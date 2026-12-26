@@ -1415,6 +1415,8 @@ class MailDraftModel(
         error: ApiFailure,
     ) {
         val unavailable = error.isMailDraftUnavailable()
+        val sessionFailure = error.isWorkspaceSessionFailure()
+        if (unavailable || sessionFailure) batchReads[batchId]?.request?.cancel()
         if (unavailable) {
             reviewedSend.close(batchId = batchId)
             batchEntries.update {
@@ -1433,7 +1435,7 @@ class MailDraftModel(
             markUndeliveredBatchReviewMembersFailed(
                 batchId,
                 deliveredLowercase,
-                clearCached = error.isWorkspaceSessionFailure(),
+                clearCached = sessionFailure,
             )
         }
         report(error)

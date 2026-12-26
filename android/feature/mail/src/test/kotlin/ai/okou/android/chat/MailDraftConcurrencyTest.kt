@@ -4,6 +4,7 @@ import ai.okou.android.api.*
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.flow
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -111,8 +112,7 @@ class MailDraftConcurrencyTest {
         }
     }
 
-    @Test
-    fun resyncWhileWaitingForReadPermitsIsCoveredByTheFirstDispatch() = mailTest {
+    private suspend fun MailTestScope.holdReadPermits(): CompletableDeferred<Unit> {
         val heldIds = List(4) { "held-$it" }
         val release = CompletableDeferred<Unit>()
         fixture.onGet = { id ->
@@ -120,14 +120,50 @@ class MailDraftConcurrencyTest {
             mailDraft()
         }
         step { model.activate(heldIds) }
+        assertEquals(heldIds, fixture.reads)
+        return release
+    }
+
+    @Test
+    fun resyncWhileWaitingForReadPermitsIsCoveredByTheFirstDispatch() = mailTest {
+        val release = holdReadPermits()
         activateWithBatch(firstMailId)
         resync()
-        assertEquals(heldIds, fixture.reads)
-        assertTrue(fixture.batchReads.isEmpty())
+        assertEquals(4 to 0, readCounts())
 
         idle { release.complete(Unit) }
         assertEquals(1, fixture.reads.count { it == firstMailId })
         assertEquals(listOf(mailBatchId), fixture.batchReads)
+    }
+
+    @Test
+    fun reviewAccessLossCancelsTheBatchRefreshWaitingForAPermit() {
+        for (failure in listOf(httpError(403), httpError(401))) {
+            mailTest {
+                val denied = CompletableDeferred<Unit>()
+                fixture.onSessionFailure = {}
+                fixture.reviewStreamHandler = {
+                    flow {
+                        denied.await()
+                        throw failure
+                    }
+                }
+                step { model.activateBatch(mailBatchId, reviewing = true) }
+                val release = holdReadPermits()
+                step { fixture.emitDraftChange(firstMailId) }
+                assertEquals(4 to 1, readCounts())
+                step { denied.complete(Unit) }
+                idle { release.complete(Unit) }
+
+                assertEquals(failure.message, listOf(mailBatchId), fixture.batchReads)
+                if (failure.status == 403) {
+                    assertTrue(model.isBatchUnavailable(mailBatchId))
+                    assertNull(model.batches.value.getValue(mailBatchId).batch)
+                } else {
+                    assertEquals(listOf(failure), fixture.sessionFailures)
+                }
+            }
+        }
     }
 
     @Test
