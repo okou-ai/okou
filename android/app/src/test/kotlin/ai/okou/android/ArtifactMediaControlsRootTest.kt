@@ -36,6 +36,8 @@ import org.junit.Assert.*
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+// Use native font metrics for layout and a single Robolectric graphics mode across the fixture.
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "en-rUS-w800dp-h800dp")
 internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
 
@@ -357,22 +359,18 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
     }
 
     @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun hourLongVideoKeepsItsFrameAndCountAt480dp() =
         assertStableVideoLayout(480.dp, 1f, 3_723_000L, "1:02:03")
 
     @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun shortVideoKeepsItsFrameAndCountAt480dp() =
         assertStableVideoLayout(480.dp, 1f, 154_000L, "2:34")
 
     @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun largeTextReservesTheThirdRowBeforePlay() =
         assertStableVideoLayout(320.dp, 2f, 3_723_000L, "1:02:03")
 
     @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun wideVideoKeepsItsSingleRowSliderAndCount() =
         assertStableVideoLayout(720.dp, 1f, 3_723_000L, "1:02:03")
 
