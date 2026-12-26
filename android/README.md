@@ -779,6 +779,7 @@ pnpm --dir scripts/theme install --frozen-lockfile --ignore-scripts
 node scripts/theme/generate.mjs --check
 python3 scripts/gradle.test.py
 python3 scripts/ci-changed.test.py
+python3 scripts/ci-reuse.test.py
 ```
 
 The APK is `app/build/outputs/apk/debug/app-debug.apk`. Install and launch on an
@@ -1058,7 +1059,7 @@ miss, probe error, Rust/NDK change, or fork/Dependabot PR, `node` runs
 `android-node.yml` and downstream jobs download its `node-jni-*` artifacts as
 before. `ci-gate-android` accepts `node=skipped` strictly when `detect` proved
 a 3-ABI R2 hit with a valid 64-hex digest and all downstream jobs succeeded
-(or when checks are unneeded / bypassed). Device shards, Release smoke, Play,
+(or when checks are unneeded, bypassed, or reused). Device shards, Release smoke, Play,
 captures and signed builds pass the merged directory to Gradle
 via `okouNodeJniDir`. Gradle checks all three libraries during variant
 configuration. Only `arm64-v8a` libraries go into the Release APK.
@@ -1107,6 +1108,43 @@ uploads the unsigned APK and compressed R8 map for one day.
 The final `ci-gate-android` check always reports an aggregate result. It requires
 successful change detection and every selected job to pass. Cancellation,
 failure or an unexpected skip fails the gate.
+
+### Verified `merge_group` Tree-Hash Reuse
+
+On non-release `merge_group` runs targeting `refs/heads/main` (when Android checks are
+needed and `CI_BYPASS_ANDROID_TEST` is inactive), `detect` runs
+`android/scripts/ci-reuse.py resolve` to avoid repeating the full Android build and test
+suite when the merge-group Android input tree is byte-identical to a recently verified
+trusted run:
+
+- **Input-tree fingerprint**: `ci-reuse.py` hashes Git tree object metadata (`path`,
+  `mode`, blob OID from `git ls-tree -r -z`, without checking out blobs) across every
+  path watched by `android/scripts/ci-changed.sh` plus the workflow, action, and Cargo
+  inputs directly executed by `.github/workflows/android.yml` and
+  `.github/workflows/android-node.yml` (`.github/actions/detect-release`,
+  `.github/actions/setup-r2-sccache`, `.github/scripts/report-sccache-stats.sh`,
+  `.cargo`, `crates/.cargo`). Case-insensitive Markdown files under `android/` and
+  `ios/Okou/Resources/Fonts/` are excluded; symlinks and non-blob entries fail closed.
+  Any 1-byte or file-mode change in a watched file changes the hash and runs full checks.
+- **Receipt publication**: After a real full, non-bypassed, non-reused, trusted
+  (`okou-ai/okou`, same-repo, non-Dependabot, `main`-targeted `pull_request` or
+  `merge_group`) run passes both `Validate CI results` and
+  `Verify complete Debug device coverage`, `ci-gate-android` uploads a 7-day raw JSON
+  receipt artifact (`android-ci-receipt-<inputTreeSha256>.json`, `archive: false`).
+  Reused runs never emit receipts, preventing transitive reuse chains.
+- **Strict verification & fail-closed boundary**: `detect` looks up matching non-expired
+  receipt artifacts, verifies exact byte length and SHA-256 digest, independently queries
+  the producing `.github/workflows/android.yml` run attempt and all jobs/steps via GitHub
+  API, rejects forks, `dependabot[bot]` actors/branches/commits, bypassed or reused runs,
+  and non-passing jobs/shards, verifies commit provenance (exact `head_sha` for
+  `merge_group`, or a 2-parent merge commit `[main_ancestor, run.head_sha]` for
+  `pull_request`), recomputes the Git tree hash on the candidate commit via blobless
+  fetch, and requires `Verify dependency discovery with shallow history` when
+  `shallow-discovery` is active. Any API error, timeout, or mismatch falls back to
+  running full Android CI. `pull_request`, release `merge_group`
+  (`android-release == true`), `push: main`, and `workflow_dispatch` never skip checks
+  via reuse, and `ci-gate-android` strictly rejects invalid reuse states or metadata.
+
 Emulator functional evidence does not establish OEM
 input-method behavior or physical-device startup budgets.
 
