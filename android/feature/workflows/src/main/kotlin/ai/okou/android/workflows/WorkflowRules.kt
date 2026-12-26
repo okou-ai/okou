@@ -163,25 +163,22 @@ internal fun WorkflowDetail.canManageAutomation(ruleId: String): Boolean = autom
     it.id == ruleId && it.official == null
 }
 
-internal fun WorkflowDetail.canEdit(
-    editor: WorkflowEdit,
-    contentEditable: Boolean = canManage,
-): Boolean =
-    when (editor) {
+internal fun WorkflowState.canEdit(editor: WorkflowEdit): Boolean {
+    val detail = detail ?: return false
+    return when (editor) {
         is WorkflowEdit.Instructions -> contentEditable
-        is WorkflowEdit.File -> contentEditable && completeFiles() != null
-        is WorkflowEdit.Rule -> editor.id?.let(::canManageAutomation) ?: canAddAutomation
+        is WorkflowEdit.File -> contentEditable && filesComplete
+        is WorkflowEdit.Rule ->
+            editor.id?.let(detail::canManageAutomation) ?: detail.canAddAutomation
     }
+}
 
 // Both the editor and the write boundary evaluate the draft against the current detail.
-internal class WorkflowEditStatus(
-    state: WorkflowState,
-    detail: WorkflowDetail,
-    draft: WorkflowEdit,
-) {
+internal class WorkflowEditStatus(state: WorkflowState, draft: WorkflowEdit) {
+    val detail = checkNotNull(state.detail)
     private val file = draft as? WorkflowEdit.File
     private val files = detail.files.orEmpty()
-    val available = !state.writing && detail.canEdit(draft, state.contentEditable)
+    val available = !state.writing && state.canEdit(draft)
     val pathError = file?.let { workflowPathError(it.path, files) }
     val fitsLimits = file == null || file.fitsFileLimits(files)
     val replacement = file?.replacementIn(detail)

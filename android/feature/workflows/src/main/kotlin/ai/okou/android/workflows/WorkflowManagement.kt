@@ -25,7 +25,6 @@ import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant1
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant2
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant3
-import ai.okou.android.api.generated.workflows.WorkflowDetail
 import ai.okou.android.api.parseApiTimestampMillis
 import ai.okou.android.collectFocusedSelection
 import ai.okou.android.core.ui.R as UiR
@@ -467,7 +466,6 @@ private fun workflowTimestamp(time: String, zone: ZoneId?): String {
 
 @Composable
 internal fun WorkflowEditor(
-    detail: WorkflowDetail,
     editing: WorkflowEditSession,
     state: WorkflowState,
     model: WorkflowModel,
@@ -494,7 +492,8 @@ internal fun WorkflowEditor(
             deadline <= rememberExpiryClock(listOf(deadline), now) -> R.string.workflow_future_time
             else -> null
         }
-    val status = WorkflowEditStatus(state, detail, editor)
+    val status = WorkflowEditStatus(state, editor)
+    val detail = status.detail
     val available = status.available
     val file = editor as? WorkflowEdit.File
     val readOnly = state.viewingFile
@@ -649,7 +648,7 @@ internal fun WorkflowEditor(
                                         MaterialTheme.colorScheme.onSurfaceVariant
                                     else MaterialTheme.colorScheme.error,
                             )
-                            if (detail.completeFiles() == null)
+                            if (!state.filesComplete)
                                 WorkflowNotice(R.string.workflow_files_missing)
                         }
                     }

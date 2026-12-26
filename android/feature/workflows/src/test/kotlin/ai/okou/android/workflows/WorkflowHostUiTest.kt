@@ -520,7 +520,6 @@ class WorkflowHostUiTest {
     }
 
     private fun mountEditor(
-        detail: WorkflowDetail,
         editing: WorkflowEditSession,
         model: WorkflowModel,
         now: () -> Instant = Clock.System::now,
@@ -528,7 +527,6 @@ class WorkflowHostUiTest {
     ) = compose.setContent {
         OkouTheme {
             WorkflowEditor(
-                detail = detail,
                 editing = editing,
                 state = state(),
                 model = model,
@@ -558,7 +556,7 @@ class WorkflowHostUiTest {
         val editing = WorkflowEditSession.File(WorkflowEdit.File(file))
         val pending = WorkflowState().copy(detail = detail, editing = editing)
         val state = mutableStateOf(pending)
-        mountEditor(detail, editing, model) { state.value }
+        mountEditor(editing, model) { state.value }
         val save = compose.onNodeWithTag("workflow_save")
         val field = compose.onNodeWithContentDescription("File content")
         compose.onNodeWithText(file.content).assertIsDisplayed()
@@ -611,7 +609,8 @@ class WorkflowHostUiTest {
         var now = deadline - 2.seconds
         val fields = ScheduleFields("UTC", RuleFrequency.Once, date = LocalDate.of(2099, 4, 1))
         val editing = WorkflowEditSession.Rule(WorkflowEdit.Rule(null, RuleFields(fields)))
-        mountEditor(testWorkflowDetail(), editing, model, now = { now }) { WorkflowState() }
+        val state = WorkflowState().copy(detail = testWorkflowDetail())
+        mountEditor(editing, model, now = { now }) { state }
         val save = compose.onNodeWithTag("workflow_save")
         save.assertIsEnabled()
         now = deadline
@@ -637,7 +636,8 @@ class WorkflowHostUiTest {
         val rule = WorkflowEdit.Rule(id = null, original = RuleFields(ScheduleFields("UTC")))
         val editing = WorkflowEditSession.Rule(rule)
         val writing = mutableStateOf(false)
-        mountEditor(detail, editing, model) { WorkflowState().copy(writing = writing.value) }
+        val state = WorkflowState().copy(detail = detail)
+        mountEditor(editing, model) { state.copy(writing = writing.value) }
         compose.onNodeWithText("09:00").performClick()
         val picker = compose.onNode(isDialog())
         picker.assertIsDisplayed()

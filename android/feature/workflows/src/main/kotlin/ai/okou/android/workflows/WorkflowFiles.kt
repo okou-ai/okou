@@ -83,9 +83,14 @@ internal fun WorkflowEdit.File.fitsFileLimits(files: List<WorkflowDetailFilesIte
     return count <= MAX_WORKFLOW_FILES && bytes <= remaining
 }
 
+internal fun WorkflowDetail.completeFiles() = completeWorkflowFiles(files, fileContents)
+
 // The API replaces all attachments. A metadata-only response must never empty a bundle.
-internal fun WorkflowDetail.completeFiles(): List<WorkflowDetailFileContentsItem>? {
-    val metadata = files ?: return null
+internal fun completeWorkflowFiles(
+    metadata: List<WorkflowDetailFilesItem>?,
+    fileContents: List<WorkflowDetailFileContentsItem>?,
+): List<WorkflowDetailFileContentsItem>? {
+    if (metadata == null) return null
     val bodies = fileContents.orEmpty()
     if (bodies.size != metadata.size) return null
     val paths = bodies.mapTo(mutableSetOf()) { it.path }
