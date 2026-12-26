@@ -1319,6 +1319,27 @@ async fn fs_search_requires_a_readable_workspace_even_on_a_cache_hit() {
 }
 
 #[tokio::test]
+async fn fs_upload_does_not_replace_a_different_file_on_invalid_utf8() {
+    let node = start_node().await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("note\u{fffd} +");
+    std::fs::write(&path, "previous").unwrap();
+    let root = dir.path().display();
+    let request =
+        format!("PUT /v1/fs/write?path={root}/note%FF+%2B HTTP/1.1\r\nContent-Length: 0\r\n\r\n");
+    let response = service_http(&node, "svc:fs", &request).await;
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "previous",
+        "{response}"
+    );
+    assert!(response.starts_with("HTTP/1.1 400"), "{response}");
+    let request = format!("GET /v1/fs/read?path={root}/note%EF%BF%BD+%2B HTTP/1.1\r\n\r\n");
+    let read = service_http(&node, "svc:fs", &request).await;
+    assert!(read.ends_with("\r\n\r\nprevious"), "{read}");
+}
+
+#[tokio::test]
 async fn fs_write_then_ranged_read_round_trips_a_long_filename() {
     let node = start_node().await;
     let dir = tempfile::tempdir().unwrap();

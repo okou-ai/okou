@@ -136,6 +136,7 @@ netlink-proto = { version = "0.14", default-features = false }
 nix = { version = "0.32", default-features = false }
 noq-proto = { version = "1.7", default-features = false }
 nucleo-matcher = { version = "0.3", default-features = false }
+percent-encoding = { version = "2", default-features = false }
 pin-project-lite = { version = "0.2", default-features = false }
 plist = { version = "1", default-features = false }
 proc-macro2 = { version = "1", default-features = false }

@@ -141,7 +141,11 @@ fn scan_with_walker(root: &Path, max_files: usize) -> Arc<Snapshot> {
                 truncated = true;
                 break;
             }
-            files.push(relative.to_string_lossy().into_owned());
+            if let Some(path) = relative.to_str() {
+                files.push(path.to_owned());
+            } else {
+                truncated = true;
+            }
         }
     }
     Snapshot::from_files(files, truncated)
@@ -283,11 +287,13 @@ mod tests {
             (".gitignore", "*.log"),
             ("out.log", ""),
             (".hidden", ""),
+            ("caf\u{FFFD}.txt", ""),
             ("last.txt", ""),
             ("中文测试.md", ""),
         ] {
             std::fs::write(dir.path().join(name), text).unwrap();
         }
+        // Lossy decoding would report the real U+FFFD name twice.
         std::fs::write(
             dir.path().join(std::ffi::OsStr::from_bytes(b"caf\xe9.txt")),
             "",
@@ -295,6 +301,7 @@ mod tests {
         .unwrap();
         let index = Arc::new(WorkspaceFileIndex::new(100, 5));
         let result = index.search(dir.path(), "", 100).await;
+        assert!(result.truncated);
         assert_eq!(
             result.items,
             vec![

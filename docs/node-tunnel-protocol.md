@@ -684,9 +684,11 @@ each path and enforces the current folder grant.
 
 For list, search, read and write, use `/`, `~`, `~/` or a path starting with
 `/` or `~/` followed by nonempty components. List and search accept one trailing
-slash on a directory. Names retain their whitespace. Paths cannot contain
-NUL or the components `.` and `..`. Storage-specific name and depth
-constraints still apply. Invalid paths and wrong entry types return
+slash on a directory. Names retain their whitespace. Decoded paths must be
+valid UTF-8 and cannot contain NUL or the components `.` and `..`. A picker
+or search skips names it cannot represent as UTF-8 and marks the scan
+incomplete. Storage-specific name and depth constraints still apply.
+Invalid paths and wrong entry types return
 `400 bad_request`. Missing entries return `404 not_found`, denied access
 `403 permission_denied` and ambiguous names `409 conflict`. An unsupported
 file operation returns `405 bad_request`. The Android virtual root has no file

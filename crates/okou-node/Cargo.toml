@@ -29,6 +29,7 @@ iroh = { workspace = true, features = ["tls-aws-lc-rs", "fast-apple-datapath"] }
 iroh-relay = { workspace = true, optional = true, features = ["server"] }
 jsonwebtoken = { workspace = true, features = ["aws_lc_rs"] }
 libc = { workspace = true, features = ["std"] }
+percent-encoding = { workspace = true, features = ["alloc"] }
 reqwest = { workspace = true, features = ["http2", "json", "rustls"] }
 rustix = { workspace = true, features = ["fs", "std"] }
 rustls = { workspace = true, features = ["aws_lc_rs"] }

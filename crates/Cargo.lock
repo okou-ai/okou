@@ -3739,6 +3739,7 @@ dependencies = [
  "nix",
  "noq-proto",
  "nucleo-matcher",
+ "percent-encoding",
  "plist",
  "raw-http-test-support",
  "rcgen",

@@ -74,6 +74,20 @@
     ]
   },
   {
+    "request": "PUT /v1/fs/write?path={root}/note%FF HTTP/1.1\r\nContent-Length: 0\r\n\r\n",
+    "status": 400,
+    "contains": [
+      "\"bad_request\""
+    ]
+  },
+  {
+    "request": "GET /v1/fs/search?workspace={root}/%FF HTTP/1.1\r\n\r\n",
+    "status": 400,
+    "contains": [
+      "\"bad_request\""
+    ]
+  },
+  {
     "request": "DELETE /v1/fs/write?path={root}/note HTTP/1.1\r\n\r\n",
     "status": 405,
     "contains": [

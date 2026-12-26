@@ -91,6 +91,12 @@ impl DirectoryBrowser {
 
     #[cfg(any(test, not(target_os = "android")))]
     pub(crate) fn list(&self, mut path: PathBuf) -> io::Result<Value> {
+        fn wire_path(path: PathBuf) -> io::Result<String> {
+            path.into_os_string().into_string().map_err(|_| {
+                io::Error::new(io::ErrorKind::InvalidData, "Directory path is not UTF-8")
+            })
+        }
+
         // A configured home (unlike a wire address) can contain "..".
         // Resolve just that prefix so paths stay usable and links below
         // home keep their names in the picker.
@@ -130,12 +136,12 @@ impl DirectoryBrowser {
             };
             directories.push(Directory {
                 name,
-                path: entry.path().to_string_lossy().into_owned(),
+                path: wire_path(entry.path())?,
             });
         }
         Ok(DirectoryListing {
-            path: path.to_string_lossy().into_owned(),
-            home_path: home.to_string_lossy().into_owned(),
+            path: wire_path(path)?,
+            home_path: wire_path(home)?,
             directories,
             truncated,
         }

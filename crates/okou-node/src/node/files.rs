@@ -11,6 +11,7 @@ use hyper::{
     Method, StatusCode,
     header::{self, HeaderValue},
 };
+use percent_encoding::percent_decode_str;
 use serde_json::Value;
 
 use super::http::{self, Request, Response, ResponseBody};
@@ -94,18 +95,16 @@ pub async fn handle(req: Request, backend: impl Backend) -> Response {
 
 async fn dispatch<B: Backend>(req: Request, backend: B) -> Result<Response> {
     let uri = req.uri();
-    let path = || address(http::query_param(uri, "path").unwrap_or_default());
+    let file_path = || address(path_parameter(uri, "path")?);
     match (req.method(), uri.path()) {
         (&Method::GET, "/v1/fs/list") => {
-            let path = http::query_param(uri, "path")
-                .filter(|p| !p.is_empty())
-                .unwrap_or_else(|| "~".into());
+            let path = path_parameter(uri, "path")?;
+            let path = if path.is_empty() { "~".into() } else { path };
             let listing = backend.list(directory_address(path)?).await?;
             Ok(http::json_response(StatusCode::OK, &listing))
         }
         (&Method::GET, "/v1/fs/search") => {
-            let workspace =
-                directory_address(http::query_param(uri, "workspace").unwrap_or_default())?;
+            let workspace = directory_address(path_parameter(uri, "workspace")?)?;
             let query = http::query_param(uri, "q").unwrap_or_default();
             let limit = http::query_param(uri, "limit")
                 .and_then(|l| l.parse::<usize>().ok())
@@ -120,10 +119,10 @@ async fn dispatch<B: Backend>(req: Request, backend: B) -> Result<Response> {
             if ranges.next().is_some() {
                 return Ok(unsatisfiable(None));
             }
-            read(backend.open_read(path()?).await?, range).await
+            read(backend.open_read(file_path()?).await?, range).await
         }
         (&Method::PUT, "/v1/fs/write") => {
-            let mut writer = backend.open_write(path()?).await?;
+            let mut writer = backend.open_write(file_path()?).await?;
             let mut body = req.into_body();
             loop {
                 match http::next_body_chunk(&mut body).await {
@@ -138,6 +137,21 @@ async fn dispatch<B: Backend>(req: Request, backend: B) -> Result<Response> {
         _ if uri.path().starts_with("/v1/fs/") => Err(Error::MethodNotAllowed),
         _ => Err(Error::NotFound("Route is not served by this target")),
     }
+}
+
+// Keep form decoding and last-value semantics, but never replace invalid
+// bytes with U+FFFD. That could select a different file for a write.
+fn path_parameter(uri: &hyper::Uri, name: &str) -> Result<String> {
+    for pair in uri.query().unwrap_or_default().rsplit('&') {
+        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+        if percent_decode_str(key).eq(name.bytes()) {
+            return percent_decode_str(&value.replace('+', " "))
+                .decode_utf8()
+                .map(|text| text.into_owned())
+                .map_err(|_| Error::BadRequest("Path must be UTF-8"));
+        }
+    }
+    Ok(String::new())
 }
 
 // The folder picker accepts a final separator. Do not strip it on a file
