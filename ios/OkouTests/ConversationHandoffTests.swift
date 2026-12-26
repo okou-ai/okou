@@ -146,6 +146,7 @@ final class ConversationHandoffTests: XCTestCase {
     let fork = try branch(app)
     let note = try XCTUnwrap(fork.composer.editorBlocks.first(where: \.isFeedback))
     fork.composer.editBlock(note.id, text: "Which flowers?")
+    fork.modelSelection.connectors.setDraftCloudBrowserEnabled(true)
     let sent = await fork.send()
     XCTAssertFalse(sent)
     XCTAssertNotNil(fork.error)
@@ -163,6 +164,7 @@ final class ConversationHandoffTests: XCTestCase {
     XCTAssertEqual(app.selectedConversation?.thread.id, created.clientThreadId)
     let messages = try writes.messages.map { try JSONDecoder().decode(MessageJSON.self, from: $0) }
     XCTAssertEqual(messages.count, 2)
+    XCTAssertEqual(messages.map { $0["cloudBrowserEnabled"] }, [.bool(true), .bool(true)])
     XCTAssertEqual(messages.first?["sourceRunId"], .string(ForkFixture.runID))
     let identity = try XCTUnwrap(messages.first?["clientEventId"]?.string)
     XCTAssertEqual(messages.last?["clientEventId"], .string(identity))

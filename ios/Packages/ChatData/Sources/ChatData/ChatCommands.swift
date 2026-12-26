@@ -132,9 +132,8 @@ public actor ChatCommands {
   }
 
   /// Like Web, a message carries no model settings: the chat's saved model, effort and Fast
-  /// setting apply, and the member default changes only through `saveDefault`. It carries
-  /// Computer Use or cloud browser access only for an explicit `computerAccess` choice;
-  /// otherwise the chat keeps its saved access.
+  /// setting apply, and the member default changes only through `saveDefault`. Only a
+  /// supplied first-send choice adds computer access fields to the message.
   public func send(
     threadID: String, text: String, attachments: [ChatAttachment] = [],
     document: ChatDraftDocument? = nil,

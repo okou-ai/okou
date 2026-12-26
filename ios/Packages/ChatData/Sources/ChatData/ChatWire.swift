@@ -108,11 +108,8 @@ struct ThreadEvent: Codable, Sendable {
 
 struct ThreadMetadata: Decodable, Sendable {
   let id: String
-
   let title: String?
   let selectedModel: String?
-  let computerUseHostId: String?
-  let cloudBrowserEnabled: Bool
   let modelSettings: [String: ThreadModelSetting]?
   let serviceTier: String?
 }

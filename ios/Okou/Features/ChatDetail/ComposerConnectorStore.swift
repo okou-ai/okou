@@ -22,7 +22,6 @@ final class ComposerConnectorStore {
     var connectors: [ChatComposerConnector] { connectedServices ?? [] }
     fileprivate var reconnectIDs: Set<String> = []
     fileprivate(set) var remotes: ChatRemotesOverview?
-    fileprivate(set) var currentComputerAccess: ChatComputerAccess?
     /// Distinguishes composers whose snapshots reach the same revision.
     fileprivate let origin = UUID()
     fileprivate var revision = 0
@@ -105,7 +104,6 @@ final class ComposerConnectorStore {
     }
   }
   var connectors: [ChatComposerConnector] { snapshot.connectors }
-  var currentComputerAccess: ChatComputerAccess? { snapshot.currentComputerAccess }
 
   private func publish(_ change: (inout Snapshot) -> Void) {
     var next = snapshot
@@ -185,8 +183,7 @@ final class ComposerConnectorStore {
   private func makeResources() -> ComposerConnectorResources? {
     let request = generation
     return ComposerConnectorResources(
-      service: service, graph: graph, threadID: threadID,
-      includesRemote: includesRemote,
+      service: service, graph: graph, includesRemote: includesRemote,
       sleep: readRetrySleep,
       didLoadConnected: { [weak self] entries in
         guard let self, !closed, request == generation else { return }
@@ -199,10 +196,7 @@ final class ComposerConnectorStore {
       },
       didLoadRemote: { [weak self] value in
         guard let self, !closed, request == generation else { return }
-        publish { snapshot in
-          snapshot.remotes = value.overview
-          snapshot.currentComputerAccess = value.computer
-        }
+        publish { $0.remotes = value }
       }, didFail: didFail)
   }
 
@@ -239,22 +233,15 @@ final class ComposerConnectorStore {
     }
   }
 
-  var computerAccess: ChatComputerAccess { computerAccess(in: snapshot) }
-  /// The chat's computer access, or a new chat's pending choice. A view passes the snapshot and
-  /// status it resolved.
-  func computerAccess(in snapshot: Snapshot, status: Status? = nil) -> ChatComputerAccess {
-    snapshot.currentComputerAccess ?? (status ?? self.status).pendingOptions.computerAccess
-      ?? ChatComputerAccess(
-        cloudBrowserEnabled: snapshot.remotes?.cloudBrowserEnabledByDefault ?? false)
+  var draftComputerAccess: ChatComputerAccess? {
+    threadID == nil ? status.draftComputerAccess(in: snapshot) : nil
   }
-  func setComputerAccess(_ value: ChatComputerAccess) async {
-    guard !isSaving, !closed else { return }
-    if let threadID {
-      await perform { try await service.setComputerAccess(value, threadID: threadID) }
-    } else {
-      pendingOptions.computerAccess = value
-    }
+
+  func setDraftCloudBrowserEnabled(_ enabled: Bool) {
+    guard threadID == nil, !closed, canSend else { return }
+    pendingOptions.computerAccess = ChatComputerAccess(cloudBrowserEnabled: enabled)
   }
+
   func connect(_ connector: ChatCatalogConnector) {
     if connector.authMethods.contains(where: { $0.grantKind != "managed" }) {
       connect(target: .builtin(connector.slug))
@@ -425,6 +412,12 @@ extension ComposerConnectorStore {
     var isClosed = false
 
     var canSend: Bool { !isSaving && !uncertain }
+
+    func draftComputerAccess(in snapshot: Snapshot) -> ChatComputerAccess {
+      pendingOptions.computerAccess
+        ?? ChatComputerAccess(
+          cloudBrowserEnabled: snapshot.remotes?.cloudBrowserEnabledByDefault ?? false)
+    }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
       lhs.error == rhs.error && lhs.notice == rhs.notice && lhs.isSaving == rhs.isSaving

@@ -6855,6 +6855,80 @@
         }
       }
     },
+    "Available in this workspace": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "In diesem Arbeitsbereich verfügbar" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Disponible en este espacio de trabajo" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Disponible dans cet espace de travail" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "इस वर्कस्पेस में उपलब्ध है" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Tersedia di ruang kerja ini" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Disponibile in quest’area di lavoro" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "このワークスペースで利用できます" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "이 워크스페이스에서 사용 가능" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Disponível neste espaço de trabalho" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "当前工作区可用" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "目前的工作區可用" }
+        }
+      }
+    },
+    "Unavailable in this workspace": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "In diesem Arbeitsbereich nicht verfügbar" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "No disponible en este espacio de trabajo" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Indisponible dans cet espace de travail" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "इस वर्कस्पेस में उपलब्ध नहीं है" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Tidak tersedia di ruang kerja ini" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Non disponibile in quest’area di lavoro" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "このワークスペースでは利用できません" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "이 워크스페이스에서 사용 불가" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Indisponível neste espaço de trabalho" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "当前工作区不可用" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "目前的工作區無法使用" }
+        }
+      }
+    },
     "Cloud Browser": {
       "localizations": {
         "de": {

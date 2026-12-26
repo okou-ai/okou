@@ -23,7 +23,6 @@ final class ForYouStore {
     var model: ChatModelSelection?
     var effort: String?
     var options: ChatComposerOptions?
-    var computerAccess: ChatComputerAccess?
     let newThreadID = UUID().uuidString
     let messageID = UUID().uuidString
     let sortID = UUID().uuidString
@@ -255,8 +254,7 @@ final class ForYouStore {
     let attempt = Selection(
       cardID: card.id, optionID: optionID, direction: direction,
       model: models.flatMap { $0.models.configuration == nil ? nil : $0.selection },
-      effort: models?.requestedEffort, options: models?.connectors.submissionOptions,
-      computerAccess: models?.connectors.currentComputerAccess)
+      effort: models?.requestedEffort, options: models?.connectors.submissionOptions)
     selections[card.id] = attempt
     return attempt
   }
@@ -292,7 +290,7 @@ final class ForYouStore {
       threadID: destination, text: document.text,
       attachments: (draft.draftAttachments ?? []).map(\.attachment),
       document: document, clientEventID: attempt.messageID, chatThreadSortEventID: attempt.sortID,
-      computerAccess: attempt.computerAccess)
+      computerAccess: attempt.options?.computerAccess)
     workspace.requestRefresh(.threadList)
   }
 

@@ -100,31 +100,7 @@ public struct ChatComposerAccess: Sendable {
   public func remotes() async throws -> ChatRemotesOverview {
     try await client.request("/api/remotes/overview")
   }
-  public func computerAccess(threadID: String) async throws -> ChatComputerAccess {
-    let metadata: ThreadMetadata = try await client.request(
-      "/api/chat-threads/\(threadID)/metadata")
-    return ChatComputerAccess(
-      computerUseHostId: metadata.computerUseHostId,
-      cloudBrowserEnabled: metadata.cloudBrowserEnabled)
-  }
-  public func setComputerAccess(_ access: ChatComputerAccess, threadID: String) async throws {
-    struct Body: Encodable {
-      let computerUseHostId: String?
-      let cloudBrowserEnabled: Bool
-      enum CodingKeys: String, CodingKey { case computerUseHostId, cloudBrowserEnabled }
-      func encode(to encoder: any Encoder) throws {
-        var values = encoder.container(keyedBy: CodingKeys.self)
-        try values.encode(computerUseHostId, forKey: .computerUseHostId)
-        try values.encode(cloudBrowserEnabled, forKey: .cloudBrowserEnabled)
-      }
-    }
-    try await client.data(
-      "/api/chat-threads/\(threadID)/computer-use-host", method: "POST",
-      body: JSONEncoder().encode(
-        Body(
-          computerUseHostId: access.computerUseHostId,
-          cloudBrowserEnabled: access.cloudBrowserEnabled)))
-  }
+
   public func accounts(
     target: ChatConnectorTarget, search: String = "", cursor: String? = nil
   ) async throws -> ChatConnectorAccounts {

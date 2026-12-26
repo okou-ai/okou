@@ -59,7 +59,7 @@ final class ChatForkStore: Identifiable {
     let model: ChatModelSelection?
     let effort: String?
     let options: ChatComposerOptions
-    let computerAccess: ChatComputerAccess
+    let computerAccess: ChatComputerAccess?
     let sourceRunID: String?
   }
 
@@ -150,7 +150,7 @@ final class ChatForkStore: Identifiable {
           modelSelection.captureNewChatSelection()
         }, effort: modelSelection.requestedEffort,
         options: modelSelection.connectors.submissionOptions,
-        computerAccess: modelSelection.connectors.computerAccess,
+        computerAccess: modelSelection.connectors.draftComputerAccess,
         sourceRunID: hasSourceQuote ? sourceRunID : nil)
     }
     guard let pending else { return false }

@@ -70,6 +70,65 @@ final class RemoteConsentTests: XCTestCase {
     return card
   }
 
+  func testWorkspaceBrowserAvailabilityStillRequiresChatApproval() async throws {
+    let approved = Mutex(false)
+    let id = requestID
+    let path = "/api/browser/authorization-requests/\(id)"
+    let http = ChatHTTPFixture.api { request in
+      if matchesChatRequest(request, method: "GET", path: "/api/connector-account-access") {
+        return .init(body: "[]")
+      }
+      if matchesChatRequest(request, method: "GET", path: "/api/remotes/overview") {
+        return .init(
+          body: """
+            {"computerUseHosts":[],"cloudBrowserAvailable":true,"cloudBrowserEnabledByDefault":true,
+            "sshHosts":[],"vncHosts":[]}
+            """)
+      }
+      if matchesChatRequest(request, method: "GET", path: path) {
+        let completed = approved.withLock { $0 } ? #""2026-11-01T00:00:00Z""# : "null"
+        return .init(
+          body: """
+            {"id":"\(id)","chatThreadId":"\(storeThreadID)","expiresAt":"2099-01-01T00:00:00Z",
+            "completedAt":\(completed),"cloudBrowserEnabled":true}
+            """)
+      }
+      guard matchesChatRequest(request, method: "POST", path: path + "/apply") else {
+        throw URLError(.unsupportedURL)
+      }
+      approved.withLock { $0 = true }
+      return .init(body: #"{"ok":true,"cloudBrowserEnabled":true}"#)
+    }
+    defer { http.session.invalidateAndCancel() }
+    let graph = makeTestWorkspaceGraph()
+    let client = http.client
+    let sync = ChatSync(client: client)
+    let commands = ChatCommands(client: client, sync: sync)
+    let composer = ComposerConnectorStore(
+      service: ChatComposerAccess(client: client), authorizationService: commands.connectorActions,
+      webURL: http.baseURL, graph: graph, threadID: storeThreadID, didFail: { XCTFail("\($0)") })
+    defer { composer.close() }
+    await composer.refresh()
+    XCTAssertEqual(composer.snapshot.remotes?.cloudBrowserAvailable, true)
+    XCTAssertNil(composer.draftComputerAccess)
+
+    let action = try XCTUnwrap(
+      ChatComputerAuthorizationAction.parse(
+        "/browser/authorize/\(id)", webURL: http.baseURL, threadID: storeThreadID))
+    let chat = ChatThread(
+      id: storeThreadID, title: "Trip", createdAt: .now, updatedAt: .now, sortAt: .now)
+    let card = ComputerAuthorizationStore(
+      action: action, thread: chat, commands: commands, sync: sync, graph: graph,
+      didFail: { XCTFail("\($0)") }, didContinue: {})
+    defer { card.close() }
+    card.activate()
+    let pending = try await card.read()
+    XCTAssertEqual(pending.status, .pending)
+    await card.decide(.approve)
+    let confirmed = try await card.read()
+    XCTAssertEqual(confirmed.status, .approved)
+  }
+
   func testComputerAccessDoesNotOverrideARejectedContinuation() async throws {
     let graph = makeTestWorkspaceGraph()
     let projection = ConversationProjection(store: graph)

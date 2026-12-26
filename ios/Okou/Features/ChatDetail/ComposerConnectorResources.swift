@@ -5,42 +5,35 @@ import Foundation
 /// One composer's workspace or thread owns the shared overview reads.
 @MainActor
 final class ComposerConnectorResources {
-  struct Remote: Sendable {
-    let overview: ChatRemotesOverview
-    let computer: ChatComputerAccess?
-  }
-
   /// The workspace session's Store, which keeps these reads' graph values.
   let store: CCState.Store
   private let service: ChatComposerAccess
 
-  private let threadID: String?
   private let includesRemote: Bool
   private let sleep: @Sendable (Duration) async throws -> Void
   private let didLoadConnected: @MainActor ([ChatComposerConnector]) -> Void
   private let didInspect: @MainActor (Set<String>) -> Void
-  private let didLoadRemote: @MainActor (Remote) -> Void
+  private let didLoadRemote: @MainActor (ChatRemotesOverview) -> Void
   private let didFail: @MainActor (Error) -> Void
   private let revision = CCState.State(0)
   private let lifetime = CCState.State(true)
   private let reload: Command<Void, Void>
   private var overviewTask: Task<[ChatComposerConnector], Error>?
   private var inspectionTask: Task<[ChatComposerConnector], Error>?
-  private var remoteTask: Task<Remote, Error>?
+  private var remoteTask: Task<ChatRemotesOverview, Error>?
   private var closed = false
 
   init(
-    service: ChatComposerAccess, graph: CCState.Store, threadID: String?,
+    service: ChatComposerAccess, graph: CCState.Store,
     includesRemote: Bool = true,
     sleep: @escaping @Sendable (Duration) async throws -> Void,
     didLoadConnected: @escaping @MainActor ([ChatComposerConnector]) -> Void,
     didInspect: @escaping @MainActor (Set<String>) -> Void,
-    didLoadRemote: @escaping @MainActor (Remote) -> Void,
+    didLoadRemote: @escaping @MainActor (ChatRemotesOverview) -> Void,
     didFail: @escaping @MainActor (Error) -> Void
   ) {
     self.service = service
     store = graph
-    self.threadID = threadID
     self.includesRemote = includesRemote
     self.sleep = sleep
     self.didLoadConnected = didLoadConnected
@@ -117,24 +110,15 @@ final class ComposerConnectorResources {
 
   lazy var remote = makeRemote()
 
-  private func makeRemote() -> Computed<Task<Remote, Error>> {
+  private func makeRemote() -> Computed<Task<ChatRemotesOverview, Error>> {
     Computed { [weak self] get, options in
       guard let self, !closed, try get(lifetime) else { throw CancellationError() }
       _ = try get(revision)
       let signal = options.signal
-      let task = Task<Remote, Error> { @MainActor [weak self, service, threadID] in
+      let task = Task { @MainActor [weak self, service] in
         guard let self else { throw CancellationError() }
         do {
-          let value = try await read {
-            let overview = try await service.remotes()
-            var computer: ChatComputerAccess?
-            if let threadID {
-              try Task.checkCancellation()
-              computer = try await service.computerAccess(threadID: threadID)
-            }
-            try Task.checkCancellation()
-            return Remote(overview: overview, computer: computer)
-          }
+          let value = try await read { try await service.remotes() }
           try Task.checkCancellation()
           try signal.checkCancellation()
           guard !closed else { throw CancellationError() }
@@ -152,7 +136,7 @@ final class ComposerConnectorResources {
   }
 
   func requests() throws -> (
-    connected: Task<[ChatComposerConnector], Error>, remote: Task<Remote, Error>
+    connected: Task<[ChatComposerConnector], Error>, remote: Task<ChatRemotesOverview, Error>
   ) {
     // Start both independent sections before a caller awaits either endpoint.
     let connected = try store.get(connected)
