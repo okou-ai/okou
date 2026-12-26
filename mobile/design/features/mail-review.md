@@ -242,7 +242,10 @@ that stops being ready.
     actions use the ready selection in batch order across pages and filters.
     If a tap arrives after that selection or its reviewed content changes,
     ignore the tap. A confirmation applies only to the dialog the user saw.
-    After confirmation, recheck each draft before writing. Skip a queued
+    From confirmation through the Gmail policy check and each write, keep
+    Send and Discard disabled for that draft in detail and other batches.
+    Release the drafts if the check fails or the review closes during the
+    check. Recheck each draft before writing. Skip a queued
     draft if a refresh changes its reviewed content or reports it missing
     before dispatch. Even if a later refresh restores the original content,
     the user must confirm the draft again.
@@ -270,9 +273,7 @@ that stops being ready.
     Trash` noting sent emails are unaffected), deletes selected drafts
     sequentially with live progress (`Discarding X of Y…`, preserving Outlook
     post-delete verification), and stops early on provider rate limits or
-    auth/session failures. Queued drafts still open on demand. From confirmation
-    until each draft is resolved or released, its Send and Discard actions are
-    disabled in detail and across other batches. A Gmail deletion confirmed by
+    auth/session failures. Queued drafts still open on demand. A Gmail deletion confirmed by
     a read survives a lost response. Outlook can roll back a deletion, so a
     read during the request cannot confirm it. After acknowledgment, a fresh
     check that finds the draft still exists allows retry in detail and all
@@ -382,7 +383,10 @@ that stops being ready.
     (including replaced Gmail drafts) for review before proceeding. Discarding
     requires confirmation (`Discard this draft?` for ordinary drafts; Google
     approval for reviewed Gmail drafts); Outlook deletes verify by reading back
-    the original draft before showing `Discarded`. Losing read access closes
+    the original draft before showing `Discarded`. If a refresh reports changed
+    content, lost access or a draft that is no longer editable, stop any
+    pending confirmation, including a Gmail approval that arrives later.
+    Already submitted writes still need a result. Losing read access closes
     the discard dialog and attachment preview. Ignore delayed taps on the
     unavailable draft. An old dialog cannot confirm or dismiss a new one,
     even if the same draft becomes readable again. Show `Sending…`,
