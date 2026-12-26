@@ -127,7 +127,7 @@ abstract class BrowserActionFocusFixture(windowMode: InputMode) {
 
     protected fun action(label: String) = compose.onNode(hasText(label) and inSheet)
 
-    private fun assertTouchCheck() {
+    protected fun assertTouchCheck() {
         action("Checking…").assertIsNotEnabled().assertIsNotFocused()
         compose.onNode(inSheet and isFocused()).assertDoesNotExist()
     }
