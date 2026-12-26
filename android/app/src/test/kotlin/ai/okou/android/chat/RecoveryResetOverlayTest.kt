@@ -800,9 +800,11 @@ internal abstract class CodexResetCardFixture : ActivityComposeFixture() {
     private val resetThreadId = "10000000-0000-7000-8000-000000000001"
     protected val resetAccountId = "22222222-2222-4222-8222-222222222222"
     protected val resetKey = "33333333-3333-4333-8333-333333333333"
+    protected val resetRequest = ConversationWorkspaceRequest.Reset(resetAccountId, resetKey)
     protected val resetIdentity = "codex-team-account@example.test"
     private val resetLink = "/subscriptions/$resetAccountId/reset?idempotencyKey=$resetKey"
     private val activeCardsJob = AtomicReference<Job?>(null)
+    protected val activeResetModel = AtomicReference<CodexResetModel?>(null)
 
     protected fun openReset() = compose.openApproval("conversation_codex_reset")
 
@@ -821,9 +823,11 @@ internal abstract class CodexResetCardFixture : ActivityComposeFixture() {
     protected fun withResetFixture(block: (ChatListApiFixture) -> Unit): Unit =
         ChatListApiFixture().use { fixture ->
             activeCardsJob.set(null)
+            activeResetModel.set(null)
             try {
                 block(fixture)
             } finally {
+                activeResetModel.set(null)
                 try {
                     compose.activityRule.scenario.close()
                 } finally {
@@ -853,6 +857,7 @@ internal abstract class CodexResetCardFixture : ActivityComposeFixture() {
         ) { scope ->
             activeCardsJob.set(scope.coroutineContext.job)
             val codexResets = CodexResetModel(fixture.service.conversationActions, {}, scope)
+            activeResetModel.set(codexResets)
             ConversationActionCardStores(codexResets = codexResets)
         }
 }
