@@ -116,7 +116,7 @@ class BrowserActionFocusTest {
         compose.onNodeWithText("Checking…").assertIsNotEnabled()
         compose.runOnIdle { currentModel.onChatChanges(ChatChanges(resync = true)) }
         completeCheck(InputMode.Touch)
-        compose.onNodeWithText("Continue").assertIsNotEnabled().assertIsNotFocused()
+        compose.onNodeWithText("Continue").assertIsNotEnabled().assert(isNotFocusable())
     }
 
     private fun finishRefresh() {
