@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.64.3](https://github.com/okou-ai/okou/compare/cli-v11.64.2...cli-v11.64.3) (2026-12-26)
+
+
+### Refactoring
+
+* **api:** serve ordered credit expiry cards in for you ([#60110](https://github.com/okou-ai/okou/issues/60110)) ([2b88603](https://github.com/okou-ai/okou/commit/2b8860310118af6bc50a6fa2e1ec85afeee71218))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.111.3
+    * @okouai/core bumped to 8.1039.2
+    * @okouai/pi-agent-runtime bumped to 1.59.69
+
 ## [11.64.2](https://github.com/okou-ai/okou/compare/cli-v11.64.1...cli-v11.64.2) (2026-12-26)
 
 

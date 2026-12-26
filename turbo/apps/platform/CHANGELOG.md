@@ -14,6 +14,33 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1369.0](https://github.com/okou-ai/okou/compare/app-v0.1368.1...app-v0.1369.0) (2026-12-26)
+
+
+### Features
+
+* **app:** track capability card impressions and clicks in posthog ([#60126](https://github.com/okou-ai/okou/issues/60126)) ([0ecb31a](https://github.com/okou-ai/okou/commit/0ecb31a6bd066b727b70ea98c6121c7408868720))
+
+
+### Bug Fixes
+
+* **app:** show 100% remaining after a subscription window resets ([#59997](https://github.com/okou-ai/okou/issues/59997)) ([8293698](https://github.com/okou-ai/okou/commit/8293698d4c6f48805ad3d68f15140fb244d65dd6))
+* **app:** strip prompt text from posthog events and flag requests ([#60154](https://github.com/okou-ai/okou/issues/60154)) ([2967158](https://github.com/okou-ai/okou/commit/2967158f6f23a2c61428d958d20b55b47a2c8ff0))
+
+
+### Refactoring
+
+* **api:** serve ordered credit expiry cards in for you ([#60110](https://github.com/okou-ai/okou/issues/60110)) ([2b88603](https://github.com/okou-ai/okou/commit/2b8860310118af6bc50a6fa2e1ec85afeee71218))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.111.3
+    * @okouai/core bumped to 8.1039.2
+    * @okouai/ui bumped to 1.38.5
+
 ## [0.1368.1](https://github.com/okou-ai/okou/compare/app-v0.1368.0...app-v0.1368.1) (2026-12-26)
 
 

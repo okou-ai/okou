@@ -11,6 +11,31 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.115.17](https://github.com/okou-ai/okou/compare/api-v3.115.16...api-v3.115.17) (2026-12-26)
+
+
+### Bug Fixes
+
+* **api:** share observed subscription plan type across bindings ([#60072](https://github.com/okou-ai/okou/issues/60072)) ([4472fb4](https://github.com/okou-ai/okou/commit/4472fb40c94d4c511c4b99ebbdfcb7d94b692f72))
+* **api:** split long attributed slack messages into safe sections ([#59953](https://github.com/okou-ai/okou/issues/59953)) ([fc45645](https://github.com/okou-ai/okou/commit/fc456455240cd3700da35a164d6cdc9814869ebd))
+* **app:** show 100% remaining after a subscription window resets ([#59997](https://github.com/okou-ai/okou/issues/59997)) ([8293698](https://github.com/okou-ai/okou/commit/8293698d4c6f48805ad3d68f15140fb244d65dd6))
+
+
+### Refactoring
+
+* **api:** decouple mcp realtime tokens from the legacy platform post ([#60099](https://github.com/okou-ai/okou/issues/60099)) ([b0e3eda](https://github.com/okou-ai/okou/commit/b0e3edabfc098f241721d88a296bed42db2fc54f))
+* **api:** serve ordered credit expiry cards in for you ([#60110](https://github.com/okou-ai/okou/issues/60110)) ([2b88603](https://github.com/okou-ai/okou/commit/2b8860310118af6bc50a6fa2e1ec85afeee71218))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.111.3
+    * @okouai/core bumped to 8.1039.2
+    * @okouai/db bumped to 3.53.13
+    * @okouai/pi-agent-runtime bumped to 1.59.69
+
 ## [3.115.16](https://github.com/okou-ai/okou/compare/api-v3.115.15...api-v3.115.16) (2026-12-26)
 
 

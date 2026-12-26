@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.49.2](https://github.com/okou-ai/okou/compare/okou-node-v1.49.1...okou-node-v1.49.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **node:** share file search and ranking across desktop and android ([#60022](https://github.com/okou-ai/okou/issues/60022)) ([1dda8fd](https://github.com/okou-ai/okou/commit/1dda8fdefc4a6680f6c428692f0dc97addec6cd7))
+* **okou-node:** use ephemeral iroh identity and remove legacy key files ([#60059](https://github.com/okou-ai/okou/issues/60059)) ([e4101f7](https://github.com/okou-ai/okou/commit/e4101f7d67f4e266c33565de71d25b88dacd5d82))
+
+
+### Refactoring
+
+* **okou-node:** share svc:fs request handling across desktop and android ([#59975](https://github.com/okou-ai/okou/issues/59975)) ([69eea00](https://github.com/okou-ai/okou/commit/69eea00fc45745647b0f92751e24e449291344c9))
+
 ## [1.49.1](https://github.com/okou-ai/okou/compare/okou-node-v1.49.0...okou-node-v1.49.1) (2026-12-26)
 
 
