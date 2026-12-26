@@ -90,6 +90,12 @@ data class ArtifactAccessDraft(
     val role: ArtifactAudienceRole?,
 )
 
+internal sealed interface ArtifactLinkUpdate {
+    data class Confirmed(val link: ArtifactLink) : ArtifactLinkUpdate
+
+    data class Failed(val error: Exception, val accessUnconfirmed: Boolean) : ArtifactLinkUpdate
+}
+
 private fun ArtifactLink.matchesSite(other: ArtifactLink?): Boolean =
     siteId != null && other != null && siteId == other.siteId && artifactId == other.artifactId
 
@@ -134,35 +140,48 @@ internal constructor(
             is ArtifactLinkSource.Website -> websiteLink(source, onArtifactId)
         }
 
-    suspend fun update(
+    internal suspend fun update(
         source: ArtifactLinkSource,
         confirmed: ArtifactLink,
         draft: ArtifactAccessDraft,
-        onSiteUnconfirmed: () -> Unit,
-    ): ArtifactLink =
-        when (source) {
-            is ArtifactLinkSource.File ->
-                requestVisibility("file:${source.id}") { writeAudience(confirmed, draft) }
-                    .fileLink()
-            is ArtifactLinkSource.SiteAlias,
-            is ArtifactLinkSource.Website -> {
-                val siteId = checkNotNull(confirmed.siteId)
-                val saved =
-                    requestVisibility("site:$siteId") { policy ->
-                        writeAudience(confirmed, draft) {
-                            policy.invalidate()
-                            onSiteUnconfirmed()
-                        }
-                    }
-                saved.siteLink(siteId, confirmed.address, confirmed.version)
+    ): ArtifactLinkUpdate {
+        val siteId = confirmed.siteId
+        val key =
+            when (source) {
+                is ArtifactLinkSource.File -> "file:${source.id}"
+                is ArtifactLinkSource.SiteAlias,
+                is ArtifactLinkSource.Website -> "site:${checkNotNull(siteId)}"
+                is ArtifactLinkSource.LegacyDeployment -> error("Legacy deployments are read-only")
             }
-            is ArtifactLinkSource.LegacyDeployment -> error("Legacy deployments are read-only")
+        var accessUnconfirmed = false
+        val saved =
+            try {
+                requestVisibility(key) { policy ->
+                    writeAudience(confirmed, draft) {
+                        policy.invalidate()
+                        accessUnconfirmed = true
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                return ArtifactLinkUpdate.Failed(error, accessUnconfirmed)
+            }
+        return try {
+            val link =
+                if (siteId != null) saved.siteLink(siteId, confirmed.address, confirmed.version)
+                else saved.fileLink()
+            ArtifactLinkUpdate.Confirmed(link)
+        } catch (error: ApiFailure.IncompatibleResponse) {
+            // A new policy without a usable file address cannot authorize the old link.
+            ArtifactLinkUpdate.Failed(error, accessUnconfirmed = true)
         }
+    }
 
     private suspend fun writeAudience(
         confirmed: ArtifactLink,
         draft: ArtifactAccessDraft,
-        onUnconfirmed: () -> Unit = {},
+        onUnconfirmed: () -> Unit,
     ): ArtifactVisibility {
         val artifactId = checkNotNull(confirmed.artifactId)
         val update =
@@ -431,8 +450,7 @@ internal constructor(
     private val access: ArtifactLinkAccess,
     private val scope: CoroutineScope,
     private val beginLinkLookup: (ArtifactLinkSource) -> (String) -> Unit,
-    private val onSitePolicyChanged:
-        (ArtifactLinkEditor, ArtifactLink, unconfirmed: Boolean) -> Unit,
+    private val onSiteUpdate: (ArtifactLinkEditor, ArtifactLink, ArtifactLinkUpdate) -> Unit,
     private val onSessionFailure: (Exception) -> Unit,
 ) {
     private val mutable = MutableStateFlow(ArtifactLinkState())
@@ -557,47 +575,51 @@ internal constructor(
         val requestGeneration = ++generation
         mutable.value = current.copy(phase = ArtifactLinkPhase.Saving, refreshing = false)
         scope.launch {
-            try {
-                val saved =
-                    access.update(source, confirmed, draft) {
-                        onSitePolicyChanged(this@ArtifactLinkEditor, confirmed, true)
-                    }
-                // The site policy outlives the preview that initiated the write.
-                if (saved.siteId != null) onSitePolicyChanged(this@ArtifactLinkEditor, saved, false)
-                if (generation != requestGeneration) return@launch
-                val phase =
-                    if (
-                        saved.audience != draft.audience ||
-                            (draft.role != null && saved.audienceRole != draft.role)
-                    )
-                        ArtifactLinkPhase.AccessChanged
-                    else ArtifactLinkPhase.Ready
-                mutable.value = ArtifactLinkState(phase, saved)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                onSessionFailure(error)
-                if (generation != requestGeneration) return@launch
-                // Another source may have saved a newer baseline while this write was queued.
-                val latest = mutable.value
-                mutable.value =
-                    if (error.linkUnavailable()) ArtifactLinkState(ArtifactLinkPhase.Unavailable)
-                    else
-                        latest.copy(
-                            phase = ArtifactLinkPhase.SaveFailed,
-                            refreshing = false,
-                            accessUnconfirmed =
-                                latest.accessUnconfirmed || !error.writeDidNotExecute(),
-                        )
-            }
+            val result = access.update(source, confirmed, draft)
+            // The site policy outlives the preview that initiated the write.
+            if (confirmed.siteId != null) onSiteUpdate(this@ArtifactLinkEditor, confirmed, result)
+            if (result is ArtifactLinkUpdate.Failed) onSessionFailure(result.error)
+            if (generation != requestGeneration) return@launch
+            // A queued save may have received a newer baseline from another source.
+            mutable.value = mutable.value.afterSave(result, draft)
         }
     }
 
-    internal fun applySitePolicy(policy: ArtifactLink, unconfirmed: Boolean) {
+    private fun ArtifactLinkState.afterSave(
+        result: ArtifactLinkUpdate,
+        requested: ArtifactAccessDraft,
+    ): ArtifactLinkState =
+        when (result) {
+            is ArtifactLinkUpdate.Confirmed -> {
+                val saved = result.link
+                val phase =
+                    if (
+                        saved.audience != requested.audience ||
+                            (requested.role != null && saved.audienceRole != requested.role)
+                    )
+                        ArtifactLinkPhase.AccessChanged
+                    else ArtifactLinkPhase.Ready
+                ArtifactLinkState(phase, saved)
+            }
+            is ArtifactLinkUpdate.Failed ->
+                if (result.error.linkUnavailable()) ArtifactLinkState(ArtifactLinkPhase.Unavailable)
+                else
+                    copy(
+                        phase = ArtifactLinkPhase.SaveFailed,
+                        accessUnconfirmed = accessUnconfirmed || result.accessUnconfirmed,
+                    )
+        }
+
+    internal fun applySiteUpdate(previous: ArtifactLink, result: ArtifactLinkUpdate) {
         val current = mutable.value
         val link = current.confirmed ?: return
+        val policy =
+            when (result) {
+                is ArtifactLinkUpdate.Confirmed -> result.link
+                is ArtifactLinkUpdate.Failed -> if (result.accessUnconfirmed) previous else return
+            }
         if (!link.matchesSite(policy)) return
-        if (unconfirmed) {
+        if (result is ArtifactLinkUpdate.Failed) {
             mutable.value =
                 current.copy(
                     phase = if (current.canEdit) ArtifactLinkPhase.SaveFailed else current.phase,
@@ -659,7 +681,7 @@ class ArtifactLinkCache(
                 access,
                 scope,
                 beginLinkLookup,
-                ::sitePolicyChanged,
+                ::siteUpdated,
                 onSessionFailure,
             )
         editors[source] = created
@@ -667,13 +689,13 @@ class ArtifactLinkCache(
         return created
     }
 
-    private fun sitePolicyChanged(
+    private fun siteUpdated(
         editor: ArtifactLinkEditor,
-        policy: ArtifactLink,
-        unconfirmed: Boolean,
+        confirmed: ArtifactLink,
+        result: ArtifactLinkUpdate,
     ) {
         editors.values.forEach {
-            if (it !== editor) it.applySitePolicy(policy, unconfirmed)
+            if (it !== editor) it.applySiteUpdate(confirmed, result)
         }
     }
 
