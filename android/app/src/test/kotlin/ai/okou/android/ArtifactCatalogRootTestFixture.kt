@@ -92,16 +92,18 @@ internal abstract class ArtifactCatalogRootTestFixture : MainActivityComposeFixt
     protected fun websiteView(): WebView? = onIdle { compose.activity.window.decorView.website() }
 
     protected fun commitWebsite(
-        view: WebView = checkNotNull(websiteView()),
-        url: String = checkNotNull(loadedWebsiteUrl()),
         finish: Boolean = true,
         scrollToY: Int? = null,
         expectedScrollY: Int? = null,
-    ) = compose.runOnIdle {
+    ): WebView = compose.runOnIdle {
+        // A refreshed grant can replace the WebView between idle turns.
+        val view = checkNotNull(compose.activity.window.decorView.website())
+        val url = checkNotNull(shadowOf(view).lastLoadedUrl)
         view.webViewClient.onPageCommitVisible(view, url)
         if (finish) view.webViewClient.onPageFinished(view, url)
         if (scrollToY != null) view.scrollTo(0, scrollToY)
         if (expectedScrollY != null) assertEquals(expectedScrollY, view.scrollY)
+        view
     }
 
     internal fun openArtifactsHub() {
