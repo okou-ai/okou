@@ -558,7 +558,7 @@
     {"maxLength":2000,"types":["string"]},
     {"maximum":200,"minimum":1,"types":["integer"]},
     {"properties":{"keyword":124,"cursor":125,"limit":126},"types":["object"]},
-    {"literals":["ifUnchanged"],"types":["string"]},
+    {"literals":["ifUnchanged","replaceIfUnchanged"],"types":["string"]},
     {"anyOf":[5,128]},
     {"properties":{"suggestionPreset":22,"sync":26,"sent":129,"draftUserMessage":116,"draftAttachments":120},"required":["draftUserMessage"],"types":["object"]},
     {"anyOf":[1,9]},
