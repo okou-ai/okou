@@ -243,6 +243,41 @@ class AppUpdateRecoveryTest {
     }
 
     @Test
+    fun requiredUpdateKeepsTheSaveErrorUntilTheStrongestMinimumIsStored() = runTest {
+        val service = ControlledUpdates()
+        val store = MemoryUpdateStore().apply { fail = true }
+        createOwner(service, store).use { owner ->
+            requireNow(owner, "0.13.0")
+            assertEquals(UpdateProblem.Storage, owner.ui.problem)
+            assertNull(store.record)
+
+            store.fail = false
+            val discoverySave = CompletableDeferred<Unit>()
+            store.heldSave = discoverySave
+            service.response = UpdateInfo(null, updateRelease("0.14.0"))
+            advanceClockBy(1_000)
+            owner.check()
+            runCurrent()
+
+            val strongerSave = CompletableDeferred<Unit>()
+            store.heldSave = strongerSave
+            requireNow(owner, "0.14.0")
+            release(discoverySave)
+            assertEquals("0.13.0", store.record?.minimum)
+            assertEquals("0.14.0", owner.ui.minimum)
+            assertEquals(UpdateProblem.Storage, owner.ui.problem)
+
+            release(strongerSave)
+            assertTrue(owner.ui.required)
+            assertTrue(owner.ui.canDownload)
+            assertNull(owner.ui.problem)
+            assertTrue(store.record!!.blocked)
+            assertEquals("0.14.0", store.record?.minimum)
+            assertEquals(service.response, store.record?.info)
+        }
+    }
+
+    @Test
     fun heldAndFailedSavesSuppressIdenticalRejectionsAndRetryOrAdvanceStrongerFloors() = runTest {
         val candidate = updateRelease("0.20.0")
         val initial = UpdateRecord("0.12.0", UpdateInfo(null, candidate), checkedAt = 500)

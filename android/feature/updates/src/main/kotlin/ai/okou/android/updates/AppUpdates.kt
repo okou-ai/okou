@@ -93,10 +93,14 @@ data class UpdateUiState(
     val required: Boolean = false,
     val minimum: String? = null,
     val transfer: UpdateTransfer = UpdateTransfer.Recovering(null),
-    val problem: UpdateProblem? = null,
+    internal val packageProblem: UpdateProblem? = null,
     val sdk: Int,
     val rejected: UpdateRejection? = null,
+    internal val recordSaveProblem: UpdateProblem? = null,
 ) {
+    val problem
+        get() = packageProblem ?: recordSaveProblem
+
     val candidate
         get() = info?.release
 
@@ -158,7 +162,7 @@ data class UpdateUiState(
                 UpdateTransfer.Idle,
                 UpdateTransfer.Failed,
                 UpdateTransfer.Interrupted ->
-                    problem != UpdateProblem.Identity && candidate?.let(::canUse) == true
+                    packageProblem != UpdateProblem.Identity && candidate?.let(::canUse) == true
                 is UpdateTransfer.Recovering,
                 is UpdateTransfer.Downloading,
                 is UpdateTransfer.Waiting,
@@ -189,7 +193,8 @@ private fun UpdateUiState.canRetryPackage(release: UpdateRelease?): Boolean {
 }
 
 private fun UpdateUiState.withRejectedCandidate(): UpdateUiState =
-    if (candidateRejected) copy(transfer = UpdateTransfer.Failed, problem = UpdateProblem.Identity)
+    if (candidateRejected)
+        copy(transfer = UpdateTransfer.Failed, packageProblem = UpdateProblem.Identity)
     else this
 
 private fun UpdateUiState.withoutObsoleteFailure(previous: UpdateRelease?): UpdateUiState {
@@ -198,7 +203,7 @@ private fun UpdateUiState.withoutObsoleteFailure(previous: UpdateRelease?): Upda
             (transfer == UpdateTransfer.Failed || transfer == UpdateTransfer.Interrupted) &&
                 !canRetryPackage(previous)
         )
-            copy(transfer = UpdateTransfer.Idle, problem = null)
+            copy(transfer = UpdateTransfer.Idle, packageProblem = null)
         else this
     return cleared.withRejectedCandidate()
 }
@@ -211,8 +216,9 @@ private fun UpdateUiState.withDownloadFailure(
     val recorded =
         if (failure == UpdateProblem.Identity) copy(rejected = UpdateRejection(release)) else this
     val updated =
-        if (recorded.canRetryPackage(release)) recorded.copy(transfer = phase, problem = failure)
-        else recorded.copy(transfer = UpdateTransfer.Idle, problem = null)
+        if (recorded.canRetryPackage(release))
+            recorded.copy(transfer = phase, packageProblem = failure)
+        else recorded.copy(transfer = UpdateTransfer.Idle, packageProblem = null)
     return updated.withRejectedCandidate()
 }
 
@@ -325,7 +331,7 @@ class AppUpdates(
                         target != null && selected != target ->
                             it.copy(transfer = UpdateTransfer.Idle).withRejectedCandidate()
                         selected == null || failure == UpdateProblem.Storage ->
-                            it.copy(transfer = UpdateTransfer.Failed, problem = failure)
+                            it.copy(transfer = UpdateTransfer.Failed, packageProblem = failure)
                         else -> it.withDownloadFailure(selected, failure)
                     }
                 }
@@ -524,7 +530,7 @@ class AppUpdates(
             if (!snapshot.canDownload || snapshot.candidate != release) return@launch
             val ticket = ++transferTicket
             mutable.update {
-                it.copy(transfer = UpdateTransfer.Downloading(release), problem = null)
+                it.copy(transfer = UpdateTransfer.Downloading(release), packageProblem = null)
             }
             downloadSelected(release, ticket)
         }
@@ -533,7 +539,7 @@ class AppUpdates(
 
     private suspend fun downloadSelected(release: UpdateRelease, ticket: Long) {
         try {
-            persist()
+            persistence.withLock { saveCurrentRecordLocked() }
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
             val failure = classify(error, UpdateProblem.Storage)
@@ -554,7 +560,7 @@ class AppUpdates(
                             mutable.update {
                                 it.copy(
                                     transfer = UpdateTransfer.Waiting(release),
-                                    problem = problem,
+                                    packageProblem = problem,
                                 )
                             }
                         }
@@ -563,7 +569,10 @@ class AppUpdates(
             ) {
                 if (retrying) {
                     mutable.update {
-                        it.copy(transfer = UpdateTransfer.Downloading(release), problem = null)
+                        it.copy(
+                            transfer = UpdateTransfer.Downloading(release),
+                            packageProblem = null,
+                        )
                     }
                 }
                 retrying = true
@@ -579,7 +588,7 @@ class AppUpdates(
                     currentCoroutineContext().ensureActive()
                     if (ticket == transferTicket)
                         mutable.update {
-                            it.copy(transfer = UpdateTransfer.Ready(release), problem = null)
+                            it.copy(transfer = UpdateTransfer.Ready(release), packageProblem = null)
                         }
                     null
                 } catch (cancelled: CancellationException) {
@@ -622,15 +631,15 @@ class AppUpdates(
     fun installFailed(release: UpdateRelease) {
         mutable.update {
             if ((it.transfer as? UpdateTransfer.Ready)?.release == release)
-                it.copy(problem = UpdateProblem.Install)
+                it.copy(packageProblem = UpdateProblem.Install)
             else it
         }
     }
 
     fun clearInstallFailure(release: UpdateRelease) {
         mutable.update {
-            if (it.problem == UpdateProblem.Install && it.selectedRelease == release)
-                it.copy(problem = null)
+            if (it.packageProblem == UpdateProblem.Install && it.selectedRelease == release)
+                it.copy(packageProblem = null)
             else it
         }
     }
@@ -643,13 +652,12 @@ class AppUpdates(
         transferJob?.cancel()
         transferJob = null
         mutable.update {
-            it.copy(transfer = UpdateTransfer.Idle, problem = null).withRejectedCandidate()
+            it.copy(transfer = UpdateTransfer.Idle, packageProblem = null).withRejectedCandidate()
         }
     }
 
-    private fun currentRecord(): UpdateRecord {
-        val value = mutable.value
-        return UpdateRecord(
+    private fun currentRecord(value: UpdateUiState) =
+        UpdateRecord(
             installedVersion = version,
             info = value.info,
             blocked = value.required,
@@ -658,29 +666,30 @@ class AppUpdates(
             target = value.selectedRelease,
             rejected = value.rejected,
         )
-    }
 
-    private suspend fun persist() {
-        persistence.withLock {
-            val record = currentRecord()
-            if (record != persistedRecord) {
-                store.save(record)
-                persistedRecord = record
+    private suspend fun saveCurrentRecordLocked() {
+        val record = currentRecord(mutable.value)
+        if (record != persistedRecord) {
+            store.save(record)
+            persistedRecord = record
+        }
+        // A stronger minimum or a new target can arrive while the write is suspended.
+        if (mutable.value.recordSaveProblem != null) {
+            mutable.update {
+                if (currentRecord(it) == record) it.copy(recordSaveProblem = null) else it
             }
         }
     }
 
     private suspend fun persistBestEffort() {
-        try {
-            persist()
-        } catch (error: Exception) {
-            reportStorageFailure(error)
+        persistence.withLock {
+            try {
+                saveCurrentRecordLocked()
+            } catch (error: Exception) {
+                val problem = classify(error, UpdateProblem.Storage)
+                mutable.update { it.copy(recordSaveProblem = problem) }
+            }
         }
-    }
-
-    private fun reportStorageFailure(error: Exception) {
-        val problem = classify(error, UpdateProblem.Storage)
-        mutable.update { it.copy(problem = it.problem ?: problem) }
     }
 
     private fun classify(error: Exception, fallback: UpdateProblem): UpdateProblem =
