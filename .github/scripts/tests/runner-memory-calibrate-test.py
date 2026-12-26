@@ -432,11 +432,13 @@ finally:
             os.waitpid(pid, 0)
 """
         program = """
-import signal, sys, time
+import os, signal, sys, time
 from pathlib import Path
 def stop(_signal, _frame):
     Path('driver-stopped').write_text('term-received')
-    sys.exit(0)
+    # A second SIGTERM after the grace period can interrupt Python shutdown
+    # once it resets the handler. The marker is closed, so exit immediately.
+    os._exit(0)
 signal.signal(signal.SIGTERM, stop)
 Path('driver-ready').touch()
 time.sleep(5)
