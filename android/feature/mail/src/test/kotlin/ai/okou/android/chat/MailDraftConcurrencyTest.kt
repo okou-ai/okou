@@ -252,18 +252,62 @@ class MailRefreshConcurrencyTest {
         assertEquals(listOf(firstMailId), fixture.reads)
     }
 
+    private fun MailTestScope.confirmationForBothDrafts(action: MailDraftModel.Write) {
+        val ids = listOf(firstMailId, secondMailId)
+        model.toggleBatchSelectAll(mailBatchId, ids, selectAll = true)
+        model.openBatchConfirmation(
+            mailBatchId,
+            action,
+            ids.map { it to fixture[it].toReviewDraft() },
+        )
+    }
+
+    private fun MailTestScope.assertRecoveryRequiresReselection() {
+        val recovered = model.batchReviews.value.getValue(mailBatchId)
+        val rows = model.batchMemberReviews.value.getValue(mailBatchId)
+        assertTrue(rows.getValue(firstMailId).canSend)
+        assertEquals(setOf(secondMailId), recovered.selectedIds)
+        assertNull(recovered.confirmation)
+    }
+
+    @Test
+    fun detailRecoveryCannotRestoreAConfirmationAfterTheStreamDropsASelection() {
+        for (failedItem in listOf(true, false)) {
+            for (action in MailDraftModel.Write.entries) {
+                mailTest {
+                    activateWithBatch(firstMailId, reviewingBatch = true)
+                    confirmationForBothDrafts(action)
+
+                    // A failed item and an early end prune the row through different paths.
+                    fixture.reviewStreamHandler = {
+                        flow {
+                            if (failedItem)
+                                emit(MailReviewItem(firstMailId, draft = null, failed = true))
+                            emit(
+                                MailReviewItem(secondMailId, fixture[secondMailId].toReviewDraft()),
+                            )
+                        }
+                    }
+                    withHeldRead({ fixture.emitDraftChange(firstMailId) }) {
+                        val rows = model.batchMemberReviews.value.getValue(mailBatchId)
+                        assertTrue(rows.getValue(firstMailId).failed)
+                        val review = model.batchReviews.value.getValue(mailBatchId)
+                        assertEquals(setOf(secondMailId), review.selectedIds)
+                        assertNull(review.confirmation)
+                    }
+
+                    assertRecoveryRequiresReselection()
+                }
+            }
+        }
+    }
+
     @Test
     fun recoveredMemberCannotReviveABulkConfirmationAfterTheStreamWasInterrupted() {
         for (action in MailDraftModel.Write.entries) {
             mailTest {
-                val ids = listOf(firstMailId, secondMailId)
                 idle { model.activateBatch(mailBatchId, reviewing = true) }
-                model.toggleBatchSelectAll(mailBatchId, ids, selectAll = true)
-                model.openBatchConfirmation(
-                    mailBatchId,
-                    action,
-                    ids.map { it to fixture[it].toReviewDraft() },
-                )
+                confirmationForBothDrafts(action)
 
                 // The summary deselects the missing row, but its stream never confirms the miss.
                 val release = CompletableDeferred<Unit>()
@@ -282,11 +326,7 @@ class MailRefreshConcurrencyTest {
                 fixture.unavailableBatchMembers = emptySet()
                 fixture.reviewStreamHandler = null
                 idle { model.observeBatchResumed(mailBatchId, refresh = false) }
-                val recovered = model.batchReviews.value.getValue(mailBatchId)
-                val rows = model.batchMemberReviews.value.getValue(mailBatchId)
-                assertTrue(rows.getValue(firstMailId).canSend)
-                assertEquals(setOf(secondMailId), recovered.selectedIds)
-                assertNull(recovered.confirmation)
+                assertRecoveryRequiresReselection()
             }
         }
     }

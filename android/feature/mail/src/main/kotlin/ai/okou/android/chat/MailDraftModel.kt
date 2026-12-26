@@ -968,6 +968,22 @@ class MailDraftModel(
         return batchIndexFor(batchId, batch)
     }
 
+    private fun BatchReviewState.withPrunedSelection(
+        retained: Set<String>,
+        index: BatchMemberIndex?,
+    ): BatchReviewState {
+        // Only an explicitly unavailable row keeps a disabled dialog while its stream is
+        // pending. Otherwise a later detail or stream item could revive a deselected draft.
+        val pending = confirmation?.takeUnless { dialog ->
+            !checkingGmailReview &&
+                dialog.drafts.any { (id, _) ->
+                    id !in retained && index?.memberOf(id)?.isAvailable != false
+                }
+        }
+        if (retained == selectedIds && pending === confirmation) return this
+        return copy(selectedIds = retained, confirmation = pending)
+    }
+
     private fun pruneBatchReviewSelectionsForDraft(draftId: String) {
         val currentReviews = mutableBatchReviews.value
         if (currentReviews.isEmpty()) return
@@ -1006,12 +1022,12 @@ class MailDraftModel(
                     updated?.put(batchId, review)
                     continue
                 }
-                val row =
+                val index =
                     if (batchUnavailable || batch == null) null
-                    else batchIndexSnapshot(batchId, batch).memberOf(draftId)
+                    else batchIndexSnapshot(batchId, batch)
                 val item =
                     resolveBatchRowReview(memberReviewMap[batchId]?.get(draftId), draftMap[draftId])
-                if (row.canRetainBatchSelection(item)) {
+                if (index?.memberOf(draftId).canRetainBatchSelection(item)) {
                     updated?.put(batchId, review)
                     continue
                 }
@@ -1022,7 +1038,7 @@ class MailDraftModel(
                         updated[prevId] = prevReview
                     }
                 }
-                updated[batchId] = review.copy(selectedIds = selected - draftId)
+                updated[batchId] = review.withPrunedSelection(selected - draftId, index)
                 changed = true
             }
             if (changed) checkNotNull(updated) else reviews
@@ -1070,11 +1086,9 @@ class MailDraftModel(
                             resolveBatchRowReview(batchStreamed?.get(mailId), draftMap[mailId])
                         index?.memberOf(mailId).canRetainBatchSelection(item)
                     }
-                if (pruned == selected) review
-                else {
-                    changed = true
-                    review.copy(selectedIds = pruned)
-                }
+                val next = review.withPrunedSelection(pruned, index)
+                if (next !== review) changed = true
+                next
             }
             if (changed) updated else reviews
         }
@@ -1239,26 +1253,20 @@ class MailDraftModel(
             }
         val accepted = if (reconciled) batch.copy(drafts = drafts) else batch
         val batchChanged = previous != null && previous.drafts != accepted.drafts
+        val index = BatchMemberIndex.build(accepted.drafts)
         val availableIds =
             accepted.drafts.mapNotNullTo(hashSetOf()) { member ->
                 member.mailDraftId.takeIf { member.isAvailable }
             }
         if (id in reviewingBatches) {
             updateBatchReview(id) { review ->
-                // A paused or truncated stream may never confirm a missing row. Retire the
-                // disabled dialog before a later summary can re-enable a deselected draft.
-                val confirmation =
-                    review.confirmation?.takeUnless { dialog ->
-                        !review.checkingGmailReview &&
-                            dialog.drafts.any { (draftId, _) ->
-                                draftId !in review.selectedIds && draftId in availableIds
-                            }
-                    }
-                review.copy(openedBatch = true, confirmation = confirmation)
+                // Retire a disabled dialog before publishing a recovered member.
+                val current = review.withPrunedSelection(review.selectedIds, index)
+                if (current.openedBatch) current else current.copy(openedBatch = true)
             }
         }
         batchEntries.update { it + (id to BatchEntry(accepted)) }
-        batchIndexes[id] = BatchMemberIndex.build(accepted.drafts)
+        batchIndexes[id] = index
         reviewedSend.closeBatchExcept(id, availableIds)
         pruneBatchReviewSelections()
         reconcileDraftReviews()

@@ -239,12 +239,13 @@ that stops being ready.
   - **Bulk Send:** Confirms in the
     [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs)
     previewing up to 3 emails + remaining count
-    (`Each email will be sent separately.` for multiple drafts). If the batch
-    lists a selected draft as unavailable, disable confirmation and replace
-    the preview with `Email draft unavailable`. A missing draft in the review
-    stream or a denied detail read closes the affected confirmation. If the
-    draft becomes available again first, close the pending Send or Discard
-    dialog and leave that draft unselected. Re-verifies
+    (`Each email will be sent separately.` for multiple drafts). When a row
+    loses its selection during refresh, close any pending Send or Discard
+    dialog that includes it. If the batch lists the row as unavailable, keep
+    the dialog disabled while awaiting review and replace the Send preview
+    with `Email draft unavailable`. Close it when review confirms the loss,
+    detail access is denied, or the row becomes available again. Recovery
+    leaves the row unselected and preserves other selections. Re-verifies
     batch-send availability before submitting (closing without sending if
     disabled, showing a temporary notice if the check fails). Announces partial
     outcomes politely (`sent`, `queued`, `already deleted`, `failed`,
