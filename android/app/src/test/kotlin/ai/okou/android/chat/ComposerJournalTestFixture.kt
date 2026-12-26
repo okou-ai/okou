@@ -14,6 +14,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
+import org.junit.Assert.*
 
 internal abstract class ComposerJournalTestFixture : AppFilesFixture() {
     protected val target = ComposerTarget(threadId = CHAT_PERSONAL)
@@ -154,6 +155,61 @@ internal abstract class ComposerJournalTestFixture : AppFilesFixture() {
                 api.requests += request
                 """{"sync":${receipt(request.jsonBody())},"refresh":false}""".toJsonResponse()
             }
+        }
+    }
+}
+
+internal abstract class ComposerDraftRetryFixture : ComposerJournalTestFixture() {
+    protected val path = "/api/chat-threads/$CHAT_PERSONAL/draft"
+
+    protected suspend fun Fixture.acceptRetry(
+        model: ComposerModel,
+        eventId: String,
+    ): ComposerState {
+        api.rejectSend = false
+        model.retryRejectedSend(CHAT_PERSONAL, eventId)
+        return model.uiState.first {
+            it.entry(target).receipt?.disposition == TextDisposition.Accepted &&
+                it.draft(target)?.needsSave == false
+        }
+    }
+
+    protected fun assertSignedDraftReset(f: Fixture) {
+        val request = f.api.requests.single { it.method == "PUT" }
+        assertEquals(resetPath, request.requestUrl?.encodedPath)
+        val reset = request.jsonBody()
+        assertEquals(syncSnapshot(4), reset["sync"])
+        assertEquals(JsonPrimitive("ifUnchanged"), reset["sent"])
+        assertEquals(JsonNull, reset["draftUserMessage"])
+        assertEquals(JsonNull, reset["draftAttachments"])
+    }
+
+    protected suspend fun rejectOriginal(
+        f: Fixture,
+        text: String = "Original",
+    ): Pair<ComposerModel, String> {
+        f.api.drafts[path] = JsonObject(plainDraftDocument(text) + ("sync" to syncSnapshot(4)))
+        f.acceptSyncedDrafts(path)
+        f.api.rejectSend = true
+        val model = f.openSynced()
+        model.send(target)
+        val rejected =
+            model.uiState.first {
+                it.entry(target).receipt?.disposition == TextDisposition.Rejected &&
+                    target.key !in it.busy
+            }
+        val eventId = checkNotNull(rejected.entry(target).receipt).eventId
+        assertFalse(checkNotNull(rejected.draft(target)).needsSave)
+        return model to eventId
+    }
+
+    protected fun Fixture.replaceBeforeRetry(text: String, epoch: Int = 1) {
+        // The other device has committed. No change notification has reached this editor.
+        val newer = syncSnapshot(5, epoch)
+        api.drafts[path] = JsonObject(plainDraftDocument(text) + ("sync" to newer))
+        api.chats.interceptCommandPath(resetPath, "PUT") { request ->
+            api.requests += request
+            """{"sync":$newer,"refresh":true}""".toJsonResponse()
         }
     }
 }
