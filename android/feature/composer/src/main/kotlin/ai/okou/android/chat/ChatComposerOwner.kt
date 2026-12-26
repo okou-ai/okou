@@ -559,11 +559,8 @@ internal class ChatComposerOwner(
         val gap = draft?.takeIf { it.hasFeedback }?.normalizedTextGaps()?.first()
         val content = gap?.inlineContent ?: current.inlineContent(target)
         val alreadyPrefilled =
-            if (computer != null) {
-                content.mentions.any {
-                    (it.target as? ComposerMentionTarget.Computer)?.deviceId == computer.deviceId
-                }
-            } else content.startsWithCommand(prefix.trimEnd())
+            if (computer != null) draft?.hasComputerMention(computer.deviceId) == true
+            else content.startsWithCommand(prefix.trimEnd())
         if (!alreadyPrefilled) {
             val binding = computer?.let { ComposerInlineMention(0, it.displayToken().length, it) }
             val leading = ComposerInlineContent(prefix, listOfNotNull(binding))
