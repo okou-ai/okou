@@ -289,7 +289,9 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 app.fixture.requests.any { it.requestUrl?.encodedPath == "/api/chat/events" }
             }
         }
-        return checkNotNull(editor?.uiState?.value?.entry(Target())?.pending)
+        return checkNotNull(editor?.uiState?.value?.entry(Target())?.pending).also {
+            awaitMessageBubbleDisplayed(it.eventId)
+        }
     }
 
     private fun receiptFor(threadId: String) =
@@ -1021,9 +1023,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             val prompt = "Input with a delayed receipt"
             val pending = sendNewChat(prompt)
             val ready = readySession()
-            compose.waitUntil("first input is visible before list confirmation", 10_000) {
-                messageText(pending.eventId, prompt).isDisplayed()
-            }
+            messageText(pending.eventId, prompt).shown()
             assertSending(pending.eventId)
             input().performTextInput("Keep this newer draft")
             releaseList.countDown()
