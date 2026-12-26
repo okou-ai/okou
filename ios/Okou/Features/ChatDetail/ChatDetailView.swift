@@ -363,12 +363,12 @@ extension ChatDetailView {
       .padding(EdgeInsets(top: topSpacing, leading: 20, bottom: 0, trailing: 20))
     case .message(
       let message, let showsAvatar, let topSpacing, let pendingRetry, let isSending,
-      let isWorkHistory, let showsActions, let collapsedWorkSources):
+      let isWorkHistory, let actions, let collapsedWorkSources):
       messageRow(
         message, pendingRetry: pendingRetry, isSending: isSending,
         presentation: MessageRowPresentation(
           avatar: showsAvatar ? motion : nil, isWorkHistory: isWorkHistory,
-          showsActions: showsActions,
+          showsActions: actions == .inline,
           loadsAttachments: anchor != nil,
           collapsedWorkSources: collapsedWorkSources,
           followingImages: row.imageContinuations.flatMap(\.attachments))
@@ -379,10 +379,12 @@ extension ChatDetailView {
             messageID: message.id, anchor: anchor, aliases: row.imageContinuations.map(\.id))
         }
       }
+      // Keep the gap above a separate action bar inside the clipped cell for the selection handle.
       .padding(
         EdgeInsets(
           top: topSpacing, leading: ConversationCollectionRow.messageHorizontalInset,
-          bottom: 0, trailing: ConversationCollectionRow.messageHorizontalInset))
+          bottom: actions == .usageRow ? OkouSpace.sm : 0,
+          trailing: ConversationCollectionRow.messageHorizontalInset))
     case .footer(let executionState, let showsAvatar):
       ConversationFooterView(
         state: executionState, showsAvatar: showsAvatar, avatarMotion: motion,
@@ -400,7 +402,6 @@ extension ChatDetailView {
         if let anchor { ConversationRowAnchor(messageID: "usage:\(runID)", anchor: anchor) }
       }
       .padding(.horizontal, ConversationCollectionRow.messageHorizontalInset + OkouSpace.six)
-      .padding(.top, answer == nil ? 0 : OkouSpace.sm)
     }
   }
 

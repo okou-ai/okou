@@ -122,8 +122,11 @@ final class ConversationRowMeasurer<Content: View> {
       else { return nil }
     }
     var variant = namespace
-    // The message actions add a fixed-height bar, so rows that show them keep separate heights.
-    if actions { variant.append("message-actions") }
+    switch actions {
+    case .none: break
+    case .inline: variant.append("message-actions")
+    case .usageRow: variant.append("message-action-spacing")
+    }
     return ConversationHeightDiskCache.Key(
       namespace: variant, id: row.id,
       text: text, role: message.role.rawValue,
