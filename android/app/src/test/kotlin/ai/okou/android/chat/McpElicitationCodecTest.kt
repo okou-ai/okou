@@ -408,7 +408,7 @@ class McpElicitationCodecTest {
                     "https://example.org:/",
                     "https://example.org:65535/",
                     "https://[::1]:0/",
-                    "ws://example.org:0/socket",
+                    "wss://example.org:0/socket",
                     "custom://example.org:0/path",
                 )
             for (valid in validCases) {
