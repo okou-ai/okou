@@ -102,7 +102,7 @@ fun ComposerVoiceTray(
             if (tray.canSend) {
                 WithButtonFocusOutline(
                     okou.onPrimaryAction,
-                    rippleColor = okou.primaryActionLabel,
+                    rippleColor = okou.primaryActionRipple,
                 ) {
                     FilledIconButton(
                         onClick = onSend,

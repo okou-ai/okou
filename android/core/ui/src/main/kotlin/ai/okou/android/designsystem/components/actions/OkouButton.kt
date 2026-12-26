@@ -283,9 +283,7 @@ internal fun OkouButtonFrame(
             OkouButtonKind.Tonal -> okou.tokens.statePressed.compositeOver(colors.containerColor)
             OkouButtonKind.Text -> colors.containerColor
         }
-    val focusRing =
-        if (active && kind == OkouButtonKind.Primary) okou.primaryActionLabel
-        else MaterialTheme.colorScheme.onSurface
+    val primary = active && kind == OkouButtonKind.Primary
     val frameModifier =
         modifier
             .heightIn(min = minHeight)
@@ -298,7 +296,10 @@ internal fun OkouButtonFrame(
                 } else Modifier,
             )
     val activate = if (active) onClick else NoOpClick
-    WithButtonFocusOutline(focusRing) {
+    WithButtonFocusOutline(
+        if (primary) okou.primaryActionLabel else MaterialTheme.colorScheme.onSurface,
+        rippleColor = if (primary) okou.primaryActionRipple else Color.Unspecified,
+    ) {
         OkouButtonContainer(
             onClick = activate,
             modifier = frameModifier,

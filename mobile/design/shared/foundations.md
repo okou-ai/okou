@@ -278,9 +278,11 @@ commitments.
   - For filled actions, use the Web foreground for glyphs. To keep text at
     `4.5:1`, use black labels on Golden Hour in both modes and on Berry Blush
     and Blue Horizon in dark mode. In light Golden Hour, use the press ripple
-    over the resting fill to preserve label contrast. Use the label color for
-    the Send ripple and draw share selection marks above the row ripple to
-    keep the Web glyphs at `3:1` during presses.
+    over the resting fill to preserve label contrast. Use the Web foreground
+    for the ripple except on dark Blue Horizon, where it needs the black label
+    color to keep the arrow at `3:1`. Draw share selection marks above the row ripple.
+  - Clerk shares one color between text actions and button fills. Use Web
+    `brand-text` with `background` labels in its account and fallback sign-in views.
   - Snackbars use a flat `FloatingControl` card with `OnSurface` text and an
     `OnSurface` action (no inverse Material roles).
 - **iOS:**

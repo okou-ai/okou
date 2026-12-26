@@ -144,9 +144,13 @@ roles and constructs the Material `ColorScheme`:
 - Use `onPrimaryAction` for glyphs on a filled action (3:1) and `primaryActionLabel` for
   text (4.5:1). Golden Hour in both modes and dark Berry Blush and Blue Horizon need black
   text on the Web fill. Light Golden Hour keeps its resting fill under the native press
-  ripple because the darker pressed fill loses text contrast. Tint the Send ripple with
-  `primaryActionLabel` so the white arrow stays legible on dark Blue Horizon. Draw the
-  share selection mark above its row ripple.
+  ripple because the darker pressed fill loses text contrast. Use `primaryActionRipple`
+  for Send and filled buttons. It uses the Web foreground except on dark Blue Horizon,
+  where a black ripple keeps the arrow legible. Draw the share selection mark above its
+  row ripple.
+- Clerk uses one primary color for both text actions and button fills. Give its account
+  and fallback sign-in views Web `brand-text` with `background` for the button label.
+  The native sign-in button still uses `primaryAction`.
 
 ### Typography, layout and motion
 

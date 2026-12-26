@@ -133,7 +133,7 @@ fun ComposerPrimaryButton(
     WithButtonFocusOutline(
         focusEdge,
         rippleColor =
-            if (role == ComposerPrimaryRole.Send) okou.primaryActionLabel else Color.Unspecified,
+            if (role == ComposerPrimaryRole.Send) okou.primaryActionRipple else Color.Unspecified,
     ) {
         FilledIconButton(
             onClick = onClick,
