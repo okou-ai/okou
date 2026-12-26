@@ -668,7 +668,8 @@ for shared media viewer restoration metadata (`ArtifactImageViewpoint`,
 `core/ui/src/main/kotlin/ai/okou/android/state/CoreUiSavedState.kt`
 for shared bounded scalar/enum/key primitives (`rememberSavedBoolean`,
 `rememberSavedNullableBoolean`, `rememberSavedInt`, `rememberSavedLong`, `rememberSavedFloat`,
-`rememberSavedEnum`, `rememberSavedNullableEnum`, `rememberSavedKey`, `rememberPageStateHolder`)
+`rememberSavedEnum`, `rememberSavedNullableEnum`, `rememberSavedKey`, `rememberPageStateHolder`,
+`RecentPageState`, `rememberRecentPageState`)
 and directory return focus (`rememberDirectoryOpeningRow`, `rememberDirectoryReturnFocus`),
 `feature/artifacts/src/main/kotlin/ai/okou/android/state/ArtifactsSavedState.kt` for artifacts
 catalog and preview metadata (`ArtifactCatalogOpening`, `ArtifactPageState`,
@@ -730,7 +731,7 @@ Non-transitive `R` classes (`android.nonTransitiveRClass=true`) apply across all
   `app_name` and shared navigation/dialog/feedback labels) live in `core/ui/src/main/res/` under
   namespace `ai.okou.android.core.ui`. Other modules reference them via
   `import ai.okou.android.core.ui.R as UiR`. Shared `:core:ui` drawables use the `okou_` prefix
-  (`okou_ic_*`, `okou_wordmark`) so flat Android
+  (`okou_ic_*`, `okou_wordmark`, `okou_thinking_texture`) so flat Android
   resource merging cannot collide with third-party AAR drawables (such as `clerk-android-ui`).
 - Shared media viewer/export resources (`okou_ic_*` viewer icons, export/playback strings, and
   `artifact_share_paths.xml`) live in `core/media/src/main/res/` under namespace

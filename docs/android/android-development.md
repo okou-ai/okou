@@ -325,8 +325,8 @@ in `:app`; future `:feature:*` modules that need custom `Saver`s add a single re
 For bounded scalar, enum, or capped-key UI flags (`Boolean`, `Int`, `Long`, `Float`, `Enum`,
 capped `String?` keys), reuse the shared primitives in `CoreUiSavedState.kt`
 (`rememberSavedBoolean`, `rememberSavedNullableBoolean`, `rememberSavedInt`, `rememberSavedLong`,
-`rememberSavedFloat`, `rememberSavedEnum`, `rememberSavedNullableEnum`, `rememberSavedKey`, and
-`rememberPageStateHolder`) with Compose `key(...)` when scoping by ID, rather than adding new
+`rememberSavedFloat`, `rememberSavedEnum`, `rememberSavedNullableEnum`, `rememberSavedKey`,
+`rememberPageStateHolder`, and `rememberRecentPageState`) with Compose `key(...)` when scoping by ID, rather than adding new
 forwarding wrappers.
 Use those native metadata/editor adapters and explicit collection retention policy.
 The source audit rejects direct saved-state API imports (`androidx.compose.runtime.saveable`,

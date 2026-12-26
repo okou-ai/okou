@@ -627,15 +627,10 @@ internal fun WorkspaceNavigationEffects(
         if (listOwner != null) state.codeReading.retainChat(activeChatId)
     }
     DisposableEffect(forYou, forYouVisible) {
-        forYou?.visible(forYouVisible, chrome.forYouPositions.lastId)
+        forYou?.visible(forYouVisible, chrome.forYouPages.lastCardId)
         onDispose { if (forYouVisible) forYou?.visible(false) }
     }
-    LaunchedEffect(selectedForYouCard) {
-        selectedForYouCard?.let {
-            chrome.forYouPositions.open(it)
-            chrome.forYouEditorState.open(it)
-        }
-    }
+    LaunchedEffect(selectedForYouCard) { selectedForYouCard?.let(chrome.forYouPages::open) }
     LaunchedEffect(state.showChatList, state.restoreForYouEntry) {
         if (state.showChatList && state.restoreForYouEntry) {
             chrome.listUndoFocus.returningFrom(ForYouRowKey, platform.returnInputMode.inputMode)

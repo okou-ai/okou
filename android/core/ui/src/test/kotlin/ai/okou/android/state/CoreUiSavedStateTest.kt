@@ -296,4 +296,118 @@ class CoreUiSavedStateTest : CoreUiContentFixture() {
             savedRecord("present" to "value", "absent" to null, "count" to 3, "flag" to false)
         assertEquals(mapOf("present" to "value", "count" to 3, "flag" to false), record)
     }
+
+    @Test
+    fun recentPageStateRestoresOpenedPagesRefreshesRecencyAndEvictsOldest() {
+        val restoration = StateRestorationTester(compose)
+        var page by mutableStateOf("first")
+        lateinit var pages: RecentPageState
+        val counts = mutableMapOf<String, MutableIntState>()
+        restoration.setContent {
+            pages = rememberRecentPageState(limit = 2)
+            pages.Content(page) {
+                val count = rememberSavedInt()
+                SideEffect { counts[page] = count }
+            }
+        }
+
+        compose.runOnIdle {
+            assertNull(pages.lastId)
+            assertEquals(emptyList<String>(), pages.open("first"))
+            counts.getValue("first").intValue = 1
+            page = "second"
+        }
+        compose.runOnIdle {
+            assertEquals(emptyList<String>(), pages.open("second"))
+            counts.getValue("second").intValue = 2
+            // Reopening refreshes recency so "second" is evicted before "first".
+            assertEquals(emptyList<String>(), pages.open("first"))
+            page = "first"
+        }
+        compose.runOnIdle {
+            assertEquals(1, counts.getValue("first").intValue)
+            assertEquals("first", pages.lastId)
+            assertEquals(listOf("second"), pages.open("third"))
+            page = "third"
+        }
+        compose.runOnIdle {
+            counts.getValue("third").intValue = 3
+            assertEquals("third", pages.lastId)
+        }
+
+        restoration.emulateSavedInstanceStateRestore()
+
+        compose.runOnIdle {
+            assertEquals("third", pages.lastId)
+            assertEquals(3, counts.getValue("third").intValue)
+            page = "first"
+        }
+        compose.runOnIdle {
+            assertEquals(1, counts.getValue("first").intValue)
+            page = "second"
+        }
+        compose.runOnIdle {
+            assertEquals(0, counts.getValue("second").intValue)
+            pages.remove("first")
+            page = "first"
+        }
+        compose.runOnIdle { assertEquals(0, counts.getValue("first").intValue) }
+    }
+
+    @Test
+    fun recentPageStateSaveOnlyOpenedIgnoresPrecomposedPagesUntilOpened() {
+        val restoration = StateRestorationTester(compose)
+        var showPrecomposed by mutableStateOf(true)
+        lateinit var pages: RecentPageState
+        val counts = mutableMapOf<String, MutableIntState>()
+        restoration.setContent {
+            pages = rememberRecentPageState(limit = 2, saveOnlyOpened = true)
+            pages.Content("opened") {
+                val count = rememberSavedInt()
+                SideEffect { counts["opened"] = count }
+            }
+            if (showPrecomposed) {
+                pages.Content("precomposed") {
+                    val count = rememberSavedInt()
+                    SideEffect { counts["precomposed"] = count }
+                }
+            }
+        }
+
+        compose.runOnIdle {
+            pages.open("opened")
+            counts.getValue("opened").intValue = 7
+            counts.getValue("precomposed").intValue = 99
+            showPrecomposed = false
+        }
+        compose.runOnIdle { assertEquals("opened", pages.lastId) }
+
+        restoration.emulateSavedInstanceStateRestore()
+
+        compose.runOnIdle {
+            assertEquals("opened", pages.lastId)
+            assertEquals(7, counts.getValue("opened").intValue)
+            showPrecomposed = true
+        }
+        compose.runOnIdle {
+            assertEquals(0, counts.getValue("precomposed").intValue)
+            counts.getValue("precomposed").intValue = 42
+            pages.open("precomposed")
+        }
+
+        restoration.emulateSavedInstanceStateRestore()
+
+        compose.runOnIdle {
+            assertEquals("precomposed", pages.lastId)
+            assertEquals(7, counts.getValue("opened").intValue)
+            assertEquals(42, counts.getValue("precomposed").intValue)
+        }
+    }
+
+    @Test
+    fun recentPageStateRejectsNonPositiveLimit() {
+        assertThrows(IllegalArgumentException::class.java) {
+            compose.setContent { rememberRecentPageState(limit = 0) }
+        }
+    }
 }

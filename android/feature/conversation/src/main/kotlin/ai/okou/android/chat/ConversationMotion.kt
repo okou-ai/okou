@@ -5,7 +5,6 @@ import ai.okou.android.designsystem.foundations.OkouAvatarSize
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouSpace
-import ai.okou.android.feature.conversation.R
 import ai.okou.android.rememberReducedMotion
 import android.icu.text.BreakIterator
 import android.os.Build
@@ -512,7 +511,7 @@ private fun buildThinkingMarkPath(logo: ImageVector, width: Float, height: Float
 @Composable
 fun ConversationThinkingMark(frame: LongState?, modifier: Modifier = Modifier) {
     val logo = ImageVector.vectorResource(UiR.drawable.okou_logomark)
-    val texture = painterResource(R.drawable.okou_thinking_texture)
+    val texture = painterResource(UiR.drawable.okou_thinking_texture)
     Spacer(
         modifier.size(OkouIconSize.inline).drawWithCache {
             if (size.minDimension <= 0f) return@drawWithCache onDrawBehind {}
