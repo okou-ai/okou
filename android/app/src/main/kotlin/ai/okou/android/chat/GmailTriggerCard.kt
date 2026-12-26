@@ -101,7 +101,7 @@ private fun GmailTriggerFailure(problem: Unavailable, onReview: () -> Unit) {
 private fun GmailTriggerSummary(proposal: GmailTriggerProposal) {
     ConversationActionText(proposal.workflowName)
     GmailTriggerRule(proposal)
-    proposal.requiredEmail?.let { ConversationActionText(it) }
+    proposal.mailbox?.let { ConversationActionText(it) }
 }
 
 @Composable
@@ -127,7 +127,7 @@ private fun GmailTriggerReviewContent(
                 }
             }
         }
-    } else if (proposal.requiredEmail == null) {
+    } else if (proposal.mailbox == null) {
         review.selected?.let { ConversationActionText(it.email) }
     }
     if (review.needsConnection) {
