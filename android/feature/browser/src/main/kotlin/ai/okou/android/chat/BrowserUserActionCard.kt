@@ -165,7 +165,7 @@ private fun browserActionNote(entry: BrowserActionEntry): ActionStatusNote? =
     }
 
 @Composable
-internal fun BrowserActionButtons(
+private fun BrowserActionButtons(
     entry: BrowserActionEntry,
     model: BrowserUserActionModel,
     sheetFocused: Boolean,
