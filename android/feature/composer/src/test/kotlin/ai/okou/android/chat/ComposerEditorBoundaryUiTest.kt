@@ -21,10 +21,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.unit.*
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
@@ -35,6 +38,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * Isolated composer presentation boundary tests covering model controls, attachment previews,
@@ -78,6 +82,65 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
             override suspend fun sendFirstInput(request: SendRequestVariant4): AcceptedInput {
                 captured += request
                 return AcceptedInput(request.clientThreadId)
+            }
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun retypingTheSentTextDrawsInTheEditorBeforeLanding() {
+        val motion = SendMotion()
+        val inset = mutableStateOf(12.dp)
+        withDraftComposer(EditableComposerDraft(text = "?", dirty = true)) { model ->
+            openComposer(model) {
+                // Omit the overlay so only the editor can draw the glyphs and the flight waits.
+                CompositionLocalProvider(LocalSendMotion provides motion) {
+                    ChatComposerField(model, target, horizontalInset = inset.value)
+                }
+            }
+            waitExists(hasTestTag("message_input") and hasText("?"))
+            val editor = tag("message_input")
+
+            fun assertInk(text: String, visible: Boolean) {
+                editor.assertTextContains(text)
+                // Sample the first half of each question mark, clear of the trailing caret.
+                val layout = editor.textLayoutResult()
+                val pixels = editor.pixels()
+                for (index in text.indices) {
+                    val box = layout.getBoundingBox(index)
+                    val ink =
+                        (box.left.toInt() until box.center.x.toInt()).any { x ->
+                            (0 until pixels.height).any { y -> pixels[x, y].luminance() < 0.5f }
+                        }
+                    assertEquals("Glyph $index in '$text'", visible, ink)
+                }
+            }
+
+            assertInk("?", visible = true)
+            onIdle { motion.takeOff(plainText = true, opensConversation = true) }
+            val flight = checkNotNull(motion.flight)
+            assertInk("?", visible = false)
+            val originalWidth = editor.bounds().width
+            onIdle { inset.value = 36.dp }
+            val narrower = editor.bounds().width
+            assertTrue("Editor width $originalWidth to $narrower", narrower < originalWidth)
+            assertInk("?", visible = false)
+
+            onIdle { model.send(target) }
+            editor.assertTextEquals("").focus()
+            val bounds = editor.assertIsFocused().bounds()
+            compose.runWithManualClock {
+                editor.performTextInput("?")
+                nextFrameAndSettle()
+                assertInk("?", visible = true)
+                editor.performTextInput("?")
+                nextFrameAndSettle()
+                assertInk("??", visible = true)
+                editor.press(Key.Backspace)
+                nextFrameAndSettle()
+                assertInk("?", visible = true)
+                assertEquals(bounds, editor.assertIsFocused().bounds())
+                assertSame(flight, motion.flight)
             }
         }
     }

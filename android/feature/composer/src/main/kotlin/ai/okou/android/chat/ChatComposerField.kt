@@ -178,7 +178,9 @@ internal class ComposerTextController(
         return content.atSelection(editor.selection, composition)
     }
 
-    private fun pendingEdit() = pending?.takeIf { it.externalRevision == editor.externalRevision }
+    private fun pendingEdit() = pending?.takeIf {
+        it.externalRevision == editor.externalRevision.intValue
+    }
 
     fun liveMentions(committed: List<ComposerInlineMention>): List<ComposerInlineMention> {
         liveMentionsRevision
@@ -226,7 +228,9 @@ internal class ComposerTextController(
             if (this.changes.changeCount == 0) return@InputTransformation
             val edit =
                 pendingEdit()
-                    ?: committedContent()?.let { ComposerInputEdit(it, editor.externalRevision) }
+                    ?: committedContent()?.let {
+                        ComposerInputEdit(it, editor.externalRevision.intValue)
+                    }
             // A refresh can reach the model one frame before the field adopts its text.
             if (edit == null || !edit.content.text.contentEquals(originalText)) {
                 revertAllChanges()
@@ -266,7 +270,7 @@ internal class ComposerTextController(
         val content = edit.resolve(current)
         if (
             content == null ||
-                editor.externalRevision != edit.externalRevision ||
+                editor.externalRevision.intValue != edit.externalRevision ||
                 editor.text != content.text
         ) {
             if (edit.content.mentions.isNotEmpty() || current.mentions.isNotEmpty())
@@ -1619,7 +1623,10 @@ private fun ComposerInputCard(
                         placeholderLines =
                             if (controls.suggestion != null && metrics.surfaceOpen) 2 else 1,
                         editorModifier =
-                            Modifier.sendSource(wiring.sendMotion) {
+                            Modifier.sendSource(
+                                wiring.sendMotion,
+                                wiring.controller.editor.externalRevision,
+                            ) {
                                 wiring.controller.textLayout()
                             },
                     )
