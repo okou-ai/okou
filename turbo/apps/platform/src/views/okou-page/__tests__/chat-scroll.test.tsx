@@ -248,6 +248,9 @@ function expectTail(pane: HTMLElement) {
 }
 
 function jumpToHistoryOffset(pane: HTMLElement, top: number) {
+  // Happy DOM does not emit a scroll event after programmatic scrollTop
+  // updates, so deliver the settled offset before the reader wheel gesture.
+  fireEvent.scroll(pane);
   fireEvent.wheel(pane, { deltaY: top - pane.scrollTop });
   pane.scrollTop = top;
   fireEvent.scroll(pane);
@@ -503,7 +506,6 @@ test("Jumping through resized history discards page heights measured at the prev
   const after = requiredElement('[data-transcript-spacer="after"]', pane);
   const initialEstimate = before.getBoundingClientRect().height;
   const estimatedPageHeight = initialEstimate / 5;
-  fireEvent.scroll(pane);
   jumpToHistoryOffset(pane, 0);
   await transcript.findByText("Locator question 1");
   await waitFor(() => {
@@ -639,7 +641,6 @@ test("A late response from the previous chat leaves the current history and its 
     await screen.findByText("Locator answer 16");
     const pane = requiredElement("[data-scroll-container]");
     await expectTail(pane);
-    fireEvent.scroll(pane);
     jumpToHistoryOffset(pane, 0);
     await within(pane).findByText("Locator question 1");
   } finally {
