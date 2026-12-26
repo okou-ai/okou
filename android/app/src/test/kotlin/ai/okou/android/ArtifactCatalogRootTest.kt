@@ -2017,7 +2017,7 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
         store.saveHistory(checkpoint, now)
         val items = listOf(WorkflowResource(WORKFLOW_RELEASE, workflowTitle))
         val resources = ConfirmedWorkflowResources(items, now - 11 * 60_000)
-        store.saveWorkflowResources(CHAT_PERSONAL, resources)
+        store.saveWorkflowResources(resources)
     }
 
     private fun installAutomationHistory() {

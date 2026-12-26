@@ -330,7 +330,7 @@ data class ChatUploadGrant(
 interface ArtifactWorkspaceResources {
     suspend fun relatedChats(threadId: String, communicating: Boolean): List<RelatedChatResource>
 
-    suspend fun relatedWorkflows(ids: Set<String>): List<WorkflowResource>
+    suspend fun visibleWorkflows(): List<WorkflowResource>
 
     suspend fun resolveChatUpload(fileId: String): ChatUploadGrant
 }
@@ -366,8 +366,7 @@ class ArtifactService(
         communicating: Boolean,
     ): List<RelatedChatResource> = workspaceResources.relatedChats(threadId, communicating)
 
-    suspend fun relatedWorkflows(ids: Set<String>): List<WorkflowResource> =
-        workspaceResources.relatedWorkflows(ids)
+    suspend fun visibleWorkflows(): List<WorkflowResource> = workspaceResources.visibleWorkflows()
 
     suspend fun mentionCandidates(threadId: String, keyword: String?): ArtifactMentionPage {
         val page =

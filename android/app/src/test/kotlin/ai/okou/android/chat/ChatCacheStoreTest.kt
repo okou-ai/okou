@@ -226,7 +226,7 @@ class ChatCacheStoreTest : ChatCacheStoreFixture() {
                 lease.saveArtifactCatalog(CHAT_PERSONAL, all, appendedTo = prefix)
                 lease.saveArtifactCatalog(CHAT_PROJECT, empty, appendedTo = null)
                 lease.saveRelatedResources(CHAT_PERSONAL, relations)
-                lease.saveWorkflowResources(CHAT_PERSONAL, workflows)
+                lease.saveWorkflowResources(workflows)
             }
             val reopened = cache(root)
             for (owner in
@@ -237,19 +237,20 @@ class ChatCacheStoreTest : ChatCacheStoreFixture() {
                 )) reopened.withLease(owner) { lease ->
                 assertNull("$owner", lease.loadArtifactCatalog(CHAT_PERSONAL))
                 assertNull("$owner", lease.loadRelatedResources(CHAT_PERSONAL))
-                assertNull("$owner", lease.loadWorkflowResources(CHAT_PERSONAL))
+                assertNull("$owner", lease.loadWorkflowResources())
             }
             reopened.withLease(identity.copy(sessionId = "new")) { lease ->
                 assertEquals(all, lease.loadArtifactCatalog(CHAT_PERSONAL))
                 assertEquals(relations, lease.loadRelatedResources(CHAT_PERSONAL))
-                assertEquals(workflows, lease.loadWorkflowResources(CHAT_PERSONAL))
-                assertNull(lease.loadWorkflowResources(CHAT_PROJECT))
+                assertEquals(workflows, lease.loadWorkflowResources())
                 lease.saveRelatedResources(CHAT_PERSONAL, null)
                 assertNull(lease.loadRelatedResources(CHAT_PERSONAL))
-                assertEquals(workflows, lease.loadWorkflowResources(CHAT_PERSONAL))
+                assertEquals(workflows, lease.loadWorkflowResources())
                 lease.deleteRelatedResources(CHAT_PERSONAL)
                 assertNull(lease.loadRelatedResources(CHAT_PERSONAL))
-                assertNull(lease.loadWorkflowResources(CHAT_PERSONAL))
+                assertEquals(workflows, lease.loadWorkflowResources())
+                lease.saveWorkflowResources(null)
+                assertNull(lease.loadWorkflowResources())
                 assertEquals(empty, lease.loadArtifactCatalog(CHAT_PROJECT))
                 lease.invalidateArtifactCatalogs(setOf(second.id))
                 assertNull(lease.loadArtifactCatalog(CHAT_PERSONAL))
@@ -269,16 +270,20 @@ class ChatCacheStoreTest : ChatCacheStoreFixture() {
         val workflows =
             ConfirmedWorkflowResources(listOf(WorkflowResource("workflow", "Release")), 5_000)
         val related = ConfirmedRelatedChats(created = ConfirmedRelatedChatRead(emptyList(), 6_000))
-        cache(root).withLeaseAndCloseStore { it.saveWorkflowResources(CHAT_PERSONAL, workflows) }
+        cache(root).withLeaseAndCloseStore {
+            it.saveRelatedResources(CHAT_PERSONAL, related)
+            it.saveWorkflowResources(workflows)
+        }
         execSql(root, "UPDATE chat_related_resources SET payload = '{'")
 
         cache(root).withLeaseAndCloseStore {
+            assertNull(it.loadRelatedResources(CHAT_PERSONAL))
+            assertEquals(workflows, it.loadWorkflowResources())
             it.saveRelatedResources(CHAT_PERSONAL, related)
-            it.saveWorkflowResources(CHAT_PERSONAL, workflows)
         }
         cache(root).withLease {
             assertEquals(related, it.loadRelatedResources(CHAT_PERSONAL))
-            assertEquals(workflows, it.loadWorkflowResources(CHAT_PERSONAL))
+            assertEquals(workflows, it.loadWorkflowResources())
         }
     }
 

@@ -458,7 +458,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
                     listOf(WorkflowResource(WORKFLOW_RELEASE, WORKFLOW_TITLE)),
                     now,
                 )
-            store.saveWorkflowResources(CHAT_PERSONAL, workflowResources)
+            store.saveWorkflowResources(workflowResources)
         }
         openChatResources(fixture.sourceTitle)
         awaitText(fixture.summary.title)
