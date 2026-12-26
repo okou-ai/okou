@@ -44,10 +44,13 @@ class MainActivityStartupTest {
                     @org.junit.Test fun fixed() =
                         withTestFontScale(2f, recreate = { compose.activityRule.scenario.recreate() }) { checkBounds() }
                     @Test fun local() = withTestFontScale(2f, { recreate() }) { checkBounds() }
+                    @Test fun reference() = withTestFontScale(2f, recreate = ::recreate) { checkBounds() }
+                    @Test fun bound() = withTestFontScale(2f, this::recreate) { checkBounds() }
+                    @Test fun scenario() = withTestFontScale(2f, compose.activityRule.scenario::recreate) { checkBounds() }
                 """,
             )
         assertEquals(
-            listOf(3, 4, 5, 6, 7, 8, 10, 11),
+            listOf(3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14),
             errors.map { it.substringAfter("Test.kt:").substringBefore(':').toInt() },
         )
         assertTrue(errors.take(4).all { "InputMode.Keyboard" in it })
@@ -67,6 +70,9 @@ class MainActivityStartupTest {
                     @Test fun dynamic() = withKeyboardMode(recreate = shouldRestart) { checkFocus() }
                     @Test fun variableScale() = withLargeText(scale) { checkBounds() }
                     @Test fun noRestart() = withTestFontScale(2f) { checkBounds() }
+                    @Test fun otherScenario() = withTestFontScale(2f, other::recreate) { checkBounds() }
+                    @Test fun otherCallback() = withTestFontScale(2f, ::refresh) { checkBounds() }
+                    @Test fun resize() { openDetails(); withTestFontScale(2f, ::recreate) { checkScroll() } }
                     @Test fun other() = otherRule.withKeyboardInput { checkFocus() }
                     @Test fun example() = show("withHardwareKeyboard {}") // withLargeText {}
                     fun helper() = withLargeText { checkBounds() }

@@ -93,15 +93,36 @@ private fun KtCallExpression.setup(): Setup? {
             )
                 Setup.FONT
             else null
-        "withTestFontScale" -> {
-            if (argument("scale", 0) !is KtConstantExpression) return null
-            val action = argument("recreate", 1) as? KtLambdaExpression ?: return null
-            when (action.bodyExpression?.statements?.singleOrNull()?.text) {
-                "recreate()",
-                "compose.activityRule.scenario.recreate()" -> Setup.FONT
-                else -> null
-            }
-        }
+        "withTestFontScale" ->
+            if (
+                argument("scale", 0) is KtConstantExpression &&
+                    argument("recreate", 1).recreatesMainActivity()
+            )
+                Setup.FONT
+            else null
         else -> null
+    }
+}
+
+private fun KtExpression?.recreatesMainActivity(): Boolean {
+    val receiver =
+        when (this) {
+            is KtCallableReferenceExpression -> {
+                if (callableReference.getReferencedName() != "recreate") return false
+                receiverExpression
+            }
+            is KtLambdaExpression -> {
+                val action = KtPsiUtil.deparenthesize(bodyExpression?.statements?.singleOrNull())
+                val qualified = action as? KtDotQualifiedExpression
+                if ((qualified?.selectorExpression ?: action)?.text != "recreate()") return false
+                qualified?.receiverExpression
+            }
+            else -> return false
+        }
+    return when (KtPsiUtil.deparenthesize(receiver)?.text) {
+        null,
+        "this",
+        "compose.activityRule.scenario" -> true
+        else -> false
     }
 }
