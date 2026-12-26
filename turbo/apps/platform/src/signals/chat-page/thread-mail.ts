@@ -777,7 +777,11 @@ function createThreadMailSourceSignals(
       if (!get(open$)) {
         return [];
       }
-      return await get(registry.reads$).list(threadId);
+      const response = await accept(
+        get(registry.client$).listThreadMail({ params: { threadId } }),
+        [200],
+      );
+      return response.body.mails;
     },
   );
   const refresh$ = command(({ set }, _signal?: AbortSignal) => {
@@ -832,7 +836,7 @@ export function createThreadMailSignals(
   );
   return {
     ...location,
-    bindReads$: registry.bindReads$,
+    setupClient$: registry.setupClient$,
     refresh$,
     filtered$,
     filteredDrafts$,

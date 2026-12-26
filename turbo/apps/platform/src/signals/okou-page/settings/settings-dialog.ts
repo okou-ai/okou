@@ -26,7 +26,6 @@ import { resetSignal } from "../../utils.ts";
 import { usagePackManagementAsync$ } from "../billing.ts";
 import { invalidateEmailSubscription$ } from "./email-subscription.ts";
 import { reloadConnectorCatalogRelease$ } from "./connector-catalog-release.ts";
-import { syncModelsSection$ } from "./personal-model-providers.ts";
 import { startPaidToolsCatalogDiscovery$ } from "./paid-tools-catalog.ts";
 import {
   markSettingsDialogSessionReleased$,
@@ -166,10 +165,6 @@ export const setSettingsActiveSection$ = command(
       set(clearBillingEntry$);
     }
     set(internalActiveSection$, section);
-    set(
-      syncModelsSection$,
-      section === "model" && get(internalSettingsDialogOpen$) ? signal : null,
-    );
     if (section !== "billing") {
       set(clearBillingScrollTarget$);
       set(resetUsagePackPricing$);
@@ -191,7 +186,6 @@ export const setSettingsActiveSection$ = command(
 export const openSettingsBillingPlans$ = command(
   ({ get, set }, entry: BillingUpgradeEntry) => {
     set(setInviteDialogOpen$, false);
-    set(syncModelsSection$, null);
     set(internalActiveSection$, "billing");
     set(setBillingSubPage$, true, entry);
     set(clearBillingScrollTarget$);
@@ -264,7 +258,6 @@ const releaseSettingsDialogSession$ = command(({ set }) => {
 export const closeSettingsModal$ = command(({ get, set }) => {
   set(finishBillingUpgrade$);
   set(clearBillingEntry$);
-  set(syncModelsSection$, null);
   set(resetSettingsActionSignal$);
   set(internalSettingsDialogOpen$, false);
 
@@ -351,9 +344,6 @@ export const setSettingsDialogOpen$ = command(
       set(reloadIndexedDbDiagnostics$);
     }
     set(internalSettingsDialogOpen$, true);
-    if (get(internalActiveSection$) === "model") {
-      set(syncModelsSection$, modalSignal);
-    }
     await set(initProfileName$, modalSignal);
     pageSignal.throwIfAborted();
     modalSignal.throwIfAborted();

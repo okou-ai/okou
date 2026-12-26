@@ -21,45 +21,23 @@ import {
   DEFAULT_IMAGE_MODEL,
   type ImageModel,
 } from "@okouai/core/image-model-catalog";
-import { command, computed, state, type Command } from "ccstate";
+import { command, computed, state } from "ccstate";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
-import { accountRequests$, loadUserModels } from "./account-reads.ts";
-import { apiClient$ } from "../api-client.ts";
+import { modelsV2Contract } from "@okouai/api-contracts/client/models";
+import { apiClient$, appApiClient$ } from "../api-client.ts";
 import { authenticatedIdentity$, authenticatedSessionKey$ } from "../auth.ts";
 import { setAblyLoop$, setAblyPayloadLoop$ } from "../realtime.ts";
 
 const internalReloadUserModels$ = state(0);
-// Both a local subscription change and a runModelsChanged push invalidate
-// the same account data. Only an open Models section needs a new deadline.
-const accountRevision$ = state(0);
-export const personalModelProviderAccountRevision$ = computed((get) => {
-  return get(accountRevision$);
+const reloadSubscriptions$ = state(0);
+export const subscriptionReload$ = computed((get) => {
+  return get(reloadSubscriptions$);
 });
-const accountsObserver$ = state<{
-  readonly refresh$: Command<void, [AbortSignal]>;
-  readonly signal: AbortSignal;
-} | null>(null);
-export const observeProviderAccounts$ = command(
-  ({ set }, refresh$: Command<void, [AbortSignal]>, signal: AbortSignal) => {
-    signal.throwIfAborted();
-    set(accountsObserver$, { refresh$, signal });
-    signal.addEventListener(
-      "abort",
-      () => {
-        set(accountsObserver$, null);
-      },
-      { once: true },
-    );
-  },
-);
-
-export const invalidateProviderAccounts$ = command(({ get, set }) => {
-  set(accountRevision$, get(accountRevision$) + 1);
-  const observer = get(accountsObserver$);
-  if (observer) {
-    set(observer.refresh$, observer.signal);
-  }
+export const invalidateSubscriptions$ = command(({ set }) => {
+  set(reloadSubscriptions$, (value) => {
+    return value + 1;
+  });
 });
 
 const refreshedUserModels$ = state<{
@@ -76,10 +54,13 @@ const confirmedImageModel$ = state<{
 
 // Identity can refresh without changing the active account. Keep the list
 // cached until the session or the requested model revision actually changes.
-const requestedUserModels$ = computed((get) => {
-  get(authenticatedSessionKey$);
+const requestedUserModels$ = computed(async (get) => {
   get(internalReloadUserModels$);
-  return get(accountRequests$).models();
+  const result = await accept(
+    get(appApiClient$)(modelsV2Contract).list(),
+    [200],
+  );
+  return result.body;
 });
 
 /**
@@ -107,7 +88,11 @@ const refreshUserModelsOnPush$ = command(
     const revision = get(internalReloadUserModels$);
     await get(authenticatedIdentity$);
     signal.throwIfAborted();
-    const data = await loadUserModels(get(apiClient$), signal);
+    const { body: data } = await accept(
+      get(apiClient$)(modelsV2Contract).list({ fetchOptions: { signal } }),
+      [200],
+      signal,
+    );
     signal.throwIfAborted();
     if (
       get(authenticatedSessionKey$) === sessionKey &&
@@ -244,7 +229,7 @@ const handleUserPreferenceChanged$ = command(
 
 const handleRunModelsChanged$ = command(
   async ({ set }, signal: AbortSignal): Promise<boolean> => {
-    set(invalidateProviderAccounts$);
+    set(invalidateSubscriptions$);
     return await set(refreshUserModelsOnPush$, signal);
   },
 );

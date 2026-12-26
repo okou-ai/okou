@@ -129,20 +129,22 @@ to the page. A cancel action may call `set(reset$)` without starting work.
 A parentless attempt needs an explicit owner that cancels the last attempt.
 Long-running loops always need a parent.
 
-When a command already knows what to load, await the request with its
-owner's signal. For a lazy read, bind the signal to a concrete resource
-method in the setup or selection command. Let the computed read its reactive
-inputs and call that method on demand. For example, a Git panel owns its
-status request, while changing the selected file cancels just the old diff.
-Keep shared reads alive for their other consumers.
+Pass the signal as the last argument to a request or command. Keep signals,
+pending promises and custom request objects out of presentation state. The
+chat window tracks which cards are visible. A card starts its access check
+when it enters, stores the result and cancels the check when it leaves.
+A second occurrence of the same card shares the first lookup.
 
-Do not put a background queue or detached task between a computed and its
-request. Return the promise to the loadable. Keep concurrency limits at the
-resource that needs them. When a command changes the visible chat window,
-release lookups for cards that left it and bind lookups for newly visible
-cards. Schedule business timers in the commands that open or refresh the
-section and cancel them when the user leaves. Reserve refs for work that
-needs a DOM element, such as painting an iframe or measuring a viewport.
+For lazy reads, use the contract client for the appropriate lifetime. A
+shared subscription list can outlive a settings page. A panel's requests
+end with the panel. Read the business inputs in a computed and return the
+request to the loadable. For example, the Models quota reads the shared
+list again on menu open, a model notification or a successful reset.
+
+Reserve refs for work that needs the DOM element, such as painting an iframe
+or measuring a viewport. Start background work in the command that opens
+the relevant feature. A browser viewer starts its lease loop when opened.
+A summary in chat needs no lease.
 
 Await or return finite work. At a DOM callback that cannot await, use
 `detach(save(signal), Reason.DomCallback)`. An empty catch or `void` leaves

@@ -8,6 +8,7 @@ import {
   type BillingCheckoutAttribution,
 } from "../billing-attribution.ts";
 import {
+  billingStatusContract,
   billingAutoRechargeContract,
   billingConcurrencyCheckoutContract,
   billingConcurrencySubscriptionContract,
@@ -36,7 +37,7 @@ import { toast } from "@okouai/ui/components/ui/sonner";
 import { command, computed, state } from "ccstate";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
-import { apiClient$ } from "../api-client.ts";
+import { apiClient$, appApiClient$ } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
 import { capturePresentationCheckoutReturn$ } from "./presentation-checkout-return.ts";
 import { completePaidCheckout$ } from "../bootstrap/paid-checkout.ts";
@@ -50,7 +51,6 @@ import {
   capturePaidOnboardingCheckoutCreated$,
   capturePaidOnboardingRedirectToStripe$,
 } from "../bootstrap/paid-funnel-telemetry.ts";
-import { accountRequests$ } from "../external/account-reads.ts";
 import { refreshOrgMembers$ } from "../external/org-members.ts";
 import { invalidateUserModels$ } from "../external/user-models.ts";
 import { monthDayYearFormat$ } from "../locale-formatters.ts";
@@ -368,15 +368,18 @@ export const setConcurrencyTargetQuantity$ = command(
 );
 
 const billingStatusRevision$ = state(0);
-const invalidateBillingStatus$ = command(({ set }) => {
+export const invalidateBillingStatus$ = command(({ set }) => {
   set(billingStatusRevision$, (revision) => {
     return revision + 1;
   });
 });
-export const billingStatusAsync$ = computed((get) => {
-  get(authenticatedSessionKey$);
+export const billingStatusAsync$ = computed(async (get) => {
   get(billingStatusRevision$);
-  return get(accountRequests$).billingStatus();
+  const result = await accept(
+    get(appApiClient$)(billingStatusContract).get(),
+    [200],
+  );
+  return result.body;
 });
 
 export const isFreeBillingPlan$ = computed(async (get) => {

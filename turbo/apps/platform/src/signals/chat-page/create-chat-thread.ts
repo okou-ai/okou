@@ -222,7 +222,7 @@ import { embedMarkdownArtifacts$ } from "./markdown-artifacts.ts";
 import { createChatMediaGalleries } from "./chat-media-gallery.ts";
 import type { MarkdownCardRef } from "./markdown-card-ref.ts";
 import {
-  createMailCardWindow,
+  createMailCardVisibility,
   embedMarkdownMailDrafts$,
   type MailCardAccess,
 } from "./markdown-mail-drafts.ts";
@@ -1371,7 +1371,7 @@ function collectPendingRichEmbeds(
 function createEventTreeSignals(registries: EventTreeRegistries) {
   const { chatActionContext } = registries;
 
-  const mailCards = createMailCardWindow();
+  const updateMailCards$ = createMailCardVisibility();
   const visibleEvents$ = state<readonly ChatEvent[]>([]);
   const internalEventTrees$ = state<ReadonlyMap<string, EventTree>>(new Map());
   const eventTrees$ = computed((get): ReadonlyMap<string, Root> => {
@@ -1485,7 +1485,7 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       // An older parse can finish after a scroll. Its trees are reusable,
       // but only the current window may change which cards own requests.
       if (get(visibleEvents$) === events) {
-        set(mailCards.sync$, events, get(internalEventTrees$));
+        set(updateMailCards$, events, get(internalEventTrees$));
       }
       // Only prepared cards have registered signals. Start their subscriptions
       // under the panel owner, including re-entry with already cached trees.
@@ -1503,7 +1503,10 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
 
   return {
     eventTrees$,
-    setupMailCards$: mailCards.setup$,
+    clearMailCards$: command(({ get, set }) => {
+      set(visibleEvents$, []);
+      set(updateMailCards$, [], get(internalEventTrees$));
+    }),
     ensureEventTrees$,
   };
 }
@@ -1644,7 +1647,18 @@ function createPagedEventResources({
   const subscriptionResetCardSignals =
     createSubscriptionResetCardSignalsRegistry();
   const receipts$ = createCardInputReceipts(chatEvents.chatEvents$);
-  const threadConnectors = createThreadConnectorSignals();
+  const refreshGmailAttachments$ = command(({ get, set }): void => {
+    for (const card of get(gmailAttachments.values$)) {
+      set(card.refreshAccess$);
+    }
+  });
+  const threadConnectors = createThreadConnectorSignals(
+    refreshGmailAttachments$,
+  );
+  const gmailAttachments = createGmailAttachmentRegistry(
+    receipts$,
+    threadConnectors,
+  );
   const connectorCardSignals = createConnectorCardSignalsRegistry(
     threadConnectors,
     receipts$,
@@ -1684,10 +1698,7 @@ function createPagedEventResources({
   const trees = createEventTreeSignals({
     chatActionContext,
     gmailTriggers: createGmailTriggerRegistry(receipts$),
-    gmailAttachments: createGmailAttachmentRegistry(
-      receipts$,
-      threadConnectors,
-    ),
+    gmailAttachments,
     subscriptionResetCardSignals,
     artifactCardSignals,
     threadConnectors,
@@ -1726,7 +1737,7 @@ function createPagedEventResources({
     artifactDetails,
     artifactCardSignals,
     eventRenderResources$,
-    setupMailCards$: trees.setupMailCards$,
+    clearMailCards$: trees.clearMailCards$,
     ensureUserMessageDocuments$,
     ensureEventTrees$: trees.ensureEventTrees$,
     publicSignals: {
@@ -1937,14 +1948,14 @@ function createChatEventPresentationLifecycle({
   chatEvents,
   eventChangeHandler,
   subscribeEstimates$,
-  setupMailCards$,
+  clearMailCards$,
   syncVisibleEventTrees$,
   initialEventsReady$,
 }: {
   readonly chatEvents: ChatEventSignals;
   readonly eventChangeHandler: ChatEventChangeHandler;
   readonly subscribeEstimates$: Command<void, [AbortSignal]>;
-  readonly setupMailCards$: Command<void, [AbortSignal]>;
+  readonly clearMailCards$: Command<void, []>;
   readonly syncVisibleEventTrees$: Command<
     Promise<void>,
     [boolean, AbortSignal]
@@ -1960,7 +1971,13 @@ function createChatEventPresentationLifecycle({
         signal,
       );
       set(subscribeEstimates$, signal);
-      set(setupMailCards$, signal);
+      signal.addEventListener(
+        "abort",
+        () => {
+          set(clearMailCards$);
+        },
+        { once: true },
+      );
       await set(syncVisibleEventTrees$, false, signal);
       // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
       const result = await settle(set(chatEvents.setup$, signal), signal);
@@ -2103,7 +2120,7 @@ function createChatThreadMessagePipeline({
     chatEvents,
     eventChangeHandler: effects.eventChangeHandler,
     subscribeEstimates$: usage.subscribeEstimates$,
-    setupMailCards$: resources.setupMailCards$,
+    clearMailCards$: resources.clearMailCards$,
     syncVisibleEventTrees$: renderWindow.ensureVisibleEventTrees$,
     initialEventsReady$,
   });

@@ -33,7 +33,10 @@ import {
   assistantEvent,
   completedEvent,
 } from "./chat-run-test-fixtures.ts";
-import { getAction } from "./connector-integrations-test-helpers.ts";
+import {
+  findAction,
+  getAction,
+} from "./connector-integrations-test-helpers.ts";
 import { claudeCodeDeviceAuthContract } from "@okouai/api-contracts/contracts/claude-code-device-auth";
 import { personalModelProviderAccountsByIdContract as accounts } from "@okouai/api-contracts/contracts/personal-model-providers";
 import {
@@ -749,7 +752,7 @@ test("Models shows remaining percentages inline and opens exact quota and credit
   ).toBeEnabled();
 });
 
-test("Models displays a full 5h ring at reset until a new report arrives", async () => {
+test("Reopening Models after a 5h reset shows the full ring until a new report arrives", async () => {
   const resetAt = "2026-03-21T14:31:00.000Z";
   mockNow(Date.parse(resetAt) - 50, context.signal);
   const weekly = { ...usageWindow(74.9, 604_800), resetAt: expiry };
@@ -764,11 +767,17 @@ test("Models displays a full 5h ring at reset until a new report arrives", async
   });
   context.mocks.data.personalModelProviders([member]);
   await models();
+  const settingsPanel = await screen.findByRole("dialog", { name: "Settings" });
+  const initial = await providerGroup("Google AI");
+  await initial.findByText("0%");
+  click(getAction("button", "Close", settingsPanel));
+  mockNow(new Date(resetAt), context.signal);
+  click(await findAction("button", "Test User"));
+  click(within(await screen.findByRole("menu")).getByText("Settings"));
+  const reopened = await screen.findByRole("dialog", { name: "Settings" });
+  click(await findAction("button", "Models", reopened));
   const group = await providerGroup("Google AI");
   const row = within(await group.findByTestId("oauth-account-" + member.id));
-  expect(row.getByText("0%")).toBeInTheDocument();
-
-  mockNow(new Date(resetAt), context.signal);
   await row.findByText("100%");
   expect(
     row.getByRole("progressbar", { name: /5h remaining/u }),
@@ -782,7 +791,7 @@ test("Models displays a full 5h ring at reset until a new report arrives", async
       subscriptionUsage: {
         fiveHour: {
           ...usageWindow(93, 18_000),
-          resetAt: "2026-03-21T14:31:00.050Z",
+          resetAt: "2026-03-21T19:31:00Z",
         },
         weekly,
       },
@@ -791,8 +800,6 @@ test("Models displays a full 5h ring at reset until a new report arrives", async
   context.mocks.ably.trigger("runModelsChanged");
   await row.findByText("93%");
   expect(row.queryByText("100%")).toBeNull();
-  mockNow(Date.parse(resetAt) + 50, context.signal);
-  await row.findByText("100%");
   expect(row.getByText("74.9%")).toBeInTheDocument();
 });
 

@@ -2,10 +2,7 @@ import { parseMailDraftBatchRefParams } from "@okouai/core/mail-draft-batch";
 import { computed } from "ccstate";
 
 import { createMailDraftBatchSignals } from "../chat-page/mail-draft-batch.ts";
-import {
-  createMailDraftCardSignalsRegistry,
-  standaloneMailReads$,
-} from "../chat-page/mail-draft.ts";
+import { createMailDraftCardSignalsRegistry } from "../chat-page/mail-draft.ts";
 import { hash$, searchParams$ } from "../route.ts";
 
 export const mailDraftBatchPageSignals$ = computed((get) => {
@@ -14,10 +11,5 @@ export const mailDraftBatchPageSignals$ = computed((get) => {
     return null;
   }
   const drafts = createMailDraftCardSignalsRegistry(undefined);
-  return createMailDraftBatchSignals(
-    batchId,
-    undefined,
-    drafts,
-    standaloneMailReads$,
-  );
+  return createMailDraftBatchSignals(batchId, undefined, drafts);
 });

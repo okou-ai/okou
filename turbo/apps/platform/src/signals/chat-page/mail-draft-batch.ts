@@ -16,6 +16,8 @@ import type {
 import type { MailReviewDraft } from "@okouai/api-contracts/validators/mail";
 import { mailDraftBatchRefUrl } from "@okouai/core/mail-draft-batch";
 
+import { accept } from "../../lib/accept.ts";
+import { mailReviewRecovery$ } from "../external/feature-switch.ts";
 import { apiClient$ } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
 import { rootVersion$ } from "../root-signal.ts";
@@ -40,7 +42,7 @@ import {
   parseMailDraftChangedId,
   type MailDraftCardSignalsRegistry,
   type MailDraftOutcome,
-  type MailReads,
+  reviewStatuses,
   type MailDraftSignals,
 } from "./mail-draft.ts";
 import {
@@ -261,7 +263,7 @@ export interface MailDraftBatchSignals extends BatchBulk {
   /** Reload the streaming review + batch summary. */
   readonly refresh$: Command<void, [AbortSignal]>;
   /** Commit a validated preview while the card is in the transcript window. */
-  readonly syncPreview$: Command<void, [AbortSignal | null]>;
+  readonly setPreviewVisible$: Command<void, [boolean]>;
 }
 
 export interface MailDraftBatchCardSignalsRegistry {
@@ -401,89 +403,58 @@ function createBatchRowsRef() {
   );
 }
 
-function createBatchPreview(
-  storedBatch$: MailDraftBatchSignals["storedBatch$"],
-  commitBatch$: Command<void, [StoredMailDraftBatch | null]>,
-) {
-  const preview$ = state<{
-    readonly owner: AbortSignal;
-    readonly result: Promise<MailDraftBatchCardPreview | null>;
-  } | null>(null);
-  const resetPreview$ = resetSignal();
-  const readPreview$ = command(async ({ get, set }, signal: AbortSignal) => {
-    const request = get(storedBatch$);
-    const batch = await request;
-    signal.throwIfAborted();
-    if (request === get(storedBatch$)) {
-      set(commitBatch$, batch);
-    }
-    return batch ? mailDraftBatchCardPreview(batch.title, batch.drafts) : null;
-  });
-  const syncPreview$ = command(({ set }, owner: AbortSignal | null) => {
-    if (!owner) {
-      set(resetPreview$);
-      set(preview$, null);
-      return;
-    }
-    const signal = set(resetPreview$, owner);
-    const result = createDeferredPromise<MailDraftBatchCardPreview | null>(
-      { rejection: "owner" },
-      signal,
-    );
-    result.resolve(set(readPreview$, signal));
-    set(preview$, { owner, result: result.promise });
-  });
-  const cardSummary$ = computed((get) => {
-    return get(preview$)?.result ?? Promise.resolve(null);
-  });
-  const refreshPreview$ = command(({ get, set }) => {
-    const preview = get(preview$);
-    if (preview) {
-      set(syncPreview$, preview.owner);
-    }
-  });
-  return { refreshPreview$, syncPreview$, cardSummary$ };
+function createBatchMembership() {
+  const statuses$ = state<ReadonlyMap<string, MailDraftStatus | null> | null>(
+    null,
+  );
+  const recordMembers$ = command(
+    ({ set }, batch: StoredMailDraftBatch | null) => {
+      set(
+        statuses$,
+        new Map(
+          batch?.drafts.map((draft) => {
+            return [draft.mailDraftId.toLowerCase(), draft.status] as const;
+          }),
+        ),
+      );
+    },
+  );
+  return {
+    statuses$: computed((get) => {
+      return get(statuses$);
+    }),
+    recordMembers$,
+  };
 }
 
 function createBatchSummarySignals(
   batchId: string,
-  reads$: Computed<MailReads>,
+  client$: MailDraftCardSignalsRegistry["client$"],
+  standalone: boolean,
 ) {
   const batchReloadVersion$ = state(0);
   const membership$ = computed((get) => {
-    get(authenticatedSessionKey$);
-    get(rootVersion$);
-    const statuses$ = state<ReadonlyMap<string, MailDraftStatus | null> | null>(
-      null,
-    );
-    const recordMembers$ = command(
-      ({ set }, batch: StoredMailDraftBatch | null) => {
-        set(
-          statuses$,
-          new Map(
-            batch?.drafts.map((draft) => {
-              return [draft.mailDraftId.toLowerCase(), draft.status] as const;
-            }),
-          ),
-        );
-      },
-    );
-    return {
-      statuses$: computed((get) => {
-        return get(statuses$);
-      }),
-      recordMembers$,
-    };
+    get(recentBatchPreviews$);
+    return createBatchMembership();
   });
   // The read signal identifies the session. Updating its statuses must not restart a batch read.
   const members$ = computed((get) => {
     return get(membership$).statuses$;
   });
-  const storedBatch$ = computed((get): Promise<StoredMailDraftBatch | null> => {
-    get(batchReloadVersion$);
-    get(members$);
-    const reads = get(reads$);
-    return reads.batch(batchId, reads.recoverAccess);
+  const storedBatch$ = computed(
+    async (get): Promise<StoredMailDraftBatch | null> => {
+      get(batchReloadVersion$);
+      get(members$);
+      const response = await accept(
+        get(client$).getBatch({ params: { batchId } }),
+        reviewStatuses(standalone && get(mailReviewRecovery$)),
+      );
+      return response.status === 200 ? response.body : null;
+    },
+  );
+  const cardSummary$ = computed(async (get) => {
+    const batch = await get(storedBatch$);
+    return batch ? mailDraftBatchCardPreview(batch.title, batch.drafts) : null;
   });
   const cachedPreview$ = computed((get) => {
     return get(get(recentBatchPreviews$).entries$).find((entry) => {
@@ -530,18 +501,39 @@ function createBatchSummarySignals(
     }
   });
 
-  const { refreshPreview$, syncPreview$, cardSummary$ } = createBatchPreview(
-    storedBatch$,
-    commitBatch$,
+  const previewVisible$ = state(false);
+  const resetPreview$ = resetSignal();
+  const rememberPreview$ = command(
+    async ({ get, set }, signal: AbortSignal) => {
+      const owner = get(members$);
+      const batch = await get(storedBatch$);
+      signal.throwIfAborted();
+      if (get(members$) === owner) {
+        set(commitBatch$, batch);
+      }
+    },
   );
-  const reloadBatch$ = command(({ set }) => {
+  const setPreviewVisible$ = command(({ set }, visible: boolean) => {
+    const signal = set(resetPreview$);
+    set(previewVisible$, visible);
+    if (visible) {
+      detach(
+        set(rememberPreview$, signal),
+        Reason.Daemon,
+        "Remember mail batch preview",
+      );
+    }
+  });
+  const reloadBatch$ = command(({ get, set }) => {
     set(batchReloadVersion$, (version) => {
       return version + 1;
     });
     for (const invalidate of invalidations) {
       invalidate();
     }
-    set(refreshPreview$);
+    if (get(previewVisible$)) {
+      set(setPreviewVisible$, true);
+    }
   });
 
   const reloadIfMember$ = command(({ get, set }, mailDraftId: string) => {
@@ -556,7 +548,7 @@ function createBatchSummarySignals(
       storedBatch$,
       cardSummary$,
       cachedPreview$,
-      syncPreview$,
+      setPreviewVisible$,
       reloadBatch$,
       reloadIfMember$,
     },
@@ -925,53 +917,41 @@ function createBatchExpansion(
   >,
 ) {
   const expanded$ = state<ReadonlySet<string>>(new Set());
-  // A restored batch keeps the expansion choices, but each selection owns
-  // its own previews. A single detail reached from this batch owns only itself.
-  const panel$ = state<{
-    readonly drafts: ReadonlyMap<string, MailDraftSignals>;
-    readonly signal: AbortSignal;
-  } | null>(null);
+  const showExpanded$ = command(({ get, set }, visible: boolean) => {
+    const expanded = get(expanded$);
+    for (const draft of get(review.memberDrafts$)) {
+      if (expanded.has(draft.mailDraftId)) {
+        set(draft.setDetailsVisible$, visible);
+      }
+    }
+  });
   const preparePanel$ = command(
-    async ({ get, set }, showBatch: boolean, signal: AbortSignal) => {
+    async ({ set }, showBatch: boolean, signal: AbortSignal) => {
       const batch = await set(review.preparePanel$, signal);
       signal.throwIfAborted();
       if (batch && showBatch) {
-        const drafts = new Map(
-          get(review.memberDrafts$).map((draft) => {
-            return [draft.mailDraftId, draft] as const;
-          }),
-        );
-        set(panel$, { drafts, signal });
+        set(showExpanded$, true);
         signal.addEventListener(
           "abort",
           () => {
-            set(panel$, null);
+            set(showExpanded$, false);
           },
           { once: true },
         );
-        for (const id of get(expanded$)) {
-          const draft = drafts.get(id);
-          if (draft) {
-            set(draft.syncDetails$, signal);
-          }
-        }
       }
       return batch;
     },
   );
   const expand$ = command(
     ({ get, set }, ids: readonly string[], expanded: boolean) => {
-      const panel = get(panel$);
-      if (!panel) {
-        return;
-      }
+      const changed = new Set(ids);
       const next = new Set(get(expanded$));
-      for (const id of ids) {
-        const draft = panel.drafts.get(id);
-        if (!draft || next.has(id) === expanded) {
+      for (const draft of get(review.memberDrafts$)) {
+        const id = draft.mailDraftId;
+        if (!changed.has(id) || next.has(id) === expanded) {
           continue;
         }
-        set(draft.syncDetails$, expanded ? panel.signal : null);
+        set(draft.setDetailsVisible$, expanded);
         if (expanded) {
           next.add(id);
         } else {
@@ -995,14 +975,17 @@ export function createMailDraftBatchSignals(
   batchId: string,
   threadId: string | undefined,
   registry: MailDraftCardSignalsRegistry,
-  summaryReads$ = registry.reads$,
 ): MailDraftBatchSignals {
   const url = mailDraftBatchRefUrl(window.location.origin, batchId);
   const originalUrl = url.href;
   const href = `${url.pathname}${url.search}`;
   const checkpoint = gmailBatchSelection(batchId);
 
-  const summary = createBatchSummarySignals(batchId, summaryReads$);
+  const summary = createBatchSummarySignals(
+    batchId,
+    registry.client$,
+    threadId === undefined,
+  );
   const { rememberRows$, ...review } = createBatchReviewSignals(
     batchId,
     registry,

@@ -9,8 +9,8 @@ import {
   getOnlyAvailableBuiltinConnectorStatusBrowserAuthMethodDetail,
 } from "../okou-page/settings/connectors.ts";
 import type { ThreadConnectorSignals } from "./thread-connector-signals.ts";
-import { apiClient$, type ApiClientFactory } from "../api-client.ts";
-import { resetSignal } from "../utils.ts";
+import { apiClient$ } from "../api-client.ts";
+import { detach, Reason, resetSignal } from "../utils.ts";
 import { accept } from "../../lib/accept.ts";
 import type { CardInputReceipts } from "./action-callback.ts";
 import { createCardSignalsRegistry } from "./card-signal-map.ts";
@@ -33,12 +33,6 @@ function createGmailAttachmentRequest(
   });
   const params = { threadId, sourceEventId };
   const gmail = connectors.target({ kind: "builtin", connectorSlug: "gmail" });
-  const reload$ = state(0);
-  const invalidateAccess$ = command(({ set }) => {
-    set(reload$, (version) => {
-      return version + 1;
-    });
-  });
   const oauth$ = computed(async (get) => {
     const connector = gmail.definition$ && (await get(gmail.definition$));
     const method =
@@ -49,51 +43,18 @@ function createGmailAttachmentRequest(
     }
     return { method, connector };
   });
-  function attachmentAccess(
-    createClient: ApiClientFactory,
-    signal: AbortSignal,
-  ) {
-    return {
-      async check() {
-        signal.throwIfAborted();
-        const response = await accept(
-          createClient(webFilesContract).gmailAttachmentAccess({
-            params,
-            fetchOptions: { cache: "no-store", signal },
-          }),
-          [200, 404, 409],
-          signal,
-          { showErrorToast: false },
-        );
-        signal.throwIfAborted();
-        return response;
-      },
-    };
-  }
-  const requests$ = state<ReturnType<typeof attachmentAccess> | null>(null);
-  const resetAccess$ = resetSignal();
-  const syncAccess$ = command(({ get, set }, owner: AbortSignal | null) => {
-    if (!owner) {
-      set(resetAccess$);
-      set(requests$, null);
-      return;
-    }
-    const signal = set(resetAccess$, owner);
-    set(requests$, attachmentAccess(get(apiClient$), signal));
-  });
-  // Check local account metadata before the click. Browsers need that user
-  // gesture to open Google. No provider request or OAuth attempt starts here.
-  const access$ = computed(async (get) => {
-    if (get(receipt$)) {
-      return { kind: "submitted" } as const;
-    }
-    get(reload$);
-    get(gmail.reload$);
-    const read = get(requests$);
-    if (!read) {
-      return null;
-    }
-    const response = await read.check();
+  // The click needs to be available for OAuth. Check local metadata only.
+  const checkAccess$ = command(async ({ get }, signal: AbortSignal) => {
+    const response = await accept(
+      get(apiClient$)(webFilesContract).gmailAttachmentAccess({
+        params,
+        fetchOptions: { cache: "no-store", signal },
+      }),
+      [200, 404, 409],
+      signal,
+      { showErrorToast: false },
+    );
+    signal.throwIfAborted();
     if (
       response.status !== 200 ||
       (response.body.kind === "connect" && !(await get(oauth$)))
@@ -101,6 +62,46 @@ function createGmailAttachmentRequest(
       return { kind: "unavailable" } as const;
     }
     return response.body;
+  });
+  type Access = Awaited<ReturnType<typeof checkAccess$.write>>;
+  const account$ = state<Access | null>(null);
+  const access$ = computed((get) => {
+    return get(receipt$) ? ({ kind: "submitted" } as const) : get(account$);
+  });
+  const loadAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
+    // Network failures must leave Retry available on the card.
+    using _lookup = {
+      [Symbol.dispose]() {
+        if (!signal.aborted && !get(account$)) {
+          set(account$, { kind: "unavailable" });
+        }
+      },
+    };
+    const access = await set(checkAccess$, signal);
+    signal.throwIfAborted();
+    set(account$, access);
+  });
+  const resetAccess$ = resetSignal();
+  const visible$ = state(false);
+  const refreshAccess$ = command(({ get, set }) => {
+    if (get(visible$) && !get(receipt$)) {
+      const signal = set(resetAccess$);
+      set(account$, null);
+      detach(
+        set(loadAccess$, signal),
+        Reason.Daemon,
+        "Check Gmail attachment access",
+      );
+    }
+  });
+  const setVisible$ = command(({ set }, visible: boolean) => {
+    set(visible$, visible);
+    if (visible) {
+      set(refreshAccess$);
+    } else {
+      set(resetAccess$);
+      set(account$, null);
+    }
   });
 
   const submit$ = command(
@@ -127,7 +128,15 @@ function createGmailAttachmentRequest(
     },
   );
 
-  return { receipt$, access$, oauth$, submit$, invalidateAccess$, syncAccess$ };
+  return {
+    receipt$,
+    access$,
+    oauth$,
+    submit$,
+    refreshAccess$,
+    loadAccess$,
+    setVisible$,
+  };
 }
 
 function createGmailAttachmentSignals(
@@ -136,8 +145,15 @@ function createGmailAttachmentSignals(
   connectors: ThreadConnectorSignals,
 ) {
   const { sender, filenames } = descriptor;
-  const { receipt$, access$, oauth$, submit$, invalidateAccess$, syncAccess$ } =
-    createGmailAttachmentRequest(descriptor, receipts$, connectors);
+  const {
+    receipt$,
+    access$,
+    oauth$,
+    submit$,
+    refreshAccess$,
+    loadAccess$,
+    setVisible$,
+  } = createGmailAttachmentRequest(descriptor, receipts$, connectors);
   const localStatus$ = state<Status>("ready");
   const status$ = computed((get): Status => {
     const receipt = get(receipt$);
@@ -153,66 +169,71 @@ function createGmailAttachmentSignals(
     }
   });
 
-  const continue$ = command(async ({ get, set }, signal: AbortSignal) => {
-    const access = await get(access$);
-    signal.throwIfAborted();
-    if (!access) {
-      return "cancelled";
-    }
-    if (access.kind === "submitted" || get(receipt$)) {
-      return "submitted";
-    }
-    if (access.kind === "unavailable") {
-      return "unavailable";
-    }
-    let required;
-    if (access.kind === "connect") {
-      required = access;
-    } else {
-      const initial = await set(submit$, undefined, signal);
-      signal.throwIfAborted();
-      if (initial.status !== 200) {
-        return initial.status === 201 ? "submitted" : "unavailable";
+  const continue$ = command(
+    async ({ get, set }, retryCheck: boolean, signal: AbortSignal) => {
+      if (retryCheck) {
+        await set(loadAccess$, signal);
       }
-      // A refresh or the first Gmail read can discover revoked consent.
-      required = initial.body;
-    }
-    const oauth = await get(oauth$);
-    signal.throwIfAborted();
-    if (!oauth || get(receipt$)) {
-      return "unavailable";
-    }
-    const result = await set(
-      connectBuiltinConnectorOAuthAuthCode$,
-      {
-        connectorSlug: "gmail",
-        method: oauth.method,
-        options: {
-          account: required.account,
-          connectorLabel: oauth.connector.label,
-          connectorIcon: oauth.connector.icon,
+      const access = get(access$);
+      signal.throwIfAborted();
+      if (!access) {
+        return "cancelled";
+      }
+      if (access.kind === "submitted" || get(receipt$)) {
+        return "submitted";
+      }
+      if (access.kind === "unavailable") {
+        return "unavailable";
+      }
+      let required;
+      if (access.kind === "connect") {
+        required = access;
+      } else {
+        const initial = await set(submit$, undefined, signal);
+        signal.throwIfAborted();
+        if (initial.status !== 200) {
+          return initial.status === 201 ? "submitted" : "unavailable";
+        }
+        // A refresh or the first Gmail read can discover revoked consent.
+        required = initial.body;
+      }
+      const oauth = await get(oauth$);
+      signal.throwIfAborted();
+      if (!oauth || get(receipt$)) {
+        return "unavailable";
+      }
+      const result = await set(
+        connectBuiltinConnectorOAuthAuthCode$,
+        {
+          connectorSlug: "gmail",
+          method: oauth.method,
+          options: {
+            account: required.account,
+            connectorLabel: oauth.connector.label,
+            connectorIcon: oauth.connector.icon,
+          },
         },
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (!result) {
-      return "cancelled";
-    }
-    result.attemptSignal.throwIfAborted();
-    if (get(receipt$)) {
-      return "submitted";
-    }
-    const resumed = await set(
-      submit$,
-      result.connectionId,
-      result.attemptSignal,
-    );
-    signal.throwIfAborted();
-    result.attemptSignal.throwIfAborted();
-    // Do not prompt again if the grant is wrong or still insufficient.
-    return resumed.status === 201 ? "submitted" : "unavailable";
-  });
+        signal,
+      );
+      signal.throwIfAborted();
+      if (!result) {
+        return "cancelled";
+      }
+      result.attemptSignal.throwIfAborted();
+      if (get(receipt$)) {
+        return "submitted";
+      }
+      const resumed = await set(
+        submit$,
+        result.connectionId,
+        result.attemptSignal,
+      );
+      signal.throwIfAborted();
+      result.attemptSignal.throwIfAborted();
+      // Do not prompt again if the grant is wrong or still insufficient.
+      return resumed.status === 201 ? "submitted" : "unavailable";
+    },
+  );
 
   const approve$ = command(
     async ({ get, set }, retryCheck: boolean, signal: AbortSignal) => {
@@ -220,18 +241,15 @@ function createGmailAttachmentSignals(
         return;
       }
       signal.throwIfAborted();
-      if (retryCheck) {
-        set(invalidateAccess$);
-      }
       set(localStatus$, "busy");
-      const outcome = await set(continue$, signal).finally(() => {
+      const outcome = await set(continue$, retryCheck, signal).finally(() => {
         set(localStatus$, "ready");
       });
       signal.throwIfAborted();
       if (outcome === "submitted") {
         set(localStatus$, "submitted");
       } else {
-        set(invalidateAccess$);
+        set(refreshAccess$);
       }
       return outcome;
     },
@@ -240,7 +258,8 @@ function createGmailAttachmentSignals(
     sender,
     filenames,
     status$,
-    syncAccess$,
+    refreshAccess$,
+    setVisible$,
     access$,
     cancel$,
     approve$,

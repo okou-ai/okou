@@ -1,10 +1,12 @@
+import { chatThreadsContract } from "@okouai/api-contracts/client/chat-threads";
+import { sessionTokenExpired } from "../api-client-base.ts";
 import { command, computed, state } from "ccstate";
 
 import type { Indicators } from "@okouai/api-contracts/contracts/chat-threads";
 import { accept } from "../../lib/accept.ts";
-import { apiClient$ } from "../api-client.ts";
+import { apiClient$, appApiClient$ } from "../api-client.ts";
 import { clerkResourceVersion$ } from "../auth.ts";
-import { accountRequests$, loadIndicators } from "../external/account-reads.ts";
+
 import { rootVersion$ } from "../root-signal.ts";
 import { detach, Reason, throttleCommand } from "../utils.ts";
 import {
@@ -16,11 +18,21 @@ import {
 
 const CHAT_THREAD_INDICATORS_RELOAD_THROTTLE_MS = 1000;
 
-const initialIndicators$ = computed((get) => {
+const initialIndicators$ = computed(async (get) => {
   get(rootVersion$);
-  return get(accountRequests$).indicators(() => {
-    get(clerkResourceVersion$);
-  });
+  const result = await accept(
+    get(appApiClient$)(chatThreadsContract).indicators(),
+    [200],
+    undefined,
+    {
+      onUnauthorized(response) {
+        if (sessionTokenExpired(response)) {
+          get(clerkResourceVersion$);
+        }
+      },
+    },
+  );
+  return result.body;
 });
 const refreshedIndicators$ = state<Indicators | null>(null);
 
@@ -47,7 +59,9 @@ const refreshChatThreadIndicators$ = command(
     signal.throwIfAborted();
     const marks = get(optimisticReadMarks$);
     const { body } = await accept(
-      loadIndicators(get(apiClient$), signal),
+      get(apiClient$)(chatThreadsContract).indicators({
+        fetchOptions: { signal },
+      }),
       [200],
       signal,
     );

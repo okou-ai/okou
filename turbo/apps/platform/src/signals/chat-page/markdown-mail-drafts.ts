@@ -12,33 +12,13 @@ import {
   type MailDraftCardSignalsRegistry,
 } from "./mail-draft.ts";
 
-export type MailCardAccess = Command<void, [AbortSignal | null]>;
+export type MailCardAccess = Command<void, [visible: boolean]>;
 
-// Scrolling and event notifications can have shorter lifetimes than the panel.
-// Bind each lookup to the panel until its last occurrence leaves the window.
-export function createMailCardWindow() {
-  const window$ = state<{
-    readonly signal: AbortSignal;
-    readonly cards: ReadonlySet<MailCardAccess>;
-  } | null>(null);
-  const setup$ = command(({ get, set }, signal: AbortSignal) => {
-    signal.throwIfAborted();
-    set(window$, { signal, cards: new Set<MailCardAccess>() });
-    signal.addEventListener(
-      "abort",
-      () => {
-        const current = get(window$);
-        if (current?.signal === signal) {
-          set(window$, null);
-          for (const card$ of current.cards) {
-            set(card$, null);
-          }
-        }
-      },
-      { once: true },
-    );
-  });
-  const sync$ = command(
+// Duplicate links share one card. Leave its request alone until the last
+// occurrence scrolls out of the transcript.
+export function createMailCardVisibility() {
+  const visible$ = state<ReadonlySet<MailCardAccess>>(new Set());
+  return command(
     (
       { get, set },
       events: readonly ChatEvent[],
@@ -47,38 +27,28 @@ export function createMailCardWindow() {
         { readonly mailAccess?: readonly MailCardAccess[] }
       >,
     ) => {
-      const current = get(window$);
-      if (!current) {
+      const previous = get(visible$);
+      const next = new Set(
+        events.flatMap((event) => {
+          return trees.get(event.id)?.mailAccess ?? [];
+        }),
+      );
+      if (!previous.size && !next.size) {
         return;
       }
-      const next = new Set<MailCardAccess>();
-      for (const event of events) {
-        const access = trees.get(event.id)?.mailAccess;
-        if (access) {
-          for (const card$ of access) {
-            next.add(card$);
-          }
-        }
-      }
-      let changed = false;
-      for (const card$ of current.cards) {
+      for (const card$ of previous) {
         if (!next.has(card$)) {
-          set(card$, null);
-          changed = true;
+          set(card$, false);
         }
       }
       for (const card$ of next) {
-        if (!current.cards.has(card$)) {
-          set(card$, current.signal);
-          changed = true;
+        if (!previous.has(card$)) {
+          set(card$, true);
         }
       }
-      if (changed) {
-        set(window$, { signal: current.signal, cards: next });
-      }
+      set(visible$, next);
     },
   );
-  return { setup$, sync$ };
 }
 
 interface MarkdownMailDraftBatchOptions {
@@ -116,9 +86,9 @@ export const embedMarkdownMailDrafts$ = command(
       const card = node.data?.card;
       if (card) {
         if (card.kind === "gmail-attachment") {
-          access.push(card.signals.syncAccess$);
+          access.push(card.signals.setVisible$);
         } else if (card.kind === "mail-draft") {
-          access.push(card.signals.bounceAccess.syncAccess$);
+          access.push(card.signals.setCardVisible$);
         }
         return SKIP;
       }
@@ -141,7 +111,7 @@ export const embedMarkdownMailDrafts$ = command(
             parent.tagName === "p" &&
             tree.children.includes(parent)
           ) {
-            access.push(card.signals.syncPreview$);
+            access.push(card.signals.setPreviewVisible$);
             standalone.set(parent, { card, cardUrl: node.properties.href });
           } else {
             node.data = { ...node.data, card };
@@ -153,7 +123,7 @@ export const embedMarkdownMailDrafts$ = command(
       const descriptor = link && parseMailDraftUrl(link);
       if (descriptor) {
         const signals = set(registry.register$, descriptor);
-        access.push(signals.bounceAccess.syncAccess$);
+        access.push(signals.setCardVisible$);
         node.data = {
           ...node.data,
           card: {

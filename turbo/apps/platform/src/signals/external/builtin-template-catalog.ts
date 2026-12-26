@@ -7,8 +7,9 @@ import type {
   BuiltinWebsiteTemplateItem,
   BuiltinWorkflowTemplateItem,
 } from "@okouai/api-contracts/contracts/builtin-templates";
-import { authenticatedSessionKey$ } from "../auth.ts";
-import { accountRequests$ } from "./account-reads.ts";
+import { appApiClient$ } from "../api-client.ts";
+import { accept } from "../../lib/accept.ts";
+import { builtinTemplatesContract } from "@okouai/api-contracts/client/builtin-templates";
 
 /**
  * Read-only projection of `GET /api/builtin-templates`. Loaded lazily when a
@@ -91,7 +92,10 @@ export const refreshBuiltinTemplateCatalog$ = command(({ set }) => {
 });
 
 export const builtinTemplateCatalog$ = computed(async (get) => {
-  get(authenticatedSessionKey$);
   get(revision$);
-  return createBuiltinTemplateCatalog(await get(accountRequests$).templates());
+  const result = await accept(
+    get(appApiClient$)(builtinTemplatesContract).get(),
+    [200],
+  );
+  return createBuiltinTemplateCatalog(result.body);
 });

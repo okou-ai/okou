@@ -124,7 +124,6 @@ export const refreshAccountMenuOnOpen$ = command(
     { set },
     args: {
       readonly showSubscriptionEntry: boolean;
-      readonly linkingEnabled: boolean;
       readonly subscriptionRowsCacheKey: AccountMenuSubscriptionUsageRowsCacheKey;
     },
     signal: AbortSignal,
@@ -137,9 +136,7 @@ export const refreshAccountMenuOnOpen$ = command(
       "reload account menu credit balances",
     );
     if (args.showSubscriptionEntry) {
-      if (args.linkingEnabled) {
-        set(reloadThirdPartySubscriptions$);
-      }
+      set(reloadThirdPartySubscriptions$);
       return;
     }
 

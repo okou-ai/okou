@@ -430,6 +430,40 @@ test("leaving a Gmail card cancels its metadata lookup", async () => {
   release.resolve();
 });
 
+test("a Gmail account change replaces a pending lookup without leaving the card", async () => {
+  installCapabilityChat({ events: completedConversation(attachmentRequest) });
+  const started = context.mocks.deferred<AbortSignal>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(
+    webFilesContract.gmailAttachmentAccess,
+    async ({ request, respond }) => {
+      if (started.settled()) {
+        return respond(200, { kind: "ready" });
+      }
+      started.resolve(request.signal);
+      await release.promise;
+      return respond(200, { kind: "submitted" });
+    },
+  );
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+  });
+  await readyChat();
+  const first = await started.promise;
+  const approve = await findButton("Allow once and continue");
+  try {
+    expect(approve).toBeDisabled();
+    context.mocks.ably.trigger("connector:changed", { connectorSlug: "gmail" });
+    await waitForEnabled(approve);
+    expect(first.aborted).toBeTruthy();
+  } finally {
+    release.resolve();
+  }
+});
+
 test("a single inline Gmail approval continues without a dialog or upload", async () => {
   const sourceEventId = "a0000000-0000-4000-a000-000000000710";
   const events = completedConversation(attachmentRequest);

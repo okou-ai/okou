@@ -127,6 +127,7 @@ function takeBootstrapResponse(
 export function createAuthedContractClient<T extends ClientRouter>(
   contract: T,
   options: AuthedClientOptions,
+  defaultSignal?: AbortSignal,
 ): InitClientReturn<T, InitClientArgs> {
   return initClient(contract, {
     baseUrl: options.baseUrl,
@@ -134,7 +135,7 @@ export function createAuthedContractClient<T extends ClientRouter>(
     // Validation is handled below so errors include the actual response body.
     validateResponse: false,
     api: async (args: ApiFetcherArgs) => {
-      const signal = args.fetchOptions?.signal ?? undefined;
+      const signal = args.fetchOptions?.signal ?? defaultSignal;
       // A retry must belong to the same explicit lifetime as the initial read.
       const canRecover =
         !!signal && options.recoverableReads.includes(args.route);

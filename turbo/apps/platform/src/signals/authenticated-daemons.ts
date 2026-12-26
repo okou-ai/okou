@@ -13,11 +13,14 @@ import {
 } from "./chat-page/chat-thread-event-sourcing.ts";
 import { refreshBuiltinTemplateCatalog$ } from "./external/builtin-template-catalog.ts";
 import {
-  invalidateProviderAccounts$,
+  invalidateSubscriptions$,
   invalidateUserModels$,
   setupUserModelsRealtime$,
 } from "./external/user-models.ts";
-import { setupBillingRealtime$ } from "./okou-page/billing.ts";
+import {
+  invalidateBillingStatus$,
+  setupBillingRealtime$,
+} from "./okou-page/billing.ts";
 import { subscribeAgentPhoneChanged$ } from "./okou-page/agentphone.ts";
 import { subscribeCustomTemplatesChanged$ } from "./okou-page/custom-template-library.ts";
 import { subscribeForYouSources$ } from "./okou-page/for-you-sources.ts";
@@ -60,7 +63,8 @@ const runAppRealtimeDaemons$ = command(
 
 const onSessionChanged$ = command(({ set }, change: SessionChange) => {
   set(invalidateUserModels$);
-  set(invalidateProviderAccounts$);
+  set(invalidateSubscriptions$);
+  set(invalidateBillingStatus$);
   set(refreshBuiltinTemplateCatalog$);
   if (change !== "initial") {
     set(releaseSessionTunnels$);

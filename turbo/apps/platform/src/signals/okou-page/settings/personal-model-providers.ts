@@ -1,5 +1,4 @@
 import { command, computed, state } from "ccstate";
-import { timeout } from "signal-timers";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 import type { ResetPersonalModelProviderSubscriptionUsageResponse } from "@okouai/api-contracts/contracts/personal-model-providers";
@@ -11,9 +10,6 @@ import {
 } from "../../external/personal-model-providers.ts";
 import { i18n } from "../../../i18n/index.ts";
 import { now } from "../../../lib/time.ts";
-import { authenticatedSessionKey$ } from "../../auth.ts";
-import { resetSignal, createDeferredPromise } from "../../utils.ts";
-import { observeProviderAccounts$ } from "../../external/user-models.ts";
 import { thirdPartySubscriptions$ } from "../../external/third-party-subscriptions.ts";
 
 // ---------------------------------------------------------------------------
@@ -98,8 +94,9 @@ export const personalConfiguredProviders$ = computed(async (get) => {
 // intact for account selection, rate-limit recovery and reset controls.
 type Usage = NonNullable<ModelProviderResponse["subscriptionUsage"]>;
 
-function remainingAt(accounts: readonly ModelProviderResponse[], time: number) {
-  let nextReset = Infinity;
+export const settingsProviders$ = computed(async (get) => {
+  const accounts = await get(personalConfiguredProviders$);
+  const time = now();
   function project<T extends Usage["fiveHour"]>(window: T): T {
     if (
       !window?.resetAt ||
@@ -107,17 +104,12 @@ function remainingAt(accounts: readonly ModelProviderResponse[], time: number) {
     ) {
       return window;
     }
-    const reset = Date.parse(window.resetAt);
-    if (reset <= time) {
-      return { ...window, usedPercent: 0, remainingPercent: 100 };
-    }
-    if (reset < nextReset) {
-      nextReset = reset;
-    }
-    return window;
+    return Date.parse(window.resetAt) <= time
+      ? { ...window, usedPercent: 0, remainingPercent: 100 }
+      : window;
   }
 
-  const providers = accounts.map((account) => {
+  return accounts.map((account) => {
     const previous = account.subscriptionUsageBeforeReset;
     const usage = previous ?? account.subscriptionUsage;
     if (!usage || account.needsReconnect) {
@@ -134,84 +126,7 @@ function remainingAt(accounts: readonly ModelProviderResponse[], time: number) {
       },
     };
   });
-  return { providers, nextReset };
-}
-
-const MAX_TIMEOUT_MS = 2_147_483_647;
-const resetSection$ = resetSignal();
-const resetDeadline$ = resetSignal();
-const table$ = state<Promise<ModelProviderResponse[]> | null>(null);
-export const settingsProviders$ = computed((get) => {
-  return get(table$) ?? Promise.resolve([]);
 });
-
-// The shared read can outlive Settings. Only the active section may project
-// its result or schedule another wakeup. No API call is needed at reset.
-const projectUsage$ = command(
-  (
-    { set },
-    accounts: readonly ModelProviderResponse[],
-    signal: AbortSignal,
-  ) => {
-    const time = now();
-    const { providers, nextReset } = remainingAt(accounts, time);
-    if (Number.isFinite(nextReset)) {
-      timeout(
-        () => {
-          const next = set(projectUsage$, accounts, signal);
-          set(table$, Promise.resolve(next));
-        },
-        Math.min(MAX_TIMEOUT_MS, nextReset - time),
-        { signal },
-      );
-    }
-    return providers;
-  },
-);
-
-const readUsage$ = command(async ({ get, set }, signal: AbortSignal) => {
-  if (!get(authenticatedSessionKey$)) {
-    return [];
-  }
-  const accounts = await get(personalConfiguredProviders$);
-  signal.throwIfAborted();
-  return set(projectUsage$, accounts, signal);
-});
-
-const refreshUsage$ = command(({ set }, section: AbortSignal) => {
-  const signal = set(resetDeadline$, section);
-  // A navigation can supersede the read before the loadable subscribes.
-  const request = createDeferredPromise<ModelProviderResponse[]>(
-    { rejection: "owner" },
-    signal,
-  );
-  request.resolve(set(readUsage$, signal));
-  set(table$, request.promise);
-});
-
-export const syncModelsSection$ = command(
-  ({ get, set }, parent: AbortSignal | null) => {
-    if (!parent) {
-      if (get(table$)) {
-        set(resetSection$);
-      }
-      return;
-    }
-    if (get(table$)) {
-      return;
-    }
-    const section = set(resetSection$, parent);
-    section.addEventListener(
-      "abort",
-      () => {
-        set(table$, null);
-      },
-      { once: true },
-    );
-    set(observeProviderAccounts$, refreshUsage$, section);
-    set(refreshUsage$, section);
-  },
-);
 
 export const activatePersonalOAuthCredentialAccount$ = command(
   async ({ set }, id: string, signal: AbortSignal) => {

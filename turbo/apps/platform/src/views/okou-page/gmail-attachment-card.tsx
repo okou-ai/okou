@@ -1,5 +1,5 @@
 import { useLoadableSet } from "ccstate-react/experimental";
-import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
+import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Button, cn } from "@okouai/ui";
 import { Check, Paperclip } from "lucide-react";
@@ -17,8 +17,7 @@ function useAttachmentApproval(signals: GmailAttachmentSignals) {
   const viewSignal = useViewSignal();
   const cancel = useSet(signals.cancel$);
   const [operation, approve] = useLoadableSet(signals.approve$);
-  const access = useLoadable(signals.access$);
-  const account = useLastResolved(signals.access$);
+  const account = useGet(signals.access$);
   const busy = status === "busy" || operation.state === "loading";
   const submitted =
     status === "submitted" ||
@@ -29,13 +28,8 @@ function useAttachmentApproval(signals: GmailAttachmentSignals) {
     account?.kind === "unavailable" ||
     (operation.state === "hasData" && operation.data === "unavailable");
   const failed =
-    !done &&
-    !busy &&
-    (unavailable ||
-      operation.state === "hasError" ||
-      access.state === "hasError");
-  const retryCheck =
-    access.state === "hasError" || account?.kind === "unavailable";
+    !done && !busy && (unavailable || operation.state === "hasError");
+  const retryCheck = account?.kind === "unavailable";
   return {
     busy,
     done,
@@ -44,9 +38,7 @@ function useAttachmentApproval(signals: GmailAttachmentSignals) {
     failed,
     cancel,
     connecting: account?.kind === "connect" ? account.email : null,
-    checking:
-      access.state === "loading" ||
-      (access.state === "hasData" && !access.data),
+    checking: !account,
     onApprove: () => {
       detach(approve(retryCheck, viewSignal), Reason.DomCallback);
     },

@@ -69,7 +69,6 @@ import { SidebarSubscriptionUsage } from "./sidebar-subscription-entry.tsx";
 import { EmbeddedGuide } from "./embedded-guide.tsx";
 import { AccountHelpMenu } from "./account-help-menu.tsx";
 import { SubscriptionLinkingMenuItem } from "./subscription-linking.tsx";
-import { subscriptionLinkingEnabled$ } from "../../signals/okou-page/subscription-linking.ts";
 
 interface SessionAccount {
   sessionId: string;
@@ -790,7 +789,6 @@ export function AccountDropdown({
   showKeyboardShortcuts?: boolean;
 }) {
   const profile = useAccountProfile();
-  const linkingEnabled = useLastResolved(subscriptionLinkingEnabled$) ?? false;
   const {
     accountDisplay,
     accountVisible,
@@ -826,7 +824,6 @@ export function AccountDropdown({
     refreshAccountMenu(
       {
         showSubscriptionEntry,
-        linkingEnabled,
         subscriptionRowsCacheKey,
       },
       pageSignal,

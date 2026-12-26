@@ -140,7 +140,7 @@ export const setupMailPanel$ = command(({ get, set }, signal: AbortSignal) => {
     );
     const list = get(mailListPanel$);
     if (list) {
-      set(list.mail.bindReads$, signal);
+      set(list.mail.setupClient$, signal);
       signal.addEventListener(
         "abort",
         () => {
@@ -178,7 +178,7 @@ export const selectMailPanel$ = command(
       return;
     }
     const selection = set(resetMailSelection$, signal);
-    set(resources.drafts.bindReads$, selection);
+    set(resources.drafts.setupClient$, selection);
     const batchId =
       location.view === "batch" ? location.batchId : location.fromBatchId;
     if (batchId) {
@@ -200,7 +200,7 @@ export const selectMailPanel$ = command(
       selection.throwIfAborted();
       const target = get(mailPanelTarget$);
       if (target?.type === "email-draft") {
-        set(target.signals.syncDetails$, selection);
+        set(target.signals.openDetails$, selection);
       }
       return;
     }
@@ -213,7 +213,7 @@ export const selectMailPanel$ = command(
         originalUrl: new URL(href, window.location.origin).href,
       });
       set(resources.drafts.subscribe$, signal);
-      set(draft.syncDetails$, selection);
+      set(draft.openDetails$, selection);
     }
   },
 );

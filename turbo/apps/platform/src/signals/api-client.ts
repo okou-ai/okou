@@ -4,7 +4,7 @@
  * Replaces raw fetch$ usage with typed tRPC-backed clients that provide
  * compile-time type checking for request/response shapes.
  */
-import { computed } from "ccstate";
+import { command, computed, state } from "ccstate";
 import {
   chatThreadDraftContract,
   chatThreadEventsContract,
@@ -29,6 +29,11 @@ import {
 } from "./api-client-base.ts";
 import { authenticatedSessionKey, clerk$ } from "./auth.ts";
 import { createSessionTokenRefresh, readClerkToken } from "./clerk-token.ts";
+
+export type ContractClient<T extends ClientRouter> = InitClientReturn<
+  T,
+  InitClientArgs
+>;
 
 /**
  * Type alias for the factory function returned by `get(apiClient$)`.
@@ -133,6 +138,35 @@ function createRequestAuth(
   };
 }
 
+function createApiClient(clerk: ReturnType<typeof clerk$.read>) {
+  const forceRefresh = createSessionTokenRefresh();
+  return <T extends ClientRouter>(
+    contract: T,
+    options?: ApiClientOptions,
+    signal?: AbortSignal,
+  ) => {
+    const apiBaseUrl = resolveApiBaseForTarget(options?.apiBase ?? "api");
+    return createAuthedContractClient(
+      contract,
+      {
+        recoverableReads,
+        getAuth: createRequestAuth(clerk, forceRefresh, options),
+        getTokenGuard: options?.getTokenGuard,
+        baseUrl: apiBaseUrl,
+        clientVersion: __OKOU_APP_VERSION__,
+        resolvePath: (path) => {
+          const url = new URL(path, apiBaseUrl);
+          return `${apiBaseUrl}${url.pathname}${url.search}${url.hash}`;
+        },
+        getVercelProtectionBypass: () => {
+          return getCapturedPreviewBypassForTarget(apiBaseUrl) ?? undefined;
+        },
+      },
+      signal,
+    );
+  };
+}
+
 /**
  * Factory signal for creating typed tRPC-backed clients.
  *
@@ -151,23 +185,27 @@ function createRequestAuth(
  * ```
  */
 export const apiClient$ = computed((get) => {
-  const clerk = get(clerk$);
-  const forceRefresh = createSessionTokenRefresh();
-  return <T extends ClientRouter>(contract: T, options?: ApiClientOptions) => {
-    const apiBaseUrl = resolveApiBaseForTarget(options?.apiBase ?? "api");
-    return createAuthedContractClient(contract, {
-      recoverableReads,
-      getAuth: createRequestAuth(clerk, forceRefresh, options),
-      getTokenGuard: options?.getTokenGuard,
-      baseUrl: apiBaseUrl,
-      clientVersion: __OKOU_APP_VERSION__,
-      resolvePath: (path) => {
-        const url = new URL(path, apiBaseUrl);
-        return `${apiBaseUrl}${url.pathname}${url.search}${url.hash}`;
-      },
-      getVercelProtectionBypass: () => {
-        return getCapturedPreviewBypassForTarget(apiBaseUrl) ?? undefined;
-      },
+  return createApiClient(get(clerk$));
+});
+
+// App-wide reads share the transport until the application exits. Panel and
+// action commands pass their own, shorter lifetime at the call site.
+const appClient$ = state<ApiClientFactory | null>(null);
+export const setupAppApiClient$ = command(
+  ({ get, set }, signal: AbortSignal) => {
+    const client = get(apiClient$);
+    const appClient: ApiClientFactory = (contract, options) => {
+      return client(contract, options, signal);
+    };
+    set(appClient$, () => {
+      return appClient;
     });
-  };
+  },
+);
+export const appApiClient$ = computed((get) => {
+  const client = get(appClient$);
+  if (!client) {
+    throw new Error("App client requires application bootstrap");
+  }
+  return client;
 });
