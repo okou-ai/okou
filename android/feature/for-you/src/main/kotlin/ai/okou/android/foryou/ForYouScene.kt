@@ -77,14 +77,7 @@ class ForYouScene internal constructor(direction: ForYouDirection?) {
 
 @Composable
 fun rememberForYouScene(state: State<ForYouState>?): ForYouScene {
-    val direction by
-        remember(state) {
-            derivedStateOf {
-                state?.value?.let { now ->
-                    now.direction?.takeIf { it.cardId == now.current?.id }
-                }
-            }
-        }
+    val direction by remember(state) { derivedStateOf { state?.value?.currentDirection } }
     val reduced = rememberReducedMotion()
     val scene = remember { ForYouScene(direction) }
     LaunchedEffect(scene, direction, reduced) { scene.follow(direction, reduced) }

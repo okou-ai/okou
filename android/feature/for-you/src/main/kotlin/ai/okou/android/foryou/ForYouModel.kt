@@ -77,6 +77,9 @@ internal constructor(
     internal val current: ForYouCard?
         get() = cards?.firstOrNull { it.id == selectedId }
 
+    val currentDirection: ForYouDirection?
+        get() = direction?.takeIf { it.cardId == current?.id }
+
     val busy: Boolean
         get() = pendingAction != null
 
