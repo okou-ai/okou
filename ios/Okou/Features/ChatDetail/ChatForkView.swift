@@ -47,9 +47,6 @@ struct ChatForkView: View {
   private var fittedHeight: CGFloat {
     contentHeight > 0 && navigationInset > 0 ? contentHeight + navigationInset : 0
   }
-  private var fittedDetent: PresentationDetent {
-    fittedHeight > 0 ? .height(fittedHeight) : .medium
-  }
   /// UIKit lifts a fitted sheet above the keyboard. Repeating that inset in SwiftUI moved
   /// the draft against its title during every keyboard transition. A taller draft can reach
   /// the largest detent, so it keeps SwiftUI's inset and its controls stay reachable.
@@ -143,11 +140,28 @@ struct ChatForkView: View {
       guard !Task.isCancelled else { return }
       presentation.appear()
     }
-    .presentationDetents([fittedDetent], selection: .constant(fittedDetent))
+    .modifier(ForkSheetSizing(height: fittedHeight))
     .presentationContentInteraction(.scrolls)
     .presentationDragIndicator(.visible)
     .okouSheetBackground(OkouColor.background)
     .accessibilityIdentifier("fork-sheet")
+  }
+}
+
+private struct ForkSheetSizing: ViewModifier {
+  let height: CGFloat
+
+  func body(content: Content) -> some View {
+    if UIDevice.current.userInterfaceIdiom == .pad {
+      // A floating sheet can fit its content directly. Replacing its detent during
+      // keyboard layout feeds each intermediate measurement back into presentation.
+      content
+        .frame(idealHeight: height > 0 ? height : nil)
+        .presentationSizing(.form.fitted(horizontal: false, vertical: true))
+    } else {
+      let detent: PresentationDetent = height > 0 ? .height(height) : .medium
+      content.presentationDetents([detent], selection: .constant(detent))
+    }
   }
 }
 
