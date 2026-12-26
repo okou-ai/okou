@@ -1000,19 +1000,35 @@ Releases of other components and pushes of release commits skip Android validati
 The release workflow builds, signs and verifies its APK at the resolved release
 target. It consumes only native artifacts from its own run.
 
-Android CI, Android Capture, Release Please and manual APK builds call
+Android CI, Android Capture, Release Please and manual APK builds use
 [the Android Node workflow](../.github/workflows/android-node.yml) with the
 same commit used for APK assembly. Its read-only matrix prepares `arm64-v8a`,
 `armeabi-v7a` and `x86_64` in parallel. Each job uploads its library as
-a three-day artifact for the current run. Device shards, Release smoke, Play,
-captures and signed builds wait for the matrix and pass the merged directory to Gradle
+a three-day artifact for the current run. On trusted non-fork, non-Dependabot
+Android CI runs where `android.yml` checks are needed, `detect` runs a
+conditional non-cone checkout of the native inputs and invokes
+`android/scripts/node-r2-cache.py probe` to verify all three ABI objects exist
+in `node-jni-v1` within the 64 MiB archive limit. When all three ABIs hit,
+`android.yml` skips the 3-job `node` workflow so `instrumentation`,
+`release-smoke-apk` and `release-smoke-aab` start immediately after `detect`
+and restore all three ABIs in parallel via `node-r2-cache.py restore` (verifying
+ELF headers and failing closed on any missing or invalid archive). On any R2
+miss, probe error, Rust/NDK change, or fork/Dependabot PR, `node` runs
+`android-node.yml` and downstream jobs download its `node-jni-*` artifacts as
+before. `ci-gate-android` accepts `node=skipped` strictly when `detect` proved
+a 3-ABI R2 hit with a valid 64-hex digest and all downstream jobs succeeded
+(or when checks are unneeded / bypassed). Device shards, Release smoke, Play,
+captures and signed builds pass the merged directory to Gradle
 via `okouNodeJniDir`. Gradle checks all three libraries during variant
 configuration. Only `arm64-v8a` libraries go into the Release APK.
 
 The four workflows cache each compressed library in the private R2 development
 bucket at `android-gradle-dependencies/node-jni-v1/<abi>-<inputs>.so.zst` under
 the 14-day lifecycle rule, keyed by ABI and build inputs (including
-Cargo configuration files). The key traverses `crates/Cargo.lock` from
+Cargo configuration files). Both `android.yml` and `android-node.yml` compute
+the digest through `android/scripts/node-r2-cache.py digest` (which `android-node.yml`
+fetches from the trusted driver revision when `source_sha != github.sha`),
+traversing `crates/Cargo.lock` from
 `okou-node-android` along non-dev workspace dependencies (normal, build and
 target-scoped dependencies declared in workspace manifests, plus transitive
 external lockfile dependencies), so version or dependency changes in unrelated
@@ -1228,7 +1244,10 @@ rejected with `405`), `r2-ci-cache.py` resolves in three tiers:
    logs both Gradle build cache and Maven Central mirror counters at job end.
 
 With `OKOU_ANDROID_CI_BUILD_CACHE`, Gradle caches Kotlin and Java compilation,
-KSP, per-module `lintAnalyze*` tasks, R8 minification (`minify*WithR8`), and
+KSP, per-module `lintAnalyze*` tasks, R8 minification (`minify*WithR8`), stable
+Debug dex/desugar/synthetics intermediates (`mergeExtDexDebug*`,
+`mergeLibDexDebug*`, `dexBuilderDebug*`, `desugar*FileDependencies`, and
+`generate*GlobalSynthetics` for Debug and DebugAndroidTest), and
 cacheable artifact transforms. Android CI validation and AVD-setup jobs in
 `.github/workflows/android.yml` set `OKOU_ANDROID_CI_VERSION_CODE=1` and replace
 `version.txt` with `0.0.1` in their temporary shallow checkouts after validating

@@ -88,6 +88,10 @@ trap 'exit 143' TERM
 # the original ANDROID_HOME, preventing sdkmanager package-metadata races.
 install_emulator() {
   local start=$SECONDS attempt status package archive
+  renice -n 19 -p "$BASHPID" >/dev/null
+  if [[ $(uname -s) == Linux ]]; then
+    ionice -c 3 -p "$BASHPID"
+  fi
   for attempt in 1 2; do
     mkdir -p "$device_sdk/cmdline-tools"
     cp -R "$ANDROID_HOME/cmdline-tools/17093898" "$device_sdk/cmdline-tools/"
@@ -162,8 +166,16 @@ mv "$device_sdk/system-images/android-35/default/x86_64" \
   "$ANDROID_HOME/system-images/android-35/default/x86_64"
 rm -rf "$device_sdk"
 
+# Phase 1 already built both APKs and their listing redirects in this checkout.
+# Exclude those tasks here so Phase 2 skips redundant UP-TO-DATE checks across
+# the upstream compilation and packaging graph before launching the emulator.
 python3 scripts/run-native-tests.py build/reports/instrumentation/logcat -- \
-  ./gradlew "${test_args[@]}" 2>&1 | tee -a "$gradle_log"
+  ./gradlew "${test_args[@]}" \
+    -x :app:packageDebug \
+    -x :app:packageDebugAndroidTest \
+    -x :app:createDebugApkListingFileRedirect \
+    -x :app:createDebugAndroidTestApkListingFileRedirect \
+  2>&1 | tee -a "$gradle_log"
 
 if [[ -n "${OKOU_AVD_ROOT:-}" && -n "${GITHUB_OUTPUT:-}" ]]; then
   python3 scripts/release_avd.py --check-gmd-refresh
