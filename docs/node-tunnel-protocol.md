@@ -683,12 +683,14 @@ folders. The first component below that root is a mount ID. The phone resolves
 each path and enforces the current folder grant.
 
 For list, search, read and write, use `/`, `~`, `~/` or a path starting with
-`/` or `~/` followed by nonempty components. Names retain their whitespace.
-NUL, `.` and `..` components are invalid. Storage-specific name and depth
+`/` or `~/` followed by nonempty components. List and search accept one trailing
+slash on a directory. Names retain their whitespace. Paths cannot contain
+NUL or the components `.` and `..`. Storage-specific name and depth
 constraints still apply. Invalid paths and wrong entry types return
 `400 bad_request`. Missing entries return `404 not_found`, denied access
 `403 permission_denied` and ambiguous names `409 conflict`. An unsupported
-file operation returns `405 bad_request`.
+file operation returns `405 bad_request`. The Android virtual root has no file
+grant, so direct reads and writes there return `403 permission_denied`.
 
 - `GET /v1/fs/list?path=` → the directory listing shape of the legacy
   `/directories` endpoint. An omitted or empty path selects home. The picker

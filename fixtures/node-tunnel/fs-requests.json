@@ -18,6 +18,27 @@
     ]
   },
   {
+    "request": "GET /v1/fs/list?path={root}/ HTTP/1.1\r\n\r\n",
+    "status": 200,
+    "contains": [
+      "\"directories\":[{\"name\":\"Reports\""
+    ]
+  },
+  {
+    "request": "GET /v1/fs/search?workspace={root}/&q=note HTTP/1.1\r\n\r\n",
+    "status": 200,
+    "contains": [
+      "\"path\":\"note\""
+    ]
+  },
+  {
+    "request": "PUT /v1/fs/write?path={root}/note/ HTTP/1.1\r\nContent-Length: 0\r\n\r\n",
+    "status": 400,
+    "contains": [
+      "\"bad_request\""
+    ]
+  },
+  {
     "request": "GET /v1/fs/list?path=relative HTTP/1.1\r\n\r\n",
     "status": 400,
     "contains": [

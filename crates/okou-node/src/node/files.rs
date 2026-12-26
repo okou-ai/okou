@@ -100,11 +100,12 @@ async fn dispatch<B: Backend>(req: Request, backend: B) -> Result<Response> {
             let path = http::query_param(uri, "path")
                 .filter(|p| !p.is_empty())
                 .unwrap_or_else(|| "~".into());
-            let listing = backend.list(address(path)?).await?;
+            let listing = backend.list(directory_address(path)?).await?;
             Ok(http::json_response(StatusCode::OK, &listing))
         }
         (&Method::GET, "/v1/fs/search") => {
-            let workspace = address(http::query_param(uri, "workspace").unwrap_or_default())?;
+            let workspace =
+                directory_address(http::query_param(uri, "workspace").unwrap_or_default())?;
             let query = http::query_param(uri, "q").unwrap_or_default();
             let limit = http::query_param(uri, "limit")
                 .and_then(|l| l.parse::<usize>().ok())
@@ -137,6 +138,15 @@ async fn dispatch<B: Backend>(req: Request, backend: B) -> Result<Response> {
         _ if uri.path().starts_with("/v1/fs/") => Err(Error::MethodNotAllowed),
         _ => Err(Error::NotFound("Route is not served by this target")),
     }
+}
+
+// The folder picker accepts a final separator. Do not strip it on a file
+// operation, where doing so could silently change the target of a PUT.
+fn directory_address(mut path: String) -> Result<String> {
+    if path.len() > 1 && path.ends_with('/') && !path.ends_with("//") {
+        path.pop();
+    }
+    address(path)
 }
 
 /// Validate slash-separated wire paths before any storage operation. Never
