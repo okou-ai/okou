@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.136.0](https://github.com/okou-ai/okou/compare/ios-v0.135.2...ios-v0.136.0) (2026-12-26)
+
+
+### Features
+
+* **mobile:** show this phone top section on android and add phone artwork ([#59944](https://github.com/okou-ai/okou/issues/59944)) ([968aeb6](https://github.com/okou-ai/okou/commit/968aeb6144bf6ae53e24e7710685b7b9c5445787))
+
+
+### Bug Fixes
+
+* **ios:** report main app hangs to sentry ([#59947](https://github.com/okou-ai/okou/issues/59947)) ([7f9b6aa](https://github.com/okou-ai/okou/commit/7f9b6aad658fd335e10755d777986159359348aa))
+* **ios:** show cloud browser availability in existing chats ([#60108](https://github.com/okou-ai/okou/issues/60108)) ([659abcb](https://github.com/okou-ai/okou/commit/659abcb3c4f2e762c6b51cd0a3c5bcccd37dcdc7))
+* **mobile:** count visible projects when deciding whether the inbox is empty ([#60025](https://github.com/okou-ai/okou/issues/60025)) ([1621b7e](https://github.com/okou-ai/okou/commit/1621b7edfb192ec4d3c4dec0bcaee3083d4ddad9))
+
 ## [0.135.2](https://github.com/okou-ai/okou/compare/ios-v0.135.1...ios-v0.135.2) (2026-12-26)
 
 

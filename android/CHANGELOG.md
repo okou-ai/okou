@@ -1,5 +1,93 @@
 # Changelog
 
+## [0.219.0](https://github.com/okou-ai/okou/compare/android-v0.218.1...android-v0.219.0) (2026-12-26)
+
+
+### Features
+
+* **mobile:** show this phone top section on android and add phone artwork ([#59944](https://github.com/okou-ai/okou/issues/59944)) ([968aeb6](https://github.com/okou-ai/okou/commit/968aeb6144bf6ae53e24e7710685b7b9c5445787))
+
+
+### Bug Fixes
+
+* **android:** align elicitation uri validation with shared validator ([#59983](https://github.com/okou-ai/okou/issues/59983)) ([a7b937f](https://github.com/okou-ai/okou/commit/a7b937fea13ecb21fdcc586b9f7dde8fd9fe0907))
+* **android:** bound initial desktop clipboard capability wait ([#59977](https://github.com/okou-ai/okou/issues/59977)) ([5513d9f](https://github.com/okou-ai/okou/commit/5513d9f5db456bfb4771e6606e3e07e8c3dce2b2))
+* **android:** cancel pending covers on artifact eviction and revocation ([#59995](https://github.com/okou-ai/okou/issues/59995)) ([f17ced8](https://github.com/okou-ai/okou/commit/f17ced8393da76406336555c0c1e9b1837e99fa6))
+* **android:** clear stale apk update errors when the current record is saved ([#60094](https://github.com/okou-ai/okou/issues/60094)) ([98995b0](https://github.com/okou-ai/okou/commit/98995b0b78776ed2c2e19caeeee1b8e2383e03e6))
+* **android:** coalesce browser card refreshes and clear state on access loss ([#60070](https://github.com/okou-ai/okou/issues/60070)) ([1162164](https://github.com/okou-ai/okou/commit/116216408b4534dce9de4b497b9beecc18d537ae))
+* **android:** coalesce connector card retries and clear revoked reviews ([#60065](https://github.com/okou-ai/okou/issues/60065)) ([dd135c6](https://github.com/okou-ai/okou/commit/dd135c6581195bd6a8d0c3b1316cf8bbaf5b5c70))
+* **android:** coalesce device, banking and member card refreshes across retries ([#60073](https://github.com/okou-ai/okou/issues/60073)) ([f1f035b](https://github.com/okou-ai/okou/commit/f1f035b61e3446a6798ed4c2250ed379264659bf))
+* **android:** coalesce subscription refreshes during codex reset retries ([#59998](https://github.com/okou-ai/okou/issues/59998)) ([f20119f](https://github.com/okou-ai/okou/commit/f20119fb7b11253b2941dc0a4956324d4df18dd2))
+* **android:** deduplicate computer prefill mentions across draft by uuid ([#59982](https://github.com/okou-ai/okou/issues/59982)) ([3021dbd](https://github.com/okou-ai/okou/commit/3021dbd68b400a1f082a0a148ddc8776354a26d2))
+* **android:** handle host clipboard changes during transfers ([#59986](https://github.com/okou-ai/okou/issues/59986)) ([5f9bd25](https://github.com/okou-ai/okou/commit/5f9bd2556faf46698fc81a552a92cb46af0e7a87))
+* **android:** ignore stale entries in unit-test-shard-weights.properties ([#60114](https://github.com/okou-ai/okou/issues/60114)) ([715972e](https://github.com/okou-ai/okou/commit/715972e025d67c67ab1ff316f8199e39638da689))
+* **android:** ignore unsupported clipboard file offers without disabling helper ([#59976](https://github.com/okou-ai/okou/issues/59976)) ([57e1d98](https://github.com/okou-ai/okou/commit/57e1d98f92affa860872dc0200e5c11f669d7cad))
+* **android:** keep mail attachment saves bound to the original message during reload ([#60098](https://github.com/okou-ai/okou/issues/60098)) ([a1a23d8](https://github.com/okou-ai/okou/commit/a1a23d81f8bb8d9903900b0bd047668671a92828))
+* **android:** keep reply credits fetched after a change during retry backoff ([#60089](https://github.com/okou-ai/okou/issues/60089)) ([a3fece8](https://github.com/okou-ai/okou/commit/a3fece86fff5395672897c4365d6c666063be72d))
+* **android:** keep video controls and page count stable as duration loads ([#60142](https://github.com/okou-ai/okou/issues/60142)) ([af2325f](https://github.com/okou-ai/okou/commit/af2325f6096b6c75a280cecae2a738fac3ce2cb0))
+* **android:** let members send saved decisions from workspace approval cards ([#60096](https://github.com/okou-ai/okou/issues/60096)) ([ee983e4](https://github.com/okou-ai/okou/commit/ee983e4313af29f23390d1f627f74f230c3c714a))
+* **android:** limit sqlite previews to stored table values ([#60138](https://github.com/okou-ai/okou/issues/60138)) ([6ff9695](https://github.com/okou-ai/okou/commit/6ff96952fc4c9689b1034dfad3d8b5c4d404d403))
+* **android:** preserve chat metadata when replaying retired host updates ([#60090](https://github.com/okou-ai/okou/issues/60090)) ([836e5da](https://github.com/okou-ai/okou/commit/836e5da5243c7024b3fccfbcb77484f9dc93c14c))
+* **android:** preserve narrowed presence, two-pane handoff, and hardware keyboard ([#59949](https://github.com/okou-ai/okou/issues/59949)) ([be3ba65](https://github.com/okou-ai/okou/commit/be3ba6548dfdb73361fe596b5905300e7d73d43e))
+* **android:** preserve playback when a staged attachment switches to its stream ([#60140](https://github.com/okou-ai/okou/issues/60140)) ([471863d](https://github.com/okou-ai/okou/commit/471863d5787f1452387f52770b2adc405188e2a4))
+* **android:** prevent overlapping settings sections with column scopes ([#60143](https://github.com/okou-ai/okou/issues/60143)) ([2790379](https://github.com/okou-ai/okou/commit/279037976caaff591e33a5ba2e757640f593d987))
+* **android:** queue pending incoming shares in arrival order ([#59996](https://github.com/okou-ai/okou/issues/59996)) ([2a154f0](https://github.com/okou-ai/okou/commit/2a154f0c3a9693824cadbdcf62a84fb11b8d2eae))
+* **android:** reconfirm account identity before resetting codex usage in settings ([#60060](https://github.com/okou-ai/okou/issues/60060)) ([e988cf5](https://github.com/okou-ai/okou/commit/e988cf542b1137f94ab623f96ccd0985b34c80a7))
+* **android:** restore inbox and queue focus using the input mode at return ([#60063](https://github.com/okou-ai/okou/issues/60063)) ([904eeed](https://github.com/okou-ai/okou/commit/904eeeda6e5115d097d25698cb4613eb30fddc82))
+* **android:** restore navigation focus using the input mode at return ([#60064](https://github.com/okou-ai/okou/issues/60064)) ([0c09f34](https://github.com/okou-ai/okou/commit/0c09f348cf5eb5462eef3f112fed2efb22aeae1c))
+* **android:** restore subscription reset focus using the input mode on return ([#60104](https://github.com/okou-ai/okou/issues/60104)) ([d745ff7](https://github.com/okou-ai/okou/commit/d745ff77e294de5773c37d0673a49d4c73d6258e))
+* **android:** resume created gmail trigger with multiple mailboxes ([#59978](https://github.com/okou-ai/okou/issues/59978)) ([d1ffb4b](https://github.com/okou-ai/okou/commit/d1ffb4bb3ec3c6a2e69961c9635f77e25d4440d8))
+* **android:** scope cancelled history read cleanup to active read attempt ([#59994](https://github.com/okou-ai/okou/issues/59994)) ([293a6fd](https://github.com/okou-ai/okou/commit/293a6fdd1a3a9919f4b659b75208d4dffb41a3b1))
+* **android:** use refreshed credits for successful codex reset retries ([#60136](https://github.com/okou-ai/okou/issues/60136)) ([86a86db](https://github.com/okou-ai/okou/commit/86a86db1dbceecf6524f363e0c5cc3664ad14f21))
+* **android:** validate authenticated webview file chooser results ([#60135](https://github.com/okou-ai/okou/issues/60135)) ([e5a712f](https://github.com/okou-ai/okou/commit/e5a712fe7d8d8d8e537b5b8b94603f45defc4400))
+* **app:** show 100% remaining after a subscription window resets ([#59997](https://github.com/okou-ai/okou/issues/59997)) ([8293698](https://github.com/okou-ai/okou/commit/8293698d4c6f48805ad3d68f15140fb244d65dd6))
+* **mobile:** count visible projects when deciding whether the inbox is empty ([#60025](https://github.com/okou-ai/okou/issues/60025)) ([1621b7e](https://github.com/okou-ai/okou/commit/1621b7edfb192ec4d3c4dec0bcaee3083d4ddad9))
+* **node:** share file search and ranking across desktop and android ([#60022](https://github.com/okou-ai/okou/issues/60022)) ([1dda8fd](https://github.com/okou-ai/okou/commit/1dda8fdefc4a6680f6c428692f0dc97addec6cd7))
+
+
+### Documentation
+
+* **android:** align robolectric coverage and locale guidance with api 28 ([#60085](https://github.com/okou-ai/okou/issues/60085)) ([be93b13](https://github.com/okou-ai/okou/commit/be93b13d5654e87ac1f19429b45bdea8ffd6ca45))
+* **android:** clarify module ownership for conversation reads and workspace state ([#60087](https://github.com/okou-ai/okou/issues/60087)) ([30a2fac](https://github.com/okou-ai/okou/commit/30a2facb4e8d21632ef0f17de7eb482499898c54))
+* **android:** clarify realtime indicator and read-cursor refreshes ([#60084](https://github.com/okou-ai/okou/issues/60084)) ([c294d0d](https://github.com/okou-ai/okou/commit/c294d0d7ccba33860127ebf2bce16320d62f7005))
+* **android:** clarify the profile avatar email fallback ([#60077](https://github.com/okou-ai/okou/issues/60077)) ([dcf7389](https://github.com/okou-ai/okou/commit/dcf73892388a3f1d3419ad21e5b1c9aeeba1951c))
+* **android:** clarify when the api transport replays a request after http 401 ([#60079](https://github.com/okou-ai/okou/issues/60079)) ([d01ca53](https://github.com/okou-ai/okou/commit/d01ca53a2e45f6273563bfb5672b2ef3256f9b41))
+* **android:** correct the inbox settings entry point and update dot location ([#60081](https://github.com/okou-ai/okou/issues/60081)) ([6fb50e1](https://github.com/okou-ai/okou/commit/6fb50e1592baedf30e9baec517a8d520b1d67fa0))
+
+
+### Refactoring
+
+* **android:** decouple for you page restoration and shared artwork ([#60020](https://github.com/okou-ai/okou/issues/60020)) ([cfd97c8](https://github.com/okou-ai/okou/commit/cfd97c87c03ca12f69662fc046051b00eb300363))
+* **android:** distinguish ultrafast from standard in chat speed picker ([#59993](https://github.com/okou-ai/okou/issues/59993)) ([a76e64f](https://github.com/okou-ai/okou/commit/a76e64f0a51d9b1497ff615550e31065816e2a72))
+* **android:** extract native sign-in and registration into :feature:sign-in ([#60019](https://github.com/okou-ai/okou/issues/60019)) ([f96f57c](https://github.com/okou-ai/okou/commit/f96f57c3eb30a7a1b1ec22f1af427f9b765f09e5))
+* **android:** keep widget snapshot deduplication consistent across cancelled writes ([#59991](https://github.com/okou-ai/okou/issues/59991)) ([32ddcd5](https://github.com/okou-ai/okou/commit/32ddcd59b77f8931d855cc7298fcd311438d7d69))
+* **android:** preserve queued default-model effort across a model round trip ([#59992](https://github.com/okou-ai/okou/issues/59992)) ([bc9d9ea](https://github.com/okou-ai/okou/commit/bc9d9ea55c3b7b5f411a6b71c8ad68a673e662c4))
+* **android:** share draft message and attachment wire rules in :core:chat ([#60016](https://github.com/okou-ai/okou/issues/60016)) ([ea1e109](https://github.com/okou-ai/okou/commit/ea1e10972080cd745acfff48bc51846b15eb6108))
+* **okou-node:** share svc:fs request handling across desktop and android ([#59975](https://github.com/okou-ai/okou/issues/59975)) ([69eea00](https://github.com/okou-ai/okou/commit/69eea00fc45745647b0f92751e24e449291344c9))
+
+
+### Performance Improvements
+
+* **android:** avoid copying visible card keys for single-key checks ([#59984](https://github.com/okou-ai/okou/issues/59984)) ([b939551](https://github.com/okou-ai/okou/commit/b93955148b10cea40a60794f4422f5da315903f7))
+* **android:** avoid per-byte formatting for scope and image cache keys ([#60092](https://github.com/okou-ai/okou/issues/60092)) ([4d089e0](https://github.com/okou-ai/okou/commit/4d089e0b31f3037d182eca891af86b23c0cfe6e3))
+* **android:** avoid scanning chat groups and ordinary row positions during swipe exits ([#59985](https://github.com/okou-ai/okou/issues/59985)) ([1e256f1](https://github.com/okou-ai/okou/commit/1e256f1c260846f1bc5231f3fb3b37fbf2068633))
+* **android:** bound initial csv and tsv preview composition ([#60101](https://github.com/okou-ai/okou/issues/60101)) ([e9cfe34](https://github.com/okou-ai/okou/commit/e9cfe348bede2a42c3672cdfc50be3757962228c))
+* **android:** check shared required keys once per composite union ([#60145](https://github.com/okou-ai/okou/issues/60145)) ([59bf3da](https://github.com/okou-ai/okou/commit/59bf3dad7a6f19851027db0fc385ae146a0802fa))
+* **android:** compile only per-shard app unit tests with lpt and 3 forks ([#59937](https://github.com/okou-ai/okou/issues/59937)) ([8f5e2c5](https://github.com/okou-ai/okou/commit/8f5e2c5f6edd07a6a99c5640b7cfd0153d5bfe0b))
+* **android:** compute collapsed project activity lazily per header ([#59988](https://github.com/okou-ai/okou/issues/59988)) ([50b4c1b](https://github.com/okou-ai/okou/commit/50b4c1bcc2da6c5e8a30e1730fa7d6fac03f2915))
+* **android:** evict uploaded previews in one memory cache scan ([#60093](https://github.com/okou-ai/okou/issues/60093)) ([7bebae1](https://github.com/okou-ai/okou/commit/7bebae1370c7129f423ab901318f42c311c2e294))
+* **android:** parse user message web links once per projection ([#60148](https://github.com/okou-ai/okou/issues/60148)) ([f6e5373](https://github.com/okou-ai/okou/commit/f6e53738083249dc2997d5350c3ee41034d0040a))
+* **android:** reuse animated image decision in active viewer ([#59987](https://github.com/okou-ai/okou/issues/59987)) ([20fbf11](https://github.com/okou-ai/okou/commit/20fbf11a83b4c016e5feea21c29f5aefb6a0b66c))
+* **android:** reuse skip buffer while indexing tar.gz previews ([#59981](https://github.com/okou-ai/okou/issues/59981)) ([f9fcf53](https://github.com/okou-ai/okou/commit/f9fcf535894f16b9b3b4ad9950dcfff4a809b4cf))
+* **android:** reuse workflow file completeness checks while typing ([#60097](https://github.com/okou-ai/okou/issues/60097)) ([fdf22ef](https://github.com/okou-ai/okou/commit/fdf22efa4f9636123530b8029abd0a69742f0140))
+* **android:** reuse workflow file validation across upload path edits ([#60095](https://github.com/okou-ai/okou/issues/60095)) ([a4cf9ab](https://github.com/okou-ai/okou/commit/a4cf9ab08692c6653da2e1ab2b80eeaf2baf976e))
+* **android:** skip queued list resolution for visible for you destinations ([#59990](https://github.com/okou-ai/okou/issues/59990)) ([e8e8aa4](https://github.com/okou-ai/okou/commit/e8e8aa4dafac1b8ac08c4970cbd4de024c5dc39e))
+* **android:** update the remote desktop zoom tool only when crossing 1x ([#60137](https://github.com/okou-ai/okou/issues/60137)) ([9b0d371](https://github.com/okou-ai/okou/commit/9b0d37171cbb01ea970eeb430dbce3eb0125b034))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.218.1](https://github.com/okou-ai/okou/compare/android-v0.218.0...android-v0.218.1) (2026-12-26)
 
 
