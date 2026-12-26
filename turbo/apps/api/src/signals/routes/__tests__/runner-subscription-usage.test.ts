@@ -148,9 +148,25 @@ async function listSubscription(
   return matches[0];
 }
 
+async function listPersonalProvider(actor: ApiTestUser, accountId: string) {
+  mocks.clerk.session(actor.userId, actor.orgId, "org:admin");
+  const listed = await accept(
+    app()(personalModelProvidersMainContract).list({
+      headers: userHeaders,
+    }),
+    [200],
+  );
+  const matches = listed.body.modelProviders.filter((provider) => {
+    return provider.id === accountId;
+  });
+  expect(matches).toHaveLength(1);
+  return matches[0];
+}
+
 function makeChatgptUsageJson(options: {
   readonly baseMs: number;
   readonly planType?: string;
+  readonly workspaceName?: string;
   readonly fiveHourUsed?: number;
   readonly weeklyUsed?: number;
   readonly balance?: number;
@@ -158,6 +174,7 @@ function makeChatgptUsageJson(options: {
 }): string {
   return JSON.stringify({
     plan_type: options.planType ?? "pro",
+    ...(options.workspaceName ? { workspace_name: options.workspaceName } : {}),
     rate_limit: {
       primary_window: {
         used_percent: options.fiveHourUsed ?? 45,
@@ -649,15 +666,26 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
       endpoint: "codex_usage",
       observedAtMs: now(),
       httpStatus: 200,
-      responseBody: makeChatgptUsageJson({ baseMs: now(), planType: "pro" }),
+      responseBody: makeChatgptUsageJson({
+        baseMs: now(),
+        planType: "pro",
+        workspaceName: "Shared Workspace",
+      }),
     });
     await expect(
       listSubscription(second.actor, second.id),
     ).resolves.toMatchObject({
-      planType: "plus",
+      planType: "pro",
+      workspaceName: "Shared Workspace",
       subscriptionUsage: { fiveHour: { usedPercent: 45 } },
       subscriptionCredits: { balance: 18.5, unlimited: false },
       subscriptionResetCredits: 2,
+    });
+    await expect(
+      listPersonalProvider(second.actor, second.id),
+    ).resolves.toMatchObject({
+      planType: "pro",
+      workspaceName: "Shared Workspace",
     });
     // A later success on the first credential cannot supersede the second's 401.
     await expect(
@@ -671,6 +699,33 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     mockNow(now() + FIVE_MINUTES_MS);
     await expect(heartbeat(second)).resolves.toStrictEqual({ ok: true });
     await expect(heartbeat(first)).resolves.toStrictEqual(grant);
+    mocks.clerk.session(second.actor.userId, second.actor.orgId, "org:admin");
+    await expect(
+      accept(
+        app()(personalModelProviderAccountsByIdContract).activate({
+          headers: userHeaders,
+          params: { id: second.id },
+          body: {},
+        }),
+        [200],
+      ),
+    ).resolves.toMatchObject({
+      body: {
+        id: second.id,
+        planType: "pro",
+        workspaceName: "Shared Workspace",
+      },
+    });
+    const thirdEnv = await setupSubscriptionRunEnvironment();
+    const thirdProvider = await addCodexAccountViaDeviceAuth(
+      thirdEnv.actor,
+      workspaceId,
+      memberEmail,
+    );
+    expect(thirdProvider).toMatchObject({
+      planType: "pro",
+      workspaceName: "Shared Workspace",
+    });
     mocks.clerk.session(second.actor.userId, second.actor.orgId, "org:admin");
     await accept(
       app()(personalModelProviderAccountsByIdContract).delete({
@@ -825,6 +880,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
       memberEmail,
     );
     const hidden = {
+      planType: "plus",
       subscriptionUsage: null,
       subscriptionNextResetAt: null,
       subscriptionUsageCachedAt: null,
@@ -832,6 +888,9 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     await expect(listSubscription(actor, providerId)).resolves.toMatchObject(
       hidden,
     );
+    await expect(
+      listPersonalProvider(actor, providerId),
+    ).resolves.toMatchObject({ planType: "plus" });
     const run = await launchCodexRun(
       actor,
       tokens,
@@ -882,6 +941,8 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
         httpStatus: 200,
         responseBody: makeChatgptUsageJson({
           baseMs: start,
+          planType: "pro",
+          workspaceName: "Reset Workspace",
           fiveHourUsed: 100,
         }),
       });
@@ -932,9 +993,26 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     await expect(
       listSubscription(first.actor, first.id),
     ).resolves.toMatchObject({
+      planType: "pro",
+      workspaceName: "Reset Workspace",
       subscriptionUsage: null,
       subscriptionUsageCachedAt: null,
       subscriptionNextResetAt: null,
+    });
+    await expect(
+      listSubscription(second.actor, second.id),
+    ).resolves.toMatchObject({
+      planType: "pro",
+      workspaceName: "Reset Workspace",
+      subscriptionUsage: null,
+      subscriptionUsageCachedAt: null,
+      subscriptionNextResetAt: null,
+    });
+    await expect(
+      listPersonalProvider(second.actor, second.id),
+    ).resolves.toMatchObject({
+      planType: "pro",
+      workspaceName: "Reset Workspace",
     });
     mockNow(start + FIVE_MINUTES_MS);
     await expect(heartbeat(second)).resolves.toStrictEqual({ ok: true });
@@ -1471,6 +1549,79 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     };
     return { start, accountId, run, refresh };
   }
+
+  it("falls back to binding planType when a binding requires reconnect", async () => {
+    mockEnv("CRON_SECRET", "codex-cron-secret");
+    mockOptionalEnv("CODEX_OAUTH_CLIENT_ID", "codex-client-id");
+    const start = Date.UTC(2030, 6, 8);
+    mockNow(start);
+    const { actor, tokens } = await setupSubscriptionRunEnvironment();
+    const refreshToken = `rt_${randomUUID()}`;
+    const expSeconds = Math.floor(start / 1000) + 60;
+    const { providerId: accountId } = await runsApi.createPersonalModelProvider(
+      actor,
+      {
+        type: "codex-oauth-token",
+        authMethod: "auth_json",
+        secrets: {
+          CODEX_AUTH_JSON: makeCodexAuthJson({
+            accountId: randomUUID(),
+            accessTokenExpiresAt: expSeconds,
+            refreshToken,
+          }),
+        },
+      },
+    );
+    const run = await launchCodexRun(actor, tokens, "Reconnect fallback");
+    mockNow(start + 1000);
+    await expect(
+      publishUsage(run.execution.firewallToken, {
+        accountId,
+        endpoint: "codex_usage",
+        observedAtMs: now(),
+        httpStatus: 200,
+        responseBody: makeChatgptUsageJson({
+          baseMs: now(),
+          planType: "pro",
+          workspaceName: "Shared Workspace",
+        }),
+      }),
+    ).resolves.toStrictEqual({ status: "published" });
+    await expect(listSubscription(actor, accountId)).resolves.toMatchObject({
+      planType: "pro",
+      workspaceName: "Shared Workspace",
+    });
+
+    server.use(
+      codexRefreshHandler([refreshToken], () => {
+        return HttpResponse.json(
+          { error: "invalid_grant", error_description: "revoked" },
+          { status: 400 },
+        );
+      }),
+    );
+    await accept(
+      app()(cronRefreshCodexTokensContract).refresh({
+        headers: { authorization: "Bearer codex-cron-secret" },
+      }),
+      [200],
+    );
+    const reconnecting = await listSubscription(actor, accountId);
+    expect(reconnecting).toMatchObject({
+      needsReconnect: true,
+      planType: "plus",
+      workspaceName: "Acme",
+      subscriptionUsageCachedAt: null,
+    });
+    expect(reconnecting?.subscriptionUsage).toBeUndefined();
+    await expect(listPersonalProvider(actor, accountId)).resolves.toMatchObject(
+      {
+        needsReconnect: true,
+        planType: "plus",
+        workspaceName: "Acme",
+      },
+    );
+  });
 
   it("ignores a delayed Codex 401 after a newer profile-only usage response", async () => {
     const { start, accountId, run, refresh } = await setupCodexRotation(WEEK);
@@ -2740,7 +2891,7 @@ async function setupAntigravityRunEnvironment() {
   };
 }
 
-async function connectAntigravityAccount(
+async function connectAntigravityProvider(
   actor: ApiTestUser,
   options: {
     readonly googleId: string;
@@ -2749,7 +2900,7 @@ async function connectAntigravityAccount(
     readonly modelProviderId?: string;
     readonly failInitialCloudCode?: boolean;
   },
-): Promise<string> {
+) {
   server.use(
     http.post("https://oauth2.googleapis.com/token", async ({ request }) => {
       const form = new URLSearchParams(await request.text());
@@ -2811,7 +2962,20 @@ async function connectAntigravityAccount(
     }),
     [200],
   );
-  return completed.body.provider.id;
+  return completed.body.provider;
+}
+
+async function connectAntigravityAccount(
+  actor: ApiTestUser,
+  options: {
+    readonly googleId: string;
+    readonly email: string;
+    readonly mode?: "add" | "reconnect";
+    readonly modelProviderId?: string;
+    readonly failInitialCloudCode?: boolean;
+  },
+): Promise<string> {
+  return (await connectAntigravityProvider(actor, options)).id;
 }
 
 async function launchAntigravityRun(
@@ -3309,4 +3473,137 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
       ).resolves.toStrictEqual({ status: "ignored" });
     },
   );
+
+  it("shares Antigravity planType downgrades across organizations while isolating 403 auth clocks", async () => {
+    const start = Date.UTC(2030, 7, 3, 10, 0, 0);
+    mockNow(start);
+    const googleId = randomUUID();
+    const email = `shared-${googleId.slice(0, 8)}@gmail.com`;
+
+    const firstEnv = await setupAntigravityRunEnvironment();
+    const secondEnv = await setupAntigravityRunEnvironment();
+    const firstAccountId = await connectAntigravityAccount(firstEnv.actor, {
+      googleId,
+      email,
+      failInitialCloudCode: true,
+    });
+    const secondAccountId = await connectAntigravityAccount(secondEnv.actor, {
+      googleId,
+      email,
+      failInitialCloudCode: true,
+    });
+
+    const firstRun = await launchAntigravityRun(
+      firstEnv.actor,
+      firstEnv.tokens,
+      "AGY shared downgrade A",
+    );
+    const secondRun = await launchAntigravityRun(
+      secondEnv.actor,
+      secondEnv.tokens,
+      "AGY shared downgrade B",
+    );
+
+    // Member A first observes ultra -> Member B reads ultra.
+    mockNow(start + 1000);
+    await expect(
+      publishUsage(firstRun.execution.firewallToken, {
+        accountId: firstAccountId,
+        endpoint: "antigravity_load_code_assist",
+        observedAtMs: start + 1000,
+        httpStatus: 200,
+        responseBody: makeAntigravityLoadCodeAssistJson({
+          id: "g1-ultra-tier",
+          name: "Google AI Ultra",
+        }),
+      }),
+    ).resolves.toStrictEqual({ status: "published" });
+    await expect(
+      listSubscription(secondEnv.actor, secondAccountId),
+    ).resolves.toMatchObject({ planType: "ultra" });
+
+    // Member A observes a downgrade to free -> Member B reads free across endpoints.
+    mockNow(start + 2000);
+    await expect(
+      publishUsage(firstRun.execution.firewallToken, {
+        accountId: firstAccountId,
+        endpoint: "antigravity_load_code_assist",
+        observedAtMs: start + 2000,
+        httpStatus: 200,
+        responseBody: makeAntigravityLoadCodeAssistJson({
+          id: "standard-free-tier",
+          name: "Google AI Free",
+        }),
+      }),
+    ).resolves.toStrictEqual({ status: "published" });
+
+    await expect(
+      listSubscription(secondEnv.actor, secondAccountId),
+    ).resolves.toMatchObject({ planType: "free" });
+    await expect(
+      listPersonalProvider(secondEnv.actor, secondAccountId),
+    ).resolves.toMatchObject({ planType: "free" });
+
+    // A third member connecting without initial Cloud Code metadata receives shared free on upsert.
+    const thirdEnv = await setupAntigravityRunEnvironment();
+    const thirdProvider = await connectAntigravityProvider(thirdEnv.actor, {
+      googleId,
+      email,
+      failInitialCloudCode: true,
+    });
+    expect(thirdProvider).toMatchObject({ planType: "free" });
+    await expect(
+      listPersonalProvider(thirdEnv.actor, thirdProvider.id),
+    ).resolves.toMatchObject({ planType: "free" });
+
+    // An older profile report from Member B advances B's auth clock without reverting shared free.
+    await expect(
+      publishUsage(secondRun.execution.firewallToken, {
+        accountId: secondAccountId,
+        endpoint: "antigravity_load_code_assist",
+        observedAtMs: start + 1500,
+        httpStatus: 200,
+        responseBody: makeAntigravityLoadCodeAssistJson({
+          id: "g1-ultra-tier",
+          name: "Google AI Ultra",
+        }),
+      }),
+    ).resolves.toStrictEqual({ status: "published" });
+    await expect(
+      listSubscription(secondEnv.actor, secondAccountId),
+    ).resolves.toMatchObject({ planType: "free" });
+    // With no 403 cooldown active, B's own profileObservedAtMs suppresses an older 403...
+    await expect(
+      publishUsage(secondRun.execution.firewallToken, {
+        accountId: secondAccountId,
+        endpoint: "antigravity_load_code_assist",
+        observedAtMs: start + 1200,
+        httpStatus: 403,
+      }),
+    ).resolves.toStrictEqual({ status: "ignored" });
+    // ...while Member A's fresher loadCodeAssist success (start + 2000) must not suppress B's 403.
+    await expect(
+      publishUsage(secondRun.execution.firewallToken, {
+        accountId: secondAccountId,
+        endpoint: "antigravity_load_code_assist",
+        observedAtMs: start + 1800,
+        httpStatus: 403,
+      }),
+    ).resolves.toStrictEqual({ status: "auth_rejected" });
+
+    // Ineligible payloads do not clear the shared planType.
+    mockNow(start + 3000);
+    await expect(
+      publishUsage(firstRun.execution.firewallToken, {
+        accountId: firstAccountId,
+        endpoint: "antigravity_load_code_assist",
+        observedAtMs: start + 3000,
+        httpStatus: 200,
+        responseBody: JSON.stringify({}),
+      }),
+    ).resolves.toStrictEqual({ status: "ignored" });
+    await expect(
+      listSubscription(firstEnv.actor, firstAccountId),
+    ).resolves.toMatchObject({ planType: "free" });
+  });
 });

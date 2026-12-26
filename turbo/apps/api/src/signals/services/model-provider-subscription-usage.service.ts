@@ -62,6 +62,17 @@ export const readPersonalSubscriptions$ = command(
 
 type NotFoundResponse = ReturnType<typeof notFound>;
 
+function preservedUsageCacheAfterReset() {
+  const cache = usage.subscriptionUsageCache;
+  return sql`jsonb_strip_nulls(jsonb_build_object(
+    'lastUsageRequestAtMs', ${cache}->'lastUsageRequestAtMs',
+    'usageRetryAfterMs', ${cache}->'usageRetryAfterMs',
+    'planType', ${cache}->'planType',
+    'workspaceName', ${cache}->'workspaceName',
+    'profileObservedAtMs', ${cache}->'profileObservedAtMs'
+  ))`;
+}
+
 export const consumePersonalCodexRateLimitResetCredit$ = command(
   async (
     { get, set },
@@ -125,7 +136,6 @@ export const consumePersonalCodexRateLimitResetCredit$ = command(
       accessTokenResult.account.subscriptionUsageCache?.codexWorkspaceConfirmed;
     const invalidateUsage = async () => {
       const invalidatedAt = nowDate();
-      const cache = usage.subscriptionUsageCache;
       const db = set(writeDb$);
       // Fence delayed 401s only for the credential used for this reset.
       // Keep the binding -> usage write order used by Runner reports.
@@ -162,10 +172,7 @@ export const consumePersonalCodexRateLimitResetCredit$ = command(
             subscriptionNextResetAt: null,
             subscriptionUsageCachedAt: null,
             invalidatedAt,
-            subscriptionUsageCache: sql`jsonb_strip_nulls(jsonb_build_object(
-              'lastUsageRequestAtMs', ${cache}->'lastUsageRequestAtMs',
-              'usageRetryAfterMs', ${cache}->'usageRetryAfterMs'
-            ))`,
+            subscriptionUsageCache: preservedUsageCacheAfterReset(),
           },
         });
     };

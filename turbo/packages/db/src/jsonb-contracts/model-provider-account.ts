@@ -7,7 +7,6 @@ export interface SubscriptionCredentialState {
   readonly quotaObservedAtMs?: number;
   readonly profileObservedAtMs?: number;
   readonly creditObservedAtMs?: number;
-  readonly workspaceName?: string | null;
   readonly accountEmail?: string | null;
   readonly codexWorkspaceConfirmed?: boolean;
 }
@@ -17,6 +16,9 @@ export interface SharedSubscriptionUsage {
   readonly lastUsageRequestAtMs?: number;
   // Capture time of the latest Codex credit summary.
   readonly metadataObservedAtMs?: number;
+  readonly planType?: string | null;
+  readonly workspaceName?: string | null;
+  readonly profileObservedAtMs?: number;
   readonly usageRetryAfterMs?: number;
   readonly subscriptionUsage?: ModelProviderResponse["subscriptionUsage"];
   readonly subscriptionCredits?: ModelProviderResponse["subscriptionCredits"];

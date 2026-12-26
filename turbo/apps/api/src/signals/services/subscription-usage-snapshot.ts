@@ -32,6 +32,9 @@ const SUBSCRIPTION_RESET_PERIOD_MAX_LENGTH = 64;
 const usageSnapshotSchema = object({
   metadataObservedAtMs: number().optional(),
   lastUsageRequestAtMs: number().optional(),
+  planType: string().nullable().optional(),
+  workspaceName: string().nullable().optional(),
+  profileObservedAtMs: number().optional(),
   subscriptionUsage: modelProviderSubscriptionUsageSchema.nullable().optional(),
   subscriptionCredits: modelProviderSubscriptionCreditsSchema
     .nullable()
@@ -360,21 +363,33 @@ function quotaFields(
   };
 }
 
-function profileFields(
-  account: Pick<AccountRow, "subscriptionUsageCache">,
-  { observedAtMs, workspaceName, planType: plan }: ObservedSubscription,
-) {
+function normalizedProfile({
+  planType: plan,
+  workspaceName: rawWorkspaceName,
+}: {
+  readonly planType?: string | null;
+  readonly workspaceName?: string | null;
+}) {
   const planType = boundedText(plan, PLAN_TYPE_MAX_LENGTH);
+  const workspaceName = rawWorkspaceName?.trim() || undefined;
+  return planType || workspaceName ? { planType, workspaceName } : undefined;
+}
+
+function profileFields(
+  stored: StoredSubscription,
+  observed: ObservedSubscription,
+) {
+  const profile = normalizedProfile(observed);
   if (
-    (!planType && !workspaceName) ||
-    observedAtMs <= (account.subscriptionUsageCache?.profileObservedAtMs ?? 0)
+    !profile ||
+    observed.observedAtMs <= (stored.snapshot?.profileObservedAtMs ?? 0)
   ) {
     return;
   }
   return {
-    ...(planType ? { planType } : {}),
-    ...(workspaceName ? { workspaceName } : {}),
-    profileObservedAtMs: observedAtMs,
+    ...(profile.planType ? { planType: profile.planType } : {}),
+    ...(profile.workspaceName ? { workspaceName: profile.workspaceName } : {}),
+    profileObservedAtMs: observed.observedAtMs,
   };
 }
 
@@ -414,6 +429,18 @@ function creditFields(
   };
 }
 
+function hasObservedCodexCredits(
+  codex: boolean,
+  observed: ObservedSubscription,
+): boolean {
+  return (
+    codex &&
+    observed.subscriptionResetCreditsNextExpiresAt === undefined &&
+    (isPresent(observed.subscriptionCredits) ||
+      isPresent(observed.subscriptionResetCredits))
+  );
+}
+
 // A member can authenticate after a sibling published a fresher snapshot.
 // Advance that binding's clock without overwriting the shared quota.
 function credentialObservation(
@@ -424,22 +451,24 @@ function credentialObservation(
   const { observedAtMs } = observed;
   const codex = account.type === "codex-oauth-token";
   const quota =
-    observed.subscriptionUsage &&
+    Boolean(observed.subscriptionUsage) &&
     observedAtMs > (local?.quotaObservedAtMs ?? 0);
+  const profile =
+    Boolean(normalizedProfile(observed)) &&
+    observedAtMs > (local?.profileObservedAtMs ?? 0);
   const credits =
-    codex &&
-    observed.subscriptionResetCreditsNextExpiresAt === undefined &&
-    (isPresent(observed.subscriptionCredits) ||
-      isPresent(observed.subscriptionResetCredits)) &&
+    hasObservedCodexCredits(codex, observed) &&
     observedAtMs > (local?.creditObservedAtMs ?? 0);
   const confirmed = codex && !local?.codexWorkspaceConfirmed;
-  if (quota || credits || confirmed) {
-    return {
-      ...(quota && { quotaObservedAtMs: observedAtMs }),
-      ...(credits && { creditObservedAtMs: observedAtMs }),
-      ...(confirmed && { codexWorkspaceConfirmed: true }),
-    };
+  if (!quota && !profile && !credits && !confirmed) {
+    return;
   }
+  return {
+    ...(quota && { quotaObservedAtMs: observedAtMs }),
+    ...(profile && { profileObservedAtMs: observedAtMs }),
+    ...(credits && { creditObservedAtMs: observedAtMs }),
+    ...(confirmed && { codexWorkspaceConfirmed: true }),
+  };
 }
 
 export function applySubscriptionObservation(
@@ -451,19 +480,16 @@ export function applySubscriptionObservation(
   const stored = storedUsage(account.type, shared);
   const prior = stored.snapshot;
   const quota = quotaFields(stored, observed, nowMs);
-  const profile = profileFields(account, observed);
+  const profile = profileFields(stored, observed);
   const credits = creditFields(stored, observed, quota?.usage !== undefined);
   const evidence = credentialObservation(account, observed);
   if (!quota && !profile && !credits && !evidence) {
     return null;
   }
-  const { planType, ...profileData } = profile ?? {};
   return {
     binding: {
-      planType,
       subscriptionUsageCache: {
         ...account.subscriptionUsageCache,
-        ...profileData,
         ...evidence,
         usageAuthRetryAfterMs: activeRetryAfter(
           account.subscriptionUsageCache?.usageAuthRetryAfterMs,
@@ -479,6 +505,7 @@ export function applySubscriptionObservation(
       subscriptionUsageCache: {
         ...prior,
         subscriptionUsage: quota?.usage ?? prior?.subscriptionUsage,
+        ...profile,
         ...credits,
         usageRetryAfterMs: activeRetryAfter(
           shared?.subscriptionUsageCache.usageRetryAfterMs,
@@ -528,6 +555,20 @@ function usageBeforeReset(
   }
 }
 
+function accountWithSharedProfile(
+  account: AccountRow,
+  snapshot: StoredSubscription["snapshot"],
+): AccountRow {
+  const profile = snapshot ? normalizedProfile(snapshot) : undefined;
+  return {
+    ...account,
+    accountEmail:
+      account.subscriptionUsageCache?.accountEmail ?? account.accountEmail,
+    workspaceName: profile?.workspaceName ?? account.workspaceName,
+    planType: profile?.planType ?? account.planType,
+  };
+}
+
 export function subscriptionResponse(
   account: AccountRow,
   shared: UsageRow | null,
@@ -559,13 +600,7 @@ export function subscriptionResponse(
 
   const observedAt = shared?.subscriptionUsageCachedAt?.toISOString() ?? null;
   return {
-    ...accountResponse({
-      ...account,
-      accountEmail:
-        account.subscriptionUsageCache?.accountEmail ?? account.accountEmail,
-      workspaceName:
-        account.subscriptionUsageCache?.workspaceName ?? account.workspaceName,
-    }),
+    ...accountResponse(accountWithSharedProfile(account, stored.snapshot)),
     ...usageResetFields(stored, nowMs, usage?.fiveHour, usage?.weekly),
     subscriptionUsage: hasVisibleUsage
       ? {
