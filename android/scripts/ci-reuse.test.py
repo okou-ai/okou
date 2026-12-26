@@ -3,6 +3,7 @@
 
 import hashlib
 import importlib.util
+import inspect
 import io
 import json
 import os
@@ -12,77 +13,81 @@ import subprocess
 import tempfile
 import unittest
 import unittest.mock
+import urllib.parse
 
 SCRIPT = Path(__file__).with_name("ci-reuse.py")
 CI_CHANGED_SCRIPT = Path(__file__).with_name("ci-changed.sh")
 
-FAKE_GH = """#!/usr/bin/env python3
-import json, os, sys, time, urllib.parse
 
+def _load_ci_reuse():
+    spec = importlib.util.spec_from_file_location("ci_reuse_mod", SCRIPT)
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+CI_REUSE = _load_ci_reuse()
+
+
+def fake_gh_response(state: dict, route: str) -> bytes:
+    if state.get("fail_all"):
+        raise RuntimeError("Command failed (gh): simulated GitHub API outage")
+    if route.startswith("repos/okou-ai/okou/actions/artifacts?"):
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(route).query)
+        wanted = query["name"][0]
+        artifacts = [a for a in state.get("artifacts", []) if a.get("name") == wanted]
+        return json.dumps({"total_count": len(artifacts), "artifacts": artifacts}).encode("utf-8")
+    if route.startswith("repos/okou-ai/okou/actions/artifacts/") and route.endswith("/zip"):
+        artifact_id = route.split("/actions/artifacts/")[1].split("/")[0]
+        return state["artifact_bytes"][artifact_id].encode("utf-8")
+    if "/actions/runs/" in route and "/jobs?" in route:
+        parts = route.split("/actions/runs/")[1].split("/")
+        key = f"{parts[0]}:{parts[2]}"
+        jobs = state["jobs"][key]
+        return json.dumps([{"total_count": len(jobs), "jobs": jobs}]).encode("utf-8")
+    if "/actions/runs/" in route and "/attempts/" in route:
+        parts = route.split("/actions/runs/")[1].split("/")
+        key = f"{parts[0]}:{parts[2]}"
+        return json.dumps(state["runs"][key]).encode("utf-8")
+    if route.startswith("repos/okou-ai/okou/commits/"):
+        sha = route.split("/commits/")[1].split("?")[0]
+        commit = state.get("commits", {}).get(
+            sha,
+            {
+                "sha": sha,
+                "author": {"login": "seven332"},
+                "committer": {"login": "seven332"},
+                "commit": {
+                    "author": {"name": "You Liang", "email": "liangyou@okou.ai"},
+                    "committer": {"name": "You Liang", "email": "liangyou@okou.ai"},
+                },
+            },
+        )
+        return json.dumps(commit).encode("utf-8")
+    if route.startswith("repos/okou-ai/okou/compare/"):
+        pair = route.split("/compare/")[1].split("?")[0]
+        result = state.get("compares", {}).get(pair, {"status": "diverged", "behind_by": 1})
+        return json.dumps(result).encode("utf-8")
+    raise RuntimeError(f"unexpected gh api route: {route}")
+
+FAKE_GH = (
+    "#!/usr/bin/env python3\n"
+    "import json, os, sys, time, urllib.parse\n\n"
+    + inspect.getsource(fake_gh_response)
+    + """
 assert sys.argv[1] == "api", sys.argv
-route = sys.argv[2]
-state_path = os.environ["FAKE_GH_STATE"]
-with open(state_path, "r", encoding="utf-8") as fh:
+with open(os.environ["FAKE_GH_STATE"], "r", encoding="utf-8") as fh:
     state = json.load(fh)
-
 if state.get("sleep_seconds"):
     time.sleep(float(state["sleep_seconds"]))
-if state.get("fail_all"):
-    print("simulated GitHub API outage", file=sys.stderr)
+try:
+    sys.stdout.buffer.write(fake_gh_response(state, sys.argv[2]))
+except Exception as exc:
+    print(str(exc), file=sys.stderr)
     sys.exit(1)
-
-if route.startswith("repos/okou-ai/okou/actions/artifacts?"):
-    query = urllib.parse.parse_qs(urllib.parse.urlsplit(route).query)
-    wanted = query["name"][0]
-    artifacts = [a for a in state.get("artifacts", []) if a.get("name") == wanted]
-    print(json.dumps({"total_count": len(artifacts), "artifacts": artifacts}))
-    sys.exit(0)
-
-if route.startswith("repos/okou-ai/okou/actions/artifacts/") and route.endswith("/zip"):
-    artifact_id = route.split("/actions/artifacts/")[1].split("/")[0]
-    raw = state["artifact_bytes"][artifact_id]
-    sys.stdout.buffer.write(raw.encode("utf-8"))
-    sys.exit(0)
-
-if "/actions/runs/" in route and "/jobs?" in route:
-    parts = route.split("/actions/runs/")[1].split("/")
-    key = f"{parts[0]}:{parts[2]}"
-    jobs = state["jobs"][key]
-    print(json.dumps([{"total_count": len(jobs), "jobs": jobs}]))
-    sys.exit(0)
-
-if "/actions/runs/" in route and "/attempts/" in route:
-    parts = route.split("/actions/runs/")[1].split("/")
-    key = f"{parts[0]}:{parts[2]}"
-    print(json.dumps(state["runs"][key]))
-    sys.exit(0)
-
-if route.startswith("repos/okou-ai/okou/commits/"):
-    sha = route.split("/commits/")[1].split("?")[0]
-    commit = state.get("commits", {}).get(
-        sha,
-        {
-            "sha": sha,
-            "author": {"login": "seven332"},
-            "committer": {"login": "seven332"},
-            "commit": {
-                "author": {"name": "You Liang", "email": "liangyou@okou.ai"},
-                "committer": {"name": "You Liang", "email": "liangyou@okou.ai"},
-            },
-        },
-    )
-    print(json.dumps(commit))
-    sys.exit(0)
-
-if route.startswith("repos/okou-ai/okou/compare/"):
-    pair = route.split("/compare/")[1].split("?")[0]
-    result = state.get("compares", {}).get(pair, {"status": "diverged", "behind_by": 1})
-    print(json.dumps(result))
-    sys.exit(0)
-
-print(f"unexpected gh api route: {route}", file=sys.stderr)
-sys.exit(1)
 """
+)
 
 
 def parse_kv(stdout: str) -> dict[str, str]:
@@ -116,6 +121,7 @@ def make_full_jobs(*, include_shallow: bool = False) -> list[dict]:
             "steps": [
                 make_step("Verify change detection and scripts"),
                 make_step("Select Android checks"),
+                make_step("Verify Android CI reuse script"),
             ],
         },
         {
@@ -354,27 +360,33 @@ class CiReuseHashTest(unittest.TestCase):
             ".github/scripts/report-sccache-stats.sh",
         )
 
-        for relpath in (*watched_ci_changed, *extra_workflow_inputs):
-            with self.subTest(watched=relpath):
-                before = self.repo.git("rev-parse", "HEAD")
-                before_hash = self.hash_tree().stdout.strip()
-                current_text = (self.repo.root / relpath).read_text(encoding="utf-8")
-                self.repo.write(relpath, current_text + "x")
-                self.repo.commit(f"byte edit {relpath}")
-                after_hash = self.hash_tree().stdout.strip()
-                self.assertNotEqual(after_hash, before_hash)
-                if relpath in watched_ci_changed:
-                    changed = subprocess.check_output(
-                        ["bash", str(CI_CHANGED_SCRIPT)],
-                        cwd=self.repo.root,
-                        env=os.environ
-                        | {"EVENT_NAME": "merge_group", "MERGE_GROUP_BASE_SHA": before},
-                        text=True,
-                    )
-                    self.assertEqual(parse_kv(changed)["needed"], "true")
+        prev_hash = self.hash_tree().stdout.strip()
+        old_cwd = os.getcwd()
+        try:
+            os.chdir(self.repo.root)
+            for relpath in (*watched_ci_changed, *extra_workflow_inputs):
+                with self.subTest(watched=relpath):
+                    before = self.repo.git("rev-parse", "HEAD")
+                    current_text = (self.repo.root / relpath).read_text(encoding="utf-8")
+                    self.repo.write(relpath, current_text + "x")
+                    self.repo.commit(f"byte edit {relpath}")
+                    after_hash = CI_REUSE.compute_input_tree_hash("HEAD")
+                    self.assertNotEqual(after_hash, prev_hash)
+                    prev_hash = after_hash
+                    if relpath in watched_ci_changed:
+                        changed = subprocess.check_output(
+                            ["bash", str(CI_CHANGED_SCRIPT)],
+                            cwd=self.repo.root,
+                            env=os.environ
+                            | {"EVENT_NAME": "merge_group", "MERGE_GROUP_BASE_SHA": before},
+                            text=True,
+                        )
+                        self.assertEqual(parse_kv(changed)["needed"], "true")
+        finally:
+            os.chdir(old_cwd)
 
         # File mode change (100644 -> 100755) must also change the hash.
-        before_mode_hash = self.hash_tree().stdout.strip()
+        before_mode_hash = prev_hash
         target = self.repo.root / "android/scripts/ci-reuse.py"
         target.chmod(target.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
         self.repo.commit("chmod +x")
@@ -473,6 +485,35 @@ class CiReuseResolveTest(unittest.TestCase):
         )
         cls.off_main_merge = cls.author.git("rev-parse", "HEAD")
 
+        # Merge commit with non-UTF-8 author metadata bytes in header (valid Git commit).
+        pr_tree = cls.author.git("rev-parse", f"{cls.pr_merge}^{{tree}}")
+        latin1_env = {
+            k: v
+            for k, v in os.environ.items()
+            if k not in ("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME")
+        }
+        latin1_env_bytes = {k.encode(): v.encode() for k, v in latin1_env.items()}
+        latin1_env_bytes[b"GIT_AUTHOR_NAME"] = b"Jos\xe9"
+        latin1_env_bytes[b"GIT_COMMITTER_NAME"] = b"Jos\xe9"
+        cls.latin1_pr_merge = subprocess.check_output(
+            [
+                "git",
+                "-c",
+                "i18n.commitEncoding=ISO-8859-1",
+                "commit-tree",
+                pr_tree,
+                "-p",
+                cls.main_0,
+                "-p",
+                cls.pr_head,
+                "-m",
+                "Merge PR #42 with non-UTF-8 author",
+            ],
+            cwd=cls.author.root,
+            env=latin1_env_bytes,
+            text=True,
+        ).strip()
+
         # Unrelated Web commit lands on main after the PR ran.
         cls.author.git("checkout", "--quiet", "main")
         cls.author.write("web/index.ts", "export const x = 2;\n")
@@ -493,6 +534,7 @@ class CiReuseResolveTest(unittest.TestCase):
             "mq-prev",
             "mq-entry",
             f"{cls.pr_merge}:refs/pull/42/merge",
+            f"{cls.latin1_pr_merge}:refs/pull/45/merge",
             f"{cls.other_pr_merge}:refs/pull/43/merge",
             f"{cls.off_main_merge}:refs/pull/44/merge",
         )
@@ -683,6 +725,46 @@ class CiReuseResolveTest(unittest.TestCase):
             check=False,
         )
 
+    def run_resolve_in_process(
+        self,
+        state: dict,
+        *,
+        event: str = "merge_group",
+        shallow: str = "false",
+        base_sha: str | None = None,
+        cwd: Path | None = None,
+    ) -> tuple[int, str, str]:
+        workdir = cwd or self.checkout
+        head_sha = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=workdir, text=True
+        ).strip()
+        env = {
+            "GITHUB_REPOSITORY": "okou-ai/okou",
+            "GITHUB_EVENT_NAME": event,
+            "GITHUB_SHA": head_sha,
+            "GITHUB_RUN_ID": "999999",
+            "SHALLOW_DISCOVERY": shallow,
+        }
+        stdout_buf = io.StringIO()
+        stderr_buf = io.StringIO()
+        old_cwd = os.getcwd()
+        try:
+            os.chdir(workdir)
+            with (
+                unittest.mock.patch.dict(os.environ, env, clear=False),
+                unittest.mock.patch.object(
+                    CI_REUSE,
+                    "gh_bytes",
+                    side_effect=lambda route, *extra, deadline=None: fake_gh_response(state, route),
+                ),
+                unittest.mock.patch("sys.stdout", stdout_buf),
+                unittest.mock.patch("sys.stderr", stderr_buf),
+            ):
+                rc = CI_REUSE.main(["resolve", "--base", base_sha or self.main_1])
+        finally:
+            os.chdir(old_cwd)
+        return rc, stdout_buf.getvalue(), stderr_buf.getvalue()
+
     def test_write_receipt_contract_and_guards(self):
         out_dir = self.root / "receipt-out"
         out_dir.mkdir()
@@ -776,11 +858,55 @@ class CiReuseResolveTest(unittest.TestCase):
             },
         )
 
+    def test_reuses_pr_run_after_live_pr_head_advances_and_with_non_utf8_commit_header(self):
+        # GitHub mutates run.pull_requests[].head.sha to the PR's current live head when
+        # newer commits are pushed; provenance must still trust immutable run.head_sha + parents.
+        # Also verify non-UTF-8 commit author bytes in the raw commit header do not break parsing.
+        state: dict = {}
+        self.register_candidate(
+            state,
+            artifact_id=12,
+            run_id=5003,
+            event="pull_request",
+            commit_sha=self.latin1_pr_merge,
+            run_head_sha=self.pr_head,
+            pull_requests=[
+                {
+                    "number": 42,
+                    "base": {"ref": "main", "repo": {"id": 1001}},
+                    "head": {
+                        "ref": "feat/android-change",
+                        "sha": "f" * 40,
+                        "repo": {"id": 1001},
+                    },
+                }
+            ],
+        )
+        rc, stdout, stderr = self.run_resolve_in_process(state)
+        self.assertEqual(rc, 0, stderr)
+        self.assertEqual(
+            parse_kv(stdout),
+            {
+                "reused-ci": "true",
+                "reused-run-id": "5003",
+                "reused-sha": self.latin1_pr_merge,
+            },
+        )
+
     def test_rejects_untrusted_bypassed_incomplete_mismatched_and_failing_candidates(self):
         failed_shard_jobs = make_full_jobs()
         for job in failed_shard_jobs:
             if job["name"] == "app-jvm-tests (3)":
                 job["conclusion"] = "skipped"
+
+        missing_reuse_test_jobs = make_full_jobs()
+        for job in missing_reuse_test_jobs:
+            if job["name"] == "detect":
+                job["steps"] = [
+                    make_step("Verify change detection and scripts"),
+                    make_step("Select Android checks"),
+                    make_step("Verify Android CI reuse script", conclusion="skipped"),
+                ]
 
         cases = [
             ("fork-repo", {"head_repo": "attacker/okou", "head_repo_id": 2002}, "false", None),
@@ -805,6 +931,7 @@ class CiReuseResolveTest(unittest.TestCase):
                 ),
             ),
             ("bypass-or-reused-run", {"jobs": make_skipped_build_jobs()}, "false", None),
+            ("missing-reuse-script-test-step", {"jobs": missing_reuse_test_jobs}, "false", None),
             ("wrong-workflow", {"workflow_path": ".github/workflows/other.yml"}, "false", None),
             ("failed-run", {"conclusion": "failure"}, "false", None),
             ("skipped-shard", {"jobs": failed_shard_jobs}, "false", None),
@@ -851,6 +978,24 @@ class CiReuseResolveTest(unittest.TestCase):
                 None,
             ),
             (
+                "mismatched-pr-head-branch",
+                {
+                    "pull_requests": [
+                        {
+                            "number": 42,
+                            "base": {"ref": "main", "repo": {"id": 1001}},
+                            "head": {
+                                "ref": "feat/other-branch",
+                                "sha": self.pr_head,
+                                "repo": {"id": 1001},
+                            },
+                        }
+                    ]
+                },
+                "false",
+                None,
+            ),
+            (
                 "deleted-fork-null-pr-repo",
                 {
                     "pull_requests": [
@@ -868,6 +1013,24 @@ class CiReuseResolveTest(unittest.TestCase):
                 "false",
                 None,
             ),
+            (
+                "null-run-repo-id-with-null-pr-repo",
+                {
+                    "pull_requests": [
+                        {
+                            "number": 42,
+                            "base": {"ref": "main", "repo": {"id": 1001}},
+                            "head": {
+                                "ref": "feat/android-change",
+                                "sha": self.pr_head,
+                                "repo": None,
+                            },
+                        }
+                    ]
+                },
+                "false",
+                lambda st: st["runs"]["6001:1"]["repository"].__setitem__("id", None),
+            ),
             ("api-outage", {}, "false", lambda st: st.__setitem__("fail_all", True)),
         ]
 
@@ -877,10 +1040,10 @@ class CiReuseResolveTest(unittest.TestCase):
                 self.register_candidate(state, artifact_id=20, run_id=6001, **kwargs)
                 if mutator is not None:
                     mutator(state)
-                res = self.run_resolve(state, shallow=shallow)
-                self.assertEqual(res.returncode, 0, res.stderr)
+                rc, stdout, stderr = self.run_resolve_in_process(state, shallow=shallow)
+                self.assertEqual(rc, 0, stderr)
                 self.assertEqual(
-                    parse_kv(res.stdout),
+                    parse_kv(stdout),
                     {"reused-ci": "false", "reused-run-id": "", "reused-sha": ""},
                 )
 
@@ -889,9 +1052,9 @@ class CiReuseResolveTest(unittest.TestCase):
             with self.subTest(event=event):
                 state = {}
                 self.register_candidate(state, artifact_id=21, run_id=6002)
-                res = self.run_resolve(state, event=event)
-                self.assertEqual(res.returncode, 0, res.stderr)
-                self.assertEqual(parse_kv(res.stdout)["reused-ci"], "false")
+                rc, stdout, stderr = self.run_resolve_in_process(state, event=event)
+                self.assertEqual(rc, 0, stderr)
+                self.assertEqual(parse_kv(stdout)["reused-ci"], "false")
 
     def test_skips_untrusted_newer_candidate_and_accepts_verified_older_candidate(self):
         state: dict = {}
@@ -927,11 +1090,6 @@ class CiReuseResolveTest(unittest.TestCase):
         self.register_candidate(state, artifact_id=40, run_id=8001)
         self.state_file.write_text(json.dumps(state), encoding="utf-8")
 
-        spec = importlib.util.spec_from_file_location("ci_reuse_mod", SCRIPT)
-        assert spec and spec.loader
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-
         env = {
             "PATH": f"{self.bin_dir}:{os.environ['PATH']}",
             "FAKE_GH_STATE": str(self.state_file),
@@ -948,12 +1106,12 @@ class CiReuseResolveTest(unittest.TestCase):
             os.chdir(self.checkout)
             with (
                 unittest.mock.patch.dict(os.environ, env, clear=False),
-                unittest.mock.patch.object(mod, "COMMAND_TIMEOUT_SECONDS", 0.1),
-                unittest.mock.patch.object(mod, "BUDGET_SECONDS", 0.2),
+                unittest.mock.patch.object(CI_REUSE, "COMMAND_TIMEOUT_SECONDS", 0.1),
+                unittest.mock.patch.object(CI_REUSE, "BUDGET_SECONDS", 0.2),
                 unittest.mock.patch("sys.stdout", stdout_buf),
                 unittest.mock.patch("sys.stderr", stderr_buf),
             ):
-                rc = mod.main(["resolve", "--base", self.main_1])
+                rc = CI_REUSE.main(["resolve", "--base", self.main_1])
         finally:
             os.chdir(old_cwd)
         self.assertEqual(rc, 0)

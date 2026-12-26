@@ -81,6 +81,7 @@ REQUIRED_SINGLETON_JOBS = {
     "detect": (
         "Verify change detection and scripts",
         "Select Android checks",
+        "Verify Android CI reuse script",
     ),
     "module-tests": (
         "Run Spotless and module tests",
@@ -313,11 +314,11 @@ def ensure_commit(sha: str, *, deadline: float) -> None:
 def commit_parents(sha: str, *, deadline: float) -> list[str]:
     """Read raw commit parents directly so --depth=1 shallow grafts do not hide them."""
     raw = run_bytes(["git", "cat-file", "commit", sha], deadline=deadline)
-    header = raw.split(b"\n\n", 1)[0].decode("utf-8", errors="strict")
+    header = raw.split(b"\n\n", 1)[0]
     parents = []
-    for line in header.splitlines():
-        if line.startswith("parent "):
-            parent = line[len("parent ") :]
+    for line in header.split(b"\n"):
+        if line.startswith(b"parent "):
+            parent = line[len(b"parent ") :].decode("ascii")
             if not SHA_RE.fullmatch(parent):
                 raise ValueError(f"Malformed parent SHA in {sha}: {parent!r}")
             parents.append(parent)
@@ -537,10 +538,10 @@ def verify_candidate(
         repo_id = (run.get("repository") or {}).get("id")
         pulls = run.get("pull_requests")
         if isinstance(pulls, list) and pulls:
-            matching_pr = any(
+            matching_pr = is_positive_int(repo_id) and any(
                 isinstance(pr, dict)
                 and (pr.get("base") or {}).get("ref") == "main"
-                and (pr.get("head") or {}).get("sha") == run_head_sha
+                and (pr.get("head") or {}).get("ref") == head_branch
                 and ((pr.get("head") or {}).get("repo") or {}).get("id") == repo_id
                 for pr in pulls
             )

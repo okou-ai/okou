@@ -80,7 +80,6 @@ jobs:
           for script in android/scripts/*.sh; do bash -n "$script"; done
           shellcheck android/scripts/*.sh
           python3 android/scripts/ci-changed.test.py
-          python3 android/scripts/ci-reuse.test.py
       - name: Select Android checks
         id: changes
         if: steps.release.outputs.skip == 'false' || steps.target.outputs.android == 'true'
@@ -91,6 +90,9 @@ jobs:
           MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
           PUSH_BEFORE_SHA: ${{ github.event.before }}
         run: bash android/scripts/ci-changed.sh >> "$GITHUB_OUTPUT"
+      - name: Verify Android CI reuse script
+        if: steps.changes.outputs.needed == 'true'
+        run: python3 android/scripts/ci-reuse.test.py
       - name: Find verified Android CI results for identical tree
         id: reuse
         if: >-
