@@ -7,12 +7,11 @@ import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.rememberReducedMotion
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,17 +80,17 @@ object OkouComposerSurfaceDefaults {
     @Composable
     fun expansion(expanded: Boolean, motion: SendMotion? = null): () -> Float {
         val flight = motion?.flight
-        if (flight != null) {
-            SideEffect { flight.targetComposer(expanded) }
-            return { flight.composerExpansion }
+        val target = if (expanded) 1f else 0f
+        val local = remember { Animatable(target) }
+        val reducedMotion = rememberReducedMotion()
+        LaunchedEffect(flight, expanded, reducedMotion) {
+            flight?.targetComposer(expanded)
+            if (local.value == target) return@LaunchedEffect
+            // Keep the landing height even if focus changes on the very frame the send ends.
+            if (flight != null || reducedMotion) local.snapTo(target)
+            else local.animateTo(target, OkouMotion.composer())
         }
-        val animation =
-            animateFloatAsState(
-                if (expanded) 1f else 0f,
-                animationSpec = if (rememberReducedMotion()) snap() else OkouMotion.composer(),
-                label = "Composer surface",
-            )
-        return { animation.value }
+        return { flight?.composerExpansion ?: local.value }
     }
 }
 

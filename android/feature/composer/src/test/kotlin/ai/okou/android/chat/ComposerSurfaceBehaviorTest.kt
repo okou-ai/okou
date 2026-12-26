@@ -123,6 +123,38 @@ internal class ComposerSurfaceBehaviorTest : ActivityFileFixture() {
         }
 
     @Test
+    fun openingOnTheLandingFrameStartsFromTheFoldedHeight() {
+        val motion = SendMotion()
+        compose.setSystemThemedContent {
+            // Change the target in the same composition that observes the landing.
+            val open = motion.flight == null
+            val expansion = SurfaceDefaults.expansion(open, motion)
+            OkouComposerSurfaceLayout(
+                expansion = expansion,
+                open = open,
+                modifier = Modifier.fillMaxWidth().testTag("chat_input_card"),
+                leading = { Box(Modifier.size(48.dp)) },
+                trailing = { Box(Modifier.size(48.dp)) },
+            ) {
+                Box(Modifier.fillMaxWidth().sendSource(motion, expansion) { null })
+            }
+            SendFlightOverlay(motion)
+        }
+        val open = cardHeight()
+        compose.runWithManualClock {
+            onIdle { motion.takeOff(plainText = false, opensConversation = false) }
+            compose.mainClock.advanceTimeUntil(500) { motion.flight == null }
+            nextFrameAndSettle()
+            assertEquals(48.dp, cardHeight())
+            advanceAndSettle(80)
+            val midway = cardHeight()
+            assertTrue(midway > 48.dp && midway < open)
+            advanceAndSettle(250)
+            assertEquals(open, cardHeight())
+        }
+    }
+
+    @Test
     fun theSurfaceOpensOnOneProgressAndFoldsWhenTheKeyboardLeavesAnEmptyDraft() =
         withField { _, _ ->
             assertEquals(48.dp, cardHeight())
