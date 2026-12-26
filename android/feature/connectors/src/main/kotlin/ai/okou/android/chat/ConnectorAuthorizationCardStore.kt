@@ -142,6 +142,7 @@ internal constructor(
     )
 
     // Verification can outlive access to the card. Keep the target without the review.
+    @ConsistentCopyVisibility
     data class AuthorizationPanel
     internal constructor(
         val entryId: String,
