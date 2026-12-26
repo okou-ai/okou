@@ -819,10 +819,8 @@ jobs:
       fail-fast: false
       matrix:
         format: [apk, aab]
-        code: [512m, 768m]
+        code: [default, 768m]
         sample: [1, 2]
-        exclude:
-          - { code: 512m, sample: 2 }
     steps:
       - *android-checkout
       - *android-ci-version
@@ -878,7 +876,9 @@ jobs:
           GRADLE_OPTS: *r8-gradle-opts
         run: |
           set -euo pipefail
-          GRADLE_OPTS=${GRADLE_OPTS/-Xmx10g/-Xmx10g -XX:ReservedCodeCacheSize=$CODE_CACHE}
+          if [[ "$CODE_CACHE" != default ]]; then
+            GRADLE_OPTS=${GRADLE_OPTS/-Xmx6g/-Xmx6g -XX:ReservedCodeCacheSize=$CODE_CACHE}
+          fi
           export GRADLE_OPTS="$GRADLE_OPTS -Dorg.gradle.caching=false"
           exec bash android/scripts/test-release.sh --format "$FORMAT" --install-emulator
 
