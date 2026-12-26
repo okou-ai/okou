@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.135.0](https://github.com/okou-ai/okou/compare/ios-v0.134.1...ios-v0.135.0) (2026-12-26)
+
+
+### Features
+
+* enable uniform capability-driven android host support across clients ([#59855](https://github.com/okou-ai/okou/issues/59855)) ([8a5ea73](https://github.com/okou-ai/okou/commit/8a5ea73ea3656ddcc836e17a4b477f76ff900e38))
+* **ios:** use a native split view for the ipad workspace ([#59849](https://github.com/okou-ai/okou/issues/59849)) ([bd9ee7d](https://github.com/okou-ai/okou/commit/bd9ee7d53ff81f83439ba9907f708b83207ef170))
+
 ## [0.134.1](https://github.com/okou-ai/okou/compare/ios-v0.134.0...ios-v0.134.1) (2026-12-25)
 
 

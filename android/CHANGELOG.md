@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.217.0](https://github.com/okou-ai/okou/compare/android-v0.216.0...android-v0.217.0) (2026-12-26)
+
+
+### Features
+
+* enable uniform capability-driven android host support across clients ([#59855](https://github.com/okou-ai/okou/issues/59855)) ([8a5ea73](https://github.com/okou-ai/okou/commit/8a5ea73ea3656ddcc836e17a4b477f76ff900e38))
+
+
+### Bug Fixes
+
+* **android:** coalesce input status resyncs across retries and defer errors ([#59844](https://github.com/okou-ai/okou/issues/59844)) ([dacbae1](https://github.com/okou-ai/okou/commit/dacbae121da90b644b42857a8ca05f1a271ef52f))
+* **android:** keep cached text documents when caching metadata-only previews ([#59858](https://github.com/okou-ai/okou/issues/59858)) ([f8dddc3](https://github.com/okou-ai/okou/commit/f8dddc3486f94fa60376b91d3fa936e731a0d4a0))
+* **android:** preserve computer directory resync refresh across deletion ([#59881](https://github.com/okou-ai/okou/issues/59881)) ([402aa7a](https://github.com/okou-ai/okou/commit/402aa7af203272bccb956a96bddbf7925e193261))
+* **android:** restore conversation focus using current input mode when ready ([#59847](https://github.com/okou-ai/okou/issues/59847)) ([17118fd](https://github.com/okou-ai/okou/commit/17118fdb6b7c1f67db62e6172ed41949a119e17c))
+* **android:** track all unread and working thread ids in widget snapshot ([#59813](https://github.com/okou-ai/okou/issues/59813)) ([9a8e6a7](https://github.com/okou-ai/okou/commit/9a8e6a771b65688e5a76621d5701a0742c8583c7))
+
+
+### Performance Improvements
+
+* **android:** avoid indexing the entire chat list on blank search ([#59878](https://github.com/okou-ai/okou/issues/59878)) ([38010b1](https://github.com/okou-ai/okou/commit/38010b146d57c127030106faa3047124500da0f3))
+* **android:** avoid rebuilding prior credit usage breakdowns on page append ([#59877](https://github.com/okou-ai/okou/issues/59877)) ([c8f8483](https://github.com/okou-ai/okou/commit/c8f84837a5cc79c3d1bf73a1792dd66a440f2b25))
+
 ## [0.216.0](https://github.com/okou-ai/okou/compare/android-v0.215.0...android-v0.216.0) (2026-12-25)
 
 
