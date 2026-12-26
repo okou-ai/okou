@@ -303,6 +303,7 @@ class MailDraftModel(
 
     private class BatchReviewStream(val job: Job) {
         var refreshPending = false
+        val deletesAcknowledgedDuringStream = mutableSetOf<String>()
 
         private enum class Member {
             Delivered,
@@ -1366,7 +1367,7 @@ class MailDraftModel(
                     service.reviewBatch(id).collect { item ->
                         currentCoroutineContext().ensureActive()
                         val memberId = resolveBatchMemberId(id, item.mailDraftId) ?: return@collect
-                        if (stream.accept(memberId)) acceptBatchReviewItem(id, memberId, item)
+                        if (stream.accept(memberId)) acceptBatchReviewItem(id, memberId, item, stream)
                     }
                     currentCoroutineContext().ensureActive()
                     markUndeliveredBatchReviewMembersFailed(id, stream.settledLowercase)
@@ -1397,7 +1398,12 @@ class MailDraftModel(
     private fun resolveBatchMemberId(batchId: String, rawId: String): String? =
         batchIndex(batchId)?.resolveId(rawId)
 
-    private fun acceptBatchReviewItem(batchId: String, memberId: String, item: MailReviewItem) {
+    private fun acceptBatchReviewItem(
+        batchId: String,
+        memberId: String,
+        item: MailReviewItem,
+        stream: BatchReviewStream,
+    ) {
         val existing = mutableBatchMemberReviews.value[batchId]?.get(memberId)
         if (existing?.busy == true || mutable.value[memberId]?.busy == true) return
         if (item.failed) {
@@ -1435,10 +1441,12 @@ class MailDraftModel(
             } else {
                 incoming
             }
+        val writing = activeWrites[memberId]
         val pendingWrite = unconfirmedWrites[memberId]
         val survivingOutlookDraft =
             pendingWrite == PendingWrite.OutlookDeleteAcknowledged &&
-                memberId !in activeWrites &&
+                writing == null &&
+                memberId !in stream.deletesAcknowledgedDuringStream &&
                 summary.status == MailDraftStatus.DRAFT
         val queuedSend =
             pendingWrite == PendingWrite.Send && summary.status == MailDraftStatus.QUEUED
@@ -1446,7 +1454,8 @@ class MailDraftModel(
             unconfirmedWrites.remove(memberId)
         }
         val error =
-            if (survivingOutlookDraft && !summary.needsReconnect) Error.WriteRejected
+            if (writing != null) null
+            else if (survivingOutlookDraft && !summary.needsReconnect) Error.WriteRejected
             else
                 unconfirmedWrites[memberId]?.unconfirmedError
                     ?: existing?.error?.takeIf {
@@ -1463,7 +1472,7 @@ class MailDraftModel(
                 unavailable = false,
                 failed = false,
                 error = error,
-                writing = activeWrites[memberId],
+                writing = writing,
             ),
         )
         syncBatchMemberStatus(
@@ -2575,9 +2584,7 @@ class MailDraftModel(
                             service.delete(id)
                         }
                         if (summary.provider == MailDraftProvider.OUTLOOK) {
-                            // Only a read started after the acknowledgement can verify the delete.
-                            cancelRead(id)
-                            unconfirmedWrites[id] = PendingWrite.OutlookDeleteAcknowledged
+                            acknowledgeOutlookDelete(id)
                             try {
                                 val verified = permits.withPermit { service.get(id) }
                                 currentCoroutineContext().ensureActive()
@@ -2756,6 +2763,16 @@ class MailDraftModel(
         pruneBatchReviewSelections()
     }
 
+    private fun acknowledgeOutlookDelete(id: String) {
+        // Only a read started after the acknowledgement can prove the draft survived.
+        cancelRead(id)
+        for ((batchId, stream) in batchReviewStreams) {
+            if (currentBatchMember(batchId, id) != null)
+                stream.deletesAcknowledgedDuringStream += id
+        }
+        unconfirmedWrites[id] = PendingWrite.OutlookDeleteAcknowledged
+    }
+
     private fun beginWrites(ids: List<String>, action: Write) {
         for (id in ids) activeWrites[id] = action
         for (id in ids) {
@@ -2871,7 +2888,7 @@ class MailDraftModel(
                     unconfirmedWrites[id] = PendingWrite.Delete
                     service.delete(id)
                     if (fresh.provider == MailDraftProvider.OUTLOOK) {
-                        unconfirmedWrites[id] = PendingWrite.OutlookDeleteAcknowledged
+                        acknowledgeOutlookDelete(id)
                         // The endpoint can acknowledge a delete when Outlook requires reconnecting.
                         try {
                             val result = permits.withPermit { service.get(id) }
