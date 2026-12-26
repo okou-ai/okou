@@ -47,7 +47,7 @@ class ArtifactLinkSaveTest {
     }
 
     @Test
-    fun serverConflictWithoutANewerLocalPolicyWithholdsBothLinks() = runTest {
+    fun serverConflictWithholdsBothLinksUntilAFreshReadConfirmsTheSameAccess() = runTest {
         withSiteEditors { api, favorite, catalog ->
             api.onVisibility(id) { MockResponse().setResponseCode(409) }
             favorite.select(ArtifactAudience.PRIVATE)
@@ -55,6 +55,13 @@ class ArtifactLinkSaveTest {
             assertTrue(failed.accessUnconfirmed)
             assertNull(failed.usable)
             assertNull(catalog.state.value.usable)
+
+            api.onVisibility(id) { sitePolicy(id, "public", "viewer", address) }
+            assertEquals(ArtifactAudience.PUBLIC, catalog.load().audience)
+            val recovered = favorite.state.value
+            assertEquals(ArtifactAudience.PUBLIC, recovered.usable?.audience)
+            assertEquals(failed.draft, recovered.draft)
+            assertTrue(recovered.canSave)
         }
     }
 
@@ -100,6 +107,32 @@ class ArtifactLinkSaveTest {
             val failed = favorite.saveExpectingFailure()
             assertEquals(ArtifactAudienceRole.VIEWER, failed.usable?.audienceRole)
             assertEquals(ArtifactAudienceRole.VIEWER, catalog.state.value.usable?.audienceRole)
+
+            catalog.refresh()
+            catalog.state.first { !it.refreshing }
+            assertEquals(failed, favorite.state.value)
+        }
+    }
+
+    @Test
+    fun cachedReaderKeepsTheNewPolicyWhenItsAddressRefreshFails() = runTest {
+        withSiteEditors { api, favorite, catalog ->
+            val gate = LatchGate()
+            api.onVisibility(id) { sitePolicy(id, "private", "viewer", address) }
+            api.onPath("/api/host/sites/fixture/url") {
+                gate.hold(5)
+                MockResponse().setResponseCode(503).setHeader("Retry-After", "0")
+            }
+            releaseLatches(gate.release) {
+                favorite.refresh()
+                catalog.state.first { it.usable?.audience == ArtifactAudience.PRIVATE }
+                val pending = favorite.state.value
+                assertTrue(pending.refreshing)
+                assertEquals(ArtifactAudience.PRIVATE, pending.usable?.audience)
+                gate.release.countDown()
+                val settled = favorite.state.first { !it.refreshing }
+                assertEquals(ArtifactAudience.PRIVATE, settled.usable?.audience)
+            }
         }
     }
 

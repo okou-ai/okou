@@ -464,24 +464,25 @@ class ArtifactLinkAccessTest {
     }
 
     @Test
-    fun lostSiteSaveResponseBlocksCachedAndPendingLinksUntilFreshVisibility() = runTest {
+    fun pendingLookupRestoresAllMatchingLinksAfterALostSaveResponse() = runTest {
         ArtifactsTestApi().use { api ->
             val id = artifactId(121)
             val address = "https://launch.example.com/"
-            val published = AtomicBoolean()
+            val aliasAddress = "https://alias.okou.app/"
+            val patches = AtomicInteger()
             val gate = LatchGate()
             api.onPath("/api/host/sites/fixture/url") { siteUrlResponse(id) }
             api.onPath("/api/host/sites/alias/url") {
                 gate.hold(5)
-                siteUrlResponse(id, "alias")
+                siteUrlResponse(id, "alias", aliasAddress)
             }
             api.onVisibility(id) { request ->
                 when {
                     request.method == "PATCH" -> {
-                        published.set(true)
+                        patches.incrementAndGet()
                         MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
                     }
-                    published.get() -> sitePolicy(id, "public", "viewer", address)
+                    patches.get() > 0 -> sitePolicy(id, "public", "viewer", address)
                     else -> sitePolicy(id, "private", "viewer", address)
                 }
             }
@@ -505,9 +506,14 @@ class ArtifactLinkAccessTest {
                 gate.release.countDown()
                 val resolved = pending.state.first { it.phase != ArtifactLinkPhase.Loading }
                 assertEquals(ArtifactAudience.PUBLIC, resolved.usable?.audience)
-                val refreshed = favorite.refreshReady()
-                assertEquals(ArtifactAudience.PUBLIC, refreshed.usable?.audience)
-                assertEquals(draft, refreshed.draft)
+                assertEquals(aliasAddress, resolved.usable?.address.toString())
+                val saved = catalog.state.value
+                assertEquals(ArtifactAudience.PUBLIC, saved.usable?.audience)
+                assertFalse(saved.canSave)
+                assertEquals(ArtifactAudience.PUBLIC, favorite.state.value.usable?.audience)
+                assertEquals(address, favorite.state.value.usable?.address.toString())
+                assertEquals(draft, favorite.state.value.draft)
+                assertEquals(1, patches.get())
             }
         }
     }

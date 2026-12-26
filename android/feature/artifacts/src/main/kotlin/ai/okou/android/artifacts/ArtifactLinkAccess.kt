@@ -93,6 +93,16 @@ data class ArtifactAccessDraft(
 
 internal data class ArtifactPolicyKey(val artifactId: String, val siteId: String? = null)
 
+internal sealed interface SitePolicy {
+    data class Confirmed(val visibility: ArtifactVisibility) : SitePolicy
+
+    data class Unavailable(val error: ApiFailure.Http) : SitePolicy
+
+    data object Unconfirmed : SitePolicy
+}
+
+private typealias SitePolicyListener = (ArtifactPolicyKey, SitePolicy) -> Unit
+
 internal sealed interface ArtifactLinkUpdate {
     data class Confirmed(val link: ArtifactLink) : ArtifactLinkUpdate
 
@@ -107,30 +117,43 @@ internal constructor(
     private val transport: ApiTransport,
     private val service: ApiTransport.Service<ArtifactsApi>,
 ) {
-    private class ActivePolicy {
+    private class ActivePolicy(val key: ArtifactPolicyKey) {
         private val mutex = Mutex()
         var users = 0
-        private var latest: Result<ArtifactVisibility>? = null
+        private var latest: SitePolicy = SitePolicy.Unconfirmed
 
-        suspend fun observe(operation: suspend () -> ArtifactVisibility): ArtifactVisibility =
-            mutex.withLock {
-                try {
-                    operation().also { latest = Result.success(it) }
-                } catch (error: ApiFailure.Http) {
-                    // An older address lookup must see a later denial of this policy.
-                    if (error.targetUnavailable()) latest = Result.failure(error)
-                    throw error
-                }
+        fun observed(): ArtifactVisibility? =
+            when (val policy = latest) {
+                is SitePolicy.Confirmed -> policy.visibility
+                is SitePolicy.Unavailable -> throw policy.error
+                SitePolicy.Unconfirmed -> null
             }
 
-        fun observed(): ArtifactVisibility? = latest?.getOrThrow()
-
-        fun invalidate() {
-            latest = null
+        // Pending addresses and cached previews must observe the same order of policy changes.
+        fun record(policy: SitePolicy, onSiteUpdate: SitePolicyListener) {
+            latest = policy
+            if (key.siteId != null) onSiteUpdate(key, policy)
         }
 
-        suspend fun current(read: suspend () -> ArtifactVisibility) = observe {
-            observed() ?: read()
+        suspend fun observe(
+            onSiteUpdate: SitePolicyListener,
+            reuseLatest: Boolean = false,
+            operation: suspend () -> ArtifactVisibility,
+        ): ArtifactVisibility = mutex.withLock {
+            if (reuseLatest) {
+                val previous = observed()
+                if (previous != null) return previous
+            }
+            val visibility =
+                try {
+                    operation()
+                } catch (error: ApiFailure.Http) {
+                    if (error.targetUnavailable())
+                        record(SitePolicy.Unavailable(error), onSiteUpdate)
+                    throw error
+                }
+            record(SitePolicy.Confirmed(visibility), onSiteUpdate)
+            visibility
         }
     }
 
@@ -138,46 +161,43 @@ internal constructor(
 
     internal suspend fun read(
         source: ArtifactLinkSource,
-        onSiteUpdate: (ArtifactPolicyKey, ArtifactLinkUpdate) -> Unit = { _, _ -> },
+        onSiteUpdate: SitePolicyListener = { _, _ -> },
         onArtifactId: (String) -> Unit = {},
-    ): ArtifactLink {
-        suspend fun readSiteVisibility(key: ArtifactPolicyKey): ArtifactVisibility =
-            try {
-                transport.read(service) { artifactVisibility(it, key.artifactId) }
-            } catch (error: ApiFailure.Http) {
-                // A missing alias affects only its address. A denied policy affects every source.
-                if (error.targetUnavailable())
-                    onSiteUpdate(key, ArtifactLinkUpdate.Failed(error, accessUnconfirmed = false))
-                throw error
-            }
-
-        return when (source) {
+    ): ArtifactLink =
+        when (source) {
             is ArtifactLinkSource.File ->
-                requestVisibility(ArtifactPolicyKey(source.id)) {
-                        transport.read(service) { artifactVisibility(it, source.id) }
-                    }
+                withActivePolicy(ArtifactPolicyKey(source.id)) { it.readVisibility(onSiteUpdate) }
                     .fileLink()
             is ArtifactLinkSource.LegacyDeployment -> legacyDeploymentLink(source.id)
-            is ArtifactLinkSource.SiteAlias -> currentSiteLink(source, ::readSiteVisibility)
-            is ArtifactLinkSource.Website -> websiteLink(source, onArtifactId, ::readSiteVisibility)
+            is ArtifactLinkSource.SiteAlias -> currentSiteLink(source, onSiteUpdate)
+            is ArtifactLinkSource.Website -> websiteLink(source, onArtifactId, onSiteUpdate)
         }
-    }
+
+    private suspend fun ActivePolicy.readVisibility(
+        onSiteUpdate: SitePolicyListener,
+        reuseLatest: Boolean = false,
+    ): ArtifactVisibility =
+        observe(onSiteUpdate, reuseLatest) {
+            transport.read(service) { artifactVisibility(it, key.artifactId) }
+        }
 
     internal suspend fun update(
-        key: ArtifactPolicyKey,
         confirmed: ArtifactLink,
         draft: ArtifactAccessDraft,
+        onSiteUpdate: SitePolicyListener,
         isCurrent: () -> Boolean,
     ): ArtifactLinkUpdate {
-        val siteId = key.siteId
+        val siteId = confirmed.siteId
+        val key = ArtifactPolicyKey(checkNotNull(confirmed.artifactId), siteId)
         var accessUnconfirmed = false
         val saved =
             try {
-                requestVisibility(key) { policy ->
-                    // A denial can discard this draft even if another read restores access.
-                    if (!isCurrent()) throw CancellationException()
-                    policy.writeAudience(key.artifactId, confirmed, draft, isCurrent) {
-                        accessUnconfirmed = true
+                withActivePolicy(key) { policy ->
+                    policy.observe(onSiteUpdate) {
+                        policy.writeAudience(confirmed, draft, isCurrent) {
+                            accessUnconfirmed = true
+                            policy.record(SitePolicy.Unconfirmed, onSiteUpdate)
+                        }
                     }
                 }
             } catch (cancelled: CancellationException) {
@@ -197,7 +217,6 @@ internal constructor(
     }
 
     private suspend fun ActivePolicy.writeAudience(
-        artifactId: String,
         confirmed: ArtifactLink,
         draft: ArtifactAccessDraft,
         isCurrent: () -> Boolean,
@@ -207,6 +226,8 @@ internal constructor(
             if (!isCurrent()) throw CancellationException()
         }
 
+        // A denial can discard this draft even if another read restores access.
+        ensureCurrent()
         val update =
             ArtifactVisibilityUpdate(
                 ArtifactVisibilityUpdateVisibility.valueOf(draft.audience.name),
@@ -230,7 +251,7 @@ internal constructor(
                 val latest =
                     transport.read(service) {
                         ensureCurrent()
-                        artifactVisibility(it, artifactId)
+                        artifactVisibility(it, key.artifactId)
                     }
                 if (
                     draft == confirmed.draftFor() ||
@@ -243,27 +264,17 @@ internal constructor(
                 transport.write(service) {
                     // The draft can be discarded during a precheck, backoff or token lookup.
                     ensureCurrent()
-                    updateArtifactVisibility(it, artifactId, update)
+                    updateArtifactVisibility(it, key.artifactId, update)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 safeToRetry = error.canRetryUnexecutedWrite()
-                if (!error.writeDidNotExecute()) {
-                    invalidate()
-                    onUnconfirmed()
-                }
+                if (!error.writeDidNotExecute()) onUnconfirmed()
                 throw error
             }
         }
     }
-
-    // Catalog and chat can operate on the same policy. Wait for that policy's
-    // in-flight operation without blocking requests for other artifacts.
-    private suspend fun requestVisibility(
-        key: ArtifactPolicyKey,
-        operation: suspend (ActivePolicy) -> ArtifactVisibility,
-    ): ArtifactVisibility = withActivePolicy(key) { policy -> policy.observe { operation(policy) } }
 
     private suspend fun <T> withActivePolicy(
         key: ArtifactPolicyKey,
@@ -271,7 +282,7 @@ internal constructor(
     ): T {
         val policy =
             synchronized(activePolicies) {
-                activePolicies.getOrPut(key, ::ActivePolicy).also { it.users++ }
+                activePolicies.getOrPut(key) { ActivePolicy(key) }.also { it.users++ }
             }
         try {
             return operation(policy)
@@ -285,15 +296,14 @@ internal constructor(
 
     private suspend fun currentSiteLink(
         alias: ArtifactLinkSource.SiteAlias,
-        readSiteVisibility: suspend (ArtifactPolicyKey) -> ArtifactVisibility,
+        onSiteUpdate: SitePolicyListener,
         hostname: String? = null,
     ): ArtifactLink {
         val key = ArtifactPolicyKey(alias.artifactId, alias.siteId)
         return withActivePolicy(key) { policy ->
             // Retain the policy while resolving the address, but leave the mutex free for saves.
             coroutineScope {
-                suspend fun readVisibility() = readSiteVisibility(key)
-                val visibility = async { policy.observe(::readVisibility) }
+                val visibility = async { policy.readVisibility(onSiteUpdate) }
                 val site =
                     transport.read(service) { artifactSiteUrl(it, alias.publicSlug, hostname) }
                 if (site.siteId != alias.siteId) throw ApiFailure.IncompatibleResponse()
@@ -302,7 +312,7 @@ internal constructor(
                         ?: throw ApiFailure.IncompatibleResponse()
                 visibility.await()
                 // A lost write response invalidates earlier observations. Share the next read.
-                val status = policy.current(::readVisibility)
+                val status = policy.readVisibility(onSiteUpdate, reuseLatest = true)
                 status.siteLink(site.siteId, address, ArtifactLinkVersion.CurrentSite)
             }
         }
@@ -311,7 +321,7 @@ internal constructor(
     private suspend fun websiteLink(
         source: ArtifactLinkSource.Website,
         onArtifactId: (String) -> Unit,
-        readSiteVisibility: suspend (ArtifactPolicyKey) -> ArtifactVisibility,
+        onSiteUpdate: SitePolicyListener,
     ): ArtifactLink {
         val host = source.address.host
         val label = host.substringBefore('.')
@@ -329,7 +339,7 @@ internal constructor(
         if (knownSiteId != null && knownArtifactId != null && deployment == null && !legacyHost) {
             return currentSiteLink(
                 ArtifactLinkSource.SiteAlias(label, knownSiteId, knownArtifactId),
-                readSiteVisibility,
+                onSiteUpdate,
                 host,
             )
         }
@@ -371,7 +381,7 @@ internal constructor(
         // The site lookup already identified the artifact even if the policy read fails.
         onArtifactId(artifactId)
         val key = ArtifactPolicyKey(artifactId, site.siteId)
-        return requestVisibility(key) { readSiteVisibility(key) }
+        return withActivePolicy(key) { it.readVisibility(onSiteUpdate) }
             .siteLink(site.siteId, address, version)
     }
 
@@ -493,7 +503,7 @@ internal constructor(
     private val access: ArtifactLinkAccess,
     private val scope: CoroutineScope,
     private val beginLinkLookup: (ArtifactLinkSource) -> (String) -> Unit,
-    private val onSiteUpdate: (ArtifactLinkEditor, ArtifactPolicyKey, ArtifactLinkUpdate) -> Unit,
+    private val onSiteUpdate: SitePolicyListener,
     private val onSessionFailure: (Exception) -> Unit,
 ) {
     private val mutable = MutableStateFlow(ArtifactLinkState())
@@ -514,7 +524,7 @@ internal constructor(
         readJob = scope.launch {
             try {
                 val link = retryArtifactOperation {
-                    access.read(source, ::publishSiteUpdate) { id ->
+                    access.read(source, onSiteUpdate) { id ->
                         if (generation == requestGeneration) confirm(id)
                     }
                 }
@@ -623,13 +633,10 @@ internal constructor(
         val requestGeneration = ++generation
         mutable.value = current.copy(phase = ArtifactLinkPhase.Saving, refreshing = false)
         scope.launch {
-            val key = ArtifactPolicyKey(checkNotNull(confirmed.artifactId), confirmed.siteId)
             val result =
-                access.update(key, confirmed, draft) {
+                access.update(confirmed, draft, onSiteUpdate) {
                     mutable.value.busy && generation == requestGeneration
                 }
-            // The site policy outlives the preview that initiated the write.
-            publishSiteUpdate(key, result)
             if (result is ArtifactLinkUpdate.Failed) onSessionFailure(result.error)
             if (generation != requestGeneration) return@launch
             // A queued save may have received a newer baseline from another source.
@@ -673,30 +680,24 @@ internal constructor(
                     )
         }
 
-    private fun publishSiteUpdate(key: ArtifactPolicyKey, result: ArtifactLinkUpdate) {
-        if (key.siteId != null) onSiteUpdate(this, key, result)
-    }
-
-    internal fun applySiteUpdate(key: ArtifactPolicyKey, result: ArtifactLinkUpdate) {
+    internal fun applySiteUpdate(key: ArtifactPolicyKey, policy: SitePolicy) {
         val current = mutable.value
         val link = current.confirmed ?: return
-        if (link.siteId != key.siteId || link.artifactId != key.artifactId) return
-        when (result) {
-            is ArtifactLinkUpdate.Failed -> {
-                if (result.error.linkUnavailable())
-                    mutable.value = ArtifactLinkState(ArtifactLinkPhase.Unavailable)
-                else if (result.accessUnconfirmed)
-                    mutable.value =
-                        current.copy(
-                            phase =
-                                if (current.canEdit) ArtifactLinkPhase.SaveFailed
-                                else current.phase,
-                            accessUnconfirmed = true,
-                        )
-            }
-            is ArtifactLinkUpdate.Confirmed -> {
-                val updated = result.link.copy(address = link.address, version = link.version)
-                mutable.value =
+        val siteId = link.siteId ?: return
+        if (siteId != key.siteId || link.artifactId != key.artifactId) return
+        mutable.value =
+            when (policy) {
+                is SitePolicy.Unavailable -> ArtifactLinkState(ArtifactLinkPhase.Unavailable)
+                SitePolicy.Unconfirmed ->
+                    current.copy(
+                        phase =
+                            if (current.canEdit) ArtifactLinkPhase.SaveFailed else current.phase,
+                        accessUnconfirmed = true,
+                    )
+                is SitePolicy.Confirmed -> {
+                    val updated = policy.visibility.siteLink(siteId, link.address, link.version)
+                    // An unchanged read cannot dismiss a rejected edit in another preview.
+                    if (updated == link && !current.accessUnconfirmed) return
                     current.copy(
                         phase =
                             if (current.phase == ArtifactLinkPhase.SaveFailed)
@@ -706,8 +707,8 @@ internal constructor(
                         draft = current.refreshedDraft(updated),
                         accessUnconfirmed = false,
                     )
+                }
             }
-        }
     }
 
     private fun ArtifactLinkState.refreshedDraft(link: ArtifactLink): ArtifactAccessDraft {
@@ -760,14 +761,9 @@ class ArtifactLinkCache(
         return created
     }
 
-    private fun siteUpdated(
-        editor: ArtifactLinkEditor,
-        key: ArtifactPolicyKey,
-        result: ArtifactLinkUpdate,
-    ) {
-        editors.values.forEach {
-            if (it !== editor) it.applySiteUpdate(key, result)
-        }
+    private fun siteUpdated(key: ArtifactPolicyKey, policy: SitePolicy) {
+        // The reader can already have a usable link while its address is being refreshed.
+        editors.values.forEach { it.applySiteUpdate(key, policy) }
     }
 
     fun evict(source: ArtifactLinkSource?) {

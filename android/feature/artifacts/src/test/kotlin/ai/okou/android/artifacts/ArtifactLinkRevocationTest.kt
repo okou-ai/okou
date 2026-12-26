@@ -2,6 +2,7 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.LatchGate
 import ai.okou.android.releaseLatches
+import ai.okou.android.toJsonResponse
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -28,6 +29,31 @@ class ArtifactLinkRevocationTest {
         ArtifactLinkSource.Website("https://fixture.okou.app/".toHttpUrl(), siteId, artifactId = id)
 
     private fun alias(slug: String) = ArtifactLinkSource.SiteAlias(slug, siteId, id)
+
+    @Test
+    fun freshChatReadReplacesPublicAccessWithoutChangingTheCatalogAddress() = runTest {
+        ArtifactsTestApi().use { api ->
+            api.onPath("/api/host/sites/fixture/url") { siteUrlResponse(siteId) }
+            api.onPath("/api/host/sites/chat/url") {
+                """{"siteId":"$siteId","artifactId":"$id","publicSlug":"chat","url":"https://chat.okou.app/","isActive":true}"""
+                    .toJsonResponse()
+            }
+            api.onVisibility(id) { sitePolicy(id, "public", "viewer", address) }
+            val cache = ArtifactLinkCache(api.artifacts.links, backgroundScope, {})
+            val catalog = cache.editor(catalogSource)
+            assertEquals(ArtifactAudience.PUBLIC, catalog.load().usable?.audience)
+
+            api.onVisibility(id) { sitePolicy(id, "organization", "editor", address) }
+            val chat =
+                cache.editor(ArtifactLinkSource.Website("https://chat.okou.app/".toHttpUrl()))
+            assertEquals(ArtifactAudience.ORGANIZATION, chat.load().usable?.audience)
+            val updated = catalog.state.value
+            assertEquals(ArtifactAudience.ORGANIZATION, updated.usable?.audience)
+            assertEquals(ArtifactAudienceRole.EDITOR, updated.usable?.audienceRole)
+            assertEquals(address, updated.usable?.address.toString())
+            assertFalse(updated.canSave)
+        }
+    }
 
     @Test
     fun visibilityRevocationClearsCachedAndPendingSiteLinks() = runTest {
