@@ -175,10 +175,9 @@ internal fun classifyConversationActionUrl(
     apiOrigin: String = BuildConfig.API_ORIGIN,
 ): ConversationActionBlock? {
     if (context == null) return null
-    classifyBuiltInConversationActionUrl(value, context, webOrigin, apiOrigin)?.let {
-        return it
-    }
-    return classifyExternalConversationActionUrl(value, context, webOrigin, apiOrigin)
+    val destination = PlatformUrlCandidate(value, webOrigin, apiOrigin)
+    return classifyBuiltInConversationActionUrl(destination, context)
+        ?: classifyExternalConversationActionUrl(destination, context)
 }
 
 /**
@@ -186,17 +185,14 @@ internal fun classifyConversationActionUrl(
  * subscription reset, and financial actions), keeping malformed or retired claims inert.
  */
 internal fun classifyExternalConversationActionUrl(
-    value: String,
-    context: ConversationActionContext?,
-    webOrigin: String = BuildConfig.WEB_ORIGIN,
-    apiOrigin: String = BuildConfig.API_ORIGIN,
+    destination: PlatformUrlCandidate,
+    context: ConversationActionContext,
 ): ConversationActionBlock? {
-    if (context == null) return null
+    val value = destination.value
     financialActions?.wallet(value, context.threadId)?.let {
         return it
     }
-    val url =
-        TrustedPlatformUrls.parseTrustedPlatformUrl(value, webOrigin, apiOrigin) ?: return null
+    val url = destination.trustedUrl ?: return null
     if (isRetiredRemoteAuthorizationUrl(url)) {
         return ConversationActionBlock.Unavailable(value, retiredRemoteAccess = true)
     }
@@ -207,7 +203,7 @@ internal fun classifyExternalConversationActionUrl(
                 classifyConnectorConversationLink(
                     value,
                     url,
-                    webOrigin,
+                    destination.webOrigin,
                     context.threadId,
                     context.orgId,
                     context.userId,

@@ -42,11 +42,10 @@ internal fun userMessageUrls(
             object : AbstractVisitor() {
                 private fun add(start: Int, label: String, destination: String) {
                     if (!text.startsWith(label, start)) return
-                    val classified =
-                        classifyBuiltInConversationActionUrl(destination, context)
-                            ?: externalActions?.classifyUrl(destination, context)
+                    val candidate = PlatformUrlCandidate(destination)
+                    val classified = candidate.classifyAction(context, externalActions)
                     if (classified is ConversationActionBlock.Unavailable) return
-                    val link = conversationLink(destination) ?: return
+                    val link = conversationLink(candidate) ?: return
                     result += UserMessageLink.Url("$key/$start", start, start + label.length, link)
                 }
 

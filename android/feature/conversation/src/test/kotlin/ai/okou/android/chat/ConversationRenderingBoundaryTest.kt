@@ -70,11 +70,11 @@ internal class ConversationRenderingBoundaryTest : ActivityFileFixture() {
             get() = enabled
 
         override fun classifyUrl(
-            value: String,
+            destination: PlatformUrlCandidate,
             context: ConversationActionContext,
         ): ConversationActionBlock? =
-            if (enabled && value.endsWith("/external/custom-card")) {
-                FakeExternalAction(value, "Host External Card")
+            if (enabled && destination.value.endsWith("/external/custom-card")) {
+                FakeExternalAction(destination.value, "Host External Card")
             } else {
                 null
             }
@@ -493,7 +493,10 @@ internal class ConversationRenderingBoundaryTest : ActivityFileFixture() {
             )
         val grantUrl = "$ElicitationPath$requestId?payload=$grantPayload&threadId=$threadId"
         val grantAction =
-            classifyBuiltInConversationActionUrl(grantUrl, ConversationActionContext(threadId))
+            classifyBuiltInConversationActionUrl(
+                PlatformUrlCandidate(grantUrl),
+                ConversationActionContext(threadId),
+            )
                 as ConversationActionBlock.Elicitation
         val confirmations = FakeConfirmationClient(authoritativePayload)
         val approvalPresentation =
@@ -557,7 +560,10 @@ internal class ConversationRenderingBoundaryTest : ActivityFileFixture() {
         val formUrl =
             "$ElicitationPath$requestId?payload=${encodePayload(formJson)}&threadId=$threadId"
         val formAction =
-            classifyBuiltInConversationActionUrl(formUrl, ConversationActionContext(threadId))
+            classifyBuiltInConversationActionUrl(
+                PlatformUrlCandidate(formUrl),
+                ConversationActionContext(threadId),
+            )
                 as ConversationActionBlock.Elicitation
         setCards { ElicitationActionCard(formAction.request) }
 

@@ -221,7 +221,7 @@ interface ConversationExternalActions {
     ): ConversationReplyExternalAction? = null
 
     fun classifyUrl(
-        value: String,
+        destination: PlatformUrlCandidate,
         context: ConversationActionContext,
     ): ConversationActionBlock? = null
 
