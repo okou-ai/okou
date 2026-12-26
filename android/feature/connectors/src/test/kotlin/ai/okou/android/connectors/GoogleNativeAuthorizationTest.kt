@@ -390,6 +390,30 @@ internal class NativeAuthorizationSheetTest {
     }
 
     @Test
+    fun revokedResolutionCannotStartBrowserBeforeRecomposition() {
+        val accessLost = mutableStateOf(false)
+        runResolutionScenario(
+            accessLost = accessLost,
+            onLaunch = { requestCode ->
+                // Deliver both events in the same callback, without an intervening frame.
+                accessLost.value = true
+                dispatchResult(requestCode, Activity.RESULT_OK, Intent())
+            },
+            onParseResolution = { _, _ -> GoogleNativeAuthOutcome.FallbackToBrowser },
+        ) { fixture, model, authorizer ->
+            clickContinueToProvider()
+            awaitCondition("revoked native resolution to settle") {
+                authorizer.parseCalls.get() == 1 && model.uiState.value.action?.busy != true
+            }
+            assertNull(model.uiState.value.action)
+            assertEquals(
+                listOf("gmail" to "android"),
+                fixture.oauthStartNativeAuthorizations.toList(),
+            )
+        }
+    }
+
+    @Test
     fun sheetHandlesNeedsResolutionCancelViaActivityResultRegistry() =
         runResolutionScenario(onLaunch = { dispatchResult(it, Activity.RESULT_CANCELED, null) }) {
             fixture,
@@ -541,6 +565,7 @@ internal class NativeAuthorizationSheetTest {
 
     private fun runResolutionScenario(
         onLaunch: ActivityResultRegistry.(Int) -> Unit,
+        accessLost: State<Boolean>? = null,
         onParseResolution: (Int, Intent?) -> GoogleNativeAuthOutcome = { _, _ ->
             GoogleNativeAuthOutcome.Cancelled
         },
@@ -554,6 +579,7 @@ internal class NativeAuthorizationSheetTest {
         runSheetScenario(
             authorizer = authorizer,
             activityResultRegistry = testActivityResultRegistry(onLaunch),
+            accessLost = accessLost,
         ) { fixture, model ->
             exercise(fixture, model, authorizer)
         }
@@ -711,6 +737,7 @@ internal class NativeAuthorizationSheetTest {
         stravaAuthorizer: StravaNativeAuthorizer? = null,
         slug: String = "gmail",
         activityResultRegistry: ActivityResultRegistry? = null,
+        accessLost: State<Boolean>? = null,
         exercise: (ConnectorApiFixture, ConnectorModel) -> Unit,
     ) {
         ConnectorApiFixture(includeStravaExample = stravaAuthorizer != null).use { fixture ->
@@ -763,6 +790,7 @@ internal class NativeAuthorizationSheetTest {
                                 action = state.action,
                                 cancel = model::dismissAction,
                                 readFeedback = remember { SnackbarHostState() },
+                                accessLost = accessLost,
                             )
                         }
                     }

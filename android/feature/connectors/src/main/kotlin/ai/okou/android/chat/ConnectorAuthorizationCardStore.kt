@@ -18,6 +18,9 @@ import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.connectors.CustomConnectorAccountReview
 import ai.okou.android.connectors.CustomConnectorAuthorization
 import ai.okou.android.connectors.CustomConnectorDefinition
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
 import java.util.Locale
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
@@ -152,13 +155,20 @@ internal constructor(
         val connectionId: String?,
         internal val customTarget: CustomTarget?,
         val presented: Boolean = true,
-        // A new read can restore the card, but cannot reauthorize this attempt to send.
-        internal val accessLost: Boolean = false,
+        // Navigation copies keep the same attempt. A new card read cannot restore its authority.
+        private val revoked: MutableState<Boolean> = mutableStateOf(false),
     ) {
+        internal val accessLost: State<Boolean>
+            get() = revoked
+
+        internal fun revoke() {
+            revoked.value = true
+        }
+
         val custom
             get() = customTarget != null
 
-        fun canReopen(id: String): Boolean = !accessLost && !presented && entryId == id
+        fun canReopen(id: String): Boolean = !revoked.value && !presented && entryId == id
     }
 
     val entries = book.entries
@@ -461,9 +471,8 @@ internal constructor(
     private fun onCardAccessLost(id: String, action: Authorization) {
         val active = panel.value
         if (active?.entryId == id) {
-            val revoked = active.copy(accessLost = true)
-            panel.value = revoked
-            dismissInactiveAuthorization(revoked)
+            active.revoke()
+            dismissInactiveAuthorization(active)
         } else if (action is Authorize) {
             // The form may have closed before the card read returned.
             authorization.forgetInactiveService(ConnectorTarget.Builtin(action.slug))
@@ -471,7 +480,8 @@ internal constructor(
     }
 
     private fun dismissInactiveAuthorization(active: AuthorizationPanel) {
-        if (active.presented && (!active.accessLost || active.hasPendingVerification())) return
+        if (active.presented && (!active.accessLost.value || active.hasPendingVerification()))
+            return
         closeAuthorization(returnFocus = false)
     }
 
@@ -494,7 +504,7 @@ internal constructor(
         )
         val entry = entries.value[id] ?: return
         when {
-            active.accessLost -> {
+            active.accessLost.value -> {
                 // Deselecting a built-in caches its details. Only a verified result needs a
                 // new read here, and continuing still requires a fresh user decision.
                 active.builtinSlug?.let {

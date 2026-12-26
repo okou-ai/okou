@@ -51,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
@@ -245,7 +246,7 @@ fun ConnectorAuthorizationSheet(
     accountsFailed: Boolean = false,
     loadingStartedAt: TimeMark? = detail.startedAt,
     contentKey: Any? = null,
-    verificationOnly: Boolean = false,
+    accessLost: State<Boolean>? = null,
 ) {
     ConnectorSheetHost(
         rememberBuiltinConnectorAuthorizationSheetSpec(
@@ -265,7 +266,7 @@ fun ConnectorAuthorizationSheet(
             accountsFailed = accountsFailed,
             loadingStartedAt = loadingStartedAt,
             contentKey = contentKey,
-            verificationOnly = verificationOnly,
+            accessLost = accessLost,
         ),
     )
 }
@@ -288,7 +289,7 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
     accountsFailed: Boolean = false,
     loadingStartedAt: TimeMark? = detail.startedAt,
     contentKey: Any? = null,
-    verificationOnly: Boolean = false,
+    accessLost: State<Boolean>? = null,
 ): ConnectorSheetSpec {
     val targetReady = !waitingForAccount && !accountUnavailable && !accountsFailed
     val step =
@@ -296,8 +297,8 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
             (targetReady && detail.data != null) || it is ConnectorAuthorization.Receipt
         }
     // Keep the registered Google result callback at the same call site across access loss.
-    ConnectorOAuthLaunch(model, action, step, verificationOnly)
-    if (verificationOnly) {
+    ConnectorOAuthLaunch(model, action, step, accessLost)
+    if (accessLost?.value == true) {
         return verificationOnlySheetSpec(
             cancel = cancel,
             canDismiss = allowDismiss,
@@ -932,7 +933,7 @@ fun ConnectorOAuthLaunch(
     model: ConnectorModel,
     action: ConnectorAction?,
     step: ConnectorAuthorization? = action?.authorization,
-    verificationOnly: Boolean = false,
+    accessLost: State<Boolean>? = null,
 ) {
     val context = LocalContext.current
     val googleNativeAuthorizer = LocalGoogleNativeAuthorizer.current
@@ -941,12 +942,13 @@ fun ConnectorOAuthLaunch(
     val continueInBrowser = { model.openBrowser { openWebLink(context, it) } }
     val currentGoogleStep by
         rememberUpdatedState(action?.authorization as? ConnectorAuthorization.GoogleNative)
-    val canLaunch by rememberUpdatedState(!verificationOnly)
+    // A provider can return between revocation and the next frame.
+    fun canLaunch() = accessLost?.value != true
     fun finishGoogle(attemptId: String, outcome: GoogleNativeAuthOutcome) {
         when {
             outcome is GoogleNativeAuthOutcome.Authorized ->
                 model.completeGoogleNativeAuthorization(attemptId, outcome.serverAuthCode)
-            outcome == GoogleNativeAuthOutcome.Cancelled || !canLaunch ->
+            outcome == GoogleNativeAuthOutcome.Cancelled || !canLaunch() ->
                 model.cancelGoogleNativeAuthorization(attemptId)
             else -> model.fallbackNativeToBrowser(attemptId)
         }
@@ -964,16 +966,17 @@ fun ConnectorOAuthLaunch(
                 ),
             )
         }
-    if (step is ConnectorAuthorization.Browser && !verificationOnly) {
+    if (step is ConnectorAuthorization.Browser) {
         LaunchedWhenInteractive(step, canContinue, browserOpened, action?.problem) {
-            if (canContinue && !browserOpened && action?.problem == null) continueInBrowser()
+            if (canContinue && !browserOpened && action?.problem == null && canLaunch())
+                continueInBrowser()
         }
     }
     if (step is ConnectorAuthorization.GoogleNative) {
         LaunchedWhenInteractive(step.attemptId, canContinue) {
             if (
                 canContinue &&
-                    canLaunch &&
+                    canLaunch() &&
                     action?.problem == null &&
                     model.beginGoogleNativeAuthorization(step.attemptId)
             ) {
@@ -984,7 +987,7 @@ fun ConnectorOAuthLaunch(
                         model.resetGoogleNativeLaunch(step.attemptId)
                         throw error
                     }
-                if (outcome is GoogleNativeAuthOutcome.NeedsResolution && canLaunch) {
+                if (outcome is GoogleNativeAuthOutcome.NeedsResolution && canLaunch()) {
                     try {
                         googleNativeLauncher.launch(
                             IntentSenderRequest.Builder(outcome.intentSender).build(),
