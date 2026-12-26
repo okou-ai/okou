@@ -1612,6 +1612,139 @@ class MailDraftQueuedDiscardTest {
         }
     }
 
+    @Test
+    fun aSurvivingOutlookDraftRecoversEverywhereFromAFreshBatchReview() = mailTest {
+        failOutlookDeleteVerification()
+        idle { model.observeBatchResumed(otherBatch, refresh = true) }
+        assertOutlookDeleteRejected()
+        assertEquals(listOf(secondMailId, secondMailId), fixture.reads)
+        idle { model.checkStatus(secondMailId) }
+        assertOutlookDeleteRejected()
+    }
+
+    @Test
+    fun aSurvivingOutlookDraftRecoversEverywhereFromCheckStatus() = mailTest {
+        failOutlookDeleteVerification()
+        idle { model.checkStatus(secondMailId) }
+        assertOutlookDeleteRejected()
+        idle { model.observeBatchResumed(otherBatch, refresh = true) }
+        assertOutlookDeleteRejected()
+    }
+
+    @Test
+    fun outlookReconnectAfterDeleteKeepsTheOldDetailLockedUntilReloaded() = mailTest {
+        failOutlookDeleteVerification()
+        val previous = fixture[secondMailId]
+        fixture[secondMailId] = previous.asReconnect()
+        withHeldRead(start = { model.observeBatchResumed(otherBatch, refresh = true) }) {
+            assertLocked(secondMailId)
+            for (batchId in listOf(mailBatchId, otherBatch)) {
+                val row = outlookRow(batchId)
+                assertTrue(row.summary?.needsReconnect == true)
+                assertAllFalse(row.canSend, row.canDelete)
+            }
+            step { model.send(secondMailId, previous) }
+            step { model.delete(secondMailId, previous) }
+        }
+        assertReconnect(secondMailId, noError = true)
+        assertTrue(fixture.sends.isEmpty())
+        assertEquals(listOf(secondMailId), fixture.deletes)
+    }
+
+    @Test
+    fun aLateSummaryCannotClearTheReconnectRequirementFromDeleteVerification() = mailTest {
+        verifyDeleteWithLateSummary { model.activateBatch(otherBatch, reviewing = true) }
+        val row = outlookRow(otherBatch)
+        assertTrue(row.summary?.needsReconnect == true)
+        assertAllFalse(row.canSend, row.canDelete)
+        idle { model.discardBatch(otherBatch, listOf(secondMailId)) }
+        assertEquals(listOf(secondMailId), fixture.deletes)
+    }
+
+    @Test
+    fun aLateSummaryCannotReviveAnUnavailableRowAfterDeleteVerification() = mailTest {
+        fixture.reviewStreamHandler = { flow { emit(MailReviewItem(secondMailId, null)) } }
+        idle { model.activateBatch(otherBatch, reviewing = true) }
+        fixture.reviewStreamHandler = null
+        verifyDeleteWithLateSummary { model.observeBatchResumed(otherBatch, refresh = true) }
+        val row = outlookRow(otherBatch)
+        assertTrue(row.unavailable)
+        assertAllFalse(row.canSend, row.canDelete)
+        idle { model.observeBatchResumed(otherBatch, refresh = true) }
+        val restored = outlookRow(otherBatch)
+        assertTrue(restored.summary?.needsReconnect == true)
+        assertAllFalse(restored.canSend, restored.canDelete)
+    }
+
+    private suspend fun MailTestScope.verifyDeleteWithLateSummary(start: suspend () -> Unit) {
+        val original = outlookDraft()
+        fixture[secondMailId] = original
+        idle { model.activateBatch(mailBatchId, reviewing = true) }
+        val stream = SuspendGate()
+        completeOnExit(stream.release) {
+            fixture.reviewStreamHandler = {
+                flow {
+                    stream.hold()
+                    emit(MailReviewItem(secondMailId, original.toReviewDraft()))
+                }
+            }
+            step(start)
+            stream.started.await()
+            fixture.reviewStreamHandler = null
+            fixture.onDelete = { it.asReconnect() }
+            assertEquals(1, discardBatch(secondMailId).failed)
+            idle { stream.release.complete(Unit) }
+        }
+    }
+
+    @Test
+    fun resolvingAnOutlookDeletePreservesUnavailableRowsInOtherBatches() = runTest {
+        for (fromBatch in listOf(true, false)) withMailScope {
+            failOutlookDeleteVerification()
+            fixture.reviewStreamHandler = { flow { emit(MailReviewItem(secondMailId, null)) } }
+            idle { model.observeBatchResumed(otherBatch, refresh = true) }
+            fixture.reviewStreamHandler = null
+            idle {
+                if (fromBatch) model.observeBatchResumed(mailBatchId, refresh = true)
+                else model.checkStatus(secondMailId)
+            }
+            assertTrue(entryOf(secondMailId).canDelete)
+            val row = outlookRow(otherBatch)
+            assertTrue(row.unavailable)
+            assertNull(row.summary)
+            assertAllFalse(row.canSend, row.canDelete)
+            idle { model.discardBatch(otherBatch, listOf(secondMailId)) }
+            assertEquals(listOf(secondMailId), fixture.deletes)
+            idle { model.observeBatchResumed(otherBatch, refresh = true) }
+            assertTrue(outlookRow(otherBatch).canDelete)
+        }
+    }
+
+    private fun MailTestScope.outlookRow(batchId: String) =
+        model.batchMemberReviews.value.getValue(batchId).getValue(secondMailId)
+
+    private suspend fun MailTestScope.failOutlookDeleteVerification() {
+        fixture[secondMailId] = outlookDraft()
+        activateWithBatch(secondMailId, reviewingBatch = true)
+        idle { model.activateBatch(otherBatch, reviewing = true) }
+        fixture.onDelete = { it }
+        fixture.failReadbackAfterDelete(secondMailId, httpError(429))
+        discardBatch(secondMailId).assertFields(awaitingConfirmation = 1, rateLimited = true)
+        assertLocked(secondMailId, Status.DRAFT, MailError.DeleteUnconfirmed)
+    }
+
+    private fun MailTestScope.assertOutlookDeleteRejected() {
+        val detail = entryOf(secondMailId)
+        assertEquals(MailError.WriteRejected, detail.error)
+        assertAllTrue(detail.canSend, detail.canDelete)
+        for (batchId in listOf(mailBatchId, otherBatch)) {
+            val row = outlookRow(batchId)
+            assertEquals(MailError.WriteRejected, row.error)
+            assertAllTrue(row.canSend, row.canDelete)
+        }
+        assertEquals(listOf(secondMailId), fixture.deletes)
+    }
+
     private suspend fun MailTestScope.withFirstDeleteHeld(whileHeld: suspend () -> Unit) {
         idle { model.activateBatch(mailBatchId, reviewing = true) }
         val firstDelete = SuspendGate()

@@ -265,8 +265,12 @@ that stops being ready.
     post-delete verification), and stops early on provider rate limits or
     auth/session failures. Queued drafts still open on demand. From confirmation
     until each draft is resolved or released, its Send and Discard actions are
-    disabled in detail and across other batches. After an early stop, eligible
-    drafts that never started can be retried. Per-row outcomes: `Failed` (`Error`),
+    disabled in detail and across other batches. If Outlook acknowledges a
+    discard but a fresh check finds the draft still exists, detail and all
+    available rows allow retry unless Outlook requires reconnection. Unavailable
+    rows stay disabled until their own batch refreshes successfully. After an
+    early stop, eligible drafts that never started can be retried. Per-row
+    outcomes: `Failed` (`Error`),
     `Outcome unknown`, `Rate limited`, `No recipients` (`OnSurfaceVariant`).
 - **iOS:**
   - **Segmented controls & inline expansion:** Presents a full-height approval
