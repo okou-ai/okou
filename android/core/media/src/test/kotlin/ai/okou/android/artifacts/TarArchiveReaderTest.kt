@@ -622,28 +622,21 @@ class TarArchiveReaderTest {
         val secondPlainIndex = inspectReady(writeFile("second.tar", secondRawBytes), Format.Tar)
         val secondGzipTar = writeFile("second.tar.gz", gzipBytes(secondRawBytes))
         val ready = CountDownLatch(2)
-        val executor = Executors.newFixedThreadPool(2)
+        val inspections =
+            listOf(gzipTar, secondGzipTar).map { file ->
+                Callable {
+                    ready.countDown()
+                    assertTrue(ready.await(5, TimeUnit.SECONDS))
+                    inspectReady(file, Format.TarGz)
+                }
+            }
+        val executor = Executors.newFixedThreadPool(inspections.size)
         try {
-            val futures =
-                executor.invokeAll(
-                    listOf(
-                        Callable {
-                            ready.countDown()
-                            assertTrue(ready.await(5, TimeUnit.SECONDS))
-                            inspectReady(gzipTar, Format.TarGz)
-                        },
-                        Callable {
-                            ready.countDown()
-                            assertTrue(ready.await(5, TimeUnit.SECONDS))
-                            inspectReady(secondGzipTar, Format.TarGz)
-                        },
-                    ),
-                )
-            assertEquals(gzipIndex, futures[0].get(10, TimeUnit.SECONDS))
-            assertEquals(
-                secondPlainIndex.copy(format = Format.TarGz),
-                futures[1].get(10, TimeUnit.SECONDS),
-            )
+            val (first, second) = executor.invokeAll(inspections, 10, TimeUnit.SECONDS)
+            assertFalse("Timed out inspecting ${gzipTar.name}", first.isCancelled)
+            assertFalse("Timed out inspecting ${secondGzipTar.name}", second.isCancelled)
+            assertEquals(gzipIndex, first.get())
+            assertEquals(secondPlainIndex.copy(format = Format.TarGz), second.get())
         } finally {
             executor.shutdownNow()
         }
