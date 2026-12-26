@@ -363,7 +363,7 @@ internal class PhoneFilesTest {
 
     @Test
     @Config(shadows = [StreamingDocumentResolver::class])
-    fun unknownLengthStreamRejectsRangesAndReadsToEofDespiteAShorterListing() = runTest {
+    fun unknownLengthStreamReadsToEofDespiteAShorterListing() = runTest {
         installProvider(listedSize = 2)
         val store =
             FolderStore(
@@ -379,11 +379,6 @@ internal class PhoneFilesTest {
         val session = checkNotNull(phone.session)
         val path = "/${selection.entry.folder.mount}/Reports/note.txt"
         try {
-            for (range in listOf("bytes=-2", "bytes=0-3")) {
-                val partial = session.transfer().open("read", path, ""","range":"$range"""")
-                assertEquals(416, partial.status)
-                assertFalse("range" in partial)
-            }
             val read = session.transfer()
             val result = read.open("read", path)
             assertEquals(200, result.status)
@@ -639,9 +634,11 @@ internal class PhoneFilesTest {
 
             val denied = session.transfer()
             assertEquals(403, denied.open("write", "/$otherMount/note.pdf").status)
-            val invalid = session.transfer().open("read", path, ""","range":"bytes=5-"""")
-            assertEquals(416, invalid.status)
-            assertEquals("bytes */5", invalid.getValue("range").jsonPrimitive.content)
+            // The host can reject a range after discovering the descriptor length.
+            val abandoned = session.transfer()
+            val opened = abandoned.open("read", path)
+            assertEquals("5", opened.getValue("length").jsonPrimitive.content)
+            abandoned.cancel()
             assertTrue(phone.activity.value.isEmpty())
             val read = session.transfer()
             assertEquals(200, read.open("read", path).status)
@@ -698,9 +695,10 @@ internal class PhoneFilesTest {
         assertEquals(409, session.transfer().open("read", path).status)
         duplicate = false
         val read = session.transfer()
-        val result = read.open("read", path, ""","range":"bytes=1-3"""")
-        assertEquals(206, result.status)
-        assertEquals("bytes 1-3/5", result.getValue("range").jsonPrimitive.content)
+        val result = read.open("read", path)
+        assertEquals(200, result.status)
+        assertEquals("5", result.getValue("length").jsonPrimitive.content)
+        assertEquals(200, read.selectRange(1, 3))
         assertEquals("ell", checkNotNull(read.read()).decodeToString())
         assertNull(read.read())
         read.cancel()
@@ -709,6 +707,7 @@ internal class PhoneFilesTest {
         assertEquals(200, paused.open("read", path).status)
         phone.deactivate()
         phone.activate(Long.MAX_VALUE)
+        assertEquals(403, paused.selectRange(1, 3))
         assertThrows(SecurityException::class.java) { paused.read() }
         assertEquals(403, session.transfer().open("list", "~").status)
         var cancelled = 0

@@ -37,10 +37,13 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                 "complete(J[B)V",
                 "initialize(Ljava/lang/Object;)V",
                 "request(JJ)Ljava/lang/Object;",
-                "begin([B)[B read()[B write([B)I cancel()V",
+                "begin([B)[B selectRange(JJ)I read()[B write([B)I cancel()V",
                 "verifyCertificateChain(",
             ]
-            dex.side_effect = callbacks[:3] + ["begin([B)[B read()[B write([B)I"]
+            dex.side_effect = callbacks[:3] + ["begin([B)[B read()[B write([B)I cancel()V"]
+            with self.assertRaisesRegex(ValueError, "PhoneFileTransfer.selectRange"):
+                check(apk, "apkanalyzer")
+            dex.side_effect = callbacks[:3] + ["begin([B)[B selectRange(JJ)I read()[B write([B)I"]
             with self.assertRaisesRegex(ValueError, "PhoneFileTransfer.cancel"):
                 check(apk, "apkanalyzer")
             dex.side_effect = callbacks

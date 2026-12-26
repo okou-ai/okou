@@ -7,7 +7,7 @@ use std::{io, sync::Arc};
 
 use crate::bridge::Job;
 use futures_util::future::BoxFuture;
-use hyper::{Method, StatusCode, header};
+use hyper::{StatusCode, body::Bytes};
 use jni::{
     Env, JValue, JavaVM,
     errors::Result as JniResult,
@@ -16,6 +16,7 @@ use jni::{
 };
 use okou_node::node::{
     embedded::{Files, Handlers},
+    files::{self, Backend, ByteRange, Error, Reader, Writer},
     http::{self, Request, Response, ResponseBody},
     iroh::stream::IrohBiStream,
     ticket::now_unix,
@@ -99,11 +100,11 @@ struct Opened {
     status: u16,
     body: Option<Value>,
     length: Option<u64>,
-    range: Option<String>,
 }
 
 trait Operation: Send + Sync + 'static {
     fn begin(&self, request: Value) -> io::Result<Opened>;
+    fn select_range(&self, range: ByteRange) -> io::Result<i32>;
     fn read(&self) -> io::Result<Option<Vec<u8>>>;
     // None is sent only after a correctly framed, complete request body.
     fn write(&self, data: Option<&[u8]>) -> io::Result<i32>;
@@ -128,6 +129,22 @@ impl Operation for JavaObject {
             })
             .map_err(io::Error::other)?;
         Ok(serde_json::from_slice(&bytes)?)
+    }
+
+    fn select_range(&self, range: ByteRange) -> io::Result<i32> {
+        let start = i64::try_from(range.start).map_err(io::Error::other)?;
+        let length = i64::try_from(range.length).map_err(io::Error::other)?;
+        self.vm
+            .attach_current_thread_for_scope(|env| -> JniResult<_> {
+                env.call_method(
+                    &self.object,
+                    jni_str!("selectRange"),
+                    jni_sig!("(JJ)I"),
+                    &[JValue::Long(start), JValue::Long(length)],
+                )?
+                .i()
+            })
+            .map_err(io::Error::other)
     }
 
     fn read(&self) -> io::Result<Option<Vec<u8>>> {
@@ -164,88 +181,113 @@ impl Operation for JavaObject {
     }
 }
 
-fn error(status: i32) -> Response {
-    let (s, code, message) = match status {
-        400 => (
-            StatusCode::BAD_REQUEST,
-            "bad_request",
-            "Invalid file request",
-        ),
-        403 => (
-            StatusCode::FORBIDDEN,
-            "permission_denied",
-            "Permission denied",
-        ),
-        404 => (StatusCode::NOT_FOUND, "not_found", "File does not exist"),
-        409 => (StatusCode::CONFLICT, "conflict", "Ambiguous document name"),
-        _ => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "internal",
-            "Storage unavailable",
-        ),
-    };
-    http::error_response(s, code, message)
-}
-
 async fn handle(req: Request, operation: Arc<impl Operation>, expires: u64) -> Response {
     if now_unix() >= expires {
         return http::error_response(StatusCode::UNAUTHORIZED, "unauthorized", "Access expired");
     }
-    let uri = req.uri();
-    let path = http::query_param(uri, "path");
-    let request = match (req.method(), uri.path()) {
-        (&Method::GET, "/v1/fs/list") => {
-            json!({"op":"list","path":path.filter(|p| !p.trim().is_empty()).unwrap_or_else(||"~".into())})
-        }
-        (&Method::GET, "/v1/fs/search") => json!({
-            "op":"search","path":http::query_param(uri,"workspace"),
-            "q":http::query_param(uri,"q").unwrap_or_default(),
-            "limit":http::query_param(uri,"limit").and_then(|l|l.parse::<usize>().ok()).unwrap_or(30).clamp(1,100)
-        }),
-        (&Method::GET, "/v1/fs/read") => {
-            let mut ranges = req.headers().get_all(header::RANGE).iter();
-            let range = ranges.next().map(|r| r.to_str().unwrap_or_default());
-            if ranges.next().is_some() {
-                return http::empty_response(StatusCode::RANGE_NOT_SATISFIABLE);
-            }
-            json!({"op":"read","path":path,"range":range})
-        }
-        (&Method::PUT, "/v1/fs/write") => json!({"op":"write","path":path}),
-        _ => return error(400),
-    };
-    if request.get("path").and_then(Value::as_str).is_none() {
-        return error(400);
+    files::handle(req, Saf(operation)).await
+}
+
+struct Saf<T>(Arc<T>);
+
+fn unavailable() -> Error {
+    Error::Internal("Storage unavailable".into())
+}
+
+fn check_status(status: i32, expected: i32) -> files::Result<()> {
+    match status {
+        s if s == expected => Ok(()),
+        400 => Err(Error::BadRequest("Invalid file request")),
+        403 => Err(Error::PermissionDenied),
+        404 => Err(Error::NotFound("File does not exist")),
+        409 => Err(Error::Conflict("Ambiguous document name")),
+        _ => Err(unavailable()),
     }
-    let file = operation.clone();
-    let Ok(Ok(open)) = spawn_blocking(move || file.begin(request)).await else {
-        return error(500);
-    };
-    if open.status >= 400 && open.status != 416 {
-        return error(i32::from(open.status));
-    }
-    if let Some(body) = open.body {
-        return http::json_response(StatusCode::OK, &body);
-    }
-    if req.method() == Method::PUT {
-        let mut body = req.into_body();
-        loop {
-            let Ok(chunk) = http::next_body_chunk(&mut body).await else {
-                return error(400);
-            };
-            let finished = chunk.is_none();
-            let file = operation.clone();
-            match spawn_blocking(move || file.write(chunk.as_deref())).await {
-                Ok(Ok(204)) if finished => return http::empty_response(StatusCode::NO_CONTENT),
-                Ok(Ok(200)) if !finished => {}
-                Ok(Ok(status)) => return error(status),
-                _ => return error(500),
-            }
-        }
+}
+
+impl<T: Operation> Saf<T> {
+    async fn call<R: Send + 'static>(
+        &self,
+        action: impl FnOnce(&T) -> io::Result<R> + Send + 'static,
+    ) -> files::Result<R> {
+        let file = self.0.clone();
+        spawn_blocking(move || action(&file))
+            .await
+            .map_err(|_| unavailable())?
+            .map_err(|_| unavailable())
     }
 
-    let mut response = if open.status == 416 {
-        http::empty_response(StatusCode::RANGE_NOT_SATISFIABLE)
-    } else {
+    async fn begin(&self, request: Value) -> files::Result<Opened> {
+        let opened = self.call(move |file| file.begin(request)).await?;
+        check_status(i32::from(opened.status), 200)?;
+        Ok(opened)
+    }
+}
+
+impl<T: Operation> Backend for Saf<T> {
+    type Reader = Document<T>;
+    type Writer = Self;
+
+    const UNSUPPORTED_ROUTE: Error = Error::BadRequest("Invalid file request");
+
+    async fn list(self, path: String) -> files::Result<Value> {
+        self.begin(json!({"op": "list", "path": path}))
+            .await?
+            .body
+            .ok_or_else(unavailable)
+    }
+
+    async fn search(self, path: String, query: String, limit: usize) -> files::Result<Value> {
+        self.begin(json!({"op": "search", "path": path, "q": query, "limit": limit}))
+            .await?
+            .body
+            .ok_or_else(unavailable)
+    }
+
+    async fn open_read(self, path: String) -> files::Result<Document<T>> {
+        let opened = self.begin(json!({"op": "read", "path": path})).await?;
+        Ok(Document {
+            operation: self,
+            length: opened.length,
+        })
+    }
+
+    async fn open_write(self, path: String) -> files::Result<Self> {
+        self.begin(json!({"op": "write", "path": path})).await?;
+        Ok(self)
+    }
+}
+
+impl<T: Operation> Writer for Saf<T> {
+    async fn append(&mut self, chunk: Bytes) -> files::Result<()> {
+        check_status(self.call(move |file| file.write(Some(&chunk))).await?, 200)
+    }
+
+    async fn commit(self) -> files::Result<()> {
+        check_status(self.call(|file| file.write(None)).await?, 204)
+    }
+}
+
+struct Document<T> {
+    operation: Saf<T>,
+    length: Option<u64>,
+}
+
+impl<T: Operation> Reader for Document<T> {
+    fn size(&self) -> Option<u64> {
+        self.length
+    }
+
+    async fn into_body(self, range: Option<ByteRange>) -> files::Result<ResponseBody> {
+        if let Some(range) = range {
+            check_status(
+                self.operation
+                    .call(move |file| file.select_range(range))
+                    .await?,
+                200,
+            )?;
+        }
+        let operation = self.operation.0;
         let (tx, rx) = mpsc::channel(1);
         spawn_blocking(move || {
             while !tx.is_closed() {
@@ -263,33 +305,6 @@ async fn handle(req: Request, operation: Arc<impl Operation>, expires: u64) -> R
                 }
             }
         });
-        let status = if open.status == 206 {
-            StatusCode::PARTIAL_CONTENT
-        } else {
-            StatusCode::OK
-        };
-        let mut res = http::response_with_body(status, ResponseBody::stream(rx));
-        res.headers_mut().insert(
-            header::CONTENT_TYPE,
-            header::HeaderValue::from_static("application/octet-stream"),
-        );
-        if let Some(length) = open.length {
-            res.headers_mut().insert(
-                header::ACCEPT_RANGES,
-                header::HeaderValue::from_static("bytes"),
-            );
-            res.headers_mut()
-                .insert(header::CONTENT_LENGTH, length.into());
-        }
-        res
-    };
-    if let Some(content_range) = open
-        .range
-        .and_then(|r| header::HeaderValue::from_str(&r).ok())
-    {
-        response
-            .headers_mut()
-            .insert(header::CONTENT_RANGE, content_range);
+        Ok(ResponseBody::stream(rx))
     }
-    response
 }

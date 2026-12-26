@@ -11,7 +11,7 @@ struct Documents {
     content: Mutex<Option<Vec<u8>>>,
     status: StatusCode,
     length: Option<u64>,
-    range: Option<&'static str>,
+    selected: Mutex<Option<(u64, u64)>>,
 }
 
 impl Operation for Documents {
@@ -30,8 +30,19 @@ impl Operation for Documents {
             status: self.status.as_u16(),
             body,
             length: self.length,
-            range: self.range.map(String::from),
         })
+    }
+    fn select_range(&self, range: ByteRange) -> io::Result<i32> {
+        *self.selected.lock().unwrap() = Some((range.start, range.length));
+        let mut content = self.content.lock().unwrap();
+        let data = content.take().unwrap();
+        *content = Some(
+            data.into_iter()
+                .skip(range.start as usize)
+                .take(range.length as usize)
+                .collect(),
+        );
+        Ok(200)
     }
     fn read(&self) -> io::Result<Option<Vec<u8>>> {
         Ok(self.content.lock().unwrap().take())
@@ -71,6 +82,8 @@ async fn only_signed_file_routes_reach_the_provider() {
         ("GET /v1/fs/list?path=~", 0, "401"),
         ("DELETE /v1/fs/write?path=/f1/note", u64::MAX, "400"),
         ("POST /v1/exec", u64::MAX, "400"),
+        ("GET /v1/fs/git/summary?path=~", u64::MAX, "400"),
+        ("GET /v1/fs/read?path=relative", u64::MAX, "400"),
         ("GET /v1/fs/read", u64::MAX, "400"),
     ] {
         let result = exchange(&docs, &format!("{request} HTTP/1.1\r\n\r\n"), deadline).await;
@@ -116,10 +129,7 @@ async fn unknown_length_reads_stream_to_eof_without_advertising_ranges() {
     assert!(!result.contains("Accept-Ranges:"));
     assert!(result.ends_with("\r\n\r\n5\r\nhello\r\n0\r\n\r\n"));
 
-    let unsupported = Arc::new(Documents {
-        status: StatusCode::RANGE_NOT_SATISFIABLE,
-        ..Default::default()
-    });
+    let unsupported = Arc::new(Documents::default());
     let result = exchange(
         &unsupported,
         "GET /v1/fs/read?path=/f1/note HTTP/1.1\r\nRange: bytes=-2\r\n\r\n",
@@ -128,6 +138,7 @@ async fn unknown_length_reads_stream_to_eof_without_advertising_ranges() {
     .await;
     assert!(result.starts_with("HTTP/1.1 416"));
     assert!(!result.contains("Content-Range:"));
+    assert!(unsupported.selected.lock().unwrap().is_none());
     assert!(result.ends_with("\r\n\r\n"));
 }
 
@@ -149,10 +160,8 @@ async fn known_length_reads_advertise_ranges_and_stream_the_selected_bytes() {
     assert!(result.contains("Content-Length: 5"));
 
     let docs = Arc::new(Documents {
-        status: StatusCode::PARTIAL_CONTENT,
-        length: Some(3),
-        range: Some("bytes 1-3/5"),
-        content: Mutex::new(Some(b"bcd".to_vec())),
+        length: Some(5),
+        content: Mutex::new(Some(b"abcde".to_vec())),
         ..Default::default()
     });
     let result = exchange(
@@ -167,8 +176,9 @@ async fn known_length_reads_advertise_ranges_and_stream_the_selected_bytes() {
     assert!(result.contains("Content-Range: bytes 1-3/5"));
     assert_eq!(
         *docs.request.lock().unwrap(),
-        Some(json!({"op":"read","path":"/f1/note","range":"bytes=1-3"}))
+        Some(json!({"op":"read","path":"/f1/note"}))
     );
+    assert_eq!(*docs.selected.lock().unwrap(), Some((1, 3)));
 }
 
 #[tokio::test]
@@ -219,4 +229,57 @@ async fn put_commits_only_a_complete_authorized_body_including_zero_bytes() {
         assert_eq!(*docs.written.lock().unwrap(), expected.as_bytes());
         assert!(*docs.committed.lock().unwrap());
     }
+}
+
+#[tokio::test]
+async fn shared_request_contract_preserves_the_last_committed_document() {
+    #[derive(serde::Deserialize)]
+    struct Case {
+        request: String,
+        status: u16,
+        contains: Vec<String>,
+    }
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../fixtures/node-tunnel/fs-requests.json"
+    );
+    let cases: Vec<Case> = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let mut saved = b"previous".to_vec();
+    for case in cases {
+        let docs = Arc::new(Documents {
+            length: Some(saved.len() as u64),
+            content: Mutex::new(Some(saved.clone())),
+            ..Default::default()
+        });
+        let request = case.request.replace("{root}", "/f1");
+        let response = exchange(&docs, &request, u64::MAX).await;
+        assert!(
+            response.starts_with(&format!("HTTP/1.1 {}", case.status)),
+            "{request}: {response}"
+        );
+        for expected in case.contains {
+            assert!(
+                response.contains(&expected),
+                "{request}: expected {expected} in {response}"
+            );
+        }
+        if *docs.committed.lock().unwrap() {
+            saved = docs.written.lock().unwrap().clone();
+        }
+    }
+    assert_eq!(saved, b"hello");
+}
+
+#[tokio::test]
+async fn wire_addresses_reach_the_provider_without_native_path_expansion() {
+    let docs = Arc::new(Documents::default());
+    let request = "GET /v1/fs/search?workspace=%2Fdrives%2FC%2FUsers%2FAda%20L&q=report&limit=999 HTTP/1.1\r\n\r\n";
+    let response = exchange(&docs, request, u64::MAX).await;
+    assert!(response.starts_with("HTTP/1.1 200"));
+    assert_eq!(
+        *docs.request.lock().unwrap(),
+        Some(json!({
+            "op":"search","path":"/drives/C/Users/Ada L","q":"report","limit":100
+        }))
+    );
 }

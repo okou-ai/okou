@@ -1,0 +1,91 @@
+[
+  {
+    "request": "GET /v1/fs/list?path={root} HTTP/1.1\r\n\r\n",
+    "status": 200,
+    "contains": [
+      "\"directories\":[{\"name\":\"Reports\"",
+      "\"truncated\":false"
+    ]
+  },
+  {
+    "request": "GET /v1/fs/search?workspace={root}&q=n%6fte&limit=1 HTTP/1.1\r\n\r\n",
+    "status": 200,
+    "contains": [
+      "\"items\":[{",
+      "\"path\":\"note\"",
+      "\"kind\":\"file\"",
+      "\"truncated\":false"
+    ]
+  },
+  {
+    "request": "GET /v1/fs/search?q=x HTTP/1.1\r\n\r\n",
+    "status": 400,
+    "contains": [
+      "\"bad_request\""
+    ]
+  },
+  {
+    "request": "GET /v1/fs/read?path=relative HTTP/1.1\r\n\r\n",
+    "status": 400,
+    "contains": [
+      "\"bad_request\""
+    ]
+  },
+  {
+    "request": "PUT /v1/fs/write?path={root}/note HTTP/1.1\r\nContent-Length: 5\r\n\r\nhello",
+    "status": 204,
+    "contains": []
+  },
+  {
+    "request": "PUT /v1/fs/write?path={root}/note HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nbad\r\nx\r\n",
+    "status": 400,
+    "contains": [
+      "\"bad_request\""
+    ]
+  },
+  {
+    "request": "GET /v1/fs/read?path={root}/note HTTP/1.1\r\n\r\n",
+    "status": 200,
+    "contains": [
+      "Content-Length: 5",
+      "Accept-Ranges: bytes",
+      "\r\n\r\nhello"
+    ]
+  },
+  {
+    "request": "GET /v1/fs/read?path={root}/note HTTP/1.1\r\nRange: bytes=1-3\r\n\r\n",
+    "status": 206,
+    "contains": [
+      "Content-Range: bytes 1-3/5",
+      "Content-Length: 3",
+      "\r\n\r\nell"
+    ]
+  },
+  {
+    "request": "GET /v1/fs/read?path={root}/note HTTP/1.1\r\nRange: bytes=-2\r\n\r\n",
+    "status": 206,
+    "contains": [
+      "Content-Range: bytes 3-4/5",
+      "\r\n\r\nlo"
+    ]
+  },
+  {
+    "request": "GET /v1/fs/read?path={root}/note HTTP/1.1\r\nRange: bytes=5-\r\n\r\n",
+    "status": 416,
+    "contains": [
+      "Content-Range: bytes */5"
+    ]
+  },
+  {
+    "request": "GET /v1/fs/read?path={root}/note HTTP/1.1\r\nRange: bytes=0-1,3-4\r\n\r\n",
+    "status": 416,
+    "contains": [
+      "Content-Range: bytes */5"
+    ]
+  },
+  {
+    "request": "GET /v1/fs/read?path={root}/note HTTP/1.1\r\nRange: bytes=0-1\r\nRange: bytes=2-3\r\n\r\n",
+    "status": 416,
+    "contains": []
+  }
+]

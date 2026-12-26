@@ -1210,6 +1210,44 @@ async fn service_requests_use_only_the_authorized_stream() {
 }
 
 #[tokio::test]
+async fn fs_shared_request_contract_preserves_the_last_committed_file() {
+    #[derive(serde::Deserialize)]
+    struct Case {
+        request: String,
+        status: u16,
+        contains: Vec<String>,
+    }
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../fixtures/node-tunnel/fs-requests.json"
+    );
+    let cases: Vec<Case> = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let node = start_node().await;
+    let mut client = Client::connect(&node).await;
+    client.hello(&ticket(&["svc:fs"]), "cli").await;
+    let dir = tempfile::tempdir().unwrap();
+    let note = dir.path().join("note");
+    std::fs::create_dir(dir.path().join("Reports")).unwrap();
+    std::fs::write(&note, "previous").unwrap();
+    for case in cases {
+        let request = case.request.replace("{root}", dir.path().to_str().unwrap());
+        let response = client.http("svc:fs", request.clone()).await;
+        assert!(
+            response.starts_with(&format!("HTTP/1.1 {}", case.status)),
+            "{request}: {response}"
+        );
+        for expected in case.contains {
+            assert!(
+                response.contains(&expected),
+                "{request}: expected {expected} in {response}"
+            );
+        }
+    }
+    assert_eq!(std::fs::read_to_string(note).unwrap(), "hello");
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+}
+
+#[tokio::test]
 async fn fs_write_then_ranged_read_round_trips() {
     let node = start_node().await;
     let dir = tempfile::tempdir().unwrap();

@@ -26,6 +26,7 @@ def check_node(apk, analyzer):
         (
             "ai.okou.android.remotedevices.PhoneFileTransfer",
             "begin([B)[B",
+            "selectRange(JJ)I",
             "read()[B",
             "write([B)I",
             "cancel()V",

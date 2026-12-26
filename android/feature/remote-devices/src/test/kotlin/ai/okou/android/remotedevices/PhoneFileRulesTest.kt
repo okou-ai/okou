@@ -28,28 +28,6 @@ internal class PhoneFileRulesTest {
     }
 
     @Test
-    fun rangeIsSingleAndClippedToSize() {
-        assertEquals(0L..4L, phoneRange("bytes=0-50", 5))
-        assertEquals(3L..4L, phoneRange("bytes=3-", 5))
-        assertEquals(3L..4L, phoneRange("bytes=-2", 5))
-        assertEquals(1L..4L, phoneRange("bytes=1-18446744073709551615", 5))
-        assertEquals(0L..4L, phoneRange("bytes=-18446744073709551615", 5))
-        for (request in
-            listOf(
-                "bytes=1-2,3-4",
-                "bytes=5-",
-                "bytes=2-1",
-                "bytes=-0",
-                "bytes=0--1",
-                "bytes=0--0",
-                "bytes=--9223372036854775808",
-                "bytes=0-+1",
-            )) {
-            assertNull(phoneRange(request, 5))
-        }
-    }
-
-    @Test
     fun onlyACompletedAtomicSaveChangesTheDestination() {
         val target = File(folder.root, "note.txt")
         AtomicPhoneWrite(target).use {

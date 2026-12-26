@@ -1,0 +1,264 @@
+//! HTTP contract for an already authorized svc:fs stream. The storage backend
+//! resolves wire paths and owns the lifetime of each opened file.
+
+#[cfg(not(target_os = "android"))]
+mod native;
+#[cfg(not(target_os = "android"))]
+pub(super) use native::Native;
+
+use bytes::Bytes;
+use hyper::{
+    Method, StatusCode,
+    header::{self, HeaderValue},
+};
+use serde_json::Value;
+
+use super::http::{self, Request, Response, ResponseBody};
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+pub trait Backend: Send + Sized {
+    type Reader: Reader;
+    type Writer: Writer;
+
+    const UNSUPPORTED_ROUTE: Error;
+
+    fn list(self, path: String) -> impl Future<Output = Result<Value>> + Send;
+    fn search(
+        self,
+        path: String,
+        query: String,
+        limit: usize,
+    ) -> impl Future<Output = Result<Value>> + Send;
+    fn open_read(self, path: String) -> impl Future<Output = Result<Self::Reader>> + Send;
+    fn open_write(self, path: String) -> impl Future<Output = Result<Self::Writer>> + Send;
+}
+
+pub trait Reader: Send {
+    /// Use the open file, since directory metadata may describe a different revision.
+    fn size(&self) -> Option<u64>;
+    fn into_body(
+        self,
+        range: Option<ByteRange>,
+    ) -> impl Future<Output = Result<ResponseBody>> + Send;
+}
+
+pub struct ByteRange {
+    pub start: u64,
+    pub length: u64,
+}
+
+/// Dropping an unfinished writer must discard its staging file.
+pub trait Writer: Send {
+    fn append(&mut self, chunk: Bytes) -> impl Future<Output = Result<()>> + Send;
+    fn commit(self) -> impl Future<Output = Result<()>> + Send;
+}
+
+#[derive(Debug)]
+pub enum Error {
+    BadRequest(&'static str),
+    MethodNotAllowed,
+    PermissionDenied,
+    NotFound(&'static str),
+    Conflict(&'static str),
+    InvalidDirectory(String),
+    Internal(String),
+}
+
+impl Error {
+    fn response(self) -> Response {
+        let (status, code, message) = match &self {
+            Self::BadRequest(message) => (StatusCode::BAD_REQUEST, "bad_request", *message),
+            Self::MethodNotAllowed => (
+                StatusCode::METHOD_NOT_ALLOWED,
+                "bad_request",
+                "Method not allowed",
+            ),
+            Self::PermissionDenied => (
+                StatusCode::FORBIDDEN,
+                "permission_denied",
+                "Permission denied",
+            ),
+            Self::NotFound(message) => (StatusCode::NOT_FOUND, "not_found", *message),
+            Self::Conflict(message) => (StatusCode::CONFLICT, "conflict", *message),
+            Self::InvalidDirectory(message) => {
+                (StatusCode::NOT_FOUND, "invalid_arguments", message.as_str())
+            }
+            Self::Internal(message) => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal",
+                message.as_str(),
+            ),
+        };
+        http::error_response(status, code, message)
+    }
+}
+
+pub async fn handle(req: Request, backend: impl Backend) -> Response {
+    dispatch(req, backend).await.unwrap_or_else(Error::response)
+}
+
+async fn dispatch<B: Backend>(req: Request, backend: B) -> Result<Response> {
+    let uri = req.uri();
+    let path = || address(uri, "path");
+    match (req.method(), uri.path()) {
+        (&Method::GET, "/v1/fs/list") => {
+            let path = http::query_param(uri, "path")
+                .filter(|p| !p.trim().is_empty())
+                .unwrap_or_else(|| "~".into());
+            let listing = backend.list(path).await?;
+            Ok(http::json_response(StatusCode::OK, &listing))
+        }
+        (&Method::GET, "/v1/fs/search") => {
+            let workspace = address(uri, "workspace")?;
+            let query = http::query_param(uri, "q").unwrap_or_default();
+            let limit = http::query_param(uri, "limit")
+                .and_then(|l| l.parse::<usize>().ok())
+                .unwrap_or(30)
+                .clamp(1, 100);
+            let hits = backend.search(workspace, query, limit).await?;
+            Ok(http::json_response(StatusCode::OK, &hits))
+        }
+        (&Method::GET, "/v1/fs/read") => {
+            let mut ranges = req.headers().get_all(header::RANGE).iter();
+            let range = ranges.next();
+            if ranges.next().is_some() {
+                return Ok(unsatisfiable(None));
+            }
+            read(backend.open_read(path()?).await?, range).await
+        }
+        (&Method::PUT, "/v1/fs/write") => {
+            let mut writer = backend.open_write(path()?).await?;
+            let mut body = req.into_body();
+            loop {
+                match http::next_body_chunk(&mut body).await {
+                    Ok(Some(chunk)) => writer.append(chunk).await?,
+                    Ok(None) => break,
+                    Err(err) => return Ok(http::body_error_response(err)),
+                }
+            }
+            writer.commit().await?;
+            Ok(http::empty_response(StatusCode::NO_CONTENT))
+        }
+        _ => Err(B::UNSUPPORTED_ROUTE),
+    }
+}
+
+fn address(uri: &hyper::Uri, key: &str) -> Result<String> {
+    http::query_param(uri, key)
+        .filter(|p| !p.contains('\0') && (p == "~" || p.starts_with("~/") || p.starts_with('/')))
+        .ok_or(Error::BadRequest(if key == "workspace" {
+            "workspace must be an absolute or ~ path"
+        } else {
+            "path must be an absolute or ~ path"
+        }))
+}
+
+async fn read(file: impl Reader, range: Option<&HeaderValue>) -> Result<Response> {
+    let size = file.size();
+    let (status, selection, length, content_range) = match range {
+        Some(header) => {
+            let Some(size) = size else {
+                return Ok(unsatisfiable(None));
+            };
+            let Some((start, end)) = header
+                .to_str()
+                .ok()
+                .and_then(|value| parse_range(value, size))
+            else {
+                return Ok(unsatisfiable(Some(size)));
+            };
+            let length = end - start + 1;
+            (
+                StatusCode::PARTIAL_CONTENT,
+                Some(ByteRange { start, length }),
+                Some(length),
+                Some(format!("bytes {start}-{end}/{size}")),
+            )
+        }
+        None => (StatusCode::OK, None, size, None),
+    };
+    let mut response = http::response_with_body(status, file.into_body(selection).await?);
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/octet-stream"),
+    );
+    if let Some(length) = length {
+        headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+        headers.insert(header::CONTENT_LENGTH, length.into());
+    }
+    if let Some(range) = content_range
+        && let Ok(value) = HeaderValue::from_str(&range)
+    {
+        headers.insert(header::CONTENT_RANGE, value);
+    }
+    Ok(response)
+}
+
+fn unsatisfiable(size: Option<u64>) -> Response {
+    let mut response = http::empty_response(StatusCode::RANGE_NOT_SATISFIABLE);
+    if let Some(size) = size
+        && let Ok(value) = HeaderValue::from_str(&format!("bytes */{size}"))
+    {
+        response.headers_mut().insert(header::CONTENT_RANGE, value);
+    }
+    response
+}
+
+fn parse_range_u64(raw: &str) -> Option<u64> {
+    (!raw.is_empty() && raw.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| raw.parse().ok())
+        .flatten()
+}
+
+fn parse_range(header: &str, size: u64) -> Option<(u64, u64)> {
+    let spec = header.trim().strip_prefix("bytes=")?;
+    if spec.contains(',') {
+        return None;
+    }
+    let (start, end) = spec.split_once('-')?;
+    let (start, end) = match (start.trim(), end.trim()) {
+        ("", suffix) => {
+            let len = parse_range_u64(suffix)?;
+            (size.saturating_sub(len), size.checked_sub(1)?)
+        }
+        (start, "") => (parse_range_u64(start)?, size.checked_sub(1)?),
+        (start, end) => (
+            parse_range_u64(start)?,
+            parse_range_u64(end)?.min(size.checked_sub(1)?),
+        ),
+    };
+    (start <= end && end < size).then_some((start, end))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_range;
+
+    #[test]
+    fn parses_single_byte_ranges() {
+        assert_eq!(parse_range("bytes=0-9", 100), Some((0, 9)));
+        assert_eq!(parse_range("bytes=90-", 100), Some((90, 99)));
+        assert_eq!(parse_range("bytes=-10", 100), Some((90, 99)));
+        assert_eq!(parse_range("bytes=95-200", 100), Some((95, 99)));
+        assert_eq!(parse_range("bytes=100-", 100), None);
+        assert_eq!(parse_range("bytes=0-1,4-5", 100), None);
+        assert_eq!(parse_range("bytes=-0", 100), None);
+        assert_eq!(parse_range("bytes=+0-9", 100), None);
+        assert_eq!(parse_range("bytes=0-+9", 100), None);
+        assert_eq!(parse_range("bytes=-+10", 100), None);
+        assert_eq!(parse_range("bytes=1-18446744073709551615", 5), Some((1, 4)));
+        assert_eq!(parse_range("bytes=-18446744073709551615", 5), Some((0, 4)));
+        assert_eq!(parse_range("bytes=0-", 0), None);
+        for invalid in [
+            "bytes=2-1",
+            "bytes=0--1",
+            "bytes=0--0",
+            "bytes=--9223372036854775808",
+            "bytes=0-18446744073709551616",
+        ] {
+            assert_eq!(parse_range(invalid, 5), None);
+        }
+    }
+}

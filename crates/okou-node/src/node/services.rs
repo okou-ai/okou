@@ -3,18 +3,15 @@
 use std::io;
 use std::sync::Arc;
 
-use hyper::header::{self, HeaderValue};
 use hyper::{Method, StatusCode};
 use serde::Deserialize;
 use serde_json::json;
-use tokio::io::{AsyncRead, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncWrite};
 
-use crate::activity_log::{
-    ActivityLabels, PipeActivityRecord, append_activity_record, now_iso8601,
-};
+use crate::activity_log::ActivityLabels;
 use crate::node::context::{NodeContext, Workspace};
 use crate::node::exec;
-use crate::node::http::{self, BodyError, Request, Response, ResponseBody, UpgradeSlot};
+use crate::node::http::{self, Request, Response, UpgradeSlot};
 use crate::node::resources::Resources;
 use crate::node::session::LinkKind;
 use crate::node::ticket::{SCOPE_EXEC, SCOPE_FS, SCOPE_META, SCOPE_RESOURCES};
@@ -93,16 +90,15 @@ async fn route(
         }
         (&Method::GET, "/v1/meta") => meta(&ctx),
         (&Method::PUT, "/v1/meta/workspaces") => put_workspaces(&ctx, req).await,
-        (&Method::GET, "/v1/fs/list") => fs_list(&ctx, &req).await,
         #[cfg(not(target_os = "android"))]
         (
             &Method::GET,
             "/v1/fs/git/summary" | "/v1/fs/git/status" | "/v1/fs/git/diff" | "/v1/fs/git/file",
         ) => super::git::read(&ctx, &req).await,
         #[cfg(not(target_os = "android"))]
-        (&Method::GET, "/v1/fs/search") => fs_search(&ctx, &req).await,
-        (&Method::GET, "/v1/fs/read") => fs_read(&ctx, &req).await,
-        (&Method::PUT, "/v1/fs/write") => fs_write(&ctx, req, labels).await,
+        _ if scope == SCOPE_FS => {
+            super::files::handle(req, super::files::Native { ctx: &ctx, labels }).await
+        }
         (&Method::POST, "/v1/exec") => exec::handle(req, upgrade, &ctx, peer, labels).await,
         _ => http::error_response(
             StatusCode::METHOD_NOT_ALLOWED,
@@ -146,278 +142,4 @@ async fn put_workspaces(ctx: &NodeContext, req: Request) -> Response {
     };
     ctx.update_state(|state| state.workspaces = parsed.workspaces);
     http::empty_response(StatusCode::NO_CONTENT)
-}
-
-pub(crate) fn directory_error_status(code: &str) -> u16 {
-    match code {
-        "permission_denied" => 403,
-        "invalid_arguments" => 404,
-        _ => 500,
-    }
-}
-
-async fn fs_list(ctx: &NodeContext, req: &Request) -> Response {
-    let directories = ctx.directories.clone();
-    let path = http::query_param(req.uri(), "path");
-    let result = tokio::task::spawn_blocking(move || directories.list(path.as_deref())).await;
-    match result {
-        Ok(Ok(listing)) => http::json_response(StatusCode::OK, &listing),
-        Ok(Err(err)) => {
-            let status = StatusCode::from_u16(directory_error_status(&err.code))
-                .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-            http::error_response(status, &err.code, &err.message)
-        }
-        Err(_) => http::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "internal",
-            "Directory listing failed",
-        ),
-    }
-}
-
-#[cfg(not(target_os = "android"))]
-async fn fs_search(ctx: &NodeContext, req: &Request) -> Response {
-    let Some(root) = http::query_param(req.uri(), "workspace")
-        .and_then(|raw| ctx.directories.resolve_path(&raw))
-    else {
-        return http::error_response(
-            StatusCode::BAD_REQUEST,
-            "bad_request",
-            "workspace must be an absolute or ~ path",
-        );
-    };
-    if !tokio::fs::metadata(&root)
-        .await
-        .is_ok_and(|meta| meta.is_dir())
-    {
-        return http::error_response(
-            StatusCode::NOT_FOUND,
-            "not_found",
-            "Workspace does not exist",
-        );
-    }
-    let limit = http::query_param(req.uri(), "limit")
-        .and_then(|l| l.parse::<usize>().ok())
-        .unwrap_or(30);
-    let query = http::query_param(req.uri(), "q").unwrap_or_default();
-    let result = ctx.fs_index.search(&root, &query, limit).await;
-    http::json_response(
-        StatusCode::OK,
-        &serde_json::to_value(result).unwrap_or(serde_json::Value::Null),
-    )
-}
-
-fn parse_range_u64(raw: &str) -> Option<u64> {
-    (!raw.is_empty() && raw.bytes().all(|b| b.is_ascii_digit()))
-        .then(|| raw.parse().ok())
-        .flatten()
-}
-
-fn parse_range(header: &str, size: u64) -> Option<(u64, u64)> {
-    let spec = header.trim().strip_prefix("bytes=")?;
-    if spec.contains(',') {
-        return None;
-    }
-    let (start, end) = spec.split_once('-')?;
-    let (start, end) = match (start.trim(), end.trim()) {
-        ("", suffix) => {
-            let len = parse_range_u64(suffix)?;
-            (size.saturating_sub(len), size.checked_sub(1)?)
-        }
-        (start, "") => (parse_range_u64(start)?, size.checked_sub(1)?),
-        (start, end) => (
-            parse_range_u64(start)?,
-            parse_range_u64(end)?.min(size.checked_sub(1)?),
-        ),
-    };
-    (start <= end && end < size).then_some((start, end))
-}
-
-async fn fs_read(ctx: &NodeContext, req: &Request) -> Response {
-    let Some(path) =
-        http::query_param(req.uri(), "path").and_then(|raw| ctx.directories.resolve_path(&raw))
-    else {
-        return http::error_response(
-            StatusCode::BAD_REQUEST,
-            "bad_request",
-            "path must be an absolute or ~ path",
-        );
-    };
-    let mut open = tokio::fs::OpenOptions::new();
-    open.read(true).custom_flags(libc::O_NONBLOCK);
-    let mut file = match open.open(&path).await {
-        Ok(file) => file,
-        Err(err) => return io_error_response(&err),
-    };
-    let meta = match file.metadata().await {
-        Ok(meta) => meta,
-        Err(err) => return io_error_response(&err),
-    };
-    if !meta.is_file() {
-        return http::error_response(StatusCode::BAD_REQUEST, "bad_request", "Path is not a file");
-    }
-    let size = meta.len();
-    let (status, start, len, content_range) = match req.headers().get(header::RANGE) {
-        Some(range) => match std::str::from_utf8(range.as_bytes())
-            .ok()
-            .and_then(|value| parse_range(value, size))
-        {
-            Some((start, end)) => (
-                StatusCode::PARTIAL_CONTENT,
-                start,
-                end - start + 1,
-                Some(format!("bytes {start}-{end}/{size}")),
-            ),
-            None => {
-                let mut response = http::empty_response(StatusCode::RANGE_NOT_SATISFIABLE);
-                if let Ok(value) = HeaderValue::from_str(&format!("bytes */{size}")) {
-                    response.headers_mut().insert(header::CONTENT_RANGE, value);
-                }
-                return response;
-            }
-        },
-        None => (StatusCode::OK, 0, size, None),
-    };
-    if start > 0
-        && let Err(err) = file.seek(io::SeekFrom::Start(start)).await
-    {
-        return io_error_response(&err);
-    }
-    let mut response = http::response_with_body(status, ResponseBody::file(file, len));
-    let headers = response.headers_mut();
-    headers.insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("application/octet-stream"),
-    );
-    headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
-    if let Some(range) = content_range
-        && let Ok(value) = HeaderValue::from_str(&range)
-    {
-        headers.insert(header::CONTENT_RANGE, value);
-    }
-    response
-}
-
-fn io_error_response(err: &io::Error) -> Response {
-    match err.kind() {
-        io::ErrorKind::NotFound => {
-            http::error_response(StatusCode::NOT_FOUND, "not_found", "File does not exist")
-        }
-        io::ErrorKind::PermissionDenied => http::error_response(
-            StatusCode::FORBIDDEN,
-            "permission_denied",
-            "Permission denied",
-        ),
-        _ => http::error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "internal",
-            &err.to_string(),
-        ),
-    }
-}
-
-async fn fs_write(ctx: &NodeContext, req: Request, labels: ActivityLabels) -> Response {
-    let Some(path) =
-        http::query_param(req.uri(), "path").and_then(|raw| ctx.directories.resolve_path(&raw))
-    else {
-        return http::error_response(
-            StatusCode::BAD_REQUEST,
-            "bad_request",
-            "path must be an absolute or ~ path",
-        );
-    };
-    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
-        return http::error_response(
-            StatusCode::BAD_REQUEST,
-            "bad_request",
-            "path must name a file",
-        );
-    };
-    if !tokio::fs::metadata(parent)
-        .await
-        .is_ok_and(|meta| meta.is_dir())
-    {
-        return http::error_response(
-            StatusCode::NOT_FOUND,
-            "not_found",
-            "Parent directory does not exist",
-        );
-    }
-    let temp = parent.join(format!(
-        ".{}.okou-tmp-{}",
-        name.to_string_lossy(),
-        uuid::Uuid::new_v4()
-    ));
-    enum WriteError {
-        Body(BodyError),
-        Fs(io::Error),
-    }
-
-    let started_at = now_iso8601();
-    let mut body = req.into_body();
-    let outcome = async {
-        let (file, temp) = tokio::task::spawn_blocking(move || {
-            let file = std::fs::File::create_new(&temp)?;
-            Ok::<_, io::Error>((file, tempfile::TempPath::try_from_path(temp)?))
-        })
-        .await
-        .map_err(|err| WriteError::Fs(err.into()))?
-        .map_err(WriteError::Fs)?;
-        let mut file = tokio::fs::File::from_std(file);
-        let mut written: u64 = 0;
-        while let Some(chunk) = http::next_body_chunk(&mut body)
-            .await
-            .map_err(WriteError::Body)?
-        {
-            file.write_all(&chunk).await.map_err(WriteError::Fs)?;
-            written += chunk.len() as u64;
-        }
-        file.sync_all().await.map_err(WriteError::Fs)?;
-        drop(file);
-        tokio::fs::rename(&temp, &path)
-            .await
-            .map_err(WriteError::Fs)?;
-        let _ = temp.keep();
-        Ok::<u64, WriteError>(written)
-    }
-    .await;
-    match outcome {
-        Ok(written) => {
-            append_activity_record(&PipeActivityRecord {
-                id: uuid::Uuid::new_v4().to_string(),
-                kind: "upload",
-                status: "succeeded",
-                reason: labels.reason,
-                thread_id: labels.thread_id,
-                thread_title: labels.thread_title,
-                destination: Some(path.display().to_string()),
-                bytes_transferred: Some(written),
-                started_at,
-                finished_at: Some(now_iso8601()),
-                ..Default::default()
-            });
-            http::empty_response(StatusCode::NO_CONTENT)
-        }
-        Err(WriteError::Body(err)) => http::body_error_response(err),
-        Err(WriteError::Fs(err)) => io_error_response(&err),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::parse_range;
-
-    #[test]
-    fn parses_single_byte_ranges() {
-        assert_eq!(parse_range("bytes=0-9", 100), Some((0, 9)));
-        assert_eq!(parse_range("bytes=90-", 100), Some((90, 99)));
-        assert_eq!(parse_range("bytes=-10", 100), Some((90, 99)));
-        assert_eq!(parse_range("bytes=95-200", 100), Some((95, 99)));
-        assert_eq!(parse_range("bytes=100-", 100), None);
-        assert_eq!(parse_range("bytes=0-1,4-5", 100), None);
-        assert_eq!(parse_range("bytes=-0", 100), None);
-        assert_eq!(parse_range("bytes=+0-9", 100), None);
-        assert_eq!(parse_range("bytes=0-+9", 100), None);
-        assert_eq!(parse_range("bytes=-+10", 100), None);
-    }
 }
