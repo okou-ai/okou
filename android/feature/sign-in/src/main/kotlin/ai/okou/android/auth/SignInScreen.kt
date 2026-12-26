@@ -667,9 +667,9 @@ private fun signInClerkTheme(): ClerkTheme {
     return ClerkTheme(
         colors =
             ClerkColors(
-                // Continue uses the same fill and readable label as native primary buttons.
-                primary = okou.primaryAction,
-                primaryForeground = okou.primaryActionLabel,
+                // Clerk shares primary between text actions (Resend) and filled buttons (Continue).
+                primary = okou.tokens.brandText,
+                primaryForeground = colors.background,
                 background = colors.background,
                 foreground = colors.onBackground,
                 // Fields and provider buttons are tonal fills with no outline, as in the app.

@@ -37,6 +37,15 @@ class OkouColors(val tokens: OkouColorTokens, val dark: Boolean) {
     val primaryActionLabel: Color =
         if (onPrimaryAction.contrastAgainst(primaryAction) >= 4.5f) onPrimaryAction else Color.Black
 
+    /**
+     * Keep the Web foreground for Material's 10% ripple unless it washes out the Send glyph. Always
+     * using the label would darken Berry Blush too far on a quick tap.
+     */
+    val primaryActionRipple: Color = run {
+        val pressed = onPrimaryAction.copy(alpha = 0.10f).compositeOver(primaryAction)
+        if (onPrimaryAction.contrastAgainst(pressed) >= 3f) onPrimaryAction else primaryActionLabel
+    }
+
     /** Golden Hour's darkened press falls below 4.5:1 against black. Keep the native ripple. */
     val primaryActionPressed: Color =
         if (primaryActionLabel.contrastAgainst(tokens.primaryPressed) >= 4.5f) tokens.primaryPressed

@@ -53,27 +53,40 @@ class PaletteColorsTest {
                     assertEquals(okou.tokens.brandSubtle, colors.primaryContainer)
                     check("Material primary text", colors.onPrimary, colors.primary, 4.5f)
                     check("Send glyph", okou.onPrimaryAction, okou.primaryAction, 3f)
-                    check("action label", okou.primaryActionLabel, okou.primaryAction, 4.5f)
-                    check(
-                        "pressed action label",
-                        okou.primaryActionLabel,
-                        okou.primaryActionPressed,
-                        4.5f,
-                    )
-                    // Material draws its press layer over both the content and the fill.
-                    val actionRipple = okou.primaryActionLabel.copy(alpha = 0.10f)
+                    val actionRipple = okou.primaryActionRipple.copy(alpha = 0.10f)
                     check(
                         "pressed Send glyph",
                         actionRipple.compositeOver(okou.onPrimaryAction),
                         actionRipple.compositeOver(okou.primaryAction),
                         3f,
                     )
-                    check(
-                        "pressed action label under ripple",
-                        actionRipple.compositeOver(okou.primaryActionLabel),
-                        actionRipple.compositeOver(okou.primaryActionPressed),
-                        4.5f,
-                    )
+                    // A quick tap can show the ripple before the pressed fill animates in.
+                    for (fill in listOf(okou.primaryAction, okou.primaryActionPressed)) {
+                        for (layer in listOf(Color.Transparent, actionRipple)) {
+                            check(
+                                "action label on $fill under $layer",
+                                layer.compositeOver(okou.primaryActionLabel),
+                                layer.compositeOver(fill),
+                                4.5f,
+                            )
+                        }
+                    }
+                    // Clerk uses one accent for links and filled buttons with reversed colors.
+                    for (tint in
+                        listOf(
+                            Color.Transparent,
+                            colors.onSurfaceVariant,
+                            colors.background,
+                            colors.onSurface,
+                        )) {
+                        val layer = tint.copy(alpha = tint.alpha * 0.10f)
+                        check(
+                            "Clerk action under $tint",
+                            layer.compositeOver(okou.tokens.brandText),
+                            layer.compositeOver(colors.background),
+                            4.5f,
+                        )
+                    }
                     check("sidebar title", colors.onSurface, okou.tokens.sidebar, 4.5f)
                     check("error container", colors.onErrorContainer, colors.errorContainer, 4.5f)
                     check("Snackbar text", colors.inverseOnSurface, colors.inverseSurface, 4.5f)
