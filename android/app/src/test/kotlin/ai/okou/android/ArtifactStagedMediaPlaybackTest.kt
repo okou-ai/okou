@@ -62,6 +62,8 @@ internal class ArtifactStagedMediaPlaybackTest : ContentComposeFixture() {
 
     @Test
     fun stagedAudioFailureKeepsExplicitPlayAndPlaybackSettings() {
+        // A short clip at 1.5x keeps Media3 requesting frames at the fake's fixed position.
+        players.defaultDurationMs = 120_000L
         audioState.speed.floatValue = 1.5f
         audioState.muted.value = true
         val local = playStagedAudio()
