@@ -112,6 +112,71 @@ class MailRefreshConcurrencyTest {
         }
     }
 
+    @Test
+    fun draftReadLossRetiresOnlyConfirmationsAndSelectionsThatIncludeTheDraft() {
+        for (failure in listOf(httpError(403), httpError(401))) {
+            mailTest {
+                fixture.onSessionFailure = {}
+                activateWithBatch(firstMailId, reviewingBatch = true)
+                val other = "other-batch"
+                idle { model.activateBatch(other, reviewing = true) }
+                val first = firstMailId to fixture[firstMailId].toReviewDraft()
+                val second = secondMailId to fixture[secondMailId].toReviewDraft()
+                val selected = listOf(firstMailId, secondMailId)
+                model.toggleBatchSelectAll(mailBatchId, selected, selectAll = true)
+                model.openBatchConfirmation(
+                    mailBatchId,
+                    MailDraftModel.Write.Send,
+                    listOf(first, second),
+                )
+                model.toggleBatchSelection(other, secondMailId, checked = true)
+                model.openBatchConfirmation(other, MailDraftModel.Write.Send, listOf(second))
+
+                fixture.readFailure = failure
+                refreshIdle(firstMailId)
+
+                val affected = model.batchReviews.value.getValue(mailBatchId)
+                assertEquals(setOf(secondMailId), affected.selectedIds)
+                assertNull(affected.confirmation)
+                val unaffected = model.batchReviews.value.getValue(other)
+                assertEquals(setOf(secondMailId), unaffected.selectedIds)
+                assertEquals(listOf(second), unaffected.confirmation?.drafts)
+
+                fixture.readFailure = null
+                refreshIdle(firstMailId)
+                val rows = model.batchMemberReviews.value.getValue(mailBatchId)
+                assertTrue(rows.getValue(firstMailId).canSend)
+                val recovered = model.batchReviews.value.getValue(mailBatchId)
+                assertEquals(setOf(secondMailId), recovered.selectedIds)
+                assertNull(recovered.confirmation)
+            }
+        }
+    }
+
+    @Test
+    fun draftReadLossClearsReviewSnapshotsWhileTransientFailureKeepsThem() = mailTest {
+        val attachment = MailDraftAttachment("notes.txt", "text/plain", 32L, "part")
+        val draft = mailDraft().copy(attachments = listOf(attachment))
+        fixture[firstMailId] = draft
+        activateReviewing(firstMailId)
+        model.openDeleteConfirmation(firstMailId, draft)
+        fixture.readFailure = ApiFailure.Network(IOException())
+        refreshIdle(firstMailId)
+        assertEquals(draft, model.draftReviews.value[firstMailId]?.deleteConfirmation)
+
+        fixture.readFailure = httpError(404)
+        refreshIdle(firstMailId)
+        assertNull(model.draftReviews.value[firstMailId])
+
+        fixture.readFailure = null
+        refreshIdle(firstMailId)
+        model.openAttachmentPreview(firstMailId, attachment)
+        fixture.onSessionFailure = {}
+        fixture.readFailure = ApiFailure.UpdateRequired(RequiredUpdate("0.3.0"))
+        refreshIdle(firstMailId)
+        assertNull(model.draftReviews.value[firstMailId])
+    }
+
     private suspend fun MailTestScope.holdReadPermits(): CompletableDeferred<Unit> {
         val heldIds = List(4) { "held-$it" }
         val release = CompletableDeferred<Unit>()

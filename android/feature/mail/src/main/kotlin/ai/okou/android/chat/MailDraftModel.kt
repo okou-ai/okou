@@ -799,7 +799,26 @@ class MailDraftModel(
     fun closeDraftReview(id: String) {
         openReviews.remove(id)
         reviewedSend.close(id)
+        clearDraftReviewState(id)
+    }
+
+    private fun clearDraftReviewState(id: String) {
         mutableDraftReviews.update { if (id in it) it - id else it }
+    }
+
+    private fun removeDraftFromBatchSelections(id: String) {
+        // Confirmations hold their own snapshots and can outlive the visible draft.
+        mutableBatchReviews.update { reviews ->
+            reviews.mapValues { (_, review) ->
+                val inConfirmation = review.confirmation?.drafts?.any { it.first == id } == true
+                if (!inConfirmation && id !in review.selectedIds) review
+                else
+                    review.copy(
+                        selectedIds = review.selectedIds - id,
+                        confirmation = review.confirmation.takeUnless { inConfirmation },
+                    )
+            }
+        }
     }
 
     fun closeAllDraftReviews() {
@@ -1177,17 +1196,15 @@ class MailDraftModel(
             var cleared = BatchMemberReviewMap.empty()
             for ((draftId, row) in current) {
                 if (index.indexOf(draftId) == null) continue
-                val failed =
-                    row.copy(
-                        summary = null,
-                        failed = !row.unavailable,
-                        error = unconfirmedWrites[draftId]?.unconfirmedError,
-                    )
+                val failed = row.onSessionLoss(unconfirmedWrites[draftId]?.unconfirmedError)
                 cleared = cleared.put(draftId, failed)
             }
             batches + (id to cleared)
         }
     }
+
+    private fun BatchMemberReview.onSessionLoss(error: Error?) =
+        copy(summary = null, failed = !unavailable, error = error)
 
     private fun acceptBatch(id: String, batch: MailDraftBatch) {
         val previous = batchEntries.value[id]?.batch
@@ -1858,6 +1875,8 @@ class MailDraftModel(
         // A resync can start a refresh while Gmail read approval is in flight.
         drafts.clearPending(id)
         if (fromGmailRead) draftReads[id]?.request?.cancel() else cancelGmailRead(id)
+        clearDraftReviewState(id)
+        removeDraftFromBatchSelections(id)
         val cleared =
             BatchMemberReview(
                 unavailable = unavailable,
@@ -1874,7 +1893,7 @@ class MailDraftModel(
         }
         updateAllBatchMemberReviews(id) {
             if (unavailable) cleared.copy(writing = it.writing)
-            else it.copy(summary = null, error = unconfirmedError ?: it.error)
+            else it.onSessionLoss(unconfirmedError ?: it.error)
         }
     }
 
