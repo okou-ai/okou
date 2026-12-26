@@ -202,25 +202,6 @@ internal fun EditableComposerDraft.withoutFilePart(key: String): EditableCompose
     )
 }
 
-fun List<JsonObject>.withDraftFiles(
-    files: List<ChatAttachmentReference>,
-): List<JsonObject> {
-    val uploads = files.filterNot { it.voice }.map { it.draftPart() }
-    val positions =
-        uploads.indices.groupBy { uploads[it] }.mapValues { (_, rows) -> ArrayDeque(rows) }
-    val matched = BooleanArray(uploads.size)
-    return buildList {
-        for (part in this@withDraftFiles) {
-            if (part.stringField("type") == "file") {
-                val row = positions[part]?.removeFirstOrNull() ?: continue
-                matched[row] = true
-            }
-            add(part)
-        }
-        uploads.forEachIndexed { index, part -> if (!matched[index]) add(part) }
-    }
-}
-
 internal fun ComposerInlineContent.joinHandoff(
     other: ComposerInlineContent,
     gap: String,
