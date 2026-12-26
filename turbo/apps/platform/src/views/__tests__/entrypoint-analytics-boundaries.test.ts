@@ -143,3 +143,191 @@ test.each([
     }
   },
 );
+
+test("sentry-reporting-009 The reporting SDK drops migrated client-side noise errors while preserving actionable failures", async () => {
+  const { sentry } = prepareSignedOutDocument(
+    context,
+    "https://app.okou.ai/sign-in",
+  );
+  startPlatformEntrypoint();
+  await expect(
+    screen.findByTestId("clerk-sign-in"),
+  ).resolves.toBeInTheDocument();
+  const options = sentry.initializations[0]?.options;
+  const ignoreErrors = options?.ignoreErrors ?? [];
+
+  async function isDropped(candidate: {
+    message?: string;
+    exception?: { values: { type?: string; value?: string }[] };
+  }): Promise<boolean> {
+    const messages: string[] = [];
+    if (candidate.message) {
+      messages.push(candidate.message);
+    }
+    const lastException = candidate.exception?.values.at(-1);
+    if (lastException?.value) {
+      messages.push(lastException.value);
+      if (lastException.type) {
+        messages.push(`${lastException.type}: ${lastException.value}`);
+      }
+    }
+    const matchedIgnore = messages.some((message) => {
+      return ignoreErrors.some((pattern) => {
+        return typeof pattern === "string"
+          ? message.includes(pattern)
+          : pattern.test(message);
+      });
+    });
+    if (matchedIgnore) {
+      return true;
+    }
+    const result = await options?.beforeSend?.(
+      { type: undefined, ...candidate },
+      {},
+    );
+    return result === null;
+  }
+
+  const dropped = [
+    {
+      exception: { values: [{ type: "TypeError", value: "Failed to fetch" }] },
+    },
+    { exception: { values: [{ type: "TypeError", value: "Load failed" }] } },
+    {
+      exception: {
+        values: [{ type: "Error", value: "ClerkJS: Network error (timeout)" }],
+      },
+    },
+    {
+      exception: {
+        values: [
+          {
+            type: "Error",
+            value: "Unable to connect (network unreachable); code=80003",
+          },
+        ],
+      },
+    },
+    {
+      exception: {
+        values: [
+          {
+            type: "Error",
+            value: "Clerk: Network request failed while offline",
+          },
+        ],
+      },
+    },
+    {
+      exception: {
+        values: [{ type: "Error", value: "Request failed with Error:426" }],
+      },
+    },
+    { exception: { values: [{ type: "ApiError", value: "Error: 426" }] } },
+    { exception: { values: [{ type: "ApiError", value: "HTTP 426" }] } },
+    {
+      exception: {
+        values: [
+          {
+            type: "SharedDatabaseHttpError",
+            value: "Shared database request failed with status 426",
+          },
+        ],
+      },
+    },
+    { exception: { values: [{ type: "Error", value: '"Error: 426"' }] } },
+    {
+      exception: {
+        values: [
+          { type: "AbortError", value: "signal is aborted without reason" },
+        ],
+      },
+    },
+    { message: "AbortError" },
+    { exception: { values: [{ type: "AbortError", value: "" }] } },
+    {
+      exception: {
+        values: [
+          {
+            type: "Error",
+            value: "Cannot attach presence channel while in suspended state",
+          },
+        ],
+      },
+    },
+    {
+      exception: {
+        values: [
+          {
+            type: "ChatDatabaseHttpError",
+            value: "Chat database request failed with status 401",
+          },
+        ],
+      },
+    },
+    {
+      exception: {
+        values: [
+          {
+            type: "UnhandledRejection",
+            value:
+              "Non-Error promise rejection captured with value: Object Not Found Matching Id:1234, MethodName:update, ParamCount:4",
+          },
+        ],
+      },
+    },
+  ];
+
+  for (const candidate of dropped) {
+    await expect(isDropped(candidate)).resolves.toBeTruthy();
+  }
+
+  const kept = [
+    {
+      exception: {
+        values: [
+          {
+            type: "TypeError",
+            value: "NetworkError when attempting to fetch resource.",
+          },
+        ],
+      },
+    },
+    {
+      exception: {
+        values: [
+          {
+            type: "ChatDatabaseHttpError",
+            value: "Chat database request failed with status 500",
+          },
+        ],
+      },
+    },
+    { exception: { values: [{ type: "ApiError", value: "HTTP 500" }] } },
+    {
+      exception: {
+        values: [
+          {
+            type: "Error",
+            value:
+              "Non-Error promise rejection captured with value: Object Not Found Matching Id:1234, MethodName:update, ParamCount:4",
+          },
+        ],
+      },
+    },
+    {
+      exception: {
+        values: [
+          {
+            type: "TypeError",
+            value: "Cannot read properties of undefined (reading 'id')",
+          },
+        ],
+      },
+    },
+  ];
+
+  for (const candidate of kept) {
+    await expect(isDropped(candidate)).resolves.toBeFalsy();
+  }
+});

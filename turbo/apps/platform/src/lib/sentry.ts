@@ -55,6 +55,26 @@ function createPlatformSentryOptions(): BrowserOptions {
     // fix cannot be verified against the build that produced the events.
     release: __OKOU_APP_VERSION__,
 
+    // Client-side equivalents of the Sentry project's Custom Inbound Filters
+    // (Business-only on the server). Keep Firefox's `NetworkError ...` outside
+    // this list so annotated `fetch_failure` diagnostics still report.
+    ignoreErrors: [
+      /^TypeError: Failed to fetch$/iu,
+      /^TypeError: Load failed$/iu,
+      /^Error: ClerkJS: Network error/iu,
+      /^Error: Unable to connect \(network unreachable\)/iu,
+      /Clerk: Network request failed while offline/iu,
+      /Error:426/iu,
+      /^ApiError: Error: 426$/iu,
+      /^ApiError: HTTP 426$/iu,
+      /^SharedDatabaseHttpError: Shared database request failed with status 426$/iu,
+      /^Error: "Error: 426"$/iu,
+      /^AbortError(?:: [\s\S]*)?$/iu,
+      /presence channel while in suspended state/iu,
+      /Chat database request failed with status 401/iu,
+      /^UnhandledRejection: Non-Error promise rejection captured with value: Object Not Found Matching Id:[0-9].*, MethodName:update, ParamCount:4$/iu,
+    ],
+
     // Drop page errors only when every frame comes from third-party code;
     // errors containing our application frames still report.
     integrations: [
@@ -78,6 +98,12 @@ function createPlatformSentryOptions(): BrowserOptions {
     enhanceFetchErrorMessages: false,
 
     beforeSend(event, hint) {
+      // Sentry's EventFilters integration skips exceptions with an empty value,
+      // so drop message-less AbortError exceptions here as well.
+      const lastException = event.exception?.values?.at(-1);
+      if (lastException?.type === "AbortError" && !lastException.value) {
+        return null;
+      }
       const error = hint.originalException;
       const failure = fetchFailureContext(error);
       if (failure) {
