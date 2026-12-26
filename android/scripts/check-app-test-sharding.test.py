@@ -109,11 +109,16 @@ class CheckAppTestShardingTest(unittest.TestCase):
                         "class FirstTest { @Test fun a() { helper(); exported() } }\n"
                     ),
                     "src/test/kotlin/ai/okou/android/SecondTest.kt": (
+                        "@file:OptIn(ExperimentalCoroutinesApi::class)\n"
                         "package ai.okou.android\n\n"
                         "import org.junit.Test\n\n"
                         "private fun helper() = 3\n"
                         "// exported() in comment\n"
                         'val text = "exported() in string"\n'
+                        'val snippet = """\n'
+                        "package fake.pkg\n"
+                        "import ai.okou.android.exported\n"
+                        '"""\n'
                         "class SecondTest { @Test fun b() { helper() } }\n"
                     ),
                 },

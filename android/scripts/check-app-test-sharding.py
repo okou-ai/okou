@@ -252,32 +252,88 @@ def parse_kotlin_file(path: Path, relative: str) -> ParsedFile:
 
     pkg = ""
     imports: list[tuple[str, str | None]] = []
-    last_hdr_line = 0
-    for ln_no, line in enumerate(raw.splitlines(), 1):
-        stripped = line.strip()
-        if stripped.startswith("package "):
-            pkg = stripped[8:].split("//", 1)[0].strip().rstrip(";")
-            last_hdr_line = ln_no
-        elif stripped.startswith("import "):
-            rest = stripped[7:].split("//", 1)[0].strip().rstrip(";")
-            if " as " in rest:
-                fqn, alias = rest.split(" as ", 1)
-                imports.append((fqn.strip(), alias.strip()))
-            else:
-                imports.append((rest.strip(), None))
-            last_hdr_line = ln_no
-
-    brace = paren = bracket = 0
-    body_start_idx = 0
-    raw_decls: list[tuple[str, str, bool, bool, int, int]] = []
     i = 0
     n = len(tokens)
     while i < n:
         tok = tokens[i]
-        if tok.line <= last_hdr_line:
+        if tok.text == ";":
             i += 1
-            body_start_idx = i
             continue
+        if (
+            tok.text == "@"
+            and i + 2 < n
+            and tokens[i + 1].kind == "IDENT"
+            and tokens[i + 1].text == "file"
+            and tokens[i + 2].text == ":"
+        ):
+            i += 3
+            if i < n and tokens[i].text == "[":
+                bd = 1
+                i += 1
+                while i < n and bd > 0:
+                    if tokens[i].text == "[":
+                        bd += 1
+                    elif tokens[i].text == "]":
+                        bd -= 1
+                    i += 1
+            else:
+                while i < n and (tokens[i].kind == "IDENT" or tokens[i].text == "."):
+                    i += 1
+                if i < n and tokens[i].text == "(":
+                    pd = 1
+                    i += 1
+                    while i < n and pd > 0:
+                        if tokens[i].text == "(":
+                            pd += 1
+                        elif tokens[i].text == ")":
+                            pd -= 1
+                        i += 1
+            continue
+        if tok.kind == "IDENT" and tok.text == "package":
+            i += 1
+            parts: list[str] = []
+            while i < n and tokens[i].kind == "IDENT":
+                parts.append(tokens[i].text)
+                i += 1
+                if i < n and tokens[i].text == ".":
+                    i += 1
+                else:
+                    break
+            pkg = ".".join(parts)
+            if i < n and tokens[i].text == ";":
+                i += 1
+            continue
+        if tok.kind == "IDENT" and tok.text == "import":
+            i += 1
+            parts = []
+            while i < n and (tokens[i].kind == "IDENT" or tokens[i].text == "*"):
+                parts.append(tokens[i].text)
+                i += 1
+                if i < n and tokens[i].text == ".":
+                    i += 1
+                else:
+                    break
+            alias: str | None = None
+            if (
+                i + 1 < n
+                and tokens[i].kind == "IDENT"
+                and tokens[i].text == "as"
+                and tokens[i + 1].kind == "IDENT"
+            ):
+                alias = tokens[i + 1].text
+                i += 2
+            if parts:
+                imports.append((".".join(parts), alias))
+            if i < n and tokens[i].text == ";":
+                i += 1
+            continue
+        break
+
+    brace = paren = bracket = 0
+    body_start_idx = i
+    raw_decls: list[tuple[str, str, bool, bool, int, int]] = []
+    while i < n:
+        tok = tokens[i]
         if brace == 0 and paren == 0 and bracket == 0:
             if tok.kind == "IDENT" and tok.text in (
                 "class",
@@ -335,7 +391,12 @@ def parse_kotlin_file(path: Path, relative: str) -> ParsedFile:
                     else:
                         break
                 is_private = "private" in mods
-                is_abstract = "abstract" in mods or "enum" in mods or "annotation" in mods
+                is_abstract = (
+                    "abstract" in mods
+                    or "sealed" in mods
+                    or "enum" in mods
+                    or "annotation" in mods
+                )
                 m = i + 1
                 if m < n and tokens[m].text == "<":
                     ad = 1
