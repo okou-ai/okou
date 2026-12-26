@@ -18,6 +18,12 @@ struct ChatFeedbackComposer: View {
   let sendFromKeyboard: (@MainActor () -> Void)?
   @State private var focusedBlock: UUID?
   @State private var contentHeight: CGFloat = 24
+  @State private var viewportHeight: CGFloat = 0
+
+  private var overflow: CGFloat {
+    guard fitsAvailableHeight, viewportHeight > 0 else { return 0 }
+    return max(0, contentHeight - viewportHeight)
+  }
 
   var body: some View {
     let generation = presentation.draft.generation
@@ -111,13 +117,15 @@ struct ChatFeedbackComposer: View {
         }
       }
       .frame(minHeight: minimumHeight, idealHeight: height, maxHeight: height)
-      // Focus can arrive before the keyboard shortens the sheet. Reveal the note again on
-      // resize, without observing the scroll offset or pulling a manual scroll back down.
-      .onScrollGeometryChange(for: CGFloat.self) { [fitsAvailableHeight] geometry in
-        guard fitsAvailableHeight else { return 0 }
-        return max(0, geometry.contentSize.height - geometry.containerSize.height)
-      } action: { _, overflow in
-        guard overflow > 0, let id = focusedBlock ?? appendID else { return }
+      .onGeometryChange(for: CGFloat.self) { [fitsAvailableHeight] geometry in
+        fitsAvailableHeight ? geometry.size.height : 0
+      } action: { height in
+        viewportHeight = height
+      }
+      // The keyboard can shrink the sheet after focus. Reveal the note after layout,
+      // independently of scroll position so reading the quote never pulls it back down.
+      .task(id: overflow) {
+        guard overflow > 0, !Task.isCancelled, let id = focusedBlock ?? appendID else { return }
         scroll.scrollTo(id, anchor: .bottom)
       }
       .onChange(of: presentation.draft.focusRequest) { _, id in
