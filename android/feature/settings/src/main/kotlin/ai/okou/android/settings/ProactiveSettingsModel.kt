@@ -42,6 +42,10 @@ data class ProactiveSettingState(
 
     val canChoose: Boolean
         get() = confirmed != null
+
+    // An in-flight choice may still be confirmed after access loss, but cannot be sent again.
+    internal val writableChoice: ProactiveChoice?
+        get() = if (canChoose) choice else null
 }
 
 private val ProactiveSetting.failureNotice: SettingsNotice
@@ -68,9 +72,15 @@ class ProactiveSettingsModel(
     clock: TimeSource = MemorySnapshotClock,
 ) {
     private val feedSources =
-        ProactiveFeedSourcesRead(scope, authorized, service::readFeedSources) { consumers, error ->
-            for (setting in consumers) this[setting].revokeFeedAccess()
-            if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
+        ProactiveFeedSourcesRead(scope, authorized, service::readFeedSources) { saved, error ->
+            val sessionLost = error.isWorkspaceSessionFailure()
+            for (setting in ProactiveSetting.entries) {
+                if (setting.usesFeedSources)
+                    this[setting].revokeFeedAccess(
+                        keepConfirmation = !sessionLost && setting in saved,
+                    )
+            }
+            if (sessionLost) onSessionFailure(error)
         }
     private val settings =
         ProactiveSetting.entries.associateWith { setting ->
@@ -79,14 +89,11 @@ class ProactiveSettingsModel(
                 scope,
                 readPreference = { service.read(setting) { feedSources.read(setting) } },
                 writePreference = { enabled ->
-                    var denied = false
                     try {
-                        service.update(setting, enabled)
+                        service.update(setting, enabled).also { feedSources.invalidate(setting) }
                     } catch (error: ApiFailure) {
-                        denied = error.isAuthorizationLostOrNotFound()
+                        feedSources.invalidate(setting, error)
                         throw error
-                    } finally {
-                        if (setting.writesFeedSources) feedSources.invalidate(setting, denied)
                     }
                 },
                 identity,
@@ -146,6 +153,7 @@ private class ProactiveFeedSourcesRead(
     private class Snapshot {
         val result = CompletableDeferred<ForYouSources>()
         val consumers = mutableSetOf<ProactiveSetting>()
+        val independentSaves = mutableSetOf<ProactiveSetting>()
         var invalidated = false
     }
 
@@ -156,16 +164,18 @@ private class ProactiveFeedSourcesRead(
             canRead = authorized,
             read = {
                 // A retry dispatched after a write also satisfies readers arriving after the write.
-                checkNotNull(current).invalidated = false
+                val snapshot = checkNotNull(current)
+                snapshot.invalidated = false
+                snapshot.independentSaves.clear()
                 load()
             },
             onSuccess = ::publish,
             isAccessDenied = Throwable::isAuthorizationLostOrNotFound,
             onFailure = { error, denied ->
-                // Suggestions can be between schedule attempts or out of retries, with no
-                // coroutine left awaiting the feed. Revoke access for the entire snapshot.
+                // Access applies to the whole feed, even when a schedule or save is keeping
+                // a row off this snapshot. Only newer confirmed writes supersede this read.
                 val snapshot = checkNotNull(current)
-                if (denied) onDenied(snapshot.consumers, error)
+                if (denied) onDenied(snapshot.independentSaves, error)
                 snapshot.result.completeExceptionally(if (denied) error else FeedReadFailed(error))
             },
             onFinish = { current?.result?.cancel() },
@@ -175,18 +185,24 @@ private class ProactiveFeedSourcesRead(
         if (!reader.pending) current?.result?.complete(sources)
     }
 
-    fun invalidate(setting: ProactiveSetting, denied: Boolean) {
+    fun invalidate(setting: ProactiveSetting, error: ApiFailure? = null) {
+        if (!setting.usesFeedSources) return
         val snapshot = current ?: return
         snapshot.invalidated = true
         snapshot.consumers.remove(setting)
-        if (denied && snapshot.consumers.isEmpty()) cancel()
+        if (error == null) snapshot.independentSaves.add(setting)
+        else if (error.isAuthorizationLostOrNotFound() && snapshot.consumers.isEmpty()) cancel()
     }
 
     fun covers(setting: ProactiveSetting) =
         !reader.pending && current?.consumers?.contains(setting) == true
 
     fun refresh() {
-        if (reader.running) reader.refresh() else current = null
+        if (reader.running) {
+            // A new page refresh includes rows that have finished saving.
+            current?.independentSaves?.clear()
+            reader.refresh()
+        } else current = null
     }
 
     suspend fun read(setting: ProactiveSetting): ForYouSources {
@@ -325,7 +341,7 @@ class ProactiveSettingOwner(
                     var hasUnresolvedWrite = false
                     while (true) {
                         val current = mutable.value
-                        val sent = current.choice ?: break
+                        val sent = current.writableChoice ?: break
                         requireCurrent()
                         if (
                             !hasUnresolvedWrite && current.confirmed?.matches(sent.enabled) == true
@@ -343,6 +359,7 @@ class ProactiveSettingOwner(
                 } finally {
                     if (writing === currentCoroutineContext()[Job]) {
                         writing = null
+                        clearPendingChoice()
                         if (refreshAfterWrite) {
                             refreshAfterWrite = false
                             refresh()
@@ -358,8 +375,8 @@ class ProactiveSettingOwner(
         val attempt =
             attemptCoalescedWrite(
                 canWrite = authorized,
-                isSuperseded = { mutable.value.choice != sent },
-                awaitSuperseded = { state.first { it.choice != sent } },
+                isSuperseded = { mutable.value.writableChoice != sent },
+                awaitSuperseded = { state.first { it.writableChoice != sent } },
                 onError = onSessionFailure,
                 isDefinitivelyRejected = {
                     it.definitivelyRejectedWrite() || isMorningConflict(it)
@@ -367,15 +384,13 @@ class ProactiveSettingOwner(
             ) {
                 writePreference(sent.enabled)
             }
-        if (attempt == null || !authorized()) {
-            clearPendingChoice()
+        if (attempt == null || !authorized())
             throw CancellationException("Proactive preferences owner retired")
-        }
         return when (attempt) {
             is CoalescedWriteAttempt.Confirmed -> {
                 publish(attempt.value)
                 resolve(sent, attempt.value)
-                if (setting.writesFeedSources) onConfirmedWrite()
+                if (setting.usesFeedSources) onConfirmedWrite()
                 WriteOutcome.Observed
             }
             CoalescedWriteAttempt.Superseded -> WriteOutcome.NotApplied
@@ -420,12 +435,12 @@ class ProactiveSettingOwner(
         )
     }
 
-    private fun discardConfirmation() {
+    private fun discardConfirmation(choice: ProactiveChoice? = null) {
         val hide = setting == ProactiveSetting.Suggestions
         mutable.value =
             mutable.value.copy(
                 confirmed = null,
-                choice = null,
+                choice = choice,
                 readFailed = !hide,
                 hidden = hide,
                 initialReadStartedAt = null,
@@ -433,11 +448,11 @@ class ProactiveSettingOwner(
         cache?.save(identity, setting.cacheKey, ProactivePreference.serializer(), null)
     }
 
-    internal fun revokeFeedAccess() {
-        // A write already superseded this row's read and owns its own confirmation.
-        if (writing != null) return
+    internal fun revokeFeedAccess(keepConfirmation: Boolean) {
+        refreshAfterWrite = false
         reader.cancel()
-        discardConfirmation()
+        // Let an in-flight save settle without restoring revoked data if it fails.
+        if (!keepConfirmation) discardConfirmation(mutable.value.choice)
     }
 
     private fun resolve(

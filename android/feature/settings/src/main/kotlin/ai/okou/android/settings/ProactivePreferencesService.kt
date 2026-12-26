@@ -15,7 +15,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.Serializable
 
-enum class ProactiveSetting(val cacheKey: String, val writesFeedSources: Boolean) {
+enum class ProactiveSetting(val cacheKey: String, val usesFeedSources: Boolean) {
     MorningBrief("morning-brief", false),
     Suggestions("suggestions-with-feed", true),
     WhatsNew("for-you-whats-new", true),

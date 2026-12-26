@@ -1067,3 +1067,111 @@ class ForYouSourceSettingsTest {
 
     private val sources = listOf(Setting.WhatsNew, Setting.Offers, Setting.SystemUpdates)
 }
+
+class ProactiveFeedAccessTest {
+    @Test
+    fun deniedRefreshRevokesSuggestionsStillWaitingOnThePreviousSchedule() =
+        withProactive { api, fixture ->
+            val model = proactiveModel(api)
+            val offers = model[Setting.Offers]
+            val suggestions = model.suggestions
+            offers.show()
+            suggestions.show()
+            offers.awaitConfirmed(true)
+            suggestions.awaitConfirmed(false)
+
+            withGate(
+                attach = { schedule ->
+                    api.interceptCommandPath("/api/preferences/proactive-suggestions", "GET") {
+                        schedule.block()
+                        null
+                    }
+                },
+            ) { schedule ->
+                fixture.offers = false
+                model.refresh()
+                schedule.awaitStarted()
+                offers.awaitConfirmed(false)
+
+                // Only Offers has joined the next feed snapshot when it is denied.
+                fixture.sourcesReadStatus = 403
+                model.refresh()
+                val _ = offers.state.first { it.readFailed }
+                assertTrue(suggestions.state.value.hidden)
+                assertNull(suggestions.state.value.confirmed)
+                suggestions.choose(true)
+                assertNull(suggestions.state.value.choice)
+            }
+        }
+
+    @Test fun failedSaveCannotRestoreARevokedSource() = checkSaveDuringDenial(400)
+
+    @Test fun successfulSaveSupersedesAnOlderFeedDenial() = checkSaveDuringDenial(200)
+
+    @Test
+    fun feedDenialStopsSaveRetriesAndTheRefreshQueuedBehindTheSave() =
+        withProactive({ sourceWriteStatus = 429 }) { api, fixture ->
+            val offers = coroutineScope {
+                val model = proactiveModel(api, scope = this)
+                val row = model[Setting.Offers]
+                val other = model[Setting.WhatsNew]
+                row.show()
+                other.show()
+                row.awaitConfirmed(true)
+                other.awaitConfirmed(true)
+                withGate(
+                    attach = { save -> fixture.beforeSourceWriteResponse = { save.block() } },
+                ) { save ->
+                    row.choose(false)
+                    save.awaitStarted()
+                    fixture.sourcesReadStatus = 403
+                    model.refresh()
+                    val _ = other.state.first { it.readFailed }
+                    fixture.sourcesReadStatus = 200
+                }
+                row
+            }
+            assertNull(offers.state.value.choice)
+            assertNull(offers.state.value.confirmed)
+            assertEquals(listOf(Setting.Offers to false), fixture.writes)
+            assertEquals(2, fixture.reads.count { it == "feed-sources" })
+        }
+
+    private fun checkSaveDuringDenial(status: Int) {
+        for (saveFirst in listOf(false, true)) {
+            withProactive({ sourceWriteStatus = status }) { api, fixture ->
+                val model = proactiveModel(api)
+                val offers = model[Setting.Offers]
+                val other = model[Setting.WhatsNew]
+                offers.show()
+                other.show()
+                offers.awaitConfirmed(true)
+                other.awaitConfirmed(true)
+
+                val feed = BlockingGate()
+                val save = BlockingGate()
+                fixture.sourcesReadStatus = 404
+                fixture.beforeSourcesReadResponse = feed::block
+                fixture.beforeSourceWriteResponse = { save.block() }
+                releaseLatches(feed.release, save.release) {
+                    model.refresh()
+                    feed.awaitStarted()
+                    offers.choose(false)
+                    save.awaitStarted()
+                    if (saveFirst) {
+                        save.release.countDown()
+                        val _ = offers.state.first { it.choice == null }
+                    }
+                    feed.release.countDown()
+                    val _ = other.state.first { it.readFailed }
+                    save.release.countDown()
+                    val settled = offers.state.first { it.choice == null }
+                    if (status == 200) assertEquals(false, settled.confirmed?.enabled)
+                    else assertFalse(settled.canChoose)
+                    assertEquals(listOf(Setting.Offers to false), fixture.writes)
+                    assertEquals(2, fixture.reads.count { it == "feed-sources" })
+                }
+            }
+        }
+    }
+}
