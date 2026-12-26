@@ -52,10 +52,8 @@ object OkouCheckboxDefaults {
     }
 
     /**
-     * iOS `OkouSelectionIndicator` / `OkouSelectionButton` (picking messages or items): Material's
-     * checkbox in the iOS mark's colours, amber with an ink check, so a picked item reads the same
-     * as on iOS while keeping Android's checkbox shape and motion. Use `TriStateCheckbox` for a
-     * partially selected group (iOS `isIndeterminate`).
+     * Selection marks use the theme's action fill and glyph with Material's checkbox shape and
+     * motion. Use `TriStateCheckbox` for a partially selected group.
      */
     @Composable
     fun selectionColors(): CheckboxColors {
@@ -81,21 +79,20 @@ object OkouRadioButtonDefaults {
 }
 
 /**
- * Material's Switch themed for Okou: the brand amber track with a white thumb when on, as iOS tints
- * its `Toggle`; Material's outlined track when off. A disabled switch that is on keeps a faded
- * amber, so a row that is saving does not read as off.
+ * The active track uses the theme's action fill and a white thumb. A switch keeps a faded version
+ * of its checked color while saving.
  */
 object OkouSwitchDefaults {
     @Composable
     fun colors(): SwitchColors {
-        val amber = LocalOkouColors.current.primaryAction
+        val track = LocalOkouColors.current.primaryAction
         val surface = MaterialTheme.colorScheme.surface
         return SwitchDefaults.colors(
             checkedThumbColor = Color.White,
-            checkedTrackColor = amber,
+            checkedTrackColor = track,
             disabledCheckedThumbColor =
                 Color.White.copy(alpha = DISABLED_THUMB).compositeOver(surface),
-            disabledCheckedTrackColor = amber.copy(alpha = DISABLED_TRACK).compositeOver(surface),
+            disabledCheckedTrackColor = track.copy(alpha = DISABLED_TRACK).compositeOver(surface),
         )
     }
 

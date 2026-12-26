@@ -19,8 +19,8 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
 import ai.okou.android.designsystem.foundations.okouColors
 import ai.okou.android.feature.settings.R
-import ai.okou.android.resolvePalette
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -293,13 +293,13 @@ fun PaletteSelectionSheet(
 
 @Composable
 private fun PaletteSwatch(palette: MemberColorTheme, dark: Boolean) {
-    // The default palette's accent is Okou's amber; its Material `primary` is the ink of controls.
-    val accent =
-        remember(dark, palette) {
-            if (palette == MemberColorTheme.DEFAULT) okouColors(dark).primaryAction
-            else resolvePalette(palette.toUiColorPalette(), dark).primary
-        }
-    Box(Modifier.size(24.dp).background(accent, CircleShape))
+    val accent = okouColors(dark, palette.toUiColorPalette()).primaryAction
+    // Keep pale fills such as Citrus Spark visible on the white picker.
+    Box(
+        Modifier.size(24.dp)
+            .background(accent, CircleShape)
+            .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape),
+    )
 }
 
 private fun appearanceLabel(theme: MemberTheme): Int =

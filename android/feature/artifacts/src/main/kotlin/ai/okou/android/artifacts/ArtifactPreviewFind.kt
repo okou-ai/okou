@@ -792,7 +792,7 @@ internal fun rememberSingleTextFind(
                     matchBackground = colors.secondaryContainer,
                     matchForeground = colors.onSecondaryContainer,
                     activeBackground = okou.primaryAction,
-                    activeForeground = okou.onPrimaryAction,
+                    activeForeground = okou.primaryActionLabel,
                 )
             }
         }

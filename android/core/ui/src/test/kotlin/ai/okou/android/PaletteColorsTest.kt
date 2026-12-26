@@ -7,11 +7,30 @@ import org.junit.Test
 
 class PaletteColorsTest {
     @Test
+    fun blueHorizonUsesTheWebSidebarAndSelectionLayersInBothModes() {
+        val light = okouColors(false, OkouColorPalette.BLUE_HORIZON)
+        val dark = okouColors(true, OkouColorPalette.BLUE_HORIZON)
+        assertEquals(Color(0xFFFAFAFC), light.tokens.sidebar)
+        assertEquals(Color(0xFF1E1F22), dark.tokens.sidebar)
+        assertEquals(
+            Color(0x16667FB6).compositeOver(light.tokens.background),
+            light.scheme.secondaryContainer,
+        )
+        assertEquals(
+            Color(0x1FC1CBE1).compositeOver(dark.tokens.background),
+            dark.scheme.secondaryContainer,
+        )
+        assertEquals(Color.White, dark.onPrimaryAction)
+        assertEquals(Color.Black, dark.primaryActionLabel)
+    }
+
+    @Test
     fun allEightPalettesResolveInBothModesWithReadableTextAndControls() {
         for (dark in listOf(false, true)) {
-            val primaries =
+            val actionFills =
                 OkouColorPalette.entries.map { palette ->
-                    val colors = resolvePalette(palette, dark)
+                    val okou = okouColors(dark, palette)
+                    val colors = okou.scheme
                     fun check(role: String, foreground: Color, background: Color, minimum: Float) {
                         val ratio = contrastRatio(foreground, background)
                         assertTrue("$palette/$dark $role contrast $ratio", ratio >= minimum)
@@ -29,24 +48,53 @@ class PaletteColorsTest {
                         check("field outline", colors.outline, surface, 3f)
                         check("error", colors.error, surface, 4.5f)
                     }
-                    check("primary action text", colors.onPrimary, colors.primary, 4.5f)
+                    assertEquals(okou.tokens.background, colors.surface)
+                    assertEquals(okou.tokens.foreground, colors.primary)
+                    assertEquals(okou.tokens.brandSubtle, colors.primaryContainer)
+                    check("Material primary text", colors.onPrimary, colors.primary, 4.5f)
+                    check("Send glyph", okou.onPrimaryAction, okou.primaryAction, 3f)
+                    val actionRipple = okou.primaryActionRipple.copy(alpha = 0.10f)
+                    check(
+                        "pressed Send glyph",
+                        actionRipple.compositeOver(okou.onPrimaryAction),
+                        actionRipple.compositeOver(okou.primaryAction),
+                        3f,
+                    )
+                    // A quick tap can show the ripple before the pressed fill animates in.
+                    for (fill in listOf(okou.primaryAction, okou.primaryActionPressed)) {
+                        for (layer in listOf(Color.Transparent, actionRipple)) {
+                            check(
+                                "action label on $fill under $layer",
+                                layer.compositeOver(okou.primaryActionLabel),
+                                layer.compositeOver(fill),
+                                4.5f,
+                            )
+                        }
+                    }
+                    // Clerk uses one accent for links and filled buttons with reversed colors.
+                    for (tint in
+                        listOf(
+                            Color.Transparent,
+                            colors.onSurfaceVariant,
+                            colors.background,
+                            colors.onSurface,
+                        )) {
+                        val layer = tint.copy(alpha = tint.alpha * 0.10f)
+                        check(
+                            "Clerk action under $tint",
+                            layer.compositeOver(okou.tokens.brandText),
+                            layer.compositeOver(colors.background),
+                            4.5f,
+                        )
+                    }
+                    check("sidebar title", colors.onSurface, okou.tokens.sidebar, 4.5f)
                     check("error container", colors.onErrorContainer, colors.errorContainer, 4.5f)
                     check("Snackbar text", colors.inverseOnSurface, colors.inverseSurface, 4.5f)
                     check("Snackbar action", colors.inversePrimary, colors.inverseSurface, 4.5f)
-                    for (candidate in OkouColorPalette.entries) {
-                        val background =
-                            if (candidate == palette) colors.secondaryContainer
-                            else colors.surfaceContainerLow
-                        check(
-                            "palette swatch $candidate",
-                            resolvePalette(candidate, dark).primary,
-                            background,
-                            3f,
-                        )
-                    }
+                    check("palette swatch edge", colors.outline, okou.groupedRow, 3f)
                     check("refresh indicator", colors.primary, colors.secondaryContainer, 3f)
                     check("unchecked switch", colors.outline, colors.surfaceContainerHighest, 3f)
-                    check("checked switch", colors.primary, colors.surfaceContainerLow, 3f)
+                    check("checked checkbox", colors.primary, colors.surfaceContainerLow, 3f)
                     assertNotEquals(colors.outline, colors.outlineVariant)
 
                     // A pressed row adds a ripple over the background and the text.
@@ -85,9 +133,9 @@ class PaletteColorsTest {
                         4.5f,
                     )
                     assertEquals(dark, colors.surface.luminance() < 0.5f)
-                    colors.primary
+                    okou.primaryAction
                 }
-            assertEquals(8, primaries.toSet().size)
+            assertEquals(OkouColorPalette.entries.size, actionFills.toSet().size)
         }
     }
 
@@ -138,9 +186,9 @@ class PaletteColorsTest {
     @Test
     fun floatingControlsKeepAVisibleShapeOnEveryGroundInEveryPalette() {
         for (dark in listOf(false, true)) {
-            val okou = okouColors(dark)
             for (palette in OkouColorPalette.entries) {
-                val colors = resolvePalette(palette, dark)
+                val okou = okouColors(dark, palette)
+                val colors = okou.scheme
                 val grounds =
                     mapOf(
                         "page" to colors.background,
@@ -156,8 +204,8 @@ class PaletteColorsTest {
                     "$palette/$dark pressed glyph",
                     contrastRatio(colors.onSurface, okou.floatingControlPressed) >= 4.5f,
                 )
+                assertNotEquals(okou.tokens.sidebar, okou.floatingControl)
             }
-            assertNotEquals(okou.tokens.sidebar, okou.floatingControl)
         }
     }
 

@@ -667,9 +667,9 @@ private fun signInClerkTheme(): ClerkTheme {
     return ClerkTheme(
         colors =
             ClerkColors(
-                // Sign-in's Continue is the brand commit: amber with an ink label, as on iOS.
-                primary = okou.primaryAction,
-                primaryForeground = okou.onPrimaryAction,
+                // Clerk shares primary between text actions (Resend) and filled buttons (Continue).
+                primary = okou.tokens.brandText,
+                primaryForeground = colors.background,
                 background = colors.background,
                 foreground = colors.onBackground,
                 // Fields and provider buttons are tonal fills with no outline, as in the app.

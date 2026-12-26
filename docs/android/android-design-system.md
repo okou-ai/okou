@@ -53,7 +53,7 @@ feature patterns—matching the source folders and Debug Catalog pages:
 | Layer                                   | Authority                                                                                                                                                                         | Android consumer                                                                                                                                  |
 | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Shared colors, light/dark, state layers | [`globals.css`](../../turbo/packages/ui/src/styles/globals.css) `--color-*` bindings, plus `sidebar-border` from [`index.css`](../../turbo/apps/platform/src/views/css/index.css) | `OkouColorTokens.generated.kt` ([`sync-design-tokens.py`](../../android/scripts/sync-design-tokens.py)), `OkouColors`, the Material `ColorScheme` |
-| Workspace palettes                      | Shared workspace palette preference; seeds in [`generate.mjs`](../../android/scripts/theme/generate.mjs)                                                                          | `PaletteColorSchemes.kt` (`resolvePalette`)                                                                                                       |
+| Workspace palettes                      | Web theme presets and their light/dark overrides in [`index.css`](../../turbo/apps/platform/src/views/css/index.css)                                                              | `OkouColorTokens.generated.kt` and `okouColors(dark, palette)`                                                                                    |
 | App fonts                               | Shared Geist files (`ios/Okou/Resources/Fonts/Geist.ttf`, `GeistMono.ttf`), copied into generated resources by `:core:ui`'s `generateBrandFonts` task                             | `GeistFontFamily`, `OkouMonoFontFamily`, `okouTypography`, `OkouTextStyles`                                                                       |
 | Native geometry and motion              | `foundations/OkouMetrics.kt`, `foundations/OkouMotion.kt` (aligned with shared mobile scales)                                                                                     | `OkouSpace`, `OkouRadius`, `OkouControl`, `OkouIconSize`, `OkouAvatarSize`, `OkouElevation`, `OkouMotion`                                         |
 | Typography and shapes                   | `foundations/OkouType.kt`                                                                                                                                                         | `MaterialTheme.typography`, `okouLargeTitle`, `okouTitle3`, `okouCallout`, `okouCode`, `OkouShapes`                                               |
@@ -107,12 +107,11 @@ and [Motion](../../mobile/design/shared/motion.md).
 
 ### Color
 
-`sync-design-tokens.py` reads `globals.css` (`:root`, `[data-theme="dark"]`, and `@theme`
-`--color-*` bindings), adds `sidebar-border` and raw `state-layer`, and writes all 97 Web
-roles for both appearances into `OkouColorTokens.generated.kt` (`OkouLightColorTokens`,
-`OkouDarkColorTokens`). It shares the same parsing and sRGB mixing as
-`ios/scripts/sync-design-tokens.py` so both mobile clients read one set of token values.
-`--check` fails on drift.
+`sync-design-tokens.py` reads the base variables and `--color-*` bindings in `globals.css`,
+plus `sidebar-border` and the named presets in the platform stylesheet `index.css`. It applies
+the shared and dark overrides before resolving aliases and sRGB mixes. The 97 roles include
+raw `state-layer`. `OkouColorTokens.generated.kt` stores Default in both appearances and the
+differences for each named theme. Android CI runs `--check` even for CSS-only edits.
 
 `OkouColors` (`LocalOkouColors.current`) exposes those `tokens` plus Android semantic
 roles and constructs the Material `ColorScheme`:
@@ -121,13 +120,13 @@ roles and constructs the Material `ColorScheme`:
 | ------------------------------ | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Page canvas, menus             | `background`, `popover`                                            | `background` / `surface`; in light `surfaceContainerLowest…surfaceContainer` are white, `surfaceContainerHigh` is `fillHover`, `surfaceContainerHighest` is `fillSelected`. `surfaceTint` matches background so elevation never tints |
 | Main / supporting copy         | `foreground` / `muted-foreground`                                  | `onSurface` / `onSurfaceVariant`                                                                                                                                                                                                     |
-| Brand CTA and Send             | `primary` + `primary-foreground`                                   | `primaryAction` amber with `onPrimaryAction` ink (`primaryActionPressed` when pressed). Not Material `primary`; never white on amber                                                                                                 |
+| Brand CTA and Send             | `primary` + `primary-foreground`                                   | `primaryAction` fill, `onPrimaryAction` glyph, `primaryActionLabel` text and `primaryActionPressed` pressed fill. Default uses amber with ink.                                                                                       |
 | Material `primary`             | `foreground`                                                       | Ink, with the page as `onPrimary`: text actions, focus edges, caret, selection controls, tab indicators, and progress draw ink                                                                                                       |
 | Neutral action color           | `foreground`                                                       | `secondary` is ink, `onSecondary` the page                                                                                                                                                                                           |
 | Content hyperlinks             | `link`                                                             | `tertiary` (`tertiaryContainer` is 12 % link over the page)                                                                                                                                                                          |
 | Field edge / hairline          | — / `border`                                                       | `outline` is `gray-600` (3:1 on page) for checkboxes, off switches, field focus, and latched terminal keys; `outlineVariant` is the `0.5dp` hairline for dividers, tables, and picture frames                                         |
 | Neutral fills on white         | `state-hover`, `state-selected`, `state-pressed` over `background` | `fillHover`, `fillSelected`, `fillPressed`; Material `surfaceVariant`, `surfaceContainerHigh`, and `secondaryContainer` / `surfaceContainerHighest` map here                                                                          |
-| Controls over page / content   | `card`, neutral gray ramp                                          | `floatingControl` (light: lerp `gray-200`→`gray-300` at 0.35; dark: `gray-300`), `floatingControlPressed`, `composerFill` (`gray-200`), `cardFill`, `tonalFill`, `fieldFill`. Constant across palettes                               |
+| Controls over page / content   | `card`, neutral gray ramp                                          | `floatingControl`, `floatingControlPressed`, `composerFill` (`gray-200`), `cardFill`, `tonalFill`, `fieldFill`                                                                                                                       |
 | Placeholder, trailing, quiet   | `gray-600`, `gray-700`, `gray-500`                                 | `placeholder`, `trailingValue`, `quietMark` (`quietMark` is under 3:1, so text or semantics always name state)                                                                                                                        |
 | Working and unread             | Web `RunningIndicator` `sky-600`                                   | `running` (`#0084D1`, both appearances) for working spinners, unread dots, and Project badges                                                                                                                                        |
 | Grouped pages and sheets       | —                                                                  | `groupedBackground` (`#F2F2F7` light, `#000000` dark) under `groupedRow` cards (white / `#1C1C1E`), `groupedSelected` for chips on grouped grounds                                                                                   |
@@ -138,16 +137,20 @@ roles and constructs the Material `ColorScheme`:
 | Played voice clip / media      | —                                                                  | `voiceProgress` (purple); `mediaForeground` white, `mediaScrim` black (fixed in both appearances)                                                                                                                                    |
 | Skeletons / brand wash         | `skeleton` / `brand-subtle`                                        | `tokens.skeleton` / `primaryContainer`                                                                                                                                                                                               |
 
-- **Palettes:** `OkouTheme(dark, palette)` resolves the Material scheme through
-  `resolvePalette`: the default palette uses `okouColors(dark).scheme`; the seven other
-  workspace palettes (Golden Hour, Citrus Spark, Berry Blush, Cotton Sky, Blue Horizon,
-  Daydream, Deep Lagoon) are Material Tonal Spot schemes generated from their seeds by
-  `node scripts/theme/generate.mjs` (`--check` runs in CI). `LocalOkouColors` stays
-  constant across palettes.
-- **Ink `primary` vs. amber `primaryAction`:** Amber text or focus edges on white fall
-  below 4.5:1 contrast, so Material's `primary` is ink and amber stays on filled commits
-  via `OkouActionButton` / `OkouActionSurface` (Primary treatment) or
-  `okouBrandColorScheme()` (Send, mic, voice hold/waveform, running wave, Clerk Continue).
+- `OkouTheme(dark, palette)` supplies the same `OkouColors` to `LocalOkouColors` and its
+  `scheme` to Material. Changing the selection updates page and sidebar surfaces, action
+  fills, state layers and Settings previews together. Material `primary` stays ink for
+  focus and text. Grouped surfaces and native status colors keep their platform roles.
+- Use `onPrimaryAction` for glyphs on a filled action (3:1) and `primaryActionLabel` for
+  text (4.5:1). Golden Hour in both modes and dark Berry Blush and Blue Horizon need black
+  text on the Web fill. Light Golden Hour keeps its resting fill under the native press
+  ripple because the darker pressed fill loses text contrast. Use `primaryActionRipple`
+  for Send and filled buttons. It uses the Web foreground except on dark Blue Horizon,
+  where a black ripple keeps the arrow legible. Draw the share selection mark above its
+  row ripple.
+- Clerk uses one primary color for both text actions and button fills. Give its account
+  and fallback sign-in views Web `brand-text` with `background` for the button label.
+  The native sign-in button still uses `primaryAction`.
 
 ### Typography, layout and motion
 
@@ -224,14 +227,16 @@ Running the script and naming new drawables are documented in
 
 Android renders opaque, borderless, flat tonal surfaces instead of blur or glass:
 
-- **Page & inbox grounds:** Pages use `background`; the Inbox uses the warm `sidebar`
-  ground; grouped screens (Settings, adaptive sheets, catalog index) use
+- Pages use `background` and the Inbox uses the active `sidebar` color.
+  Grouped screens (Settings, adaptive sheets, catalog index) use
   `groupedBackground` under `OkouInsetGroup` (`groupedRow`, 26 dp corners, flat).
 - **Tonal separation, no outlines:** Use `floatingControl` (`OkouFloatingSurface` /
   `OkouFloatingIconButton` / `OkouFloatingCapsule`), `composerFill`, `cardFill`,
   `tonalFill`, and `fieldFill`. `floatingControl` keeps at least 1.09:1 against page,
   sidebar, and grouped grounds across light/dark and all eight palettes
-  (`PaletteColorsTest`), while icons/labels keep 4.5:1. Outlines appear only where
+  (`PaletteColorsTest`), while icons/labels keep 4.5:1. In light mode start 35% of the way
+  from `gray-200` to `gray-300`. Use `gray-300` if that mix misses the grouped contrast
+  floor or the appearance is dark. Outlines appear only where
   meaningful (photo frames, dividers, tables, focused/error fields, checkboxes, off
   switches, latched terminal keys, keyboard focus rings).
 - **Bars and scroll edges:** No edge is blurred. Under floating controls (the Inbox
@@ -277,7 +282,7 @@ cross-platform lookup for engineers maintaining mobile parity.
 | `OkouCloseButton`                                                                      | `Material 3 · IconButton`                                | `OkouCloseButton`, `OkouCloseToolbarItem`       | Trailing Lucide `x` in sheets and viewers                                 |
 | `OkouProviderButton`                                                                   | `Material 3 · FilledTonalButton`                         | `OkouProviderButtonStyle` / `OkouProviderLabel` | Full-width 52 dp tonal button (`tonalFill`, 14 dp corners)                |
 | `swipeNeutral`, `swipeReadState`, `swipeDestructive` (`ChatRowSwipe`, `app`)           | `Okou`                                                   | `OkouSwipeTint`                                 | Icon-only swipe capsules with white glyphs                                |
-| `ComposerPrimaryButton` (`ComposerActions.kt`, `app`)                                  | `Material 3 · FilledIconButton`                          | Composer primary action                         | Single 48 dp circle cycling Send (amber), Stop (`interrupt` + 16 dp white square), and borderless tonal Accept |
+| `ComposerPrimaryButton` (`ComposerActions.kt`, `:feature:composer`)                                  | `Material 3 · FilledIconButton`                          | Composer primary action                         | Single 48 dp circle cycling Send (`primaryAction`), Stop (`interrupt` + 16 dp white square), and borderless tonal Accept |
 
 #### Selection and input
 
@@ -285,7 +290,7 @@ cross-platform lookup for engineers maintaining mobile parity.
 | ------------------------------------------------------------------------------------ | ----------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------- |
 | `OkouOutlinedTextField`, `OkouOutlinedSecureTextField`, `OkouOutlinedSelectionField` | `Material 3 · OutlinedTextField`                      | `OkouTextFieldStyle`                        | 14 dp corners, `fieldFill` with no border at rest, 2 dp ink focus / error border      |
 | `OkouValuePicker`, `OkouValuePickerRow`; `SettingsPickerRow`                         | `Material 3 · ListItem` + `DropdownMenu`              | `okouValuePicker()`                         | Value + `chevron-down` in `trailingValue` opening anchored `WorkspaceMenu`            |
-| `OkouToggleRow`, `OkouSwitch`                                                        | `Material 3 · Switch`                                 | System `Toggle`                             | Row-owned toggle; amber `primaryAction` checked track, white thumb                    |
+| `OkouToggleRow`, `OkouSwitch`                                                        | `Material 3 · Switch`                                 | System `Toggle`                             | Row-owned toggle with a `primaryAction` checked track and white thumb                    |
 | `OkouCheckboxDefaults`, `OkouRadioButtonDefaults`, `OkouChoiceRow`, `OkouCheckmark`  | `Material 3 · Checkbox`, `RadioButton`                | Selection buttons                           | Ink selection controls; row-owned touch target                                        |
 | `OkouTimePickerDialog`                                                               | `Material 3 · TimePicker`                             | System `DatePicker` (time)                  | Ink dial, falling back to typed fields in compact/large-text layouts                  |
 | Model mark in `ComposerActions.kt` (`app`)                                           | `Okou`                                                | `OkouComposerModelMark`                     | Opens model settings; warning badge when attention is required                        |
@@ -411,9 +416,9 @@ SDK constraints:
   and grouped rows at least 56 dp.
 - **Ink `primary` and borderless tonal fills:** Material's `primary` is ink so text
   actions, focus rings, carets, tabs, progress, checkboxes, and radios keep >= 4.5:1
-  contrast; amber stays on filled primary commits (`primaryAction`) and checked `Switch`
-  tracks. Controls, cards, secondary buttons, chips, and resting fields separate by tonal
-  fill rather than hairlines (fields show borders on focus and error).
+  contrast. Filled primary actions and checked `Switch` tracks use the workspace's
+  `primaryAction` (amber by default). Controls, cards, secondary buttons, chips, and resting
+  fields use tonal fills. Fields show borders on focus and error.
 - **Opaque, flat surfaces (no blur or control shadows):** Floating controls, the composer,
   segments, the For You deck, and feedback cards are opaque and flat with zero elevation.
   Only floating layers (menus, sheets, dialogs) keep Material elevation.
@@ -426,9 +431,8 @@ SDK constraints:
   Inbox start pane beside the active chat or detail pane.
 - **In-place Workspace Search:** Search expands in place over the Inbox header rather
   than opening a modal sheet.
-- **Workspace palettes:** Non-default workspace palettes resolve through Material Tonal
-  Spot schemes while `LocalOkouColors` keeps Okou's neutral/status roles constant; in-app
-  dynamic wallpaper color is off.
+- All eight workspace palettes follow Web colors in both appearances. Dynamic wallpaper
+  color is off in the app.
 - **Sign-in SDK:** Additional authentication verification and account profile screens use
   the Clerk Android SDK themed via `MaterialTheme` roles.
 - **Platform surfaces & accessibility:** Press feedback uses Material ripples and state
@@ -492,10 +496,8 @@ python3 android/scripts/sync-design-assets.py
 python3 android/scripts/sync-design-tokens.py --check
 python3 android/scripts/sync-design-assets.py --check
 python3 .github/scripts/checks/check-mobile-design-docs.py
-pnpm --dir android/scripts/theme install --frozen-lockfile --ignore-scripts
-(cd android && node scripts/theme/generate.mjs --check)
 ```
 
 `sync-design-assets.py` accepts `--archive /path/to/lucide-static-1.49.0.tgz` to verify a
-cached official archive offline. CI runs the palette and design-doc checks; never hand-edit
-`OkouColorTokens.generated.kt`, `PaletteColorSchemes.kt`, or generated Lucide drawables.
+cached official archive offline. CI runs the palette and design-doc checks. Regenerate
+`OkouColorTokens.generated.kt` and generated Lucide drawables with their scripts.

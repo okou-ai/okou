@@ -4,6 +4,8 @@ import ai.okou.android.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
@@ -209,6 +211,26 @@ internal class NativeAccountProfileTest : ActivityComposeFixture() {
         for (id in listOf("manageAccount", "security", "switchAccount", "addAccount", "signOut")) {
             row(id).scrollAndAssertDisplayed().assertHeightIsAtLeast(48.dp)
         }
+    }
+
+    @Test
+    fun profileSaveUsesTheReadableWebAccentEvenInCitrusSpark() {
+        compose.setContent {
+            OkouTheme(dark = false, palette = OkouColorPalette.CITRUS_SPARK) {
+                NativeAccountProfile {}
+            }
+        }
+        text(compose.activity.getString(ClerkR.string.edit_profile)).scrollAndClick()
+        val label = compose.activity.getString(ClerkR.string.save)
+        val button = text(label).scrollAndAssertDisplayed().pixels()
+        assertTrue(
+            "Save uses the Web brand text color",
+            Color(0xFF6F6720).toArgb() in button.buffer,
+        )
+        assertEquals(
+            Color(0xFFFDFDFB),
+            unmergedText(label).textLayoutResult().layoutInput.style.color,
+        )
     }
 
     @Test
