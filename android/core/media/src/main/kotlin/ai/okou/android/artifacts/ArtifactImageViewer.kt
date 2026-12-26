@@ -226,18 +226,21 @@ fun ImageViewerPage(
         } else null
     val knownStaticFromCache =
         staticViewportKey != null && context.imageLoader.memoryCache?.get(staticViewportKey) != null
-    val animatedFile =
+    val classifyAnimatedImage = LocalAnimatedImageClassifier.current
+    val animationClassification =
         if (data == null || knownStaticFromCache) {
-            false
+            AnimatedImageClassification.Static
         } else {
-            key(data) {
-                produceState<Boolean?>(null) {
-                        value = withContext(Dispatchers.IO) { isAnimatedImage(data) }
+            key(data, sourceFile, attempt) {
+                produceState<AnimatedImageClassification?>(null) {
+                        value = withContext(Dispatchers.IO) { classifyAnimatedImage(data) }
                     }
                     .value
             }
         }
+    val animatedFile = animationClassification?.isAnimated
     val playAnimated = animatedFile == true && !adjacent && !reducedMotion
+    val verifiedAnimated = animationClassification?.verified?.takeIf { playAnimated }
     val decoded =
         data
             ?.takeIf { imageSize.width > 0 && imageSize.height > 0 && animatedFile != null }
@@ -249,6 +252,7 @@ fun ImageViewerPage(
                         cacheKey = sourceFile?.cacheKey,
                         animatedFile = animatedFile == true,
                         playAnimated = playAnimated,
+                        verifiedAnimated = verifiedAnimated,
                     )
                 }
             }
@@ -373,10 +377,17 @@ fun ImageViewerPage(
         if (skeleton && data != null) {
             key(data) { produceState(4f / 3f) { value = viewerImageRatio(data) ?: value }.value }
         } else 4f / 3f
+    fun retryWithReload(readAgain: (() -> Unit)?): (() -> Unit)? =
+        readAgain?.let { action ->
+            {
+                attempt++
+                action()
+            }
+        }
     ImageViewport(
         hasImage = image != null,
         problem = problem,
-        retry = chrome.onRetryImage.takeIf { problem != null },
+        retry = retryWithReload(chrome.onRetryImage.takeIf { problem != null }),
         skeleton = skeleton,
         skeletonRatio = ratio,
         skeletonAnimationScale = if (adjacent) 0f else animationScale,
@@ -388,14 +399,11 @@ fun ImageViewerPage(
         recovery =
             chrome.recovery.copy(
                 retry =
-                    chrome.recovery.retry
-                        ?.takeIf { !source.unsupported && source.problem.canRetry }
-                        ?.let { readAgain ->
-                            {
-                                attempt++
-                                readAgain()
-                            }
+                    retryWithReload(
+                        chrome.recovery.retry?.takeIf {
+                            !source.unsupported && source.problem.canRetry
                         },
+                    ),
             ),
         modifier = modifier.then(emptyPageFocus),
     ) {
@@ -694,16 +702,17 @@ private fun rememberDecodedViewerImage(
     cacheKey: String?,
     animatedFile: Boolean,
     playAnimated: Boolean,
+    verifiedAnimated: VerifiedAnimatedImage?,
 ): AsyncImagePainter.State? {
     val context = LocalContext.current
     val request =
-        remember(context, data, size, cacheKey, animatedFile, playAnimated) {
+        remember(context, data, size, cacheKey, animatedFile, playAnimated, verifiedAnimated) {
             ImageRequest.Builder(context)
                 .data(data)
                 .size(size.width, size.height)
                 .apply {
                     if (playAnimated) {
-                        allowAnimatedImage()
+                        allowAnimatedImage(verifiedAnimated)
                     } else {
                         if (cacheKey != null) {
                             memoryCacheKey(cacheKey)
@@ -717,7 +726,7 @@ private fun rememberDecodedViewerImage(
                 .build()
         }
     // A reused Coil painter can restart during composition and race its background completion.
-    return key(data, size, cacheKey, animatedFile, playAnimated) {
+    return key(data, size, cacheKey, animatedFile, playAnimated, verifiedAnimated) {
         val state by
             rememberAsyncImagePainter(request, contentScale = ContentScale.Fit)
                 .state

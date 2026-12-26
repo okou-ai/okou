@@ -69,6 +69,7 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.media3.common.Player
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
+import coil3.decode.Decoder
 import coil3.disk.DiskCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.serviceLoaderEnabled
@@ -153,13 +154,16 @@ open class OkouApplication :
         if (zipDiskCacheLazy.isInitialized()) zipDiskCacheLazy.value.shutdown()
     }
 
+    protected open fun createAnimatedImageDecoderFactory(): Decoder.Factory =
+        GatedAnimatedImageDecoderFactory()
+
     private val imageLoader by lazy {
         configureImageLoader(
                 ImageLoader.Builder(this)
                     .serviceLoaderEnabled(false)
                     .components {
                         add(OkHttpNetworkFetcherFactory(callFactory = { imageHttp }))
-                        add(GatedAnimatedImageDecoderFactory())
+                        add(createAnimatedImageDecoderFactory())
                         add(SvgDecoder.Factory())
                         add(VideoFrameDecoder.Factory())
                     }

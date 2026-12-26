@@ -2,6 +2,8 @@ package ai.okou.android
 
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.*
+import ai.okou.android.artifacts.GatedAnimatedImageDecoderFactory
+import ai.okou.android.artifacts.isAnimatedSource
 import ai.okou.android.auth.*
 import ai.okou.android.chat.*
 import ai.okou.android.connectors.ConnectorService
@@ -17,7 +19,11 @@ import ai.okou.android.workflows.WorkflowService
 import androidx.media3.common.Player
 import coil3.*
 import coil3.annotation.DelicateCoilApi
+import coil3.decode.Decoder
 import coil3.disk.DiskCache
+import coil3.fetch.SourceFetchResult
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import java.io.File
 import java.util.UUID
@@ -52,6 +58,8 @@ open class TestOkouApplication : OkouApplication() {
     private val testPdfDirectory by lazy { cacheDir.resolve("test-pdfs-${UUID.randomUUID()}") }
     private val testZipDirectory by lazy { cacheDir.resolve("test-zips-${UUID.randomUUID()}") }
     var mediaPlayerFactory: ((android.content.Context, Boolean) -> Player)? = null
+    var onAnimatedImageSourceProbe: ((SourceFetchResult) -> Unit)? = null
+    var onImageRequestSuccess: ((ImageRequest, SuccessResult) -> Unit)? = null
 
     override fun mediaCacheDirectory(): File = testMediaDirectory
 
@@ -92,6 +100,8 @@ open class TestOkouApplication : OkouApplication() {
         widgetSnapshotStoreOverride = null
         widgetSnapshotPublisherOverride = null
         pushRegistrarOverride = null
+        onAnimatedImageSourceProbe = null
+        onImageRequestSuccess = null
         testPushScope?.cancel()
         testPushScope = null
         releaseMediaCacheIfInitialized()
@@ -103,15 +113,31 @@ open class TestOkouApplication : OkouApplication() {
         super.onTerminate()
     }
 
+    override fun createAnimatedImageDecoderFactory(): Decoder.Factory =
+        GatedAnimatedImageDecoderFactory { result ->
+            onAnimatedImageSourceProbe?.invoke(result)
+            isAnimatedSource(result)
+        }
+
     override fun configureImageLoader(
         builder: coil3.ImageLoader.Builder,
     ): coil3.ImageLoader.Builder =
-        builder.imageDecoderEnabled(false).allowHardware(false).diskCache {
-            DiskCache.Builder()
-                .directory(cacheDir.resolve("test-images-${UUID.randomUUID()}").toOkioPath())
-                .maxSizeBytes(256L * 1024 * 1024)
-                .build()
-        }
+        builder
+            .imageDecoderEnabled(false)
+            .allowHardware(false)
+            .eventListener(
+                object : EventListener() {
+                    override fun onSuccess(request: ImageRequest, result: SuccessResult) {
+                        onImageRequestSuccess?.invoke(request, result)
+                    }
+                },
+            )
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(cacheDir.resolve("test-images-${UUID.randomUUID()}").toOkioPath())
+                    .maxSizeBytes(256L * 1024 * 1024)
+                    .build()
+            }
 
     override fun startBrandTypefacePrewarm() = Unit
 
