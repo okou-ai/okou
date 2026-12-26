@@ -299,6 +299,75 @@ final class DesktopOnboardingTests: XCTestCase {
     XCTAssertEqual(opened, [platform])
   }
 
+  private func checkProjectCreation(_ body: JSONValue) throws -> String {
+    let id = try XCTUnwrap(body["id"].string)
+    XCTAssertEqual(body["eventId"].string, id)
+    let uuid = try XCTUnwrap(UUID(uuidString: id)).uuid
+    XCTAssertEqual(uuid.6 >> 4, 7)
+    XCTAssertEqual(uuid.8 >> 6, 2)
+    let milliseconds = [uuid.0, uuid.1, uuid.2, uuid.3, uuid.4, uuid.5].reduce(Int64(0)) {
+      ($0 << 8) | Int64($1)
+    }
+    XCTAssertEqual(Double(milliseconds) / 1000, Date.now.timeIntervalSince1970, accuracy: 300)
+    return id
+  }
+
+  func testPendingImportWithSeparateIDsRetriesWithOneIdentityAcrossRelaunch() async throws {
+    try await retryPendingImport(
+      project: UUID().uuidString.lowercased(), event: UUID().uuidString.lowercased())
+  }
+
+  func testPendingImportRenewsAnExpiredIdentityBeforeRetrying() async throws {
+    let expired = "01000000-0000-7000-8000-000000000001"
+    try await retryPendingImport(project: expired, event: expired)
+  }
+
+  private func retryPendingImport(project: String, event: String) async throws {
+    let (api, session) = syncTestAPI()
+    defer {
+      session.invalidateAndCancel()
+      try? FileManager.default.removeItem(at: directory)
+    }
+    let boundary = SyncURLProtocol.boundary
+    try Preferences(directory: directory).set(
+      "desktopSetup",
+      .object([
+        "userId": .string("user"), "orgId": .string("org"), "path": .string(directory.path),
+        "project": .string(project), "event": .string(event),
+      ]))
+    boundary.set { request in
+      XCTAssertEqual(request.request.url?.path, "/api/projects")
+      if request.request.httpMethod == "GET" {
+        request.reply(.object(["projects": .array([])]))
+      } else {
+        XCTAssertEqual(request.request.httpMethod, "POST")
+        if boundary.capturedRequests.filter({ $0.httpMethod == "POST" }).count == 1 {
+          request.reply(
+            .object([
+              "error": .object(["code": .string("UNAVAILABLE"), "message": .string("Busy")])
+            ]),
+            status: 503)
+        } else {
+          request.reply(boundary.capturedBodies.last ?? .null, status: 201)
+        }
+      }
+    }
+    let resumed = try XCTUnwrap(setup(api))
+    await resumed.importProject()
+    XCTAssertNotNil(resumed.projectError)
+    let first = try XCTUnwrap(boundary.capturedBodies.last)
+    let id = try checkProjectCreation(first)
+    XCTAssertEqual(first["path"].string, directory.path)
+    XCTAssertEqual(first["connectionId"].string, host)
+    resumed.stop()
+
+    let retry = try XCTUnwrap(setup(api))
+    await retry.importProject()
+    retry.openOkou()
+    XCTAssertEqual(boundary.capturedBodies.last, first)
+    XCTAssertEqual(opened.last?.path, "/projects/\(id)")
+  }
+
   func testPermissionRelaunchRestoresOnlySameWorkspaceAndReusesBoundFolderOnRetry() async throws {
     let (api, session) = syncTestAPI()
     defer {
@@ -348,7 +417,7 @@ final class DesktopOnboardingTests: XCTestCase {
     browserAvailable = false
     resumed.openOkou()
     XCTAssertNotNil(resumed.projectError)
-    let id = try XCTUnwrap(boundary.capturedBodies.last?["id"].string)
+    let id = try checkProjectCreation(XCTUnwrap(boundary.capturedBodies.last))
     resumed.stop()
     let retry = try XCTUnwrap(setup(api))
     browserAvailable = true

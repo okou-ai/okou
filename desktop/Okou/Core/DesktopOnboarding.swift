@@ -20,15 +20,15 @@ public final class DesktopOnboarding {
 
   private let client: DesktopOnboardingClient
   private let preferences: Preferences
-  private let owner: DesktopSessionIdentity
+  private let userID: String
+  private let orgID: String
   private let platform: URL
   private let currentHost: @MainActor () -> String?
   private let open: @MainActor (URL) -> Bool
   private var accounts: [PersonalSubscriptions.SubscriptionsElement]?
   private var operation: Task<Void, Never>?
   private var expired = false
-  private var projectID = UUID().uuidString.lowercased()
-  private var eventID = UUID().uuidString.lowercased()
+  private var projectID: String?
 
   public init?(
     preferences: Preferences, owner: DesktopSessionIdentity, googleAvailable: Bool,
@@ -39,7 +39,8 @@ public final class DesktopOnboarding {
     guard let org = owner.organizationId, !preferences.bool("connectionGuideShown") else {
       return nil
     }
-    self.owner = owner
+    userID = owner.userId
+    orgID = org
     self.preferences = preferences
     self.platform = platform
     self.client = DesktopOnboardingClient(api: api) { force in try await token(force) }
@@ -51,8 +52,7 @@ public final class DesktopOnboarding {
       saved["userId"]?.string == owner.userId, saved["orgId"]?.string == org,
       let project = saved["project"]?.string, let event = saved["event"]?.string
     {
-      projectID = project
-      eventID = event
+      projectID = project == event ? project : nil
       folder = saved["path"]?.string.map { URL(fileURLWithPath: $0, isDirectory: true) }
     }
   }
@@ -140,7 +140,7 @@ public final class DesktopOnboarding {
   }
 
   public func selectFolder(_ selection: URL?) {
-    guard !expired, !finished, !importing, let org = owner.organizationId else { return }
+    guard !expired, !finished, !importing else { return }
     if let selection {
       let path = selection.path
       guard selection.isFileURL, path != "/", path.utf16.count <= 1024,
@@ -152,24 +152,50 @@ public final class DesktopOnboarding {
         return
       }
     }
-    let project = selection == folder ? projectID : UUID().uuidString.lowercased()
-    let event = selection == folder ? eventID : UUID().uuidString.lowercased()
     do {
-      let saved: JSONValue =
-        selection.map {
-          .object([
-            "userId": .string(owner.userId), "orgId": .string(org), "path": .string($0.path),
-            "project": .string(project), "event": .string(event),
-          ])
-        } ?? .null
-      try preferences.set("desktopSetup", saved)
-      projectID = project
-      eventID = event
+      if let selection {
+        _ = try prepareProjectID(for: selection)
+      } else {
+        try preferences.set("desktopSetup", .null)
+        projectID = nil
+      }
       folder = selection
       destination = nil
       importedHost = nil
       projectError = nil
     } catch { projectError = error.localizedDescription }
+  }
+
+  /// Persist one UUIDv7 before sending a create so a lost response can be retried after relaunch.
+  private func prepareProjectID(for selection: URL) throws -> String {
+    let now = Int64(Date.now.timeIntervalSince1970 * 1000)
+    if selection == folder, let projectID, Self.isFreshProjectID(projectID, now: now) {
+      return projectID
+    }
+    let time = String(format: "%012llx", now)
+    let random = UUID().uuidString.lowercased()
+    let id = "\(time.prefix(8))-\(time.suffix(4))-7\(random.dropFirst(15))"
+    // Keep both preference keys readable by installed Desktop versions.
+    try preferences.set(
+      "desktopSetup",
+      .object([
+        "userId": .string(userID), "orgId": .string(orgID), "path": .string(selection.path),
+        "project": .string(id), "event": .string(id),
+      ]))
+    projectID = id
+    return id
+  }
+
+  // Match the API retry window in @okouai/core/project-operation-id.
+  private static func isFreshProjectID(_ id: String, now: Int64) -> Bool {
+    guard
+      let match = id.lowercased().wholeMatch(
+        of: #/([0-9a-f]{8})-([0-9a-f]{4})-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/#),
+      let issued = Int64(match.1 + match.2, radix: 16)
+    else { return false }
+    let skew: Int64 = 5 * 60 * 1000
+    let maxAge: Int64 = 7 * 24 * 60 * 60 * 1000 - skew
+    return issued <= now + skew && issued > now - maxAge
   }
 
   /// Resolve the local binding only after the host is registered and online.
@@ -185,7 +211,7 @@ public final class DesktopOnboarding {
         return
       }
       let id = try await client.project(
-        host: host, folder: folder, projectID: projectID, eventID: eventID)
+        host: host, folder: folder, operationID: prepareProjectID(for: folder))
       guard !expired, !Task.isCancelled, currentHost() == host else { return }
       destination = platform.appendingPathComponent("projects").appendingPathComponent(id)
       importedHost = host

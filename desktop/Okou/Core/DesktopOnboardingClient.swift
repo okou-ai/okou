@@ -109,8 +109,7 @@ struct DesktopOnboardingClient: Sendable {
       signIn.provider.routes.cancel, .object(["sessionToken": .string(signIn.token)]))
   }
 
-  func project(host: String, folder: URL, projectID: String, eventID: String) async throws -> String
-  {
+  func project(host: String, folder: URL, operationID: String) async throws -> String {
     let path = folder.path
     let projects = try await request(ApiRoutes.projects).decode(DesktopProjects.self)
     if let existing = projects.projects.first(where: {
@@ -121,7 +120,7 @@ struct DesktopOnboardingClient: Sendable {
     let result = try await request(
       ApiRoutes.createProject,
       .object([
-        "id": .string(projectID), "eventId": .string(eventID),
+        "id": .string(operationID), "eventId": .string(operationID),
         "name": .string(folder.lastPathComponent), "path": .string(path),
         "connectionId": .string(host),
       ]))
