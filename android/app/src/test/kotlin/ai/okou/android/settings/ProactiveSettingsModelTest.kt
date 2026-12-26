@@ -1140,37 +1140,44 @@ class ProactiveFeedAccessTest {
     private fun checkSaveDuringDenial(status: Int) {
         for (saveFirst in listOf(false, true)) {
             withProactive({ sourceWriteStatus = status }) { api, fixture ->
-                val model = proactiveModel(api)
-                val offers = model[Setting.Offers]
-                val other = model[Setting.WhatsNew]
-                offers.show()
-                other.show()
-                offers.awaitConfirmed(true)
-                other.awaitConfirmed(true)
+                val offers = coroutineScope {
+                    val model = proactiveModel(api, scope = this)
+                    val row = model[Setting.Offers]
+                    val other = model[Setting.WhatsNew]
+                    row.show()
+                    other.show()
+                    row.awaitConfirmed(true)
+                    other.awaitConfirmed(true)
 
-                val feed = BlockingGate()
-                val save = BlockingGate()
-                fixture.sourcesReadStatus = 404
-                fixture.beforeSourcesReadResponse = feed::block
-                fixture.beforeSourceWriteResponse = { save.block() }
-                releaseLatches(feed.release, save.release) {
-                    model.refresh()
-                    feed.awaitStarted()
-                    offers.choose(false)
-                    save.awaitStarted()
-                    if (saveFirst) {
-                        save.release.countDown()
-                        val _ = offers.state.first { it.choice == null }
+                    val feed = BlockingGate()
+                    val save = BlockingGate()
+                    fixture.sourcesReadStatus = 404
+                    fixture.beforeSourcesReadResponse = feed::block
+                    fixture.beforeSourceWriteResponse = { save.block() }
+                    releaseLatches(feed.release, save.release) {
+                        model.refresh()
+                        feed.awaitStarted()
+                        row.choose(false)
+                        save.awaitStarted()
+                        if (saveFirst) {
+                            save.release.signalAndAwait { row.state.first { it.choice == null } }
+                        } else {
+                            row.choose(true)
+                            assertEquals(true, row.state.value.pending)
+                        }
+                        feed.release.signalAndAwait { other.state.first { it.readFailed } }
+                        if (!saveFirst) {
+                            assertNull(row.state.value.enabled)
+                            assertNull(row.state.value.choice)
+                        }
                     }
-                    feed.release.countDown()
-                    val _ = other.state.first { it.readFailed }
-                    save.release.countDown()
-                    val settled = offers.state.first { it.choice == null }
-                    if (status == 200) assertEquals(false, settled.confirmed?.enabled)
-                    else assertFalse(settled.canChoose)
-                    assertEquals(listOf(Setting.Offers to false), fixture.writes)
-                    assertEquals(2, fixture.reads.count { it == "feed-sources" })
+                    row
                 }
+                val settled = offers.state.value
+                if (status == 200) assertEquals(false, settled.confirmed?.enabled)
+                else assertFalse(settled.canChoose)
+                assertEquals(listOf(Setting.Offers to false), fixture.writes)
+                assertEquals(2, fixture.reads.count { it == "feed-sources" })
             }
         }
     }

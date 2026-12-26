@@ -42,10 +42,6 @@ data class ProactiveSettingState(
 
     val canChoose: Boolean
         get() = confirmed != null
-
-    // An in-flight choice may still be confirmed after access loss, but cannot be sent again.
-    internal val writableChoice: ProactiveChoice?
-        get() = if (canChoose) choice else null
 }
 
 private val ProactiveSetting.failureNotice: SettingsNotice
@@ -341,7 +337,7 @@ class ProactiveSettingOwner(
                     var hasUnresolvedWrite = false
                     while (true) {
                         val current = mutable.value
-                        val sent = current.writableChoice ?: break
+                        val sent = current.choice ?: break
                         requireCurrent()
                         if (
                             !hasUnresolvedWrite && current.confirmed?.matches(sent.enabled) == true
@@ -359,7 +355,6 @@ class ProactiveSettingOwner(
                 } finally {
                     if (writing === currentCoroutineContext()[Job]) {
                         writing = null
-                        clearPendingChoice()
                         if (refreshAfterWrite) {
                             refreshAfterWrite = false
                             refresh()
@@ -375,8 +370,8 @@ class ProactiveSettingOwner(
         val attempt =
             attemptCoalescedWrite(
                 canWrite = authorized,
-                isSuperseded = { mutable.value.writableChoice != sent },
-                awaitSuperseded = { state.first { it.writableChoice != sent } },
+                isSuperseded = { mutable.value.choice != sent },
+                awaitSuperseded = { state.first { it.choice != sent } },
                 onError = onSessionFailure,
                 isDefinitivelyRejected = {
                     it.definitivelyRejectedWrite() || isMorningConflict(it)
@@ -384,8 +379,10 @@ class ProactiveSettingOwner(
             ) {
                 writePreference(sent.enabled)
             }
-        if (attempt == null || !authorized())
+        if (attempt == null || !authorized()) {
+            clearPendingChoice()
             throw CancellationException("Proactive preferences owner retired")
+        }
         return when (attempt) {
             is CoalescedWriteAttempt.Confirmed -> {
                 publish(attempt.value)
@@ -435,12 +432,12 @@ class ProactiveSettingOwner(
         )
     }
 
-    private fun discardConfirmation(choice: ProactiveChoice? = null) {
+    private fun discardConfirmation() {
         val hide = setting == ProactiveSetting.Suggestions
         mutable.value =
             mutable.value.copy(
                 confirmed = null,
-                choice = choice,
+                choice = null,
                 readFailed = !hide,
                 hidden = hide,
                 initialReadStartedAt = null,
@@ -451,8 +448,8 @@ class ProactiveSettingOwner(
     internal fun revokeFeedAccess(keepConfirmation: Boolean) {
         refreshAfterWrite = false
         reader.cancel()
-        // Let an in-flight save settle without restoring revoked data if it fails.
-        if (!keepConfirmation) discardConfirmation(mutable.value.choice)
+        // Discard queued choices and retries. A dispatched save can still confirm its own value.
+        if (!keepConfirmation) discardConfirmation()
     }
 
     private fun resolve(
