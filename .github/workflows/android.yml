@@ -14,6 +14,7 @@ permissions:
 env:
   npm_config_audit: false
   OKOU_ANDROID_CI_BUILD_CACHE: "true"
+  OKOU_ANDROID_CI_VERSION_CODE: "1"
   # Match the hosted Android publishing build's Gradle heap and 4 CI workers.
   GRADLE_OPTS: >-
     -Dorg.gradle.jvmargs='-Xmx6g -Dfile.encoding=UTF-8'
@@ -106,6 +107,22 @@ jobs:
             crates/okou-node-android
             ios/Okou/Resources/Fonts
             turbo/packages/api-contracts/src/validators/fixtures
+      - &android-ci-version
+        name: Set stable Android CI version
+        run: |
+          set -euo pipefail
+          python3 -I - <<'PY'
+          import re
+          from pathlib import Path
+
+          path = Path("android/version.txt")
+          if path.is_symlink():
+              raise SystemExit("Refusing to overwrite a symlink at android/version.txt")
+          version = path.read_bytes().rstrip(b"\n")
+          if len(version) > 64 or not re.fullmatch(rb"[0-9]+\.[0-9]+\.[0-9]+", version):
+              raise SystemExit("Android version.txt must contain a stable x.y.z version of at most 64 characters")
+          path.write_bytes(b"0.0.1\n")
+          PY
       - &android-java
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -182,12 +199,6 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
         run: python3 -I android/scripts/r2-ci-cache.py start-gradle-proxy
-      - &android-complete-history
-        name: Fetch complete history for versioned builds
-        # versionCode counts the ancestors of this checkout.
-        run: >-
-          git -c protocol.version=2 fetch --no-tags --no-recurse-submodules
-          --unshallow --filter=tree:0 origin "$GITHUB_SHA"
       - &android-sdk
         name: Install Android SDK
         run: bash android/scripts/setup-sdk.sh --accept-licenses
@@ -231,10 +242,13 @@ jobs:
       - *start-r2-gradle-cache
       - name: Verify dependency discovery with shallow history
         if: needs.detect.outputs.shallow-discovery == 'true'
+        env:
+          # Keep the CI override empty so shallow configuration fails if version-code.sh runs eagerly.
+          OKOU_ANDROID_CI_VERSION_CODE: ""
         run: |
           test "$(git rev-parse --is-shallow-repository)" = true
           android/gradlew -p android :app:dependencies --configuration debugCompileClasspath --no-daemon
-      - *android-complete-history
+      - *android-ci-version
       - *android-sdk
       - name: Run Spotless and module tests
         working-directory: android
@@ -282,11 +296,11 @@ jobs:
     timeout-minutes: 25
     steps:
       - *android-checkout
+      - *android-ci-version
       - *android-java
       - *android-gradle
       - *restore-android-r2
       - *start-r2-gradle-cache
-      - *android-complete-history
       - *android-sdk
       - name: Run feature module tests
         working-directory: android
@@ -322,26 +336,9 @@ jobs:
     if: needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    env:
-      OKOU_ANDROID_CI_VERSION_CODE: "1"
     steps:
       - *android-checkout
-      - &android-ci-version
-        name: Set stable Android CI version
-        run: |
-          set -euo pipefail
-          python3 -I - <<'PY'
-          import re
-          from pathlib import Path
-
-          path = Path("android/version.txt")
-          if path.is_symlink():
-              raise SystemExit("Refusing to overwrite a symlink at android/version.txt")
-          version = path.read_bytes().rstrip(b"\n")
-          if len(version) > 64 or not re.fullmatch(rb"[0-9]+\.[0-9]+\.[0-9]+", version):
-              raise SystemExit("Android version.txt must contain a stable x.y.z version of at most 64 characters")
-          path.write_bytes(b"0.0.1\n")
-          PY
+      - *android-ci-version
       - *android-java
       - *android-gradle
       - *restore-android-r2
@@ -389,10 +386,7 @@ jobs:
       SHARD_COUNT: ${{ strategy.job-total }}
     steps:
       - *android-checkout
-      - name: Fetch complete history for versioned builds
-        run: >-
-          git -c protocol.version=2 fetch --no-tags --no-recurse-submodules
-          --unshallow --filter=tree:0 origin "$GITHUB_SHA"
+      - *android-ci-version
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -497,8 +491,6 @@ jobs:
     if: needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    env:
-      OKOU_ANDROID_CI_VERSION_CODE: "1"
     outputs:
       refresh-avd: ${{ steps.release-smoke.outputs.refresh-avd }}
       retrace-artifact-id: ${{ steps.release-smoke.outcome == 'failure' && steps.release-artifacts.outcome == 'success' && steps.smoke-evidence.outputs.artifact-id || '' }}
@@ -602,8 +594,6 @@ jobs:
     if: needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    env:
-      OKOU_ANDROID_CI_VERSION_CODE: "1"
     outputs:
       refresh-avd: ${{ steps.release-smoke.outputs.refresh-avd }}
       retrace-artifact-id: ${{ steps.release-smoke.outcome == 'failure' && steps.release-artifacts.outcome == 'success' && steps.smoke-evidence.outputs.artifact-id || '' }}
@@ -722,10 +712,10 @@ jobs:
     continue-on-error: true
     steps:
       - *android-checkout
+      - *android-ci-version
       - *android-java
       - *android-gradle
       - *restore-android-r2
-      - *android-complete-history
       - *android-sdk
       - *android-kvm
       - name: Prepare an empty Pixel 2 API 35 managed device

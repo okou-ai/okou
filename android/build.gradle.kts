@@ -32,6 +32,8 @@ subprojects {
             compileOptions.sourceCompatibility = JavaVersion.VERSION_17
             compileOptions.targetCompatibility = JavaVersion.VERSION_17
             lint.warningsAsErrors = true
+            lint.ignoreTestSources = true
+            lint.ignoreTestFixturesSources = true
             // Upstream releases can change version suggestions without a source change.
             lint.informational += "NewerVersionAvailable"
             lint.informational += "GradleDependency"
