@@ -1,6 +1,7 @@
 package ai.okou.android.auth
 
 import ai.okou.android.advanceAndRun
+import ai.okou.android.clearAndJoin
 import ai.okou.android.own
 import ai.okou.android.runStep
 import ai.okou.android.withTestMain
