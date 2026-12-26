@@ -39,7 +39,7 @@
         sendBinary(url: url, contentType: "application/zip", data: Self.sampleZipData())
         return
       }
-      if sendGmailFailureIfNeeded(url: url, host: host) { return }
+      if sendLateSteerHistory(url) || sendGmailFailureIfNeeded(url: url, host: host) { return }
       let json = responseJSON(for: url, host: host)
       sendJSON(url: url, body: json)
     }
@@ -554,6 +554,67 @@
       }
       sendJSON(
         url: url, body: #"{"error":{"code":"BAD_REQUEST","message":"\#(message)"}}"#, status: 400)
+      return true
+    }
+  }
+
+  // --chat-cards --late-steer replays the four-millisecond confirmation race through ChatSync.
+  extension ChatCardsPreviewTransport {
+    static let showsLateSteer = ProcessInfo.processInfo.arguments.contains("--late-steer")
+
+    private func sendLateSteerHistory(_ url: URL) -> Bool {
+      guard Self.showsLateSteer, request.httpMethod == "GET",
+        url.deletingLastPathComponent().pathComponents == [
+          "/", "api", "chat-threads", Self.threadID
+        ]
+      else { return false }
+      let prefix = "75000000-0000-4000-8000-00000000000"
+      if url.lastPathComponent == "followup" {
+        sendJSON(
+          url: url,
+          body: #"{"userEventId":"\#(prefix)5","followup":null,"status":"unavailable"}"#)
+        return true
+      }
+      if url.lastPathComponent == "event-snapshot" {
+        sendJSON(
+          url: url,
+          body: #"{"error":{"code":"CHAT_EVENT_SNAPSHOT_NOT_FOUND","message":"No snapshot"}}"#,
+          status: 404)
+        return true
+      }
+      guard url.lastPathComponent == "event-rows" else { return false }
+      let since = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+        .queryItems?.first { $0.name == "sinceSeqId" }?.value
+      func prompt(_ text: String) -> String {
+        #"{"userMessage":{"version":1,"parts":[{"type":"text","text":"\#(text)"}]}}"#
+      }
+      let question = prompt("Which train should I take?")
+      let steer = prompt("Only nonstop trains, please.")
+      func row(_ id: Int, _ time: String, _ type: String, _ payload: String, replaces: Int? = nil)
+        -> String
+      {
+        let run = id == 1 || id == 3 ? "null" : "\"\(prefix)2\""
+        let target = replaces.map { "\"\(prefix)\($0)\"" } ?? "null"
+        return """
+          {"id":"\(prefix)\(id)","seqId":\(id),"chatThreadId":"\(Self.threadID)",
+           "createdAt":"2026-12-26T10:\(time)Z","eventType":"\(type)","runId":\(run),
+           "revokesEventId":\(target),"payload":\(payload)}
+          """
+      }
+      let rows = [
+        row(1, "00:00.000", "input.prompt", question),
+        row(2, "00:00.000", "input.prompt", question, replaces: 1),
+        row(3, "00:03.019", "input.prompt", steer),
+        row(4, "01:36.663", "output.message", #"{"content":"Take the 10:45 nonstop express."}"#),
+        row(5, "01:36.667", "input.prompt", steer, replaces: 3),
+        row(6, "01:37.119", "run.completed", "null")
+      ]
+      let tail = rows.dropFirst(max(0, Int(since ?? "") ?? 0)).joined(separator: ",")
+      sendJSON(
+        url: url,
+        body: """
+          {"rows":[\(tail)],"cursor":{"lastEventId":"\(prefix)6","lastSeqId":6},"hasMore":false}
+          """)
       return true
     }
   }
