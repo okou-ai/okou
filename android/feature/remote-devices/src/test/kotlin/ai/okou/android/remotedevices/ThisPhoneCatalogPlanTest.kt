@@ -4,6 +4,7 @@ import ai.okou.android.chat.RemoteDevicePolicyAction
 import ai.okou.android.chat.RemoteDevicePolicyService
 import ai.okou.android.chat.RemoteDeviceServicePolicy
 import kotlin.time.TestTimeSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -209,6 +210,74 @@ internal class ThisPhoneCatalogPlanTest {
             assertFalse("phone-1" in service.hostCalls)
             assertTrue("host-mac-1" in service.hostCalls)
             assertTrue("phone-2" in service.hostCalls)
+
+            phone.close()
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun latePhoneLinkCancelsInFlightLocalPhonePresenceProbe() = runTest {
+        val mainDispatcher = StandardTestDispatcher(testScheduler)
+        val phoneDispatcher = StandardTestDispatcher()
+        Dispatchers.setMain(mainDispatcher)
+        try {
+            val api = AndroidNodeHostControllerTest.FakeHostApi()
+            val engine = AndroidNodeHostControllerTest.FakeHostEngine()
+            val store = MemoryIdentityStore(StoredAndroidHostIdentity("install-1", "phone-1"))
+            val host =
+                AndroidNodeHostController(
+                    api,
+                    engine,
+                    store,
+                    { AndroidHostDeviceInfo("Pixel 9", "1.0.0", "Android 15") },
+                    dispatcher = phoneDispatcher,
+                )
+            val phone = ThisPhone(host)
+            val service = RemoteDeviceDirectoryFixture.FakeService()
+            val mac = macDevice()
+            val thisPhone = phoneDevice("phone-1", "Pixel 9")
+            val phoneProbeGate = CompletableDeferred<Unit>()
+            var phoneProbeCancelled = false
+            service.listDevicesHandler = { listOf(mac, thisPhone) }
+            service.hostStatusHandler = { hostId ->
+                if (hostId == "phone-1") {
+                    try {
+                        phoneProbeGate.await()
+                    } catch (cancelled: CancellationException) {
+                        phoneProbeCancelled = true
+                        throw cancelled
+                    }
+                }
+                RemoteDeviceHostPresence(RemoteDeviceHostLiveState.Online, "2026-12-26T00:00:00Z")
+            }
+            val model =
+                RemoteDeviceDirectoryModel(
+                    service = service,
+                    authorized = { true },
+                    snapshotClock = TestTimeSource(),
+                    realtimeInvalidations = MutableSharedFlow(extraBufferCapacity = 4),
+                    phone = phone,
+                    onSessionFailure = { throw it },
+                )
+
+            // Directory finishes while local phone identity is still loading; an in-flight probe
+            // starts for phone-1 alongside host-mac-1.
+            model.setOpen(true)
+            runCurrent()
+            assertEquals(PhoneLink.Loading, phone.link.value)
+            assertTrue("phone-1" in model.uiState.value.presenceByHostId)
+            assertTrue("host-mac-1" in model.uiState.value.presenceByHostId)
+
+            // Once local identity resolves to Linked("phone-1"), the in-flight probe is cancelled
+            // and its presence entry is removed while host-mac-1 stays intact.
+            phoneDispatcher.scheduler.runCurrent()
+            runCurrent()
+            assertEquals(PhoneLink.Linked("phone-1"), phone.link.value)
+            assertTrue(phoneProbeCancelled)
+            assertFalse("phone-1" in model.uiState.value.presenceByHostId)
+            assertTrue("host-mac-1" in model.uiState.value.presenceByHostId)
 
             phone.close()
         } finally {

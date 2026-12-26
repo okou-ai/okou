@@ -169,7 +169,9 @@ fun ComputerDetailHost(
     val phone = local?.takeIf { it.available && selectedId == ThisPhoneId }
     val device =
         if (phone == null) displayedState.deviceById(selectedId)
-        else phone.link.deviceIn(displayedState) ?: phoneEntry(android.os.Build.MODEL)
+        else
+            phone.link.deviceIn(displayedState)
+                ?: phoneEntry(defaultPhoneDisplayName(stringResource(R.string.phone_title)))
     val expiries = remember(device) { device?.timedExpiries().orEmpty() }
     val now = rememberExpiryClock(expiries)
     val folders = phone?.phone?.folders
