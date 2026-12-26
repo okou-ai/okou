@@ -226,6 +226,7 @@ class RemoteDeviceDirectoryModel(
             onSuccess = ::onDirectoryLoaded,
             onFailure = { _, denied -> onDirectoryFailed(denied) },
             onFinish = {
+                checkedHosts = null
                 mutableState.update {
                     if (!it.directoryRefreshing && it.directoryStartedAt == null) it
                     else it.copy(directoryRefreshing = false, directoryStartedAt = null)
@@ -311,8 +312,11 @@ class RemoteDeviceDirectoryModel(
         var verifying: Boolean = true,
     )
 
+    private data class CheckedHosts(val version: Long, val hostIds: Set<String>)
+
     private val presenceJobs = mutableMapOf<String, Job>()
     private val probedHostsThisVisit = mutableSetOf<String>()
+    private var checkedHosts: CheckedHosts? = null
     private val activeSessions = mutableListOf<ActiveInteractiveSession>()
 
     init {
@@ -590,7 +594,10 @@ class RemoteDeviceDirectoryModel(
         if (nowCatalogActive && !wasCatalogActive) {
             cloudRead.refresh()
             if (wasActive) {
-                refreshOwnedHostPresences(mutableState.value.devices.orEmpty())
+                refreshOwnedHostPresences(
+                    mutableState.value.devices.orEmpty(),
+                    skipHostIds = activeCheckedHostIds(),
+                )
             }
         }
     }
@@ -643,11 +650,15 @@ class RemoteDeviceDirectoryModel(
     /** Reads the directory and asks the computer's hosts again, whatever was answered before. */
     fun checkConnection(deviceId: String) {
         if (!canLoad()) return
-        onExternalChange()
-        mutableState.value
-            .deviceById(deviceId)
-            ?.takeUnless { it.sharedWithMe }
-            ?.let { refreshDeviceHostPresences(it, force = true) }
+        invalidateDirectory()
+        val device = mutableState.value.deviceById(deviceId)?.takeUnless { it.sharedWithMe }
+        val hostIds = device?.connections?.mapTo(mutableSetOf()) { it.id }.orEmpty()
+        if (device != null && hostIds.isNotEmpty()) {
+            checkedHosts = CheckedHosts(directoryInvalidationVersion, hostIds)
+            refreshDeviceHostPresences(device, force = true)
+        }
+        directoryRead.refresh()
+        if (!directoryRead.running) checkedHosts = null
     }
 
     fun dismissFeedback(receipt: FeedbackReceipt<RemoteDeviceDetailFeedback>) {
@@ -874,6 +885,7 @@ class RemoteDeviceDirectoryModel(
         }
         removedHostIds.forEach { presenceJobs.remove(it)?.cancel() }
         probedHostsThisVisit -= removedHostIds
+        removeCheckedHosts(removedHostIds)
         mutableState.update { current ->
             current.copy(
                 devices = current.devices?.filterNot { it.id == deviceId },
@@ -1016,11 +1028,13 @@ class RemoteDeviceDirectoryModel(
         val active = presenceJobs.values.toList()
         presenceJobs.clear()
         probedHostsThisVisit.clear()
+        checkedHosts = null
         active.forEach { it.cancel() }
     }
 
     private fun invalidateDirectory() {
         directoryInvalidationVersion++
+        checkedHosts = null
         mutableState.update { it.copy(directoryConfirmedAt = null) }
     }
 
@@ -1045,6 +1059,7 @@ class RemoteDeviceDirectoryModel(
     }
 
     private fun markDirectoryRefreshStarted() {
+        if (checkedHosts?.version == invalidationVersionAtReadStart) checkedHosts = null
         accessAtReadStart = mutableState.value.recentAccess.values.maxOrNull() ?: 0
         val startedAt = markContentReadStart(snapshotClock)
         mutableState.update {
@@ -1066,12 +1081,13 @@ class RemoteDeviceDirectoryModel(
         if (current) phone?.confirmDirectory(devices)
         applyConfirmedDevices(devices, current)
         if (!canLoad()) return
+        val skipHostIds = takeCheckedHostIdsForLoadedDirectory()
         if (catalogOpen) {
-            refreshOwnedHostPresences(devices)
+            refreshOwnedHostPresences(devices, skipHostIds)
         } else {
             val selected = selectedDeviceId?.let { id -> devices.firstOrNull { it.id == id } }
             if (selected != null && !selected.sharedWithMe) {
-                refreshDeviceHostPresences(selected, force = true)
+                refreshDeviceHostPresences(selected, force = true, skipHostIds = skipHostIds)
             }
         }
     }
@@ -1079,6 +1095,7 @@ class RemoteDeviceDirectoryModel(
     private fun onDirectoryFailed(denied: Boolean) {
         val failure =
             if (denied) RemoteDeviceReadFailure.Unavailable else RemoteDeviceReadFailure.Transient
+        checkedHosts = null
         if (denied) {
             directoryInvalidationVersion++
             editor = null
@@ -1118,7 +1135,10 @@ class RemoteDeviceDirectoryModel(
                 .filterNot { it.sharedWithMe }
                 .flatMap { it.connections.asSequence() }
                 .mapTo(mutableSetOf()) { it.id }
+        val staleIds = presenceJobs.keys - ownedHostIds
+        staleIds.forEach { presenceJobs.remove(it)?.cancel() }
         probedHostsThisVisit.retainAll(ownedHostIds)
+        retainCheckedHosts(ownedHostIds)
         val byId = devices.associateBy { it.id }
         editor = editor?.takeIf { it.availableFor(byId[it.deviceId]) }
         val confirmedAt = if (fresh) snapshotClock.markNow() else null
@@ -1166,7 +1186,37 @@ class RemoteDeviceDirectoryModel(
         )
     }
 
-    private fun refreshOwnedHostPresences(devices: List<RemoteDeviceItem>) {
+    private fun activeCheckedHostIds(): Set<String> =
+        checkedHosts?.takeIf { it.version == directoryInvalidationVersion }?.hostIds.orEmpty()
+
+    private fun takeCheckedHostIdsForLoadedDirectory(): Set<String> {
+        val checked = checkedHosts ?: return emptySet()
+        if (checked.version != directoryInvalidationVersion) {
+            checkedHosts = null
+            return emptySet()
+        }
+        if (invalidationVersionAtReadStart == checked.version) {
+            checkedHosts = null
+        }
+        return checked.hostIds
+    }
+
+    private fun retainCheckedHosts(ownedHostIds: Set<String>) {
+        val checked = checkedHosts ?: return
+        val remaining = checked.hostIds.filterTo(mutableSetOf()) { it in ownedHostIds }
+        checkedHosts = if (remaining.isEmpty()) null else checked.copy(hostIds = remaining)
+    }
+
+    private fun removeCheckedHosts(removedHostIds: Set<String>) {
+        val checked = checkedHosts ?: return
+        val remaining = checked.hostIds - removedHostIds
+        checkedHosts = if (remaining.isEmpty()) null else checked.copy(hostIds = remaining)
+    }
+
+    private fun refreshOwnedHostPresences(
+        devices: List<RemoteDeviceItem>,
+        skipHostIds: Set<String> = emptySet(),
+    ) {
         if (!canLoad()) return
         val ownedHosts =
             devices
@@ -1174,19 +1224,20 @@ class RemoteDeviceDirectoryModel(
                 .filterNot { it.sharedWithMe }
                 .flatMap { it.connections.asSequence() }
                 .distinctBy { it.id }
-                .toList()
-        val validIds = ownedHosts.mapTo(mutableSetOf()) { it.id }
-        val staleIds = presenceJobs.keys - validIds
-        staleIds.forEach { presenceJobs.remove(it)?.cancel() }
-        probedHostsThisVisit.retainAll(validIds)
         for (connection in ownedHosts) {
+            if (connection.id in skipHostIds) continue
             launchHostPresenceProbe(connection)
         }
     }
 
-    private fun refreshDeviceHostPresences(device: RemoteDeviceItem, force: Boolean) {
+    private fun refreshDeviceHostPresences(
+        device: RemoteDeviceItem,
+        force: Boolean,
+        skipHostIds: Set<String> = emptySet(),
+    ) {
         if (!canLoad() || device.sharedWithMe) return
         for (connection in device.connections) {
+            if (connection.id in skipHostIds) continue
             if (!force && connection.id in probedHostsThisVisit) continue
             launchHostPresenceProbe(connection)
         }
@@ -1232,7 +1283,10 @@ class RemoteDeviceDirectoryModel(
                         return@launch
                     }
                     val unavailable = error.isAuthorizationLostFailure()
-                    if (unavailable) directoryInvalidationVersion++
+                    if (unavailable) {
+                        directoryInvalidationVersion++
+                        checkedHosts = null
+                    }
                     mutableState.update { current ->
                         val devices =
                             if (unavailable) {
