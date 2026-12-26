@@ -2,12 +2,14 @@ package ai.okou.android.settings
 
 import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.CoalescedWriteAttempt
 import ai.okou.android.api.attemptCoalescedWrite
 import ai.okou.android.api.definitivelyRejectedWrite
 import ai.okou.android.api.generated.settings.ForYouSources
 import ai.okou.android.api.isAccessDeniedFailure
-import ai.okou.android.api.readWithBoundedRetry
+import ai.okou.android.api.isAuthorizationLostOrNotFound
+import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.markContentReadStart
 import kotlin.time.TimeMark
@@ -67,16 +69,13 @@ class ProactiveSettingsModel(
     onFeedSourcesChanged: () -> Unit = {},
     clock: TimeSource = MemorySnapshotClock,
 ) {
-    private val feedSources =
-        ProactiveFeedSourcesRead(scope) {
-            readWithBoundedRetry(authorized, service::readFeedSources)
-        }
+    private val feedSources = ProactiveFeedSourcesRead(scope, service::readFeedSources)
     private val settings =
         ProactiveSetting.entries.associateWith { setting ->
             ProactiveSettingOwner(
                 setting,
                 scope,
-                readPreference = { service.read(setting, authorized, feedSources::read) },
+                readPreference = { service.read(setting) { feedSources.read(setting) } },
                 writePreference = { enabled ->
                     try {
                         service.update(setting, enabled)
@@ -124,45 +123,53 @@ class ProactiveSettingsModel(
     }
 }
 
-/** Shares one bounded snapshot across readers in the same settings refresh. */
+/** Shares one feed request across rows. Each row's coalescer owns its retry budget. */
 private class ProactiveFeedSourcesRead(
     private val scope: CoroutineScope,
     private val load: suspend () -> ForYouSources,
 ) {
-    private class Read(val result: Deferred<Result<ForYouSources>>, var readers: Int = 0)
+    private class Read(val result: Deferred<Result<ForYouSources>>) {
+        var readers = 0
+        val failedFor = mutableSetOf<ProactiveSetting>()
+    }
 
-    private var current: Read? = null
+    // Cache restore can stagger rows. Each row consumes a shared failure once per attempt.
+    private val attempts = mutableListOf<Read>()
 
-    suspend fun read(): ForYouSources {
-        val read =
-            current
-                ?: Read(
-                        scope.async(start = CoroutineStart.LAZY) {
-                            try {
-                                Result.success(load())
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (error: Exception) {
-                                Result.failure(error)
-                            }
-                        },
-                    )
-                    .also { current = it }
+    suspend fun read(setting: ProactiveSetting): ForYouSources {
+        val read = attempts.firstOrNull { setting !in it.failedFor } ?: startRead()
         read.readers++
         try {
-            return read.result.await().getOrThrow()
+            val result = read.result.await()
+            if (result.isFailure) read.failedFor.add(setting)
+            else if (attempts.lastOrNull() === read) attempts.removeAll { it !== read }
+            return result.getOrThrow()
         } finally {
             read.readers--
             if (read.readers == 0 && !read.result.isCompleted) {
-                if (current === read) invalidate()
+                attempts.remove(read)
                 read.result.cancel()
             }
         }
     }
 
+    private fun startRead(): Read {
+        val result =
+            scope.async(start = CoroutineStart.LAZY) {
+                try {
+                    Result.success(load())
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Result.failure(error)
+                }
+            }
+        return Read(result).also { attempts.add(it) }
+    }
+
     // A later refresh must start after the write settles. Existing waiters still own their read.
     fun invalidate() {
-        current = null
+        attempts.clear()
     }
 }
 
@@ -170,7 +177,7 @@ private class ProactiveFeedSourcesRead(
 class ProactiveSettingOwner(
     private val setting: ProactiveSetting,
     private val scope: CoroutineScope,
-    private val readPreference: suspend () -> ProactivePreference?,
+    private val readPreference: suspend () -> ProactivePreference,
     private val writePreference: suspend (Boolean) -> ProactivePreference,
     private val identity: WorkspaceIdentity,
     private val cache: WorkspaceSettingsCache?,
@@ -192,9 +199,40 @@ class ProactiveSettingOwner(
     private var visit = 0L
     private var visible = false
     private var restored = false
-    private var readRequested = false
-    private var reading: Job? = null
+    private var refreshAfterWrite = false
     private var writing: Job? = null
+    private val reader =
+        CoalescedRead(
+            scope = scope,
+            canRead = { visible && authorized() && writing == null },
+            read = {
+                restore()
+                val current = mutable.value
+                if (current.confirmed == null && current.initialReadStartedAt == null) {
+                    mutable.value =
+                        current.copy(
+                            readFailed = false,
+                            initialReadStartedAt = markContentReadStart(clock),
+                        )
+                }
+                requireCurrent()
+                readPreference()
+            },
+            onSuccess = ::publish,
+            isAccessDenied = Throwable::isAuthorizationLostOrNotFound,
+            onFailure = { error, denied ->
+                if (denied) discardConfirmation()
+                else
+                    mutable.value =
+                        mutable.value.copy(readFailed = true, initialReadStartedAt = null)
+                if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
+            },
+            onFinish = {
+                val current = mutable.value
+                if (current.initialReadStartedAt != null)
+                    mutable.value = current.copy(initialReadStartedAt = null)
+            },
+        )
 
     fun show() {
         if (visible) return
@@ -205,8 +243,8 @@ class ProactiveSettingOwner(
     fun hidePage() {
         if (!visible) return
         visible = false
-        readRequested = false
-        cancelRead()
+        refreshAfterWrite = false
+        reader.cancel()
     }
 
     fun leaveSettings() {
@@ -216,44 +254,7 @@ class ProactiveSettingOwner(
 
     fun refresh() {
         if (!authorized() || !visible) return
-        if (writing?.isActive == true || reading?.isActive == true) {
-            readRequested = true
-            return
-        }
-        readRequested = false
-        val job =
-            scope.launch(start = CoroutineStart.LAZY) {
-                var startedAt: TimeMark? = null
-                try {
-                    restore()
-                    if (mutable.value.confirmed == null) {
-                        startedAt = markContentReadStart(clock)
-                        mutable.value =
-                            mutable.value.copy(
-                                readFailed = false,
-                                initialReadStartedAt = startedAt,
-                            )
-                    }
-                    requireCurrent()
-                    val value = readPreference()
-                    requireCurrent()
-                    publish(value)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    failedRead(error)
-                } finally {
-                    val latest = mutable.value
-                    if (startedAt != null && latest.initialReadStartedAt === startedAt)
-                        mutable.value = latest.copy(initialReadStartedAt = null)
-                    if (reading === currentCoroutineContext()[Job]) {
-                        reading = null
-                        refreshIfRequested()
-                    }
-                }
-            }
-        reading = job
-        job.start()
+        if (writing != null) refreshAfterWrite = true else reader.refresh()
     }
 
     fun choose(enabled: Boolean) {
@@ -266,25 +267,10 @@ class ProactiveSettingOwner(
                 state.choice == null && state.confirmed?.matches(enabled) == true
         )
             return
-        cancelRead()
+        if (reader.pending) refreshAfterWrite = true
+        reader.cancel()
         mutable.value = state.copy(choice = ProactiveChoice(enabled, visit))
         submitChanges()
-    }
-
-    private fun cancelRead() {
-        val retiring = reading
-        // A cancellation can run the reader's cleanup on this dispatcher immediately.
-        reading = null
-        val current = mutable.value
-        if (current.initialReadStartedAt != null)
-            mutable.value = current.copy(initialReadStartedAt = null)
-        retiring?.cancel()
-    }
-
-    private fun refreshIfRequested() {
-        if (!readRequested) return
-        readRequested = false
-        refresh()
     }
 
     private suspend fun restore() {
@@ -321,7 +307,10 @@ class ProactiveSettingOwner(
                 } finally {
                     if (writing === currentCoroutineContext()[Job]) {
                         writing = null
-                        refreshIfRequested()
+                        if (refreshAfterWrite) {
+                            refreshAfterWrite = false
+                            refresh()
+                        }
                     }
                 }
             }
@@ -361,7 +350,7 @@ class ProactiveSettingOwner(
                 }
                 resolve(sent, mutable.value.confirmed, rejected = true)
                 if (http?.code == "MORNING_BRIEF_MISSING_TIMEZONE") {
-                    readRequested = true
+                    refreshAfterWrite = true
                 }
                 WriteOutcome.NotApplied
             }
@@ -379,24 +368,20 @@ class ProactiveSettingOwner(
             error.status == 409 &&
             error.code == "MORNING_BRIEF_STATE_CONFLICT"
 
-    private fun publish(value: ProactivePreference?) {
-        if (value == null) {
-            discardConfirmation()
-        } else {
-            mutable.value =
-                mutable.value.copy(
-                    confirmed = value,
-                    readFailed = false,
-                    hidden = false,
-                    initialReadStartedAt = null,
-                )
-            cache?.save(
-                identity,
-                setting.cacheKey,
-                ProactivePreference.serializer(),
-                ConfirmedSetting(value, nowMillis()),
+    private fun publish(value: ProactivePreference) {
+        mutable.value =
+            mutable.value.copy(
+                confirmed = value,
+                readFailed = false,
+                hidden = false,
+                initialReadStartedAt = null,
             )
-        }
+        cache?.save(
+            identity,
+            setting.cacheKey,
+            ProactivePreference.serializer(),
+            ConfirmedSetting(value, nowMillis()),
+        )
     }
 
     private fun discardConfirmation() {
@@ -429,18 +414,10 @@ class ProactiveSettingOwner(
         }
     }
 
-    private suspend fun failedRead(error: Exception) {
-        requireCurrent()
-        onSessionFailure(error)
-        requireCurrent()
-        if (error.isAccessDeniedFailure()) discardConfirmation()
-        else mutable.value = mutable.value.copy(readFailed = true, initialReadStartedAt = null)
-    }
-
     fun synchronizeAfterSessionFailure() {
         if (authorized()) return
-        readRequested = false
-        cancelRead()
+        refreshAfterWrite = false
+        reader.cancel()
         val retiringWrite = writing
         writing = null
         clearPendingChoice()

@@ -1,6 +1,5 @@
 package ai.okou.android.settings
 
-import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.generated.settings.ForYouSources
 import ai.okou.android.api.generated.settings.MorningBriefPreference
@@ -11,7 +10,6 @@ import ai.okou.android.api.generated.settings.SetMorningBriefPreference
 import ai.okou.android.api.generated.settings.SetProactiveSuggestionsPreference
 import ai.okou.android.api.generated.settings.SettingsApi
 import ai.okou.android.api.generated.settings.UpdateForYouSources
-import ai.okou.android.api.readWithBoundedRetry
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -57,38 +55,21 @@ internal constructor(
 
     internal suspend fun read(
         setting: ProactiveSetting,
-        authorized: () -> Boolean,
         sources: suspend () -> ForYouSources,
-    ): ProactivePreference? =
+    ): ProactivePreference =
         when (setting) {
             ProactiveSetting.MorningBrief ->
-                readWithBoundedRetry(authorized) {
-                        transport.read(api) { morningBriefPreference(it) }
-                    }
-                    .toPreference()
-            ProactiveSetting.Suggestions -> readSuggestions(authorized, sources)
+                transport.read(api) { morningBriefPreference(it) }.toPreference()
+            ProactiveSetting.Suggestions ->
+                coroutineScope {
+                    val feed = async(start = CoroutineStart.UNDISPATCHED) { sources() }
+                    val schedule = transport.read(api) { proactiveSuggestionsPreference(it) }
+                    schedule.toPreference(feed.await().suggestions)
+                }
             ProactiveSetting.WhatsNew -> sources().whatsNew.toSourcePreference()
             ProactiveSetting.Offers -> sources().offers.toSourcePreference()
             ProactiveSetting.SystemUpdates -> sources().systemUpdates.toSourcePreference()
         }
-
-    private suspend fun readSuggestions(
-        authorized: () -> Boolean,
-        readSources: suspend () -> ForYouSources,
-    ): ProactivePreference? {
-        return try {
-            coroutineScope {
-                val sources = async(start = CoroutineStart.UNDISPATCHED) { readSources() }
-                val schedule =
-                    readWithBoundedRetry(authorized) {
-                        transport.read(api) { proactiveSuggestionsPreference(it) }
-                    }
-                schedule.toPreference(sources.await().suggestions)
-            }
-        } catch (error: ApiFailure.Http) {
-            if (error.status == 403) null else throw error
-        }
-    }
 
     internal suspend fun update(setting: ProactiveSetting, enabled: Boolean): ProactivePreference =
         when (setting) {

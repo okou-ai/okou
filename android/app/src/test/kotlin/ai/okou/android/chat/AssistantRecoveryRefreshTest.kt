@@ -3,6 +3,8 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.RecoveryApiFixture as RecoveryApi
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
+import ai.okou.android.api.httpError
+import ai.okou.android.settings.UserModelCatalog
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import com.sun.management.ThreadMXBean
@@ -453,6 +455,127 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
             assertEquals(selection, f.composer.uiState.value.recoveryResetNewerMessage[target.key])
             assertFalse(target.key in f.composer.uiState.value.recoveryFailures)
         }
+    }
+
+    private suspend fun TestScope.controlledRecovery(
+        f: Fixture,
+        beforeRead: suspend (Long) -> Unit,
+    ): AssistantRecoveryModel {
+        val models = f.recovery.service.userModels()
+        val subscriptions = f.recovery.service.recoverySubscriptions()
+        val start = testScheduler.currentTime
+        val service =
+            object : AssistantRecoveryService by f.recovery.service {
+                override suspend fun userModels(): UserModelCatalog {
+                    beforeRead(testScheduler.currentTime - start)
+                    return models
+                }
+
+                override suspend fun recoverySubscriptions() = subscriptions
+            }
+        return f.owners.own(
+            "controlledRecovery",
+            AssistantRecoveryModel(
+                service,
+                f.history,
+                f.controls,
+                f.auth::get,
+                { throw it },
+                StandardTestDispatcher(testScheduler),
+            ),
+        )
+    }
+
+    @Test
+    fun loadingResyncUsesTheScheduledRetryAndOnlyLaterSignalsNeedAnotherRead() = recoveryTest { f ->
+        val attempts = mutableListOf<Long>()
+        val retry = CompletableDeferred<Unit>()
+        val recovery =
+            controlledRecovery(f) { time ->
+                attempts += time
+                if (attempts.size == 1) throw httpError(503)
+                if (attempts.size == 2) retry.await()
+            }
+        runCurrent()
+        val generation = recovery.generation
+        advanceAndRun(1_000)
+        recovery.onChatChanges(ChatChanges(resync = true))
+        advanceAndRun(2_500)
+        assertEquals(listOf(0L, 3_000L), attempts)
+        assertEquals(ChatReadPhase.Loading, recovery.uiState.value.phase)
+        repeat(2) { recovery.onChatChanges(ChatChanges(runModels = true)) }
+        runStep { retry.complete(Unit) }
+        assertEquals(listOf(0L, 3_000L, 3_500L), attempts)
+        assertEquals(generation, recovery.generation)
+        assertEquals(ChatReadPhase.Ready, recovery.uiState.value.phase)
+    }
+
+    @Test
+    fun inPlaceEventsKeepRetryAfterAndOneBudgetWithoutClearingThePanel() = recoveryTest { f ->
+        val attempts = mutableListOf<Long>()
+        var limited = false
+        val recovery =
+            controlledRecovery(f) { time ->
+                if (limited) {
+                    attempts += time
+                    throw httpError(429, retryAfter = 9)
+                }
+            }
+        runCurrent()
+        val initial = recovery.uiState.value
+        assertNotNull(initial.data?.resetAccount)
+        limited = true
+        runStep { recovery.onChatChanges(ChatChanges(billing = true)) }
+        advanceAndRun(1_000)
+        recovery.onChatChanges(ChatChanges(runModels = true))
+        advanceAndRun(9_000)
+        assertEquals(initial, recovery.uiState.value)
+        recovery.onChatChanges(ChatChanges(resync = true))
+        advanceAndRun(30_000)
+        assertEquals(listOf(0L, 9_000L, 18_000L), attempts)
+        assertEquals(initial, recovery.uiState.value)
+    }
+
+    @Test
+    fun selectionReplacementAndHideCancelRecoveryBackoffImmediately() = recoveryTest { f ->
+        val attempts = mutableListOf<Long>()
+        val recovery =
+            controlledRecovery(f) { time ->
+                attempts += time
+                if (attempts.size != 2) throw httpError(429, retryAfter = 9)
+            }
+        runCurrent()
+        advanceAndRun(1_000)
+        val thread = checkNotNull(f.history.uiState.value.thread)
+        runStep { f.history.open(thread.copy(serviceTier = null)) }
+        assertEquals(false, recovery.uiState.value.selection?.priority)
+        assertEquals(ChatReadPhase.Ready, recovery.uiState.value.phase)
+        assertEquals(listOf(0L, 1_000L), attempts)
+        runStep { recovery.onChatChanges(ChatChanges(resync = true)) }
+        recovery.showConversation(false)
+        advanceAndRun(20_000)
+        assertEquals(listOf(0L, 1_000L, 1_000L), attempts)
+    }
+
+    @Test
+    fun queuedRecoverySignalCannotReopenDeniedDetails() = recoveryTest { f ->
+        val held = CompletableDeferred<Unit>()
+        var attempts = 0
+        val recovery =
+            controlledRecovery(f) {
+                if (++attempts > 1) {
+                    held.await()
+                    throw httpError(403)
+                }
+            }
+        runCurrent()
+        assertNotNull(recovery.uiState.value.data?.resetAccount)
+        runStep { recovery.onChatChanges(ChatChanges(resync = true)) }
+        recovery.onChatChanges(ChatChanges(runModels = true))
+        runStep { held.complete(Unit) }
+        assertEquals(2, attempts)
+        assertEquals(ChatReadPhase.Failed, recovery.uiState.value.phase)
+        assertNull(recovery.uiState.value.data)
     }
 
     @Test

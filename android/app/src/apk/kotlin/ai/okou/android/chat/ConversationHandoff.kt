@@ -2,18 +2,18 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.generated.WalletConnectStatusRequest
 import ai.okou.android.api.generated.WalletConnectStatusVariant1
 import ai.okou.android.api.generated.WalletConnectStatusVariant2
 import ai.okou.android.api.generated.WalletConnectStatusVariant2Status
 import ai.okou.android.api.generated.WalletSpendStatusRequest
 import ai.okou.android.api.generated.WalletSpendStatusStatus
+import ai.okou.android.api.isAuthorizationLostOrNotFound
 import ai.okou.android.api.isWorkspaceSessionFailure
-import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.settings.WorkspaceBillingSummary
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -135,7 +135,7 @@ internal constructor(
     private val mutable = MutableStateFlow<Map<ConversationHandoff, Entry>>(emptyMap())
     internal val state = mutable.asStateFlow()
     private val cards = ConversationCardTracker<ConversationHandoff>(scope)
-    private val preReadEntry = mutableMapOf<ConversationHandoff, Entry>()
+    private val reads = mutableMapOf<ConversationHandoff, CoalescedRead<Entry>>()
 
     internal fun onChatChanges(changes: ChatChanges) {
         if (changes.resync || changes.wallet) refreshWallet()
@@ -157,24 +157,8 @@ internal constructor(
 
     internal fun deactivate(request: ConversationHandoff) {
         if (!cards.deactivate(request)) return
-        cancelRead(request)
+        reads[request]?.cancel()
         pruneInactive(request)
-    }
-
-    private fun cancelRead(request: ConversationHandoff) {
-        val current = mutable.value[request]
-        if (current?.busy != true || current.followup == FollowupState.Sending) return
-        cards.cancel(request)
-        restoreInterruptedRead(request)
-    }
-
-    private fun restoreInterruptedRead(request: ConversationHandoff) {
-        val previous = preReadEntry.remove(request) ?: return
-        mutable.update { current ->
-            val entry = current[request] ?: return@update current
-            if (!entry.busy || entry.followup == FollowupState.Sending) current
-            else current + (request to previous)
-        }
     }
 
     internal fun refreshWallet() {
@@ -201,46 +185,50 @@ internal constructor(
 
     private fun refresh(request: ConversationHandoff) {
         if (!scope.isActive || !cards.isVisible(request)) return
-        val raw = mutable.value[request]
-        if (raw?.busy == true || cards.hasJob(request)) {
+        if (cards.hasJob(request)) {
             cards.requestPending(request)
             return
         }
-        val entry = raw?.let { syncEntry(request, it) } ?: Entry()
-        if (entry.isSettled) return
-        cards.launchExclusive(
-            key = request,
-            onStarted = {
-                preReadEntry[request] = entry
-                put(request, entry.copy(busy = true))
+        val current = mutable.value[request]
+        if (current != null && syncEntry(request, current).isSettled) return
+        reads.getOrPut(request) { createRead(request) }.refresh()
+    }
+
+    private fun createRead(request: ConversationHandoff): CoalescedRead<Entry> {
+        var previous = Entry()
+        return CoalescedRead(
+            scope = scope,
+            canRead = { cards.isVisible(request) && mutable.value[request]?.isSettled != true },
+            onStart = {
+                previous = mutable.value[request] ?: Entry()
+                put(request, previous.copy(busy = true))
             },
-            onFinally = {
-                restoreInterruptedRead(request)
-                if (cards.takePending(request)) refresh(request)
-                pruneInactive(request)
-            },
-        ) {
-            try {
-                val next =
-                    readWithBoundedRetry({ scope.isActive && cards.isVisible(request) }) {
-                        readEntry(request, entry)
-                    }
-                ensureActive()
-                preReadEntry.remove(request)
+            read = { readEntry(request, previous) },
+            onSuccess = { next ->
                 put(request, next)
                 if (
                     request is ConversationHandoff.Plan &&
-                        entry.result != null &&
-                        entry.result != next.result
-                ) {
+                        previous.result != null &&
+                        previous.result != next.result
+                )
                     onPlanChanged()
+            },
+            isAccessDenied = Throwable::isAuthorizationLostOrNotFound,
+            onFailure = { error, denied ->
+                if (error !is ApiFailure) throw error
+                val entry = reconcile(request, previous, history?.value)
+                when {
+                    error.isWorkspaceSessionFailure() -> loseSession(request, entry, error)
+                    denied ->
+                        put(request, entry.withoutAccess(HandoffResult(HandoffStatus.Unavailable)))
+                    else -> put(request, entry.copy(failed = !entry.isSettled))
                 }
-            } catch (failure: ApiFailure) {
-                ensureActive()
-                preReadEntry.remove(request)
-                fail(request, entry, failure)
-            }
-        }
+            },
+            onFinish = {
+                reads.remove(request)
+                if (mutable.value[request]?.busy == true) put(request, previous)
+            },
+        )
     }
 
     private suspend fun readEntry(request: ConversationHandoff, entry: Entry): Entry {
@@ -259,6 +247,7 @@ internal constructor(
         if (
             !scope.isActive ||
                 entry.busy ||
+                reads[request]?.running == true ||
                 entry.isSettled ||
                 authorized.status != HandoffStatus.Authorized
         ) {
@@ -282,15 +271,14 @@ internal constructor(
                 put(request, Entry(authorized, followup = delivery.toFollowupState()))
                 if (delivery == FollowupDelivery.Sent) onAccepted(request.threadId)
             } catch (failure: ApiFailure) {
-                put(
-                    request,
+                val failed =
                     reconcile(
                         request,
                         Entry(authorized, followup = FollowupState.Failed),
                         history?.value,
-                    ),
-                )
-                if (failure.isWorkspaceSessionFailure()) onFailure(failure)
+                    )
+                if (failure.isWorkspaceSessionFailure()) loseSession(request, failed, failure)
+                else put(request, failed)
             }
         }
     }
@@ -320,18 +308,14 @@ internal constructor(
         return Entry(result, followup = nextFollowup)
     }
 
-    private fun fail(request: ConversationHandoff, entry: Entry, failure: ApiFailure) {
-        val settled = reconcile(request, entry, history?.value)
-        if (settled.isSettled) {
-            put(request, settled.copy(busy = false, failed = false))
-            if (failure.isWorkspaceSessionFailure()) onFailure(failure)
-        } else if (failure is ApiFailure.Http && failure.status == 403) {
-            put(request, entry.withStatus(HandoffResult(HandoffStatus.Unavailable)))
-        } else {
-            put(request, entry.copy(busy = false, failed = true))
-            if (failure.isWorkspaceSessionFailure()) onFailure(failure)
-        }
+    private fun loseSession(request: ConversationHandoff, entry: Entry, failure: ApiFailure) {
+        cards.clearPending(request)
+        put(request, entry.withoutAccess())
+        onFailure(failure)
     }
+
+    private fun Entry.withoutAccess(replacement: HandoffResult? = null) =
+        Entry(replacement, followup = followup.takeIf { it.isReceipt } ?: FollowupState.Idle)
 
     private fun put(request: ConversationHandoff, entry: Entry) {
         cards.markActive(request)

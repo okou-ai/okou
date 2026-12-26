@@ -70,6 +70,7 @@ class ConversationHandoffTest {
         onSend: (suspend (SendRequestVariant1) -> Unit)? = null,
         onAccepted: (String) -> Unit = {},
         onPlanChanged: () -> Unit = {},
+        onSessionFailure: (ApiFailure) -> Unit = { throw it },
         history: MutableStateFlow<ConversationUiState> = MutableStateFlow(ConversationUiState()),
         block: suspend Env.() -> Unit,
     ) {
@@ -91,7 +92,7 @@ class ConversationHandoffTest {
                                     { read(it) },
                                     composer,
                                     onAccepted,
-                                    { throw it },
+                                    onSessionFailure,
                                     onPlanChanged,
                                     scope,
                                     history,
@@ -246,6 +247,96 @@ class ConversationHandoffTest {
     }
 
     @Test
+    fun retryAbsorbsEarlierResyncButRunsOnceMoreForLaterSignals() {
+        for (request in listOf(planReq, consentReq, spendReq)) {
+            for (late in listOf(false, true)) {
+                val retry = gate()
+                val attempts = mutableListOf<Long>()
+                handoffTest({
+                    attempts += testScheduler.currentTime
+                    if (attempts.size == 1) throw httpError(503)
+                    if (attempts.size == 2) retry.await()
+                    HandoffResult(HandoffStatus.Pending)
+                }) {
+                    activate(request)
+                    scope.advanceAndRun(1_000)
+                    model.onChatChanges(ChatChanges(resync = true))
+                    scope.advanceAndRun(2_500)
+                    if (late) repeat(2) { model.onChatChanges(ChatChanges(resync = true)) }
+                    release(retry, settle = true)
+                    val expected = if (late) listOf(0L, 3_000L, 3_500L) else listOf(0L, 3_000L)
+                    assertEquals(expected, attempts)
+                    assertEquals(false, entry(request)?.busy)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun resyncDuringRetryAfterDoesNotGrantAnotherBudget() {
+        for (request in listOf(planReq, consentReq, spendReq)) {
+            val attempts = mutableListOf<Long>()
+            handoffTest({
+                attempts += testScheduler.currentTime
+                throw httpError(429, retryAfter = 9)
+            }) {
+                activate(request)
+                scope.advanceAndRun(1_000)
+                scope.settleAfter { model.onChatChanges(ChatChanges(resync = true)) }
+                assertEquals(listOf(0L, 9_000L, 18_000L), attempts)
+                assertEquals(true, entry(request)?.failed)
+            }
+        }
+    }
+
+    @Test
+    fun lostAccessDropsPendingRefreshAndCachedPlanOrWalletDetails() {
+        val update = ApiFailure.UpdateRequired(RequiredUpdate("1.0.0"))
+        for (failure in listOf(httpError(401), httpError(403), httpError(404), update)) {
+            for (request in listOf(planReq, consentReq, spendReq)) {
+                val cached =
+                    when (request) {
+                        is ConversationHandoff.Plan ->
+                            HandoffResult(HandoffStatus.Open, tier = "pro", planKey = "pro-monthly")
+                        is ConversationHandoff.Consent -> authorized()
+                        else -> HandoffResult(HandoffStatus.Approved)
+                    }
+                val held = gate()
+                var reads = 0
+                val reported = mutableListOf<ApiFailure>()
+                handoffTest(
+                    {
+                        if (++reads == 1) cached
+                        else {
+                            held.await()
+                            throw failure
+                        }
+                    },
+                    onSessionFailure = { reported += it },
+                ) {
+                    activate(request)
+                    assertEquals(cached, entry(request)?.result)
+                    scope.runStep { model.onChatChanges(ChatChanges(resync = true)) }
+                    scope.advanceAndRun(1_000)
+                    model.onChatChanges(ChatChanges(resync = true))
+                    release(held, settle = true)
+                    assertEquals(2, reads)
+                    val cleared = checkNotNull(entry(request))
+                    assertFalse(cleared.busy)
+                    if (failure.isWorkspaceSessionFailure()) {
+                        assertNull(cleared.result)
+                        assertEquals(listOf(failure), reported)
+                    } else {
+                        assertEquals(HandoffResult(HandoffStatus.Unavailable), cleared.result)
+                        assertTrue(reported.isEmpty())
+                    }
+                    if (request == consentReq) cont()
+                }
+            }
+        }
+    }
+
+    @Test
     fun leavingTheCardStopsStatusRetriesUntilItIsActiveAgain() {
         var reads = 0
         handoffTest({
@@ -368,8 +459,10 @@ class ConversationHandoffTest {
             history.value = receipt()
             release(holdSecondRead, settle = true)
             val settled = observed()
-            assertEquals(false, settled.failed)
-            assertAuthorizedSent(settled)
+            assertFalse(settled.failed)
+            assertFalse(settled.busy)
+            assertEquals(Sent, settled.followup)
+            assertEquals(HandoffResult(HandoffStatus.Unavailable), settled.result)
         }
     }
 
@@ -510,6 +603,33 @@ class ConversationHandoffTest {
                 release(planGate.release)
                 assertEquals("free", entry(planReq)?.result?.tier)
             }
+        }
+    }
+
+    @Test
+    fun sessionLossDuringConsentSendAlsoDropsTheQueuedStatusCheck() {
+        var reads = 0
+        val send = gate()
+        val failure = httpError(401)
+        val reported = mutableListOf<ApiFailure>()
+        handoffTest(
+            {
+                reads++
+                authorized()
+            },
+            onSend = {
+                send.await()
+                throw failure
+            },
+            onSessionFailure = { reported += it },
+        ) {
+            activate(consentReq)
+            cont()
+            refreshWallet()
+            release(send, settle = true)
+            assertEquals(1, reads)
+            assertNull(entry(consentReq)?.result)
+            assertEquals(listOf(failure), reported)
         }
     }
 

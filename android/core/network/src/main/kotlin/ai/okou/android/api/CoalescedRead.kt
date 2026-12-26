@@ -34,7 +34,12 @@ class CoalescedRead<T : Any>(
     },
 ) {
     private var job: Job? = null
-    private var pending = false
+
+    /**
+     * A refresh received since the last dispatch, available for transfer before a write cancels it.
+     */
+    var pending = false
+        private set
 
     val running: Boolean
         get() = job != null

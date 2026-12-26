@@ -3,6 +3,10 @@
 package ai.okou.android.settings
 
 import ai.okou.android.*
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.RequiredUpdate
+import ai.okou.android.api.httpError
+import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.runChatApiTest
 import ai.okou.android.settings.ProactiveSetting as Setting
@@ -119,6 +123,100 @@ class ProactiveSettingsModelTest {
 
     private fun TestScope.nextNotice(notices: MutableStateFlow<List<Notice>>) =
         async(start = CoroutineStart.UNDISPATCHED) { notices.first { it.isNotEmpty() }.single() }
+
+    private fun TestScope.preference(
+        setting: Setting = Setting.MorningBrief,
+        onSessionFailure: (Exception) -> Unit = { throw it },
+        read: suspend () -> ProactivePreference,
+    ) =
+        ProactiveSettingOwner(
+            setting,
+            this,
+            read,
+            writePreference = { error("Unexpected write") },
+            identity = WorkspaceIdentity("https://example.test", "member", "session", "workspace"),
+            cache = null,
+            authorized = { true },
+            onSessionFailure = onSessionFailure,
+            onConfirmedWrite = {},
+            clock = TimeSource.Monotonic,
+            reportSaveFailure = { error("Unexpected write failure") },
+        )
+
+    @Test
+    fun preferenceRetryConsumesEarlierRefreshButKeepsOneAfterDispatch() = runTest {
+        for (late in listOf(false, true)) {
+            val start = testScheduler.currentTime
+            val attempts = mutableListOf<Long>()
+            val held = CompletableDeferred<Unit>()
+            val owner = preference {
+                attempts += testScheduler.currentTime - start
+                if (attempts.size == 1) throw httpError(503)
+                if (attempts.size == 2) held.await()
+                ProactivePreference(attempts.size == 3, ProactiveStatus.Enabled, false)
+            }
+            runStep { owner.show() }
+            advanceAndRun(1_000)
+            owner.refresh()
+            advanceAndRun(2_500)
+            if (late) repeat(2) { owner.refresh() }
+            settleAfter { held.complete(Unit) }
+            val expected = if (late) listOf(0L, 3_000L, 3_500L) else listOf(0L, 3_000L)
+            assertEquals(expected, attempts)
+            assertEquals(late, owner.ui.enabled)
+            assertNull(owner.ui.initialReadStartedAt)
+        }
+    }
+
+    @Test
+    fun pendingPreferenceRefreshCannotRestartRateLimitBudget() = runTest {
+        val attempts = mutableListOf<Long>()
+        val owner = preference {
+            attempts += testScheduler.currentTime
+            throw httpError(429, retryAfter = 9)
+        }
+        runStep { owner.show() }
+        val started = checkNotNull(owner.ui.initialReadStartedAt)
+        advanceAndRun(1_000)
+        owner.refresh()
+        advanceAndRun(8_000)
+        assertEquals(started, owner.ui.initialReadStartedAt)
+        advanceUntilIdle()
+        assertEquals(listOf(0L, 9_000L, 18_000L), attempts)
+        assertTrue(owner.ui.readFailed)
+        assertNull(owner.ui.initialReadStartedAt)
+    }
+
+    @Test
+    fun preferenceDenialClearsConfirmationAndDropsPendingRefresh() = runTest {
+        val update = ApiFailure.UpdateRequired(RequiredUpdate("1.0.0"))
+        for (failure in listOf(httpError(401), httpError(403), httpError(404), update)) {
+            val reported = mutableListOf<Exception>()
+            val held = CompletableDeferred<Unit>()
+            var attempts = 0
+            val owner =
+                preference(Setting.Suggestions, onSessionFailure = { reported += it }) {
+                    if (++attempts == 1) ProactivePreference(true, ProactiveStatus.Enabled, false)
+                    else {
+                        held.await()
+                        throw failure
+                    }
+                }
+            runStep { owner.show() }
+            assertTrue(owner.ui.canChoose)
+            runStep { owner.refresh() }
+            advanceAndRun(1_000)
+            owner.refresh()
+            settleAfter { held.complete(Unit) }
+            assertEquals(2, attempts)
+            assertNull(owner.ui.confirmed)
+            assertTrue(owner.ui.hidden)
+            assertEquals(
+                if (failure.isWorkspaceSessionFailure()) listOf(failure) else emptyList(),
+                reported,
+            )
+        }
+    }
 
     @Test
     fun morningLoadsIndependentlyAndSuggestionsWritesBothChannelsFromPartial() =
@@ -416,6 +514,22 @@ class ForYouSourceSettingsTest {
         model.morningBrief.awaitConfirmed(false)
         assertEquals(1, fixture.reads.count { it == "feed-sources" })
     }
+
+    @Test
+    fun lateSourceRowsShareTheAttemptsAlreadyMadeDuringThisVisit() =
+        withProactive({ sourcesReadStatus = 429 }) { api, fixture ->
+            val model = proactiveModel(api)
+            for (source in sources) {
+                model[source].show()
+                model[source].state.first { it.readFailed }
+            }
+            assertEquals(3, fixture.reads.count { it == "feed-sources" })
+
+            fixture.sourcesReadStatus = 200
+            model.refresh()
+            for (source in sources) model[source].awaitConfirmed(true)
+            assertEquals(4, fixture.reads.count { it == "feed-sources" })
+        }
 
     @Test
     fun firstReadExhaustionLeavesTheSourcesUnknownUntilReopen() =
