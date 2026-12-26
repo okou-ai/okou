@@ -128,7 +128,12 @@ fn incomplete_rules(dir: &Path) -> bool {
 
 fn scan_with_walker(root: &Path, max_files: usize) -> Arc<Snapshot> {
     let mut files = Vec::new();
-    let mut truncated = root.ancestors().skip(1).any(incomplete_rules);
+    // WalkBuilder loads ancestor rules from the resolved workspace, which
+    // can have different parents from the link selected in the picker.
+    let mut truncated = match root.canonicalize() {
+        Ok(target) => target.ancestors().skip(1).any(incomplete_rules),
+        Err(_) => true,
+    };
     let walker = ignore::WalkBuilder::new(root)
         .require_git(false)
         .filter_entry(|entry| {
@@ -142,8 +147,9 @@ fn scan_with_walker(root: &Path, max_files: usize) -> Arc<Snapshot> {
             truncated = true;
             continue;
         };
-        // Ignore-file diagnostics are attached to successful directory entries.
-        if !truncated && entry.file_type().is_some_and(|kind| kind.is_dir()) {
+        // The walker enters a symlinked root but reports its type as a link.
+        if !truncated && (entry.depth() == 0 || entry.file_type().is_some_and(|kind| kind.is_dir()))
+        {
             truncated = entry.error().is_some() || incomplete_rules(entry.path());
         }
         if entry.file_type().is_some_and(|kind| kind.is_file())
@@ -319,6 +325,31 @@ mod tests {
             index.search(dir.path(), "中测", 10).await.items,
             vec![item("中文测试.md", "file")]
         );
+    }
+
+    #[tokio::test]
+    async fn linked_workspaces_check_the_rules_used_by_the_walker() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("project");
+        let src = project.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("note"), "").unwrap();
+        std::fs::write(project.join(".ignore"), b"\xff\n").unwrap();
+        let index = Arc::new(WorkspaceFileIndex::default());
+        for (name, target, expected) in [("root", &project, "src/note"), ("nested", &src, "note")] {
+            let link = dir.path().join(name);
+            symlink(target, &link).unwrap();
+            let result = index.search(&link, "note", 10).await;
+            assert_eq!(result.items, [item(expected, "file")]);
+            assert!(result.truncated, "{name}: {result:?}");
+        }
+        let clean = dir.path().join("clean");
+        std::fs::create_dir(&clean).unwrap();
+        let link = project.join("outside");
+        symlink(clean, &link).unwrap();
+        assert!(!index.search(&link, "", 10).await.truncated);
     }
 
     #[tokio::test]

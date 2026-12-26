@@ -715,9 +715,12 @@ grant, so direct reads and writes there return `403 permission_denied`.
     A provider can hide a rule file entirely. Android marks the scan
     incomplete if a listed rule file has an ambiguous name, cannot be read
     as UTF-8 or exceeds the shared 64 KiB budget. This also applies to rules
-    in parent directories. Access denial stops the request. Desktop also
-    honors local Git exclusions. Walker errors and unreadable or malformed
-    project rules mark a scan incomplete even when some files still match.
+    in parent directories. Access denial stops the request. Desktop checks
+    read access to the workspace directory even on a cache hit. It also
+    honors local Git exclusions and checks ancestor rules at the target
+    of a directory link.
+    Walker errors and unreadable or malformed project rules mark a scan
+    incomplete even when some files still match.
   - Snapshots stay in memory for up to five desktop workspaces or two per
     Android host. After 30 seconds desktop refreshes in the background and
     Android rebuilds on the requesting transfer. Android rechecks current

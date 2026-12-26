@@ -61,7 +61,11 @@ pub struct DirectoryBrowser {
 
 impl DirectoryBrowser {
     pub fn new(home: PathBuf) -> Self {
-        Self { home }
+        // HOME may end in a separator. Keep it out of the picker's parent
+        // calculation without resolving symlinks or collapsing "..".
+        Self {
+            home: home.components().collect(),
+        }
     }
 
     pub fn resolve_path(&self, raw: &str) -> Option<PathBuf> {
@@ -140,8 +144,14 @@ mod tests {
         fs::create_dir(dir.path().join(".hidden")).unwrap();
         fs::write(dir.path().join("file.txt"), b"hi").unwrap();
 
-        let browser = DirectoryBrowser::new(dir.path().to_path_buf());
+        let browser = DirectoryBrowser::new(dir.path().join(""));
         let result = browser.list(&browser.resolve_path("~").unwrap()).unwrap();
+        assert_eq!(result["path"], dir.path().to_str().unwrap());
+        assert_eq!(result["homePath"], result["path"]);
+        assert_eq!(
+            result["parentPath"],
+            dir.path().parent().unwrap().to_str().unwrap()
+        );
         let dirs = result.get("directories").and_then(Value::as_array).unwrap();
         let names: Vec<&str> = dirs
             .iter()

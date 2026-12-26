@@ -1288,6 +1288,40 @@ async fn fs_picker_preserves_names_and_distinguishes_missing_from_wrong_kind() {
 }
 
 #[tokio::test]
+async fn fs_search_requires_a_readable_workspace_even_on_a_cache_hit() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let node = start_node().await;
+    let mut client = Client::connect(&node).await;
+    client.hello(&ticket(&["svc:fs"]), "web").await;
+    for warm in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(root.join("note"), "").unwrap();
+        let search = format!(
+            "GET /v1/fs/search?workspace={}&q=note HTTP/1.1\r\n\r\n",
+            root.display()
+        );
+        if warm {
+            let hit = client.http("svc:fs", search.clone()).await;
+            assert!(hit.contains("\"path\":\"note\""), "{hit}");
+        }
+        let original = root.metadata().unwrap().permissions();
+        std::fs::set_permissions(root, std::fs::Permissions::from_mode(0o100)).unwrap();
+        // Privileged test processes can still read a mode 0100 directory.
+        let readable = std::fs::read_dir(root).is_ok();
+        let response = client.http("svc:fs", search).await;
+        std::fs::set_permissions(root, original).unwrap();
+        if readable {
+            assert!(response.contains("\"path\":\"note\""), "{response}");
+        } else {
+            assert!(response.starts_with("HTTP/1.1 403"), "{response}");
+            assert!(response.contains("\"permission_denied\""), "{response}");
+        }
+    }
+}
+
+#[tokio::test]
 async fn fs_write_then_ranged_read_round_trips() {
     let node = start_node().await;
     let dir = tempfile::tempdir().unwrap();

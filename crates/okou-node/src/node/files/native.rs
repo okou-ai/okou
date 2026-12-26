@@ -54,9 +54,13 @@ impl Backend for Native<'_> {
 
     async fn search(self, path: String, query: String, limit: usize) -> Result<Value> {
         let root = self.resolve(&path)?;
-        if !tokio::fs::metadata(&root).await?.is_dir() {
-            return Err(Error::BadRequest("Workspace is not a directory"));
-        }
+        // Stat can succeed after directory read access is revoked. Check the
+        // same access as list before serving even a warm search, without walking it.
+        tokio::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY)
+            .open(&root)
+            .await?;
         let result = self.ctx.fs_index.search(&root, &query, limit).await;
         serde_json::to_value(result).map_err(|err| Error::Internal(err.to_string()))
     }
