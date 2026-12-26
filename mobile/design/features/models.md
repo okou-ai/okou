@@ -135,8 +135,9 @@ provider mark (`OpenAI`, `Anthropic`, `Google`).
     Settings reads the latest snapshot, and each window drops out at its reset
     on the next read.
 - **Usage resets (Codex):** For eligible healthy accounts with `>= 1` remaining
-  reset credit, expose `Reset usage` behind a confirmation dialog naming the
-  single-credit cost and irreversibility. Confirming uses one per-account
+  reset credit, expose `Reset usage` behind a
+  [confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs)
+  naming the single-credit cost and irreversibility. Confirming uses one per-account
   idempotency key across retries so at most one credit is consumed, then
   refreshes account limits.
 
@@ -266,6 +267,9 @@ row, and focus `Subscriptions`). iOS Settings does not currently ship this page.
   light and dark themes, live reset countdowns, weekly-limit propagation,
   `Usage unavailable`, last observation time, authorization expiry/restart flows,
   disconnect confirmation, and idempotent Codex usage reset confirmation.
+- On Android, check Codex resets from Subscriptions, inline cards, and failed
+  replies in light and dark themes. Only the final confirmation uses `Error`.
+  Cancel retains `OnSurface` and spends no credit.
 - On Android, switch input modes during reset confirmation and while the reset
   is pending. Check the return target after cancellation and the last credit.
 - On Android: verify Subscriptions switching spinner, hidden-identity TalkBack

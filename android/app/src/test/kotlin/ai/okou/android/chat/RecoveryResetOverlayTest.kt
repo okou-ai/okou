@@ -149,6 +149,7 @@ internal class RecoveryResetOverlayTest : CodexResetCardFixture() {
             compose.waitForCardText(confirmationCopy)
             onIdle { showPanel.value = false }
             assertMissingThenDisplayed(node(panelResetButton), text(confirmationCopy))
+            assertDestructiveDialogColors("Reset usage and continue", dark = false)
             node(dialogConfirmButton).performClick()
             waitIdle("Recovery reset and continuation submitted") {
                 harness.remote.resets.size == 1 &&
@@ -590,6 +591,7 @@ internal class RecoveryResetOverlayTest : CodexResetCardFixture() {
             renderResetCard(fixture, invalidations = changes)
             tapInReset("Reset usage")
             compose.waitForCardText("This uses one reset credit for $resetIdentity.")
+            assertDestructiveDialogColors("Reset usage", dark = false)
             val replacement = "newest@example.test"
             onIdle {
                 email.set(replacement)
