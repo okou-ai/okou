@@ -182,7 +182,12 @@ provider mark (`OpenAI`, `Anthropic`, `Google`).
     a `TextButton` `Reset usage` row (usable on both active and standby accounts
     without switching; disabled `Resetting…` in the measured slot; no redundant
     success Snackbar; moves focus to the account row if consuming the last
-    credit collapses the block).
+    credit collapses the block). Bind confirmation to the account ID and
+    displayed name, including the absence of a name. Dismiss the dialog and
+    require fresh confirmation if either changes or the account becomes
+    unavailable or ineligible. Recheck both identity and eligibility on submit.
+    A change in the number of remaining credits alone updates the count while
+    the account stays eligible.
 - **iOS:**
   - **Provider headings & cards:** Uses `ChatGPT / Codex`, `Claude Code`, and
     `Google AI` headers, showing the provider header only on the first card of

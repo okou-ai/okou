@@ -170,7 +170,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
 
     private fun showExpiringCredits(
         state: WorkspaceSettingsState,
-        resetAccount: (String) -> Unit = {},
+        resetAccount: (SubItem) -> Unit = {},
         lifecycleOwner: LifecycleOwner? = null,
     ): ColorScheme {
         var colors: ColorScheme? = null
@@ -219,7 +219,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
         val codex = base.copy(subscriptionUsage = usage)
         val state = accountsState(codex)
         val resets = mutableListOf<String>()
-        val colors = showExpiringCredits(state, resetAccount = { resets += it })
+        val colors = showExpiringCredits(state, resetAccount = { resets += it.id })
 
         text("5-hour limit").assertIsDisplayed()
         assertExpiryStyle(colors, warning = true)
@@ -284,9 +284,9 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
         setModelAccounts(
             state = { state.value },
             activateAccount = { activated += it },
-            resetAccount = { id ->
-                resets += id
-                state.value = state.value.copy(resetting = state.value.resetting + id)
+            resetAccount = { reviewed ->
+                resets += reviewed.id
+                state.value = state.value.copy(resetting = state.value.resetting + reviewed.id)
             },
         )
         val resetButton = text("Reset usage")
@@ -318,6 +318,39 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
         val resettingBounds = text("Resetting…").assertIsDisplayed().assertIsNotEnabled().bounds()
         assertEquals(restingBounds.width, resettingBounds.width)
         assertEquals(restingBounds.height, resettingBounds.height)
+    }
+
+    @Test
+    fun resetDialogRequiresFreshConfirmationAfterIdentityChangeOrRemoval() {
+        val original = account()
+        val renamed = original.copy(accountEmail = "new@example.test")
+        val state = mutableStateOf(accountsState(original))
+        val resets = mutableListOf<SubItem>()
+        setModelAccounts(state = { state.value }, resetAccount = { resets += it })
+        val reset = text("Reset usage")
+        val warning = partialText("This can’t be undone.")
+
+        reset.clickAndExpect { warning.assertIsDisplayed() }
+        compose.runOnIdle { state.value = accountsState(renamed) }
+        warning.assertDoesNotExist()
+        compose.runOnIdle { state.value = accountsState(original) }
+        warning.assertDoesNotExist()
+
+        reset.clickAndExpect { warning.assertIsDisplayed() }
+        compose.runOnIdle { state.value = accountsState() }
+        warning.assertDoesNotExist()
+        compose.runOnIdle { state.value = accountsState(renamed) }
+        warning.assertDoesNotExist()
+        assertTrue(resets.isEmpty())
+
+        reset.clickAndExpect { partialText("new@example.test (2 remaining)").assertIsDisplayed() }
+        compose.runOnIdle {
+            state.value = accountsState(renamed.copy(subscriptionResetCredits = 1L))
+        }
+        partialText("new@example.test (1 remaining)").assertIsDisplayed()
+        confirmResetDialog()
+        warning.assertDoesNotExist()
+        assertEquals(listOf(renamed), resets)
     }
 
     @Test
@@ -396,7 +429,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
         compose.withKeyboardInput {
             setModelAccounts(
                 state = { state.value },
-                resetAccount = { id -> state.value = state.value.copy(resetting = setOf(id)) },
+                resetAccount = { state.value = state.value.copy(resetting = setOf(it.id)) },
             )
             val accountRow = text("active@example.test")
             val resetButton = text("Reset usage")
@@ -443,7 +476,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
             var inputMode = InputMode.Keyboard
             setModelAccounts(
                 state = { state.value },
-                resetAccount = { id -> state.value = state.value.copy(resetting = setOf(id)) },
+                resetAccount = { state.value = state.value.copy(resetting = setOf(it.id)) },
                 inputModeManager = testInputModeManager({ inputMode }),
             )
             val reset = text("Reset usage")
@@ -466,13 +499,12 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
             configure = { it.resetCreditsByAccount[SettingsApiFixture.primaryAccount] = 2L },
         ) { fixture, model ->
             val observedOutcomes = CopyOnWriteArrayList<String>()
-            fun primaryCredits() =
-                model.uiState.value.accounts.value
-                    .orEmpty()
-                    .single { it.id == SettingsApiFixture.primaryAccount }
-                    .subscriptionResetCredits
+            fun primaryAccount() =
+                model.uiState.value.accounts.value.orEmpty().single {
+                    it.id == SettingsApiFixture.primaryAccount
+                }
             fun triggerReset(label: String, notice: String, outcome: String) {
-                compose.runOnIdle { model.reset(SettingsApiFixture.primaryAccount) }
+                compose.runOnIdle { model.reset(primaryAccount()) }
                 waitMainIdle(label) { nodeCount(hasText(notice)) == 1 }
                 observedOutcomes += outcome
             }
@@ -511,13 +543,15 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
             fixture.resetOutcome = "noCredit"
             fixture.resetCreditsByAccount[SettingsApiFixture.primaryAccount] = 0L
             triggerReset("No credit snackbar", "No reset credits available.", "noCredit")
-            awaitSettled("No credit settled") { primaryCredits() == 0L }
+            awaitSettled("No credit settled") { primaryAccount().subscriptionResetCredits == 0L }
             fixture.resetCreditsByAccount[SettingsApiFixture.primaryAccount] = 2L
             compose.runOnIdle {
                 model.visible(null)
                 model.visible(SettingsDestination.ModelAccounts)
             }
-            waitMainIdle("Accounts reloaded with credits") { primaryCredits() == 2L }
+            waitMainIdle("Accounts reloaded with credits") {
+                primaryAccount().subscriptionResetCredits == 2L
+            }
             fixture.resetStatus = 500
             triggerReset("Failed reset snackbar", "Couldn’t reset usage.", "failed")
             assertEquals(listOf("nothingToReset", "noCredit", "failed"), observedOutcomes)
@@ -850,7 +884,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
     private fun TestModelAccounts(
         state: WorkspaceSettingsState,
         activateAccount: (String) -> Unit = {},
-        resetAccount: (String) -> Unit = {},
+        resetAccount: (SubItem) -> Unit = {},
         nowMillis: () -> Long = { fixedNowMillis },
     ) =
         ModelAccounts(
@@ -867,7 +901,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
         dark: () -> Boolean = { false },
         nowMillis: () -> Long = { fixedNowMillis },
         activateAccount: (String) -> Unit = {},
-        resetAccount: (String) -> Unit = {},
+        resetAccount: (SubItem) -> Unit = {},
         onColors: ((ColorScheme) -> Unit)? = null,
         inputModeManager: InputModeManager? = null,
         lifecycleOwner: LifecycleOwner? = null,

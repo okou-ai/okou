@@ -789,9 +789,10 @@ class WorkspaceSettingsModel(
         job.start()
     }
 
-    fun reset(accountId: String) {
+    fun reset(reviewed: ModelAccountSubscription) {
         val state = mutable.value
-        val account = state.accounts.value?.find { it.id == accountId } ?: return
+        val account = state.accounts.value?.find { it.matchesReviewedAccount(reviewed) } ?: return
+        val accountId = account.id
         val provider = account.provider ?: return
         val baselineCredits = account.availableResetCredits() ?: return
         if (
