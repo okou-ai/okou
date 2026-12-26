@@ -1,8 +1,15 @@
 package ai.okou.android.api.generated.workflows
 
 import ai.okou.android.api.generated.CanonicalOptional
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -70,6 +77,67 @@ class WorkflowsApiModelsTest {
         val gmailVariant = gmail as WorkflowAutomationVariant3
         assertEquals(WorkflowAutomationVariant3EventType.GMAIL_NEW_MESSAGE, gmailVariant.eventType)
         assertEquals("Release", gmailVariant.eventConfig.match?.subject?.contains)
+    }
+
+    @Test
+    fun webhookRequiresSharedAndEventFieldsEvenWhenNullable() {
+        val webhook =
+            json.decodeFromString<JsonObject>(
+                """
+                {
+                  "id": "rule-webhook",
+                  "ownerUserId": "user-1",
+                  "enabled": true,
+                  "chatThreadId": null,
+                  "nextRunAt": null,
+                  "lastRunAt": null,
+                  "official": null,
+                  "kind": "event",
+                  "eventType": "webhook-received",
+                  "eventConfig": {
+                    "provider": "webhook",
+                    "event": "received",
+                    "auth": { "mode": "hmac-sha256" }
+                  },
+                  "schedule": null,
+                  "scheduleSummary": null,
+                  "secretLastFour": "1234",
+                  "lastReceivedAt": null
+                }
+                """,
+            )
+        val rule = json.decodeFromJsonElement<WorkflowAutomation>(webhook)
+        assertEquals("1234", (rule as WorkflowAutomationVariant19).secretLastFour)
+        assertEquals(webhook, json.encodeToJsonElement<WorkflowAutomation>(rule))
+
+        for (invalid in
+            listOf(
+                webhook - "lastRunAt",
+                webhook - "schedule",
+                webhook - "eventConfig",
+                webhook - "secretLastFour",
+                webhook - "lastReceivedAt",
+                webhook + ("enabled" to JsonNull),
+                webhook + ("eventType" to JsonPrimitive("unknown")),
+            )) {
+            assertThrows(SerializationException::class.java) {
+                val _ = json.decodeFromJsonElement<WorkflowAutomation>(JsonObject(invalid))
+            }
+        }
+    }
+
+    @Test
+    fun automationUpdateRejectsMatchingBothScheduleAndEvent() {
+        val payload =
+            """
+            {
+              "schedule": { "type": "cron", "cronExpression": "0 9 * * *", "timezone": "UTC" },
+              "eventConfig": { "provider": "gmail", "event": "new_message" }
+            }
+            """
+        assertThrows(SerializationException::class.java) {
+            val _ = json.decodeFromString<UpdateWorkflowAutomationRequest>(payload)
+        }
     }
 
     @Test

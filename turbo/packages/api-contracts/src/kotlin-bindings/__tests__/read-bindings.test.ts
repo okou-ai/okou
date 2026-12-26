@@ -143,12 +143,35 @@ describe("selected Kotlin chat readers", () => {
         ]),
       },
     ]);
-    expect(source).toContain("val matches = listOf(");
     expect(source).toContain("matches.count { it } != 1");
     expect(source).toContain(
       "encoder.encodeSerializableValue(FixtureVariant1.serializer(), value)",
     );
     expect(source).not.toContain("PolymorphicSerializer");
+  });
+
+  it("checks shared required keys once when selecting by compound tags", () => {
+    const common = { id: string(), lastRunAt: string().nullable() };
+    const source = renderKotlinTypes([
+      {
+        name: "Rule",
+        direction: "output",
+        schema: union([
+          object({ ...common, kind: literal("schedule") }),
+          object({ ...common, kind: literal("event"), event: literal("chat") }),
+          object({
+            ...common,
+            kind: literal("event"),
+            event: literal("webhook"),
+            lastReceivedAt: string().nullable(),
+          }),
+        ]),
+      },
+    ]);
+    expect(source.match(/value\.containsKey\("id"\)/gu)).toHaveLength(1);
+    expect(source.match(/value\.containsKey\("lastRunAt"\)/gu)).toHaveLength(1);
+    expect(source).toContain('value.containsKey("lastReceivedAt")');
+    expect(source).toContain("matches.count { it } != 1");
   });
 
   it("omits the Retrofit Query import for an empty query object", () => {
