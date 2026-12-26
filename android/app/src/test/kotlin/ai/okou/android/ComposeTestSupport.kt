@@ -341,7 +341,7 @@ internal fun ComposeRuleFixture.waitMainIdle(
     }
 
 internal fun ComposeRuleFixture.waitMainNode(
-    matcher: SemanticsMatcher,
+    matcher: Matcher,
     timeoutMillis: Long = 10_000,
 ) = waitMainIdle(timeoutMillis) { hasAny(matcher) }
 

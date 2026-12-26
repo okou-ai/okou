@@ -81,6 +81,11 @@ class CheckAppTestShardingTest(unittest.TestCase):
                         "import org.junit.Test\n\n"
                         "class ImportCallerTest { @Test fun c() { SharedFixture() } }\n"
                     ),
+                    "src/test/kotlin/ai/okou/android/other/QualifiedCallerTest.kt": (
+                        "package ai.okou.android.other\n\n"
+                        "import org.junit.Test\n\n"
+                        "class QualifiedCallerTest { @Test fun d() { ai.okou.android.SharedFixture() } }\n"
+                    ),
                 },
             )
             errors, _ = MOD.check_static(app_dir)
@@ -88,6 +93,7 @@ class CheckAppTestShardingTest(unittest.TestCase):
             self.assertIn("SamePkgCallerTest.kt", joined)
             self.assertIn("sharedFn", joined)
             self.assertIn("ImportCallerTest.kt", joined)
+            self.assertIn("QualifiedCallerTest.kt", joined)
             self.assertIn("SharedFixture", joined)
 
     def test_ignores_private_declarations_and_comments_and_strings(self) -> None:
@@ -269,6 +275,21 @@ class CheckAppTestShardingTest(unittest.TestCase):
             )
             errors_dtd, _ = MOD.verify_junit_shards(app_dir, [s0, s1])
             self.assertTrue(any("DTD" in e for e in errors_dtd))
+
+            # Malformed XML rejected cleanly
+            (s1 / "TEST-two.xml").write_text("<testsuite><unclosed>", encoding="utf-8")
+            errors_bad_xml, _ = MOD.verify_junit_shards(app_dir, [s0, s1])
+            self.assertTrue(any("Malformed JVM JUnit report" in e for e in errors_bad_xml))
+
+            # Missing classname/name rejected cleanly
+            (s1 / "TEST-two.xml").write_text(
+                '<testsuite name="ai.okou.android.TwoTest" tests="1">'
+                '<testcase time="0.1"/>'
+                "</testsuite>",
+                encoding="utf-8",
+            )
+            errors_missing_attr, _ = MOD.verify_junit_shards(app_dir, [s0, s1])
+            self.assertTrue(any("missing classname or name" in e for e in errors_missing_attr))
 
 
 if __name__ == "__main__":

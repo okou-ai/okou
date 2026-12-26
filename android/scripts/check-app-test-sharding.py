@@ -575,6 +575,7 @@ def check_static(app_dir: Path) -> tuple[list[str], str]:
         body_toks = src.tokens[src.body_start_idx :]
         body_idents = {t.text for t in body_toks if t.kind == "IDENT"}
         bare_idents: set[str] = set()
+        qualified_chains: set[str] = set()
         for bi, tok in enumerate(body_toks):
             if tok.kind == "IDENT":
                 prev_t = body_toks[bi - 1].text if bi > 0 else ""
@@ -583,18 +584,30 @@ def check_static(app_dir: Path) -> tuple[list[str], str]:
                     prev_t in ("val", "var") or (next_t == "=" and prev_t in ("(", ","))
                 ):
                     bare_idents.add(tok.text)
+                if prev_t != "." and next_t == ".":
+                    parts = [tok.text]
+                    ci = bi + 1
+                    while (
+                        ci + 1 < len(body_toks)
+                        and body_toks[ci].text == "."
+                        and body_toks[ci + 1].kind == "IDENT"
+                    ):
+                        parts.append(body_toks[ci + 1].text)
+                        qualified_chains.add(".".join(parts))
+                        ci += 2
 
         for (tgt_pkg, name), owners in sorted(non_priv_test_decls.items()):
             fqn = f"{tgt_pkg}.{name}" if tgt_pkg else name
             explicit_imp = (fqn in imported_fqns) or any(
                 imp.startswith(fqn + ".") for imp in imported_fqns
             )
+            qualified_ref = bool(tgt_pkg) and fqn in qualified_chains
             in_scope = (src.pkg == tgt_pkg) or (tgt_pkg in wildcard_pkgs)
             for tgt_path, kind, decl_line in owners:
                 if tgt_path == src_path:
                     continue
                 referenced = False
-                if explicit_imp:
+                if explicit_imp or qualified_ref:
                     referenced = True
                 elif in_scope and name not in src_decl_names:
                     if kind in ("fun", "val", "var"):
@@ -676,8 +689,12 @@ def _read_shard_junit(directory: Path) -> tuple[dict[str, float], dict[str, int]
 
         def start_element(name: str, attributes: dict[str, str]) -> None:
             if name == "testcase":
-                cls = attributes["classname"]
-                case_name = attributes["name"]
+                cls = attributes.get("classname")
+                case_name = attributes.get("name")
+                if not cls or not case_name:
+                    raise ValueError(
+                        f"JVM testcase in {report.name} ({directory}) is missing classname or name"
+                    )
                 identity = (cls, case_name)
                 if identity in seen_cases:
                     raise ValueError(f"Duplicate JVM test case {identity} in {directory}")
@@ -699,8 +716,13 @@ def _read_shard_junit(directory: Path) -> tuple[dict[str, float], dict[str, int]
         parser.StartDoctypeDeclHandler = reject_declaration
         parser.EntityDeclHandler = reject_declaration
         parser.ExternalEntityRefHandler = reject_declaration
-        with report.open("rb") as stream:
-            parser.ParseFile(stream)
+        try:
+            with report.open("rb") as stream:
+                parser.ParseFile(stream)
+        except expat.ExpatError as exc:
+            raise ValueError(
+                f"Malformed JVM JUnit report {report.name} in {directory}: {exc}"
+            ) from exc
 
     total_cases = sum(class_cases.values())
     if total_cases == 0:

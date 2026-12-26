@@ -1,8 +1,8 @@
 package ai.okou.android.entry
 
-import ai.okou.android.api.generated.ConfirmedProject
 import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.chat.testConfirmedChat
+import ai.okou.android.chat.ConfirmedProject
+import ai.okou.android.testConfirmedChat
 
 internal val homeSurfaceIdentity =
     WorkspaceIdentity("https://api.okou.test", "user-a", "session-a", "org-a")

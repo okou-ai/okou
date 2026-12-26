@@ -222,6 +222,7 @@ android {
 
 val shardIndex = debugUnitTestShardIndex.orNull
 val shardCount = debugUnitTestShardCount.orNull
+
 if (shardIndex != null || shardCount != null) {
     require(
         shardIndex != null &&

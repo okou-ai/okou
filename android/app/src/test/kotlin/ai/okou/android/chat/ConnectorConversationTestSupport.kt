@@ -20,6 +20,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.*
@@ -61,7 +62,7 @@ internal class ConnectorConversationFixture(
     fun renderConversation(
         send: (SendRequestVariant1) -> AcceptedInput = { error("No callback") },
         invalidations: Flow<ChatChanges> = emptyFlow(),
-        history: StateFlow<ConversationUiState>? = null,
+        history: StateFlow<UiState>? = null,
         dark: Boolean = false,
         lifecycleOwner: LifecycleOwner = rule.activity,
         content: @Composable () -> Unit,
@@ -74,7 +75,7 @@ internal class ConnectorConversationFixture(
         val cards =
             models.create("cards") {
                 val overlays = ConversationCardOverlaySlot()
-                val overlay = ConversationConnectorAuthorization(auth, overlays)
+                val overlay = Authorization(auth, overlays)
                 ConversationActionCards.forTesting(invalidations, overlays) { scope ->
                     val continuation = ChatActionContinuation(composer, history)
                     val connectorCardStores =
@@ -98,7 +99,7 @@ internal class ConnectorConversationFixture(
     fun renderCard(
         block: Block.Connector,
         invalidations: Flow<ChatChanges> = emptyFlow(),
-        history: StateFlow<ConversationUiState>? = null,
+        history: StateFlow<UiState>? = null,
         dark: Boolean = false,
         send: (SendRequestVariant1) -> AcceptedInput = { error("No callback") },
     ) {

@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.api.generated.*
 import ai.okou.android.auth.*
 import ai.okou.android.chat.*
 import androidx.compose.animation.core.updateTransition

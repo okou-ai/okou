@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.api.*
 import ai.okou.android.api.generated.*
 import ai.okou.android.auth.*
+import ai.okou.android.auth.scopeHash
 import ai.okou.android.chat.*
 import ai.okou.android.preferences.*
 import ai.okou.android.settings.*
