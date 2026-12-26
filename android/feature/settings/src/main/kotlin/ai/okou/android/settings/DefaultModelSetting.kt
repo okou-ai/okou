@@ -194,6 +194,14 @@ enum class ModelPickerPage {
     Models,
 }
 
+enum class ModelSpeed {
+    Standard,
+    Fast,
+    Ultrafast,
+}
+
+private val SelectableModelSpeeds = listOf(ModelSpeed.Standard, ModelSpeed.Fast)
+
 @Composable
 fun ModelPickerSheet(
     title: String,
@@ -241,7 +249,7 @@ fun ModelPickerSheet(
             choices = choices,
             selectedId = selectedId,
             effort = effort,
-            fast = fast,
+            speed = if (fast) ModelSpeed.Fast else ModelSpeed.Standard,
             select = select,
             selectEffort = selectEffort,
             selectFast = selectFast,
@@ -265,7 +273,7 @@ fun ModelPickerContent(
     choices: List<DefaultModelChoice>?,
     selectedId: String?,
     effort: ModelEffort?,
-    fast: Boolean,
+    speed: ModelSpeed,
     select: (String?) -> Unit,
     selectEffort: (ModelEffort) -> Unit,
     selectFast: (Boolean) -> Unit,
@@ -294,7 +302,7 @@ fun ModelPickerContent(
                 choices.firstOrNull { it.id == selectedId },
                 selectedId,
                 effort,
-                fast,
+                speed,
                 selectionKnown,
                 openModels = { openPage(ModelPickerPage.Models) },
                 selectEffort = {
@@ -323,7 +331,7 @@ private fun ModelForm(
     selected: DefaultModelChoice?,
     selectedId: String?,
     effort: ModelEffort?,
-    fast: Boolean,
+    speed: ModelSpeed,
     selectionKnown: Boolean,
     openModels: () -> Unit,
     selectEffort: (ModelEffort) -> Unit,
@@ -392,15 +400,10 @@ private fun ModelForm(
             SettingsDivider(startInset = OkouListDefaults.DividerInset)
             OkouValuePicker(
                 label = stringResource(R.string.settings_model_speed),
-                options = listOf(false, true),
-                selected = fast,
-                optionLabel = {
-                    stringResource(
-                        if (it) R.string.settings_model_speed_fast
-                        else R.string.settings_model_speed_standard,
-                    )
-                },
-                onSelect = selectFast,
+                options = SelectableModelSpeeds,
+                selected = speed,
+                optionLabel = { stringResource(it.title) },
+                onSelect = { selectFast(it == ModelSpeed.Fast) },
                 modifier =
                     Modifier.onFocusChanged { speedFocused = it.isFocused }
                         .testTag("chat-model-speed"),
@@ -515,4 +518,12 @@ private val ModelEffort.title: Int
             ModelEffort.MAX -> R.string.settings_model_effort_max
             ModelEffort.ULTRA,
             ModelEffort.ULTRACODE -> R.string.settings_model_effort_ultra
+        }
+
+private val ModelSpeed.title: Int
+    get() =
+        when (this) {
+            ModelSpeed.Standard -> R.string.settings_model_speed_standard
+            ModelSpeed.Fast -> R.string.settings_model_speed_fast
+            ModelSpeed.Ultrafast -> R.string.settings_model_speed_ultrafast
         }

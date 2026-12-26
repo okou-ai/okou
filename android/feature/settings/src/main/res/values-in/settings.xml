@@ -314,4 +314,5 @@
     <string name="settings_model_speed">Kecepatan</string>
     <string name="settings_model_speed_standard">Standar</string>
     <string name="settings_model_speed_fast">Cepat</string>
+    <string name="settings_model_speed_ultrafast">Supercepat</string>
 </resources>

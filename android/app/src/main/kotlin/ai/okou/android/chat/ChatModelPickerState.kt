@@ -12,6 +12,7 @@ import ai.okou.android.settings.ModelEffort
 import ai.okou.android.settings.ModelPickerContent
 import ai.okou.android.settings.ModelPickerPage
 import ai.okou.android.settings.ModelProvider
+import ai.okou.android.settings.ModelSpeed
 import ai.okou.android.settings.modelProviderIcon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
@@ -40,11 +41,33 @@ internal class ChatModelPickerState(
     draftEditable: Boolean,
 ) {
     private val thread = conversation?.confirmed?.withModelEdits(conversation.edits)
+    val draftSelection = if (thread == null) draft ?: defaults.draftDefaults() else null
     val tier = thread?.serviceTier
-    val selection = thread?.modelSelection() ?: draft ?: defaults.draftDefaults()
     private val catalog = defaults.options
-    val selectedId = catalog?.resolve(selection.model) ?: selection.model
+    private val rawSelectedId =
+        if (thread != null) thread.selectedModel.takeUnless(::isAutoDefaultModel)
+        else draftSelection?.model
+    val selectedId = catalog?.resolve(rawSelectedId) ?: rawSelectedId
     val choice = catalog?.choices?.firstOrNull { it.id == selectedId }
+    val effort = choice?.let { model ->
+        if (thread != null) {
+            val saved = thread.modelSettings?.get(model.id)?.effort?.name
+            model.efforts.firstOrNull { it.name == saved } ?: model.defaultEffort
+        } else {
+            draftSelection?.effortFor(model)
+        }
+    }
+    val speed =
+        when {
+            thread != null ->
+                when (tier) {
+                    ChatArchiveChatThreadsItemServiceTier.ULTRAFAST -> ModelSpeed.Ultrafast
+                    ChatArchiveChatThreadsItemServiceTier.PRIORITY -> ModelSpeed.Fast
+                    null -> ModelSpeed.Standard
+                }
+            draftSelection?.fast == true && choice?.fastMultiplier != null -> ModelSpeed.Fast
+            else -> ModelSpeed.Standard
+        }
 
     // A confirmed "auto" and an unread preference both resolve to a null picker ID.
     val selectionKnown =
@@ -81,18 +104,6 @@ internal class ChatModelPickerState(
             }
             ?: stringResource(SettingsR.string.settings_auto_model)
 }
-
-private fun ConfirmedChat.modelSelection() =
-    DraftModelSelection(
-        selectedModel.takeUnless(::isAutoDefaultModel),
-        modelSettings
-            .orEmpty()
-            .mapNotNull { (id, settings) ->
-                settings.effort?.let { id to CreateThreadRequestReasoningEffort.valueOf(it.name) }
-            }
-            .toMap(),
-        fast = serviceTier == ChatArchiveChatThreadsItemServiceTier.PRIORITY,
-    )
 
 @Composable
 internal fun rememberDraftModelSelection(
@@ -287,15 +298,14 @@ private fun ChatOptionsModelPage(
     val selectedId = picker.selectedId
     val choice = picker.choice
     val modelChoices = picker.choices
-    val selection = picker.selection
     ModelPickerContent(
         page = page,
         openPage = openPage,
         choices = modelChoices,
         selectedId = selectedId,
         selectionKnown = picker.selectionKnown,
-        effort = choice?.let { selection.effortFor(it) },
-        fast = selection.fast && choice?.fastMultiplier != null,
+        effort = picker.effort,
+        speed = picker.speed,
         select = { id ->
             val selectedChoice = modelChoices?.firstOrNull { it.id == id && it.canSelect }
             if (id == null || selectedChoice != null) {
@@ -309,22 +319,21 @@ private fun ChatOptionsModelPage(
                             selectingModel = true,
                         )
                 } else {
+                    val draft = checkNotNull(picker.draftSelection)
                     val next =
                         selectedChoice?.let {
-                            selection.withModel(it, fast = id == selectedId && selection.fast)
-                        } ?: selection.copy(model = null, fast = false)
+                            draft.withModel(it, fast = id == selectedId && draft.fast)
+                        } ?: draft.copy(model = null, fast = false)
                     composer.editDraftModel(target, next)
                 }
             }
         },
         selectEffort = { effort ->
             if (choice != null && effort in choice.efforts) {
-                if (conversationModel == null)
-                    composer.editDraftModel(
-                        target,
-                        selection.withModel(choice, selection.fast, effort),
-                    )
-                else if (effort != selection.effortFor(choice)) {
+                if (conversationModel == null) {
+                    val draft = checkNotNull(picker.draftSelection)
+                    composer.editDraftModel(target, draft.withModel(choice, draft.fast, effort))
+                } else if (effort != picker.effort) {
                     val preserveServerTier =
                         when (picker.tier) {
                             ChatArchiveChatThreadsItemServiceTier.ULTRAFAST ->
@@ -345,15 +354,20 @@ private fun ChatOptionsModelPage(
         },
         selectFast = { enabled ->
             if (choice?.fastMultiplier != null) {
-                if (conversationModel == null)
-                    composer.editDraftModel(target, selection.withModel(choice, fast = enabled))
-                else if (enabled != selection.fast)
-                    conversationModel.chats.saveConversationModel(
-                        conversationModel.confirmed.id,
-                        choice.id,
-                        null,
-                        enabled,
-                    )
+                if (conversationModel == null) {
+                    val draft = checkNotNull(picker.draftSelection)
+                    composer.editDraftModel(target, draft.withModel(choice, fast = enabled))
+                } else {
+                    val nextTier =
+                        if (enabled) ChatArchiveChatThreadsItemServiceTier.PRIORITY else null
+                    if (nextTier != picker.tier)
+                        conversationModel.chats.saveConversationModel(
+                            conversationModel.confirmed.id,
+                            choice.id,
+                            null,
+                            enabled,
+                        )
+                }
             }
         },
         focusedModel = focusedModel,

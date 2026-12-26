@@ -509,7 +509,10 @@ future new chats; running tasks retain their launch settings.
   and Okou's models first, then provider sections under their marks, with a
   check on the chosen model); picking returns to Page 1. Each choice applies
   optimistically and saves immediately without blocking `Send` (preserving
-  compatible speed tiers including `Ultrafast` selected elsewhere). While
+  compatible speed tiers including `Ultrafast` selected elsewhere; when an
+  existing chat uses `Ultrafast` and `Speed` is shown, the row displays
+  `Ultrafast` with neither `Standard` nor `Fast` checked so choosing either
+  option sends an explicit speed update). While
   drafts or defaults are unknown, hide the model mark without guessing; while
   first send or list sync is pending, show known selections disabled without
   reverting overrides. If catalog reads fail with no catalog, keep `Model`

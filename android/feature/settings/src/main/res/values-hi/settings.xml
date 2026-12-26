@@ -316,4 +316,5 @@
     <string name="settings_model_speed">गति</string>
     <string name="settings_model_speed_standard">मानक</string>
     <string name="settings_model_speed_fast">तेज़</string>
+    <string name="settings_model_speed_ultrafast">बेहद तेज़</string>
 </resources>

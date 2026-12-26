@@ -316,4 +316,5 @@
     <string name="settings_model_speed">Geschwindigkeit</string>
     <string name="settings_model_speed_standard">Standard</string>
     <string name="settings_model_speed_fast">Schnell</string>
+    <string name="settings_model_speed_ultrafast">Ultraschnell</string>
 </resources>
