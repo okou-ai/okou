@@ -236,51 +236,42 @@ fun ArtifactOverflowMenu(
 }
 
 @Composable
-private fun ArtifactLinkActions.menuItems(): List<WorkspaceMenuItem> {
+private fun ArtifactLinkActions.menuItems(): List<WorkspaceMenuItem> = buildList {
     val link = state.usable
     if (link != null)
-        return buildList {
-            add(
-                WorkspaceMenuItem(
-                    stringResource(UiR.string.okou_copy_link),
-                    UiR.drawable.okou_ic_content_copy,
-                    onClick = copy,
-                ),
-            )
-            if (link.audience != ArtifactAudience.PRIVATE || openWebsiteLink != null)
-                add(
-                    WorkspaceMenuItem(
-                        stringResource(UiR.string.okou_share_link),
-                        UiR.drawable.okou_ic_share,
-                        onClick = openWebsiteLink ?: share,
-                    ),
-                )
-            if (link.canManage)
-                add(
-                    WorkspaceMenuItem(
-                        stringResource(UiR.string.okou_manage_access),
-                        UiR.drawable.okou_ic_settings,
-                        onClick = manage,
-                    ),
-                )
-        }
-    val feedback =
-        when (state.phase) {
-            ArtifactLinkPhase.Idle,
-            ArtifactLinkPhase.Loading -> R.string.artifact_link_loading
-            ArtifactLinkPhase.Unavailable -> UiR.string.okou_link_unavailable
-            ArtifactLinkPhase.ReadFailed -> R.string.artifact_link_load_failed
-            else -> UiR.string.settings_saving
-        }
-    return buildList {
-        if (openWebsiteLink != null)
-            add(
-                WorkspaceMenuItem(
-                    stringResource(UiR.string.okou_share_link),
-                    UiR.drawable.okou_ic_share,
-                    onClick = openWebsiteLink,
-                ),
-            )
+        add(
+            WorkspaceMenuItem(
+                stringResource(UiR.string.okou_copy_link),
+                UiR.drawable.okou_ic_content_copy,
+                onClick = copy,
+            ),
+        )
+    if (openWebsiteLink != null || (link != null && link.audience != ArtifactAudience.PRIVATE))
+        add(
+            WorkspaceMenuItem(
+                stringResource(UiR.string.okou_share_link),
+                UiR.drawable.okou_ic_share,
+                onClick = openWebsiteLink ?: share,
+            ),
+        )
+    if (state.canEdit)
+        add(
+            WorkspaceMenuItem(
+                stringResource(UiR.string.okou_manage_access),
+                UiR.drawable.okou_ic_settings,
+                onClick = manage,
+            ),
+        )
+    if (link == null) {
+        val feedback =
+            when (state.phase) {
+                ArtifactLinkPhase.Idle,
+                ArtifactLinkPhase.Loading -> R.string.artifact_link_loading
+                ArtifactLinkPhase.Unavailable -> UiR.string.okou_link_unavailable
+                ArtifactLinkPhase.ReadFailed -> R.string.artifact_link_load_failed
+                ArtifactLinkPhase.Saving -> UiR.string.settings_saving
+                else -> UiR.string.okou_link_save_failed
+            }
         add(WorkspaceMenuItem(stringResource(feedback), enabled = false, onClick = {}))
     }
 }
