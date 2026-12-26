@@ -49,13 +49,10 @@ internal class ForYouRestorationRootTest : ForYouRootFixture() {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w1200dp-h800dp")
-    fun twoPaneRecreationRestoresLastOpenedCardAndDirectionEditorState() {
+    @Config(qualifiers = "en-rUS-w900dp-h600dp")
+    fun twoPaneRecreationRestoresDirectionEditorStateAcrossRouteSwitch() {
         openFeed()
-        handleLater()
-        awaitCardTitle(NEXT_SUGGESTION_TITLE)
-
-        openDirectionEditor(destination = null)
+        openDirectionEditor()
         val draft = "Two-pane direction note"
         val selection = TextRange(8)
         input.performTextInput(draft)
@@ -68,19 +65,34 @@ internal class ForYouRestorationRootTest : ForYouRootFixture() {
         recreate()
         awaitTagNode("chat_$CHAT_PERSONAL").assertIsDisplayed()
         awaitTagNode("for_you_entry").performClick()
-        awaitCardTitle(NEXT_SUGGESTION_TITLE)
-        compose.waitUntil(10_000) { input.fetchSemanticsNodeOrNull() != null }
+        awaitDestination("Personal chat")
         compose.waitForIdle()
         input.assertTextContains(draft)
         assertEquals(selection, input.selectionRange())
         tag("chat_list").assertIsDisplayed()
+    }
 
+    @Test
+    @Config(qualifiers = "en-rUS-w900dp-h600dp")
+    fun twoPaneProcessDeathRestoresLastOpenedNonFirstCard() {
+        feed.creditReminderDays = 1
+        openFeed()
+        handleLater()
+        val reminderTitle = label(R.string.for_you_credit_expiry_last_day)
+        awaitText(reminderTitle)
+        // Wait until the refreshed deck puts NEXT_SUGGESTION first and EXPIRING_CREDITS second so
+        // only saved lastCardId can restore EXPIRING_CREDITS when ForYouModel starts fresh.
+        compose.waitUntil(10_000) {
+            compose.runOnIdle { forYouModel().state.value.cards?.map { it.id } } ==
+                listOf(NEXT_SUGGESTION, EXPIRING_CREDITS, PAUSED_AUTOMATION)
+        }
+
+        val previousModel = onIdle { forYouModel() }
+        onIdle { compose.activity.viewModelStore.clear() }
         recreate()
-        awaitCardTitle(NEXT_SUGGESTION_TITLE)
-        compose.waitUntil(10_000) { input.fetchSemanticsNodeOrNull() != null }
-        compose.waitForIdle()
-        input.assertTextContains(draft)
-        assertEquals(selection, input.selectionRange())
+        awaitText(reminderTitle)
+        onIdle { assertNotSame(previousModel, forYouModel()) }
+        unmergedText(NEXT_SUGGESTION_TITLE).assertDoesNotExist()
         tag("chat_list").assertIsDisplayed()
     }
 }
