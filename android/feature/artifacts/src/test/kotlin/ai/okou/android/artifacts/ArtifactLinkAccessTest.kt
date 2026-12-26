@@ -449,6 +449,55 @@ class ArtifactLinkAccessTest {
     }
 
     @Test
+    fun lostSiteSaveResponseBlocksCachedAndPendingLinksUntilFreshVisibility() = runTest {
+        ArtifactsTestApi().use { api ->
+            val id = artifactId(121)
+            val address = "https://launch.example.com/"
+            val published = AtomicBoolean()
+            val gate = LatchGate()
+            api.onPath("/api/host/sites/fixture/url") { siteUrlResponse(id) }
+            api.onPath("/api/host/sites/alias/url") {
+                gate.hold(5)
+                siteUrlResponse(id, "alias")
+            }
+            api.onVisibility(id) { request ->
+                when {
+                    request.method == "PATCH" -> {
+                        published.set(true)
+                        MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+                    }
+                    published.get() -> sitePolicy(id, "public", "viewer", address)
+                    else -> sitePolicy(id, "private", "viewer", address)
+                }
+            }
+            val cache = ArtifactLinkCache(api.artifacts.links, backgroundScope, {})
+            val catalog = cache.catalogSite(id, id)
+            val favorite = cache.editor(ArtifactLinkSource.SiteAlias("fixture", id, id))
+            val pending = cache.editor(ArtifactLinkSource.SiteAlias("alias", id, id))
+            favorite.refreshReady()
+            favorite.select(ArtifactAudience.ORGANIZATION)
+            favorite.selectRole(ArtifactAudienceRole.EDITOR)
+            val draft = favorite.state.value.draft
+            releaseLatches(gate.release) {
+                startRefresh(pending, gate)
+                assertEquals(ArtifactAudience.PRIVATE, catalog.refreshReady().usable?.audience)
+                catalog.select(ArtifactAudience.PUBLIC)
+                catalog.save()
+                assertTrue(catalog.state.first { !it.busy }.accessUnconfirmed)
+                assertNull(favorite.state.value.usable)
+                assertEquals(draft, favorite.state.value.draft)
+
+                gate.release.countDown()
+                val resolved = pending.state.first { it.phase != ArtifactLinkPhase.Loading }
+                assertEquals(ArtifactAudience.PUBLIC, resolved.usable?.audience)
+                val refreshed = favorite.refreshReady()
+                assertEquals(ArtifactAudience.PUBLIC, refreshed.usable?.audience)
+                assertEquals(draft, refreshed.draft)
+            }
+        }
+    }
+
+    @Test
     fun linkEditorCacheReusesEvictsLeastRecentlyUsedAndInvalidatesOnDenial() =
         withArtifactCatalogModel { api, model, _ ->
             val blockedReadGate = LatchGate()
