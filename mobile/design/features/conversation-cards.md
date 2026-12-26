@@ -359,15 +359,29 @@ progress tracking, foreground/policy refresh, and explicit continuation.
     and waits for user action; tapping `Connect` only opens the panel; explicit
     reconnects stay bound to the requested account. Manual secret fields clear
     in memory on dismissal.
-  - Firewall batch entries must all be valid (any malformed entry renders the
-    batch `Action unavailable`), use the `244dp` anchored duration menu (stacking
-    selected value below label in narrow/large-text layouts), keep duration
-    editable until the first group saves, show local expiry for active grants,
-    disable confirm during policy refreshes, close to `Action unavailable` if a
-    target connector disappears, show `Request saved` for follow-up-free
-    requests while all decisions match, apply only outstanding decisions, and
-    preserve recorded message outcomes across chat switches even when a card is
-    temporarily unavailable.
+  - **Single and batch firewall permissions**
+    - When a change is needed, the button matches the request (`Allow` or
+      `Deny` for a single permission, `Allow` for a batch). Confirmation saves
+      only outstanding changes. If the request includes a follow-up, that
+      same tap sends it once all requested decisions are in effect.
+    - If all decisions already match and a follow-up is requested, tapping
+      `Continue` sends the message without changing permissions.
+    - Without a follow-up, no message is sent. A successful save shows
+      `Request saved` while all decisions match. An already satisfied request
+      shows `Already allowed` or `Already denied` with `Done`.
+    - If policy changes during a save, recheck permissions before sending.
+      After a failed send, `Continue` rechecks permissions and retries only
+      the message if all decisions still match. In either case, a failed
+      check blocks sending. If a previously satisfied decision no longer
+      matches after revocation or expiry, require fresh review.
+    - Disable confirmation during policy refreshes. If a target connector
+      disappears, close the sheet and show `Action unavailable`. Preserve
+      recorded message outcomes across chat switches even when a card is
+      temporarily unavailable.
+    - Any malformed entry makes the whole batch `Action unavailable`. Use the
+      `244dp` anchored duration menu, stacking the selected value below the
+      label in narrow or large-text layouts. Keep duration editable until the
+      first group saves and show local expiry for active grants.
 - **iOS specifics:**
   - Uses the shared summary card (`Permissions requested`, `shield-check`,
     `N services · M permissions` for batches with card status lines such as
@@ -768,6 +782,9 @@ and a primary filled `Choose file` button:
   without answering. Verify each response matches the displayed scope and
   submits once, including after a failed attempt.
 - On Android:
+  - Verify that a single or batch firewall confirmation sends a requested
+    follow-up once. Check that revocation during a save blocks the message
+    and that retrying a failed send leaves valid permissions untouched.
   - Verify streaming bare URL boundary holding, `message-circle` inline chat
     chips (chat, run, and message anchors), and universal `Action unavailable`
     fallback cards with wrapper/quote-border stripping; check that workflow
