@@ -14,6 +14,32 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1368.0](https://github.com/okou-ai/okou/compare/app-v0.1367.0...app-v0.1368.0) (2026-12-26)
+
+
+### Features
+
+* **app:** collapse long sent user messages behind staff switch ([#59719](https://github.com/okou-ai/okou/issues/59719)) ([651bb15](https://github.com/okou-ai/okou/commit/651bb15a4b6defb23011131f40ffd9ec78da2d68))
+
+
+### Bug Fixes
+
+* **app:** move folder picker breadcrumbs into an inline editable address bar ([#59914](https://github.com/okou-ai/okou/issues/59914)) ([4df29ab](https://github.com/okou-ai/okou/commit/4df29aba780b916d184d3cbc8e51079e4fa4eb67))
+* **platform:** move sentry custom inbound filters to client config ([#59910](https://github.com/okou-ai/okou/issues/59910)) ([0d9886f](https://github.com/okou-ai/okou/commit/0d9886f69672ba7aaf22d8ec54a31642cee7ed71))
+
+
+### Performance Improvements
+
+* **platform:** lazy load css-tree on first html-preview render ([#59889](https://github.com/okou-ai/okou/issues/59889)) ([88661c1](https://github.com/okou-ai/okou/commit/88661c1d270edd4e89cdcec47985ed45cd2c4309))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1039.0
+    * @okouai/ui bumped to 1.38.3
+
 ## [0.1367.0](https://github.com/okou-ai/okou/compare/app-v0.1366.0...app-v0.1367.0) (2026-12-26)
 
 
