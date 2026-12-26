@@ -1,8 +1,9 @@
 package ai.okou.android.widget
 
-import ai.okou.android.MainActivity
+import ai.okou.android.buildMainActivityIntent
 import ai.okou.android.entry.ACTION_ENTRY_OPEN_CHAT
 import ai.okou.android.entry.AppEntryAction
+import ai.okou.android.entry.AppEntryActivity
 import ai.okou.android.entry.EXTRA_ENTRY_THREAD_ID
 import ai.okou.android.entry.EXTRA_ENTRY_USER_ID
 import ai.okou.android.entry.EXTRA_ENTRY_WORKSPACE_ID
@@ -41,31 +42,20 @@ internal fun widgetEntryPendingIntent(context: Context, action: AppEntryAction):
     )
 }
 
-internal fun widgetOpenAppPendingIntent(context: Context): PendingIntent {
-    val intent =
-        Intent(context, MainActivity::class.java).apply {
-            addFlags(
-                Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP,
-            )
-        }
-    return PendingIntent.getActivity(
+internal fun widgetOpenAppPendingIntent(context: Context): PendingIntent =
+    PendingIntent.getActivity(
         context,
         REQUEST_CODE_OPEN_APP,
-        intent,
+        buildMainActivityIntent(context),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
-}
 
 internal fun widgetOpenChatTemplatePendingIntent(context: Context): PendingIntent {
+    // List rows need mutable extras, but the host must not choose another quick action.
     val template =
-        Intent(context, MainActivity::class.java).apply {
-            addFlags(
-                Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP,
-            )
+        Intent(context, AppEntryActivity::class.java).apply {
+            action = ACTION_ENTRY_OPEN_CHAT
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
     return checkNotNull(
         PendingIntentCompat.getActivity(
@@ -83,7 +73,7 @@ internal fun widgetOpenChatFillInIntent(
     workspaceId: String,
     threadId: String,
 ): Intent =
-    Intent(ACTION_ENTRY_OPEN_CHAT).apply {
+    Intent().apply {
         putExtra(EXTRA_ENTRY_USER_ID, userId)
         putExtra(EXTRA_ENTRY_WORKSPACE_ID, workspaceId)
         putExtra(EXTRA_ENTRY_THREAD_ID, threadId)

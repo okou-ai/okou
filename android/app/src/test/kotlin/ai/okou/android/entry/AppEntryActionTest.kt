@@ -1,8 +1,10 @@
 package ai.okou.android.entry
 
 import ai.okou.android.MainActivity
+import ai.okou.android.PendingAuthenticationApplication
 import ai.okou.android.R
 import ai.okou.android.TestChatComposerService
+import ai.okou.android.TestOkouApplication
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ComposerJournalStore
@@ -17,13 +19,19 @@ import ai.okou.android.chat.listOnlyModel
 import ai.okou.android.chatEventWire
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.entry.AppEntryAction as Action
+import ai.okou.android.launchAppEntry
+import ai.okou.android.push.PushNotificationRenderer
+import ai.okou.android.share.IncomingShare
+import ai.okou.android.submitTestNotification
 import ai.okou.android.testModel
 import ai.okou.android.widget.InMemoryWidgetSnapshotStore
 import ai.okou.android.widget.StatusChatsWidgetPublisher
+import ai.okou.android.withMainController
 import ai.okou.android.withTestMain
 import android.app.PendingIntent
 import android.content.*
 import android.os.Build
+import android.os.Bundle
 import android.service.quicksettings.Tile
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
@@ -44,31 +52,82 @@ import org.junit.runner.RunWith
 import org.robolectric.*
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.xmlpull.v1.XmlPullParser
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS")
 class AppEntryActionTest {
-    private val context: Context
+    private val context: TestOkouApplication
         get() = ApplicationProvider.getApplicationContext()
 
+    private val actions =
+        listOf(
+            Action.NewChat,
+            Action.VoiceInput,
+            Action.TakePhoto,
+            Action.PickPhotos,
+            Action.PickFiles,
+            Action.Search,
+            Action.OpenChat("user-a", "org-a", VALID_THREAD_ID),
+        )
+
     @Test
-    fun buildAndExtractRoundTripsEveryEntryAction() {
-        val actions =
-            listOf(
-                Action.NewChat,
-                Action.VoiceInput,
-                Action.TakePhoto,
-                Action.PickPhotos,
-                Action.PickFiles,
-                Action.Search,
-                Action.OpenChat("user-a", "org-a", VALID_THREAD_ID),
-            )
+    @Config(sdk = [28, 35])
+    fun privateActivityHandsOffEveryActionOnceAndLaunchesPlainMainActivity() {
+        val component = ComponentName(context, AppEntryActivity::class.java)
+        val info = context.packageManager.getActivityInfo(component, 0)
+        assertFalse(info.exported)
+        assertTrue(info.taskAffinity.isNullOrEmpty())
+        val expectedFlags =
+            Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP
         for (action in actions) {
             val intent = buildAppEntryIntent(context, action)
-            assertEquals(ComponentName(context, MainActivity::class.java), intent.component)
-            val request = extractAppEntryRequest(intent)
-            assertNotNull("Expected request for $action", request)
-            assertEquals(action, request?.action)
+            assertEquals(component, intent.component)
+            context.submitTestNotification(THREAD_A, "older")
+            val forwarded = checkNotNull(launchAppEntry(intent))
+            assertNull(context.notificationTaps.pending.value)
+            val request = checkNotNull(context.appEntries.pending.value)
+            assertEquals(action, context.appEntries.consume(request.id)?.action)
+            assertNull(context.appEntries.pending.value)
+            assertEquals(ComponentName(context, MainActivity::class.java), forwarded.component)
+            assertEquals(expectedFlags, forwarded.flags and expectedFlags)
+            assertNull(forwarded.action)
+            assertNull(forwarded.extras)
+        }
+    }
+
+    @Test
+    @Config(application = PendingAuthenticationApplication::class)
+    fun directMainActivityLaunchAndRedeliveryLeavePendingHandoffsIntact() {
+        fun direct(action: Action) =
+            buildAppEntryIntent(context, action).setClass(context, MainActivity::class.java)
+
+        val share = IncomingShare(text = "Keep this share")
+        context.incomingShares.submit(share)
+        withMainController(direct(Action.VoiceInput)) { _, deliver ->
+            assertEquals(listOf(share), context.incomingShares.pending.value)
+            assertNull(context.appEntries.pending.value)
+            context.incomingShares.consume(share.id)
+            context.submitTestNotification(THREAD_A, "queued")
+            val queued = checkNotNull(context.notificationTaps.pending.value)
+            for (action in actions) {
+                deliver(direct(action))
+                assertSame(queued, context.notificationTaps.pending.value)
+                assertNull(context.appEntries.pending.value)
+            }
+            deliver(
+                direct(Action.TakePhoto).apply {
+                    putExtra(PushNotificationRenderer.EXTRA_USER_ID, "user-a")
+                    putExtra(PushNotificationRenderer.EXTRA_WORKSPACE_ID, "org-a")
+                    putExtra(PushNotificationRenderer.EXTRA_THREAD_ID, THREAD_B)
+                    putExtra(PushNotificationRenderer.EXTRA_RUN_ID, THREAD_C)
+                    putExtra(PushNotificationRenderer.EXTRA_NOTIFICATION_ID, "different")
+                },
+            )
+            assertSame(queued, context.notificationTaps.pending.value)
+            assertNull(context.appEntries.pending.value)
         }
     }
 
@@ -94,23 +153,37 @@ class AppEntryActionTest {
     }
 
     @Test
-    fun clearAppEntryExtrasStripsEntryActionAndExtrasWithoutTouchingMainAction() {
-        val entryIntent =
-            buildAppEntryIntent(context, Action.OpenChat("user-a", "org-a", VALID_THREAD_ID))
-        clearAppEntryExtras(entryIntent)
-        assertNull(entryIntent.action)
-        assertNull(entryIntent.getStringExtra(EXTRA_ENTRY_USER_ID))
-        assertNull(entryIntent.getStringExtra(EXTRA_ENTRY_WORKSPACE_ID))
-        assertNull(entryIntent.getStringExtra(EXTRA_ENTRY_THREAD_ID))
-        assertNull(extractAppEntryRequest(entryIntent))
+    fun invalidAndReplayedEntriesDoNotForwardOrDisplacePendingWork() {
+        val share = IncomingShare(text = "Keep this share")
+        context.incomingShares.submit(share)
+        val voice = buildAppEntryIntent(context, Action.VoiceInput)
+        assertNull(launchAppEntry(voice, Bundle()))
+        assertNull(
+            launchAppEntry(Intent(voice).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)),
+        )
+        assertNull(
+            launchAppEntry(
+                Intent(context, AppEntryActivity::class.java).setAction(ACTION_ENTRY_OPEN_CHAT),
+            ),
+        )
+        assertEquals(listOf(share), context.incomingShares.pending.value)
+        assertNull(context.appEntries.pending.value)
+    }
 
-        val mainIntent =
-            Intent(Intent.ACTION_MAIN)
-                .addCategory(Intent.CATEGORY_LAUNCHER)
-                .putExtra(EXTRA_ENTRY_THREAD_ID, VALID_THREAD_ID)
-        clearAppEntryExtras(mainIntent)
-        assertEquals(Intent.ACTION_MAIN, mainIntent.action)
-        assertNull(mainIntent.getStringExtra(EXTRA_ENTRY_THREAD_ID))
+    @Test
+    @Config(sdk = [28, 35])
+    fun staticShortcutsTargetPrivateEntryInTheInstalledPackage() {
+        val shortcuts = mutableListOf<Action>()
+        val resources = context.resources
+        resources.getXml(R.xml.shortcuts).use { xml ->
+            while (xml.next() != XmlPullParser.END_DOCUMENT) {
+                if (xml.eventType != XmlPullParser.START_TAG || xml.name != "intent") continue
+                val intent = Intent.parseIntent(resources, xml, xml)
+                assertEquals(ComponentName(context, AppEntryActivity::class.java), intent.component)
+                shortcuts += checkNotNull(extractAppEntryRequest(intent)).action
+            }
+        }
+        assertEquals(listOf(Action.NewChat, Action.VoiceInput, Action.TakePhoto), shortcuts)
     }
 
     @Test
@@ -159,12 +232,17 @@ class AppEntryActionTest {
     }
 
     @Test
+    @Config(sdk = [28, 35])
     fun androidDynamicShortcutStoreClearsOnlyMismatchedPersistedShortcuts() {
         val store = AndroidDynamicShortcutStore(context)
         try {
             val entries = listOf(DynamicChatShortcut("user-a", "org-a", VALID_THREAD_ID, "Alpha"))
             assertTrue(store.setDynamicShortcuts(entries))
-            assertEquals(1, ShortcutManagerCompat.getDynamicShortcuts(context).size)
+            val shortcut = ShortcutManagerCompat.getDynamicShortcuts(context).single()
+            assertEquals(
+                ComponentName(context, AppEntryActivity::class.java),
+                shortcut.intent.component,
+            )
 
             assertFalse(store.clearIfMismatch("user-a", "org-a"))
             assertEquals(1, ShortcutManagerCompat.getDynamicShortcuts(context).size)
@@ -420,7 +498,7 @@ class AppEntryActionTest {
 
     @Test
     @Config(sdk = [28, 35])
-    fun unlockedClickLaunchesMatchingMainActivityEntryForBothTiles() {
+    fun unlockedClickLaunchesMatchingPrivateEntryForBothTiles() {
         val cases =
             listOf(
                 OkouNewChatTileService::class.java to ACTION_ENTRY_NEW_CHAT,
@@ -441,7 +519,7 @@ class AppEntryActionTest {
                     shadowOf(checkNotNull(launchedPending)).savedIntent
                 else launchedLegacy
             assertEquals(expectedAction, intent?.action)
-            assertEquals(ComponentName(service, MainActivity::class.java), intent?.component)
+            assertEquals(ComponentName(service, AppEntryActivity::class.java), intent?.component)
         }
     }
 

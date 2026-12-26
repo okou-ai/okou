@@ -4,14 +4,17 @@ import ai.okou.android.api.*
 import ai.okou.android.api.generated.*
 import ai.okou.android.auth.*
 import ai.okou.android.chat.*
+import ai.okou.android.entry.AppEntryActivity
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
+import android.os.Bundle
 import androidx.test.core.app.*
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.serialization.json.Json
 import org.robolectric.Robolectric
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowMediaMetadataRetriever
@@ -25,6 +28,18 @@ internal data class WorkspaceThreadSpec(
 
 internal fun MainActivity.readyWorkspaceId(): String? =
     sessionModel().uiState.value.ready?.identity?.workspaceId
+
+internal fun launchAppEntry(intent: Intent, savedState: Bundle? = null): Intent? {
+    val controller = Robolectric.buildActivity(AppEntryActivity::class.java, intent)
+    try {
+        controller.create(savedState)
+        val activity = controller.get()
+        check(activity.isFinishing)
+        return shadowOf(activity).nextStartedActivity
+    } finally {
+        controller.destroy()
+    }
+}
 
 internal fun withMainController(
     intent: Intent = Intent(ApplicationProvider.getApplicationContext(), MainActivity::class.java),
