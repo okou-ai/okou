@@ -314,9 +314,13 @@ class ProductTests(unittest.TestCase):
         binary = debug / "Okou.app/Okou"
         binary.parent.mkdir(parents=True)
         (debug / "Library.o").write_bytes(b"link input")
+        (debug / "libiroh_ffi.a").write_bytes(b"static library")
+        (debug / "libghostty.a").write_bytes(b"static library")
         (debug / "Library.swiftmodule").mkdir()
         (debug / "Library.swiftmodule/arm64.swiftmodule").write_bytes(b"compiler data")
         (binary.parent / "Library.o").write_bytes(b"bundled asset")
+        (binary.parent / "libghostty.a").write_bytes(b"bundled archive")
+        (debug / "Other.a").write_bytes(b"other archive")
         module = debug / "Library.framework/Modules/Library.swiftmodule"
         module.mkdir(parents=True)
         (module / "arm64.swiftmodule").write_bytes(b"framework content")
@@ -375,10 +379,19 @@ class ProductTests(unittest.TestCase):
         self.command("unpack", self.dst, check=True)
         relative = Path("DerivedData/Build/Products/Debug-iphonesimulator")
         debug = self.dst / "okou-ios-ci" / relative
-        for item in ("Library.o", "Library.swiftmodule/arm64.swiftmodule"):
+        for item in (
+            "Library.o",
+            "Library.swiftmodule/arm64.swiftmodule",
+            "libiroh_ffi.a",
+            "libghostty.a",
+        ):
             self.assertTrue((self.root / relative / item).is_file())
             self.assertFalse((debug / item).exists())
         self.assertEqual((debug / "Okou.app/Library.o").read_bytes(), b"bundled asset")
+        self.assertEqual(
+            (debug / "Okou.app/libghostty.a").read_bytes(), b"bundled archive"
+        )
+        self.assertEqual((debug / "Other.a").read_bytes(), b"other archive")
         module = debug / "Library.framework/Modules/Library.swiftmodule"
         self.assertEqual((module / "arm64.swiftmodule").read_bytes(), b"framework content")
 
