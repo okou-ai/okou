@@ -727,13 +727,16 @@ grant, so direct reads and writes there return `403 permission_denied`.
     requested workspace or an access denial fails the request. Desktop checks
     read access to the workspace directory even on a cache hit. It also
     checks ancestor rules at the target of a directory link. After project
-    rules, desktop honors local Git exclusions (including the shared
-    `info/exclude` of a linked Git worktree) and then global Git exclusions.
+    rules, desktop honors local Git exclusions and then global Git
+    exclusions. It reads `info/exclude` from the repository's Git directory
+    or the common directory of a linked worktree. Relative `gitdir` and
+    `commondir` paths resolve from the directory containing each pointer.
     Walker errors and unreadable or malformed project rules mark a scan
-    incomplete even when some files still match. To avoid blocking on a
-    pipe or device in place of a rule file, native nodes skip the affected
-    subtree. A special rule file at the workspace root or in an ancestor
-    yields an empty, incomplete result.
+    incomplete even when some files still match. This includes a broken
+    link to a rule file. To avoid blocking on a pipe or device in place
+    of a rule file, native nodes skip the affected subtree. A special rule
+    file at the workspace root or in an ancestor yields an empty,
+    incomplete result.
   - Snapshots stay in memory for up to five desktop workspaces or two per
     Android host. After 30 seconds desktop refreshes in the background and
     Android rebuilds on the requesting transfer. Android rechecks current

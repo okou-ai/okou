@@ -3,7 +3,7 @@
 use super::rules::{Rules, Source};
 use super::*;
 use ignore::gitignore::Gitignore;
-use std::fs::{File, metadata};
+use std::fs::{File, FileType};
 use std::io::{self, BufRead, BufReader, ErrorKind};
 use tokio::sync::Mutex;
 use walkdir::WalkDir;
@@ -81,24 +81,33 @@ async fn scan(root: &Path, max_files: usize) -> Arc<Snapshot> {
 }
 
 enum RuleError {
-    Io(io::Error),
+    Unreadable,
     Special,
 }
 
 impl From<io::Error> for RuleError {
-    fn from(error: io::Error) -> Self {
-        Self::Io(error)
+    fn from(_: io::Error) -> Self {
+        Self::Unreadable
     }
 }
 
-fn open_rule(path: &Path) -> Result<BufReader<File>, RuleError> {
+// A missing rule is normal. Once the entry exists, a broken link or a
+// failure opening the file makes the scan incomplete.
+fn rule_type(path: &Path) -> io::Result<Option<FileType>> {
+    match path.symlink_metadata() {
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Ok(meta) if meta.is_symlink() => Ok(Some(path.metadata()?.file_type())),
+        result => result.map(|meta| Some(meta.file_type())),
+    }
+}
+
+fn open_regular(path: &Path, kind: FileType) -> Result<BufReader<File>, RuleError> {
     use std::os::unix::fs::OpenOptionsExt;
 
-    let meta = metadata(path)?;
-    if meta.is_dir() {
-        return Err(io::Error::from(ErrorKind::IsADirectory).into());
+    if kind.is_dir() {
+        return Err(RuleError::Unreadable);
     }
-    if !meta.is_file() {
+    if !kind.is_file() {
         return Err(RuleError::Special);
     }
     // Don't open a known device. A pipe can also replace the file between
@@ -113,37 +122,45 @@ fn open_rule(path: &Path) -> Result<BufReader<File>, RuleError> {
     Ok(BufReader::new(file))
 }
 
+fn open_rule(path: &Path) -> Result<Option<BufReader<File>>, RuleError> {
+    rule_type(path)?
+        .map(|kind| open_regular(path, kind))
+        .transpose()
+}
+
 fn git_exclude(dir: &Path) -> Result<Option<BufReader<File>>, RuleError> {
     let git = dir.join(".git");
-    if !metadata(&git)?.is_file() {
-        return open_rule(&git.join("info/exclude")).map(Some);
+    let Some(kind) = rule_type(&git)? else {
+        return Ok(None);
+    };
+    if kind.is_dir() {
+        return open_rule(&git.join("info/exclude"));
     }
 
-    // A linked worktree points to its private gitdir, whose commondir
-    // points back to the shared repository (often via "../..").
-    let Some(line) = open_rule(&git)?.lines().next().transpose()? else {
+    // Each Git pointer is relative to its containing directory. A separate
+    // gitdir owns its own exclusions unless a worktree names a common one.
+    let Some(line) = open_regular(&git, kind)?.lines().next().transpose()? else {
         return Ok(None);
     };
     let Some(git_dir) = line.strip_prefix("gitdir: ") else {
         return Ok(None);
     };
-    let marker = Path::new(git_dir).join("commondir");
-    let Some(common) = open_rule(&marker)?.lines().next().transpose()? else {
-        return Ok(None);
+    let git_dir = dir.join(git_dir);
+    let common = match open_rule(&git_dir.join("commondir"))? {
+        Some(marker) => {
+            let line = marker.lines().next().ok_or(RuleError::Unreadable)??;
+            git_dir.join(line)
+        }
+        None => git_dir,
     };
-    let common = if common.starts_with('.') {
-        Path::new(git_dir).join(common)
-    } else {
-        PathBuf::from(common)
-    };
-    open_rule(&common.join("info/exclude")).map(Some)
+    open_rule(&common.join("info/exclude"))
 }
 
 fn add_rules(dir: &Path, rules: &mut Rules, truncated: &mut bool) -> bool {
     for source in [Source::Ignore, Source::GitIgnore, Source::Exclude] {
         let result = match source {
-            Source::Ignore => open_rule(&dir.join(".ignore")).map(Some),
-            Source::GitIgnore => open_rule(&dir.join(".gitignore")).map(Some),
+            Source::Ignore => open_rule(&dir.join(".ignore")),
+            Source::GitIgnore => open_rule(&dir.join(".gitignore")),
             Source::Exclude => git_exclude(dir),
         };
         match result {
@@ -153,11 +170,7 @@ fn add_rules(dir: &Path, rules: &mut Rules, truncated: &mut bool) -> bool {
                 *truncated = true;
                 return false;
             }
-            Err(RuleError::Io(e)) => {
-                if !matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) {
-                    *truncated = true;
-                }
-            }
+            Err(RuleError::Unreadable) => *truncated = true,
         }
     }
     true
@@ -542,6 +555,39 @@ mod tests {
         );
     }
 
+    #[test]
+    fn separate_git_directory_owns_exclusions_without_a_commondir_file() {
+        use std::fs;
+
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("project");
+        let git = dir.path().join("private");
+        fs::create_dir(&project).unwrap();
+        fs::create_dir_all(git.join("info")).unwrap();
+        fs::write(project.join(".git"), format!("gitdir: {}\n", git.display())).unwrap();
+        fs::write(git.join("info/exclude"), "*.log\n").unwrap();
+        fs::write(project.join("note"), "").unwrap();
+        fs::write(project.join("skip.log"), "").unwrap();
+
+        let scan = scan_with_walker(&project, 10);
+        assert_eq!(scan.items, [item("note", "file")]);
+        assert!(!scan.truncated);
+    }
+
+    #[test]
+    fn dangling_rule_link_keeps_matches_but_marks_the_scan_incomplete() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(root.join("note"), "").unwrap();
+        assert!(!scan_with_walker(root, 10).truncated);
+        symlink("missing", root.join(".ignore")).unwrap();
+        let scan = scan_with_walker(root, 10);
+        assert_eq!(scan.items, [item("note", "file")]);
+        assert!(scan.truncated);
+    }
+
     #[tokio::test]
     async fn linked_worktrees_check_the_shared_git_exclude_file() {
         use std::fs;
@@ -558,7 +604,7 @@ mod tests {
         fs::create_dir_all(&src).unwrap();
         fs::write(
             project.join(".git"),
-            format!("gitdir: {}\n", admin.display()),
+            "gitdir: ../.git-common/worktrees/topic\n",
         )
         .unwrap();
         let marker = admin.join("commondir");
