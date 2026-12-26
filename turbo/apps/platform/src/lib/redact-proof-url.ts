@@ -29,7 +29,25 @@ function diagnosticUrl(url: URL, original: string): string {
     : url.href;
 }
 
-function redactAuthorizationUrl(value: string): string {
+function redactParams(params: URLSearchParams, depth: number): URLSearchParams {
+  const clean = new URLSearchParams();
+  for (const [key, value] of params) {
+    if (key.toLowerCase() === "prompt") {
+      continue;
+    }
+    if (key === "redirect_url" || key.endsWith("_redirect_url")) {
+      // Bound untrusted redirect chains and never pass a deeper URL through raw.
+      if (depth < 2) {
+        clean.append(key, redactUrl(value, depth + 1));
+      }
+    } else {
+      clean.append(key, value);
+    }
+  }
+  return clean;
+}
+
+function redactUrl(value: string, depth: number): string {
   const url = parseUrl(value);
   if (!url) {
     return value;
@@ -62,41 +80,25 @@ function redactAuthorizationUrl(value: string): string {
       changed = true;
     }
   }
-  return changed ? diagnosticUrl(url, value) : value;
-}
-
-function redactRedirectParams(params: URLSearchParams): URLSearchParams {
-  return new URLSearchParams(
-    [...params].map(([key, value]) => {
-      return [
-        key,
-        key === "redirect_url" ? redactAuthorizationUrl(value) : value,
-      ];
-    }),
-  );
-}
-
-/** Diagnostic copies only. Never use this to construct browser navigation. */
-export function redactProofUrl(value: string): string {
-  const direct = redactAuthorizationUrl(value);
-  const url = parseUrl(direct);
-  if (!url || !/^\/sign-(?:in|up)(?:\/|$)/u.test(url.pathname)) {
-    return direct;
-  }
-  const search = redactRedirectParams(url.searchParams);
-  let changed = search.toString() !== url.searchParams.toString();
-  if (changed) {
+  const search = redactParams(url.searchParams, depth);
+  if (search.toString() !== url.searchParams.toString()) {
     url.search = search.toString();
+    changed = true;
   }
   // Clerk can move redirect_url into #/?redirect_url=... on the auth page.
   const queryIndex = url.hash.indexOf("?");
   if (queryIndex !== -1) {
     const original = new URLSearchParams(url.hash.slice(queryIndex + 1));
-    const params = redactRedirectParams(original);
+    const params = redactParams(original, depth);
     if (params.toString() !== original.toString()) {
       url.hash = `${url.hash.slice(0, queryIndex + 1)}${params}`;
       changed = true;
     }
   }
-  return changed ? diagnosticUrl(url, value) : direct;
+  return changed ? diagnosticUrl(url, value) : value;
+}
+
+/** Diagnostic copies only. Never use this to construct browser navigation. */
+export function redactProofUrl(value: string): string {
+  return redactUrl(value, 0);
 }
