@@ -196,7 +196,7 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
     }
 
     @Test
-    fun nonInvalidConflictRefreshesStaleStateAndSessionFailureReportsFollowupError() = runTest {
+    fun nonInvalidConflictRefreshesStaleStateAndFollowupSessionLossClearsAction() = runTest {
         withModel { api, model, _ ->
             api.apply = {
                 api.response = api.response.copy(state = ActionState.STALE)
@@ -215,7 +215,9 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
                 throw httpError(401)
             }
             model.continueRequest(request)
-            assertTrue(model.settled { it.followup == FollowupState.Failed }.canContinue)
+            val lost = model.settled { it.problem == BrowserActionProblem.Unavailable }
+            assertNull(lost.action)
+            assertFalse(lost.canContinue)
             assertEquals(401, (sessionFailures.single() as ApiFailure.Http).status)
         }
     }

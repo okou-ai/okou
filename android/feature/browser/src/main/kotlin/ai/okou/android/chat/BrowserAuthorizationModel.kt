@@ -1,12 +1,11 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.isWorkspaceSessionFailure
-import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.targetUnavailable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -15,7 +14,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
 
 class BrowserAuthorizationModel(
     private val service: BrowserAuthorizationService,
@@ -45,6 +43,7 @@ class BrowserAuthorizationModel(
     private val inFlight = mutableMapOf<String, BrowserAuthorizationTarget>()
     private val mutable = MutableStateFlow<Map<BrowserAuthorizationTarget, Entry>>(emptyMap())
     private val cards = ConversationCardTracker<BrowserAuthorizationTarget>(scope)
+    private val reads = mutableMapOf<BrowserAuthorizationTarget, CoalescedRead<Entry>>()
     val state = mutable.asStateFlow()
 
     fun onChatChanges(changes: ChatChanges) {
@@ -94,28 +93,14 @@ class BrowserAuthorizationModel(
 
     fun deactivate(request: BrowserAuthorizationTarget) {
         if (!cards.deactivate(request)) return
-        val current = mutable.value[request]
-        val readingOnly =
-            current != null &&
-                current.reading &&
-                current.approval != ApprovalState.Applying &&
-                current.followup != FollowupState.Sending &&
-                inFlight[request.token] != request
-        if (readingOnly) {
-            cards.cancel(request)
-            mutable.update { entries ->
-                val latest = entries[request] ?: return@update entries
-                if (!latest.reading) entries
-                else entries + (request to latest.copy(reading = false))
-            }
-        }
+        reads.remove(request)?.cancel()
         pruneInactive(request)
     }
 
     fun cancel(request: BrowserAuthorizationTarget) {
         val entry = mutable.value[request]?.let { reconcile(request, it) } ?: return
         if (
-            entry.reading ||
+            reads[request]?.running == true ||
                 (entry.approval != ApprovalState.Ready &&
                     entry.approval != ApprovalState.ApplyFailed)
         ) {
@@ -127,7 +112,7 @@ class BrowserAuthorizationModel(
 
     fun allow(request: BrowserAuthorizationTarget) {
         val entry = mutable.value[request]?.let { reconcile(request, it) } ?: return
-        if (entry.reading) return
+        if (reads[request]?.running == true) return
         val id = entry.browserId ?: return
         val continuing =
             entry.approval == ApprovalState.Authorized &&
@@ -160,7 +145,7 @@ class BrowserAuthorizationModel(
                     try {
                         service.allowBrowser(request.token)
                     } catch (error: ApiFailure) {
-                        fail(request, entry, error, ApprovalState.ApplyFailed)
+                        fail(request, error, entry.copy(approval = ApprovalState.ApplyFailed))
                         return@launchExclusive
                     }
                 }
@@ -176,73 +161,62 @@ class BrowserAuthorizationModel(
     }
 
     private fun refresh(request: BrowserAuthorizationTarget) {
-        val entry = mutable.value[request]
-        if (
-            cards.hasJob(request) ||
-                entry?.reading == true ||
-                entry?.approval == ApprovalState.Applying ||
-                entry?.followup == FollowupState.Sending
-        ) {
+        if (cards.hasJob(request)) {
             cards.requestPending(request)
             return
         }
-        read(request)
+        val raw = mutable.value[request]
+        if (raw != null && !raw.reading) {
+            val settled = reconcile(request, raw)
+            if (settled != raw) put(request, settled)
+        }
+        reads.getOrPut(request) { createRead(request) }.refresh()
     }
 
-    private fun read(request: BrowserAuthorizationTarget) {
-        val raw = mutable.value[request]
-        val previous = raw?.let { reconcile(request, it) }
-        if (previous != null && previous != raw) put(request, previous)
-        val canRead =
-            previous == null ||
-                previous.approval == ApprovalState.Ready ||
-                previous.approval == ApprovalState.ReadFailed ||
-                previous.approval == ApprovalState.ApplyFailed ||
-                previous.approval == ApprovalState.Authorized &&
-                    request.prompt != null &&
-                    previous.followup.canSend
-        if (!canRead) return
-        val preserveUsable =
-            previous != null &&
-                (previous.approval == ApprovalState.Ready ||
-                    previous.approval == ApprovalState.ApplyFailed ||
-                    previous.approval == ApprovalState.Authorized)
-        cards.launchExclusive(
-            key = request,
-            onStarted = {
-                put(
-                    request,
-                    if (preserveUsable) previous.copy(reading = true)
-                    else
-                        (previous ?: Entry()).copy(
-                            approval = ApprovalState.Reading,
-                            reading = true,
-                        ),
-                )
-            },
-            onFinally = {
-                mutable.update { entries ->
-                    val latest = entries[request] ?: return@update entries
-                    if (!latest.reading) entries
-                    else entries + (request to latest.copy(reading = false))
-                }
-                drainRefresh(request)
-            },
-        ) {
-            try {
-                val entry =
-                    readWithBoundedRetry({ scope.isActive && cards.isVisible(request) }) {
-                        readBrowserEntry(request, previous)
-                    }
-                ensureActive()
-                put(request, entry ?: Entry(ApprovalState.Unavailable))
-            } catch (error: ApiFailure) {
-                ensureActive()
-                val fallback = if (preserveUsable) previous.approval else ApprovalState.ReadFailed
-                fail(request, previous ?: Entry(ApprovalState.Reading), error, fallback)
-            }
+    private fun canRead(request: BrowserAuthorizationTarget): Boolean {
+        if (!cards.isVisible(request) || cards.hasJob(request)) return false
+        val entry = mutable.value[request] ?: return true
+        return when (entry.approval) {
+            ApprovalState.Reading,
+            ApprovalState.Ready,
+            ApprovalState.ReadFailed,
+            ApprovalState.ApplyFailed -> true
+            ApprovalState.Authorized -> request.prompt != null && entry.followup.canSend
+            else -> false
         }
     }
+
+    private fun createRead(request: BrowserAuthorizationTarget) =
+        CoalescedRead(
+            scope = scope,
+            canRead = { canRead(request) },
+            onStart = {
+                val entry = mutable.value[request]
+                put(
+                    request,
+                    if (entry == null || entry.approval == ApprovalState.ReadFailed) Entry()
+                    else entry.copy(reading = true),
+                )
+            },
+            read = {
+                readBrowserEntry(request, mutable.value[request])
+                    ?: Entry(ApprovalState.Unavailable)
+            },
+            onSuccess = { put(request, reconcile(request, it)) },
+            onFailure = { error, _ ->
+                if (error !is ApiFailure) throw error
+                val entry = mutable.value.getValue(request)
+                val fallback =
+                    if (entry.approval == ApprovalState.Reading) Entry(ApprovalState.ReadFailed)
+                    else entry.copy(reading = false)
+                fail(request, error, fallback)
+            },
+            isAccessDenied = { it is ApiFailure && it.targetUnavailable() },
+            onFinish = {
+                val entry = mutable.value[request]
+                if (entry?.reading == true) put(request, entry.copy(reading = false))
+            },
+        )
 
     private fun drainRefresh(request: BrowserAuthorizationTarget) {
         if (cards.takePending(request) && cards.isVisible(request)) refresh(request)
@@ -259,11 +233,14 @@ class BrowserAuthorizationModel(
             put(request, Entry(ApprovalState.Authorized, id, delivery.toFollowupState()))
             if (delivery == FollowupDelivery.Sent) onAccepted(request.threadId)
         } catch (error: ApiFailure) {
-            put(
-                request,
-                reconcile(request, Entry(ApprovalState.Authorized, id, FollowupState.Failed)),
-            )
-            if (error.isWorkspaceSessionFailure()) onFailure(error)
+            if (error.isWorkspaceSessionFailure()) {
+                clearAccessLost(request, error)
+            } else {
+                put(
+                    request,
+                    reconcile(request, Entry(ApprovalState.Authorized, id, FollowupState.Failed)),
+                )
+            }
         }
     }
 
@@ -299,20 +276,22 @@ class BrowserAuthorizationModel(
         else entry.copy(approval = ApprovalState.Authorized, followup = next)
     }
 
-    private fun fail(
-        request: BrowserAuthorizationTarget,
-        entry: Entry,
-        error: ApiFailure,
-        fallback: ApprovalState,
-    ) {
-        val settled = reconcile(request, entry)
-        val next =
-            when {
-                settled.followup.isReceipt -> settled.copy(reading = false)
-                error.targetUnavailable() -> Entry(ApprovalState.Unavailable, entry.browserId)
-                else -> entry.copy(approval = fallback, reading = false)
-            }
-        put(request, next)
+    private fun fail(request: BrowserAuthorizationTarget, error: ApiFailure, fallback: Entry) {
+        if (error.isWorkspaceSessionFailure() || error.targetUnavailable()) {
+            clearAccessLost(request, error)
+        } else {
+            put(request, reconcile(request, fallback))
+        }
+    }
+
+    private fun clearAccessLost(request: BrowserAuthorizationTarget, error: ApiFailure) {
+        cards.clearPending(request)
+        val followup = currentEntry(request).followup
+        put(
+            request,
+            if (followup.isReceipt) Entry(ApprovalState.Authorized, followup = followup)
+            else Entry(ApprovalState.Unavailable),
+        )
         if (error.isWorkspaceSessionFailure()) onFailure(error)
     }
 
