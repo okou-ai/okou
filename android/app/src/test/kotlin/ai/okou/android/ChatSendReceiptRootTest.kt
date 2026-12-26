@@ -575,16 +575,18 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w600dp-h210dp")
+    @Config(qualifiers = "en-rUS-w600dp-h210dp", fontScale = 2f)
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun compactDraftPreviewKeepsTheSaveConfirmationReadableAtLargeTextSize() = withLargeText {
+    fun compactDraftPreviewKeepsTheSaveConfirmationReadableAtLargeTextSize() {
+        assertFontScale(2f)
         checkSaveConfirmation(openAttachmentList = true)
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w960dp-h480dp")
+    @Config(qualifiers = "en-rUS-w960dp-h480dp", fontScale = 2f)
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun widePreviewKeepsALongFilenameAndSaveActionsClear() = withLargeText {
+    fun widePreviewKeepsALongFilenameAndSaveActionsClear() {
+        assertFontScale(2f)
         checkSaveConfirmation(
             openAttachmentList = false,
             fileName = "Quarterly-financial-and-project-delivery-review-".repeat(4) + "final.html",
@@ -593,9 +595,10 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w360dp-h480dp")
+    @Config(qualifiers = "en-rUS-w360dp-h480dp", fontScale = 2f)
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun tallPhonePreviewKeepsSaveFeedbackClearOfTheTitleAndActions() = withLargeText {
+    fun tallPhonePreviewKeepsSaveFeedbackClearOfTheTitleAndActions() {
+        assertFontScale(2f)
         checkSaveConfirmation(
             openAttachmentList = false,
             fileName = "notes.html",

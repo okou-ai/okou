@@ -165,9 +165,10 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w320dp-h600dp")
+    @Config(qualifiers = "en-rUS-w320dp-h600dp", fontScale = 2f)
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun conversationManagementUsesReachableRowsForLargeLabels() = withLargeText {
+    fun conversationManagementUsesReachableRowsForLargeLabels() {
+        assertFontScale(2f)
         startChatFromRow()
         waitText("Hello history")
         desc("Chat actions").performClick()

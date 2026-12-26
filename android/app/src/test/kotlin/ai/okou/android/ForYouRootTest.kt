@@ -253,8 +253,9 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w720dp-h800dp")
-    fun theForYouRowGrowsWithLargeTextAndKeepsItsPlaceInAFilter() = withLargeText {
+    @Config(qualifiers = "en-rUS-w720dp-h800dp", fontScale = 2f)
+    fun theForYouRowGrowsWithLargeTextAndKeepsItsPlaceInAFilter() {
+        assertFontScale(2f)
         application.releaseSummary.countDown()
         val forYou = awaitForYouEntry()
         awaitText("Personal chat")
@@ -1196,8 +1197,9 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
         assertDirectionEditorAvoidsTallIme(keepListPane = true)
 
     @Test
-    @Config(qualifiers = "en-rUS-w412dp-h470dp")
-    fun theLargeDirectionDestinationStaysBelowTheStatusBarWithTheImeOpen() = withLargeText {
+    @Config(qualifiers = "en-rUS-w412dp-h470dp", fontScale = 2f)
+    fun theLargeDirectionDestinationStaysBelowTheStatusBarWithTheImeOpen() {
+        assertFontScale(2f)
         assertDirectionEditorAvoidsTallIme()
     }
 

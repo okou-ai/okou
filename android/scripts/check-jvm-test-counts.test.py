@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the JVM class size check against Gradle-style JUnit reports."""
+"""Exercise JVM case counts and timing warnings against Gradle-style JUnit reports."""
 
 from pathlib import Path
 import subprocess
@@ -13,6 +13,38 @@ CHECK = Path(__file__).with_name("check-jvm-test-counts.py")
 
 
 class JvmTestCountsTest(unittest.TestCase):
+    def check_timings(self, *durations, name="open"):
+        with tempfile.TemporaryDirectory() as root:
+            suite = ElementTree.Element("testsuite", time="99")
+            for index, duration in enumerate(durations):
+                case = ElementTree.SubElement(
+                    suite, "testcase", classname="app.RouteTest$Nested", name=f"{name}[{index}]"
+                )
+                if duration is not None:
+                    case.set("time", duration)
+            ElementTree.ElementTree(suite).write(Path(root) / "TEST-route.xml")
+            return subprocess.run([sys.executable, CHECK, root], capture_output=True, text=True)
+
+    def test_only_warns_above_the_case_budget(self):
+        result = self.check_timings(None, "4.99", "5.000", "5.001", "")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            result.stdout.splitlines(),
+            ["::warning::JVM case app.RouteTest$Nested.open[3] took 5.001s (target <= 5s)"],
+        )
+
+    def test_parameter_text_stays_in_one_warning(self):
+        result = self.check_timings("6", name="100%\r\nready")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("100%25%0D%0Aready[0]", result.stdout)
+        self.assertEqual(len(result.stdout.splitlines()), 1)
+
+    def test_timing_warnings_do_not_replace_class_size_errors(self):
+        result = self.check_timings("6.25", *([None] * 20))
+        self.assertIn("::warning::JVM case app.RouteTest$Nested.open[0] took 6.25s", result.stdout)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("app.RouteTest has 21 JVM test cases", result.stderr)
+
     def write_reports(self, directory, counts):
         for class_name, count in counts.items():
             report = ElementTree.Element("testsuite", name=class_name, tests=str(count))

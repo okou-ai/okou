@@ -606,15 +606,16 @@ thread instead of becoming an unrelated new-chat draft.
 
 ### Test wait check
 
-`check.sh` runs the [test wait policy](../docs/android/android-testing.md#choosing-a-test-wait)
-and its regression tests in the JVM-only `:checks` module. With the Android
-build environment configured, run just this check from the repository root.
+`check.sh` runs the [test wait policy](../docs/android/android-testing.md#choosing-a-test-wait),
+the [MainActivity startup policy](../docs/android/android-testing.md#configure-mainactivity-before-launch)
+and their regression tests in the JVM-only `:checks` module. With the Android
+build environment configured, run these checks from the repository root.
 
 ```bash
 bash android/scripts/gradle.sh :checks:test
 ```
 
-The check uses the project's Kotlin compiler to parse syntax trees (PSI)
+The wait check uses the project's Kotlin compiler to parse syntax trees (PSI)
 in `test`, `testFixtures`, `sharedTest` and `androidTest` across app, core and feature modules. It reports
 the file and line of direct calls to `Thread.sleep`, `SystemClock.sleep` and
 `TimeUnit.SECONDS.sleep` (including other units), and zero-argument `takeRequest()`
@@ -631,6 +632,14 @@ explicit parameter can shadow a rule or scenario without changing the outer
 binding. The check visits calls in string templates and ignores literal text.
 It matches call names without resolving types and does not trace setup through helpers.
 Review those transitions manually.
+
+`MainActivityStartupTest` checks app JVM tests that inherit the MainActivity
+rule. It recognizes the app's keyboard and fixed-scale wrappers when they
+enclose the entire test. It skips explicit opt-outs such as `recreate = false`
+and leaves arbitrary helpers and mid-test transitions for review. The
+[keyboard baseline](checks/src/test/resources/main-activity-keyboard-startup.txt)
+lists existing cases by qualified method name. Remove resolved entries.
+Both new findings and stale entries fail the check.
 
 For AndroidX UI Automator, the check reports `UiSelector` and `UiObject` at
 the import (including aliases) or the fully qualified reference. With
@@ -884,8 +893,8 @@ The local commands above run the full suites by default. See
 [test runtime and CI sharding](../docs/android/android-testing.md#test-runtime-and-ci-sharding)
 for case budgets and class boundaries.
 
-After running the full JVM suites, check the JVM class size limit from
-`android/` with
+After running the full JVM suites, check class sizes and see warnings for
+individual cases over five seconds by running this command from `android/`.
 `python3 scripts/check-jvm-test-counts.py core/api-artifacts/build/test-results/test core/api-banking/build/test-results/test core/api-browser/build/test-results/test core/api-common/build/test-results/test core/api-connectors/build/test-results/test core/api-mail/build/test-results/test core/api-push/build/test-results/test core/api-remote-devices/build/test-results/test core/api-settings/build/test-results/test core/api-workflows/build/test-results/test core/api/build/test-results/test core/auth/build/test-results/testDebugUnitTest core/chat/build/test-results/test core/markdown/build/test-results/testDebugUnitTest core/media/build/test-results/testDebugUnitTest core/network/build/test-results/test core/push/build/test-results/testDebugUnitTest core/realtime/build/test-results/testDebugUnitTest core/ui/build/test-results/testDebugUnitTest feature/artifacts/build/test-results/testDebugUnitTest feature/banking/build/test-results/testDebugUnitTest feature/browser/build/test-results/testDebugUnitTest feature/chat-list/build/test-results/testDebugUnitTest feature/composer/build/test-results/testDebugUnitTest feature/connectors/build/test-results/testDebugUnitTest feature/conversation/build/test-results/testDebugUnitTest feature/mail/build/test-results/testDebugUnitTest feature/play-updates/build/test-results/testDebugUnitTest feature/remote-devices/build/test-results/testDebugUnitTest feature/settings/build/test-results/testDebugUnitTest feature/updates/build/test-results/testDebugUnitTest feature/workflows/build/test-results/testDebugUnitTest app/build/test-results/testDebugUnitTest`.
 
 ### Release Smoke Tests

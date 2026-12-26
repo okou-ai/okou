@@ -92,33 +92,33 @@ internal class OpenSourceLicensesRootTest : MainActivityFixture() {
     @Test
     @Config(
         qualifiers = "en-rUS-w320dp-h800dp",
+        fontScale = 2f,
         application = FreshWorkspaceAccessApplication::class,
     )
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun wrapsTitlesAtLargeTextAndRecreatesTheSelectedLibrary() =
-        withTestFontScale(2f, recreate = { compose.activityRule.scenario.recreate() }) {
-            val configuration = compose.activity.resources.configuration
-            assertEquals(320, configuration.screenWidthDp)
-            assertEquals(2f, configuration.fontScale)
-            val search = openReadyWorkspaceLicenses()
-            assertTitleWraps("Open source licenses")
-            val searchBounds = search.bounds()
-            val pageBounds = compose.onRoot().bounds()
-            assertEquals(16.dp, searchBounds.left - pageBounds.left)
-            assertEquals(16.dp, pageBounds.right - searchBounds.right)
+    fun wrapsTitlesAtLargeTextAndRecreatesTheSelectedLibrary() {
+        val configuration = compose.activity.resources.configuration
+        assertEquals(320, configuration.screenWidthDp)
+        assertEquals(2f, configuration.fontScale)
+        val search = openReadyWorkspaceLicenses()
+        assertTitleWraps("Open source licenses")
+        val searchBounds = search.bounds()
+        val pageBounds = compose.onRoot().bounds()
+        assertEquals(16.dp, searchBounds.left - pageBounds.left)
+        assertEquals(16.dp, pageBounds.right - searchBounds.right)
 
-            val coordinate = "com.google.accompanist:accompanist-drawablepainter"
-            val library = "Accompanist Drawable Painter library"
-            search.performTextReplacement(coordinate)
-            text(library).clickAndExpect { text("License text").assertExists() }
-            assertTitleWraps(library)
+        val coordinate = "com.google.accompanist:accompanist-drawablepainter"
+        val library = "Accompanist Drawable Painter library"
+        search.performTextReplacement(coordinate)
+        text(library).clickAndExpect { text("License text").assertExists() }
+        assertTitleWraps(library)
 
-            compose.activityRule.scenario.recreate()
-            waitExists(hasText("License text"))
-            assertTitleWraps(library)
-            clickBackAndExpect { awaitSearch().assertTextContains(coordinate) }
-            text(library).assertIsDisplayed()
-        }
+        compose.activityRule.scenario.recreate()
+        waitExists(hasText("License text"))
+        assertTitleWraps(library)
+        clickBackAndExpect { awaitSearch().assertTextContains(coordinate) }
+        text(library).assertIsDisplayed()
+    }
 
     @Test
     @Config(application = FreshWorkspaceAccessApplication::class)

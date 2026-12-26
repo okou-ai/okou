@@ -83,7 +83,9 @@ durations for the top-level class and its nested classes. Review groups over
 **30 seconds** for a split even when they meet the case limit.
 
 Each JVM shard checks case counts in its JUnit XML and fails if any group exceeds
-the limit.
+the limit. It warns when an individual case exceeds five seconds. Compare
+equivalent runs before attributing a slow case to its body. The first case in
+a JVM to use an SDK and graphics mode may pay for sandbox initialization.
 
 Debug device CI assigns individual cases through `DeviceShardFilter`. It uses
 AndroidJUnitRunner's description hash by default and can move an expensive case
@@ -99,6 +101,20 @@ For a timing change, compare JUnit reports on equivalent CI runs. Check the
 slowest case or class, confirm the same coverage, and compare the slowest shard's
 job time with build and device setup time in view. See the
 [Android CI report locations](../../android/README.md#debug-device-integration-tests).
+
+### Configure MainActivity Before Launch
+
+The Compose rule starts `MainActivity` before the test runs. For a fixed font
+size, add `fontScale = 2f` (or the size under test) to the method's Robolectric
+`@Config` alongside its qualifiers. For keyboard-only scenarios, group them
+under a rule with `ComposeUiTestConfig(inputMode = InputMode.Keyboard)`. Keep
+the touch default for touch scenarios. Exercise a mode change or recreation
+after establishing the state whose behavior or restoration is under test.
+
+The [startup check](../../android/README.md#test-wait-check) flags direct
+whole-test setup wrappers in the app's MainActivity fixtures. Remove a
+resolved method from the keyboard baseline in the same change. New tests
+must configure their initial input mode on the rule.
 
 ### Choosing a Test Wait
 
