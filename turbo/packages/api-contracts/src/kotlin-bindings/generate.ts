@@ -525,7 +525,7 @@ export function renderKotlinTestFiles(): ReadonlyMap<string, string> {
     kotlinHistoryFixtureJson(),
   );
   files.set(
-    "android/app/src/test/resources/api-bindings/chat-history-semantics.json",
+    "android/feature/conversation/src/test/resources/api-bindings/chat-history-semantics.json",
     kotlinHistorySemanticsFixtureJson(),
   );
   files.set(
