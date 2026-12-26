@@ -127,7 +127,7 @@ internal class SendMotionTest : CoreUiContentFixture() {
         compose.withManualClock {
             compose.runOnIdle { motion.takeOff(plainText = true, opensConversation = false) }
             compose.drawFrame()
-            assertTrue(checkNotNull(motion.flight).hasDeparture)
+            assertNotNull(motion.flight?.departure)
             assertEquals("before the bubble appears", before, inkBounds())
             // The bubble is wider than the viewport but narrower than the full paragraph.
             compose.runOnIdle { assertTrue(motion.claim("sent")) }
