@@ -15,6 +15,10 @@ import {
   type SQLWrapper,
 } from "drizzle-orm";
 
+import {
+  nullableDriverValueDecoder,
+  pgTextDecoder,
+} from "../../lib/db-structured-result";
 import { env, envSingleton } from "../../lib/env";
 
 export type AccountRow = typeof modelProviderAccounts.$inferSelect;
@@ -61,6 +65,20 @@ export function resetColumns() {
   };
 }
 
+export function summaryUsageColumns() {
+  return {
+    ...resetColumns(),
+    sharedPlanType:
+      sql`nullif(btrim(${usage.subscriptionUsageCache}->>'planType'), '')`
+        .mapWith(nullableDriverValueDecoder(pgTextDecoder))
+        .as("shared_plan_type"),
+    sharedWorkspaceName:
+      sql`nullif(btrim(${usage.subscriptionUsageCache}->>'workspaceName'), '')`
+        .mapWith(nullableDriverValueDecoder(pgTextDecoder))
+        .as("shared_workspace_name"),
+  };
+}
+
 export function usageColumns() {
   return {
     subscriptionUsageCache: usage.subscriptionUsageCache,
@@ -69,7 +87,11 @@ export function usageColumns() {
   };
 }
 
-export type ResetFields = Pick<Usage, keyof ReturnType<typeof resetColumns>>;
+type ResetFields = Pick<Usage, keyof ReturnType<typeof resetColumns>>;
+export interface SummaryUsageFields extends ResetFields {
+  readonly sharedPlanType: string | null;
+  readonly sharedWorkspaceName: string | null;
+}
 export type UsageRow = Pick<Usage, keyof ReturnType<typeof usageColumns>>;
 
 // A reconnect can keep the same binding ID and workspace but change members.
