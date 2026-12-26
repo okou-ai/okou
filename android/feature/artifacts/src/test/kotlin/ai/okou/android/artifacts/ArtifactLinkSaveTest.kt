@@ -115,6 +115,28 @@ class ArtifactLinkSaveTest {
     }
 
     @Test
+    fun rateLimitedRoleRetryRestoresTheAccessConfirmedByItsPrecheck() = runTest {
+        withSiteEditors { api, favorite, catalog ->
+            val patches = AtomicInteger()
+            api.onVisibility(id) { request ->
+                when {
+                    request.method == "GET" -> sitePolicy(id, "public", "viewer", address)
+                    patches.incrementAndGet() == 1 -> MockResponse().setResponseCode(500)
+                    else -> MockResponse().setResponseCode(429).setHeader("Retry-After", "0")
+                }
+            }
+            favorite.selectRole(ArtifactAudienceRole.EDITOR)
+            assertTrue(favorite.saveExpectingFailure().accessUnconfirmed)
+            assertNull(catalog.state.value.usable)
+
+            val rejected = favorite.saveExpectingFailure()
+            assertTrue(rejected.canSave)
+            assertEquals(ArtifactAudienceRole.VIEWER, rejected.usable?.audienceRole)
+            assertEquals(ArtifactAudienceRole.VIEWER, catalog.state.value.usable?.audienceRole)
+        }
+    }
+
+    @Test
     fun cachedReaderKeepsTheNewPolicyWhenItsAddressRefreshFails() = runTest {
         withSiteEditors { api, favorite, catalog ->
             val gate = LatchGate()
@@ -213,6 +235,32 @@ class ArtifactLinkSaveTest {
             api.onVisibility(id) { MockResponse().setResponseCode(500) }
             file.selectRole(ArtifactAudienceRole.EDITOR)
             assertEquals(initial, file.saveExpectingFailure().usable)
+        }
+    }
+
+    @Test
+    fun rejectedFileRoleRetryKeepsTheRecheckedAddressAndDraft() = runTest {
+        ArtifactsTestApi().use { api ->
+            api.onVisibility(id) { filePolicy(id, "public", "viewer") }
+            val cache = ArtifactLinkCache(api.artifacts.links, backgroundScope, {})
+            val file = cache.editor(ArtifactLinkSource.File(id))
+            file.load()
+            api.onVisibility(id) { request ->
+                if (request.method == "PATCH") MockResponse().setResponseCode(500)
+                else filePolicy(id, "public", "viewer")
+            }
+            file.selectRole(ArtifactAudienceRole.EDITOR)
+            assertTrue(file.saveExpectingFailure().accessUnconfirmed)
+
+            val rechecked = "https://app.okou.ai/artifacts/s2"
+            api.onVisibility(id) { request ->
+                if (request.method == "PATCH") MockResponse().setResponseCode(400)
+                else filePolicy(id, "public", "viewer", shareAddress = rechecked)
+            }
+            val rejected = file.saveExpectingFailure()
+            assertTrue(rejected.canSave)
+            assertEquals(rechecked, rejected.usable?.address.toString())
+            assertEquals(ArtifactAudienceRole.VIEWER, rejected.usable?.audienceRole)
         }
     }
 

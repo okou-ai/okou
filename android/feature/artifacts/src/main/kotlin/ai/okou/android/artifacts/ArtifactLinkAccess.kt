@@ -106,7 +106,11 @@ private typealias SitePolicyListener = (ArtifactPolicyKey, SitePolicy) -> Unit
 internal sealed interface ArtifactLinkUpdate {
     data class Confirmed(val link: ArtifactLink) : ArtifactLinkUpdate
 
-    data class Failed(val error: Exception, val accessUnconfirmed: Boolean) : ArtifactLinkUpdate
+    data class Failed(
+        val error: Exception,
+        val accessUnconfirmed: Boolean,
+        val rechecked: ArtifactLink? = null,
+    ) : ArtifactLinkUpdate
 }
 
 private val ArtifactLink.siteKey: ArtifactPolicyKey?
@@ -124,7 +128,7 @@ internal constructor(
         private var latest: SitePolicy = SitePolicy.Unconfirmed
 
         // Pending addresses and cached previews must observe the same order of policy changes.
-        fun record(policy: SitePolicy, onSiteUpdate: SitePolicyListener) {
+        private fun record(policy: SitePolicy, onSiteUpdate: SitePolicyListener) {
             latest = policy
             if (key.siteId != null) onSiteUpdate(key, policy)
         }
@@ -132,6 +136,7 @@ internal constructor(
         suspend fun observe(
             onSiteUpdate: SitePolicyListener,
             reuseLatest: Boolean = false,
+            failurePolicy: () -> SitePolicy? = { null },
             operation: suspend () -> ArtifactVisibility,
         ): ArtifactVisibility = mutex.withLock {
             if (reuseLatest) {
@@ -144,9 +149,14 @@ internal constructor(
             val visibility =
                 try {
                     operation()
-                } catch (error: ApiFailure.Http) {
-                    if (error.targetUnavailable())
-                        record(SitePolicy.Unavailable(error), onSiteUpdate)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    val observed =
+                        if (error is ApiFailure.Http && error.targetUnavailable())
+                            SitePolicy.Unavailable(error)
+                        else failurePolicy()
+                    if (observed != null) record(observed, onSiteUpdate)
                     throw error
                 }
             record(SitePolicy.Confirmed(visibility), onSiteUpdate)
@@ -184,40 +194,50 @@ internal constructor(
         onSiteUpdate: SitePolicyListener,
         isCurrent: () -> Boolean,
     ): ArtifactLinkUpdate {
-        val siteId = confirmed.siteId
-        val key = ArtifactPolicyKey(checkNotNull(confirmed.artifactId), siteId)
-        var accessUnconfirmed = false
+        val key = ArtifactPolicyKey(checkNotNull(confirmed.artifactId), confirmed.siteId)
+        // Publish only the final observation, never a precheck between write attempts.
+        var observation: SitePolicy? = null
         val saved =
             try {
                 withActivePolicy(key) { policy ->
-                    policy.observe(onSiteUpdate) {
+                    policy.observe(onSiteUpdate, failurePolicy = { observation }) {
                         policy.writeAudience(confirmed, draft, isCurrent) {
-                            accessUnconfirmed = true
-                            policy.record(SitePolicy.Unconfirmed, onSiteUpdate)
+                            observation = it
                         }
                     }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                return ArtifactLinkUpdate.Failed(error, accessUnconfirmed)
+                val policy = observation
+                if (policy is SitePolicy.Confirmed && !error.linkUnavailable())
+                    return policy.visibility.linkUpdate(confirmed, rejection = error)
+                return ArtifactLinkUpdate.Failed(error, policy == SitePolicy.Unconfirmed)
             }
-        return try {
+        return saved.linkUpdate(confirmed)
+    }
+
+    private fun ArtifactVisibility.linkUpdate(
+        confirmed: ArtifactLink,
+        rejection: Exception? = null,
+    ): ArtifactLinkUpdate =
+        try {
+            val siteId = confirmed.siteId
             val link =
-                if (siteId != null) saved.siteLink(siteId, confirmed.address, confirmed.version)
-                else saved.fileLink()
-            ArtifactLinkUpdate.Confirmed(link)
+                if (siteId != null) siteLink(siteId, confirmed.address, confirmed.version)
+                else fileLink()
+            if (rejection == null) ArtifactLinkUpdate.Confirmed(link)
+            else ArtifactLinkUpdate.Failed(rejection, accessUnconfirmed = false, rechecked = link)
         } catch (error: ApiFailure.IncompatibleResponse) {
             // A new policy without a usable file address cannot authorize the old link.
-            ArtifactLinkUpdate.Failed(error, accessUnconfirmed = true)
+            ArtifactLinkUpdate.Failed(rejection ?: error, accessUnconfirmed = true)
         }
-    }
 
     private suspend fun ActivePolicy.writeAudience(
         confirmed: ArtifactLink,
         draft: ArtifactAccessDraft,
         isCurrent: () -> Boolean,
-        onUnconfirmed: () -> Unit,
+        onObservation: (SitePolicy) -> Unit,
     ): ArtifactVisibility {
         fun ensureCurrent() {
             if (!isCurrent()) throw CancellationException()
@@ -250,6 +270,8 @@ internal constructor(
                         latest.audienceRole?.toDomain() != confirmed.audienceRole
                 )
                     return@retryArtifactOperation latest
+                // A rejected PATCH leaves this read authoritative, even after a lost response.
+                onObservation(SitePolicy.Confirmed(latest))
             }
             try {
                 transport.write(service) {
@@ -261,7 +283,7 @@ internal constructor(
                 throw cancelled
             } catch (error: Exception) {
                 safeToRetry = error.canRetryUnexecutedWrite()
-                if (!error.writeDidNotExecute()) onUnconfirmed()
+                if (!error.writeDidNotExecute()) onObservation(SitePolicy.Unconfirmed)
                 throw error
             }
         }
@@ -665,6 +687,8 @@ internal constructor(
             }
             is ArtifactLinkUpdate.Failed ->
                 if (result.error.linkUnavailable()) ArtifactLinkState(ArtifactLinkPhase.Unavailable)
+                else if (result.rechecked != null)
+                    ArtifactLinkState(ArtifactLinkPhase.SaveFailed, result.rechecked, draft)
                 else
                     copy(
                         phase = ArtifactLinkPhase.SaveFailed,
