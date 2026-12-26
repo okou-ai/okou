@@ -1364,7 +1364,14 @@ fun MailReviewPanel(
                     onConfirm = { model.confirmAndSendBatch(batchLink.id) },
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (count == 1) {
+                        if (
+                            confirmation.drafts.any { (mailId, _) ->
+                                memberById[mailId]?.isAvailable != true ||
+                                    memberReview(mailId)?.unavailable == true
+                            }
+                        ) {
+                            Text(stringResource(MailR.string.mail_review_unavailable))
+                        } else if (count == 1) {
                             val sole = confirmation.drafts.first().second
                             if (sole.to.isNotEmpty()) {
                                 Text(

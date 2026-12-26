@@ -239,7 +239,10 @@ that stops being ready.
   - **Bulk Send:** Confirms in the
     [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs)
     previewing up to 3 emails + remaining count
-    (`Each email will be sent separately.` for multiple drafts). Re-verifies
+    (`Each email will be sent separately.` for multiple drafts). If the batch
+    lists a selected draft as unavailable, disable confirmation and replace
+    the preview with `Email draft unavailable`. A missing draft in the review
+    stream or a denied detail read closes the affected confirmation. Re-verifies
     batch-send availability before submitting (closing without sending if
     disabled, showing a temporary notice if the check fails). Announces partial
     outcomes politely (`sent`, `queued`, `already deleted`, `failed`,
@@ -381,6 +384,10 @@ that stops being ready.
     for unopened rows, lazy detail load on row open with Back return, isolated
     row failures/unavailability, and clean stream cancellation on pause or
     dismissal.
+  - Hold a detail read while the batch reports that draft unavailable. Verify
+    its subject, recipients and body stay hidden after the late response, the
+    pending send preview shows `Email draft unavailable` while the stream is
+    held, and other selected drafts stay selected.
   - Verify bounce recipient expansion (`All N recipients bounced` vs. partial
     lists), batch filtering/pagination/selection persistence, bulk Send partial
     outcomes, and sequential bulk Discard (including Outlook post-delete

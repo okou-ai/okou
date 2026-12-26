@@ -116,6 +116,23 @@ class GmailReviewedSendTest {
     }
 
     @Test
+    fun missingBatchMemberRetiresTheReadPromptWithoutSubmittingAnAnswer() = mailTest {
+        val pending = activatePendingRead()
+        fixture.onReviewed = { _, _, _ -> gmailPrompt() }
+        idle { model.requestRead(firstMailId, pending) }
+        val prompt = model.gmailReviews.value.getValue(firstMailId)
+
+        fixture.unavailableBatchMembers = setOf(firstMailId)
+        idle { model.activateBatch(mailBatchId) }
+        assertTrue(model.gmailReviews.value.isEmpty())
+        assertTrue(entryOf(firstMailId).unavailable)
+        assertNull(entryOf(firstMailId).draft)
+        idle { model.chooseGmail(prompt, prompt.approval.allow) }
+        assertEquals(listOf(GmailAction.Read), fixture.reviewActions)
+        assertEquals(listOf(firstMailId), fixture.reads)
+    }
+
+    @Test
     fun oneTimeReadEnablesReviewAndDecliningTrashKeepsTheDraft() = mailTest {
         val pending = activatePendingRead()
         val ready = reviewed.copy(gmailReview = GmailReviewState.READY)

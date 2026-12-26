@@ -177,6 +177,81 @@ class MailRefreshConcurrencyTest {
         assertNull(model.draftReviews.value[firstMailId])
     }
 
+    @Test
+    fun missingMemberRetiresAnOlderDetailReadAndItsQueuedChange() {
+        for (fromSummary in listOf(true, false)) {
+            mailTest {
+                val release = CompletableDeferred<Unit>()
+                fixture.reviewStreamHandler = {
+                    flow {
+                        if (fromSummary) release.await()
+                        emit(MailReviewItem(firstMailId.uppercase(), draft = null))
+                        emit(MailReviewItem(secondMailId, fixture[secondMailId].toReviewDraft()))
+                    }
+                }
+                if (fromSummary) fixture.unavailableBatchMembers = setOf(firstMailId)
+                try {
+                    withHeldRead({ model.activate(listOf(firstMailId)) }) {
+                        step { fixture.emitDraftChange(firstMailId) }
+                        step { model.activateBatch(mailBatchId, reviewing = true) }
+                        assertTrue(entryOf(firstMailId).unavailable)
+                    }
+                } finally {
+                    release.complete(Unit)
+                }
+                advanceUntilIdle()
+                assertEquals(listOf(firstMailId), fixture.reads)
+                assertNull(entryOf(firstMailId).draft)
+                val rows = model.batchMemberReviews.value.getValue(mailBatchId)
+                assertTrue(rows.getValue(firstMailId).unavailable)
+                assertNull(rows.getValue(firstMailId).summary)
+                assertTrue(rows.getValue(secondMailId).canSend)
+
+                fixture.unavailableBatchMembers = emptySet()
+                fixture.reviewStreamHandler = null
+                fixture[firstMailId] = mailDraft("Restored")
+                idle { fixture.emitDraftChange(firstMailId) }
+                assertEquals("Restored", entryOf(firstMailId).draft?.subject)
+                assertEquals(2, fixture.reads.size)
+            }
+        }
+    }
+
+    @Test
+    fun failedMemberKeepsDetailButMissingMemberClearsItAcrossBatches() = mailTest {
+        activateWithBatch(firstMailId, reviewingBatch = true)
+        val original = fixture[firstMailId]
+        model.openDeleteConfirmation(firstMailId, original)
+        fixture.reviewStreamHandler = {
+            flow { emit(MailReviewItem(firstMailId, draft = null, failed = true)) }
+        }
+        idle { model.activateBatch("failed", reviewing = true) }
+        assertEquals(original, entryOf(firstMailId).draft)
+        assertEquals(original, model.draftReviews.value[firstMailId]?.deleteConfirmation)
+
+        val ids = listOf(firstMailId, secondMailId)
+        model.toggleBatchSelectAll(mailBatchId, ids, selectAll = true)
+        model.openBatchConfirmation(
+            mailBatchId,
+            MailDraftModel.Write.Send,
+            ids.map { it to fixture[it].toReviewDraft() },
+        )
+        model.deactivateBatch(mailBatchId)
+        fixture.reviewStreamHandler = { flow { emit(MailReviewItem(firstMailId, draft = null)) } }
+        idle { model.activateBatch("missing", reviewing = true) }
+        assertTrue(entryOf(firstMailId).unavailable)
+        assertNull(entryOf(firstMailId).draft)
+        assertNull(model.draftReviews.value[firstMailId])
+        val retained = model.batchReviews.value.getValue(mailBatchId)
+        assertNull(retained.confirmation)
+        assertEquals(setOf(secondMailId), retained.selectedIds)
+        val rows = model.batchMemberReviews.value.getValue(mailBatchId)
+        assertNull(rows.getValue(firstMailId).summary)
+        assertTrue(rows.getValue(firstMailId).unavailable)
+        assertTrue(rows.getValue(secondMailId).canSend)
+        assertEquals(listOf(firstMailId), fixture.reads)
+    }
+
     private suspend fun MailTestScope.holdReadPermits(): CompletableDeferred<Unit> {
         val heldIds = List(4) { "held-$it" }
         val release = CompletableDeferred<Unit>()
