@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.FloatState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -71,7 +72,7 @@ val UserBubbleInset = 14.dp
  * One message on its way from the composer to its bubble, as iOS `ConversationSendTransition`.
  *
  * The flying text, the transcript moving up under it and the composer folding behind it all read
- * [fraction], so they leave and land together whatever a frame costs. The conversation page owns
+ * [fraction] until editing resumes and the composer opens independently. The conversation page owns
  * one instance; editors outside a conversation have none and send without a flight.
  */
 @Stable
@@ -106,6 +107,9 @@ class SendMotion {
         sourceExpansion = expansion
         sourceHeight = height
     }
+
+    fun composerTransition(progress: FloatState) =
+        ComposerTransition(sourceExpansion, sourceHeight, progress)
 
     /** The newest local message the transcript shows; the next one to appear is the one sent. */
     var shownMessageId: String? = null
@@ -275,41 +279,46 @@ internal constructor(
     val opensConversation: Boolean,
     val previousMessageId: String?,
 ) {
-    internal var fraction by mutableFloatStateOf(0f)
-    private var foldStart = expansion
-    private var foldStartFraction = 0f
-    private var foldTarget = 0f
-    private var startHeight = height.toFloat()
-    private var targetHeight = height
-
-    private fun fold(start: Float, target: Float) =
-        start + progressStep(target - start, foldStartFraction, fraction)
-
-    val composerExpansion: Float
-        get() = fold(foldStart, foldTarget)
-
-    /**
-     * Clearing a draft can change the measured height even at the same expansion. When the editor
-     * changes size or direction, continue both from here over the rest of the send.
-     */
-    fun measureComposer(open: Boolean, targetPx: Int): Int {
-        val height = fold(startHeight, targetHeight.toFloat())
-        val target = if (open) 1f else 0f
-        if (target != foldTarget || targetPx != targetHeight) {
-            foldStart = composerExpansion
-            startHeight = height
-            foldStartFraction = fraction
-            foldTarget = target
-            targetHeight = targetPx
-        }
-        return height.roundToInt()
-    }
+    private val progress = mutableFloatStateOf(0f)
+    internal var fraction by progress
+    val composer = ComposerTransition(expansion, height, progress)
 
     var messageId: String? by mutableStateOf(null)
     internal var bubble: LayoutCoordinates? = null
     internal var bubbleWidthPx by mutableIntStateOf(0)
     internal val ready = CompletableDeferred<Boolean>()
     internal val landed = CompletableDeferred<Unit>()
+}
+
+/** Interpolate from the placed card on either the send clock or the editor's own clock. */
+class ComposerTransition internal constructor(expansion: Float, height: Int, progress: FloatState) {
+    private val fraction by progress
+    private var startExpansion = expansion
+    private var startFraction = 0f
+    private var targetExpansion = 0f
+    private var startHeight = height.toFloat()
+    private var targetHeight = height
+
+    val expansion: Float
+        get() =
+            startExpansion + progressStep(targetExpansion - startExpansion, startFraction, fraction)
+
+    /**
+     * Clearing a draft or typing another line changes its measured height at the same expansion.
+     * Continue from the current position over the remaining progress.
+     */
+    fun measure(open: Boolean, targetPx: Int): Int {
+        val height = startHeight + progressStep(targetHeight - startHeight, startFraction, fraction)
+        val target = if (open) 1f else 0f
+        if (target != targetExpansion || targetPx != targetHeight) {
+            startExpansion = expansion
+            startHeight = height
+            startFraction = fraction
+            targetExpansion = target
+            targetHeight = targetPx
+        }
+        return height.roundToInt()
+    }
 }
 
 val LocalSendMotion = staticCompositionLocalOf<SendMotion?> { null }

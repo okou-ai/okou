@@ -131,10 +131,11 @@ The text the reader typed becomes the message. One `send` progress (`200ms`,
 - The transcript moves up under it to its new end, and the composer folds
   behind it. On Android, the composer starts at its displayed height even
   when the sent draft spans several lines or includes quotes. If the reader
-  resumes editing, it reopens from its current height as the message finishes
-  traveling. A second send starts folding from the height on screen. A reader
-  far up in the chat first returns to just above the new message, so the
-  travel is always short. On iOS the fold uses `composer` timing, synchronized
+  resumes editing, the composer takes over from its displayed position and
+  reopens over the usual `220ms`, even if the message lands sooner. A second
+  send starts folding from the height on screen. A reader far up in the chat
+  first returns to just above the new message, so the travel is always
+  short. On iOS the fold uses `composer` timing, synchronized
   with the system keyboard curve when the keyboard animates.
 - The activity line keeps its place and fades in over `160ms` after landing.
 - A message with files, quotes or mentions, or a voice clip—or on Android more
