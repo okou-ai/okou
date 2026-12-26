@@ -65,6 +65,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -96,6 +97,8 @@ import java.text.NumberFormat
 
 const val PreviewAspectRatio = 16f / 9f
 
+internal val LocalReadingScroll = compositionLocalOf<ScrollState?> { null }
+
 @Composable
 fun ArtifactReadingPreviewFrame(
     wide: Boolean,
@@ -118,6 +121,7 @@ fun ArtifactReadingPreviewFrame(
     CompositionLocalProvider(
         LocalContentColor provides colors.onSurface,
         LocalHtmlViewport provides htmlViewport,
+        LocalReadingScroll provides scrollState,
     ) {
         Box(
             modifier
