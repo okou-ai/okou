@@ -18,6 +18,7 @@ struct ChatForkView: View {
   @State private var confirmsDiscard = false
   @State private var contentHeight: CGFloat = 0
   @State private var navigationInset: CGFloat = 0
+  @State private var settledHeight: CGFloat = 0
   /// The sheet, not workspace navigation, decides when its editor may take focus.
   @State private var presentation = WorkspaceChatPresentation()
 
@@ -135,14 +136,18 @@ struct ChatForkView: View {
       ForkDismissObserver(onAttempt: requestDismiss, onPresented: finishPresenting)
     }
     .task(id: fittedHeight) {
-      // A keyboard that opens before the fitted height settles resizes the sheet again
-      // while it is still presenting, so native focus waits for a stable measurement.
-      guard fittedHeight > 0, !presentation.allowsFocus else { return }
+      // Coalesce the bar, quote and editor measurements before changing the phone's detent.
+      // A form only needs the first stable measurement for focus.
+      guard fittedHeight > 0, !usesForm || !presentation.allowsFocus else { return }
       do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
       guard !Task.isCancelled else { return }
-      presentation.appear()
+      settledHeight = fittedHeight
     }
-    .modifier(ForkSheetSizing(usesForm: usesForm, height: fittedHeight))
+    .modifier(ForkSheetSizing(usesForm: usesForm, height: usesForm ? fittedHeight : settledHeight))
+    .onChange(of: settledHeight) {
+      // Let the fitted detent reach the sheet before the keyboard changes the available space.
+      if !presentation.allowsFocus { presentation.appear() }
+    }
     .presentationContentInteraction(.scrolls)
     .presentationDragIndicator(.visible)
     .okouSheetBackground(OkouColor.background)
@@ -163,7 +168,7 @@ private struct ForkSheetSizing: ViewModifier {
         .presentationSizing(.form.fitted(horizontal: false, vertical: true))
     } else {
       let detent: PresentationDetent = height > 0 ? .height(height) : .medium
-      content.presentationDetents([detent], selection: .constant(detent))
+      content.presentationDetents([detent])
     }
   }
 }
