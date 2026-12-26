@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Okou Default Light Material 3 roles (aligned with PaletteColorSchemes.kt). -->
+    <!-- Light widget colors on devices without dynamic color. -->
     <color name="okou_widget_surface_container">#F9ECE0</color>
     <color name="okou_widget_surface_container_low">#FFF1E5</color>
     <color name="okou_widget_surface_container_highest">#EEE0D4</color>

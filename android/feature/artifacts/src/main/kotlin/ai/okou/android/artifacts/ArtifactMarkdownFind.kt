@@ -3,10 +3,10 @@ package ai.okou.android.artifacts
 import ai.okou.android.chat.ConversationMathAnnotation
 import ai.okou.android.chat.MarkdownFind
 import ai.okou.android.chat.MarkdownFindDecoration
-import ai.okou.android.designsystem.foundations.okouBrandColorScheme
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouColors
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -37,17 +37,17 @@ internal class MarkdownRunMatches(
     val firstIndex: Int,
     val ranges: List<IntRange>,
 ) {
-    fun highlight(colors: ColorScheme, index: Int = -1): MarkdownHighlight {
+    fun highlight(colors: OkouColors, index: Int = -1): MarkdownHighlight {
         val local = index - firstIndex
         return MarkdownHighlight(
             applyTextFindHighlights(
                 base = run.text,
                 matches = ranges,
                 activeIndex = local,
-                matchBackground = colors.secondaryContainer,
-                matchForeground = colors.onSecondaryContainer,
-                activeBackground = colors.primary,
-                activeForeground = colors.onPrimary,
+                matchBackground = colors.scheme.secondaryContainer,
+                matchForeground = colors.scheme.onSecondaryContainer,
+                activeBackground = colors.primaryAction,
+                activeForeground = colors.primaryActionLabel,
             ),
             ranges.getOrNull(local),
         )
@@ -155,8 +155,7 @@ internal fun rememberMarkdownFind(
 ): MarkdownFind? {
     if (controller == null) return null
     val session = remember(document, controller) { MarkdownFindSession() }
-    // The active match is the brand amber with an ink label, as the filled primary commit.
-    val colors = okouBrandColorScheme()
+    val colors = LocalOkouColors.current
     LaunchedEffect(session, colors) {
         snapshotFlow { session.runs.toMap() }
             .collectLatest { runs ->
@@ -178,7 +177,7 @@ private suspend fun showMarkdownMatches(
     ordered: List<MarkdownFindRun>,
     query: String,
     controller: PreviewFindController,
-    colors: ColorScheme,
+    colors: OkouColors,
 ) {
     val matches = withContext(Dispatchers.Default) { findMarkdownMatches(ordered, query) }
     val inactive =

@@ -216,7 +216,7 @@ commitments.
     `GroupedSelected` for selected filter chips on grouped grounds, and
     `nested-fill` for quiet nested capsules, progress tracks, and detail strips
     on cards).
-  - **Primary ink vs. primary amber commit:** Text actions, focus indicators,
+  - **Default theme actions:** Text actions, focus indicators,
     the caret, selection controls, tab indicators, uploads, and active progress
     draw neutral ink (`Primary` on Android; neutral accent ink on iOS).
     `PrimaryAction` amber with `OnPrimaryAction` ink is used for filled commits
@@ -270,12 +270,14 @@ commitments.
     off-state switches, focused text fields, latched terminal modifier keys),
     and `OutlineVariant` (Web `border`) for `0.5dp` decorative hairlines on
     dividers, tables, picture frames, and timelines.
-  - Supports 8 workspace palettes: the default Okou palette plus 7 Material Color
-    Utilities Tonal Spot schemes (standard contrast) generated from seeds;
-    Okou's own semantic roles (`Running`, `QuietMark`, `Placeholder`,
-    `TrailingValue`, `GroupedBackground`, `FloatingControl`, tonal fills, swipe
-    fills) remain constant across palettes. Apply the active workspace's
-    resolved display mode to both the app and system bars.
+  - All eight workspace palettes follow Web in light and dark mode. Switching
+    palettes updates the page, sidebar, neutral ramp, selection layers and
+    filled actions together. Keep grouped grounds and native status colors.
+    Apply the workspace display mode to both the app and system bars.
+  - For filled actions, use the Web foreground for glyphs. To keep text at
+    `4.5:1`, use black labels on Golden Hour in both modes and on Berry Blush
+    and Blue Horizon in dark mode. In light Golden Hour, use the press ripple
+    over the resting fill to preserve label contrast.
   - Snackbars use a flat `FloatingControl` card with `OnSurface` text and an
     `OnSurface` action (no inverse Material roles).
 - **iOS:**
@@ -296,7 +298,9 @@ commitments.
 This table is the single registry for intentional Okou color overrides (entries
 written with Material 3 role names specify the Android treatment, with iOS
 equivalents noted where both platforms override defaults; any unlisted control
-uses its platform default mapping).
+uses its platform default mapping). Amber and ink on filled actions describe
+Default. Android uses the selected theme’s action fill, glyph and readable
+label colors for those controls and the active Find highlight.
 
 | Control                                                                                                                                                                                                                                                  | Treatment and scope                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

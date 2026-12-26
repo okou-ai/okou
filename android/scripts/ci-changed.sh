@@ -30,7 +30,7 @@ while IFS= read -r -d '' path; do
       crates/ably-subscriber/src/* | crates/ably-subscriber/build.rs | crates/ably-subscriber/Cargo.toml)
       needed=true
       ;;
-    android/* | .node-version | \
+    android/* | \
       .github/workflows/android.yml | .github/workflows/android-node.yml | .github/workflows/android-release-apk.yml | \
       .github/scripts/artifacts/*okou-android-apk.sh | .github/scripts/artifacts/*okou-android-aab.sh | \
       .github/scripts/download-verified.sh | .github/scripts/r2_cache_core.py | \

@@ -255,6 +255,7 @@ def make_full_jobs(*, include_shallow: bool = False, node_r2_hit: bool = False) 
         )
     detect_steps = [
         make_step("Verify change detection and scripts"),
+        make_step("Verify generated Android palette"),
         make_step("Select Android checks"),
         make_step("Verify Android CI reuse script"),
     ]
@@ -280,10 +281,7 @@ def make_full_jobs(*, include_shallow: bool = False, node_r2_hit: bool = False) 
             "name": "lint",
             "status": "completed",
             "conclusion": "success",
-            "steps": [
-                make_step("Verify generated Android palette"),
-                make_step("Run source checks and Debug lint"),
-            ],
+            "steps": [make_step("Run source checks and Debug lint")],
         },
         {
             "name": "release-smoke-apk",
@@ -468,6 +466,7 @@ class CiReuseHashTest(unittest.TestCase):
         self.assertEqual(len(baseline_hash), 64)
 
         for relpath in (
+            ".node-version",
             "web/index.ts",
             "android/README.md",
             "android/nested/NOTES.MD",
@@ -491,7 +490,6 @@ class CiReuseHashTest(unittest.TestCase):
     def test_every_watched_input_and_mode_change_alters_hash(self):
         watched_ci_changed = (
             "android/app/App.kt",
-            ".node-version",
             "rust-toolchain.toml",
             "crates/Cargo.toml",
             "crates/Cargo.lock",
@@ -1160,6 +1158,7 @@ class CiReuseResolveTest(unittest.TestCase):
             if job["name"] == "detect":
                 job["steps"] = [
                     make_step("Verify change detection and scripts"),
+                    make_step("Verify generated Android palette"),
                     make_step("Select Android checks"),
                     make_step("Verify Android CI reuse script", conclusion="skipped"),
                 ]
@@ -1169,6 +1168,7 @@ class CiReuseResolveTest(unittest.TestCase):
             if job["name"] == "detect":
                 job["steps"] = [
                     make_step("Verify change detection and scripts"),
+                    make_step("Verify generated Android palette"),
                     make_step("Select Android checks"),
                     make_step("Verify Android CI reuse script"),
                     make_step("Probe prebuilt native libraries in R2", conclusion="skipped"),

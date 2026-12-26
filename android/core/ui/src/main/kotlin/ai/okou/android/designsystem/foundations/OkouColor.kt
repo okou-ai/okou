@@ -1,5 +1,6 @@
 package ai.okou.android.designsystem.foundations
 
+import ai.okou.android.OkouColorPalette
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -11,6 +12,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 
 /**
  * Okou's semantic colors for one appearance: the Web roles ([tokens]) plus the few native roles iOS
@@ -27,11 +29,24 @@ class OkouColors(val tokens: OkouColorTokens, val dark: Boolean) {
     /** A chat row's quiet marks (status glyph, draft pencil, fold chevron): gray-500. */
     val quietMark: Color = tokens.gray500
 
-    /** The filled primary commit (send, Continue, a card's one committing action): amber. */
+    /** The Web fill and glyph for Send, selection marks and other filled primary actions. */
     val primaryAction: Color = tokens.primary
-    /** Its label and glyph: ink in both appearances, never white on amber. */
     val onPrimaryAction: Color = tokens.primaryForeground
-    val primaryActionPressed: Color = tokens.primaryPressed
+
+    /** A Web white glyph can clear 3:1 while the same fill needs black for 4.5:1 text. */
+    val primaryActionLabel: Color =
+        if (onPrimaryAction == Color.White && 1.05f / (primaryAction.luminance() + 0.05f) < 4.5f)
+            Color.Black
+        else onPrimaryAction
+
+    /** Golden Hour's darkened press falls below 4.5:1 against black. Keep the native ripple. */
+    val primaryActionPressed: Color =
+        if (
+            primaryActionLabel == Color.Black &&
+                (tokens.primaryPressed.luminance() + 0.05f) / 0.05f < 4.5f
+        )
+            primaryAction
+        else tokens.primaryPressed
 
     /** Web `RunningIndicator`'s sky-600, in both appearances; also the unread dot. */
     val running: Color = Color(0xFF0084D1)
@@ -47,7 +62,7 @@ class OkouColors(val tokens: OkouColorTokens, val dark: Boolean) {
     /** The played part of a voice clip: iOS `voiceProgress`, `systemPurple` as iOS 26 draws it. */
     val voiceProgress: Color = if (dark) Color(0xFFDB34F2) else Color(0xFFCB30E0)
 
-    /** Neutral fills on white (tiles, placeholders, tracks): Web state layers over the page. */
+    /** Web state layers over the page for tiles, placeholders and tracks. */
     val fillHover: Color = tokens.stateHover.compositeOver(tokens.background)
     val fillSelected: Color = tokens.stateSelected.compositeOver(tokens.background)
     val fillPressed: Color = tokens.statePressed.compositeOver(tokens.background)
@@ -59,7 +74,7 @@ class OkouColors(val tokens: OkouColorTokens, val dark: Boolean) {
      * rows (white light, #1C1C1E dark).
      */
     val groupedBackground: Color = if (dark) Color(0xFF000000) else Color(0xFFF2F2F7)
-    val groupedRow: Color = if (dark) Color(0xFF1C1C1E) else tokens.background
+    val groupedRow: Color = if (dark) Color(0xFF1C1C1E) else Color.White
 
     /**
      * A chosen control standing on [groupedBackground] between white ones: the selected layer one
@@ -72,9 +87,8 @@ class OkouColors(val tokens: OkouColorTokens, val dark: Boolean) {
     /**
      * A neutral control that stands on its own over a page (iOS `OkouGlassControl`): one opaque
      * tonal fill between `gray-200` and `gray-300` (`gray-300` at night), with no outline and no
-     * shadow. It is dark enough to read as a shape on the white page, the sidebar's warm ground and
-     * the cooler grouped ground, so nothing needs a line around it. It stays neutral under every
-     * color theme, like the grounds it stands on.
+     * shadow. The selected theme's ramp keeps the shape distinct on the page, sidebar and grouped
+     * ground.
      */
     val floatingControl: Color =
         if (dark) tokens.gray300 else lerp(tokens.gray200, tokens.gray300, 0.35f)
@@ -107,21 +121,21 @@ class OkouColors(val tokens: OkouColorTokens, val dark: Boolean) {
     val scheme: ColorScheme = materialScheme(tokens, dark, this)
 }
 
-val OkouLightColors = OkouColors(OkouLightColorTokens, dark = false)
-val OkouDarkColors = OkouColors(OkouDarkColorTokens, dark = true)
+val OkouLightColors: OkouColors
+    get() = OkouColorPalette.DEFAULT.lightColors
 
-fun okouColors(dark: Boolean): OkouColors = if (dark) OkouDarkColors else OkouLightColors
+val OkouDarkColors: OkouColors
+    get() = OkouColorPalette.DEFAULT.darkColors
+
+fun okouColors(dark: Boolean, palette: OkouColorPalette = OkouColorPalette.DEFAULT): OkouColors =
+    if (dark) palette.darkColors else palette.lightColors
 
 val LocalOkouColors = staticCompositionLocalOf { OkouLightColors }
 
 /**
- * Material roles from Okou's: a white page and white sheets, ink as Material's `primary` (text
- * actions, focus edges, the cursor, selection controls and progress), neutral (not warm) fills, and
- * no tonal tint. Amber is not a Material role: as on iOS it is kept for a filled primary commit
- * ([OkouColors.primaryAction]), so it never has to carry text or a focus edge on white, where it
- * cannot reach the 4.5:1 contrast Material's `primary` needs. For the same reason the field
- * `outline` is the first gray that keeps 3:1 on the page; neutral buttons and cards take a tonal
- * fill instead of a border.
+ * Every palette uses ink for Material's `primary` (text, focus, selection and progress). Keep the
+ * Web action fill on [OkouColors.primaryAction] because light accents lack contrast on the page.
+ * The fixed Material tones use the same pale ramp and dark ink across themes.
  */
 private fun materialScheme(t: OkouColorTokens, dark: Boolean, okou: OkouColors): ColorScheme {
     val errorContainer = t.destructive.copy(alpha = 0.12f).compositeOver(t.background)
@@ -167,7 +181,7 @@ private fun materialScheme(t: OkouColorTokens, dark: Boolean, okou: OkouColors):
             surfaceContainerHighest = t.gray200,
             primaryFixed = t.primary100,
             primaryFixedDim = t.primary200,
-            onPrimaryFixed = t.primaryForeground,
+            onPrimaryFixed = OkouLightColorTokens.primaryForeground,
             onPrimaryFixedVariant = t.primary800,
             secondaryFixed = t.gray200,
             secondaryFixedDim = t.gray300,
@@ -218,7 +232,7 @@ private fun materialScheme(t: OkouColorTokens, dark: Boolean, okou: OkouColors):
             surfaceContainerHighest = okou.fillSelected,
             primaryFixed = t.primary100,
             primaryFixedDim = t.primary200,
-            onPrimaryFixed = t.primaryForeground,
+            onPrimaryFixed = OkouLightColorTokens.primaryForeground,
             onPrimaryFixedVariant = t.primary800,
             secondaryFixed = okou.fillSelected,
             secondaryFixedDim = okou.fillPressed,
@@ -233,8 +247,8 @@ private fun materialScheme(t: OkouColorTokens, dark: Boolean, okou: OkouColors):
 }
 
 /**
- * The theme's scheme with amber as `primary`, for brand surfaces drawn from Material's primary role
- * that carry no text on the page ground: the voice hold, its waveform and the running wave.
+ * The action fill for brand surfaces that draw from Material's primary role, including voice
+ * controls and the running wave.
  */
 @Composable
 @ReadOnlyComposable

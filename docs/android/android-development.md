@@ -208,9 +208,9 @@ Custom Tabs.
   handling, and close immediately on sign-out, workspace switch, or required
   updates.
 
-The default palette is Okou's own mapping of the shared Web color roles onto
-the Material 3 scheme (`okouColors`); the seven other workspace palettes are
-generated Material 3 Tonal Spot schemes (`android/scripts/theme/generate.mjs`).
+All eight workspace palettes use the same mapping from Web colors to Okou and
+Material 3 roles. Run `python3 android/scripts/sync-design-tokens.py` from the
+repository root after changing Web's shared colors or its theme overrides.
 Palette identifiers follow the shared workspace preferences. Dynamic color is
 off: the app never takes its scheme from the wallpaper. Shared brand assets and
 the licensed Geist fonts retain their source artwork and licenses; Android

@@ -77,7 +77,7 @@ private fun accountProfileClerkTheme(muted: Color, line: Color): ClerkTheme {
         colors =
             ClerkColors(
                 primary = okou.primaryAction,
-                primaryForeground = okou.onPrimaryAction,
+                primaryForeground = okou.primaryActionLabel,
                 background = colors.background,
                 foreground = colors.onBackground,
                 input = okou.fieldFill.compositeOver(colors.background),

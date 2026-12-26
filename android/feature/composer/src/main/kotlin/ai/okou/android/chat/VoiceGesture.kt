@@ -522,7 +522,7 @@ private fun VoiceBubble(center: Offset, radius: Float, icon: Int, label: Int, se
         if (diameter >= 76.dp)
             Text(
                 stringResource(label),
-                color = foreground,
+                color = lerp(colors.onSurface, okou.primaryActionLabel, highlight),
                 style = MaterialTheme.typography.labelLarge,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,

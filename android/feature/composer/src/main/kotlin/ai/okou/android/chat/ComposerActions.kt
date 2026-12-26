@@ -71,10 +71,10 @@ private fun tonalControl(): Color {
 }
 
 /**
- * The composer's commit, one circle that changes what it does in place: an amber send, a coral stop
- * while a run can be stopped and the draft is empty, or a borderless tonal accept for the suggested
- * follow-up. An empty draft leaves send in the tonal disabled fill. [busy] shows a spinner in the
- * same circle while a stop is in flight.
+ * The composer's commit, one circle that changes what it does in place: a primary send, a coral
+ * stop while a run can be stopped and the draft is empty, or a borderless tonal accept for the
+ * suggested follow-up. An empty draft leaves send in the tonal disabled fill. [busy] shows a
+ * spinner in the same circle while a stop is in flight.
  */
 @Composable
 fun ComposerPrimaryButton(
@@ -94,7 +94,7 @@ fun ComposerPrimaryButton(
     fun <T> spec(): FiniteAnimationSpec<T> =
         if (reduced) snap() else tween(PrimaryRoleMillis, easing = LinearOutSlowInEasing)
     // Only a change of role animates. A light or dark switch recolours the control at once.
-    val amber = transition.animateFloat({ spec() }, "Send") { it.fill(ComposerPrimaryRole.Send) }
+    val send = transition.animateFloat({ spec() }, "Send") { it.fill(ComposerPrimaryRole.Send) }
     val stop = transition.animateFloat({ spec() }, "Stop") { it.fill(ComposerPrimaryRole.Stop) }
     val accept =
         transition.animateFloat({ spec() }, "Accept") {
@@ -154,7 +154,7 @@ fun ComposerPrimaryButton(
                         blend3(
                             disabledFill,
                             okou.primaryAction,
-                            amber.value,
+                            send.value,
                             tokens.interrupt,
                             stop.value,
                             tonalFill,
@@ -181,7 +181,7 @@ fun ComposerPrimaryButton(
                             blend3(
                                 tokens.mutedForeground,
                                 okou.onPrimaryAction,
-                                amber.value,
+                                send.value,
                                 tokens.interruptForeground,
                                 stop.value,
                                 tokens.foreground,
