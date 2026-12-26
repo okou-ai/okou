@@ -1,0 +1,950 @@
+#!/usr/bin/env python3
+"""Exercise android/scripts/ci-reuse.py with real Git repos and a mocked gh boundary."""
+
+import hashlib
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import stat
+import subprocess
+import tempfile
+import unittest
+from unittest import mock
+
+SCRIPT = Path(__file__).with_name("ci-reuse.py")
+CI_CHANGED_SCRIPT = Path(__file__).with_name("ci-changed.sh")
+
+FAKE_GH = """#!/usr/bin/env python3
+import json, os, sys, time, urllib.parse
+
+assert sys.argv[1] == "api", sys.argv
+route = sys.argv[2]
+state_path = os.environ["FAKE_GH_STATE"]
+with open(state_path, "r", encoding="utf-8") as fh:
+    state = json.load(fh)
+
+if state.get("sleep_seconds"):
+    time.sleep(float(state["sleep_seconds"]))
+if state.get("fail_all"):
+    print("simulated GitHub API outage", file=sys.stderr)
+    sys.exit(1)
+
+if route.startswith("repos/okou-ai/okou/actions/artifacts?"):
+    query = urllib.parse.parse_qs(urllib.parse.urlsplit(route).query)
+    wanted = query["name"][0]
+    artifacts = [a for a in state.get("artifacts", []) if a.get("name") == wanted]
+    print(json.dumps({"total_count": len(artifacts), "artifacts": artifacts}))
+    sys.exit(0)
+
+if route.startswith("repos/okou-ai/okou/actions/artifacts/") and route.endswith("/zip"):
+    artifact_id = route.split("/actions/artifacts/")[1].split("/")[0]
+    raw = state["artifact_bytes"][artifact_id]
+    sys.stdout.buffer.write(raw.encode("utf-8"))
+    sys.exit(0)
+
+if "/actions/runs/" in route and "/jobs?" in route:
+    parts = route.split("/actions/runs/")[1].split("/")
+    key = f"{parts[0]}:{parts[2]}"
+    jobs = state["jobs"][key]
+    print(json.dumps([{"total_count": len(jobs), "jobs": jobs}]))
+    sys.exit(0)
+
+if "/actions/runs/" in route and "/attempts/" in route:
+    parts = route.split("/actions/runs/")[1].split("/")
+    key = f"{parts[0]}:{parts[2]}"
+    print(json.dumps(state["runs"][key]))
+    sys.exit(0)
+
+if route.startswith("repos/okou-ai/okou/commits/"):
+    sha = route.split("/commits/")[1].split("?")[0]
+    commit = state.get("commits", {}).get(
+        sha,
+        {
+            "sha": sha,
+            "author": {"login": "seven332"},
+            "committer": {"login": "seven332"},
+            "commit": {
+                "author": {"name": "You Liang", "email": "liangyou@okou.ai"},
+                "committer": {"name": "You Liang", "email": "liangyou@okou.ai"},
+            },
+        },
+    )
+    print(json.dumps(commit))
+    sys.exit(0)
+
+if route.startswith("repos/okou-ai/okou/compare/"):
+    pair = route.split("/compare/")[1].split("?")[0]
+    result = state.get("compares", {}).get(pair, {"status": "diverged", "behind_by": 1})
+    print(json.dumps(result))
+    sys.exit(0)
+
+print(f"unexpected gh api route: {route}", file=sys.stderr)
+sys.exit(1)
+"""
+
+
+def parse_kv(stdout: str) -> dict[str, str]:
+    result = {}
+    for line in stdout.splitlines():
+        key, value = line.split("=", 1)
+        result[key] = value
+    return result
+
+
+def make_step(name: str, conclusion: str = "success", status: str = "completed") -> dict:
+    return {"name": name, "status": status, "conclusion": conclusion}
+
+
+def make_full_jobs(*, include_shallow: bool = False) -> list[dict]:
+    module_steps = [
+        make_step("Run Spotless and module tests"),
+        make_step("Check core JVM test class size"),
+    ]
+    if include_shallow:
+        module_steps.append(make_step("Verify dependency discovery with shallow history"))
+    else:
+        module_steps.append(
+            make_step("Verify dependency discovery with shallow history", conclusion="skipped")
+        )
+    jobs = [
+        {
+            "name": "detect",
+            "status": "completed",
+            "conclusion": "success",
+            "steps": [
+                make_step("Verify change detection and scripts"),
+                make_step("Select Android checks"),
+            ],
+        },
+        {
+            "name": "module-tests",
+            "status": "completed",
+            "conclusion": "success",
+            "steps": module_steps,
+        },
+        {
+            "name": "feature-tests",
+            "status": "completed",
+            "conclusion": "success",
+            "steps": [
+                make_step("Run feature module tests"),
+                make_step("Check feature JVM test class size"),
+            ],
+        },
+        {
+            "name": "lint",
+            "status": "completed",
+            "conclusion": "success",
+            "steps": [
+                make_step("Verify generated Android palette"),
+                make_step("Run source checks and Debug lint"),
+            ],
+        },
+        {
+            "name": "release-smoke-apk",
+            "status": "completed",
+            "conclusion": "success",
+            "steps": [make_step("Smoke-test the optimized Release APK")],
+        },
+        {
+            "name": "release-smoke-aab",
+            "status": "completed",
+            "conclusion": "success",
+            "steps": [make_step("Smoke-test the optimized Play AAB")],
+        },
+        {
+            "name": "ci-gate-android",
+            "status": "completed",
+            "conclusion": "success",
+            "steps": [
+                make_step("Validate CI results"),
+                make_step("Verify complete Debug device coverage"),
+            ],
+        },
+    ]
+    for shard in range(6):
+        jobs.append(
+            {
+                "name": f"app-jvm-tests ({shard})",
+                "status": "completed",
+                "conclusion": "success",
+                "steps": [
+                    make_step("Run Debug JVM test shard"),
+                    make_step("Check JVM test class size"),
+                ],
+            }
+        )
+    for abi in ("arm64-v8a", "armeabi-v7a", "x86_64"):
+        jobs.append(
+            {
+                "name": f"node / build ({abi})",
+                "status": "completed",
+                "conclusion": "success",
+                "steps": [make_step("Validate immutable source")],
+            }
+        )
+    for shard in range(3):
+        jobs.append(
+            {
+                "name": f"instrumentation ({shard})",
+                "status": "completed",
+                "conclusion": "success",
+                "steps": [make_step("Run Debug device test shard")],
+            }
+        )
+    return jobs
+
+
+def make_skipped_build_jobs() -> list[dict]:
+    jobs = make_full_jobs()
+    for job in jobs:
+        if job["name"] == "detect":
+            continue
+        if job["name"] == "ci-gate-android":
+            job["steps"] = [
+                make_step("Validate CI results"),
+                make_step("Verify complete Debug device coverage", conclusion="skipped"),
+            ]
+            continue
+        job["conclusion"] = "skipped"
+        job["steps"] = []
+    return jobs
+
+
+class GitRepoFixture:
+    def __init__(self, root: Path):
+        self.root = root
+        self.root.mkdir(parents=True, exist_ok=True)
+        self.git("init", "--quiet", "--initial-branch=main")
+        self.git("config", "user.name", "Android CI Test")
+        self.git("config", "user.email", "android-ci@example.invalid")
+
+    def git(self, *args: str) -> str:
+        return subprocess.check_output(["git", *args], cwd=self.root, text=True).strip()
+
+    def write(self, relpath: str, content: str, *, executable: bool = False) -> None:
+        target = self.root / relpath
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+        mode = 0o755 if executable else 0o644
+        target.chmod(mode)
+
+    def commit(self, message: str = "fixture") -> str:
+        self.git("add", "--all")
+        self.git("-c", "commit.gpgsign=false", "commit", "--quiet", "-m", message)
+        return self.git("rev-parse", "HEAD")
+
+    def seed_android_baseline(self) -> str:
+        files = {
+            "android/version.txt": "0.195.0\n",
+            "android/app/App.kt": "class App\n",
+            "android/scripts/ci-reuse.py": "# reuse\n",
+            "android/README.md": "# Android\n",
+            ".node-version": "22.23.4\n",
+            "rust-toolchain.toml": "[toolchain]\nchannel = \"1.85.0\"\n",
+            "crates/.cargo/config.toml": "[alias]\n",
+            "crates/Cargo.toml": "[workspace]\n",
+            "crates/Cargo.lock": "version = 4\n",
+            "crates/okou-node-android/src/lib.rs": "pub fn init() {}\n",
+            "crates/okou-node/src/lib.rs": "pub fn run() {}\n",
+            "crates/okou-node/build.rs": "fn main() {}\n",
+            "crates/okou-node/Cargo.toml": "[package]\nname = \"okou-node\"\n",
+            "crates/ably-subscriber/src/lib.rs": "pub fn sub() {}\n",
+            "crates/ably-subscriber/build.rs": "fn main() {}\n",
+            "crates/ably-subscriber/Cargo.toml": "[package]\nname = \"ably-subscriber\"\n",
+            ".github/workflows/android.yml": "name: Android\n",
+            ".github/workflows/android-node.yml": "name: Android Node\n",
+            ".github/workflows/android-release-apk.yml": "name: Android Release APK\n",
+            ".github/actions/detect-release/action.yml": "name: Detect release-please\n",
+            ".github/actions/setup-r2-sccache/action.yml": "name: Setup R2 sccache\n",
+            ".github/scripts/artifacts/sign-okou-android-apk.sh": "#!/usr/bin/env bash\n",
+            ".github/scripts/artifacts/build-okou-android-aab.sh": "#!/usr/bin/env bash\n",
+            ".github/scripts/artifacts/sign-okou-ios.sh": "#!/usr/bin/env bash\n",
+            ".github/scripts/download-verified.sh": "#!/usr/bin/env bash\n",
+            ".github/scripts/r2_cache_core.py": "# r2\n",
+            ".github/scripts/report-sccache-stats.sh": "#!/usr/bin/env bash\n",
+            ".github/scripts/checks/changed-base-ref.sh": "#!/usr/bin/env bash\n",
+            ".github/scripts/checks/android_launcher.py": "# launcher\n",
+            "ios/Okou/Resources/Fonts/Geist.ttf": "font-bytes\n",
+            "ios/Okou/Resources/Fonts/README.md": "# Fonts\n",
+            "turbo/packages/api-contracts/src/validators/fixtures/android.json": "{}\n",
+            "web/index.ts": "export const x = 1;\n",
+        }
+        for relpath, content in files.items():
+            self.write(relpath, content)
+        return self.commit("seed android baseline")
+
+
+class CiReuseHashTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.repo = GitRepoFixture(Path(self.temp.name) / "repo")
+        self.base = self.repo.seed_android_baseline()
+
+    def hash_tree(self, commit: str = "HEAD", check: bool = True):
+        result = subprocess.run(
+            ["python3", "-I", str(SCRIPT), "hash", "--commit", commit],
+            cwd=self.repo.root,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        if check:
+            self.assertEqual(result.returncode, 0, result.stderr)
+        return result
+
+    def test_excluded_and_unrelated_files_keep_identical_hash(self):
+        baseline_hash = self.hash_tree().stdout.strip()
+        self.assertEqual(len(baseline_hash), 64)
+
+        for relpath in (
+            "web/index.ts",
+            "android/README.md",
+            "android/nested/NOTES.MD",
+            "ios/Okou/Resources/Fonts/README.md",
+            ".github/scripts/artifacts/sign-okou-ios.sh",
+            "docs/testing.md",
+        ):
+            with self.subTest(excluded=relpath):
+                before = self.repo.git("rev-parse", "HEAD")
+                self.repo.write(relpath, f"updated-{relpath}\n")
+                self.repo.commit(f"update {relpath}")
+                self.assertEqual(self.hash_tree().stdout.strip(), baseline_hash)
+                changed = subprocess.check_output(
+                    ["bash", str(CI_CHANGED_SCRIPT)],
+                    cwd=self.repo.root,
+                    env=os.environ | {"EVENT_NAME": "merge_group", "MERGE_GROUP_BASE_SHA": before},
+                    text=True,
+                )
+                self.assertEqual(parse_kv(changed)["needed"], "false")
+
+    def test_every_watched_input_and_mode_change_alters_hash(self):
+        watched_ci_changed = (
+            "android/app/App.kt",
+            ".node-version",
+            "rust-toolchain.toml",
+            "crates/Cargo.toml",
+            "crates/Cargo.lock",
+            "crates/okou-node-android/src/lib.rs",
+            "crates/okou-node/src/lib.rs",
+            "crates/okou-node/build.rs",
+            "crates/okou-node/Cargo.toml",
+            "crates/ably-subscriber/src/lib.rs",
+            "crates/ably-subscriber/build.rs",
+            "crates/ably-subscriber/Cargo.toml",
+            ".github/workflows/android.yml",
+            ".github/workflows/android-node.yml",
+            ".github/workflows/android-release-apk.yml",
+            ".github/scripts/artifacts/sign-okou-android-apk.sh",
+            ".github/scripts/artifacts/build-okou-android-aab.sh",
+            ".github/scripts/download-verified.sh",
+            ".github/scripts/r2_cache_core.py",
+            ".github/scripts/checks/changed-base-ref.sh",
+            ".github/scripts/checks/android_launcher.py",
+            "ios/Okou/Resources/Fonts/Geist.ttf",
+            "turbo/packages/api-contracts/src/validators/fixtures/android.json",
+        )
+        extra_workflow_inputs = (
+            "crates/.cargo/config.toml",
+            ".github/actions/detect-release/action.yml",
+            ".github/actions/setup-r2-sccache/action.yml",
+            ".github/scripts/report-sccache-stats.sh",
+        )
+
+        for relpath in (*watched_ci_changed, *extra_workflow_inputs):
+            with self.subTest(watched=relpath):
+                before = self.repo.git("rev-parse", "HEAD")
+                before_hash = self.hash_tree().stdout.strip()
+                current_text = (self.repo.root / relpath).read_text(encoding="utf-8")
+                self.repo.write(relpath, current_text + "x")
+                self.repo.commit(f"byte edit {relpath}")
+                after_hash = self.hash_tree().stdout.strip()
+                self.assertNotEqual(after_hash, before_hash)
+                if relpath in watched_ci_changed:
+                    changed = subprocess.check_output(
+                        ["bash", str(CI_CHANGED_SCRIPT)],
+                        cwd=self.repo.root,
+                        env=os.environ
+                        | {"EVENT_NAME": "merge_group", "MERGE_GROUP_BASE_SHA": before},
+                        text=True,
+                    )
+                    self.assertEqual(parse_kv(changed)["needed"], "true")
+
+        # File mode change (100644 -> 100755) must also change the hash.
+        before_mode_hash = self.hash_tree().stdout.strip()
+        target = self.repo.root / "android/scripts/ci-reuse.py"
+        target.chmod(target.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+        self.repo.commit("chmod +x")
+        self.assertNotEqual(self.hash_tree().stdout.strip(), before_mode_hash)
+
+    def test_rejects_symlink_and_missing_anchor(self):
+        os.symlink("../web/index.ts", self.repo.root / "android/bad-link.kt")
+        self.repo.commit("add symlink")
+        symlink_result = self.hash_tree(check=False)
+        self.assertNotEqual(symlink_result.returncode, 0)
+        self.assertIn("Unsupported Android input entry", symlink_result.stderr)
+
+        (self.repo.root / "android/bad-link.kt").unlink()
+        (self.repo.root / "android/version.txt").unlink()
+        self.repo.commit("remove anchor")
+        anchor_result = self.hash_tree(check=False)
+        self.assertNotEqual(anchor_result.returncode, 0)
+        self.assertIn("Missing required Android input anchors", anchor_result.stderr)
+
+
+class CiReuseResolveTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.root = Path(cls.temp.name)
+
+        # Bare origin remote configured like GitHub (supports --filter=blob:none + SHA fetch).
+        cls.origin = cls.root / "origin.git"
+        subprocess.check_call(["git", "init", "--quiet", "--bare", str(cls.origin)])
+        subprocess.check_call(
+            ["git", "-C", str(cls.origin), "config", "uploadpack.allowFilter", "true"]
+        )
+        subprocess.check_call(
+            ["git", "-C", str(cls.origin), "config", "uploadpack.allowAnySHA1InWant", "true"]
+        )
+
+        # Authoring repo to build realistic main / PR / PR-merge / merge_group histories.
+        cls.author = GitRepoFixture(cls.root / "author")
+        cls.author.git("remote", "add", "origin", str(cls.origin))
+        cls.main_0 = cls.author.seed_android_baseline()
+
+        # PR branch changes Android code.
+        cls.author.git("checkout", "--quiet", "-b", "feat/android-change", cls.main_0)
+        cls.author.write("android/app/App.kt", "class App { fun v() = 2 }\n")
+        cls.pr_head = cls.author.commit("feat(android): update app")
+
+        # Synthetic 2-parent PR merge commit (refs/pull/42/merge) merging pr_head into main_0.
+        cls.author.git("checkout", "--quiet", "--detach", cls.main_0)
+        cls.author.git(
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "--quiet",
+            "--no-ff",
+            "-m",
+            "Merge PR #42",
+            cls.pr_head,
+        )
+        cls.pr_merge = cls.author.git("rev-parse", "HEAD")
+
+        # Earlier MQ commit with identical Android tree on main_0.
+        cls.author.git("checkout", "--quiet", "-b", "mq-prev", cls.main_0)
+        cls.author.write("android/app/App.kt", "class App { fun v() = 2 }\n")
+        cls.prev_mq = cls.author.commit("prev mq entry")
+
+        # Diverged PR merge commit with a 1-byte Android difference.
+        cls.author.git("checkout", "--quiet", "-b", "feat/other-android", cls.main_0)
+        cls.author.write("android/app/App.kt", "class App { fun v() = 3 }\n")
+        cls.other_pr_head = cls.author.commit("other android change")
+        cls.author.git("checkout", "--quiet", "--detach", cls.main_0)
+        cls.author.git(
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "--quiet",
+            "--no-ff",
+            "-m",
+            "Merge other PR",
+            cls.other_pr_head,
+        )
+        cls.other_pr_merge = cls.author.git("rev-parse", "HEAD")
+
+        # Merge commit whose first parent is NOT on main.
+        cls.author.git("checkout", "--quiet", "-b", "side-base", cls.main_0)
+        cls.author.write("web/side.ts", "side\n")
+        cls.side_base = cls.author.commit("off-main base")
+        cls.author.git(
+            "-c",
+            "commit.gpgsign=false",
+            "merge",
+            "--quiet",
+            "--no-ff",
+            "-m",
+            "Merge into side base",
+            cls.pr_head,
+        )
+        cls.off_main_merge = cls.author.git("rev-parse", "HEAD")
+
+        # Unrelated Web commit lands on main after the PR ran.
+        cls.author.git("checkout", "--quiet", "main")
+        cls.author.write("web/index.ts", "export const x = 2;\n")
+        cls.main_1 = cls.author.commit("feat(web): unrelated change")
+
+        # Merge-group commit on top of main_1 with the exact same Android change.
+        cls.author.git("checkout", "--quiet", "-b", "mq-entry", cls.main_1)
+        cls.author.write("android/app/App.kt", "class App { fun v() = 2 }\n")
+        cls.mq_head = cls.author.commit("feat(android): update app (#42)")
+
+        # Push all commits to bare origin so shallow sparse checkouts can blobless-fetch them.
+        cls.author.git(
+            "push",
+            "--quiet",
+            "origin",
+            "main",
+            "feat/android-change",
+            "mq-prev",
+            "mq-entry",
+            f"{cls.pr_merge}:refs/pull/42/merge",
+            f"{cls.other_pr_merge}:refs/pull/43/merge",
+            f"{cls.off_main_merge}:refs/pull/44/merge",
+        )
+
+        cls.checkout = cls._make_sparse_checkout(cls.root / "checkout")
+        cls.target_hash = subprocess.check_output(
+            ["python3", "-I", str(SCRIPT), "hash"],
+            cwd=cls.checkout,
+            text=True,
+        ).strip()
+
+        cls.bin_dir = cls.root / "bin"
+        cls.bin_dir.mkdir()
+        gh_path = cls.bin_dir / "gh"
+        gh_path.write_text(FAKE_GH, encoding="utf-8")
+        gh_path.chmod(0o755)
+        cls.state_file = cls.root / "gh-state.json"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temp.cleanup()
+
+    @classmethod
+    def _make_sparse_checkout(cls, destination: Path) -> Path:
+        subprocess.check_call(
+            [
+                "git",
+                "clone",
+                "--quiet",
+                "--depth=2",
+                "--branch",
+                "mq-entry",
+                "--no-checkout",
+                f"file://{cls.origin}",
+                str(destination),
+            ]
+        )
+        subprocess.check_call(
+            ["git", "-C", str(destination), "sparse-checkout", "init", "--cone"]
+        )
+        subprocess.check_call(
+            ["git", "-C", str(destination), "sparse-checkout", "set", "android/scripts"]
+        )
+        subprocess.check_call(["git", "-C", str(destination), "checkout", "--quiet", "HEAD"])
+        return destination
+
+    def write_receipt_bytes(
+        self,
+        *,
+        commit_sha: str,
+        event: str,
+        run_id: int,
+        run_attempt: int = 1,
+        repo: str = "okou-ai/okou",
+        tree_hash: str | None = None,
+    ) -> tuple[str, bytes]:
+        payload = {
+            "version": 1,
+            "repository": repo,
+            "event": event,
+            "commitSha": commit_sha,
+            "runId": run_id,
+            "runAttempt": run_attempt,
+            "inputTreeSha256": tree_hash or self.target_hash,
+        }
+        raw = (
+            json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+            + "\n"
+        ).encode("utf-8")
+        name = f"android-ci-receipt-{payload['inputTreeSha256']}.json"
+        return name, raw
+
+    def register_candidate(
+        self,
+        state: dict,
+        *,
+        artifact_id: int,
+        run_id: int,
+        run_attempt: int = 1,
+        event: str = "pull_request",
+        commit_sha: str | None = None,
+        run_head_sha: str | None = None,
+        head_branch: str = "feat/android-change",
+        head_repo: str = "okou-ai/okou",
+        head_repo_id: int = 1001,
+        actor: str = "seven332",
+        triggering_actor: str = "seven332",
+        workflow_path: str = ".github/workflows/android.yml",
+        conclusion: str = "success",
+        created_at: str = "2026-12-26T02:40:00Z",
+        pull_requests: list | None = None,
+        jobs: list | None = None,
+        raw_override: bytes | None = None,
+        digest_override: str | None = None,
+        size_override: int | None = None,
+    ) -> None:
+        commit_sha = commit_sha or (self.pr_merge if event == "pull_request" else self.mq_head)
+        run_head_sha = run_head_sha or (self.pr_head if event == "pull_request" else commit_sha)
+        name, raw = self.write_receipt_bytes(
+            commit_sha=commit_sha,
+            event=event,
+            run_id=run_id,
+            run_attempt=run_attempt,
+        )
+        if raw_override is not None:
+            raw = raw_override
+        digest = digest_override or ("sha256:" + hashlib.sha256(raw).hexdigest())
+        size = size_override if size_override is not None else len(raw)
+
+        state.setdefault("artifacts", []).append(
+            {
+                "id": artifact_id,
+                "name": name,
+                "expired": False,
+                "size_in_bytes": size,
+                "digest": digest,
+                "created_at": created_at,
+                "workflow_run": {
+                    "id": run_id,
+                    "repository_id": 1001,
+                    "head_repository_id": head_repo_id,
+                    "head_branch": head_branch,
+                    "head_sha": run_head_sha,
+                },
+            }
+        )
+        state.setdefault("artifact_bytes", {})[str(artifact_id)] = raw.decode("utf-8")
+        if pull_requests is None and event == "pull_request":
+            pull_requests = [
+                {
+                    "number": 42,
+                    "base": {"ref": "main", "repo": {"id": 1001}},
+                    "head": {"ref": head_branch, "sha": run_head_sha, "repo": {"id": head_repo_id}},
+                }
+            ]
+        state.setdefault("runs", {})[f"{run_id}:{run_attempt}"] = {
+            "id": run_id,
+            "run_attempt": run_attempt,
+            "path": workflow_path,
+            "event": event,
+            "status": "completed",
+            "conclusion": conclusion,
+            "head_branch": head_branch,
+            "head_sha": run_head_sha,
+            "repository": {"id": 1001, "full_name": "okou-ai/okou"},
+            "head_repository": {"id": head_repo_id, "full_name": head_repo},
+            "actor": {"login": actor},
+            "triggering_actor": {"login": triggering_actor},
+            "pull_requests": pull_requests or [],
+        }
+        state.setdefault("jobs", {})[f"{run_id}:{run_attempt}"] = (
+            jobs if jobs is not None else make_full_jobs()
+        )
+        state.setdefault("compares", {})[f"{self.main_0}...{self.main_1}"] = {
+            "status": "ahead",
+            "behind_by": 0,
+        }
+
+    def run_resolve(
+        self,
+        state: dict,
+        *,
+        event: str = "merge_group",
+        shallow: str = "false",
+        base_sha: str | None = None,
+        cwd: Path | None = None,
+    ) -> subprocess.CompletedProcess[str]:
+        self.state_file.write_text(json.dumps(state), encoding="utf-8")
+        workdir = cwd or self.checkout
+        head_sha = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=workdir, text=True
+        ).strip()
+        env = os.environ | {
+            "PATH": f"{self.bin_dir}:{os.environ['PATH']}",
+            "FAKE_GH_STATE": str(self.state_file),
+            "GITHUB_REPOSITORY": "okou-ai/okou",
+            "GITHUB_EVENT_NAME": event,
+            "GITHUB_SHA": head_sha,
+            "GITHUB_RUN_ID": "999999",
+            "SHALLOW_DISCOVERY": shallow,
+        }
+        return subprocess.run(
+            ["python3", "-I", str(SCRIPT), "resolve", "--base", base_sha or self.main_1],
+            cwd=workdir,
+            env=env,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+
+    def test_write_receipt_contract_and_guards(self):
+        out_dir = self.root / "receipt-out"
+        out_dir.mkdir()
+        env = os.environ | {
+            "GITHUB_REPOSITORY": "okou-ai/okou",
+            "GITHUB_EVENT_NAME": "pull_request",
+            "GITHUB_SHA": self.mq_head,
+            "GITHUB_RUN_ID": "555",
+            "GITHUB_RUN_ATTEMPT": "2",
+        }
+        res = subprocess.run(
+            ["python3", "-I", str(SCRIPT), "write-receipt", "--output-dir", str(out_dir)],
+            cwd=self.checkout,
+            env=env,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        outputs = parse_kv(res.stdout)
+        self.assertEqual(outputs["input-tree-sha256"], self.target_hash)
+        self.assertEqual(outputs["artifact-name"], f"android-ci-receipt-{self.target_hash}.json")
+        receipt = json.loads(Path(outputs["artifact-path"]).read_text(encoding="utf-8"))
+        self.assertEqual(
+            receipt,
+            {
+                "version": 1,
+                "repository": "okou-ai/okou",
+                "event": "pull_request",
+                "commitSha": self.mq_head,
+                "runId": 555,
+                "runAttempt": 2,
+                "inputTreeSha256": self.target_hash,
+            },
+        )
+
+        # Reject push and mismatched GITHUB_SHA.
+        for bad_env in (
+            env | {"GITHUB_EVENT_NAME": "push"},
+            env | {"GITHUB_EVENT_NAME": "workflow_dispatch"},
+            env | {"GITHUB_SHA": self.main_0},
+        ):
+            bad = subprocess.run(
+                ["python3", "-I", str(SCRIPT), "write-receipt", "--output-dir", str(out_dir)],
+                cwd=self.checkout,
+                env=bad_env,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertNotEqual(bad.returncode, 0)
+
+    def test_reuses_verified_pull_request_run_in_sparse_shallow_checkout(self):
+        # Fresh sparse shallow checkout proves blobless fetch + raw commit parent parsing.
+        with tempfile.TemporaryDirectory() as fresh_dir:
+            fresh_checkout = self._make_sparse_checkout(Path(fresh_dir) / "checkout")
+            self.assertFalse((fresh_checkout / "android/app/App.kt").exists())
+            state: dict = {}
+            self.register_candidate(state, artifact_id=10, run_id=5001, event="pull_request")
+            res = self.run_resolve(state, cwd=fresh_checkout)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(
+                parse_kv(res.stdout),
+                {
+                    "reused-ci": "true",
+                    "reused-run-id": "5001",
+                    "reused-sha": self.pr_merge,
+                },
+            )
+
+    def test_reuses_verified_merge_group_run_with_shallow_discovery(self):
+        state: dict = {}
+        self.register_candidate(
+            state,
+            artifact_id=11,
+            run_id=5002,
+            event="merge_group",
+            commit_sha=self.prev_mq,
+            run_head_sha=self.prev_mq,
+            head_branch=f"gh-readonly-queue/main/pr-42-{self.main_0}",
+            jobs=make_full_jobs(include_shallow=True),
+        )
+        res = self.run_resolve(state, shallow="true")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(
+            parse_kv(res.stdout),
+            {
+                "reused-ci": "true",
+                "reused-run-id": "5002",
+                "reused-sha": self.prev_mq,
+            },
+        )
+
+    def test_rejects_untrusted_bypassed_incomplete_mismatched_and_failing_candidates(self):
+        failed_shard_jobs = make_full_jobs()
+        for job in failed_shard_jobs:
+            if job["name"] == "app-jvm-tests (3)":
+                job["conclusion"] = "skipped"
+
+        cases = [
+            ("fork-repo", {"head_repo": "attacker/okou", "head_repo_id": 2002}, "false", None),
+            ("dependabot-actor", {"actor": "dependabot[bot]"}, "false", None),
+            ("dependabot-trigger", {"triggering_actor": "dependabot[bot]"}, "false", None),
+            ("dependabot-branch", {"head_branch": "dependabot/gradle/foo"}, "false", None),
+            (
+                "dependabot-commit-author",
+                {},
+                "false",
+                lambda st: st.setdefault("commits", {}).__setitem__(
+                    self.pr_head,
+                    {
+                        "sha": self.pr_head,
+                        "author": {"login": "dependabot[bot]"},
+                        "committer": {"login": "web-flow"},
+                        "commit": {
+                            "author": {"name": "dependabot[bot]", "email": "dep@users.noreply.github.com"},
+                            "committer": {"name": "GitHub", "email": "noreply@github.com"},
+                        },
+                    },
+                ),
+            ),
+            ("bypass-or-reused-run", {"jobs": make_skipped_build_jobs()}, "false", None),
+            ("wrong-workflow", {"workflow_path": ".github/workflows/other.yml"}, "false", None),
+            ("failed-run", {"conclusion": "failure"}, "false", None),
+            ("skipped-shard", {"jobs": failed_shard_jobs}, "false", None),
+            ("missing-shallow-step", {"jobs": make_full_jobs(include_shallow=False)}, "true", None),
+            ("digest-tamper", {"digest_override": "sha256:" + "0" * 64}, "false", None),
+            ("oversized-receipt", {"size_override": 8192}, "false", None),
+            ("malformed-json", {"raw_override": b"not-json"}, "false", None),
+            (
+                "tree-1byte-diff",
+                {"commit_sha": self.other_pr_merge, "run_head_sha": self.other_pr_head},
+                "false",
+                None,
+            ),
+            (
+                "non-merge-pr-commit",
+                {"commit_sha": self.pr_head, "run_head_sha": self.pr_head},
+                "false",
+                None,
+            ),
+            (
+                "off-main-pr-base",
+                {"commit_sha": self.off_main_merge, "run_head_sha": self.pr_head},
+                "false",
+                lambda st: st["compares"].__setitem__(
+                    f"{self.side_base}...{self.main_1}", {"status": "diverged", "behind_by": 1}
+                ),
+            ),
+            (
+                "non-main-pr-target",
+                {
+                    "pull_requests": [
+                        {
+                            "number": 42,
+                            "base": {"ref": "release-v1", "repo": {"id": 1001}},
+                            "head": {
+                                "ref": "feat/android-change",
+                                "sha": self.pr_head,
+                                "repo": {"id": 1001},
+                            },
+                        }
+                    ]
+                },
+                "false",
+                None,
+            ),
+            ("api-outage", {}, "false", lambda st: st.__setitem__("fail_all", True)),
+        ]
+
+        for label, kwargs, shallow, mutator in cases:
+            with self.subTest(case=label):
+                state: dict = {}
+                self.register_candidate(state, artifact_id=20, run_id=6001, **kwargs)
+                if mutator is not None:
+                    mutator(state)
+                res = self.run_resolve(state, shallow=shallow)
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertEqual(
+                    parse_kv(res.stdout),
+                    {"reused-ci": "false", "reused-run-id": "", "reused-sha": ""},
+                )
+
+        # Non-merge_group events never reuse.
+        for event in ("pull_request", "push", "workflow_dispatch"):
+            with self.subTest(event=event):
+                state = {}
+                self.register_candidate(state, artifact_id=21, run_id=6002)
+                res = self.run_resolve(state, event=event)
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertEqual(parse_kv(res.stdout)["reused-ci"], "false")
+
+    def test_skips_untrusted_newer_candidate_and_accepts_verified_older_candidate(self):
+        state: dict = {}
+        # Newer candidate was bypassed (all build jobs skipped).
+        self.register_candidate(
+            state,
+            artifact_id=31,
+            run_id=7002,
+            created_at="2026-12-26T02:50:00Z",
+            jobs=make_skipped_build_jobs(),
+        )
+        # Older candidate actually ran and passed full suite.
+        self.register_candidate(
+            state,
+            artifact_id=30,
+            run_id=7001,
+            created_at="2026-12-26T02:40:00Z",
+            jobs=make_full_jobs(),
+        )
+        res = self.run_resolve(state)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(
+            parse_kv(res.stdout),
+            {
+                "reused-ci": "true",
+                "reused-run-id": "7001",
+                "reused-sha": self.pr_merge,
+            },
+        )
+
+    def test_api_timeout_falls_back_cleanly_to_full_checks(self):
+        state: dict = {"sleep_seconds": 1.0}
+        self.register_candidate(state, artifact_id=40, run_id=8001)
+        self.state_file.write_text(json.dumps(state), encoding="utf-8")
+
+        spec = importlib.util.spec_from_file_location("ci_reuse_mod", SCRIPT)
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        env = {
+            "PATH": f"{self.bin_dir}:{os.environ['PATH']}",
+            "FAKE_GH_STATE": str(self.state_file),
+            "GITHUB_REPOSITORY": "okou-ai/okou",
+            "GITHUB_EVENT_NAME": "merge_group",
+            "GITHUB_SHA": self.mq_head,
+            "GITHUB_RUN_ID": "999999",
+            "SHALLOW_DISCOVERY": "false",
+        }
+        stdout_buf = io.StringIO()
+        stderr_buf = io.StringIO()
+        old_cwd = os.getcwd()
+        try:
+            os.chdir(self.checkout)
+            with (
+                mock.patch.dict(os.environ, env, clear=False),
+                mock.patch.object(mod, "COMMAND_TIMEOUT_SECONDS", 0.1),
+                mock.patch.object(mod, "BUDGET_SECONDS", 0.2),
+                mock.patch("sys.stdout", stdout_buf),
+                mock.patch("sys.stderr", stderr_buf),
+            ):
+                rc = mod.main(["resolve", "--base", self.main_1])
+        finally:
+            os.chdir(old_cwd)
+        self.assertEqual(rc, 0)
+        self.assertEqual(
+            parse_kv(stdout_buf.getvalue()),
+            {"reused-ci": "false", "reused-run-id": "", "reused-sha": ""},
+        )
+        self.assertIn("timed out", stderr_buf.getvalue().lower())
+
+
+if __name__ == "__main__":
+    unittest.main()

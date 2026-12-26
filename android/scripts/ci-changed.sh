@@ -20,6 +20,7 @@ git diff --no-renames --name-only -z "$base" HEAD > "$changed_files"
 needed=false
 shallow_discovery=false
 while IFS= read -r -d '' path; do
+  # Keep watched paths aligned with android/scripts/ci-reuse.py (LS_TREE_PATHS).
   case "$path" in
     android/*.[mM][dD] | ios/Okou/Resources/Fonts/*.[mM][dD])
       continue
