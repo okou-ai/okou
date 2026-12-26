@@ -199,9 +199,14 @@ class RemoteDeviceActionModel(
                 remoteDevices.remoteDeviceDirectory()
             },
             onSuccess = { publishDirectory(it) },
-            onFailure = { error, _ ->
+            // A superseded 403 cannot discard changes queued after a newer grant.
+            isAccessDenied = { error ->
+                error.isAuthorizationLostFailure() &&
+                    checkNotNull(activeDirectoryReadEpoch) >= mutable.value.lastPublishedEpoch
+            },
+            onFailure = { error, denied ->
                 if (error !is ApiFailure) throw error
-                publishDirectory(null, clearCached = error.isAuthorizationLostFailure())
+                publishDirectory(null, clearCached = denied)
                 reportSessionFailure(error)
             },
             onFinish = ::finishDirectoryRead,

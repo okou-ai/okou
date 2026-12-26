@@ -26,27 +26,36 @@ internal class InputStatusReads<K : Any, T : Any>(
     private val onSessionFailure: (ApiFailure) -> Unit,
     private val onFinish: (K) -> Unit,
 ) {
-    private val reads = mutableMapOf<K, CoalescedRead<T>>()
+    private val reads = mutableMapOf<K, CoalescedRead<*>>()
     private var receiptWatcher: Job? = null
 
     fun isRunning(key: K): Boolean = reads[key]?.running == true
 
     fun refresh(key: K) {
         if (!canRead(key) || !scope.isActive) return
-        val slot = reads.getOrPut(key) { createSlot(key) }
+        val slot = reads[key]
+        if (slot != null) {
+            slot.refresh()
+        } else {
+            replace(key, { read(key) }) { onSuccess(key, it) }
+        }
+    }
+
+    /** Switch this key to a new read with its own retry budget and the same receipt watcher. */
+    fun <R : Any> replace(key: K, read: suspend () -> R?, onSuccess: (R) -> Unit) {
+        val slot = createSlot(key, read, onSuccess)
+        reads.put(key, slot)?.cancel()
         slot.refresh()
         if (slot.running) {
             ensureReceiptWatcher()
         } else {
-            if (reads[key] === slot) reads.remove(key)
+            reads.remove(key, slot)
             stopReceiptWatcherIfIdle()
         }
     }
 
     fun cancel(key: K) {
-        val slot = reads.remove(key) ?: return
-        slot.cancel()
-        stopReceiptWatcherIfIdle()
+        reads[key]?.cancel()
     }
 
     fun clear() {
@@ -57,14 +66,18 @@ internal class InputStatusReads<K : Any, T : Any>(
         active.forEach { it.cancel() }
     }
 
-    private fun createSlot(key: K): CoalescedRead<T> {
-        lateinit var slot: CoalescedRead<T>
+    private fun <R : Any> createSlot(
+        key: K,
+        read: suspend () -> R?,
+        onSuccess: (R) -> Unit,
+    ): CoalescedRead<R> {
+        lateinit var slot: CoalescedRead<R>
         slot =
             CoalescedRead(
                 scope = scope,
                 canRead = { canRead(key) },
-                read = { read(key) },
-                onSuccess = { observed -> onSuccess(key, observed) },
+                read = read,
+                onSuccess = onSuccess,
                 onFailure = { error, denied ->
                     when {
                         error !is ApiFailure -> throw error
@@ -73,9 +86,10 @@ internal class InputStatusReads<K : Any, T : Any>(
                     }
                 },
                 onFinish = {
-                    if (reads[key] === slot) reads.remove(key)
-                    onFinish(key)
-                    stopReceiptWatcherIfIdle()
+                    if (reads.remove(key, slot)) {
+                        onFinish(key)
+                        stopReceiptWatcherIfIdle()
+                    }
                 },
                 onSessionFailure = { error -> if (error is ApiFailure) onSessionFailure(error) },
                 isAccessDenied = { it is ApiFailure && it.targetUnavailable() },

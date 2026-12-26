@@ -777,14 +777,20 @@ internal class MemberConfirmationRefreshModelTest : MemberConfirmationModelTestF
     }
 
     @Test
-    fun receiptRetryExhaustionDoesNotRestartTheAnsweredForm() = runWithModel {
+    fun resyncDuringReceiptBackoffDoesNotRestartTheAnsweredForm() = runWithModel {
+        val times = mutableListOf<Long>()
         onRead { answeredMemberForm(Confirmation("Saved elsewhere", refused = false)) }
-        composer.observe = { _, _ -> networkFail("offline") }
+        composer.observe = { _, _ ->
+            times += scope.testScheduler.currentTime
+            throw httpError(429, retryAfter = 9)
+        }
         activate()
+        advanceTimeBy(1_000L)
+        resync()
         scope.advanceUntilIdle()
 
         assertEquals(1, backend.reads.size)
-        assertEquals(3, composer.observations.size)
+        assertEquals(listOf(0L, 9_000L, 18_000L), times)
         assertEquals(LoadFailed, card().memberConfirmation)
         assertTrue(backend.answers.isEmpty())
     }
@@ -932,7 +938,23 @@ internal class MemberConfirmationRefreshModelTest : MemberConfirmationModelTestF
             val input = checkNotNull(card().editor?.textInputs?.get("reason"))
 
             onRead { answeredMemberForm(callback, formPayload) }
-            resync()
+            val receipt = SuspendGate()
+            composer.observe = { threadId, eventId ->
+                receipt.hold()
+                InputObservation(threadId, eventId, null)
+            }
+            completeOnExit(receipt.release) {
+                resync()
+                assertTrue(receipt.started.isCompleted)
+                assertEquals(Loading, card().memberConfirmation)
+                assertNull(card().editor)
+                assertEquals("", input.state.text.toString())
+                submit()
+                resync()
+                assertTrue(backend.answers.isEmpty())
+                assertTrue(composer.writes.isEmpty())
+            }
+            runCurrent()
             val answered = card()
             assertEquals(2, backend.reads.size)
             assertEquals(1, composer.observations.size)
@@ -942,7 +964,6 @@ internal class MemberConfirmationRefreshModelTest : MemberConfirmationModelTestF
             )
             assertEquals(Idle, answered.entry)
             assertNull(answered.editor)
-            assertEquals("", input.state.text.toString())
 
             // Answered confirmations are not re-read via readForm on resync or resume.
             resync()

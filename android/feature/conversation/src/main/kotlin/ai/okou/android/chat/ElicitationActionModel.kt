@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.isAccessDeniedFailure
-import ai.okou.android.api.isTransientApiFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.targetUnavailable
@@ -270,12 +269,12 @@ class ElicitationActionModel(
             onFinish = { key -> if (!retired) prune(key) },
         )
     private val memberReads =
-        InputStatusReads(
+        InputStatusReads<ElicitationReceiptKey, ElicitationConfirmationForm<McpElicitationPayload>>(
             scope = scope,
             history = history,
             canRead = ::canReadMember,
             read = ::readMemberConfirmation,
-            onSuccess = ::applyPendingForm,
+            onSuccess = ::applyMemberForm,
             onFailure = { key, unavailable ->
                 if (unavailable) markMemberUnavailable(key) else memberLoadFailed(key)
             },
@@ -467,7 +466,7 @@ class ElicitationActionModel(
 
     private suspend fun readMemberConfirmation(
         key: ElicitationReceiptKey,
-    ): ElicitationConfirmationForm.Pending<McpElicitationPayload>? {
+    ): ElicitationConfirmationForm<McpElicitationPayload>? {
         val service = memberConfirmations
         if (service == null) {
             markMemberUnavailable(key)
@@ -477,25 +476,28 @@ class ElicitationActionModel(
         if (current == null || current == MemberConfirmationState.LoadFailed) {
             setMemberConfirmation(key, MemberConfirmationState.Loading)
         }
-        val form = service.readForm(key.threadId, key.requestId)
-        currentCoroutineContext().ensureActive()
-        if (!canReadMember(key)) return null
+        return service.readForm(key.threadId, key.requestId)
+    }
+
+    private fun applyMemberForm(
+        key: ElicitationReceiptKey,
+        form: ElicitationConfirmationForm<McpElicitationPayload>,
+    ) {
         if (form.payload.grant != key.grant) {
             markMemberUnavailable(key)
-            return null
+            return
         }
-        return when (form) {
-            is ElicitationConfirmationForm.Pending -> form
+        when (form) {
+            is ElicitationConfirmationForm.Pending -> applyPendingForm(key, form)
             is ElicitationConfirmationForm.Answered -> {
-                try {
-                    restoreMemberForm(key, form)
-                } catch (error: ApiFailure) {
-                    // Receipt lookup has its own budget. Do not replay the form on exhaustion.
-                    if (!error.isTransientApiFailure()) throw error
-                    currentCoroutineContext().ensureActive()
-                    if (canReadMember(key)) memberLoadFailed(key)
+                // The decision is final. Further invalidations can only change its delivery.
+                setMemberConfirmation(key, MemberConfirmationState.Loading, closeEditor = true)
+                memberReads.replace(
+                    key,
+                    { continuation.observeInput(key.threadId, key.requestId) },
+                ) {
+                    restoreMemberForm(key, form, it.disposition)
                 }
-                null
             }
         }
     }
@@ -538,17 +540,11 @@ class ElicitationActionModel(
     }
 
     // A saved decision may already have reached Chat from another device, outside loaded history.
-    private suspend fun restoreMemberForm(
+    private fun restoreMemberForm(
         key: ElicitationReceiptKey,
         form: ElicitationConfirmationForm.Answered<McpElicitationPayload>,
+        receipt: FollowupState?,
     ) {
-        val receipt =
-            readWithBoundedRetry({ !retired && !reconcileRecorded(key) }) {
-                    continuation.observeInput(key.threadId, key.requestId)
-                }
-                .disposition
-        currentCoroutineContext().ensureActive()
-        if (retired || reconcileRecorded(key)) return
         setMemberConfirmation(
             key,
             form.toMemberConfirmationState(),
@@ -1112,7 +1108,14 @@ class ElicitationActionModel(
                     if (reconcileRecorded(key)) null else refreshed
                 }
                 is ElicitationConfirmationForm.Answered -> {
-                    restoreMemberForm(key, form)
+                    val receipt =
+                        readWithBoundedRetry({ !retired && !reconcileRecorded(key) }) {
+                            continuation.observeInput(key.threadId, key.requestId)
+                        }
+                    currentCoroutineContext().ensureActive()
+                    if (!retired && !reconcileRecorded(key)) {
+                        restoreMemberForm(key, form, receipt.disposition)
+                    }
                     null
                 }
             }

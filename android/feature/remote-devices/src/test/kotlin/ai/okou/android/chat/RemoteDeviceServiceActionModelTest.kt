@@ -8,6 +8,7 @@ import ai.okou.android.chat.RemoteDeviceActionModel.DirectoryStatus
 import ai.okou.android.chat.RemoteDeviceActionModel.Status
 import ai.okou.android.chat.RemoteDeviceService as DeviceService
 import ai.okou.android.chat.RemoteWireAction as WireAction
+import ai.okou.android.completeOnExit
 import ai.okou.android.remotedevices.runStep
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -486,7 +487,10 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             assertEquals(Status.Allowed, fixture.status(macReq))
             assertEquals(1, fixture.serviceGrants.size)
         }
+}
 
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class RemoteDeviceDirectoryOrderingTest : RemoteDeviceActionFixture() {
     private fun execDevice(id: String, name: String, action: WireAction) =
         RemoteDeviceDirectoryEntry(
             id = id,
@@ -597,6 +601,40 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             verifyOrder(newerReadFirst = true)
             verifyOrder(newerReadFirst = false)
         }
+
+    @Test
+    fun supersededDirectoryDenialDoesNotDropAChangeAfterGrant() = runFixture { fixture ->
+        val grant = SuspendGate()
+        val background = SuspendGate()
+        fixture.beforeServiceGrant = { grant.hold() }
+        fixture.readDirectory = {
+            when (fixture.directoryReads) {
+                1 -> pendingDirectory()
+                2 -> {
+                    background.hold()
+                    throw httpError(403)
+                }
+                3 -> afterFirstApproval(WireAction.ASK)
+                else -> afterFirstApproval(WireAction.DENY)
+            }
+        }
+        completeOnExit(grant.release, background.release) {
+            fixture.activate(cardA, cardB)
+            fixture.allow(cardA)
+            fixture.emitDirectoryChange()
+            assertTrue(background.started.isCompleted)
+            runStep { grant.release.complete(Unit) }
+            assertEquals("B2", fixture.state(cardB).deviceName)
+            assertEquals(DirectoryStatus.Loading, fixture.directoryStatus)
+            // The next policy change is newer than both the held read and the grant.
+            repeat(2) { fixture.emitDirectoryChange() }
+        }
+        runCurrent()
+        assertEquals(Status.Unavailable, fixture.status(cardB))
+        assertFalse(fixture.state(cardB).canAllow)
+        assertEquals(4, fixture.directoryReads)
+        assertEquals(1, fixture.serviceGrants.size)
+    }
 
     @Test
     fun postApprovalAccessLossEvictsAndOlderBackgroundReadCannotRestoreReady() = runTest {
