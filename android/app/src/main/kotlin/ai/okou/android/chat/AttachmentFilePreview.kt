@@ -75,7 +75,8 @@ internal fun ChatAttachmentFilePreview(
         rememberLocalDocumentSave(
             activeKey = saveKey,
             pickerTarget = pickerTargetState,
-            writeSave = rememberLocalFileSaveWriter { file.takeUnless { tooLarge } },
+            writeSave =
+                rememberLocalFileSaveWriter { key -> file.takeIf { key == saveKey && !tooLarge } },
             onOutcome = { _, outcome ->
                 when (outcome) {
                     ArtifactSaveResult.Saved ->

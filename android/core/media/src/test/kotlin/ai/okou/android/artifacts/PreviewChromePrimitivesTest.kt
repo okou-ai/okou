@@ -206,11 +206,13 @@ class PreviewChromePrimitivesTest {
 
     @Test
     fun replacingTheSourceCancelsAnAcceptedSaveAndEnablesTheNewItem() {
-        var activeKey by mutableStateOf("original")
+        val activeKey = mutableStateOf("original")
+        val started = CompletableDeferred<Unit>()
         val cancelled = CompletableDeferred<Unit>()
         val export =
-            setExportContent({ activeKey }, showFullOverlay = true) { _, _ ->
+            setExportContent({ activeKey.value }, showFullOverlay = true) { _, _ ->
                 try {
+                    started.complete(Unit)
                     awaitCancellation()
                 } finally {
                     cancelled.complete(Unit)
@@ -220,9 +222,11 @@ class PreviewChromePrimitivesTest {
         compose.runOnIdle { export().save("original", "notes.txt", "text/plain") }
         dispatchNextPickerResult(Uri.parse("content://okou.test/notes.txt"))
         waitForText(str(MediaR.string.artifact_saving))
-        compose.runOnIdle { activeKey = "replacement" }
-        compose.waitUntil(5_000) { cancelled.isCompleted }
+        compose.waitUntil(5_000) { started.isCompleted }
+        compose.runOnIdle { activeKey.value = "replacement" }
+        compose.waitForIdle()
         compose.runOnIdle {
+            assertTrue(cancelled.isCompleted)
             assertTrue(export().enabled)
             assertNull(export().saveResultFor("replacement"))
         }

@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.*
+import okio.ByteString.Companion.encodeUtf8
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -360,7 +361,8 @@ class MailDraftBindingsTest {
             service.delete(id)
             val file = File.createTempFile("okou-mail-test", ".part")
             try {
-                service.downloadPart(id, part, file, 8)
+                val digest = service.downloadPart(id, part, file, 8)
+                assertEquals("download".encodeUtf8().sha256().hex(), digest)
                 assertEquals("download", file.readText())
             } finally {
                 file.delete()

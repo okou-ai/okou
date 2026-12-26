@@ -6,8 +6,8 @@ import ai.okou.android.core.ui.R as UiR
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.setContent
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.StateRestorationTester
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
@@ -37,6 +37,17 @@ internal class MailAttachmentSaveTest : MailAppPanelFixture() {
         }
 
     @Test
+    fun restoredSheetRejectsChangedBytesBeforeMessageRefresh() =
+        withSaveDuringReload(binary) { reload, old ->
+            reload.complete("modified")
+            clickSave()
+            val current = returnDestination("current.bin")
+            waitExists(hasText(str(MediaR.string.artifact_saved)), 5_000)
+            assertEquals("modified", current.toString(Charsets.UTF_8.name()))
+            assertEquals(0, old.size())
+        }
+
+    @Test
     fun restoredSheetStopsSavingWhenThePartDownloadFails() =
         withSaveDuringReload(binary) { reload, output ->
             reload.completeExceptionally(IOException("Unavailable"))
@@ -58,19 +69,22 @@ internal class MailAttachmentSaveTest : MailAppPanelFixture() {
                     if (downloads == 1) "original" else reloading.signalAndAwait { reload.await() }
                 file.writeText(contents)
             }
-            val restoration = StateRestorationTester(compose)
-            restoration.setContent {
-                OkouTheme(dark = false) {
-                    MailPartPreview(
-                        model = fixture.model,
-                        id = firstMailId,
-                        part = part,
-                        attachmentHost = AppMailAttachmentHost,
-                        revision = "message-1",
-                        close = {},
-                    )
+            val scenario = compose.activityRule.scenario
+            fun attach() = scenario.onActivity { activity ->
+                activity.setContent {
+                    OkouTheme(dark = false) {
+                        MailPartPreview(
+                            model = fixture.model,
+                            id = firstMailId,
+                            part = part,
+                            attachmentHost = AppMailAttachmentHost,
+                            revision = "message-1",
+                            close = {},
+                        )
+                    }
                 }
             }
+            attach()
             if (part == document) {
                 awaitDescription(str(UiR.string.chat_more_actions), 5_000).performClick()
                 awaitLabel(str(MediaR.string.artifact_save), 5_000).assertEnabledAndClick()
@@ -79,11 +93,14 @@ internal class MailAttachmentSaveTest : MailAppPanelFixture() {
             }
             val output =
                 returnDestination(part.filename) {
-                    restoration.emulateSavedInstanceStateRestore()
+                    // The full-screen Dialog owns a separate saved state registry.
+                    scenario.recreate()
+                    attach()
                     compose.waitUntil(5_000) { reloading.isCompleted }
                 }
             compose.waitForIdle()
             assertEquals(0, output.size())
+            if (part == document) waitExists(hasText(str(MediaR.string.artifact_saving)), 5_000)
             text(str(MediaR.string.artifact_save_failed)).assertDoesNotExist()
             verify(reload, output)
             assertEquals(2, downloads)

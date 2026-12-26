@@ -26,6 +26,7 @@ import java.util.Base64
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
+import okio.ByteString.Companion.toByteString
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.runner.RunWith
@@ -71,11 +72,10 @@ internal object TestMailAttachmentHost : MailAttachmentHost {
 
     @Composable
     override fun Preview(
-        draftId: String,
+        accessKey: String,
         part: MailDraftAttachment,
         file: LocalFileState,
         tooLarge: Boolean,
-        revision: String?,
         close: () -> Unit,
     ) =
         Dialog(onDismissRequest = close) {
@@ -599,8 +599,14 @@ open class MailDraftServiceFixture(
         return onPart?.invoke(id, partId, maxBytes) ?: error("Unexpected part read")
     }
 
-    override suspend fun downloadPart(id: String, partId: String, file: File, maxBytes: Long) {
+    override suspend fun downloadPart(
+        id: String,
+        partId: String,
+        file: File,
+        maxBytes: Long,
+    ): String {
         onDownloadPart?.invoke(id, partId, file, maxBytes) ?: error("Unexpected part download")
+        return file.readBytes().toByteString().sha256().hex()
     }
 
     override fun close() = store.clear()

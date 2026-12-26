@@ -337,8 +337,8 @@ that stops being ready.
     - In either preview, if the system file picker stays open while Android
       recreates the preview, wait for the same attachment to reload and save
       it once to the chosen destination. Stop if the user cancels or leaves,
-      the download fails, access is lost, or the draft, attachment, or
-      message changes.
+      the download fails, access is lost, or the draft, attachment, message,
+      or downloaded content changes.
   - **Reconnect:** When the provider account requires reconnection, open the
     connector reconnect panel exclusively (keeping verification alive if
     navigating away) and refresh the draft on verified success.
@@ -415,7 +415,8 @@ that stops being ready.
     reconciliation, and `320dp` / `200%` wrapping in light and dark themes.
   - In both attachment previews, verify that choosing a destination before or
     after reload saves the same file once. Replacing a Gmail message must
-    leave the original destination untouched.
+    leave the original destination untouched, even if the attachment bytes
+    change before the new message ID arrives.
 - On iOS:
   - Check short and long reviewed Gmail drafts (full-height `"Draft"` / `"Email"`
     sheet, inline `"Send this email?"` confirmation, large text stacking, known
