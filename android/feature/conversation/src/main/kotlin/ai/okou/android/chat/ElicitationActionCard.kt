@@ -98,19 +98,43 @@ fun ElicitationActionCard(
         )
         return
     }
+    val actions: @Composable () -> Unit = {
+        when {
+            payload == null || state.isCheckingStatus || entry.isReceipt -> Unit
+            savedDecision != null ->
+                NotifySavedDecision(
+                    request,
+                    model,
+                    savedDecision,
+                    state,
+                    questionLabels,
+                    actionsEnabled,
+                    focus.modifier,
+                )
+            approval != null ->
+                WorkspaceApprovalButtons(approval, state, actionsEnabled) {
+                    model.chooseApproval(request, it, questionLabels)
+                }
+            else ->
+                InlineElicitationActions(
+                    request,
+                    payload,
+                    model,
+                    state,
+                    questionLabels,
+                    actionsEnabled,
+                )
+        }
+    }
     if (approval != null && payload != null) {
         WorkspaceApprovalCard(
             payload,
             approval,
-            state,
-            showInput = showInput,
-            enabled = actionsEnabled,
             note = note.takeUnless { sending },
             presentation = builtIn.approvalPresentation,
             modifier = modifier,
-        ) {
-            model.chooseApproval(request, it, questionLabels)
-        }
+            actions = actions,
+        )
         return
     }
     ChatActionCard(
@@ -165,30 +189,7 @@ fun ElicitationActionCard(
                 }
             }
         },
-        actions = {
-            when {
-                payload == null || state.isCheckingStatus || entry.isReceipt -> Unit
-                savedDecision != null ->
-                    NotifySavedDecision(
-                        request,
-                        model,
-                        savedDecision,
-                        state,
-                        questionLabels,
-                        actionsEnabled,
-                        focus.modifier,
-                    )
-                else ->
-                    InlineElicitationActions(
-                        request,
-                        payload,
-                        model,
-                        state,
-                        questionLabels,
-                        actionsEnabled,
-                    )
-            }
-        },
+        actions = actions,
     )
 }
 
