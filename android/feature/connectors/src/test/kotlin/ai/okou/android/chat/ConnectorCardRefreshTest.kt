@@ -302,7 +302,14 @@ internal class ConnectorCardRefreshTest : ConnectorModelTestFixture() {
     }
 
     @Test
-    fun deniedBuiltinFormCannotReuseDetailsOnReopen() = withAuthorization { api, auth ->
+    fun deniedBuiltinFormCannotReuseDetailsOnReopen() =
+        checkBuiltinReopen(closeBeforeDenial = false)
+
+    @Test
+    fun denialAfterDismissalEvictsCachedBuiltinDetails() =
+        checkBuiltinReopen(closeBeforeDenial = true)
+
+    private fun checkBuiltinReopen(closeBeforeDenial: Boolean) = withAuthorization { api, auth ->
         val action = Action.Authorize(CONNECTOR_MANUAL_EXAMPLE, null)
         auth.activate("auth", ConnectorConversationRequest("thread", null, action))
         val ready = auth.entries.first { it["auth"]?.phase == Phase.Ready }
@@ -314,6 +321,7 @@ internal class ConnectorCardRefreshTest : ConnectorModelTestFixture() {
 
         api.denyCatalogDetail = true
         auth.onChatChanges(resync)
+        if (closeBeforeDenial) auth.closeAuthorization()
         val _ = auth.entries.first { it["auth"]?.phase == Phase.Unavailable }
         assertNull(auth.authorizing.value)
         assertNull(auth.authorization.uiState.value.target)
@@ -327,7 +335,50 @@ internal class ConnectorCardRefreshTest : ConnectorModelTestFixture() {
     }
 
     @Test
-    fun lateCustomAuthorizationAfterDenialRequiresConfirmation() = withAuthorization { api, auth ->
+    fun deniedFormIsReleasedWhenAnInFlightSubmissionFails() = withAuthorization { api, auth ->
+        val connector = billingConnector("20000000-0000-4000-8000-000000000004")
+        api.addCustomConnector(connector)
+        val id = "connect"
+        val action = Action.CustomConnect(connector.slug)
+        auth.activate(id, ConnectorConversationRequest("thread", "Continue", action))
+        val ready = auth.entries.first { it[id]?.phase == Phase.Ready }.getValue(id)
+        assertTrue(auth.openAuthorization(id, ready))
+
+        val gate = SuspendGate()
+        api.onToken = {
+            gate.hold()
+            throw httpError(400)
+        }
+        auth.customAuthorization.submitValues(mapOf("api_key" to "fixture-value"))
+        gate.started.await()
+        try {
+            api.onToken = { throw httpError(403) }
+            auth.onChatChanges(resync)
+            val _ = auth.entries.first { it[id]?.phase == Phase.Unavailable }
+            assertTrue(auth.customAuthorization.state.value?.busy == true)
+        } finally {
+            api.onToken = null
+            gate.release.complete(Unit)
+        }
+
+        val _ = auth.authorizing.first { it == null }
+        assertNull(auth.customAuthorization.state.value)
+        assertEquals(Phase.Unavailable, auth.entries.value.getValue(id).phase)
+        auth.onChatChanges(ChatChanges(connectorSlugs = setOf(connector.slug)))
+        val restored = auth.entries.first { it[id]?.phase == Phase.Ready }.getValue(id)
+        assertTrue(auth.openAuthorization(id, restored))
+        assertTrue(api.customValuesWrites.isEmpty())
+    }
+
+    @Test
+    fun lateCustomAuthorizationAfterDenialRequiresConfirmation() =
+        checkLateAuthorization(recoverWhileBusy = false)
+
+    @Test
+    fun recoveryDuringAuthorizationCannotRestoreAutomaticContinuation() =
+        checkLateAuthorization(recoverWhileBusy = true)
+
+    private fun checkLateAuthorization(recoverWhileBusy: Boolean) = withAuthorization { api, auth ->
         val connector = billingConnector("20000000-0000-4000-8000-000000000002")
         val accountId = "30000000-0000-4000-8000-000000000002"
         api.addCustomConnector(connector)
@@ -355,6 +406,13 @@ internal class ConnectorCardRefreshTest : ConnectorModelTestFixture() {
             assertNull(denied.verifiedConnectionId)
             assertEquals(accountId, auth.authorizing.value?.connectionId)
             assertEquals(connector.id, auth.authorizing.value?.customTarget?.id)
+            if (recoverWhileBusy) {
+                api.onToken = null
+                auth.onChatChanges(ChatChanges(connectorSlugs = setOf(connector.slug)))
+                val restored = auth.entries.first { it[id]?.phase == Phase.Ready }.getValue(id)
+                assertEquals(accountId, restored.customAccount?.id)
+                assertTrue(auth.customAuthorization.state.value?.busy == true)
+            }
         } finally {
             api.onToken = null
             gate.release.complete(Unit)

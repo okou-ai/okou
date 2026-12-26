@@ -14,6 +14,7 @@ import ai.okou.android.connectors.ConnectorConnectionReview
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorResult
 import ai.okou.android.connectors.ConnectorService
+import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.connectors.CustomConnectorAccountReview
 import ai.okou.android.connectors.CustomConnectorAuthorization
 import ai.okou.android.connectors.CustomConnectorDefinition
@@ -51,7 +52,7 @@ internal constructor(
                 entry.copy(phase = phase, followup = followup)
             },
             onAccessLost = { id, entry, phase ->
-                discardIdleAuthorization(id)
+                onCardAccessLost(id, entry.action)
                 entry.copy(phase = phase, review = null, verifiedConnectionId = null)
             },
             onPrepare = ::prepare,
@@ -151,6 +152,8 @@ internal constructor(
         val connectionId: String?,
         internal val customTarget: CustomTarget?,
         val presented: Boolean = true,
+        // A new read can restore the card, but cannot reauthorize this attempt to send.
+        internal val accessLost: Boolean = false,
     ) {
         val custom
             get() = customTarget != null
@@ -211,8 +214,8 @@ internal constructor(
                         (panel.connectionId == null || connectionId == panel.connectionId)
                 ) {
                     finishAuthorization(connectionId)
-                } else if (!panel.presented) {
-                    closeAuthorization(returnFocus = false)
+                } else {
+                    dismissInactiveAuthorization(panel)
                 }
             }
         }
@@ -231,8 +234,8 @@ internal constructor(
                 ) {
                     finishAuthorization(connectionId)
                     refreshSiblingCustomCards(panel.entryId, target)
-                } else if (!panel.presented && customAuthorization.canDismiss) {
-                    closeAuthorization(returnFocus = false)
+                } else {
+                    dismissInactiveAuthorization(panel)
                 }
             }
         }
@@ -279,8 +282,6 @@ internal constructor(
             return
         }
         if (entry.phase == Phase.Applied && entry.followup != FollowupState.Failed) return
-        // Retire a denied attempt before checking for recovery. It cannot send on recovery.
-        if (entry.phase == Phase.Unavailable && panel.value?.entryId == id) return
         book.launchRead(id, entry) {
             val latest = it.readTarget(id)
             if (it.followup == FollowupState.Failed) it.resolveContinuation(latest, it.customTarget)
@@ -457,25 +458,29 @@ internal constructor(
         finishAuthorization(returnFocus = returnFocus)
     }
 
-    private fun discardIdleAuthorization(id: String) {
-        if (panel.value?.entryId != id || !overlayAuthorization.canDismiss) return
-        // A browser or device handoff can be dismissible while verification is still pending.
-        val builtin = authorization.uiState.value
-        if (builtin.action?.authorization != null || customAuthorization.state.value?.step != null)
-            return
-        // Normal dismissal would enqueue another read while the denial is settling.
-        releaseAuthorization(returnFocus = false)
-        // Deselecting a built-in connector caches its details for the next opening.
-        builtin.target?.let { authorization.invalidateExternalChange(it, connectionId = null) }
+    private fun onCardAccessLost(id: String, action: Authorization) {
+        val active = panel.value
+        if (active?.entryId == id) {
+            val revoked = active.copy(accessLost = true)
+            panel.value = revoked
+            dismissInactiveAuthorization(revoked)
+        } else if (action is Authorize) {
+            // The form may have closed before the card read returned.
+            authorization.forgetInactiveService(ConnectorTarget.Builtin(action.slug))
+        }
     }
 
-    private fun releaseAuthorization(returnFocus: Boolean) {
-        panel.value = null
-        customAuthorization.clear()
-        overlayAuthorization.release(
-            ConversationAuthorizationOwner.ConnectorCard,
-            returnFocus = returnFocus,
-        )
+    private fun dismissInactiveAuthorization(active: AuthorizationPanel) {
+        if (active.presented) {
+            if (!active.accessLost) return
+            // A browser or device handoff can be dismissible while verification is pending.
+            if (
+                authorization.uiState.value.action?.authorization != null ||
+                    customAuthorization.state.value?.step != null
+            )
+                return
+        }
+        closeAuthorization(returnFocus = false)
     }
 
     private fun finishAuthorization(
@@ -484,9 +489,23 @@ internal constructor(
     ) {
         val active = panel.value ?: return
         val id = active.entryId
-        releaseAuthorization(returnFocus)
+        panel.value = null
+        customAuthorization.clear()
+        overlayAuthorization.release(
+            ConversationAuthorizationOwner.ConnectorCard,
+            returnFocus = returnFocus,
+        )
         val entry = entries.value[id] ?: return
         when {
+            active.accessLost -> {
+                // Deselecting a built-in caches its details. Only a verified result needs a
+                // new read here, and continuing still requires a fresh user decision.
+                active.builtinSlug?.let {
+                    authorization.forgetInactiveService(ConnectorTarget.Builtin(it))
+                }
+                if (verifiedConnectionId != null && book.cards.isVisible(id))
+                    prepare(id, entry.request)
+            }
             entry.phase == Phase.Unavailable -> {
                 if (book.cards.isVisible(id)) prepare(id, entry.request)
             }
