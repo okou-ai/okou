@@ -10,10 +10,23 @@
   struct ChatCardsGallery: View {
     @State private var preview = Result { try ChatCardsPreview() }
     @State private var loadPreviews = !ProcessInfo.processInfo.arguments.contains("--hold-previews")
+    @State private var conversation: ConversationStore?
 
     var body: some View {
       Group {
         switch preview {
+        case .success(let preview) where ChatCardsPreviewTransport.showsLateSteer:
+          StoreProvider(preview.workspace.graph) {
+            if let conversation {
+              ChatDetailView(conversation: conversation)
+            } else {
+              ProgressView()
+            }
+          }
+          .task {
+            conversation = preview.workspace.conversation(for: preview.thread.id)
+            await conversation?.refresh()
+          }
         case .success(let preview):
           StoreProvider(preview.graph) {
             ScrollView {
@@ -66,7 +79,9 @@
         }
       }
       .background(OkouColor.background)
-      .navigationTitle(Text(verbatim: "Message cards & sheets"))
+      .navigationTitle(
+        Text(verbatim: conversation == nil ? "Message cards & sheets" : "Local preview")
+      )
       .navigationBarTitleDisplayMode(.inline)
       .modifier(OkouAppearance())
       .onDisappear { if case .success(let preview) = preview { preview.close() } }
