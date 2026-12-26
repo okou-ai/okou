@@ -34,6 +34,27 @@ internal class ModelPickerFocusTest : SettingsLayoutFixture() {
     @Test fun hiddenSpeedReturnsToModelUsingCurrentMode() = checkPickerReturn("chat-model-speed")
 
     @Test
+    fun removingEffortWithItsMenuOpenReturnsToModelUsingCurrentMode() =
+        checkPickerReturn("chat-model-effort", openMenu = true)
+
+    @Test
+    fun removingSpeedWithItsMenuOpenReturnsToModelUsingCurrentMode() =
+        checkPickerReturn("chat-model-speed", openMenu = true)
+
+    @Test
+    fun hidingAPickerAfterItsMenuReturnedFocusLeavesBackFocused() = withModel {
+        val picker = compose.onNodeWithTag("chat-model-effort")
+        picker.performClick()
+        text("High").performClick()
+        picker.assertIsFocused()
+        text("Back").performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        compose.runOnIdle { choice = model.copy(efforts = emptyList()) }
+        picker.assertDoesNotExist()
+        modelRow.assertIsNotFocused()
+        text("Back").assertIsFocused()
+    }
+
+    @Test
     fun eachFocusedPickerReturnsToModelWhenBothDisappearInSuccession() = withModel {
         val speed = compose.onNodeWithTag("chat-model-speed")
         val effort = compose.onNodeWithTag("chat-model-effort")
@@ -94,20 +115,31 @@ internal class ModelPickerFocusTest : SettingsLayoutFixture() {
             test()
         }
 
-    private fun checkPickerReturn(tag: String) = withModel {
+    private fun checkPickerReturn(tag: String, openMenu: Boolean = false) = withModel {
         val reduced =
             if (tag == "chat-model-effort") model.copy(efforts = emptyList())
             else model.copy(fastMultiplier = null)
         val picker = compose.onNodeWithTag(tag)
         for ((replacement, returning) in focusReturnModes) {
             compose.runOnIdle { choice = model }
-            picker.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            if (!openMenu || replacement == InputMode.Keyboard) {
+                picker.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            } else {
+                text("Anchor").performSemanticsAction(SemanticsActions.RequestFocus)
+            }
+            if (openMenu) {
+                compose.runOnIdle { mode = replacement }
+                picker.performClick()
+                compose.onNodeWithTag("workspace_popup").assertIsDisplayed()
+                picker.assertIsNotFocused()
+            }
             compose.runOnIdle {
                 mode = replacement
                 choice = reduced
                 interactive = false
             }
             picker.assertDoesNotExist()
+            compose.onNodeWithTag("workspace_popup").assertDoesNotExist()
             modelRow.assertIsNotFocused()
             compose.runOnIdle { mode = returning }
             modelRow.assertIsNotFocused()
@@ -119,6 +151,9 @@ internal class ModelPickerFocusTest : SettingsLayoutFixture() {
                 compose.runOnIdle { mode = InputMode.Keyboard }
                 modelRow.assertIsNotFocused()
                 text("Back").assertIsNotFocused()
+                compose.runOnIdle { choice = model }
+                picker.assertIsNotFocused()
+                modelRow.assertIsNotFocused()
             }
         }
     }

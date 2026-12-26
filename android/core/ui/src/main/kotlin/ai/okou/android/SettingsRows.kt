@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
@@ -418,6 +419,31 @@ fun SettingsTrigger(
     )
 }
 
+@Stable
+class SettingsMenuFocus internal constructor(internal val pendingReturn: MutableState<Boolean>) {
+    internal val focused = mutableStateOf(false)
+}
+
+/** Hoist above a conditional trigger to keep its focus return when the entire picker goes away. */
+@Composable
+fun rememberSettingsMenuFocus(
+    visible: Boolean = true,
+    onHidden: () -> Unit = {},
+): SettingsMenuFocus {
+    val pendingReturn = rememberSavedBoolean()
+    val state = remember { SettingsMenuFocus(pendingReturn) }
+    if (!visible) {
+        // Opening the menu clears row focus while its return is still pending.
+        val restore = remember { state.focused.value || pendingReturn.value }
+        LaunchedWhenInteractive(state, enabled = restore) {
+            state.focused.value = false
+            pendingReturn.value = false
+            onHidden()
+        }
+    }
+    return state
+}
+
 @Composable
 fun SettingsMenuTrigger(
     enabled: Boolean = true,
@@ -427,12 +453,13 @@ fun SettingsMenuTrigger(
     keepOpenWhenHidden: Boolean = false,
     dismissToken: Int = 0,
     holdFocusReturn: Boolean = false,
+    focusState: SettingsMenuFocus = rememberSettingsMenuFocus(),
     menu: @Composable (expanded: Boolean, dismiss: SettingsTriggerDismiss) -> Unit,
     trigger: @Composable (Modifier, open: () -> Unit) -> Unit,
 ) {
     var open by rememberSavedBoolean()
-    var focused by remember { mutableStateOf(false) }
-    var restoreFocus by rememberSavedBoolean()
+    var focused by focusState.focused
+    var restoreFocus by focusState.pendingReturn
     var handledDismissToken by remember { mutableIntStateOf(0) }
     val pendingFallback = remember { PendingFallbackFocus() }
     val focus = remember { FocusRequester() }
@@ -478,15 +505,16 @@ fun SettingsMenuTrigger(
             }
         }
     }
-    val dismiss = remember {
-        SettingsTriggerDismiss { restore ->
-            open = false
-            if (!restore) {
-                restoreFocus = false
-                pendingFallback.inputMode = null
+    val dismiss =
+        remember(focusState) {
+            SettingsTriggerDismiss { restore ->
+                open = false
+                if (!restore) {
+                    restoreFocus = false
+                    pendingFallback.inputMode = null
+                }
             }
         }
-    }
     val activated = rememberDestinationActivated(showContent)
     menu(showContent && LocalDestinationInteractive.current && activated, dismiss)
     LaunchedWhenInteractive(

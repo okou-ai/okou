@@ -27,6 +27,7 @@ import ai.okou.android.feature.settings.R
 import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberOkouHaptics
+import ai.okou.android.rememberSettingsMenuFocus
 import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.state.rememberSavedEnum
 import ai.okou.android.state.rememberSavedKey
@@ -50,7 +51,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -353,8 +353,8 @@ private fun ModelForm(
             backFocus.restoreFocusIfKeyboard(inputMode)
         }
     }
-    val effortFocus = Modifier.pickerFocus(efforts.isNotEmpty(), ::returnToModel)
-    val speedFocus = Modifier.pickerFocus(fastMultiplier != null, ::returnToModel)
+    val effortFocus = rememberSettingsMenuFocus(efforts.isNotEmpty(), ::returnToModel)
+    val speedFocus = rememberSettingsMenuFocus(fastMultiplier != null, ::returnToModel)
     SettingsGroup {
         OkouValueRow(
             stringResource(R.string.settings_model_row),
@@ -386,7 +386,8 @@ private fun ModelForm(
                 selected = effort.takeIf { it in efforts } ?: model.defaultEffort ?: efforts[0],
                 optionLabel = { stringResource(it.title) },
                 onSelect = selectEffort,
-                modifier = effortFocus.testTag("chat-model-effort"),
+                modifier = Modifier.testTag("chat-model-effort"),
+                focusState = effortFocus,
                 contentPadding = OkouListDefaults.RowContentPadding,
             )
         }
@@ -398,7 +399,8 @@ private fun ModelForm(
                 selected = speed,
                 optionLabel = { stringResource(it.title) },
                 onSelect = { selectFast(it == ModelSpeed.Fast) },
-                modifier = speedFocus.testTag("chat-model-speed"),
+                modifier = Modifier.testTag("chat-model-speed"),
+                focusState = speedFocus,
                 contentPadding = OkouListDefaults.RowContentPadding,
             )
         }
@@ -411,18 +413,6 @@ private fun ModelForm(
                 .format(usage)
         OkouSectionNote(stringResource(R.string.settings_model_fast_usage, value))
     }
-}
-
-// Each picker can disappear independently. Capture its focus before Compose detaches it.
-@Composable
-private fun Modifier.pickerFocus(visible: Boolean, onHidden: () -> Unit): Modifier {
-    var focused by remember { mutableStateOf(false) }
-    val restore = remember(visible) { !visible && focused }
-    LaunchedWhenInteractive(visible, enabled = restore) {
-        focused = false
-        onHidden()
-    }
-    return onFocusChanged { focused = it.isFocused }
 }
 
 /** Okou's own models first and without a header, then each company's under its mark. */
