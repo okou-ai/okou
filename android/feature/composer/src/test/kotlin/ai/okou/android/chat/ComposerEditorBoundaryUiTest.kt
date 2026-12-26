@@ -118,6 +118,7 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
 
             assertInk("?", visible = true)
             onIdle { motion.takeOff(plainText = true, opensConversation = true) }
+            val flight = checkNotNull(motion.flight)
             assertInk("?", visible = false)
             val originalWidth = editor.bounds().width
             onIdle { inset.value = 36.dp }
@@ -139,7 +140,7 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
                 nextFrameAndSettle()
                 assertInk("?", visible = true)
                 assertEquals(bounds, editor.assertIsFocused().bounds())
-                assertTrue(motion.flight?.hasDeparture == true)
+                assertSame(flight, motion.flight)
             }
         }
     }
