@@ -464,7 +464,7 @@ internal fun WorkspaceOverlayHost(
         models.projectExpansion,
         models.listState,
         state.workspaceReady,
-        computers = { projectComputers(models.computers) },
+        computers = { state.projectComputers(models.computers) },
     )
     WorkspaceProjectDraftRecovery(
         composer,

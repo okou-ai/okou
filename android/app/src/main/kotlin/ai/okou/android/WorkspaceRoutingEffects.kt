@@ -526,7 +526,7 @@ internal fun WorkspaceHubVisibilityEffects(state: WorkspaceState) {
         hub.computersDirectoryVisible,
         hub.computersCatalogOpen,
         state.computersDirectory,
-        folderPicker = models.namePresentation?.projectCreation?.needsComputers == true,
+        folderPicker = state.projectFolderPickerOpen,
     )
     WorkspaceSearchLifecycleEffect(
         models.workspaceSearch,

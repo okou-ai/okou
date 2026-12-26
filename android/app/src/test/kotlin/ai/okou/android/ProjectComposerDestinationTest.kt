@@ -27,6 +27,7 @@ private const val LongProjectName =
 class ProjectComposerRootApplication : ComposerRootApplication() {
     override fun onCreate() {
         super.onCreate()
+        remoteDeviceDirectoryService = fixture.service.remoteDeviceDirectory
         fixture.chats.projects = {
             """{"projects":[{"id":"$CHAT_PROJECT","name":"Research","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE"},{"id":"$SecondProject","name":"$LongProjectName","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE"}],"latestEventId":null,"latestSeqId":0}"""
                 .toJsonResponse()
@@ -255,6 +256,24 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         assertDestination("Interviews")
         openNewProjectEditor()
         assertEquals("Interviews", projectNameText())
+    }
+
+    @Test
+    fun firstSendEditorLoadsComputersOnlyWhenTheFolderRowOpens() {
+        val reads = AtomicInteger()
+        app.fixture.chats.interceptCommandPath(MentionDevicesPath, "GET") {
+            reads.incrementAndGet()
+            mentionDevices("Studio")
+        }
+        startComposer()
+        openNewProjectEditor()
+        projectNameInput.performTextInput("Interviews")
+        assertEquals(0, reads.get())
+        text("Computer folder").performClick()
+        awaitLabel("Studio").assertIsDisplayed()
+        text("Spare phone").assertDoesNotExist()
+        text("Spare laptop").assertDoesNotExist()
+        assertTrue(app.fixture.inputs.isEmpty())
     }
 
     @Test

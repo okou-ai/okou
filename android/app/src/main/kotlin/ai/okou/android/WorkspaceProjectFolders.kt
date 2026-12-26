@@ -10,13 +10,21 @@ import ai.okou.android.remotedevices.RemoteDeviceReadFailure
 import ai.okou.android.remotedevices.folderHost
 import ai.okou.android.remotedevices.picture
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
-internal fun projectComputers(model: RemoteDeviceDirectoryModel?): ProjectComputers? {
+internal fun WorkspaceState.projectComputers(
+    model: RemoteDeviceDirectoryModel?,
+): ProjectComputers? {
     if (model == null) return null
+    // The Inbox and first-send editors have separate owners. Both use this directory on demand.
+    DisposableEffect(this, model) {
+        projectFolderPickerOpen = true
+        onDispose { projectFolderPickerOpen = false }
+    }
     val state = model.uiState.collectAsStateWithLifecycle().value
     val context = LocalContext.current.applicationContext
     val devices =
