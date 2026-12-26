@@ -7,6 +7,76 @@ import { prepareSignedOutDocument } from "./entrypoint-fixture.ts";
 
 const context = testContext();
 
+test("sign-in keeps the prompt for the user and removes it from analytics URLs and person properties", async () => {
+  const destination = new URL(
+    "/prompt?utm_source=ad&prompt=private%26text&template=brief&prom%70t=second#g",
+    location.origin,
+  );
+  const signIn = new URL("/sign-in", location.origin);
+  signIn.searchParams.set("redirect_url", destination.href);
+  const { posthog, sentry } = prepareSignedOutDocument(context, signIn.href);
+  startPlatformEntrypoint();
+  const form = await screen.findByTestId("clerk-sign-in");
+  expect(form).toHaveAttribute(
+    "data-clerk-force-redirect-url",
+    destination.href,
+  );
+
+  const capture = posthog.initializations[0]?.config?.before_send;
+  if (typeof capture !== "function") {
+    throw new Error("Missing PostHog before_send");
+  }
+  const clean = new URL(
+    "/prompt?utm_source=ad&template=brief#g",
+    location.origin,
+  );
+  const cleanSignIn = new URL(signIn);
+  cleanSignIn.searchParams.set("redirect_url", clean.href);
+  const firstVisit = new URL("/sign-up?gclid=click", location.origin);
+  firstVisit.searchParams.set("sign_up_force_redirect_url", signIn.href);
+  const cleanFirstVisit = new URL(firstVisit);
+  cleanFirstVisit.searchParams.set(
+    "sign_up_force_redirect_url",
+    cleanSignIn.href,
+  );
+  const event = capture({
+    uuid: crypto.randomUUID(),
+    event: "Onboarding: StartClicked",
+    properties: {
+      $current_url: signIn.href,
+      $referrer: destination.href,
+      $session_entry_url: "/sign-up#/verify?" + signIn.searchParams,
+      $session_entry_referrer: destination.href,
+      $set: { $current_url: destination.href },
+      $set_once: { $initial_referrer: signIn.href },
+      prompt: "private text",
+      prompt_length: 12,
+      prompt_edited: true,
+    },
+    $set: { $referrer: destination.href },
+    $set_once: { $initial_current_url: firstVisit.href },
+  });
+  expect(event?.properties).toStrictEqual({
+    $current_url: cleanSignIn.href,
+    $referrer: clean.href,
+    $session_entry_url: "/sign-up#/verify?" + cleanSignIn.searchParams,
+    $session_entry_referrer: clean.href,
+    $set: { $current_url: clean.href },
+    $set_once: { $initial_referrer: cleanSignIn.href },
+    prompt_length: 12,
+    prompt_edited: true,
+  });
+  expect(event?.$set).toStrictEqual({ $referrer: clean.href });
+  expect(event?.$set_once).toStrictEqual({
+    $initial_current_url: cleanFirstVisit.href,
+  });
+  const report = await sentry.initializations[0]?.options?.beforeSend?.(
+    { type: undefined, request: { url: signIn.href } },
+    {},
+  );
+  expect(report?.request?.url).toBe(cleanSignIn.href);
+});
+
 test("gift sign-in preserves the code for the user and redacts it from errors and analytics", async () => {
   const gift = new URL(
     "https://www.okou.ai/en/gift?redeemCode=PRIVATE-GIFT%2B7",

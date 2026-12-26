@@ -29,7 +29,7 @@ const APP_FIRST_SKELETON_PAINT_DISTINCT_ID = "app-bootstrap";
 function redactProofUrlProperties(
   properties: Record<string, unknown>,
 ): Record<string, unknown> {
-  return Object.fromEntries(
+  const sanitized = Object.fromEntries(
     Object.entries(properties).map(([name, value]) => {
       if (typeof value === "string") {
         return [name, redactProofUrl(value)];
@@ -49,6 +49,27 @@ function redactProofUrlProperties(
       return [name, value];
     }),
   );
+  delete sanitized.prompt;
+  return sanitized;
+}
+
+type FlagClient = Parameters<
+  typeof SurveysExtensions.featureFlags.prototype.setup
+>[0];
+
+// The flags endpoint reads cached first-touch URLs independently of before_send.
+class UrlRedactingFeatureFlags extends SurveysExtensions.featureFlags {
+  override setup(client: FlagClient) {
+    return super.setup(
+      new Proxy(client, {
+        get(target, key) {
+          return key === "initialPersonProperties"
+            ? redactProofUrlProperties(target.initialPersonProperties)
+            : Reflect.get(target, key);
+        },
+      }),
+    );
+  }
 }
 
 function finiteNonNegativeNumber(value: unknown): number | undefined {
@@ -114,7 +135,10 @@ export function initPostHog(): void {
   runPostHog((key, host) => {
     posthog.init(key, {
       // The slim SDK requires the survey and targeting-flag extensions explicitly.
-      __extensionClasses: SurveysExtensions,
+      __extensionClasses: {
+        ...SurveysExtensions,
+        featureFlags: UrlRedactingFeatureFlags,
+      },
       // First-party reverse proxy (Cloudflare-fronted): forwards /static assets,
       // /flags, ingest and replay (/s) to PostHog US so ad blockers do not drop
       // events. Shared with the website through one ingest domain.
