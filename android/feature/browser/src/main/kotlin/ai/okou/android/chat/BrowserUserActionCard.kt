@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -90,12 +91,23 @@ fun BrowserUserActionCard(
             },
     ) { close ->
         val loaded = entry ?: return@ConversationApprovalCard
-        var sheetFocused by remember { mutableStateOf(false) }
+        val focus = remember(request) { BrowserSheetFocus() }
+        // Detaching a focused Check can make Android assign default focus to Close. Block
+        // that re-entry only during detachment, leaving navigation open during the refresh.
+        val detachingCheck =
+            focus.checkFocused &&
+                loaded.canContinue &&
+                loaded.operation == BrowserActionOperation.Reading
         ConversationApprovalSheet(
             title = loaded.action?.title ?: stringResource(BrowserR.string.browser_input_title),
             onDismiss = close,
-            modifier = Modifier.onFocusChanged { sheetFocused = it.hasFocus }.focusGroup(),
-            footer = { BrowserActionButtons(loaded, model, sheetFocused, close) },
+            modifier =
+                Modifier.onFocusChanged { focus.sheetFocused = it.hasFocus }
+                    .focusProperties {
+                        if (detachingCheck) onEnter = { cancelFocusChange() }
+                    }
+                    .focusGroup(),
+            footer = { BrowserActionButtons(loaded, model, focus, close) },
         ) {
             note?.let { ConversationApprovalStatus(it) }
             loaded.action?.let { BrowserActionFacts(it) }
@@ -164,11 +176,16 @@ private fun browserActionNote(entry: BrowserActionEntry): ActionStatusNote? =
                 }
     }
 
+private class BrowserSheetFocus {
+    var sheetFocused by mutableStateOf(false)
+    var checkFocused by mutableStateOf(false)
+}
+
 @Composable
 private fun BrowserActionButtons(
     entry: BrowserActionEntry,
     model: BrowserUserActionModel,
-    sheetFocused: Boolean,
+    sheet: BrowserSheetFocus,
     close: () -> Unit,
 ) {
     val request = entry.request
@@ -201,11 +218,10 @@ private fun BrowserActionButtons(
     val enabled = interactive && entry.operation == null && (showCheck || entry.canContinue)
     val input = LocalInputModeManager.current
     val focus = remember { FocusRequester() }
-    var focused by remember { mutableStateOf(false) }
     var checkRequested by remember(request) { mutableStateOf(false) }
     // Capture the handoff before Check detaches. A queued refresh can keep Continue disabled.
-    val returnRequested = remember(showCheck) { focused || checkRequested }
-    val focusElsewhere = sheetFocused && !focused
+    val returnRequested = remember(showCheck) { sheet.checkFocused || checkRequested }
+    val focusElsewhere = sheet.sheetFocused && !sheet.checkFocused
     if (checkRequested && entry.operation == null) SideEffect { checkRequested = false }
     LaunchedWhenInteractive(showCheck, enabled = enabled) {
         if (returnRequested && !focusElsewhere) focus.restoreFocusIfKeyboard(input)
@@ -221,7 +237,10 @@ private fun BrowserActionButtons(
                         model.check(request)
                     } else model.continueRequest(request)
                 },
-                modifier = Modifier.focusRequester(focus).onFocusChanged { focused = it.isFocused },
+                modifier =
+                    Modifier.focusRequester(focus).onFocusChanged {
+                        sheet.checkFocused = showCheck && it.isFocused
+                    },
                 enabled = enabled,
                 treatment =
                     if (showCheck) OkouActionTreatment.Outline else OkouActionTreatment.Primary,

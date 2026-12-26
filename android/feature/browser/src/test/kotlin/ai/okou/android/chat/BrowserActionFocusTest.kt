@@ -66,14 +66,6 @@ class BrowserActionFocusTest : BrowserActionFocusFixture(InputMode.Touch) {
         close.assertIsFocused()
     }
 
-    private fun focusClose(): SemanticsNodeInteraction {
-        compose.runOnIdle { mode = InputMode.Keyboard }
-        return compose
-            .onNode(hasContentDescription("Close") and inSheet)
-            .performSemanticsAction(SemanticsActions.RequestFocus)
-            .assertIsFocused()
-    }
-
     @Test
     fun temporaryTouchModeDoesNotCancelAPendingCheckReturn() =
         withCheck(InputMode.Keyboard) {
@@ -111,6 +103,15 @@ class BrowserActionKeyboardFocusTest : BrowserActionFocusFixture(InputMode.Keybo
             finishRefresh()
             action("Continue").assertIsEnabled().assertIsFocused()
         }
+
+    @Test
+    fun keyboardDialogAllowsNavigationToCloseDuringQueuedRefresh() =
+        withQueuedRefresh(InputMode.Keyboard) {
+            val close = focusClose()
+            finishRefresh()
+            action("Continue").assertIsEnabled().assertIsNotFocused()
+            close.assertIsFocused()
+        }
 }
 
 // A keyboard window assigns default focus when the focused Check button detaches. In tests
@@ -123,9 +124,17 @@ abstract class BrowserActionFocusFixture(windowMode: InputMode) {
     private val response = CompletableDeferred<BrowserUserAction>()
     private val refresh = CompletableDeferred<BrowserUserAction>()
     private val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
-    protected val inSheet = hasAnyAncestor(hasTestTag(ConversationApprovalSheetTag))
+    private val inSheet = hasAnyAncestor(hasTestTag(ConversationApprovalSheetTag))
 
     protected fun action(label: String) = compose.onNode(hasText(label) and inSheet)
+
+    protected fun focusClose(): SemanticsNodeInteraction {
+        compose.runOnIdle { mode = InputMode.Keyboard }
+        return compose
+            .onNode(hasContentDescription("Close") and inSheet)
+            .performSemanticsAction(SemanticsActions.RequestFocus)
+            .assertIsFocused()
+    }
 
     protected fun assertTouchCheck() {
         action("Checking…").assertIsNotEnabled().assertIsNotFocused()
