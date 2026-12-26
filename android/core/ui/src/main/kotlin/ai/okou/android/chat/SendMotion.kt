@@ -405,6 +405,35 @@ fun Modifier.sendDestination(motion: SendMotion?, messageId: String): Modifier =
 
 private class CoordinatesHolder(var value: LayoutCoordinates? = null)
 
+/** Measured once the destination exists. The first frame already has the editor's layout. */
+private class FlightLanding(
+    val departure: Departure,
+    val width: Int,
+    val text: TextLayoutResult,
+    style: TextStyle,
+) {
+    val grows = text.size.height > departure.bounds.height
+    val reflows =
+        text !== departure.text &&
+            (!departure.text.matchesLayoutStyle(style) || !departure.text.hasSameLineBreaks(text))
+    val textOffsetX =
+        if (text === departure.text) departure.textOffsetX
+        else (0 until text.lineCount).minOf(text::getLineLeft)
+}
+
+@Composable
+private fun rememberLanding(flight: SendFlight?, inset: Int, style: TextStyle): FlightLanding? {
+    val departure = flight?.departure ?: return null
+    if (flight.bubbleWidthPx == 0) return null
+    val width = (flight.bubbleWidthPx - 2 * inset).coerceAtLeast(1)
+    val measurer = rememberTextMeasurer(cacheSize = 1)
+    return remember(departure, width, style, measurer) {
+        resolveFlightEndLayout(departure, width, style, measurer)?.let {
+            FlightLanding(departure, width, it, style)
+        }
+    }
+}
+
 /**
  * Draws the text in flight over the page and runs its clock. Place it after everything the text
  * crosses; it takes no room.
@@ -412,42 +441,18 @@ private class CoordinatesHolder(var value: LayoutCoordinates? = null)
 @Composable
 fun SendFlightOverlay(motion: SendMotion) {
     LaunchedEffect(motion, motion.departures) { motion.run() }
-    val flight = motion.flight ?: return
-    val departure = flight.departure ?: return
-    val measurer = rememberTextMeasurer(cacheSize = 1)
     val landingStyle = MaterialTheme.typography.userMessageBody
     val ink = MaterialTheme.colorScheme.onSurface
     val fill = LocalOkouColors.current.tokens.gray200
     val insetPx = with(LocalDensity.current) { UserBubbleInset.roundToPx() }
-    val endTextWidthPx =
-        if (flight.bubbleWidthPx > 0) (flight.bubbleWidthPx - 2 * insetPx).coerceAtLeast(1) else 0
-    val startLayout = departure.text
-    val endLayout =
-        remember(flight, endTextWidthPx, landingStyle, measurer) {
-            resolveFlightEndLayout(departure, endTextWidthPx, landingStyle, measurer)
-        }
-    val endOffsetX =
-        remember(endLayout, departure) {
-            when {
-                endLayout == null || endLayout === startLayout -> departure.textOffsetX
-                else -> (0 until endLayout.lineCount).minOf(endLayout::getLineLeft)
-            }
-        }
-    val sameWrap =
-        remember(startLayout, endLayout, landingStyle) {
-            endLayout == null ||
-                endLayout === startLayout ||
-                (startLayout.matchesLayoutStyle(landingStyle) &&
-                    startLayout.hasSameLineBreaks(endLayout))
-        }
+    val measured = rememberLanding(motion.flight, insetPx, landingStyle)
     val page = remember { CoordinatesHolder() }
     val path = remember { Path() }
-    val grows = endLayout != null && endLayout.size.height > departure.bounds.height
     Layout(
         content = {
-            if (!sameWrap) {
+            if (measured?.reflows == true) {
                 Text(
-                    text = startLayout.layoutInput.text.text,
+                    text = measured.departure.text.layoutInput.text.text,
                     modifier = Modifier.clearAndSetSemantics {},
                     color = ink,
                     style = landingStyle,
@@ -459,6 +464,11 @@ fun SendFlightOverlay(motion: SendMotion) {
                 .onPlaced { page.value = it }
                 .clearAndSetSemantics {}
                 .drawWithContent {
+                    // The source layer hides on the first draw, before recomposition can prepare
+                    // a landing. Read the same flight here, including when a second send takes
+                    // over.
+                    val flight = motion.flight ?: return@drawWithContent
+                    val departure = flight.departure ?: return@drawWithContent
                     val origin = page.value?.takeIf { it.isAttached } ?: return@drawWithContent
                     val fraction = motion.fraction
                     val inset = insetPx.toFloat()
@@ -474,6 +484,8 @@ fun SendFlightOverlay(motion: SendMotion) {
                             ?.takeIf { it.isAttached }
                             ?.let { origin.localBoundingBoxOf(it, clipBounds = false) }
                             ?.translate(0f, -motion.remainingScroll)
+                    val landing = measured?.takeIf { end != null && it.departure === departure }
+                    val grows = landing?.grows == true
                     // The compact editor shares its row with the controls.
                     val openCard = card?.takeIf {
                         start.bottom <= it.bottom - OkouControl.minimumTarget.toPx() + 1.dp.toPx()
@@ -493,7 +505,8 @@ fun SendFlightOverlay(motion: SendMotion) {
                                 else -> scrollX * (1f - sendWidthFraction(fraction, grows))
                             }
                     val y = frame.top + inset - sendScroll(departure.scrollY, start, moving, end)
-                    val cropY = if (startLayout.size.height > departure.bounds.height) inset else 0f
+                    val cropY =
+                        if (departure.text.size.height > departure.bounds.height) inset else 0f
                     val clipBottom = minOf(moving.bottom - cropY, frame.bottom)
                     clipRect(
                         frame.left + cropX,
@@ -501,21 +514,17 @@ fun SendFlightOverlay(motion: SendMotion) {
                         frame.right - cropX,
                         clipBottom,
                     ) {
-                        when {
-                            end == null ->
-                                drawText(
-                                    startLayout,
-                                    color = ink,
-                                    topLeft = Offset(x - departure.textOffsetX, y),
-                                    alpha = 1f - (fraction * 2f).coerceAtMost(1f),
-                                )
-                            sameWrap ->
-                                drawText(
-                                    endLayout ?: startLayout,
-                                    color = ink,
-                                    topLeft = Offset(x - endOffsetX, y),
-                                )
-                            else -> translate(x, y) { this@drawWithContent.drawContent() }
+                        if (landing?.reflows == true) {
+                            translate(x, y) { this@drawWithContent.drawContent() }
+                        } else {
+                            drawText(
+                                landing?.text ?: departure.text,
+                                color = ink,
+                                topLeft =
+                                    Offset(x - (landing?.textOffsetX ?: departure.textOffsetX), y),
+                                alpha =
+                                    if (end == null) 1f - (fraction * 2f).coerceAtMost(1f) else 1f,
+                            )
                         }
                     }
                 },
@@ -523,15 +532,17 @@ fun SendFlightOverlay(motion: SendMotion) {
         // Cached glyphs only read progress during drawing. A changing wrap needs new constraints
         // only when the paragraph width changes, never for the moving fill or its height.
         val text =
-            measurables.firstOrNull()?.let {
+            if (measured?.reflows == true) {
                 val width =
                     lerp(
-                        departure.wrapWidth,
-                        endTextWidthPx.toFloat(),
-                        sendWidthFraction(motion.fraction, grows),
+                        measured.departure.wrapWidth,
+                        measured.width.toFloat(),
+                        sendWidthFraction(motion.fraction, measured.grows),
                     )
-                it.measure(Constraints.fixedWidth(ceil(width).toInt().coerceAtLeast(1)))
-            }
+                measurables
+                    .single()
+                    .measure(Constraints.fixedWidth(ceil(width).toInt().coerceAtLeast(1)))
+            } else null
         layout(0, 0) { text?.place(0, 0) }
     }
 }
