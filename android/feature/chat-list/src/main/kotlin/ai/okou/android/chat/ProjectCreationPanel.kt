@@ -147,14 +147,14 @@ private fun projectForm(
                 statusLabels =
                     listOf(
                         R.string.chat_project_create_failed,
-                        UiR.string.chat_project_create_checking_status,
+                        R.string.chat_project_create_checking_status,
                     ),
                 status = {
                     val status =
                         when {
                             failed -> R.string.chat_project_create_failed
                             phase == ProjectCreatePhase.Checking ->
-                                UiR.string.chat_project_create_checking_status
+                                R.string.chat_project_create_checking_status
                             else -> null
                         }
                     if (status != null) {
