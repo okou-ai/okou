@@ -50,7 +50,8 @@ internal class CodexResetCardAccessLossTest : CodexResetCardFixture() {
             }
             compose.waitUntilDoesNotExist(hasText(confirmCopy), 10_000)
             compose.waitForCardText("Action unavailable")
-            assertMissing(resetIdentity, "62% remaining")
+            assertMissingIdentity(resetIdentity)
+            assertMissing("62% remaining")
             val denied = requireNotNull(modelEntry())
             assertEquals(Phase.Unavailable, denied.phase)
             assertNull(denied.account)
@@ -69,7 +70,7 @@ internal class CodexResetCardAccessLossTest : CodexResetCardFixture() {
                 check(changes.tryEmit(Unit))
             }
             compose.waitUntilDoesNotExist(hasText("Action unavailable"), 10_000)
-            compose.waitForCardText(restoredIdentity)
+            compose.waitUntilAtLeastOneExists(hasText(restoredIdentity, substring = true), 10_000)
             openReset()
             compose.onApprovalText(restoredIdentity).assertIsDisplayed()
             compose.onApprovalText("80% remaining").assertIsDisplayed()
@@ -104,7 +105,8 @@ internal class CodexResetCardAccessLossTest : CodexResetCardFixture() {
                 check(changes.tryEmit(Unit))
             }
             compose.waitForCardText("Action unavailable")
-            assertMissing(resetIdentity, "62% remaining")
+            assertMissingIdentity(resetIdentity)
+            assertMissing("62% remaining")
             val removed = requireNotNull(modelEntry())
             assertEquals(Phase.Unavailable, removed.phase)
             assertNull(removed.account)
@@ -124,7 +126,7 @@ internal class CodexResetCardAccessLossTest : CodexResetCardFixture() {
                 assertEquals(2, reads.get())
             }
             text("Action unavailable").assertIsDisplayed()
-            assertMissing("never@example.test")
+            assertMissingIdentity("never@example.test")
         }
 
     @Test
@@ -156,7 +158,8 @@ internal class CodexResetCardAccessLossTest : CodexResetCardFixture() {
             }
             compose.waitUntilDoesNotExist(hasText(resetIdentity) and inApprovalSheet, 10_000)
             compose.onApprovalText("Subscription usage window reset.").assertIsDisplayed()
-            assertMissing(resetIdentity, "100% remaining")
+            assertMissingIdentity(resetIdentity)
+            assertMissing("100% remaining")
             val denied = requireNotNull(modelEntry())
             assertEquals(Phase.ResetDone, denied.phase)
             assertEquals(SubscriptionResetOutcome.RESET, denied.outcome)
@@ -185,7 +188,8 @@ internal class CodexResetCardAccessLossTest : CodexResetCardFixture() {
             }
             compose.waitUntilDoesNotExist(hasText(restoredIdentity) and inApprovalSheet, 10_000)
             compose.onApprovalText("Subscription usage window reset.").assertIsDisplayed()
-            assertMissing(restoredIdentity, "95% remaining")
+            assertMissingIdentity(restoredIdentity)
+            assertMissing("95% remaining")
             val removed = requireNotNull(modelEntry())
             assertEquals(Phase.ResetDone, removed.phase)
             assertEquals(SubscriptionResetOutcome.RESET, removed.outcome)
@@ -213,7 +217,7 @@ internal class CodexResetCardAccessLossTest : CodexResetCardFixture() {
                 assertEquals(readsAfter404, reads.get())
             }
             compose.onApprovalText("Subscription usage window reset.").assertIsDisplayed()
-            assertMissing("back@example.test")
+            assertMissingIdentity("back@example.test")
         }
 
     @Test
@@ -261,6 +265,10 @@ internal class CodexResetCardAccessLossTest : CodexResetCardFixture() {
 
     private fun modelEntry(): CodexResetModel.Entry? =
         activeResetModel.get()?.state?.value?.get(resetRequest)
+
+    private fun assertMissingIdentity(identity: String) {
+        node(hasText(identity, substring = true)).assertDoesNotExist()
+    }
 
     private fun tapInReset(label: String) {
         val sheet = hasTestTag(ConversationApprovalSheetTag)
