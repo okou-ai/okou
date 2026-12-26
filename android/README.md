@@ -1133,7 +1133,8 @@ trusted run:
   Any 1-byte or file-mode change in a watched file changes the hash and runs full checks.
 - **Receipt publication**: After a real full, non-bypassed, non-reused, trusted
   (`okou-ai/okou`, same-repo, non-Dependabot, `main`-targeted `pull_request` or
-  `merge_group`) run passes both `Validate CI results` and
+  `merge_group`) run passes `Validate CI results`,
+  `Verify complete Debug JVM coverage`, and
   `Verify complete Debug device coverage`, `ci-gate-android` uploads a 7-day raw JSON
   receipt artifact (`android-ci-receipt-<inputTreeSha256>.json`, `archive: false`).
   Reused runs never emit receipts, preventing transitive reuse chains.
