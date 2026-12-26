@@ -37,7 +37,7 @@ describe("selected Kotlin chat readers", () => {
       "android/core/api/src/test/resources/api-bindings/chat-list.json",
       "android/core/api/src/test/kotlin/ai/okou/android/api/historyfixtures/ApiModels.kt",
       "android/core/api/src/test/resources/api-bindings/chat-history.json",
-      "android/app/src/test/resources/api-bindings/chat-history-semantics.json",
+      "android/feature/conversation/src/test/resources/api-bindings/chat-history-semantics.json",
       "android/core/api/src/test/resources/api-bindings/chat-commands.json",
     ]);
     const productionModels = renderKotlinProductionFiles().get(

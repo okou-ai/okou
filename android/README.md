@@ -2024,8 +2024,9 @@ pnpm -F @okouai/api-contracts lint-android-api-consumption
 
 Generation/checking also owns generated JSON wire fixtures under
 `core/api/src/test/resources/api-bindings` (plus `chat-history-semantics.json`
-in `app/src/test/resources/api-bindings` for `:app`'s
-`HistoryProjectionContractTest`) and the typed raw-row proof under
+in `feature/conversation/src/test/resources/api-bindings` for
+`:feature:conversation`'s `HistoryProjectionContractTest`) and the typed
+raw-row proof under
 `core/api/src/test/kotlin/ai/okou/android/api/historyfixtures/ApiModels.kt`.
 `ChatReadBindingsTest`, `ChatHistoryBindingsTest`, and `ChatCommandBindingsTest`
 exercise the production `ai.okou.android.api.generated` DTOs and Retrofit

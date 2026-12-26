@@ -1,10 +1,11 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import ai.okou.android.api.generated.HistorySnapshot
 import ai.okou.android.chat.ReplyPhase.*
 import ai.okou.android.feature.conversation.R as ConversationR
 import androidx.annotation.StringRes
-import androidx.compose.ui.text.TextRange
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.*
@@ -169,7 +170,13 @@ class ConversationTurnsTest {
         val rows = listOf(start, pending, earlier, answer)
         val cached = HistoryCheckpoint(CHAT_PERSONAL, rows, HistoryCursor(answer.id, answer.seqId))
         val service =
-            object : TestChatService() {
+            object : ConversationHistoryReader {
+                override suspend fun historySnapshot(threadId: String): HistorySnapshot =
+                    error("Unexpected history request")
+
+                override suspend fun historyArchive(url: String): List<HistoryEvent> =
+                    error("Unexpected history archive")
+
                 override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
                     HistoryPage(
                         listOf(delivered, completed),
@@ -177,7 +184,9 @@ class ConversationTurnsTest {
                         hasMore = false,
                     )
             }
-        val refreshed = ConversationHistorySync(service).synchronize(CHAT_PERSONAL, cached)
+        val refreshed =
+            ConversationHistorySync(service, StandardTestDispatcher(testScheduler))
+                .synchronize(CHAT_PERSONAL, cached)
         val history = projectHistory(refreshed)
         val turns =
             conversationContent(history, RunOutputState(), CHAT_PERSONAL, emptyList(), emptySet())
@@ -281,40 +290,6 @@ class ConversationTurnsTest {
         assertEquals(Completed, turns.messages[1].summary?.phase)
         assertNull(turns.messages.last().summary)
         assertNull(turns.completion)
-    }
-
-    @Test
-    fun earlierArtifactsFollowTheLatestReplyOnlyOnce() {
-        val checklist = "/artifacts/aaaaaaaaaa.md"
-        val notes = "/artifacts/bbbbbbbbbb.md"
-        val first = assistantMsg("first", "[Checklist]($checklist) and [Notes]($notes)")
-        val second = assistantMsg("second", "[Notes again]($notes)")
-        val latest = assistantMsg("latest", "[Current checklist]($checklist)")
-        val earlier = earlierReplyArtifacts(listOf(first, second), WorkspaceArtifactParser)
-        assertEquals(
-            ReplyArtifactGroup(
-                listOf(ReplyArtifact(notes, "Notes").toConversationReplyArtifact()),
-                followsCard = true,
-            ),
-            ReplyMarkdown(
-                    latest.blocks,
-                    interactiveLinks = true,
-                    earlier = earlier,
-                    artifactParser = WorkspaceArtifactParser,
-                )
-                .footer,
-        )
-        val recap = projectEvents(recapEvent(1)).messages.single()
-        assertEquals(
-            ReplyArtifactGroup(earlier, followsCard = true),
-            ReplyMarkdown(
-                    recap.blocks,
-                    interactiveLinks = true,
-                    earlier = earlier,
-                    artifactParser = WorkspaceArtifactParser,
-                )
-                .footer,
-        )
     }
 
     @Test
@@ -521,44 +496,4 @@ class ConversationTurnsTest {
         output: RunOutputState = RunOutputState(),
         previews: List<ConversationLocalMessage> = emptyList(),
     ) = conversationContent(projectEvents(*rows), output, CHAT_PERSONAL, previews, emptySet())
-}
-
-class ConversationFollowupInsertionTest {
-    @Test
-    fun aFollowupSkipsAnIdenticalArtifactTitleAndSelectsOnlyThePlainLine() {
-        val prompt = "Make a checklist"
-        val artifact = ComposerMentionTarget.Artifact(CHAT_EVENT, prompt)
-        val spans = listOf(ComposerInlineMention(0, prompt.length, artifact))
-        val first = ComposerInlineContent(prompt, spans).insertConversationFollowup(prompt)
-        assertEquals("$prompt\n$prompt", first.content.text)
-        val repeated = first.content.insertConversationFollowup(prompt)
-        assertEquals(spans, repeated.content.mentions)
-        assertEquals(first.content, repeated.content)
-        assertEquals(TextRange(prompt.length + 1, first.content.text.length), repeated.selection)
-    }
-
-    @Test
-    fun aSuggestionAppendsToTheDraftAndARepeatedTapSelectsAnExactLine() {
-        val first =
-            ComposerInlineContent("Make a checklist with timings")
-                .insertConversationFollowup("Make a checklist")
-        assertEquals("Make a checklist with timings\nMake a checklist", first.content.text)
-        assertEquals(TextRange(first.content.text.length), first.selection)
-        val second = first.content.insertConversationFollowup("Make a checklist")
-        assertEquals(first.content, second.content)
-        val expected = TextRange(first.content.text.indexOf('\n') + 1, first.content.text.length)
-        assertEquals(expected, second.selection)
-    }
-
-    @Test
-    fun aRepeatedMultilineSuggestionSelectsTheWholeDraftRange() {
-        val prompt = "Make a checklist.\nInclude the deadlines."
-        val existing = "Existing notes"
-        val first = ComposerInlineContent(existing).insertConversationFollowup(prompt)
-        assertEquals("$existing\n$prompt", first.content.text)
-        val draft = "${first.content.text}\nKeep this too."
-        val repeated = ComposerInlineContent(draft).insertConversationFollowup(prompt)
-        assertEquals(draft, repeated.content.text)
-        assertEquals(TextRange(existing.length + 1, first.content.text.length), repeated.selection)
-    }
 }
