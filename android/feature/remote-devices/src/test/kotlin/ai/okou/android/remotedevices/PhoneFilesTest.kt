@@ -613,7 +613,7 @@ internal class PhoneFilesTest {
     }
 
     @Test
-    fun onlyOpenFileStreamsShowActivityWhileOtherRequestsArePending() = runTest {
+    fun onlyStartedTransfersShowActivityWhileOtherRequestsArePending() = runTest {
         installProvider()
         val phone = PhoneFolders({ context }, "test-activity")
         val mount = phone.addReadOnly(tree)
@@ -638,10 +638,11 @@ internal class PhoneFilesTest {
             val abandoned = session.transfer()
             val opened = abandoned.open("read", path)
             assertEquals("5", opened.getValue("length").jsonPrimitive.content)
-            abandoned.cancel()
             assertTrue(phone.activity.value.isEmpty())
+            abandoned.cancel()
             val read = session.transfer()
             assertEquals(200, read.open("read", path).status)
+            assertEquals("hello", checkNotNull(read.read()).decodeToString())
             assertEquals(mapOf(mount to false), phone.activity.value)
             read.cancel()
             assertTrue(phone.activity.value.isEmpty())
@@ -710,9 +711,12 @@ internal class PhoneFilesTest {
         assertEquals(403, paused.selectRange(1, 3))
         assertThrows(SecurityException::class.java) { paused.read() }
         assertEquals(403, session.transfer().open("list", "~").status)
+        // Revoke between chunks, while the stream still has data available.
+        File(context.cacheDir, "note.txt").writeBytes(ByteArray(128 * 1024))
         var cancelled = 0
         val active = checkNotNull(phone.session).newTransfer(Long.MAX_VALUE) { cancelled++ }
         assertEquals(200, active.open("read", path).status)
+        assertTrue(checkNotNull(active.read()).isNotEmpty())
         assertEquals(false, phone.activity.value[mount])
         phone.remove(mount)
         assertEquals(1, cancelled)

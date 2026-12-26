@@ -94,15 +94,17 @@ internal class PhoneFileTransfer(
     var writing = false
         private set
 
+    @Volatile private var reading = false
     @Volatile private var input: InputStream? = null
     @Volatile private var output: PhoneUpload? = null
     @Volatile private var homeMounts: Set<String>? = null
     private var remaining: Long? = null
     private var parent = emptyList<String>()
 
-    // All mounted requests need revocation, but only open streams show transfer activity.
+    // An open descriptor can still be rejected by the host's range check.
+    // Track its mount for revocation before publishing any transfer activity.
     val activeMount: String?
-        get() = if (input != null || output != null) mount else null
+        get() = if (reading || output != null) mount else null
 
     fun checkSelection(next: FolderState) {
         homeMounts?.let { mounts ->
@@ -285,6 +287,10 @@ internal class PhoneFileTransfer(
         val length = remaining
         if (length == 0L) return null
         checkGrant()
+        if (!reading) {
+            reading = true
+            owner.updateActivity(session)
+        }
         val data = ByteArray(minOf(65536L, length ?: Long.MAX_VALUE).toInt())
         val count = checkNotNull(input).read(data)
         checkGrant()
