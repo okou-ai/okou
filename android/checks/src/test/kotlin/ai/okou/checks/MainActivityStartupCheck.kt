@@ -56,9 +56,16 @@ private fun KtNamedFunction.setupCall(): KtCallExpression? {
     val only = if (body is KtBlockExpression) body.statements.singleOrNull() else body
     val expression = KtPsiUtil.deparenthesize(only)
     if (expression !is KtDotQualifiedExpression) return expression as? KtCallExpression
-    if (KtPsiUtil.deparenthesize(expression.receiverExpression)?.text != "compose") return null
+    if (!expression.receiverExpression.isFixtureOrMember("compose")) return null
     return expression.selectorExpression as? KtCallExpression
 }
+
+private fun KtExpression?.isFixtureOrMember(path: String): Boolean =
+    when (val receiver = KtPsiUtil.deparenthesize(this)?.text) {
+        null,
+        "this" -> true
+        else -> receiver.removePrefix("this.") == path
+    }
 
 private enum class Setup {
     KEYBOARD,
@@ -119,10 +126,5 @@ private fun KtExpression?.recreatesMainActivity(): Boolean {
             }
             else -> return false
         }
-    return when (KtPsiUtil.deparenthesize(receiver)?.text) {
-        null,
-        "this",
-        "compose.activityRule.scenario" -> true
-        else -> false
-    }
+    return receiver.isFixtureOrMember("compose.activityRule.scenario")
 }

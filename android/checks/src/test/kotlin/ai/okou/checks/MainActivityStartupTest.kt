@@ -39,7 +39,9 @@ class MainActivityStartupTest {
                     @Test fun explicit() { compose.withKeyboardInput(recreate = true) { checkFocus() } }
                     @Test fun positional() = withKeyboardMode(true) { checkFocus() }
                     @Test fun keyboard() = withHardwareKeyboard { checkFocus() }
+                    @Test fun rule() = this.compose.withKeyboardInput { checkFocus() }
                     @Test fun large() = withLargeText { checkBounds() }
+                    @Test fun fixture() = this.withLargeText { checkBounds() }
                     @Test fun zoom() { withFontScale(1.5f) { checkBounds() } }
                     @org.junit.Test fun fixed() =
                         withTestFontScale(2f, recreate = { compose.activityRule.scenario.recreate() }) { checkBounds() }
@@ -47,14 +49,15 @@ class MainActivityStartupTest {
                     @Test fun reference() = withTestFontScale(2f, recreate = ::recreate) { checkBounds() }
                     @Test fun bound() = withTestFontScale(2f, this::recreate) { checkBounds() }
                     @Test fun scenario() = withTestFontScale(2f, compose.activityRule.scenario::recreate) { checkBounds() }
+                    @Test fun qualified() = withTestFontScale(2f, this.compose.activityRule.scenario::recreate) { checkBounds() }
                 """,
             )
         assertEquals(
-            listOf(3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14),
+            listOf(3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17),
             errors.map { it.substringAfter("Test.kt:").substringBefore(':').toInt() },
         )
-        assertTrue(errors.take(4).all { "InputMode.Keyboard" in it })
-        assertTrue(errors.drop(4).all { "@Config(fontScale" in it })
+        assertTrue(errors.take(5).all { "InputMode.Keyboard" in it })
+        assertTrue(errors.drop(5).all { "@Config(fontScale" in it })
     }
 
     @Test
@@ -74,6 +77,7 @@ class MainActivityStartupTest {
                     @Test fun otherCallback() = withTestFontScale(2f, ::refresh) { checkBounds() }
                     @Test fun resize() { openDetails(); withTestFontScale(2f, ::recreate) { checkScroll() } }
                     @Test fun other() = otherRule.withKeyboardInput { checkFocus() }
+                    @Test fun otherMember() = this.otherRule.withKeyboardInput { checkFocus() }
                     @Test fun example() = show("withHardwareKeyboard {}") // withLargeText {}
                     fun helper() = withLargeText { checkBounds() }
                 """,
