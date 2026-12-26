@@ -504,7 +504,8 @@ fun SendFlightOverlay(motion: SendMotion) {
                                 end == null -> scrollX.toFloat()
                                 else -> scrollX * (1f - sendWidthFraction(fraction, grows))
                             }
-                    val y = frame.top + inset - sendScroll(departure.scrollY, start, moving, end)
+                    val scrollY = sendScroll(departure.scrollY, start, moving, end, fraction)
+                    val y = frame.top + inset - scrollY
                     val cropY =
                         if (departure.text.size.height > departure.bounds.height) inset else 0f
                     val clipBottom = minOf(moving.bottom - cropY, frame.bottom)

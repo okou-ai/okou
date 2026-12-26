@@ -150,9 +150,9 @@ sideways. Its opaque fill narrows to the message width. A short curve of the
 same color joins the two edges as they part, then pinches away within a
 32 dp gap. The text keeps its size and gains room for new lines before the
 bubble narrows. The toolbar stays clear. A compact composer has no separate
-text row, so only the message lifts. In a horizontally scrolled single-line
-editor, the visible part of the line lifts first, then opens into the full
-message.
+text row, so only the message lifts. A scrolled draft lifts from the text
+in view, both for a single line scrolled sideways and for a multiline draft
+that wraps into fewer lines in a wider bubble.
 
 The `Sending…` mark, and the matching screen-reader state, appear only when a
 message is still unconfirmed after `2s`.

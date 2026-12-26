@@ -50,12 +50,18 @@ internal fun sendFrame(start: Rect, end: Rect, fraction: Float, grows: Boolean):
     return Rect(left, top, left + width, minOf(top + height, bottom))
 }
 
-/** Reveal earlier lines only as the visible viewport actually grows. */
-internal fun sendScroll(scrollY: Int, start: Rect, frame: Rect, end: Rect?): Float =
+/** Reveal earlier lines as the viewport grows or the draft rewraps into a wider bubble. */
+internal fun sendScroll(
+    scrollY: Int,
+    start: Rect,
+    frame: Rect,
+    end: Rect?,
+    fraction: Float,
+): Float =
     when {
         scrollY == 0 -> 0f
         end == null -> scrollY.toFloat()
-        end.height <= start.height -> 0f
+        end.height <= start.height -> scrollY * (1f - fraction)
         else -> scrollY * (end.height - frame.height) / (end.height - start.height)
     }
 

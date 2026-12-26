@@ -63,10 +63,24 @@ internal class SendBubbleTest {
         val start = Rect(28f, 220f, 292f, 320f)
         val end = Rect(62f, -460f, 300f, 180f)
         val mid = sendFrame(start, end, 0.5f, grows = true)
-        assertEquals(420f, sendScroll(420, start, start, null), 0.01f)
-        assertEquals(420f, sendScroll(420, start, start, end), 0.01f)
-        assertTrue(sendScroll(420, start, mid, end) in 1f..419f)
-        assertEquals(0f, sendScroll(420, start, end, end), 0.01f)
+        assertEquals(420f, sendScroll(420, start, start, null, 0.5f), 0.01f)
+        assertEquals(420f, sendScroll(420, start, start, end, 0f), 0.01f)
+        assertTrue(sendScroll(420, start, mid, end, 0.5f) in 1f..419f)
+        assertEquals(0f, sendScroll(420, start, end, end, 1f), 0.01f)
+    }
+
+    @Test
+    fun scrolledDraftKeepsItsVisibleLinesWhenTheWiderBubbleFirstAppears() {
+        // With a tall keyboard, five lines in the compact editor can fit in four or fewer
+        // lines in the bubble. Its height cannot tell us how far the text has travelled.
+        val start = Rect(76f, 320f, 264f, 444f)
+        for (height in listOf(124f, 100f)) {
+            val end = Rect(76f, 80f, 340f, 80f + height)
+            val mid = sendFrame(start, end, 0.5f, grows = false)
+            assertEquals(24f, sendScroll(24, start, start, end, 0f), 0.01f)
+            assertEquals(12f, sendScroll(24, start, mid, end, 0.5f), 0.01f)
+            assertEquals(0f, sendScroll(24, start, end, end, 1f), 0.01f)
+        }
     }
 
     @Test
