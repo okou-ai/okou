@@ -486,8 +486,8 @@ fun FilePreviewBody(
             is ArtifactContent.Sqlite -> {
                 ArtifactSqliteOverviewBody(
                     index = content.index,
-                    active = active,
-                    onOpenObject = { if (settled) onOpenObject(content, it) },
+                    active = active && settled,
+                    onOpenObject = { onOpenObject(content, it) },
                     modifier = modifier,
                     returnFocusKey = returnFocusKey,
                     onReturnFocusConsumed = onReturnFocusConsumed,

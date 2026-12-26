@@ -214,7 +214,7 @@ class PreviewOverlayStack(
         // A refresh can replace the database before the rendered row handles the tap.
         val schemaObject =
             database.index.objects.firstOrNull { it.key == objectKey } ?: return false
-        if (schemaObject.kind == SqliteObjectKind.VirtualTable) return false
+        if (schemaObject.kind != SqliteObjectKind.Table) return false
         val pin = database.source?.let { it.pin() ?: return false }
         returnFocus = null
         sqliteTableOverlay =

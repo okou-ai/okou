@@ -52,6 +52,7 @@ class SqliteDatabaseReaderTest {
                 "mixed.sqlite",
                 "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL)",
                 "INSERT INTO users VALUES (1, 'Ada'), (2, 'Grace')",
+                "CREATE TABLE pragma_table_list (entry TEXT)",
                 "CREATE VIEW active_users AS SELECT id, name FROM users",
                 "CREATE VIEW broken_view AS SELECT * FROM missing_table",
                 "CREATE VIRTUAL TABLE docs_fts USING fts5(title, body)",
@@ -63,6 +64,7 @@ class SqliteDatabaseReaderTest {
 
         val tableNames = index.tables.map { it.name }
         assertTrue("users" in tableNames)
+        assertTrue("pragma_table_list" in tableNames)
         assertFalse("docs_fts" in tableNames)
         val users = index.tables.first { it.name == "users" }
         assertEquals(2, users.rowCount)
@@ -87,7 +89,49 @@ class SqliteDatabaseReaderTest {
         assertEquals(SqliteObjectKind.VirtualTable, virtual.kind)
         assertTrue(virtual.columns.isEmpty())
         assertNull(virtual.rowCount)
-        assertEquals(TableResult.UnsupportedVirtual, DatabaseReader.readTablePage(db, virtual))
+        assertEquals(TableResult.Unsupported, DatabaseReader.readTablePage(db, virtual))
+        assertEquals(TableResult.Unsupported, DatabaseReader.readTablePage(db, activeView))
+
+        val refreshed = inspectReady(db).tables.first { it.name == "users" }
+        val page = (DatabaseReader.readTablePage(db, refreshed) as TableResult.Ready).page
+        assertEquals(SqliteCellValue.Text("Ada"), page.rows.first()[1])
+    }
+
+    @Test
+    fun refusesAViewThatReplacedAnInspectedTable() = runTest {
+        val db = createDatabase("changed.db", "CREATE TABLE items (label TEXT)")
+        val items = inspectReady(db).tables.single()
+        BundledSQLiteDriver().open(db.path).use { conn ->
+            conn.execSQL("DROP TABLE items")
+            conn.execSQL("CREATE VIEW items AS SELECT 'view' AS label")
+        }
+
+        assertEquals(TableResult.Unsupported, DatabaseReader.readTablePage(db, items))
+    }
+
+    @Test
+    fun recognizesVirtualTablesWithCommentsInStoredSql() = runTest {
+        val ddl = "CREATE /* search */ VIRTUAL -- index\n TABLE docs USING fts5(title)"
+        // SQLite normalizes CREATE prefixes. Preserve the comments in this fixture on disk.
+        val db =
+            createDatabase(
+                "commented.db",
+                "CREATE VIRTUAL TABLE docs USING fts5(title)",
+                "PRAGMA writable_schema = ON",
+                "UPDATE sqlite_schema SET sql = '$ddl' WHERE name = 'docs'",
+                "PRAGMA writable_schema = OFF",
+            )
+        BundledSQLiteDriver().open(db.path).use { conn ->
+            conn.prepare("SELECT sql FROM sqlite_schema WHERE name = 'docs'").use { stmt ->
+                assertTrue(stmt.step())
+                assertEquals(ddl, stmt.getText(0))
+            }
+        }
+
+        val virtual = inspectReady(db).unsupportedObjects.single()
+        assertEquals("docs", virtual.name)
+        assertNull(virtual.rowCount)
+        assertEquals(TableResult.Unsupported, DatabaseReader.readTablePage(db, virtual))
     }
 
     @Test
@@ -312,27 +356,40 @@ class SqliteDatabaseReaderTest {
     }
 
     @Test
-    fun excludesSqliteInternalTablesAndIncludesGeneratedColumns() = runTest {
+    fun excludesInternalTablesAndOnlyProjectsStoredValuesWithinThePageBudget() = runTest {
         val db =
             createDatabase(
                 "internal.sqlite",
                 "CREATE TABLE orders (" +
                     "id INTEGER PRIMARY KEY AUTOINCREMENT, " +
                     "qty INTEGER, " +
+                    "doubled INTEGER GENERATED ALWAYS AS (qty * 2) VIRTUAL, " +
                     "price INTEGER, " +
                     "total INTEGER GENERATED ALWAYS AS (qty * price) STORED" +
                     ")",
-                "INSERT INTO orders (qty, price) VALUES (3, 15)",
+                "INSERT INTO orders (qty, price) VALUES (3, 15), (4, 20)",
             )
 
         val index = inspectReady(db)
         assertEquals(listOf("orders"), index.tables.map { it.name })
         val orders = index.tables.single()
-        assertNotNull(orders.columns.firstOrNull { it.name == "total" })
+        assertEquals(
+            listOf("id", "qty", "doubled", "price", "total"),
+            orders.columns.map { it.name },
+        )
         assertTrue(orders.columns.first { it.name == "id" }.isPrimaryKey)
 
-        val page = (DatabaseReader.readTablePage(db, orders) as TableResult.Ready).page
-        assertEquals(SqliteCellValue.Number("45"), page.rows.single().last())
+        val page =
+            (DatabaseReader.readTablePage(db, orders, maxColumns = 4, maxCells = 8)
+                    as TableResult.Ready)
+                .page
+        assertEquals(listOf("id", "qty", "price", "total"), page.columns.map { it.name })
+        assertEquals(
+            listOf(listOf("1", "3", "15", "45"), listOf("2", "4", "20", "80")),
+            page.rows.map { row -> row.map { (it as SqliteCellValue.Number).value } },
+        )
+        assertFalse(page.truncatedRows)
+        assertFalse(page.truncatedColumns)
     }
 
     @Test

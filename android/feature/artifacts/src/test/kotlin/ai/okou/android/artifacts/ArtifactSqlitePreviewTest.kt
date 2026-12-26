@@ -157,7 +157,7 @@ internal class ArtifactSqlitePreviewTest : ArtifactPreviewFixture() {
         assert(hasStateDescription(compose.str(id)))
 
     @Test
-    fun overviewRendersSummarySectionsAndDisablesVirtualTables() {
+    fun overviewOpensTableRowsAndViewSchemasAndDisablesVirtualTables() {
         val opened = mutableListOf<String>()
         val idColumn = col("id", "INTEGER", primaryKey = true)
         val users = tableSchema("users", idColumn, rowCount = 1_000, rowCountCapped = true)
@@ -184,7 +184,9 @@ internal class ArtifactSqlitePreviewTest : ArtifactPreviewFixture() {
         compose.tag("artifact_sqlite_object_users").assertIsEnabled().performClick()
         compose.tag("artifact_sqlite_object_active_users").assertIsEnabled().performClick()
 
-        assertEquals(listOf("users", "active_users"), opened)
+        compose.tag("artifact_sqlite_schema_sheet").assertIsDisplayed()
+        compose.text("id").assertIsDisplayed()
+        assertEquals(listOf("users"), opened)
     }
 
     @Test
@@ -220,11 +222,13 @@ internal class ArtifactSqlitePreviewTest : ArtifactPreviewFixture() {
     }
 
     @Test
-    fun tableDetailOpensSchemaSheetWithPrimaryKeyAndDismisses() {
+    fun tableDetailKeepsVirtualColumnsInTheSchemaOnly() {
         val db =
             createDatabase(
                 "schema.sqlite",
-                "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)",
+                "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, " +
+                    "initial TEXT AS (substr(name, 1, 1)) VIRTUAL)",
+                "INSERT INTO users (name) VALUES ('Ada')",
             )
         renderTableDetail(
             db,
@@ -232,26 +236,28 @@ internal class ArtifactSqlitePreviewTest : ArtifactPreviewFixture() {
                 "users",
                 col("id", "INTEGER", primaryKey = true),
                 col("name"),
-                rowCount = 0,
+                col("initial"),
+                rowCount = 1,
             ),
         )
 
+        compose.awaitTag("artifact_sqlite_table_header")
+        compose.text("Ada").assertIsDisplayed()
+        compose.text("initial").assertDoesNotExist()
         compose.tag("artifact_sqlite_schema_button").performClick()
         compose.tag("artifact_sqlite_schema_sheet").assertIsDisplayed()
         compose.text("Schema").assertIsDisplayed()
         compose.text("INTEGER · Primary key").assertIsDisplayed()
-        compose.text("TEXT").assertIsDisplayed()
+        compose.text("initial").assertIsDisplayed()
+        compose.onAllNodesWithText("TEXT").assertCountEquals(2)
     }
 
     @Test
-    fun tableDetailSchemaSheetShowsEmptyMessageWhenNoColumns() {
-        renderTableDetail(
-            temporary.newFile("missing.sqlite"),
-            tableSchema("broken_view", kind = SqliteObjectKind.View),
-            readPage = { _, _ -> SqliteTableReadResult.Failed },
-        )
+    fun viewSchemaSheetShowsEmptyMessageWhenNoColumns() {
+        val view = tableSchema("broken_view", kind = SqliteObjectKind.View)
+        renderOverview(SqliteDatabaseIndex(4096L, listOf(view)))
 
-        compose.tag("artifact_sqlite_schema_button").performClick()
+        compose.tag("artifact_sqlite_object_broken_view").performClick()
         compose.tag("artifact_sqlite_schema_sheet").assertIsDisplayed()
         compose.text("No column details available").assertIsDisplayed()
     }

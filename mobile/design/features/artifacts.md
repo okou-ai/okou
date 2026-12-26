@@ -291,17 +291,18 @@ currently limited to the local file search bar inside ZIP archive listings (see
 
 Provide a unified in-preview Find and filter bar across remote artifact
 previews, local draft and Mail attachment previews, nested archive entry
-previews, and SQLite table/view detail overlays whenever the active page has
+previews, and SQLite table detail overlays whenever the active page has
 ready searchable or filterable content: searchable PDFs, archives, CSV/TSV and
-SQLite tables/views with loaded rows, Markdown documents, formatted JSON,
+SQLite tables with loaded rows, Markdown documents, formatted JSON,
 syntax-highlighted code and configuration files, and non-empty plain text and
 logs. Hide `Find` on images, audio, video, hosted presentations, websites,
-SQLite database overviews, loading states, empty tables, errors, encrypted or
-unsupported files, and PDFs on devices without platform PDF search support.
+SQLite database overviews and schema panels, loading states, empty tables,
+errors, encrypted or unsupported files, and PDFs on devices without platform
+PDF search support.
 
 - **Entry & toolbar replacement:** Place `Find` (`search` icon) first in the
   viewer overflow menu (`ellipsis-vertical`) on standard previews, and directly
-  in the SQLite table/view detail top bar when rows are loaded. Choosing `Find`
+  in the SQLite table detail top bar when rows are loaded. Choosing `Find`
   replaces the `64dp` toolbar in place (`150ms` in-place fade, instant at
   reduced motion) with a docked search top bar (`Surface`, hairline
   `OutlineVariant` bottom divider, `768dp` maximum content width on wide

@@ -69,12 +69,16 @@ class PreviewOverlayStackTest {
     @Test
     fun tableKeepsItsDatabaseAndOldTapCannotOpenAnotherDatabaseWithTheSameTable() = runTest {
         val db = temporary.newFile("notes.db")
-        BundledSQLiteDriver().open(db.path).use { it.execSQL("CREATE TABLE notes (body TEXT)") }
+        BundledSQLiteDriver().open(db.path).use {
+            it.execSQL("CREATE TABLE notes (body TEXT)")
+            it.execSQL("CREATE VIEW recent AS SELECT body FROM notes")
+        }
         val stack = newStack()
         val layer = stack.open("a.db" to db.readBytes(), "b.db" to db.readBytes())
         stack.prepareEntry(layer, 0)
         val first = layer.selection
         val database = first.prepared.inspection as ArtifactContent.Sqlite
+        assertFalse(stack.openNestedTable(first, database.index.views.single().key, true, false))
         val key = database.index.tables.single().key
         assertTrue(stack.openNestedTable(first, key, true, false))
         val table = checkNotNull(stack.sqliteTableOverlay)

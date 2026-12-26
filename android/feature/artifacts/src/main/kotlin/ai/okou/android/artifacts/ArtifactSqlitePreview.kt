@@ -222,6 +222,8 @@ fun ArtifactSqliteOverviewBody(
             )
         }
         if (index.views.isNotEmpty()) {
+            var selectedView by
+                remember(index, active) { mutableStateOf<SqliteSchemaObject?>(null) }
             SqliteObjectSection(
                 heading = stringResource(R.string.artifact_sqlite_views_section),
                 sectionTag = "artifact_sqlite_section_views",
@@ -232,8 +234,11 @@ fun ArtifactSqliteOverviewBody(
                 interactiveActive = interactiveActive,
                 returnFocusKey = returnFocusKey,
                 onReturnFocusConsumed = onReturnFocusConsumed,
-                onOpenObject = onOpenObject,
+                onOpenObject = { selectedView = it },
             )
+            selectedView?.let { view ->
+                SqliteSchemaSheet(view, onDismiss = { selectedView = null })
+            }
         }
         if (index.unsupportedObjects.isNotEmpty()) {
             SqliteObjectSection(
@@ -419,14 +424,12 @@ private fun SqliteTableDetailContent(
         loadState =
             when (val result = currentReadPage(overlay.databaseFile, overlay.schemaObject)) {
                 is SqliteTableReadResult.Ready -> SqliteTableLoadState.Ready(result.page)
-                SqliteTableReadResult.UnsupportedVirtual,
+                SqliteTableReadResult.Unsupported,
                 SqliteTableReadResult.Failed -> SqliteTableLoadState.Failed
             }
     }
 
     val readyPage = (loadState as? SqliteTableLoadState.Ready)?.page
-    val effectiveColumns = readyPage?.columns ?: overlay.schemaObject.columns
-    val hasTruncatedColumns = readyPage?.truncatedColumns ?: overlay.schemaObject.hasMoreColumns
     val nullLabel = stringResource(R.string.artifact_sqlite_null_cell)
     val locale = LocalLocale.current
     val textRows =
@@ -629,8 +632,7 @@ private fun SqliteTableDetailContent(
 
     if (showSchema) {
         SqliteSchemaSheet(
-            columns = effectiveColumns,
-            truncatedColumns = hasTruncatedColumns,
+            schemaObject = overlay.schemaObject,
             onDismiss = {
                 showSchema = false
                 restoreSchemaFocus = true
@@ -808,10 +810,10 @@ private fun SqliteFullScreenTableBody(
 
 @Composable
 private fun SqliteSchemaSheet(
-    columns: List<SqliteColumn>,
-    truncatedColumns: Boolean,
+    schemaObject: SqliteSchemaObject,
     onDismiss: () -> Unit,
 ) {
+    val columns = schemaObject.columns
     SettingsSheet(
         title = stringResource(R.string.artifact_sqlite_schema_title),
         onDismiss = onDismiss,
@@ -845,7 +847,7 @@ private fun SqliteSchemaSheet(
                         SettingsDivider(startInset = OkouListDefaults.DividerInset)
                 }
             }
-            if (truncatedColumns) {
+            if (schemaObject.hasMoreColumns) {
                 val locale = LocalLocale.current.platformLocale
                 val numberFormat = remember(locale) { NumberFormat.getIntegerInstance(locale) }
                 SettingsSheetDescription(
