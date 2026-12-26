@@ -35,9 +35,9 @@ with input controls and navigation transitions.
     same size rules.
 - **iOS:**
   - iPad follows all four system orientations. Use the current window's
-    available space throughout rotation and resizing. Fit custom headers
-    beside the system window controls, including when the leading column
-    changes. Compact windows keep the list and conversation on one navigation
+    available space throughout rotation and resizing. Use minimal window
+    controls above the app header so the leading button stays aligned with
+    its column. Compact windows keep the list and conversation on one navigation
     stack. In regular iPad windows let the system arrange, resize and toggle
     the two columns. Prefer a 320pt sidebar and reserve 420pt for the detail.
     Keep the selected chat or For You active across window changes.
