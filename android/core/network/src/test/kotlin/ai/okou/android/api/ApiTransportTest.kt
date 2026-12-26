@@ -1,6 +1,9 @@
 package ai.okou.android.api
 
 import ai.okou.android.*
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.microseconds
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -52,6 +55,22 @@ class ApiTransportTest {
         MockWebServer().use { server ->
             transportFor(server, tokens).use { transport ->
                 block(server, transport, transport.createService<PrimaryTransportTestService>())
+            }
+        }
+    }
+
+    @Test
+    fun canonicalReadTimeoutRequiresAtLeastOneFiniteMillisecond() {
+        for (timeout in
+            listOf(Duration.ZERO, (-1).milliseconds, 999.microseconds, Duration.INFINITE)) {
+            assertThrows(IllegalArgumentException::class.java) {
+                ApiTransport(
+                        "https://api.example/".toHttpUrl(),
+                        WorkspaceTokenProvider { "token" },
+                        version = "1.2.3",
+                        readTimeout = timeout,
+                    )
+                    .close()
             }
         }
     }

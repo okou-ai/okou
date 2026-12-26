@@ -240,12 +240,6 @@ private val zeroLengthContentRangePattern = Regex("^bytes\\s+\\*/0$", RegexOptio
 private fun isZeroLengthContentRange(value: String?): Boolean =
     value != null && zeroLengthContentRangePattern.matches(value.trim())
 
-private fun validatePositiveTimeout(timeout: Duration, name: String) {
-    require(timeout.isFinite() && timeout.inWholeMilliseconds > 0) {
-        "The HTTP $name timeout must be finite and at least one millisecond"
-    }
-}
-
 private fun IOException.asSignedTransferFailure(): IOException =
     httpRejection()?.let { SignedTransferHttpException(it.status, retryAfter(it.retryAfter)) }
         ?: this
