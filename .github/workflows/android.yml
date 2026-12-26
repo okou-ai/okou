@@ -357,7 +357,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1]
+        shard: [0, 1, 2]
     env:
       SHARD_INDEX: ${{ matrix.shard }}
     steps:

@@ -12,17 +12,20 @@ core_test_checks=(
   :core:network:test :core:push:testDebugUnitTest :core:realtime:testDebugUnitTest
   :core:ui:testDebugUnitTest
 )
-# Balanced across two 4-core CI shards; heavier modules appear first so Gradle schedules them in Wave 1.
+# Balanced across three 4-core CI shards; heavier modules appear first so Gradle schedules them in Wave 1.
 feature_modules_shard_0=(
-  mail conversation composer workflows browser banking
+  mail workflows browser banking play-updates
 )
 feature_modules_shard_1=(
-  chat-list artifacts settings remote-devices connectors play-updates updates
+  chat-list conversation remote-devices updates
+)
+feature_modules_shard_2=(
+  artifacts composer settings connectors
 )
 
 feature_test_checks=()
 feature_lint_checks=()
-for mod in "${feature_modules_shard_0[@]}" "${feature_modules_shard_1[@]}"; do
+for mod in "${feature_modules_shard_0[@]}" "${feature_modules_shard_1[@]}" "${feature_modules_shard_2[@]}"; do
   feature_test_checks+=(":feature:${mod}:testDebugUnitTest")
   feature_lint_checks+=(":feature:${mod}:lintDebug")
 done
@@ -45,8 +48,9 @@ select_feature_shard_modules() {
   case "$shard" in
     0) selected_feature_modules=("${feature_modules_shard_0[@]}") ;;
     1) selected_feature_modules=("${feature_modules_shard_1[@]}") ;;
+    2) selected_feature_modules=("${feature_modules_shard_2[@]}") ;;
     *)
-      printf 'Invalid feature test shard: "%s" (expected 0 or 1)\n' "$shard" >&2
+      printf 'Invalid feature test shard: "%s" (expected 0, 1, or 2)\n' "$shard" >&2
       exit 2
       ;;
   esac
@@ -54,7 +58,7 @@ select_feature_shard_modules() {
 
 if [[ ${1:-} == --ci-feature-test-result-dirs ]]; then
   if (( $# != 2 )); then
-    printf 'Usage: scripts/check.sh --ci-feature-test-result-dirs <0|1>\n' >&2
+    printf 'Usage: scripts/check.sh --ci-feature-test-result-dirs <0|1|2>\n' >&2
     exit 2
   fi
   select_feature_shard_modules "$2"
@@ -89,7 +93,7 @@ if [[ ${1:-} == --ci-feature-tests ]]; then
         ;;
       --shard)
         if (( $# < 2 )); then
-          printf 'Missing shard index after --shard (expected 0 or 1)\n' >&2
+          printf 'Missing shard index after --shard (expected 0, 1, or 2)\n' >&2
           exit 2
         fi
         has_feature_shard=true

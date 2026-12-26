@@ -503,7 +503,7 @@ lint with `warningsAsErrors = true` across every Android module), and also verif
 palettes using the pinned Node and pnpm toolchain. Only the `release-smoke-apk` and `release-smoke-aab`
 validation steps enable Parallel GC in the Gradle JVM that runs R8. Publishing, manual builds
 and local builds keep their default collector. CI runs `check.sh --ci-module-tests`,
-two `check.sh --ci-feature-tests --shard <0|1>` shards, and `check.sh --ci-lint` on separate runners,
+three `check.sh --ci-feature-tests --shard <0|1|2>` shards, and `check.sh --ci-lint` on separate runners,
 each with its own four workers and heap, so core tests, feature tests, and Debug lint analysis run in
 parallel. The default local `check.sh` still runs the full suite in one Gradle invocation.
 
@@ -863,7 +863,7 @@ The `module-tests` job runs Spotless, `:checks:test`, `:core:api-artifacts:test`
 `:core:chat:test`, `:core:markdown:testDebugUnitTest`, `:core:media:testDebugUnitTest`, `:core:network:test`,
 `:core:push:testDebugUnitTest`, `:core:realtime:testDebugUnitTest` and `:core:ui:testDebugUnitTest`,
 along with dependency discovery and the core test-count checks. The parallel `feature-tests` job
-runs across two balanced shards (`shard: [0, 1]`, driven by `android/scripts/check.sh --ci-feature-tests --shard <index>`)
+runs across three balanced shards (`shard: [0, 1, 2]`, driven by `android/scripts/check.sh --ci-feature-tests --shard <index>`)
 covering `:feature:artifacts:testDebugUnitTest`, `:feature:banking:testDebugUnitTest`,
 `:feature:browser:testDebugUnitTest`, `:feature:chat-list:testDebugUnitTest`,
 `:feature:composer:testDebugUnitTest`, `:feature:connectors:testDebugUnitTest`,

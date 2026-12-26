@@ -45,27 +45,27 @@ class CheckScriptTest(unittest.TestCase):
         declared = sorted(FEATURE_INCLUDE_RE.findall(SETTINGS_GRADLE.read_text(encoding="utf-8")))
         self.assertTrue(declared, "expected at least one :feature:* module in settings.gradle.kts")
 
-        shard_0_dirs = self._result_dirs("0")
-        shard_1_dirs = self._result_dirs("1")
-        self.assertTrue(shard_0_dirs)
-        self.assertTrue(shard_1_dirs)
-
-        shard_0 = [RESULT_DIR_RE.fullmatch(d).group(1) for d in shard_0_dirs]  # type: ignore[union-attr]
-        shard_1 = [RESULT_DIR_RE.fullmatch(d).group(1) for d in shard_1_dirs]  # type: ignore[union-attr]
-        self.assertEqual(len(shard_0), len(set(shard_0)), "duplicate modules in shard 0")
-        self.assertEqual(len(shard_1), len(set(shard_1)), "duplicate modules in shard 1")
-        self.assertEqual(set(shard_0) & set(shard_1), set(), "feature shards must be disjoint")
-        self.assertEqual(sorted(shard_0 + shard_1), declared)
+        seen: set[str] = set()
+        combined: list[str] = []
+        for shard in ("0", "1", "2"):
+            dirs = self._result_dirs(shard)
+            self.assertTrue(dirs, f"expected non-empty shard {shard}")
+            modules = [RESULT_DIR_RE.fullmatch(d).group(1) for d in dirs]  # type: ignore[union-attr]
+            self.assertEqual(len(modules), len(set(modules)), f"duplicate modules in shard {shard}")
+            self.assertEqual(seen & set(modules), set(), f"shard {shard} overlaps earlier shards")
+            seen.update(modules)
+            combined.extend(modules)
+        self.assertEqual(sorted(combined), declared)
 
     def test_invalid_shard_arguments_fail_closed(self) -> None:
         for bad_args in (
             ("--ci-feature-test-result-dirs",),
             ("--ci-feature-test-result-dirs", ""),
-            ("--ci-feature-test-result-dirs", "2"),
+            ("--ci-feature-test-result-dirs", "3"),
             ("--ci-feature-test-result-dirs", "0", "extra"),
             ("--ci-feature-tests", "--shard"),
             ("--ci-feature-tests", "--shard", ""),
-            ("--ci-feature-tests", "--shard", "2"),
+            ("--ci-feature-tests", "--shard", "3"),
             ("--ci-feature-tests", "--shard", "invalid"),
         ):
             with self.subTest(args=bad_args):
@@ -95,7 +95,7 @@ class CheckScriptTest(unittest.TestCase):
         self.assertEqual(rerun_args, expected_rerun)
 
     def test_ci_feature_tests_shard_and_rerun_match_result_dirs(self) -> None:
-        for shard in ("0", "1"):
+        for shard in ("0", "1", "2"):
             with self.subTest(shard=shard):
                 dirs = self._result_dirs(shard)
                 expected_tasks = [

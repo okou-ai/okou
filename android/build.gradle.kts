@@ -17,7 +17,7 @@ plugins {
 }
 
 val mavenCentralMirrorUrl = providers.environmentVariable("OKOU_MAVEN_CENTRAL_MIRROR_URL").orNull
-val trimmedMavenCentralMirrorUrl = mavenCentralMirrorUrl?.trimEnd('/').orEmpty()
+val trimmedMavenCentralMirrorUrl = mavenCentralMirrorUrl?.trim()?.trimEnd('/').orEmpty()
 val moduleUnitTestForks =
     providers.gradleProperty("okou.moduleUnitTestForks").map(String::toInt).orNull
 
