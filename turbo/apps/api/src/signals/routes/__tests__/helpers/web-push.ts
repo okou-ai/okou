@@ -38,7 +38,9 @@ function decryptPush(body: Buffer, receiver: ECDH, auth: Buffer) {
   const nonce = Buffer.from(
     hkdfSync("sha256", secret, salt, "Content-Encoding: nonce\0", 12),
   );
-  const decipher = createDecipheriv("aes-128-gcm", key, nonce);
+  const decipher = createDecipheriv("aes-128-gcm", key, nonce, {
+    authTagLength: 16,
+  });
   decipher.setAuthTag(record.subarray(-16));
   const plaintext = Buffer.concat([
     decipher.update(record.subarray(0, -16)),
