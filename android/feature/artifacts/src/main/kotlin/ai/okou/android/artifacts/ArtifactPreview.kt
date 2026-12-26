@@ -98,6 +98,7 @@ import java.text.NumberFormat
 const val PreviewAspectRatio = 16f / 9f
 
 internal val LocalReadingScroll = compositionLocalOf<ScrollState?> { null }
+internal val LocalReadingHorizontalInset = compositionLocalOf { 0.dp }
 internal val ReadingTopPadding = 16.dp
 internal val ReadingBottomPadding = 24.dp
 
@@ -125,6 +126,7 @@ fun ArtifactReadingPreviewFrame(
         LocalContentColor provides colors.onSurface,
         LocalHtmlViewport provides htmlViewport,
         LocalReadingScroll provides scrollState,
+        LocalReadingHorizontalInset provides horizontalInset,
     ) {
         Box(
             modifier
@@ -141,9 +143,9 @@ fun ArtifactReadingPreviewFrame(
                 scrollState,
             ) { reading ->
                 val frame = reading.widthIn(max = 768.dp).fillMaxWidth()
-                // Archive rows own the vertical viewport and scroll their insets with the list.
+                // The archive list handles its own padding so the side insets accept drags too.
                 Column(
-                    if (archiveDirectory) frame.padding(horizontal = horizontalInset)
+                    if (archiveDirectory) frame
                     else
                         frame
                             .then(

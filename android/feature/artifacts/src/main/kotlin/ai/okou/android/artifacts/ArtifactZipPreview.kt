@@ -199,6 +199,7 @@ fun ArtifactZipArchiveBody(
             bottomInset.contentPadding(
                 top = ReadingTopPadding,
                 bottom = ReadingBottomPadding + LocalViewerCountHeight.current,
+                horizontal = LocalReadingHorizontalInset.current,
             ),
     ) {
         item(key = "summary", contentType = "summary") {

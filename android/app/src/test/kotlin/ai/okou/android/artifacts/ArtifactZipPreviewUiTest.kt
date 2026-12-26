@@ -13,6 +13,7 @@ import android.text.format.Formatter
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.dp
 import java.io.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -325,6 +326,12 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
             ),
         )
         waitTag("artifact_zip_summary", 5_000)
+        // Start inside the reading column's 20dp side inset, outside the file rows.
+        tag("image_viewer_pager").performTouchInput {
+            val x = 10.dp.toPx()
+            swipe(Offset(x, height * 0.8f), Offset(x, height * 0.2f))
+        }
+        tag("artifact_zip_summary").assertIsNotDisplayed()
         tag("artifact_preview_surface").performScrollToKey("25:sub/inner.zip")
         tag("artifact_zip_dir_sub").assertIsDisplayed()
         text("inner.zip").performClick()
