@@ -25,10 +25,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
@@ -38,16 +39,21 @@ fun EmailSubscriptionSetting(
     modifier: Modifier = Modifier,
     actionsEnabled: Boolean = true,
     startupReadFailed: Boolean = false,
-    openAccount: (restoreEmailFocus: Boolean) -> Unit,
+    openAccount: () -> Unit,
 ) {
     val title = stringResource(R.string.settings_email_updates)
+    var dismissToken by remember { mutableIntStateOf(0) }
     SettingsTrigger(
+        dismissToken = dismissToken,
         content = { dismiss ->
             EmailSubscriptionSheet(
                 title,
                 model,
                 dismiss,
-                openAccount,
+                openAccount = {
+                    dismissToken++
+                    openAccount()
+                },
                 actionsEnabled,
                 startupReadFailed,
             )
@@ -67,12 +73,11 @@ private fun EmailSubscriptionSheet(
     title: String,
     model: EmailSubscriptionSettings?,
     dismiss: () -> Unit,
-    openAccount: (restoreEmailFocus: Boolean) -> Unit,
+    openAccount: () -> Unit,
     actionsEnabled: Boolean,
     startupReadFailed: Boolean,
 ) {
     if (!LocalDestinationInteractive.current || !rememberDestinationActivated(model)) return
-    val inputMode = LocalInputModeManager.current
     val active = rememberDestinationResumed()
     val modelState = model?.state?.collectAsStateWithLifecycle()
     val state = modelState?.value ?: remember { EmailSubscriptionState() }
@@ -161,9 +166,8 @@ private fun EmailSubscriptionSheet(
                 OkouActionButton(
                     label = stringResource(R.string.settings_email_check_address),
                     onClick = {
-                        val restoreEmailFocus = inputMode.inputMode == InputMode.Keyboard
                         close()
-                        openAccount(restoreEmailFocus)
+                        openAccount()
                     },
                     treatment = OkouActionTreatment.Text,
                 )

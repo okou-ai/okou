@@ -425,7 +425,8 @@ fun SettingsMenuTrigger(
     val pendingFallback = remember { PendingFallbackFocus() }
     val restoreInputMode = remember { PendingFallbackFocus() }
     val focus = remember { FocusRequester() }
-    val inputMode = LocalInputModeManager.current.inputMode
+    val inputModeManager = LocalInputModeManager.current
+    val inputMode = inputModeManager.inputMode
     LaunchedEffect(dismissToken) {
         if (dismissToken > 0) {
             open = false
@@ -505,7 +506,9 @@ fun SettingsMenuTrigger(
                 val expectedMode = restoreInputMode.inputMode
                 restoreFocus = false
                 restoreInputMode.inputMode = null
-                if (expectedMode == null || expectedMode == inputMode) focus.requestFocus()
+                if (expectedMode == null || expectedMode == inputMode) {
+                    focus.restoreFocusIfKeyboard(inputModeManager)
+                }
             } else if (resumeOrigin) {
                 restoreFocus = true
                 restoreInputMode.inputMode = inputMode
