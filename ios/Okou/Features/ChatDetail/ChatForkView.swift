@@ -48,7 +48,9 @@ struct ChatForkView: View {
   private var fittedHeight: CGFloat {
     contentHeight > 0 && navigationInset > 0 ? contentHeight + navigationInset : 0
   }
-  private var usesForm: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+  private var fittedDetent: PresentationDetent {
+    settledHeight > 0 ? .height(settledHeight) : .medium
+  }
   /// UIKit lifts a fitted sheet above the keyboard. Repeating that inset in SwiftUI moved
   /// the draft against its title during every keyboard transition. A taller draft can reach
   /// the largest detent, so it keeps SwiftUI's inset and its controls stay reachable.
@@ -95,9 +97,8 @@ struct ChatForkView: View {
         // under the same idempotency key. The error banner owns the explicit retry.
         .disabled(attempt.hasPendingAttempt || needsUpgrade)
       }
-      .environment(\.composerFitsAvailableHeight, usesForm)
-      .fixedSize(horizontal: false, vertical: !usesForm)
-      // Measure the composer separately from the native navigation container.
+      .fixedSize(horizontal: false, vertical: true)
+      // Measure intrinsic content separately from the native navigation container.
       .onGeometryChange(for: CGFloat.self) { geometry in
         ceil(geometry.size.height)
       } action: { height in
@@ -136,40 +137,23 @@ struct ChatForkView: View {
       ForkDismissObserver(onAttempt: requestDismiss, onPresented: finishPresenting)
     }
     .task(id: fittedHeight) {
-      // Coalesce the bar, quote and editor measurements before changing the phone's detent.
-      // A form only needs the first stable measurement for focus.
-      guard fittedHeight > 0, !usesForm || !presentation.allowsFocus else { return }
+      // The bar, quote and editor settle in separate layout passes. Publishing every
+      // measurement as a detent can feed intermediate sizes back into sheet layout.
+      let height = fittedHeight
+      guard height > 0, height != settledHeight else { return }
       do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
-      guard !Task.isCancelled else { return }
-      settledHeight = fittedHeight
+      guard !Task.isCancelled, height == fittedHeight else { return }
+      settledHeight = height
     }
-    .modifier(ForkSheetSizing(usesForm: usesForm, height: usesForm ? fittedHeight : settledHeight))
+    .presentationDetents([fittedDetent])
     .onChange(of: settledHeight) {
-      // Let the fitted detent reach the sheet before the keyboard changes the available space.
+      // Apply the fitted detent before focus brings up the keyboard.
       if !presentation.allowsFocus { presentation.appear() }
     }
     .presentationContentInteraction(.scrolls)
     .presentationDragIndicator(.visible)
     .okouSheetBackground(OkouColor.background)
     .accessibilityIdentifier("fork-sheet")
-  }
-}
-
-private struct ForkSheetSizing: ViewModifier {
-  let usesForm: Bool
-  let height: CGFloat
-
-  func body(content: Content) -> some View {
-    if usesForm {
-      // A floating sheet can fit its content directly. Replacing its detent during
-      // keyboard layout feeds each intermediate measurement back into presentation.
-      content
-        .frame(idealHeight: height > 0 ? height : nil)
-        .presentationSizing(.form.fitted(horizontal: false, vertical: true))
-    } else {
-      let detent: PresentationDetent = height > 0 ? .height(height) : .medium
-      content.presentationDetents([detent])
-    }
   }
 }
 

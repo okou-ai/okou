@@ -3,7 +3,6 @@ import SwiftUI
 
 /// Each quoted passage owns its native note editor. Text gaps keep the canonical order.
 struct ChatFeedbackComposer: View {
-  @Environment(\.composerFitsAvailableHeight) private var fitsAvailableHeight
   let state: ComposerDraftStore
   /// The composer's graph value for this render; editor callbacks read the owner directly.
   let presentation: ComposerDraftPresentation
@@ -18,18 +17,10 @@ struct ChatFeedbackComposer: View {
   let sendFromKeyboard: (@MainActor () -> Void)?
   @State private var focusedBlock: UUID?
   @State private var contentHeight: CGFloat = 24
-  @State private var viewportHeight: CGFloat = 0
-
-  private var overflow: CGFloat {
-    guard fitsAvailableHeight, viewportHeight > 0 else { return 0 }
-    return max(0, contentHeight - viewportHeight)
-  }
 
   var body: some View {
     let generation = presentation.draft.generation
     let blocks = presentation.editorBlocks
-    let height = min(contentHeight, 280)
-    let minimumHeight = fitsAvailableHeight ? min(height, OkouControl.minimumTarget) : height
     let appendID = blocks.last(where: { $0.isFeedback || $0.hasParagraph })?.id ?? blocks.last?.id
     ScrollViewReader { scroll in
       ScrollView {
@@ -116,18 +107,7 @@ struct ChatFeedbackComposer: View {
           contentHeight = $0
         }
       }
-      .frame(minHeight: minimumHeight, idealHeight: height, maxHeight: height)
-      .onGeometryChange(for: CGFloat.self) { [fitsAvailableHeight] geometry in
-        fitsAvailableHeight ? geometry.size.height : 0
-      } action: { height in
-        viewportHeight = height
-      }
-      // The keyboard can shrink the sheet after focus. Reveal the note after layout,
-      // independently of scroll position so reading the quote never pulls it back down.
-      .task(id: overflow) {
-        guard overflow > 0, !Task.isCancelled, let id = focusedBlock ?? appendID else { return }
-        scroll.scrollTo(id, anchor: .bottom)
-      }
+      .frame(height: min(contentHeight, 280))
       .onChange(of: presentation.draft.focusRequest) { _, id in
         guard let request = id else { return }
         let id = request.blockID
