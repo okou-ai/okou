@@ -128,6 +128,11 @@ internal fun MailDraftBatchMember?.canWriteBatchMember(
     return allowed && effectiveReviewStatus(review.summary) == MailDraftStatus.DRAFT
 }
 
+private val MailDraftModel.Error?.isUnconfirmed: Boolean
+    get() =
+        this == MailDraftModel.Error.SendUnconfirmed ||
+            this == MailDraftModel.Error.DeleteUnconfirmed
+
 internal fun MailDraftBatchMember?.canRetainBatchSelection(
     review: MailDraftModel.BatchMemberReview?,
 ): Boolean {
@@ -135,8 +140,7 @@ internal fun MailDraftBatchMember?.canRetainBatchSelection(
     if (review?.summary == null) {
         return review?.unavailable != true &&
             review?.failed != true &&
-            review?.error != MailDraftModel.Error.SendUnconfirmed &&
-            review?.error != MailDraftModel.Error.DeleteUnconfirmed &&
+            !review?.error.isUnconfirmed &&
             effectiveReviewStatus(null) == MailDraftStatus.DRAFT
     }
     return canWriteBatchMember(review, MailDraftModel.Write.Send, allowActiveWrite = true)
@@ -209,8 +213,7 @@ class MailDraftModel(
 
         val showWriteActions: Boolean
             get() =
-                error != Error.SendUnconfirmed &&
-                    error != Error.DeleteUnconfirmed &&
+                !error.isUnconfirmed &&
                     error != Error.GmailReadTimeout &&
                     !unavailable &&
                     draft?.status == MailDraftStatus.DRAFT &&
@@ -236,8 +239,7 @@ class MailDraftModel(
 
         val showWriteActions: Boolean
             get() =
-                error != Error.SendUnconfirmed &&
-                    error != Error.DeleteUnconfirmed &&
+                !error.isUnconfirmed &&
                     !unavailable &&
                     !failed &&
                     summary?.status == MailDraftStatus.DRAFT &&
@@ -1460,9 +1462,8 @@ class MailDraftModel(
                 summary.status == MailDraftStatus.DRAFT
         val queuedSend =
             pendingWrite == PendingWrite.Send && summary.status == MailDraftStatus.QUEUED
-        if (summary.status.isTerminal || survivingOutlookDraft || queuedSend) {
-            unconfirmedWrites.remove(memberId)
-        }
+        val confirmedWrite = pendingWrite != null && (summary.status.isTerminal || queuedSend)
+        if (confirmedWrite || survivingOutlookDraft) unconfirmedWrites.remove(memberId)
         val error =
             if (survivingOutlookDraft && !summary.needsReconnect) Error.WriteRejected
             else
@@ -1484,11 +1485,13 @@ class MailDraftModel(
                 writing = writing,
             ),
         )
-        syncBatchMemberStatus(
-            memberId,
-            summary.status,
-            hasBounce = !summary.bounces.isNullOrEmpty(),
-        )
+        val hasBounce = !summary.bounces.isNullOrEmpty()
+        if (confirmedWrite) {
+            // A stream can confirm a write whose response was lost before a detail read returns.
+            applyBatchMemberStatus(memberId, summary.status, hasBounce = hasBounce)
+        } else {
+            syncBatchMemberStatus(memberId, summary.status, hasBounce)
+        }
         readProviderMark(summary.provider)
         if (drafts.isVisible(memberId)) {
             val loaded = mutable.value[memberId]
@@ -1603,8 +1606,11 @@ class MailDraftModel(
             mutable.value[draftId],
         )
 
-    private fun setMemberError(batchId: String, draftId: String, error: Error?) {
-        mutable.value[draftId]?.let { put(draftId, it.copy(error = error)) }
+    private fun setMemberError(batchId: String, draftId: String, error: Error) {
+        // A rejected batch action cannot validate a timed-out detail. The row shows the rejection.
+        mutable.value[draftId]?.let {
+            if (it.error != Error.GmailReadTimeout) put(draftId, it.copy(error = error))
+        }
         updateBatchMemberReview(batchId, draftId) { it.copy(error = error) }
         pruneBatchReviewSelectionsForDraft(draftId)
     }
@@ -1753,6 +1759,8 @@ class MailDraftModel(
     }
 
     private fun applyDraft(id: String, draft: MailDraft) {
+        // A status check can confirm an enqueue after the original writer has finished.
+        if (draft.status.isInFlight) markWriteForActiveStreams(id)
         val pendingWrite = unconfirmedWrites[id]
         val survivingOutlookDraft =
             pendingWrite == PendingWrite.OutlookDeleteAcknowledged &&
@@ -1843,7 +1851,6 @@ class MailDraftModel(
         status: MailDraftStatus,
         hasBounce: Boolean = false,
     ) {
-        if (status.isInFlight && activeWrites[id] == Write.Send) markWriteForActiveStreams(id)
         val currentEntries = batchEntries.value
         var missingBounce = false
         var anyChange = false
@@ -1918,7 +1925,9 @@ class MailDraftModel(
         id: String,
         status: MailDraftStatus,
         error: Error? = null,
+        hasBounce: Boolean = false,
     ) {
+        if (status.isInFlight) markWriteForActiveStreams(id)
         updateAllBatchMemberReviews(id) { existing ->
             val updatedSummary =
                 existing.summary?.withStatus(
@@ -1929,18 +1938,18 @@ class MailDraftModel(
                 )
             existing.copy(summary = updatedSummary, error = error)
         }
-        syncBatchMemberStatus(id, status)
+        syncBatchMemberStatus(id, status, hasBounce)
         val existing = mutable.value[id]
-        if (existing?.draft == null && id in draftReads) {
-            // A first detail read started while queued can still return the pre-write draft.
-            cancelRead(id)
-            refresh(id)
+        val reading = id in draftReads
+        if (reading) cancelRead(id)
+        val draft = existing?.draft
+        if (draft == null) {
+            // Replace obsolete reads and unknown outcomes, but keep a manual read retry available.
+            if (reading || existing?.error.isUnconfirmed) refresh(id)
             return
         }
-        if (existing == null) return
-        val draft = existing.draft
         val updatedDraft =
-            draft?.copy(
+            draft.copy(
                 status = status,
                 detailAvailable =
                     if (status == MailDraftStatus.DELETED) false else draft.detailAvailable,
