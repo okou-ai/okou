@@ -46,6 +46,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isUnspecified
@@ -155,8 +156,19 @@ class SendMotion {
         val text = sourceText?.invoke() ?: return null
         val content = text.layoutInput.text
         if (content.isBlank() || content.length > LongestFlyingText) return null
-        val left = (0 until text.lineCount).minOf(text::getLineLeft)
-        val right = (0 until text.lineCount).maxOf(text::getLineRight)
+        val scroll = sourceScroll?.value ?: 0
+        // A single-line field places its unwrapped paragraph relative to the reading edge.
+        val overflow = text.size.width - editor.size.width
+        val scrollX =
+            when {
+                text.layoutInput.softWrap || overflow <= 0 -> null
+                text.layoutInput.layoutDirection == LayoutDirection.Rtl -> overflow - scroll
+                else -> scroll
+            }
+        val left = if (scrollX != null) 0f else (0 until text.lineCount).minOf(text::getLineLeft)
+        val right =
+            if (scrollX != null) editor.size.width.toFloat()
+            else (0 until text.lineCount).maxOf(text::getLineRight)
         val height = minOf(text.size.height, editor.size.height)
         return Departure(
             text,
@@ -166,8 +178,11 @@ class SendMotion {
             ),
             sourceRevision,
             left,
-            composerCard?.takeIf { it.isAttached }?.let { it.positionInWindow().y + it.size.height },
-            (sourceScroll?.value ?: 0).coerceAtMost(text.size.height - height),
+            composerCard
+                ?.takeIf { it.isAttached }
+                ?.let { it.positionInWindow().y + it.size.height },
+            scrollY = if (scrollX == null) scroll.coerceAtMost(text.size.height - height) else 0,
+            scrollX = scrollX,
         )
     }
 
@@ -285,7 +300,10 @@ internal class Departure(
     val textOffsetX: Float = 0f,
     val composerBottom: Float? = null,
     val scrollY: Int = 0,
+    /** Distance from the paragraph's left edge to a horizontally clipped viewport. */
+    val scrollX: Int? = null,
 ) {
+    val wrapWidth = if (scrollX == null) bounds.width else text.size.width.toFloat()
     private val sentRevision = revision.intValue
 
     // Clearing advances the editor revision even if the next draft has identical text.
@@ -465,11 +483,24 @@ fun SendFlightOverlay(motion: SendMotion) {
                     if (frame.isEmpty) return@drawWithContent
                     if (end != null) drawSendBubble(fill, frame, start, openCard, fraction, path)
 
-                    val x = frame.left + inset
+                    val scrollX = departure.scrollX
+                    val cropX = if (scrollX == null) 0f else inset
+                    val x =
+                        frame.left + inset -
+                            when {
+                                scrollX == null -> 0f
+                                end == null -> scrollX.toFloat()
+                                else -> scrollX * (1f - sendWidthFraction(fraction, grows))
+                            }
                     val y = frame.top + inset - sendScroll(departure.scrollY, start, moving, end)
-                    val crop = if (startLayout.size.height > departure.bounds.height) inset else 0f
-                    val clipBottom = minOf(moving.bottom - crop, frame.bottom)
-                    clipRect(frame.left, frame.top + crop, frame.right, clipBottom) {
+                    val cropY = if (startLayout.size.height > departure.bounds.height) inset else 0f
+                    val clipBottom = minOf(moving.bottom - cropY, frame.bottom)
+                    clipRect(
+                        frame.left + cropX,
+                        frame.top + cropY,
+                        frame.right - cropX,
+                        clipBottom,
+                    ) {
                         when {
                             end == null ->
                                 drawText(
@@ -495,7 +526,7 @@ fun SendFlightOverlay(motion: SendMotion) {
             measurables.firstOrNull()?.let {
                 val width =
                     lerp(
-                        departure.bounds.width,
+                        departure.wrapWidth,
                         endTextWidthPx.toFloat(),
                         sendWidthFraction(motion.fraction, grows),
                     )
@@ -517,7 +548,7 @@ internal fun resolveFlightEndLayout(
     if (
         sameStyle &&
             !startLayout.hasVisualOverflow &&
-            (startLayout.lineCount == 1 && departure.bounds.width <= endTextWidthPx ||
+            (startLayout.lineCount == 1 && departure.wrapWidth <= endTextWidthPx ||
                 startLayout.layoutInput.constraints.maxWidth == endTextWidthPx)
     ) {
         return startLayout

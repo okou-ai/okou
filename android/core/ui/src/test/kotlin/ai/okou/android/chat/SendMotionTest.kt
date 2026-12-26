@@ -9,6 +9,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -17,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.*
@@ -61,6 +66,72 @@ internal class SendMotionTest : CoreUiContentFixture() {
         val landed = pixels()
         assertEquals(Color.Black, landed[250, 44])
         assertEquals(Color.White, landed[140, 44])
+    }
+
+    @Test
+    fun singleLineSendLiftsTheVisibleEndOfTheDraft() = checkSingleLineSend(LayoutDirection.Ltr)
+
+    @Test fun singleLineSendUsesTheFieldsReadingEdge() = checkSingleLineSend(LayoutDirection.Rtl)
+
+    private fun checkSingleLineSend(direction: LayoutDirection) {
+        val motion = SendMotion()
+        val revision = mutableIntStateOf(0)
+        var layout: () -> TextLayoutResult? = { null }
+        compose.setOkouContent {
+            CompositionLocalProvider(
+                LocalDensity provides Density(1f),
+                LocalLayoutDirection provides direction,
+            ) {
+                Box(Modifier.size(320.dp, 120.dp).background(Color.White).testTag("stage")) {
+                    if (motion.flight?.messageId != null) {
+                        Box(Modifier.size(188.dp, 88.dp).sendDestination(motion, "sent"))
+                    }
+                    // In either layout direction only the final word is visible, on the right.
+                    val scroll =
+                        rememberScrollState(
+                            if (direction == LayoutDirection.Ltr) Int.MAX_VALUE else 0,
+                        )
+                    BasicTextField(
+                        state = rememberTextFieldState("W".repeat(30) + " ".repeat(40) + "End"),
+                        modifier = Modifier.align(Alignment.Center).width(100.dp),
+                        lineLimits = TextFieldLineLimits.SingleLine,
+                        scrollState = scroll,
+                        textStyle = MaterialTheme.typography.userMessageBody,
+                        onTextLayout = { layout = it },
+                        decorator = { editor ->
+                            Box(Modifier.sendSource(motion, revision, scroll) { layout() }) {
+                                editor()
+                            }
+                        },
+                    )
+                    SendFlightOverlay(motion)
+                }
+            }
+        }
+        fun checkVisibleWord() {
+            val pixels = compose.onNodeWithTag("stage").captureToImage().toPixelMap()
+            val ink =
+                (0 until pixels.width).filter { x ->
+                    (0 until pixels.height).any { y -> pixels[x, y] != Color.White }
+                }
+            assertTrue(
+                "Only the end of the line should be visible: $ink",
+                ink.isNotEmpty() && ink.all { it in 160 until 210 },
+            )
+        }
+        checkVisibleWord()
+        compose.withManualClock {
+            compose.runOnIdle { motion.takeOff(plainText = true, opensConversation = false) }
+            compose.drawFrame()
+            assertTrue(checkNotNull(motion.flight).hasDeparture)
+            checkVisibleWord()
+            // The bubble is wider than the viewport but narrower than the full paragraph.
+            compose.runOnIdle { assertTrue(motion.claim("sent")) }
+            compose.drawFrame()
+            compose.drawFrame()
+            assertNotNull(motion.flight?.bubble)
+            checkVisibleWord()
+        }
     }
 
     @Test
