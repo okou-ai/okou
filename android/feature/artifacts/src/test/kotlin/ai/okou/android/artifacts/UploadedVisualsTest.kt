@@ -28,6 +28,10 @@ class UploadedVisualsTest {
         ArtifactsTestApi().use { api ->
             val service = api.artifacts
             val files = service.images
+            val loader = artifactsTestContext().imageLoader
+            val cache = checkNotNull(loader.memoryCache)
+            // Keep all three 720 px previews (~6 MiB) strongly cached until explicit eviction.
+            cache.maxSize = 8L * 1024 * 1024
             val image = ChatAttachmentReference("photo", "photo.png", "image/png")
             val video = ChatAttachmentReference("video", "video.mp4", "video/mp4")
             val missing = image.copy(id = "evicted")
@@ -42,15 +46,17 @@ class UploadedVisualsTest {
             service.cacheUploadedVisual(missing, png)
             files.removeMemoryPreview(missingKey)
 
-            val loader = artifactsTestContext().imageLoader
-            val cache = checkNotNull(loader.memoryCache)
             val photo = checkNotNull(service.uploadedPreviewMemoryKey(image.attachmentPreviewId()))
             val poster = checkNotNull(service.uploadedPreviewMemoryKey(video.attachmentPreviewId()))
-            assertNotNull(cache[photo])
-            assertNotNull(cache[poster])
             assertNotNull(files.cachedBitmapFromDisk(imageKey, imageKey, 120))
             assertNotNull(files.cachedBitmapFromDisk(imageKey, imageKey, 240))
             assertNotNull(files.cachedBitmapFromDisk(imageKey, "authorized", 120))
+            assertNotNull(cache[photo])
+            assertNotNull(cache[poster])
+            assertNull(cache[files.uploadedPreviewKey(missingKey)])
+            assertNotNull(files.cachedBitmap(imageKey, 120))
+            assertNotNull(files.cachedBitmap(imageKey, 240))
+            assertNotNull(files.cachedBitmap("authorized", 120))
 
             var scans = 0
             val counted =
