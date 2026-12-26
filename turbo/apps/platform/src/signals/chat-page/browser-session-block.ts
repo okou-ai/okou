@@ -27,7 +27,7 @@ import {
 } from "../browser/browser.ts";
 import { setAblyPayloadLoop$ } from "../realtime.ts";
 import { logger } from "../log.ts";
-import { createDemandReader, onRef, setLoop } from "../utils.ts";
+import { onRef, setLoop } from "../utils.ts";
 import {
   createImageLoadSignals,
   type ImageLoadSignals,
@@ -187,34 +187,36 @@ export function parseBrowserSessionUrl({
   };
 }
 
-interface BrowserRead {
-  readonly createClient: ApiClientFactory;
-  readonly threadId: string;
-  readonly nativeViewer: boolean;
-}
-
-const openBrowserReader$ = createDemandReader(fetchBrowserAcquisition);
-type BrowserReader = ReturnType<typeof openBrowserReader$.write>;
-
-async function fetchBrowserAcquisition(
-  { createClient, threadId, nativeViewer }: BrowserRead,
+function browserSubscription(
+  createClient: ApiClientFactory,
+  threadId: string,
   signal: AbortSignal,
-): Promise<BrowserAcquisitionResult> {
-  const response = await accept(
-    createClient(browserContract).get({
-      params: { threadId },
-      fetchOptions: { signal },
-      ...(nativeViewer ? { query: { viewer: "native" as const } } : {}),
-    }),
-    [200, 403, 404],
-    signal,
-  );
-  signal.throwIfAborted();
-  if (response.status === 403) {
-    return browserAuthorizationRequired(response);
-  }
-  return response.status === 200 ? response.body : null;
+) {
+  return {
+    async acquire(
+      mode: BrowserAcquisitionMode,
+    ): Promise<BrowserAcquisitionResult> {
+      signal.throwIfAborted();
+      const response = await accept(
+        createClient(browserContract).get({
+          params: { threadId },
+          fetchOptions: { signal },
+          ...(mode === "viewer"
+            ? { query: { viewer: "native" as const } }
+            : {}),
+        }),
+        [200, 403, 404],
+        signal,
+      );
+      signal.throwIfAborted();
+      if (response.status === 403) {
+        return browserAuthorizationRequired(response);
+      }
+      return response.status === 200 ? response.body : null;
+    },
+  };
 }
+type BrowserSubscription = ReturnType<typeof browserSubscription>;
 
 async function requestBrowserSessionLease(
   createClient: ApiClientFactory,
@@ -345,7 +347,7 @@ function createBrowserSessionSubscriptionSignals(
   session$: BrowserSessionSignals["session$"],
   lifetime$: Computed<BrowserSessionLifetime>,
   reload$: BrowserSessionSignals["reload$"],
-  reader$: State<BrowserReader | null>,
+  subscription$: State<BrowserSubscription | null>,
 ): Pick<BrowserSessionSignals, "subscribe$"> {
   const reloadBrowserSession$ = command(
     async ({ get, set }, signal: AbortSignal): Promise<boolean> => {
@@ -374,8 +376,22 @@ function createBrowserSessionSubscriptionSignals(
       return false;
     },
   );
-  const subscribe$ = command(({ set }, signal: AbortSignal): void => {
-    set(reader$, set(openBrowserReader$, signal));
+  const subscribe$ = command(({ get, set }, signal: AbortSignal): void => {
+    const subscription = browserSubscription(
+      get(apiClient$),
+      descriptor.threadId,
+      signal,
+    );
+    set(subscription$, subscription);
+    signal.addEventListener(
+      "abort",
+      () => {
+        if (get(subscription$) === subscription) {
+          set(subscription$, null);
+        }
+      },
+      { once: true },
+    );
     set(
       setAblyPayloadLoop$,
       {
@@ -502,9 +518,8 @@ function createBrowserSessionKeepAliveSignals(
 }
 
 function createBrowserSessionAcquisitionSignals(
-  descriptor: BrowserSessionDescriptor,
   viewerRequested$: Computed<boolean>,
-  reader$: State<BrowserReader | null>,
+  subscription$: State<BrowserSubscription | null>,
 ) {
   const reloadRequest$ = state<BrowserAcquisitionRequest | undefined>(
     undefined,
@@ -551,15 +566,10 @@ function createBrowserSessionAcquisitionSignals(
       if (override !== undefined) {
         return override;
       }
-      const reader = get(reader$);
-      if (!reader) {
-        return null;
-      }
-      return await reader.request({
-        createClient: get(apiClient$),
-        threadId: descriptor.threadId,
-        nativeViewer: lifetime.scope.mode === "viewer",
-      });
+      const subscription = get(subscription$);
+      return subscription
+        ? await subscription.acquire(lifetime.scope.mode)
+        : null;
     },
   );
   const lifecycleSession$ = computed(
@@ -580,9 +590,8 @@ function createBrowserSessionAcquisitionSignals(
 }
 
 function createBrowserSessionReadSignals(
-  descriptor: BrowserSessionDescriptor,
   viewerRequested$: Computed<boolean>,
-  reader$: State<BrowserReader | null>,
+  subscription$: State<BrowserSubscription | null>,
 ) {
   const {
     replaceLifetime$,
@@ -590,11 +599,7 @@ function createBrowserSessionReadSignals(
     lifetime$,
     lifecycleAcquisition$,
     lifecycleSession$,
-  } = createBrowserSessionAcquisitionSignals(
-    descriptor,
-    viewerRequested$,
-    reader$,
-  );
+  } = createBrowserSessionAcquisitionSignals(viewerRequested$, subscription$);
   const session$ = computed(async (get): Promise<BrowserSessionResult> => {
     const lifetime = get(lifetime$);
     const session = await get(lifecycleSession$);
@@ -698,7 +703,7 @@ export function createBrowserSessionSignals(
 ): BrowserSessionSignals {
   const descriptor = { threadId, href: `/browsers/${threadId}` };
   const screenshotImageLoad = createImageLoadSignals();
-  const reader$ = state<BrowserReader | null>(null);
+  const subscription$ = state<BrowserSubscription | null>(null);
   const {
     replaceLifetime$,
     authorizationScope$,
@@ -711,7 +716,7 @@ export function createBrowserSessionSignals(
     panelWindowId$,
     viewerConnection$,
     browserConnection$,
-  } = createBrowserSessionReadSignals(descriptor, viewerRequested$, reader$);
+  } = createBrowserSessionReadSignals(viewerRequested$, subscription$);
   const replaceAcquisition$ = command(
     (
       { set },
@@ -747,7 +752,7 @@ export function createBrowserSessionSignals(
     session$,
     lifetime$,
     reload$,
-    reader$,
+    subscription$,
   );
 
   const keepAliveSignals = createBrowserSessionKeepAliveSignals(

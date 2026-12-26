@@ -26,7 +26,6 @@ import { resetSignal } from "../../utils.ts";
 import { usagePackManagementAsync$ } from "../billing.ts";
 import { invalidateEmailSubscription$ } from "./email-subscription.ts";
 import { reloadConnectorCatalogRelease$ } from "./connector-catalog-release.ts";
-import { setupSettingsUsage$ } from "./personal-model-providers.ts";
 import { startPaidToolsCatalogDiscovery$ } from "./paid-tools-catalog.ts";
 import {
   markSettingsDialogSessionReleased$,
@@ -337,7 +336,6 @@ export const setSettingsDialogOpen$ = command(
     );
     set(internalSettingsDialogSignal$, modalSignal);
     set(observeWalletConnection$, modalSignal);
-    set(setupSettingsUsage$, modalSignal);
     set(markSettingsDialogSessionStarted$);
     // A plans sub-page that is already open when the session starts was opened
     // by an entry point outside Settings, so that flow owns the whole dialog.

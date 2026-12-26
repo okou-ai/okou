@@ -129,14 +129,17 @@ to the page. A cancel action may call `set(reset$)` without starting work.
 A parentless attempt needs an explicit owner that cancels the last attempt.
 Long-running loops always need a parent.
 
-For an initial read that a command already knows it needs, await the load
-command with the owner's signal. When the read must stay lazy, declare
-`createDemandReader(load)` in the owning factory and open it from setup,
-selection or mount with `set(openReader$, signal)`. The computed reads its
-reactive inputs and calls `reader.request(input)`; it never reads a signal. Only
-the command passes the signal to the loader. Independent requests can overlap, so
-keep any concurrency limits and stale-result checks at the relevant resource
-boundary.
+When a command already knows what to load, await the request with its
+owner's signal. For a lazy read, bind the signal to a concrete resource
+method during setup, selection or mount. Let the computed read its reactive
+inputs and call that method on demand. For example, a Git panel owns its
+status request, while changing the selected file cancels just the old diff.
+Keep shared reads alive for their other consumers.
+
+Do not put a background queue or detached task between a computed and its
+request. Return the promise to the loadable. Keep concurrency limits at the
+resource that needs them. Start DOM work and timers from the command or ref
+that owns their lifetime, and cancel them on replacement or unmount.
 
 Await or return finite work. At a DOM callback that cannot await, use
 `detach(save(signal), Reason.DomCallback)`. An empty catch or `void` leaves

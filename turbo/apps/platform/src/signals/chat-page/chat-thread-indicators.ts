@@ -1,10 +1,10 @@
 import { command, computed, state } from "ccstate";
-import { chatThreadsContract } from "@okouai/api-contracts/client/chat-threads";
 
 import type { Indicators } from "@okouai/api-contracts/contracts/chat-threads";
 import { accept } from "../../lib/accept.ts";
-import { apiClient$, type ApiClientFactory } from "../api-client.ts";
-import { createSessionRead } from "../external/account-reads.ts";
+import { apiClient$ } from "../api-client.ts";
+import { clerkResourceVersion$ } from "../auth.ts";
+import { accountRequests$, loadIndicators } from "../external/account-reads.ts";
 import { rootVersion$ } from "../root-signal.ts";
 import { detach, Reason, throttleCommand } from "../utils.ts";
 import {
@@ -16,24 +16,22 @@ import {
 
 const CHAT_THREAD_INDICATORS_RELOAD_THROTTLE_MS = 1000;
 
-function loadIndicators(client: ApiClientFactory, signal: AbortSignal) {
-  return client(chatThreadsContract).indicators({ fetchOptions: { signal } });
-}
-
-const initial = createSessionRead(loadIndicators, rootVersion$);
+const initialIndicators$ = computed((get) => {
+  get(rootVersion$);
+  return get(accountRequests$).indicators(() => {
+    get(clerkResourceVersion$);
+  });
+});
 const refreshedIndicators$ = state<Indicators | null>(null);
 
-export const setupChatThreadIndicators$ = command(
-  ({ set }, signal: AbortSignal) => {
-    set(refreshedIndicators$, null);
-    set(initial.setup$, signal);
-  },
-);
+export const setupChatThreadIndicators$ = command(({ set }) => {
+  set(refreshedIndicators$, null);
+});
 
 // The initial read remains lazy. A failed background request is an error for
 // its caller, but cannot establish that any running chat has finished.
 export const chatThreadIndicators$ = computed(async (get) => {
-  return get(refreshedIndicators$) ?? (await get(initial.data$));
+  return get(refreshedIndicators$) ?? (await get(initialIndicators$));
 });
 
 function activeIds(threads: Indicators["threads"]) {

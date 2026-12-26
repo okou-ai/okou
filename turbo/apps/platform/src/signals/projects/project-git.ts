@@ -13,7 +13,6 @@ import {
 } from "../node-tunnel-transport.ts";
 import {
   createDeferredPromise,
-  createDemandReader,
   NEVER_RESOLVED_PROMISE,
   onDomEventFn,
   resetSignal,
@@ -21,6 +20,7 @@ import {
 } from "../utils.ts";
 
 export interface PanelTunnel {
+  readonly status: () => Promise<GitStatus | GitStatusError>;
   readonly session: NodeTunnelSession;
   readonly ensureFresh: () => Promise<void>;
 }
@@ -111,46 +111,45 @@ function waitForSignal(target: AbortSignal, owner: AbortSignal): Promise<void> {
   return done.promise;
 }
 
-const openStatusReader$ = createDemandReader(
-  async (
-    { folder, tunnel }: { folder: Folder; tunnel: PanelTunnel },
+async function loadGitStatus(
+  folder: Folder,
+  tunnel: Pick<PanelTunnel, "session" | "ensureFresh">,
+  signal: AbortSignal,
+): Promise<GitStatus | GitStatusError> {
+  signal.throwIfAborted();
+  await tunnel.ensureFresh();
+  signal.throwIfAborted();
+  const query = new URLSearchParams({ path: folder.path });
+  const response = await fetchNodeJson(
+    tunnel.session,
+    "/v1/fs/git/status?" + query.toString(),
     signal,
-  ): Promise<GitStatus | GitStatusError> => {
-    await tunnel.ensureFresh();
-    signal.throwIfAborted();
-    const query = new URLSearchParams({ path: folder.path });
-    const response = await fetchNodeJson(
-      tunnel.session,
-      "/v1/fs/git/status?" + query.toString(),
-      signal,
-    );
-    if (response.status === 200) {
-      return statusSchema.parse(response.body);
+  );
+  signal.throwIfAborted();
+  if (response.status === 200) {
+    return statusSchema.parse(response.body);
+  }
+  if (response.status === 404 || response.status === 405) {
+    return "unsupported";
+  }
+  switch (errorCode(response.body)) {
+    case "not_repository": {
+      return "notRepository";
     }
-    if (response.status === 404 || response.status === 405) {
-      return "unsupported";
+    case "too_large": {
+      return "tooLarge";
     }
-    switch (errorCode(response.body)) {
-      case "not_repository": {
-        return "notRepository";
-      }
-      case "too_large": {
-        return "tooLarge";
-      }
-      default: {
-        return "failed";
-      }
+    default: {
+      return "failed";
     }
-  },
-);
+  }
+}
 
 type TunnelPhase = "connecting" | "connected" | "offline" | "unsupported";
 
 async function readPanelStatus(
   phase: TunnelPhase,
   tunnel: PanelTunnel | null,
-  statuses: ReturnType<typeof openStatusReader$.write> | null,
-  folder: Folder,
 ): Promise<GitStatus | GitStatusError> {
   if (phase === "connecting") {
     return await NEVER_RESOLVED_PROMISE;
@@ -158,10 +157,10 @@ async function readPanelStatus(
   if (phase === "unsupported") {
     return "unsupported";
   }
-  if (phase === "offline" || !tunnel || !statuses) {
+  if (phase === "offline" || !tunnel) {
     return "offline";
   }
-  return await statuses.request({ folder, tunnel });
+  return await tunnel.status();
 }
 
 // SignalsObject factory derived from panelFolder$ via computed: owns one
@@ -170,10 +169,6 @@ function createLocalPanelSignals(folder: Folder) {
   const { revision$, reload$ } = createRevision();
   const tunnelState$ = state<PanelTunnel | null>(null);
   const tunnelPhase$ = state<TunnelPhase>("connecting");
-  const statusReaderState$ = state<ReturnType<
-    typeof openStatusReader$.write
-  > | null>(null);
-
   const tunnel$ = computed((get) => {
     return get(tunnelState$);
   });
@@ -197,6 +192,9 @@ function createLocalPanelSignals(folder: Folder) {
       }
       const { lease } = acquired;
       const tunnel: PanelTunnel = {
+        status() {
+          return loadGitStatus(folder, lease, signal);
+        },
         session: lease.session,
         ensureFresh: () => {
           return lease.ensureFresh();
@@ -215,7 +213,6 @@ function createLocalPanelSignals(folder: Folder) {
   );
 
   const start$ = command(({ set }, signal: AbortSignal) => {
-    set(statusReaderState$, set(openStatusReader$, signal));
     setLoop(
       async () => {
         return await set(runTunnelRound$, signal);
@@ -227,12 +224,7 @@ function createLocalPanelSignals(folder: Folder) {
 
   const status$ = computed(async (get): Promise<GitStatus | GitStatusError> => {
     get(revision$);
-    return await readPanelStatus(
-      get(tunnelPhase$),
-      get(tunnelState$),
-      get(statusReaderState$),
-      folder,
-    );
+    return await readPanelStatus(get(tunnelPhase$), get(tunnelState$));
   });
 
   return {

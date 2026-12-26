@@ -8,7 +8,7 @@ import { toast } from "@okouai/ui/components/ui/sonner";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
-import { createDemandReader, onRef } from "../utils.ts";
+import { onRef } from "../utils.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { connectorCatalogItemBySlug } from "../external/connectors.ts";
 import {
@@ -55,46 +55,46 @@ const gmail$ = connectorCatalogItemBySlug("gmail");
 
 // Several visible occurrences of a draft can share a single lookup. If its
 // owner leaves, only another mounted occurrence may start a replacement.
-function createBounceReader(mailDraftId: string, limitReads: LimitFunction) {
-  const createReader$ = createDemandReader(
-    async (
-      {
-        client,
-        sentMessageId,
-      }: { client: ApiClientFactory; sentMessageId: string },
-      signal,
-    ) => {
-      return await limitReads(() => {
+function createBounceAccessMount(
+  mailDraftId: string,
+  limitReads: LimitFunction,
+) {
+  function occurrence(createClient: ApiClientFactory, signal: AbortSignal) {
+    return {
+      async check(sentMessageId: string) {
+        const response = await limitReads(() => {
+          signal.throwIfAborted();
+          return accept(
+            createClient(mailContract).gmailBounceAccess({
+              params: { mailDraftId },
+              body: { sentMessageId },
+              fetchOptions: { signal, cache: "no-store" },
+            }),
+            [200, 404],
+            signal,
+            { showErrorToast: false },
+          );
+        });
         signal.throwIfAborted();
-        return accept(
-          client(mailContract).gmailBounceAccess({
-            params: { mailDraftId },
-            body: { sentMessageId },
-            fetchOptions: { signal, cache: "no-store" },
-          }),
-          [200, 404],
-          signal,
-          { showErrorToast: false },
-        );
-      });
-    },
-  );
-  type Reader = ReturnType<typeof createReader$.write>;
-  const readers$ = state<readonly Reader[]>([]);
-  const reader$ = computed((get) => {
-    return get(readers$)[0];
+        return response;
+      },
+    };
+  }
+  const occurrences$ = state<readonly ReturnType<typeof occurrence>[]>([]);
+  const first$ = computed((get) => {
+    return get(occurrences$)[0];
   });
   const mount$ = onRef(
-    command(({ set }, _element: HTMLDivElement, signal: AbortSignal) => {
-      const read = set(createReader$, signal);
-      set(readers$, (readers) => {
-        return [...readers, read];
+    command(({ get, set }, _element: HTMLDivElement, signal: AbortSignal) => {
+      const read = occurrence(get(apiClient$), signal);
+      set(occurrences$, (mounted) => {
+        return [...mounted, read];
       });
       signal.addEventListener(
         "abort",
         () => {
-          set(readers$, (readers) => {
-            return readers.filter((item) => {
+          set(occurrences$, (mounted) => {
+            return mounted.filter((item) => {
               return item !== read;
             });
           });
@@ -103,7 +103,7 @@ function createBounceReader(mailDraftId: string, limitReads: LimitFunction) {
       );
     }),
   );
-  return { reader$, mount$ };
+  return { first$, mount$ };
 }
 
 export function createGmailBounceAccess(
@@ -113,11 +113,11 @@ export function createGmailBounceAccess(
   limitReads: LimitFunction,
 ) {
   const params = { mailDraftId };
-  const { reader$, mount$ } = createBounceReader(mailDraftId, limitReads);
+  const { first$, mount$ } = createBounceAccessMount(mailDraftId, limitReads);
   // A later mailbox change can revoke a grant during the check window.
   const confirmedVersion$ = state<number | null>(null);
   const offer$ = computed(async (get) => {
-    const read = get(reader$);
+    const read = get(first$);
     if (!read || get(confirmedVersion$) === get(reloadVersion$)) {
       return null;
     }
@@ -130,10 +130,7 @@ export function createGmailBounceAccess(
     ) {
       return null;
     }
-    const response = await read.request({
-      client: get(apiClient$),
-      sentMessageId,
-    });
+    const response = await read.check(sentMessageId);
     if (response.status !== 200 || response.body.kind !== "connect") {
       return null;
     }

@@ -1,80 +1,123 @@
-import {
-  command,
-  computed,
-  state,
-  type Command,
-  type Computed,
-  type State,
-} from "ccstate";
+import { billingStatusContract } from "@okouai/api-contracts/client/billing";
+import { builtinTemplatesContract } from "@okouai/api-contracts/client/builtin-templates";
+import { chatThreadsContract } from "@okouai/api-contracts/client/chat-threads";
+import { modelsV2Contract } from "@okouai/api-contracts/client/models";
+import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/client/third-party-subscriptions";
+import { workflowsCollectionContract } from "@okouai/api-contracts/client/workflows";
+import { command, computed, state } from "ccstate";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { sessionTokenExpired } from "../api-client-base.ts";
-import { authenticatedSessionKey$, clerkResourceVersion$ } from "../auth.ts";
-import { createDemandReader } from "../utils.ts";
 
-/**
- * Bind one demand queue to the app. A new session or explicit invalidation
- * drops the cached result, but only a reader starts the next request.
- */
-export function createAccountRead<T>(
-  load$: Command<Promise<T>, [AbortSignal]>,
+export async function loadUserModels(
+  client: ApiClientFactory,
+  signal: AbortSignal,
 ) {
-  const request$ = command(({ set }, _input: void, signal: AbortSignal) => {
-    return set(load$, signal);
-  });
-  const open$ = createDemandReader(request$);
-  const reader$ = state<ReturnType<typeof open$.write> | null>(null);
-  const revision$ = state(0);
-  const setup$ = command(({ set }, signal: AbortSignal) => {
-    set(reader$, set(open$, signal));
-  });
-  const invalidate$ = command(({ set }) => {
-    set(revision$, (value) => {
-      return value + 1;
-    });
-  });
-  const data$ = computed(async (get): Promise<T> => {
-    get(authenticatedSessionKey$);
-    get(revision$);
-    const reader = get(reader$);
-    if (!reader) {
-      throw new Error("Account reads require application bootstrap");
-    }
-    return await reader.request();
-  });
-  return { setup$, invalidate$, data$ };
+  signal.throwIfAborted();
+  const result = await accept(
+    client(modelsV2Contract).list({ fetchOptions: { signal } }),
+    [200],
+    signal,
+  );
+  signal.throwIfAborted();
+  return result.body;
 }
 
-// An expired response alone opts into the next Clerk resource update. Ordinary
-// profile refreshes must not evict successful reads or reset composer choices.
-export function createSessionRead<
-  T extends { status: number; headers: Headers; body: unknown },
->(
-  load: (client: ApiClientFactory, signal: AbortSignal) => Promise<T>,
-  revision$: Computed<number> | State<number>,
-) {
-  const open$ = createDemandReader(load);
-  const reader$ = state<ReturnType<typeof open$.write> | null>(null);
-  const setup$ = command(({ set }, signal: AbortSignal) => {
-    set(reader$, set(open$, signal));
-  });
-  const data$ = computed(
-    async (get): Promise<Extract<T, { status: 200 }>["body"]> => {
-      get(revision$);
-      const reader = get(reader$);
-      if (!reader) {
-        throw new Error("Session reads require application bootstrap");
-      }
-      const request = reader.request(get(apiClient$));
-      const result = await accept(request, [200], undefined, {
-        onUnauthorized(response) {
-          if (sessionTokenExpired(response)) {
-            get(clerkResourceVersion$);
-          }
-        },
-      });
+export function loadIndicators(client: ApiClientFactory, signal: AbortSignal) {
+  signal.throwIfAborted();
+  return client(chatThreadsContract).indicators({ fetchOptions: { signal } });
+}
+
+// Multiple pages can consume the same response. Bootstrap supplies the lifetime,
+// while each resource's computed owns its cache and invalidation.
+function accountRequests(client: ApiClientFactory, signal: AbortSignal) {
+  return {
+    async billingStatus() {
+      signal.throwIfAborted();
+      const result = await accept(
+        client(billingStatusContract).get({ fetchOptions: { signal } }),
+        [200],
+        signal,
+      );
+      signal.throwIfAborted();
       return result.body;
     },
-  );
-  return { setup$, data$ };
+    async templates() {
+      signal.throwIfAborted();
+      const result = await accept(
+        client(builtinTemplatesContract).get({ fetchOptions: { signal } }),
+        [200],
+        signal,
+      );
+      signal.throwIfAborted();
+      return result.body;
+    },
+    models() {
+      return loadUserModels(client, signal);
+    },
+    async subscriptions() {
+      signal.throwIfAborted();
+      const result = await accept(
+        client(thirdPartySubscriptionsMainContract).list({
+          fetchOptions: { signal },
+        }),
+        [200],
+        signal,
+      );
+      signal.throwIfAborted();
+      return result.body;
+    },
+    // Only an expired session should subscribe to the next Clerk update.
+    // A profile refresh must preserve successful reads and composer choices.
+    async indicators(onExpired: () => void) {
+      const result = await accept(
+        loadIndicators(client, signal),
+        [200],
+        signal,
+        {
+          onUnauthorized(response) {
+            if (sessionTokenExpired(response)) {
+              onExpired();
+            }
+          },
+        },
+      );
+      signal.throwIfAborted();
+      return result.body;
+    },
+    async workflows(onExpired: () => void) {
+      signal.throwIfAborted();
+      const result = await accept(
+        client(workflowsCollectionContract).composer({
+          query: {},
+          fetchOptions: { signal },
+        }),
+        [200],
+        signal,
+        {
+          onUnauthorized(response) {
+            if (sessionTokenExpired(response)) {
+              onExpired();
+            }
+          },
+        },
+      );
+      signal.throwIfAborted();
+      return result.body;
+    },
+  };
 }
+
+const requests$ = state<ReturnType<typeof accountRequests> | null>(null);
+export const setupAccountReads$ = command(
+  ({ get, set }, signal: AbortSignal) => {
+    set(requests$, accountRequests(get(apiClient$), signal));
+  },
+);
+export const accountRequests$ = computed((get) => {
+  const requests = get(requests$);
+  if (!requests) {
+    throw new Error("Account reads require application bootstrap");
+  }
+  return requests;
+});

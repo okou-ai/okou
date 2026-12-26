@@ -28,7 +28,6 @@ import {
 } from "./chat-page/chat-thread-pane-state.ts";
 import {
   createDeferredPromise,
-  createDemandReader,
   isNonArrayRecord,
   onRef,
   resetSignal,
@@ -72,25 +71,11 @@ function createPreviewPreparation(
       get(chatTheme$),
     );
   });
-  const resources$ = computed(async (get) => {
-    const template = await get(template$);
-    return template.images.map((url) => {
-      return {
-        url,
-        resourceUrl$: url.startsWith("data:")
-          ? null
-          : createAttachmentResourceUrl$(url),
-      };
-    });
-  });
   return command(
     async ({ get }, block: HtmlPreviewBlock, signal: AbortSignal) => {
-      const [template, resources] = await Promise.all([
-        get(template$),
-        get(resources$),
-      ]);
+      const template = await get(template$);
       signal.throwIfAborted();
-      if (block.streaming || !resources.length) {
+      if (block.streaming || !template.images.length) {
         // Never resolve an unfinished image reference. The final pass loads
         // the authorized bytes once, even when more prose follows the fence.
         return template;
@@ -98,15 +83,15 @@ function createPreviewPreparation(
       const cssTree = await get(cssTreeRuntime$);
       signal.throwIfAborted();
       const replacements = new Map<string, string>();
-      for (const resource of resources) {
-        const url = resource.resourceUrl$
-          ? await get(resource.resourceUrl$)
-          : resource.url;
+      for (const image of template.images) {
+        const url = image.startsWith("data:")
+          ? image
+          : await get(createAttachmentResourceUrl$(image, signal));
         signal.throwIfAborted();
         if (!url) {
           throw new Error("HTML preview image is unavailable");
         }
-        replacements.set(resource.url, await htmlPreviewImageData(url, signal));
+        replacements.set(image, await htmlPreviewImageData(url, signal));
         signal.throwIfAborted();
       }
       return createHtmlPreviewTemplate(
@@ -236,17 +221,10 @@ const restorePreviewScroll$ = command(
   },
 );
 
-const openPainter$ = createDemandReader((paint: () => Promise<void>) => {
-  return paint();
-});
-
-interface MountedPainter {
+interface MountedFrame {
   readonly signal: AbortSignal;
-  readonly reader: ReturnType<typeof openPainter$.write>;
-  readonly paint: (
-    block: HtmlPreviewBlock,
-    revision: AbortSignal,
-  ) => Promise<void>;
+  readonly send: ReturnType<typeof mountHtmlPreviewFrame>;
+  nextPaint: number;
 }
 
 function createMarkdownHtmlPreviewSignals(
@@ -258,15 +236,9 @@ function createMarkdownHtmlPreviewSignals(
     return get(block$).surface === "chat" ? get(theme$) : undefined;
   });
   const prepare$ = createPreviewPreparation(block$, chatTheme$, baseUrl);
-  // A ref can attach before useLoadable subscribes. Start each paint only
-  // when the view reads it, so even an immediate failure has an observer.
-  const pendingPaint$ = state<{
-    readonly reader: MountedPainter["reader"];
-    readonly paint: () => Promise<void>;
-  } | null>(null);
+  const latestPaint$ = state<Promise<void> | null>(null);
   const painting$ = computed((get) => {
-    const pending = get(pendingPaint$);
-    return pending ? pending.reader.request(pending.paint) : null;
+    return get(latestPaint$);
   });
   // The first height belongs to the frame. Paints have shorter lifetimes
   // and can replace one another without hiding a previously laid-out frame.
@@ -276,7 +248,31 @@ function createMarkdownHtmlPreviewSignals(
     await operation;
     return operation !== null;
   });
-  const mounted$ = state<MountedPainter | null>(null);
+  const mounted$ = state<MountedFrame | null>(null);
+  const paint$ = command(
+    async (
+      { set },
+      mount: MountedFrame,
+      block: HtmlPreviewBlock,
+      revision: AbortSignal,
+    ) => {
+      if (block.streaming) {
+        // The deadline belongs to the last paint, not the last token.
+        const remaining = mount.nextPaint - monotonicNow();
+        if (remaining > 0) {
+          await delay(remaining, { signal: revision });
+        }
+        revision.throwIfAborted();
+        mount.nextPaint = monotonicNow() + 300;
+      }
+      const prepared = await set(prepare$, block, revision);
+      revision.throwIfAborted();
+      if (block.streaming && !prepared.hasContent) {
+        return;
+      }
+      mount.send(block, prepared.html);
+    },
+  );
   const nextRevision$ = resetSignal();
   const refresh$ = command(({ get, set }, block: HtmlPreviewBlock) => {
     const mount = get(mounted$);
@@ -284,14 +280,11 @@ function createMarkdownHtmlPreviewSignals(
       return;
     }
     const revision = set(nextRevision$, mount.signal);
-    set(pendingPaint$, {
-      reader: mount.reader,
-      async paint() {
-        revision.throwIfAborted();
-        // Keep the last result for the error fallback without retaining its iframe.
-        await get(mounted$)?.paint(block, revision);
-      },
-    });
+    // The ref can attach before useLoadable subscribes. Observe even an
+    // immediate rejection and retain only the result for the error fallback.
+    const paint = createDeferredPromise<void>({ rejection: "owner" }, revision);
+    paint.resolve(set(paint$, mount, block, revision));
+    set(latestPaint$, paint.promise);
   });
   const update$ = command(({ set }, next: HtmlPreviewBlock) => {
     set(block$, next);
@@ -299,7 +292,6 @@ function createMarkdownHtmlPreviewSignals(
   });
   const frameRef$ = onRef(
     command(({ get, set }, frame: HTMLIFrameElement, signal: AbortSignal) => {
-      let nextPaint = 0;
       const loaded = createDeferredPromise<void>(
         { rejection: "owner" },
         signal,
@@ -339,25 +331,8 @@ function createMarkdownHtmlPreviewSignals(
         }),
         fail,
       );
-      const paint = async (block: HtmlPreviewBlock, revision: AbortSignal) => {
-        if (block.streaming) {
-          // The deadline belongs to the last paint, not the last token.
-          const remaining = nextPaint - monotonicNow();
-          if (remaining > 0) {
-            await delay(remaining, { signal: revision });
-          }
-          revision.throwIfAborted();
-          nextPaint = monotonicNow() + 300;
-        }
-        const prepared = await set(prepare$, block, revision);
-        revision.throwIfAborted();
-        if (block.streaming && !prepared.hasContent) {
-          return;
-        }
-        send(block, prepared.html);
-      };
       set(operation$, loaded.promise);
-      const mount = { signal, reader: set(openPainter$, signal), paint };
+      const mount = { signal, send, nextPaint: 0 };
       set(mounted$, mount);
       signal.addEventListener(
         "abort",

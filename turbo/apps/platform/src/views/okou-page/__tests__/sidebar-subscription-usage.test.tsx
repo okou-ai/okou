@@ -7,7 +7,10 @@ import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/mode
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { mockedClerk } from "../../../__tests__/mock-auth.ts";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
-import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  createTestRuntime,
+  testContext,
+} from "../../../signals/__tests__/test-helpers.ts";
 import { mockNow } from "../../../lib/time.ts";
 import { action, billing, setBilling } from "./workspace-billing-fixtures.ts";
 const context = testContext();
@@ -66,6 +69,40 @@ async function preview(label: string) {
   await userEvent.click(rail);
   return { rail, panel: await screen.findByRole("dialog", { name: ordinary }) };
 }
+
+test("Closing the account menu keeps the shared subscription request alive until the app exits", async () => {
+  const app = createTestRuntime(context);
+  const started = context.mocks.deferred<AbortSignal>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(
+    thirdPartySubscriptionsMainContract.list,
+    async ({ request, respond }) => {
+      if (!started.settled()) {
+        started.resolve(request.signal);
+      }
+      await release.promise;
+      return respond(200, { subscriptions: [] });
+    },
+  );
+  await setupPage({
+    context: app,
+    path: "/workflows",
+    auth: {
+      user: { id: "robin", fullName: "Robin", email: "robin@example.org" },
+    },
+  });
+  click(await action("Robin"));
+  const menu = await screen.findByRole("menu");
+  const request = await started.promise;
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(menu).not.toBeInTheDocument();
+  });
+  expect(request.aborted).toBeFalsy();
+  app.dispose();
+  expect(request.aborted).toBeTruthy();
+  release.resolve();
+});
 
 test("Opening the subscription usage popover refreshes usage on every click without a cooldown", async () => {
   mockNow(new Date(timestamp), context.signal);

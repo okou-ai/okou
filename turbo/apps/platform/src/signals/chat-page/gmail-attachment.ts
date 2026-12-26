@@ -10,7 +10,7 @@ import {
 } from "../okou-page/settings/connectors.ts";
 import type { ThreadConnectorSignals } from "./thread-connector-signals.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
-import { createDemandReader, onRef } from "../utils.ts";
+import { onRef } from "../utils.ts";
 import { accept } from "../../lib/accept.ts";
 import type { CardInputReceipts } from "./action-callback.ts";
 import { createCardSignalsRegistry } from "./card-signal-map.ts";
@@ -49,29 +49,34 @@ function createGmailAttachmentRequest(
     }
     return { method, connector };
   });
-  const loadAccess$ = createDemandReader(
-    async (client: ApiClientFactory, signal) => {
-      return await accept(
-        client(webFilesContract).gmailAttachmentAccess({
-          params,
-          fetchOptions: { cache: "no-store", signal },
-        }),
-        [200, 404, 409],
-        signal,
-        { showErrorToast: false },
-      );
-    },
-  );
-  const reader$ = state<ReturnType<typeof loadAccess$.write> | null>(null);
+  function mountedAccess(createClient: ApiClientFactory, signal: AbortSignal) {
+    return {
+      async check() {
+        signal.throwIfAborted();
+        const response = await accept(
+          createClient(webFilesContract).gmailAttachmentAccess({
+            params,
+            fetchOptions: { cache: "no-store", signal },
+          }),
+          [200, 404, 409],
+          signal,
+          { showErrorToast: false },
+        );
+        signal.throwIfAborted();
+        return response;
+      },
+    };
+  }
+  const mounted$ = state<ReturnType<typeof mountedAccess> | null>(null);
   const mount$ = onRef(
     command(({ get, set }, _node: HTMLDivElement, signal: AbortSignal) => {
-      const read = set(loadAccess$, signal);
-      set(reader$, read);
+      const read = mountedAccess(get(apiClient$), signal);
+      set(mounted$, read);
       signal.addEventListener(
         "abort",
         () => {
-          if (get(reader$) === read) {
-            set(reader$, null);
+          if (get(mounted$) === read) {
+            set(mounted$, null);
           }
         },
         { once: true },
@@ -86,11 +91,11 @@ function createGmailAttachmentRequest(
     }
     get(reload$);
     get(gmail.reload$);
-    const read = get(reader$);
+    const read = get(mounted$);
     if (!read) {
       return null;
     }
-    const response = await read.request(get(apiClient$));
+    const response = await read.check();
     if (
       response.status !== 200 ||
       (response.body.kind === "connect" && !(await get(oauth$)))

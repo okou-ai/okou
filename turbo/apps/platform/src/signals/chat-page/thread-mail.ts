@@ -777,10 +777,7 @@ function createThreadMailSourceSignals(
       if (!get(open$)) {
         return [];
       }
-      return await get(registry.reads$).list.request({
-        client: get(apiClient$),
-        id: threadId,
-      });
+      return await get(registry.reads$).list(threadId);
     },
   );
   const refresh$ = command(({ set }, _signal?: AbortSignal) => {

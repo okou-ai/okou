@@ -11,7 +11,7 @@ import { command, computed, state } from "ccstate";
 import { createCodeBlockTree } from "../../lib/markdown/pipeline.ts";
 import { preparePatchPreview } from "../patch-preview.ts";
 import { object, string } from "zod";
-import { createDemandReader, resetSignal } from "../utils.ts";
+import { resetSignal } from "../utils.ts";
 
 export type ChangeKind = "staged" | "unstaged" | "untracked";
 export interface FileChoice {
@@ -40,26 +40,36 @@ export const gitSelection$ = computed((get): FileChoice | null => {
 
 // The command owns cancellation. Only a rendered detail reads the file.
 const resetFile$ = resetSignal();
-const openFileReader$ = createDemandReader(
-  async ({ tunnel, path }: { tunnel: PanelTunnel; path: string }, signal) => {
-    await tunnel.ensureFresh();
-    signal.throwIfAborted();
-    const response = await fetchNodeJson(tunnel.session, path, signal);
-    return response.status === 200 ? response.body : null;
-  },
-);
-const readFile$ = state<ReturnType<typeof openFileReader$.write> | null>(null);
+function selectedFile(choice: FileChoice, signal: AbortSignal) {
+  return {
+    choice,
+    async load(tunnel: PanelTunnel, folder: string) {
+      signal.throwIfAborted();
+      await tunnel.ensureFresh();
+      signal.throwIfAborted();
+      const query = new URLSearchParams({
+        path: folder,
+        file: choice.file,
+        kind: choice.kind,
+      });
+      const path =
+        "/v1/fs/git/" + (choice.raw ? "file" : "diff") + "?" + query.toString();
+      const response = await fetchNodeJson(tunnel.session, path, signal);
+      signal.throwIfAborted();
+      return response.status === 200 ? response.body : null;
+    },
+  };
+}
+const selected$ = state<ReturnType<typeof selectedFile> | null>(null);
 export const syncGitDetail$ = command(({ get, set }, parent: AbortSignal) => {
-  if (
-    get(panelSearchParams$).get("pnl_type") !== "local" ||
-    !get(gitSelection$)
-  ) {
+  const choice = get(gitSelection$);
+  if (get(panelSearchParams$).get("pnl_type") !== "local" || !choice) {
     set(resetFile$);
-    set(readFile$, null);
+    set(selected$, null);
     return;
   }
   const signal = set(resetFile$, parent);
-  set(readFile$, set(openFileReader$, signal));
+  set(selected$, selectedFile(choice, signal));
 });
 
 export const selectGitFile$ = command(
@@ -80,24 +90,17 @@ export const selectGitFile$ = command(
 );
 export const gitDetail$ = computed(async (get) => {
   const reader = get(gitPanelReader$);
-  const choice = get(gitSelection$);
-  const read = get(readFile$);
-  if (!reader || !choice || !read) {
+  const selection = get(selected$);
+  if (!reader || !selection) {
     return null;
   }
+  const { choice } = selection;
   const status = await get(reader.status$);
   const tunnel = get(reader.tunnel$);
   if (typeof status === "string" || !hasChange(status, choice) || !tunnel) {
     return null;
   }
-  const query = new URLSearchParams({
-    path: reader.folder.path,
-    file: choice.file,
-    kind: choice.kind,
-  });
-  const path =
-    "/v1/fs/git/" + (choice.raw ? "file" : "diff") + "?" + query.toString();
-  const result = await read.request({ tunnel, path });
+  const result = await selection.load(tunnel, reader.folder.path);
   if (result === null) {
     return null;
   }

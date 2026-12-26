@@ -457,11 +457,7 @@ function createBatchSummarySignals(
     get(batchReloadVersion$);
     get(members$);
     const reads = get(reads$);
-    return reads.batch.request({
-      client: get(apiClient$),
-      id: batchId,
-      recoverAccess: reads.recoverAccess,
-    });
+    return reads.batch(batchId, reads.recoverAccess);
   });
   const cardSummary$ = computed(async (get) => {
     const batch = await get(storedBatch$);

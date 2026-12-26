@@ -1,7 +1,6 @@
-import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/client/third-party-subscriptions";
 import { command, computed, state } from "ccstate";
-import { accept } from "../../lib/accept.ts";
-import { apiClient$ } from "../api-client.ts";
+import { authenticatedSessionKey$ } from "../auth.ts";
+import { accountRequests$ } from "./account-reads.ts";
 import {
   invalidateUserModels$,
   runModelsPushRevision$,
@@ -23,10 +22,8 @@ export const reloadThirdPartySubscriptions$ = command(({ set }) => {
   });
 });
 
-export const thirdPartySubscriptions$ = computed(async (get) => {
+export const thirdPartySubscriptions$ = computed((get) => {
+  get(authenticatedSessionKey$);
   get(personalModelProviderAccountRevision$);
-  const createClient = get(apiClient$);
-  const client = createClient(thirdPartySubscriptionsMainContract);
-  const result = await accept(client.list(), [200]);
-  return result.body;
+  return get(accountRequests$).subscriptions();
 });

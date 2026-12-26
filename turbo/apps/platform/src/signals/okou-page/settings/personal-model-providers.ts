@@ -11,12 +11,7 @@ import {
 } from "../../external/personal-model-providers.ts";
 import { i18n } from "../../../i18n/index.ts";
 import { now } from "../../../lib/time.ts";
-import {
-  createDemandReader,
-  detach,
-  Reason,
-  resetSignal,
-} from "../../utils.ts";
+import { onRef } from "../../utils.ts";
 import { thirdPartySubscriptions$ } from "../../external/third-party-subscriptions.ts";
 
 // ---------------------------------------------------------------------------
@@ -101,7 +96,10 @@ export const personalConfiguredProviders$ = computed(async (get) => {
 // intact for account selection, rate-limit recovery and reset controls.
 type Usage = NonNullable<ModelProviderResponse["subscriptionUsage"]>;
 
-function remainingAt(accounts: readonly ModelProviderResponse[], time: number) {
+export function remainingAt(
+  accounts: readonly ModelProviderResponse[],
+  time: number,
+) {
   let nextReset = Infinity;
   function project<T extends Usage["fiveHour"]>(window: T): T {
     if (
@@ -140,57 +138,23 @@ function remainingAt(accounts: readonly ModelProviderResponse[], time: number) {
   return { providers, nextReset };
 }
 
-// One wakeup for the entire table. Replacing the list or closing Settings
-// cancels the pending deadline without polling the provider.
+// The table owns a single wakeup. Replacing its earliest deadline or
+// leaving Models releases the timer, even while Settings stays open.
 const MAX_TIMEOUT_MS = 2_147_483_647;
 const resetClock$ = state(0);
-const replaceDeadline$ = resetSignal();
-const wakeAtReset$ = command(
-  async ({ set }, deadline: number, signal: AbortSignal) => {
-    await delay(Math.min(MAX_TIMEOUT_MS, Math.max(0, deadline - now())), {
-      signal,
-    });
+export const usageClock$ = computed((get) => {
+  return get(resetClock$);
+});
+export const mountUsageReset$ = onRef(
+  command(async ({ set }, element: HTMLTimeElement, signal: AbortSignal) => {
+    const remaining = Date.parse(element.dateTime) - now();
+    await delay(Math.min(MAX_TIMEOUT_MS, Math.max(0, remaining)), { signal });
     signal.throwIfAborted();
     set(resetClock$, (tick) => {
       return tick + 1;
     });
-  },
+  }),
 );
-
-const openUsageReader$ = createDemandReader(
-  command(
-    async (
-      { set },
-      accounts: Promise<ModelProviderResponse[]>,
-      signal: AbortSignal,
-    ) => {
-      const lifetime = set(replaceDeadline$, signal);
-      const providers = await accounts;
-      signal.throwIfAborted();
-      const display = remainingAt(providers, now());
-      if (!lifetime.aborted && Number.isFinite(display.nextReset)) {
-        detach(set(wakeAtReset$, display.nextReset, lifetime), Reason.Daemon);
-      }
-      return display.providers;
-    },
-  ),
-);
-const usageReader$ = state<ReturnType<typeof openUsageReader$.write> | null>(
-  null,
-);
-
-export const setupSettingsUsage$ = command(({ set }, signal: AbortSignal) => {
-  set(usageReader$, set(openUsageReader$, signal));
-});
-
-export const settingsProviders$ = computed((get) => {
-  get(resetClock$);
-  const reader = get(usageReader$);
-  if (!reader) {
-    throw new Error("Model settings require an open Settings session");
-  }
-  return reader.request(get(personalConfiguredProviders$));
-});
 
 export const activatePersonalOAuthCredentialAccount$ = command(
   async ({ set }, id: string, signal: AbortSignal) => {
