@@ -12,7 +12,7 @@ struct OkouSelectionButton: View {
         .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
         .contentShape(Rectangle())
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle(.circle)
     .accessibilityValue(
       isIndeterminate ? "Partially selected" : isSelected ? "Selected" : "Not selected")
   }

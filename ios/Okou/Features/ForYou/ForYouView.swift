@@ -497,7 +497,7 @@ struct ForYouView: View {
       .accessibilityLabel("Dismiss")
       .accessibilityIdentifier("for-you-dismiss")
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle(.capsule)
     .frame(height: OkouControl.minimumTarget + OkouSpace.md)
   }
 

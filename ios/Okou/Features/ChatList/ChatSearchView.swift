@@ -271,7 +271,7 @@ private struct ChatSearchContent: View {
             }
             .contentShape(Rectangle())
           }
-          .buttonStyle(.plain)
+          .okouPlainButtonStyle()
           .accessibilityIdentifier("search-workflow-\(workflow.id)")
         }
       }
@@ -302,7 +302,7 @@ private struct ChatSearchContent: View {
               }
               .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .okouPlainButtonStyle()
             .accessibilityIdentifier("search-artifact-\(item.id)")
           }
         }
@@ -442,7 +442,7 @@ private struct ChatSearchContent: View {
       }
       .contentShape(Rectangle())
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle()
     .disabled(openingID != nil)
   }
 }

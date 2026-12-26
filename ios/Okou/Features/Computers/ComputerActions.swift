@@ -153,7 +153,7 @@ struct ComputerActions: View {
           .background(
             OkouGroupedColor.background, in: RoundedRectangle(cornerRadius: OkouRadius.control))
         }
-        .buttonStyle(.plain)
+        .okouPlainButtonStyle()
         .accessibilityValue(Text(verbatim: computer.device.displayName))
       }
     }
@@ -188,7 +188,7 @@ struct ComputerActions: View {
         desktop ? OkouColor.foreground : OkouGroupedColor.background,
         in: RoundedRectangle(cornerRadius: OkouRadius.control))
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle()
     .accessibilityValue(Text(verbatim: computer.device.displayName))
     .accessibilityIdentifier(
       watching ? "computer-view-only" : desktop ? "computer-desktop" : "computer-terminal")

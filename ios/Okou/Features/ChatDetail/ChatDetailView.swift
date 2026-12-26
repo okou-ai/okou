@@ -562,6 +562,7 @@ extension ChatDetailView {
         requireAIDataSharing { Task { await conversation.retry(pending) } }
       }
       .font(.okou(.caption))
+      .okouHoverEffect()
       .disabled(isSending)
     }
   }
@@ -622,7 +623,7 @@ extension ChatDetailView {
           // The same 44 pt glass circle as the header's controls.
           OkouToolbarIcon("arrow-down").modifier(OkouGlassControl(shape: .circle))
         }
-        .buttonStyle(.plain)
+        .okouPlainButtonStyle(.circle)
         .accessibilityLabel("Scroll to bottom")
         .accessibilityIdentifier("scroll-to-bottom")
         .transition(
@@ -677,7 +678,7 @@ private struct ConversationEarlierMessagesControl: View {
         .frame(height: 44)
         .contentShape(Rectangle())
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle()
     .disabled(isLoading)
     .accessibilityLabel(isLoading ? "Loading earlier messages" : "Load earlier messages")
     .accessibilityIdentifier("load-earlier-messages")

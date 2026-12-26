@@ -39,7 +39,7 @@ struct OkouSegmentControl<Value: Hashable>: View {
         }
         .contentShape(Capsule())
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle(.capsule)
     .accessibilityAddTraits(isSelected ? .isSelected : [])
   }
 }

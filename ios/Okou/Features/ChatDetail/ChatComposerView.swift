@@ -350,7 +350,7 @@ private struct ChatComposerContent: View {
           }
         }
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle(.circle)
     .accessibilityLabel("Add attachments and tools")
     .accessibilityValue(uncertain ? "Confirm connector settings before sending" : "")
     .disabled(isBusy || needsUpgrade)
@@ -464,7 +464,7 @@ private struct ComposerVoiceDraftChip: View {
           .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
           .contentShape(Rectangle())
       }
-      .buttonStyle(.plain)
+      .okouPlainButtonStyle(.circle)
       .disabled(isDisabled)
       .accessibilityLabel("Remove voice draft")
       .accessibilityIdentifier("remove-composer-voice-draft")

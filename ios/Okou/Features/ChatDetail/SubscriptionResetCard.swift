@@ -282,7 +282,7 @@ private struct SubscriptionResetCardContent: View {
         subtitle: identityLabel, status: summaryStatus
       )
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle(.rect(cornerRadius: OkouRadius.chat))
     .accessibilityIdentifier("subscription-reset-card")
     .sheet(isPresented: $showsDetails) {
       OkouApprovalSheet(

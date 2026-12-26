@@ -51,6 +51,7 @@ struct OkouSearchPage<Filters: View, Results: View, Empty: View>: View {
             OkouCloseButton(action: close)
               .buttonStyle(.plain)
               .modifier(OkouGlassControl(shape: .circle))
+              .okouHoverEffect(.circle)
               .accessibilityLabel("Close")
               .accessibilityIdentifier("close-search")
           }

@@ -41,7 +41,7 @@ struct OkouBanner<Actions: View>: View {
           HStack(spacing: OkouSpace.lg) { actions }
             .font(.okou(.footnote).weight(.semibold))
             .foregroundStyle(OkouColor.foreground)
-            .buttonStyle(.plain)
+            .okouPlainButtonStyle()
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
@@ -52,7 +52,7 @@ struct OkouBanner<Actions: View>: View {
             .frame(width: OkouControl.minimumTarget, height: lineHeight)
             .contentShape(Rectangle().inset(by: -OkouSpace.ten))
         }
-        .buttonStyle(.plain)
+        .okouPlainButtonStyle(.capsule)
         .accessibilityLabel("Dismiss")
       }
     }

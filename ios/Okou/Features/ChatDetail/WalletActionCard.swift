@@ -313,7 +313,7 @@ private struct WalletActionCardContent: View {
         title: title, icon: "coins", subtitle: action.hostname, status: summaryStatus
       )
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle(.rect(cornerRadius: OkouRadius.chat))
     .accessibilityIdentifier("wallet-action-card")
     .sheet(isPresented: $showsDetails) {
       OkouApprovalSheet(title: title) {

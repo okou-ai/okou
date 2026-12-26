@@ -141,7 +141,7 @@ struct ComputersView: View {
               ComputerLabel(computer: computer, checking: checking, chevron: true)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .okouPlainButtonStyle()
             ComputerActions(
               computer: computer, checking: checking, request: $request,
               retry: { resources.retry(entry) })

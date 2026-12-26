@@ -305,6 +305,12 @@ below document iOS SwiftUI/UIKit APIs, materials, and catalog mappings.
 - **Buttons**: `OkouButtonStyle(isPrimary:)` is a filled primary or the web's outline
   button. `isCompact` (15 pt, 44 pt tall, one line) fits two actions side by side on a
   card; the default size is for one full-width action.
+- **iPad pointer feedback**: use `okouPlainButtonStyle()` for plain buttons, including
+  groups of controls. Pass `.circle`, `.capsule` or the surface's rounded rectangle
+  to match the label. In a custom style, apply `okouHoverEffect` to the finished
+  label. Keep hover outlines separate from touch targets and selection. Use
+  `enableOkouPointerInteraction()` for standalone UIKit buttons. System toolbars,
+  menu items and text fields keep their native pointer behavior.
 - **Compact buttons** carry `OkouCompactButtonLabel` (16 pt glyph, 6 pt gap) so two
   side-by-side actions keep their whole titles. A full-size `OkouButtonStyle` is for a page's
   one main action (sign-in); inside sheets and cards actions are compact.

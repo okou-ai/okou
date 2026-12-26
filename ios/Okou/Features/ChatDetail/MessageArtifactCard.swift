@@ -161,7 +161,7 @@ private struct MessageArtifactCardContent: View {
         OkouResultCard(title: title, detail: detail, icon: artifact.symbol)
       }
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle(.rect(cornerRadius: OkouRadius.chat))
     .frame(maxWidth: .infinity, alignment: .leading)
     .accessibilityLabel(
       card.displaysImageStack ? Text("\(card.images.count) images") : Text("Preview \(title)")

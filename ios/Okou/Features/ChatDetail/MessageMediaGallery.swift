@@ -209,7 +209,7 @@ private struct GalleryRow: View {
                 }
               }
             }
-            .buttonStyle(.plain)
+            .okouPlainButtonStyle()
             .accessibilityLabel(item.title)
             .accessibilityAddTraits(current ? .isSelected : [])
             .id(item.id)
@@ -284,6 +284,7 @@ private struct GalleryPage: View {
       image: image, item: item, thumbnail: false, loading: value.state == .loading
     )
     .onTapGesture(perform: activate)
+    .okouHoverEffect(.rect(cornerRadius: OkouRadius.chat))
     .accessibilityRepresentation {
       Button("Preview \(item.title)", action: activate)
         .accessibilityIdentifier("generated-result-card")

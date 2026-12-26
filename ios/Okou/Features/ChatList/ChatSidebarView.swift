@@ -375,7 +375,7 @@ struct ChatSidebarView: View {
         .frame(maxWidth: .infinity, minHeight: OkouControl.minimumTarget, alignment: .leading)
         .contentShape(Rectangle())
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle()
     .accessibilityIdentifier(filter == .recent ? "show-all-chats" : "show-archived-chats")
     .listRowInsets(.horizontal, rowInset)
     .listRowSeparator(.hidden)
@@ -471,7 +471,7 @@ struct ChatSidebarView: View {
       ChatSidebarThreadLabel(thread: thread, workspace: store, showsStatusColumn: showsStatusColumn)
         .equatable()
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle()
     .listRowInsets(
       EdgeInsets(top: 0, leading: rowInset + indentation, bottom: 0, trailing: rowInset)
     )
@@ -620,7 +620,7 @@ private struct ChatSidebarProjectRow: View {
       .frame(minHeight: OkouControl.listRow)
       .contentShape(Rectangle())
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle()
     .accessibilityIdentifier("project-\(project.id)")
     // The badge is drawn only, so the value names it, as the menu button's does.
     .accessibilityValue(
@@ -754,7 +754,7 @@ private struct ForYouSidebarRow: View {
           .accessibilityHidden(true)
       }
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle()
     .listRowInsets(EdgeInsets(top: 0, leading: rowInset, bottom: 0, trailing: rowInset))
     .listRowSeparator(.hidden)
     .listRowBackground(SidebarRowBackground(selected: selected))

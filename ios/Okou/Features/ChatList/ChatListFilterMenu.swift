@@ -40,6 +40,7 @@ struct ChatListFilterMenu: UIViewRepresentable {
 
   func makeUIView(context: Context) -> UIButton {
     let button = UIButton(type: .system)
+    button.enableOkouPointerInteraction()
     button.showsMenuAsPrimaryAction = true
     button.accessibilityIdentifier = "chat-list-filter"
     button.accessibilityLabel = String(localized: "Chat list")

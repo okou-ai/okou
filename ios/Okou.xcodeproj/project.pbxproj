@@ -137,6 +137,7 @@
 				App/WorkspaceChatPresentation.swift,
 				DesignSystem/Components/Actions/OkouButtonStyle.swift,
 				DesignSystem/Components/Actions/OkouCloseButton.swift,
+				DesignSystem/Components/Actions/OkouPointer.swift,
 				DesignSystem/Components/Identity/OkouAvatar.swift,
 				DesignSystem/Components/Identity/OkouAvatarArtwork.swift,
 				DesignSystem/Components/Identity/OkouAvatarArtwork.generated.swift,

@@ -69,7 +69,7 @@ private struct ChatWorkspaceHeaderContent: View {
         }
       }
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle(.circle)
     .padding(.horizontal, vertical ? OkouControl.pageInset : OkouSpace.lg)
     .frame(height: vertical ? nil : height)
   }
@@ -98,6 +98,6 @@ struct OpenSidebarButton: View {
     .accessibilityLabel("Open sidebar")
     .accessibilityValue(hasUnread ? Text("Unread") : Text(verbatim: ""))
     .accessibilityIdentifier("open-sidebar")
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle(.circle)
   }
 }
