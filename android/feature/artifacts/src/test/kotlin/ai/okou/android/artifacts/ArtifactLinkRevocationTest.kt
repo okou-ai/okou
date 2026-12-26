@@ -1,0 +1,152 @@
+package ai.okou.android.artifacts
+
+import ai.okou.android.LatchGate
+import ai.okou.android.releaseLatches
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.mockwebserver.MockResponse
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = ArtifactsTestApplication::class)
+class ArtifactLinkRevocationTest {
+    private val siteId = "10000000-1000-4000-8000-000000000126"
+    private val id = "10000000-1000-4000-8000-000000000127"
+    private val address = "https://launch.example.com/"
+    private val catalogSource =
+        ArtifactLinkSource.Website("https://fixture.okou.app/".toHttpUrl(), siteId, artifactId = id)
+
+    private fun alias(slug: String) = ArtifactLinkSource.SiteAlias(slug, siteId, id)
+
+    @Test
+    fun visibilityRevocationClearsCachedAndPendingSiteLinks() = runTest {
+        ArtifactsTestApi().use { api ->
+            val gate = LatchGate()
+            api.onPath("/api/host/sites/fixture/url") { siteUrlResponse(siteId) }
+            api.onPath("/api/host/sites/slow/url") {
+                gate.hold(5)
+                siteUrlResponse(siteId, "slow")
+            }
+            api.onVisibility(id) { sitePolicy(id, "public", "viewer", address) }
+            val cache = ArtifactLinkCache(api.artifacts.links, backgroundScope, {})
+            val favorite = cache.editor(alias("fixture"))
+            val pending = cache.editor(alias("slow"))
+            val catalog = cache.editor(catalogSource)
+            favorite.load()
+            releaseLatches(gate.release) {
+                startRefresh(pending, gate)
+                // The catalog's policy read completes behind the pending alias's first read.
+                catalog.load()
+                api.onVisibility(id) { MockResponse().setResponseCode(404) }
+                catalog.refresh()
+                catalog.state.first { !it.refreshing }
+                assertEquals(ArtifactLinkPhase.Unavailable, catalog.state.value.phase)
+                assertNull(favorite.state.value.confirmed)
+                assertFalse(favorite.state.value.canEdit)
+
+                gate.release.countDown()
+                val late = pending.state.first { it.phase != ArtifactLinkPhase.Loading }
+                assertEquals(ArtifactLinkPhase.Unavailable, late.phase)
+                assertNull(late.usable)
+            }
+        }
+    }
+
+    @Test
+    fun missingSiteAddressDoesNotRevokeAnotherAlias() = runTest {
+        ArtifactsTestApi().use { api ->
+            api.onPath("/api/host/sites/fixture/url") { siteUrlResponse(siteId) }
+            api.onPath("/api/host/sites/missing/url") { MockResponse().setResponseCode(404) }
+            api.onVisibility(id) { sitePolicy(id, "public", "viewer", address) }
+            val cache = ArtifactLinkCache(api.artifacts.links, backgroundScope, {})
+            val catalog = cache.editor(catalogSource)
+            val initial = catalog.load()
+            val missing = cache.editor(alias("missing"))
+            missing.refresh()
+            val result = missing.state.first { it.phase != ArtifactLinkPhase.Loading }
+            assertEquals(ArtifactLinkPhase.Unavailable, result.phase)
+            assertEquals(initial, catalog.state.value)
+        }
+    }
+
+    @Test
+    fun visibilityRevocationStopsASaveQueuedBehindTheRead() = runTest {
+        assertQueuedSaveDiscarded(recheck = false)
+    }
+
+    @Test
+    fun restoringAccessDoesNotResubmitADiscardedDraft() = runTest {
+        assertQueuedSaveDiscarded(recheck = true)
+    }
+
+    private suspend fun TestScope.assertQueuedSaveDiscarded(recheck: Boolean) {
+        ArtifactsTestApi().use { api ->
+            val gate = LatchGate()
+            val patches = AtomicInteger()
+            val reads = AtomicInteger()
+            api.onPath("/api/host/sites/second/url") { siteUrlResponse(siteId, "second") }
+            api.onPath("/api/host/sites/fixture/url") { siteUrlResponse(siteId) }
+            api.onVisibility(id) { sitePolicy(id, "private", "viewer", address) }
+
+            // Join the queued operation even if the denial clears its editor first.
+            val (writer, reader) =
+                coroutineScope {
+                    val cache = ArtifactLinkCache(api.artifacts.links, this, {})
+                    val catalog = cache.editor(catalogSource)
+                    val favorite = cache.editor(alias("fixture"))
+                    val second = if (recheck) cache.editor(alias("second")) else null
+                    catalog.load()
+                    favorite.load()
+                    api.onVisibility(id) { request ->
+                        if (request.method == "PATCH") {
+                            patches.incrementAndGet()
+                            sitePolicy(id, "public", "viewer", address)
+                        } else if (reads.incrementAndGet() == 1) {
+                            gate.hold(5)
+                            MockResponse().setResponseCode(404)
+                        } else sitePolicy(id, "private", "viewer", address)
+                    }
+                    releaseLatches(gate.release) {
+                        startRefresh(catalog, gate)
+                        second?.refresh()
+                        testScheduler.runCurrent()
+                        favorite.select(ArtifactAudience.PUBLIC)
+                        favorite.save()
+                        testScheduler.runCurrent()
+                        assertTrue(favorite.state.value.busy)
+                    }
+                    favorite to second
+                }
+            assertEquals(0, patches.get())
+            assertEquals(ArtifactLinkPhase.Unavailable, writer.state.value.phase)
+            assertNull(writer.state.value.usable)
+            assertNull(writer.state.value.draft)
+            if (recheck)
+                assertEquals(ArtifactAudience.PRIVATE, reader?.state?.value?.usable?.audience)
+        }
+    }
+
+    private suspend fun ArtifactLinkEditor.load(): ArtifactLinkState {
+        refresh()
+        val loaded = state.first { it.phase != ArtifactLinkPhase.Loading }
+        assertEquals(ArtifactLinkPhase.Ready, loaded.phase)
+        return loaded
+    }
+
+    private fun TestScope.startRefresh(editor: ArtifactLinkEditor, gate: LatchGate) {
+        editor.refresh()
+        testScheduler.runCurrent()
+        assertTrue(gate.started.await(5, TimeUnit.SECONDS))
+    }
+}

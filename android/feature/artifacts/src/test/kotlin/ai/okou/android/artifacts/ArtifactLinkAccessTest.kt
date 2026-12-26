@@ -6,7 +6,6 @@ import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -262,107 +261,6 @@ class ArtifactLinkAccessTest {
             assertEquals("Launch team", link.organization)
             assertEquals(ArtifactLinkVersion.CurrentSite, link.version)
             assertEquals(ArtifactAudienceRole.VIEWER, link.audienceRole)
-        }
-    }
-
-    @Test
-    fun visibilityRevocationClearsCachedAndPendingSiteLinks() = runTest {
-        ArtifactsTestApi().use { api ->
-            val siteId = artifactId(126)
-            val id = artifactId(127)
-            val gate = LatchGate()
-            api.onPath("/api/host/sites/fixture/url") { siteUrlResponse(siteId) }
-            api.onPath("/api/host/sites/slow/url") {
-                gate.hold(5)
-                siteUrlResponse(siteId, "slow")
-            }
-            api.onVisibility(id) {
-                sitePolicy(id, "public", "viewer", "https://launch.example.com/")
-            }
-            val cache = ArtifactLinkCache(api.artifacts.links, backgroundScope, {})
-            val favorite = cache.editor(ArtifactLinkSource.SiteAlias("fixture", siteId, id))
-            val pending = cache.editor(ArtifactLinkSource.SiteAlias("slow", siteId, id))
-            val catalog = cache.catalogSite(siteId, id)
-            favorite.refreshReady()
-            releaseLatches(gate.release) {
-                startRefresh(pending, gate)
-                // The catalog's policy read completes behind the pending alias's first read.
-                catalog.refreshReady()
-                api.onVisibility(id) { MockResponse().setResponseCode(404) }
-                catalog.refresh()
-                catalog.state.first { !it.refreshing }
-                assertEquals(ArtifactLinkPhase.Unavailable, catalog.state.value.phase)
-                assertNull(favorite.state.value.confirmed)
-                assertFalse(favorite.state.value.canEdit)
-
-                gate.release.countDown()
-                val late = pending.state.first { it.phase != ArtifactLinkPhase.Loading }
-                assertEquals(ArtifactLinkPhase.Unavailable, late.phase)
-                assertNull(late.usable)
-            }
-        }
-    }
-
-    @Test
-    fun missingSiteAddressDoesNotRevokeAnotherAlias() = runTest {
-        ArtifactsTestApi().use { api ->
-            val siteId = artifactId(128)
-            val id = artifactId(129)
-            api.onPath("/api/host/sites/fixture/url") { siteUrlResponse(siteId) }
-            api.onPath("/api/host/sites/missing/url") { MockResponse().setResponseCode(404) }
-            api.onVisibility(id) {
-                sitePolicy(id, "public", "viewer", "https://launch.example.com/")
-            }
-            val cache = ArtifactLinkCache(api.artifacts.links, backgroundScope, {})
-            val catalog = cache.catalogSite(siteId, id)
-            val initial = catalog.refreshReady()
-            val alias = cache.editor(ArtifactLinkSource.SiteAlias("missing", siteId, id))
-            alias.refresh()
-            val missing = alias.state.first { it.phase != ArtifactLinkPhase.Loading }
-            assertEquals(ArtifactLinkPhase.Unavailable, missing.phase)
-            assertEquals(initial, catalog.state.value)
-        }
-    }
-
-    @Test
-    fun visibilityRevocationStopsASaveQueuedBehindTheRead() = runTest {
-        ArtifactsTestApi().use { api ->
-            val siteId = artifactId(130)
-            val id = artifactId(131)
-            val address = "https://launch.example.com/"
-            val gate = LatchGate()
-            val patches = AtomicInteger()
-            api.onPath("/api/host/sites/fixture/url") { siteUrlResponse(siteId) }
-            api.onVisibility(id) { sitePolicy(id, "public", "viewer", address) }
-
-            // Wait for the queued operation even if the denial clears its editor first.
-            val writer = coroutineScope {
-                val cache = ArtifactLinkCache(api.artifacts.links, this, {})
-                val catalog = cache.catalogSite(siteId, id)
-                val favorite = cache.editor(ArtifactLinkSource.SiteAlias("fixture", siteId, id))
-                catalog.refreshReady()
-                favorite.refreshReady()
-                api.onVisibility(id) { request ->
-                    if (request.method == "PATCH") {
-                        patches.incrementAndGet()
-                        sitePolicy(id, "private", "viewer", address)
-                    } else {
-                        gate.hold(5)
-                        MockResponse().setResponseCode(404)
-                    }
-                }
-                releaseLatches(gate.release) {
-                    startRefresh(catalog, gate)
-                    favorite.select(ArtifactAudience.PRIVATE)
-                    favorite.save()
-                    testScheduler.runCurrent()
-                    assertTrue(favorite.state.value.busy)
-                }
-                favorite
-            }
-            assertEquals(0, patches.get())
-            assertEquals(ArtifactLinkPhase.Unavailable, writer.state.value.phase)
-            assertNull(writer.state.value.usable)
         }
     }
 

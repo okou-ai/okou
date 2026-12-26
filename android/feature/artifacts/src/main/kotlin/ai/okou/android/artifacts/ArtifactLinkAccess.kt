@@ -170,12 +170,15 @@ internal constructor(
         key: ArtifactPolicyKey,
         confirmed: ArtifactLink,
         draft: ArtifactAccessDraft,
+        isCurrent: () -> Boolean,
     ): ArtifactLinkUpdate {
         val siteId = key.siteId
         var accessUnconfirmed = false
         val saved =
             try {
                 requestVisibility(key) { policy ->
+                    // A denial can discard this draft even if another read restores access.
+                    if (!isCurrent()) throw CancellationException()
                     policy.checkWriteAccess()
                     writeAudience(key.artifactId, confirmed, draft) {
                         policy.invalidate()
@@ -603,7 +606,10 @@ internal constructor(
         mutable.value = current.copy(phase = ArtifactLinkPhase.Saving, refreshing = false)
         scope.launch {
             val key = ArtifactPolicyKey(checkNotNull(confirmed.artifactId), confirmed.siteId)
-            val result = access.update(key, confirmed, draft)
+            val result =
+                access.update(key, confirmed, draft) {
+                    generation == requestGeneration && mutable.value.busy
+                }
             // The site policy outlives the preview that initiated the write.
             publishSiteUpdate(key, result)
             if (result is ArtifactLinkUpdate.Failed) onSessionFailure(result.error)
