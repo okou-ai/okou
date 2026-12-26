@@ -103,8 +103,16 @@ internal abstract class ChatComposerRootTestFixture : MainActivityFixture() {
     protected fun messageDelivery(eventId: String, status: String) =
         unmergedNode(stateDesc(status) and inTag("message_$eventId"))
 
+    /** Wait for ConversationRoute to restore its reading anchor and mount the pending bubble. */
+    protected fun awaitMessageBubbleDisplayed(eventId: String) {
+        compose.waitUntil("pending message $eventId is displayed", 10_000) {
+            unmergedTag("message_body_$eventId").isDisplayed()
+        }
+    }
+
     /** The sending mark waits until a send turns out to be slow. */
     protected fun assertSlowSendShown(eventId: String) {
+        awaitMessageBubbleDisplayed(eventId)
         compose.mainClock.advanceTimeBy(OkouMotion.sendingIndicatorDelayMillis + 100L)
         messageDelivery(eventId, "Sending…").assertIsDisplayed()
     }
