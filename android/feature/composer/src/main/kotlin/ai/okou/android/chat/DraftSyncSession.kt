@@ -190,13 +190,19 @@ class DraftSyncSession {
         }
         val confirmed = checkNotNull(receipt)
         val snapshot = Json.encodeToJsonElement(confirmed.sync).jsonObject
-        // A refresh in another epoch returns the remote baseline without applying our write.
-        // Until the reread, no send or retry owns that unseen version.
-        val superseded = confirmed.refresh && snapshot["epoch"] != sent.sync?.get("epoch")
+        // A stale reset returns the other writer's snapshot even in the same epoch.
+        // A merged autosave instead returns our own branch for the next local edit.
+        val newEpoch = snapshot["epoch"] != sent.sync?.get("epoch")
+        val superseded = confirmed.refresh && (write == Write.Reset || newEpoch)
         if (superseded) submission = null
         val edited = current.revision != sent.revision
         return current.copy(
-            sync = snapshot.takeUnless { superseded },
+            sync =
+                when {
+                    !superseded -> snapshot
+                    !newEpoch && current.dirty -> current.sync
+                    else -> null
+                },
             resetAfterSend = current.resetAfterSend && !sent.resetAfterSend && !superseded,
             dirty = current.dirty && (edited || (sent.resetAfterSend && current.hasContent)),
         )

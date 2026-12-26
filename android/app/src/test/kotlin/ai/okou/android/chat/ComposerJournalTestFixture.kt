@@ -17,6 +17,7 @@ import kotlinx.serialization.json.*
 
 internal abstract class ComposerJournalTestFixture : AppFilesFixture() {
     protected val target = ComposerTarget(threadId = CHAT_PERSONAL)
+    protected val resetPath = "/api/chat-threads/$CHAT_PERSONAL/composer-draft"
 
     protected class Fixture(val root: File, private val dispatcher: TestDispatcher) {
         val api = ComposerApiFixture()
@@ -135,17 +136,24 @@ internal abstract class ComposerJournalTestFixture : AppFilesFixture() {
         posting.await()
     }
 
-    protected fun syncSnapshot(revision: Int, epoch: Int = 1) =
-        Json.parseToJsonElement(
-            """{"epoch":$epoch,"revision":$revision,"ydoc":"AAA=","signature":"${"a".repeat(64)}"}""",
+    protected fun syncSnapshot(revision: Int, epoch: Int = 1): JsonElement {
+        val signature =
+            epoch.toString(16).padStart(32, '0') + revision.toString(16).padStart(32, '0')
+        return Json.parseToJsonElement(
+            """{"epoch":$epoch,"revision":$revision,"ydoc":"AAA=","signature":"$signature"}""",
         )
+    }
 
     protected fun Fixture.acceptSyncedDrafts(
         path: String,
         receipt: (JsonObject) -> JsonElement = { it.getValue("sync") },
-    ): Unit =
-        api.chats.interceptCommandPath(path, "PUT") { request ->
-            api.requests += request
-            """{"sync":${receipt(request.jsonBody())},"refresh":false}""".toJsonResponse()
+    ) {
+        val paths = if (path.endsWith("/draft")) listOf(path, resetPath) else listOf(path)
+        for (put in paths) {
+            api.chats.interceptCommandPath(put, "PUT") { request ->
+                api.requests += request
+                """{"sync":${receipt(request.jsonBody())},"refresh":false}""".toJsonResponse()
+            }
         }
+    }
 }

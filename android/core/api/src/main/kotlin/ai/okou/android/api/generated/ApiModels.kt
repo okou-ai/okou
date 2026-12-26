@@ -17,6 +17,8 @@ import kotlinx.serialization.json.JsonEncoder
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.encodeToJsonElement
@@ -4059,6 +4061,67 @@ data class SaveThreadDraft(
     val `suggestionPreset`: SaveThreadDraftSuggestionPreset? = null,
     val `sync`: SaveThreadDraftSync? = null,
     val `sent`: Boolean? = null,
+    val `draftUserMessage`: SaveThreadDraftDraftUserMessage?,
+    val `draftAttachments`: CanonicalOptional<List<SaveThreadDraftDraftAttachmentsItem>?> =
+        CanonicalOptional.Absent,
+)
+
+@Serializable
+enum class ResetThreadDraftSentVariant2 {
+    @SerialName("ifUnchanged") IFUNCHANGED,
+}
+
+@Serializable(with = ResetThreadDraftSentSerializer::class)
+sealed interface ResetThreadDraftSent {
+    data class Variant1(val value: Boolean) : ResetThreadDraftSent
+
+    data class Variant2(val value: ResetThreadDraftSentVariant2) : ResetThreadDraftSent
+}
+
+object ResetThreadDraftSentSerializer : KSerializer<ResetThreadDraftSent> {
+    override val descriptor = JsonPrimitive.serializer().descriptor
+
+    override fun deserialize(decoder: Decoder): ResetThreadDraftSent {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException("Expected JSON scalar for ResetThreadDraftSent")
+        val value = input.decodeJsonElement()
+        return when {
+            (value is JsonPrimitive && !value.isString && value.booleanOrNull != null) ->
+                ResetThreadDraftSent.Variant1(value.boolean)
+            (value is JsonPrimitive && value.isString && value.content == "ifUnchanged") ->
+                ResetThreadDraftSent.Variant2(
+                    input.json.decodeFromJsonElement(
+                        ResetThreadDraftSentVariant2.serializer(),
+                        value,
+                    ),
+                )
+            else -> throw SerializationException("Unknown ResetThreadDraftSent variant")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: ResetThreadDraftSent) {
+        val output =
+            encoder as? JsonEncoder
+                ?: throw SerializationException("Expected JSON scalar for ResetThreadDraftSent")
+        output.encodeJsonElement(
+            when (value) {
+                is ResetThreadDraftSent.Variant1 -> JsonPrimitive(value.value)
+                is ResetThreadDraftSent.Variant2 ->
+                    output.json.encodeToJsonElement(
+                        ResetThreadDraftSentVariant2.serializer(),
+                        value.value,
+                    )
+            },
+        )
+    }
+}
+
+@Serializable
+data class ResetThreadDraft(
+    val `suggestionPreset`: SaveThreadDraftSuggestionPreset? = null,
+    val `sync`: SaveThreadDraftSync? = null,
+    val `sent`: ResetThreadDraftSent? = null,
     val `draftUserMessage`: SaveThreadDraftDraftUserMessage?,
     val `draftAttachments`: CanonicalOptional<List<SaveThreadDraftDraftAttachmentsItem>?> =
         CanonicalOptional.Absent,

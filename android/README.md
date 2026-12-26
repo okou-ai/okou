@@ -1823,11 +1823,17 @@ See [Draft persistence](../mobile/design/features/composer.md#draft-persistence)
 
 Android preserves unsynced local edits during reads. Sending frees the editor
 without recording a deletion. Only acceptance queues a reset of the submitted
-draft. A signed reset precedes saving any follow-up against the returned
-snapshot. A pending or failed attachment delays only the follow-up save.
-Retrying the same input can still clear the original signed version after a
-refresh, but a local edit or a different remote version detaches it. Without
-a signed version, Android compares the message parts and uploaded files with
+draft. A successful signed reset supplies the snapshot for any follow-up save.
+A pending or failed attachment delays only the follow-up save.
+In an existing chat, the signed reset uses the private composer endpoint with
+`sent: "ifUnchanged"` and the signed version after any in-flight autosave.
+The server checks that version at commit time. A retry can clear the same
+version after a refresh. Local edits before retry detach the original send.
+If another device saved a replacement, even with identical text, Android
+rereads it without retrying the clear. A follow-up typed during the retry
+keeps its original merge base within the same epoch.
+
+Without a signed version, Android compares the message parts and uploaded files with
 the last successful read or PATCH in memory. A changed document cancels
 the old clear. A PATCH that saves a follow-up also replaces the previous
 message's draft. Its receipt completes that earlier clear, even if the
