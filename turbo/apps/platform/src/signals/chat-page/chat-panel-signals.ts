@@ -105,6 +105,7 @@ export interface ChatPanelSignals {
     Promise<boolean>,
     [AbortSignal]
   >;
+  readonly userMessageFolding: MessageListSignals["scroll"]["userMessageFolding"];
   readonly scrollContainerOnRef$: Command<
     (() => void) | undefined,
     [HTMLElement | null]

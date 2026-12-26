@@ -1270,6 +1270,7 @@
   "chat": {
     "actions": {
       "cancel": "रद्द करें",
+      "collapseMessage": "समेटें",
       "continue": "जारी रखें",
       "copied": "नकल की गई!",
       "copy": "कॉपी करें",
@@ -1289,6 +1290,7 @@
       "rename": "नाम बदलें",
       "send": "भेजें",
       "shareMessage": "संदेश साझा करें",
+      "showFullMessage": "पूरा संदेश दिखाएँ",
       "stop": "रोकें",
       "view": "देखें"
     },

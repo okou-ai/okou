@@ -3106,6 +3106,7 @@ export function createInPlaceThreadComposerSignals(
  */
 function publicChatThreadScrollSignals(scroll: ChatThreadScrollSignals) {
   return {
+    userMessageFolding: scroll.userMessageFolding,
     scrollContainerOnRef$: scroll.scrollContainerOnRef$,
     scrollContentOnRef$: scroll.scrollContentOnRef$,
     scrollContainer$: scroll.scrollContainer$,

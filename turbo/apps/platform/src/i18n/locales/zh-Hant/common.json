@@ -1267,6 +1267,7 @@
   "chat": {
     "actions": {
       "cancel": "取消",
+      "collapseMessage": "收合",
       "continue": "繼續",
       "copied": "已複製！",
       "copy": "複製",
@@ -1286,6 +1287,7 @@
       "rename": "重新命名",
       "send": "傳送",
       "shareMessage": "分享訊息",
+      "showFullMessage": "展開全文",
       "stop": "停止",
       "view": "檢視"
     },

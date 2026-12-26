@@ -1267,6 +1267,7 @@
   "chat": {
     "actions": {
       "cancel": "キャンセル",
+      "collapseMessage": "折りたたむ",
       "continue": "続ける",
       "copied": "コピーしました！",
       "copy": "コピー",
@@ -1286,6 +1287,7 @@
       "rename": "名前の変更",
       "send": "送信",
       "shareMessage": "メッセージを共有",
+      "showFullMessage": "全文を表示",
       "stop": "停止",
       "view": "見る"
     },

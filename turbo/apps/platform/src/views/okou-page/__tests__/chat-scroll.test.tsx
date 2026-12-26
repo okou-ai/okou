@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { sessionOutputChannelName } from "@okouai/api-contracts/contracts/realtime";
 import { sharedThreadVisibilityContract } from "@okouai/api-contracts/contracts/shared-thread-visibility";
@@ -40,6 +41,7 @@ import {
   mockChatGeometry,
   requiredElement,
   messageOffset,
+  messageAnchor,
 } from "./chat-conversation-locator-test-helpers.ts";
 // Render real diagrams so a skipped page cannot silently decode the test image.
 vi.mock("@okouai/mermaid-lite", async () => {
@@ -251,6 +253,61 @@ function jumpToHistoryOffset(pane: HTMLElement, top: number) {
   fireEvent.scroll(pane);
   fireEvent(pane, new Event("scrollend"));
 }
+
+test("A long sent message stays uncollapsed when folding is disabled", async () => {
+  mockChatGeometry();
+  const text = "Please review these meeting notes. ".repeat(50).trim();
+  const chatEvents = conversationEvents(5);
+  chatEvents[4] = { ...chatEvents[4]!, content: text };
+  mockChatLifecycle(context, { threadId: RUN_THREAD_ID, chatEvents });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    featureSwitches: { [FeatureSwitchKey.CollapseLongUserMessages]: false },
+  });
+  await screen.findByText("Locator answer 5");
+  const pane = requiredElement("[data-scroll-container]");
+  await expectTail(pane);
+  const message = messageAnchor(text, pane);
+  expect(queryFastControl("button", "Show full message", message)).toBeNull();
+  expect(message).toHaveTextContent(text);
+});
+
+test("A long sent message expands and restores the reader's place when folding is enabled", async () => {
+  mockChatGeometry();
+  const text = "Please review these meeting notes. ".repeat(50).trim();
+  const chatEvents = conversationEvents(5);
+  chatEvents[4] = { ...chatEvents[4]!, content: text };
+  mockChatLifecycle(context, { threadId: RUN_THREAD_ID, chatEvents });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    featureSwitches: { [FeatureSwitchKey.CollapseLongUserMessages]: true },
+  });
+  await screen.findByText("Locator answer 5");
+  const pane = requiredElement("[data-scroll-container]");
+  await expectTail(pane);
+  const message = messageAnchor(text, pane);
+  const show = "Show full message";
+  jumpToHistoryOffset(pane, 880);
+  const start = messageOffset(text, pane);
+  const open = await findFastControl("button", show, message);
+  expect(open).toHaveAttribute("aria-expanded", "false");
+  click(open);
+  const close = await findFastControl("button", "Collapse", message);
+  expect(close).toHaveAttribute("aria-expanded", "true");
+  expect(message).toHaveTextContent(text);
+  jumpToHistoryOffset(pane, 1200);
+  expect(messageOffset(text, pane)).toBeLessThan(start);
+  click(close);
+  await waitFor(() => {
+    expect(messageOffset(text, pane)).toBe(start);
+    expect(queryFastControl("button", show, message)).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+  });
+});
 
 test.each([19, 20])(
   "Opening a %i-group transcript pins its latest answer",

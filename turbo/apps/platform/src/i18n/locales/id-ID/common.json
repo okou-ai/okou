@@ -1267,6 +1267,7 @@
   "chat": {
     "actions": {
       "cancel": "Batal",
+      "collapseMessage": "Ciutkan",
       "continue": "Lanjutkan",
       "copied": "Disalin!",
       "copy": "Salin",
@@ -1286,6 +1287,7 @@
       "rename": "Ubah nama",
       "send": "Kirim",
       "shareMessage": "Bagikan pesan",
+      "showFullMessage": "Lihat pesan lengkap",
       "stop": "Hentikan",
       "view": "Lihat"
     },

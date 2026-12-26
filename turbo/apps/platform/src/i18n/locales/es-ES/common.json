@@ -1279,6 +1279,7 @@
   "chat": {
     "actions": {
       "cancel": "Cancelar",
+      "collapseMessage": "Contraer",
       "continue": "Continuar",
       "copied": "¡Copiado!",
       "copy": "Copiar",
@@ -1298,6 +1299,7 @@
       "rename": "Renombrar",
       "send": "Enviar",
       "shareMessage": "Compartir mensaje",
+      "showFullMessage": "Ver mensaje completo",
       "stop": "Detener",
       "view": "Ver"
     },
