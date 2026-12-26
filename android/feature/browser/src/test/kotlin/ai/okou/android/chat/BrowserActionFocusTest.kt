@@ -22,25 +22,7 @@ import org.robolectric.annotation.Config
     application = BrowserTestApplication::class,
     qualifiers = "en-rUS-w412dp-h892dp",
 )
-class BrowserActionFocusTest {
-    // Keep the host in touch mode so Android doesn't auto-focus selectable sheet text.
-    // The provided input manager controls when the sheet's buttons can take keyboard focus.
-    @get:Rule val compose = createComposeRule()
-
-    private var mode by mutableStateOf(InputMode.Touch)
-    private val input = testInputModeManager({ mode })
-    private val response = CompletableDeferred<BrowserUserAction>()
-    private val refresh = CompletableDeferred<BrowserUserAction>()
-    private val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
-    private val inSheet = hasAnyAncestor(hasTestTag(ConversationApprovalSheetTag))
-
-    private fun action(label: String) = compose.onNode(hasText(label) and inSheet)
-
-    private fun assertTouchCheck() {
-        action("Checking…").assertIsNotEnabled().assertIsNotFocused()
-        compose.onNode(inSheet and isFocused()).assertDoesNotExist()
-    }
-
+class BrowserActionFocusTest : BrowserActionFocusFixture(InputMode.Touch) {
     @Test
     fun touchCheckFinishingInTouchModeLeavesContinueUnfocused() =
         checkReturn(InputMode.Touch, InputMode.Touch)
@@ -114,30 +96,65 @@ class BrowserActionFocusTest {
         action("Continue").assertIsEnabled().assertIsNotFocused()
         close.assertIsFocused()
     }
+}
 
-    private fun withQueuedRefresh(test: () -> Unit) =
-        withCheck(InputMode.Touch) {
+@RunWith(RobolectricTestRunner::class)
+@Config(
+    sdk = [35],
+    application = BrowserTestApplication::class,
+    qualifiers = "en-rUS-w1000dp-h800dp",
+)
+class BrowserActionKeyboardFocusTest : BrowserActionFocusFixture(InputMode.Keyboard) {
+    @Test
+    fun queuedRefreshReturnsFromFocusedCheckInKeyboardDialog() =
+        withQueuedRefresh(InputMode.Keyboard) {
+            finishRefresh()
+            action("Continue").assertIsEnabled().assertIsFocused()
+        }
+}
+
+// A keyboard window assigns default focus when the focused Check button detaches. In tests
+// that switch modes, keep the host in touch mode and control the sheet's input manager.
+abstract class BrowserActionFocusFixture(windowMode: InputMode) {
+    @get:Rule val compose = createComposeRule(ComposeUiTestConfig(inputMode = windowMode))
+
+    protected var mode by mutableStateOf(InputMode.Touch)
+    private val input = testInputModeManager({ mode })
+    private val response = CompletableDeferred<BrowserUserAction>()
+    private val refresh = CompletableDeferred<BrowserUserAction>()
+    private val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+    protected val inSheet = hasAnyAncestor(hasTestTag(ConversationApprovalSheetTag))
+
+    protected fun action(label: String) = compose.onNode(hasText(label) and inSheet)
+
+    private fun assertTouchCheck() {
+        action("Checking…").assertIsNotEnabled().assertIsNotFocused()
+        compose.onNode(inSheet and isFocused()).assertDoesNotExist()
+    }
+
+    protected fun withQueuedRefresh(inputMode: InputMode = InputMode.Touch, test: () -> Unit) =
+        withCheck(inputMode) {
             compose.runOnIdle { check(changes.tryEmit(ChatChanges(resync = true))) }
-            completeCheck(InputMode.Touch)
+            completeCheck(inputMode)
             action("Continue").assertIsNotEnabled().assert(isNotFocusable())
             test()
         }
 
-    private fun finishRefresh() {
+    protected fun finishRefresh() {
         compose.runOnIdle {
             mode = InputMode.Keyboard
             refresh.complete(browserInputResponse(state = ActionState.SUCCEEDED))
         }
     }
 
-    private fun completeCheck(returning: InputMode) {
+    protected fun completeCheck(returning: InputMode) {
         compose.runOnIdle {
             mode = returning
             response.complete(browserInputResponse(state = ActionState.SUCCEEDED))
         }
     }
 
-    private fun withCheck(opening: InputMode, test: () -> Unit) =
+    protected fun withCheck(opening: InputMode, test: () -> Unit) =
         BrowserUserActionTestFixture().use { api ->
             mode = opening
             val service =
