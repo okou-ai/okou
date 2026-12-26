@@ -555,6 +555,8 @@ actions on the same object and rolling back failed unconfirmed projections.
   `200%` font scale.
 - On iPad, rotate and resize with a draft, switch chats, and hide and restore
   the list. Verify the active chat, reading position, draft, and selected filter.
+- In tiled and floating iPad windows, verify that the workspace switcher
+  stays aligned with the list and opens independently of the window controls.
 - On iPad, scroll rows behind the bottom controls and check that they remain
   visible between the buttons. Show and dismiss the chat keyboard. The composer
   follows the keyboard while the sidebar controls stay in place.
