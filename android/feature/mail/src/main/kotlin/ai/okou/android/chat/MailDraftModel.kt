@@ -202,7 +202,7 @@ class MailDraftModel(
         Delete,
     }
 
-    private class ActiveWrite(val action: Write) {
+    private class ActiveWrite(val action: Write, var approvedBatchId: String?) {
         // A lazy detail or another batch can confirm this member before the response arrives.
         var confirmedStatus: MailDraftStatus? = null
     }
@@ -604,6 +604,9 @@ class MailDraftModel(
 
     private fun currentBatchMember(batchId: String, draftId: String): MailDraftBatchMember? =
         currentBatchIndex(batchId)?.memberOf(draftId)
+
+    private fun approvedBatchMember(batchId: String, id: String): MailDraftBatchMember? =
+        if (activeWrites[id]?.approvedBatchId == batchId) currentBatchMember(batchId, id) else null
 
     fun reviewLink(url: String, webOrigin: String, apiOrigin: String): MailReviewLink? =
         mailReviewLink(url, webOrigin, apiOrigin)?.takeUnless {
@@ -1436,6 +1439,18 @@ class MailDraftModel(
     private fun hasDispatchedWrite(id: String): Boolean =
         id in unconfirmedWrites || activeWrites[id]?.confirmedStatus != null
 
+    // Retire the confirmation without releasing the reservation. A late read can restore the
+    // original summary, but only the user can confirm a changed or unavailable draft again.
+    private fun retireBatchApproval(id: String, summary: MailReviewDraft? = null): Boolean {
+        val write = activeWrites[id] ?: return false
+        val batchId = write.approvedBatchId ?: return false
+        if (summary != null && batchRowReview(batchId, id)?.summary == summary) return false
+        write.approvedBatchId = null
+        // A request already in flight can still return a prompt requiring another submission.
+        reviewedSend.close(id, batchId)
+        return true
+    }
+
     // The server can roll back the deleted status it stores before contacting Outlook.
     private fun isProvisionalDelete(
         id: String,
@@ -1452,11 +1467,13 @@ class MailDraftModel(
         status: MailDraftStatus,
         canVerifyOutlookDelete: Boolean = true,
     ): Boolean {
-        val pending = unconfirmedWrites[id] ?: return false
+        val pending = unconfirmedWrites[id]
+        val write = activeWrites[id]
         val resolved =
             when (status) {
                 MailDraftStatus.SENT,
-                MailDraftStatus.DELETED -> true
+                MailDraftStatus.DELETED ->
+                    pending != null || write?.confirmedStatus == MailDraftStatus.QUEUED
                 MailDraftStatus.QUEUED -> pending == PendingWrite.Send
                 MailDraftStatus.DRAFT ->
                     pending == PendingWrite.OutlookDeleteAcknowledged && canVerifyOutlookDelete
@@ -1464,7 +1481,7 @@ class MailDraftModel(
             }
         if (resolved) {
             unconfirmedWrites.remove(id)
-            activeWrites[id]?.confirmedStatus = status
+            write?.confirmedStatus = status
         }
         return resolved
     }
@@ -1497,9 +1514,12 @@ class MailDraftModel(
         stream: BatchReviewStream,
     ) {
         val existing = mutableBatchMemberReviews.value[batchId]?.get(memberId)
-        if (existing?.busy == true) return
         if (item.failed) {
-            if (existing?.unavailable == true || existing?.summary?.status?.isTerminal == true)
+            if (
+                existing?.busy == true ||
+                    existing?.unavailable == true ||
+                    existing?.summary?.status?.isTerminal == true
+            )
                 return
             putBatchMemberReview(
                 batchId,
@@ -1550,11 +1570,14 @@ class MailDraftModel(
                 summary.status,
                 canVerifyOutlookDelete = !predatesWrite && memberId !in activeWrites,
             )
-        if (resolved) {
-            // A write outcome belongs to the draft, even if only one batch requested the read.
-            publishReview(memberId, summary, resolvedWrite = true, sourceBatchId = batchId)
+        // A refreshed row can confirm an active write or invalidate a queued review.
+        // An intermediate snapshot cannot replace the row once the write is in flight.
+        val approvalRetired = retireBatchApproval(memberId, summary)
+        if (resolved || approvalRetired && !hasDispatchedWrite(memberId)) {
+            publishReview(memberId, summary, resolvedWrite = resolved, sourceBatchId = batchId)
             return
         }
+        if (existing?.busy == true) return
         putBatchMemberReview(
             batchId,
             memberId,
@@ -1834,7 +1857,9 @@ class MailDraftModel(
     private fun applyDraft(id: String, draft: MailDraft) {
         if (isProvisionalDelete(id, draft.provider, draft.status)) return
         val resolved = resolvePendingWrite(id, draft.status)
-        publishReview(id, draft.toReviewDraft(), resolved, draft = draft)
+        val summary = draft.toReviewDraft()
+        retireBatchApproval(id, summary)
+        publishReview(id, summary, resolved, draft = draft)
     }
 
     private fun publishReview(
@@ -2010,6 +2035,8 @@ class MailDraftModel(
         summary: MailReviewDraft? = null,
     ) {
         val existing = mutable.value[id]
+        // A revised summary does not replace the user's retry of a timed-out body.
+        if (status == MailDraftStatus.DRAFT && existing?.error == Error.GmailReadTimeout) return
         val reading = id in draftReads
         if (reading) cancelRead(id)
         val draft = existing?.draft
@@ -2067,6 +2094,7 @@ class MailDraftModel(
         unavailable: Boolean,
         summaryBatchId: String? = null,
     ) {
+        retireBatchApproval(id)
         val unconfirmedError = unconfirmedReadError(id)
         drafts.clearPending(id)
         clearDraftReviewState(id)
@@ -2231,7 +2259,7 @@ class MailDraftModel(
         val confirmed = activeIds.associateWith {
             reviewed[it] ?: batchRowReview(batchId, it)?.summary
         }
-        beginWrites(activeIds, Write.Send)
+        beginWrites(activeIds, Write.Send, batchId)
         if (!sequential) {
             for (id in activeIds) unconfirmedWrites[id] = PendingWrite.Send
         }
@@ -2512,7 +2540,7 @@ class MailDraftModel(
         expected: MailReviewDraft?,
         generation: Long,
     ): MailDraftBatchSendResult {
-        val initialMember = currentBatchMember(batchId, id)
+        val initialMember = approvedBatchMember(batchId, id)
         val initialReview = batchRowReview(batchId, id)
         if (
             !initialMember.canWriteBatchMember(
@@ -2529,7 +2557,7 @@ class MailDraftModel(
             cached?.takeIf { it.gmailReview == GmailReviewState.READY }
                 ?: permits.withPermit { service.get(id) }
         currentCoroutineContext().ensureActive()
-        val member = currentBatchMember(batchId, id)
+        val member = approvedBatchMember(batchId, id)
         if (
             batchReviewGeneration(batchId) != generation ||
                 featureSwitches.snapshot.value[GoogleRemediation] != true
@@ -2626,7 +2654,7 @@ class MailDraftModel(
             batchReviewNeedsRefresh += batchId
             clearBatchReviewStreaming(batchId)
         }
-        beginWrites(activeIds, Write.Delete)
+        beginWrites(activeIds, Write.Delete, batchId)
         mutableBatchActions.update {
             it +
                 (batchId to
@@ -2649,7 +2677,7 @@ class MailDraftModel(
             try {
                 while (index < activeIds.size) {
                     val id = activeIds[index++]
-                    val member = currentBatchMember(batchId, id)
+                    val member = approvedBatchMember(batchId, id)
                     val current = batchRowReview(batchId, id)
                     val summary = current?.summary
                     if (
@@ -2674,7 +2702,7 @@ class MailDraftModel(
                             val fresh =
                                 mutable.value[id]?.draft ?: permits.withPermit { service.get(id) }
                             currentCoroutineContext().ensureActive()
-                            val currentMember = currentBatchMember(batchId, id)
+                            val currentMember = approvedBatchMember(batchId, id)
                             val effectiveStatus = currentMember.effectiveStatus(fresh)
                             if (batchReviewGeneration(batchId) != generation) {
                                 notStarted++
@@ -2906,8 +2934,8 @@ class MailDraftModel(
         }
     }
 
-    private fun beginWrites(ids: List<String>, action: Write) {
-        for (id in ids) activeWrites[id] = ActiveWrite(action)
+    private fun beginWrites(ids: List<String>, action: Write, batchId: String? = null) {
+        for (id in ids) activeWrites[id] = ActiveWrite(action, batchId)
         for (id in ids) {
             mutable.value[id]?.let { entry ->
                 val writing =

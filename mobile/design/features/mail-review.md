@@ -242,8 +242,10 @@ that stops being ready.
     actions use the ready selection in batch order across pages and filters.
     If a tap arrives after that selection or its reviewed content changes,
     ignore the tap. A confirmation applies only to the dialog the user saw.
-    After confirmation, recheck each draft within the confirmed selection
-    before writing.
+    After confirmation, recheck each draft before writing. Skip a queued
+    draft if a refresh changes its reviewed content or reports it missing
+    before dispatch. Even if a later refresh restores the original content,
+    the user must confirm the draft again.
   - **Bulk Send:** Confirms in the
     [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs)
     previewing up to 3 emails + remaining count
@@ -261,8 +263,9 @@ that stops being ready.
     `couldn’t be confirmed`, `not sent`, `skipped`, rate-limit guidance),
     keeping failed/rate-limited/not-started drafts selected for retry while
     deselecting resolved or unconfirmed ones without triggering reload storms.
-    When detail or another batch confirms a send, the row and batch counts keep
-    that result even if the response is lost or still shows the send in progress.
+    When detail or a batch refresh confirms a send, the row and batch counts
+    keep that result even if the response is lost or still shows the send in
+    progress. A confirmed send supersedes an earlier queue receipt.
   - **Bulk Discard:** Confirms destructively (`Discard N drafts?` / `Move to
     Trash` noting sent emails are unaffected), deletes selected drafts
     sequentially with live progress (`Discarding X of Y…`, preserving Outlook
