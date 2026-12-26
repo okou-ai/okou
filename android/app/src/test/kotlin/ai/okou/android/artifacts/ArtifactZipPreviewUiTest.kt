@@ -355,23 +355,32 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h640dp-mdpi", fontScale = 2f)
-    fun remoteDirectoryRestoresTheLastRowAndKeyboardFocus() = compose.withKeyboardInput {
+    fun remoteDirectoryKeepsPositionOnReloadAndFocusOnBack() = compose.withKeyboardInput {
         mountZipArtifact(directoryZip(2_000), title = "many-dirs.zip") { model, id ->
             waitTag("artifact_zip_summary", 5_000)
             val zip = model.observePreview(id).value?.content as ArtifactContent.Zip
             val last = zip.index.entries.last()
-            val row = tag("artifact_zip_entry_${last.index}")
+            val lastRow = hasTestTag("artifact_zip_entry_${last.index}")
+            val row = node(lastRow)
             row.assertDoesNotExist()
             tag("artifact_preview_surface").performScrollToKey(last.key)
             tag("artifact_zip_summary").assertDoesNotExist()
             row.assertIsDisplayed().assertTextContains("item-2000.txt")
             val top = row.getUnclippedBoundsInRoot().top
+
+            // Release the file before opening any entry so Back cannot mask a lost position.
+            compose.runOnIdle(model::pause)
+            waitGone(lastRow, 5_000)
+            compose.runOnIdle(model::resume)
+            waitMainIdle(5_000) { hasAny(lastRow) }
+            assertEquals(top, row.assertIsDisplayed().getUnclippedBoundsInRoot().top)
+
             row.performSemanticsAction(SemanticsActions.RequestFocus)
             row.assertIsFocused().performSemanticsAction(SemanticsActions.OnClick)
             waitText("Body 2000")
             desc(str(ArtifactsR.string.artifact_zip_back))
                 .performSemanticsAction(SemanticsActions.OnClick)
-            waitExists(hasTestTag("artifact_zip_entry_${last.index}") and isFocused(), 5_000)
+            waitExists(lastRow and isFocused(), 5_000)
             assertEquals(top, row.assertIsDisplayed().getUnclippedBoundsInRoot().top)
         }
     }

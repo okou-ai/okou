@@ -255,7 +255,8 @@ entry search.
     over a muted `13sp` size, and a muted `16dp` chevron. The summary, notices,
     headings, and files scroll together. Opening a directory or filtering it
     renders only the viewport and nearby rows. Find and entry paging still
-    cover the complete archive.
+    cover the complete archive. Keep the directory's scroll position while
+    the same remote archive reloads.
   - **Recursive entry browsing:** Tapping any settled entry opens a nested
     continuous viewer sequence (the bar names the entry, reusing standard
     viewers and wide-pane expand/collapse). Entry overflow offers `Find` and

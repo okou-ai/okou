@@ -320,8 +320,8 @@ private fun PreviewContent(
     val interactiveActive = active && LocalDestinationInteractive.current
     val surface = Modifier.fillMaxWidth().testTag("artifact_preview_surface")
     // A page can briefly show a placeholder while leaving or reentering the pager's
-    // prepared range. Keep block state until the document itself is composed again.
-    val documentState = rememberArtifactPageHolder()
+    // prepared range. Keep document blocks and archive scroll positions across that gap.
+    val pageState = rememberArtifactPageHolder()
     val supportsFindBranch = content is ArtifactContent.Text || content is ArtifactContent.Zip
     if (active && !waiting && !supportsFindBranch) {
         DisablePreviewFind(find)
@@ -338,7 +338,7 @@ private fun PreviewContent(
                 truncation = content.truncation,
                 canExport = preview.access?.save != null && !preview.access.previewOnly,
                 onCopyFeedback = onCopyFeedback,
-                wrapDocument = { body -> documentState.SaveableStateProvider("document", body) },
+                wrapDocument = { body -> pageState.SaveableStateProvider("document", body) },
                 active = active,
                 find = find,
                 selectionKey = preview.id,
@@ -358,21 +358,23 @@ private fun PreviewContent(
                 preview.item?.title?.takeIf { it.isNotBlank() }
                     ?: preview.access?.name?.takeIf { it.isNotBlank() }
                     ?: stringResource(MediaR.string.artifact_zip)
-            FilePreviewBody(
-                content = content,
-                active = active,
-                modifier = surface,
-                archiveProblem = problem,
-                onOpenEntry = { archive, index ->
-                    onOpenZipEntry?.invoke(archiveName, archive.index, index)
-                },
-                onOpenObject = { _, schemaObject -> onOpenSqliteObject?.invoke(schemaObject) },
-                returnFocusKey = returnFocusKey,
-                onReturnFocusConsumed = onReturnFocusConsumed,
-                find = find,
-                onOpenWith = onOpenWith.takeIf { problem == null },
-                openWithEnabled = openWithEnabled,
-            )
+            pageState.SaveableStateProvider("file") {
+                FilePreviewBody(
+                    content = content,
+                    active = active,
+                    modifier = surface,
+                    archiveProblem = problem,
+                    onOpenEntry = { archive, index ->
+                        onOpenZipEntry?.invoke(archiveName, archive.index, index)
+                    },
+                    onOpenObject = { _, schemaObject -> onOpenSqliteObject?.invoke(schemaObject) },
+                    returnFocusKey = returnFocusKey,
+                    onReturnFocusConsumed = onReturnFocusConsumed,
+                    find = find,
+                    onOpenWith = onOpenWith.takeIf { problem == null },
+                    openWithEnabled = openWithEnabled,
+                )
+            }
         }
         !checkingLocalAudio &&
             ((content is ArtifactContent.Media && !content.video) || readableLocalAudio) ->
