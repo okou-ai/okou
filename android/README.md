@@ -109,10 +109,13 @@ Session-bound FCM push registrations and the one-time Android 13+ notification
 permission prompt flag live in a separate DataStore under `noBackupFilesDir`.
 Notification taps route through an in-memory `NotificationTapInbox` gated on the
 authenticated session and verified workspace membership, open the target chat
-and run anchor, and return to the workspace list on Back. Active status-bar
-notifications reconcile against `/api/android-notifications/reconcile` on
-foreground resume, local read/mute/archive/delete confirmations, and debounced
-Ably updates, and clear locally on sign-out or account switch. `Settings -> This
+and run anchor, and return to the workspace list on Back.
+
+<a name="notification-reconciliation"></a>
+Active status-bar notifications reconcile against
+`/api/android-notifications/reconcile` on foreground resume, local
+read/mute/archive/delete confirmations, and debounced Ably updates.
+They clear locally on sign-out or account switch. `Settings -> This
 device -> Notifications` surfaces `On`, `Off`, or `Unavailable` across all 12
 locales without bespoke error banners. Store publication remains later delivery.
 Debug uses `ai.okou.android.debug`; the application namespace is `ai.okou.android`.
@@ -1912,11 +1915,23 @@ catches up through the existing canonical HTTP list, indicators and selected
 history owners. Those reads remain independent of token/attachment readiness and
 of one another. Notifications contain no authoritative rows. List changes wake
 chat/project navigation; message changes wake the matching selected history;
-detail changes refresh only that conversation's detail. Indicator/read-cursor
-changes refresh only indicators. Pending SDK
-notifications merge resource flags and thread IDs until the observer drains them,
-so a conflated wake-up cannot discard a different topic. Initial attachment,
-reconnect and continuity loss still request full canonical catch-up.
+detail changes refresh only that conversation's detail.
+
+`chatIndicatorsChanged` and `chatThreadReadCursorUpdated` both request an
+indicator refresh and schedule debounced
+[notification reconciliation](#notification-reconciliation). Neither event
+alone reloads the chat list or the selected conversation's history.
+An indicator change can also refresh Okou Cloud Computers usage when the
+workspace is authorized and the Computers catalog is open in the foreground.
+A read-cursor change requests immediate cursor verification. If a mark-read
+or mark-unread operation still needs confirmation, Android may fetch thread
+detail to check the server's read cursor. After a lost mark-read response,
+this can confirm the write without sending it again.
+
+Pending SDK notifications merge resource flags and thread IDs until the
+observer drains them, so a conflated wake-up cannot discard a different topic.
+Initial attachment, reconnect and continuity loss still request full canonical
+catch-up.
 Each confirmed resource coalesces its own notifications and retains a trailing
 read, so held history cannot delay subsequent list or indicator updates. Run-state
 indicator refreshes start at least one second apart; read-cursor and local
