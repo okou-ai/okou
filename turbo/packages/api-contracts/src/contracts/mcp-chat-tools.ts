@@ -12,7 +12,9 @@ import {
   mcpRunIdSchema,
   mcpThreadIdSchema,
 } from "./mcp-identifiers";
-import { initContract } from "./base";
+import { authHeadersSchema, initContract } from "./base";
+import { apiErrorSchema } from "./errors";
+import { ablyTokenRequestSchema } from "./realtime";
 import { runsCancelContract } from "./run-routes";
 
 const normal = chatEventNormalSendBodySchema.shape;
@@ -55,6 +57,17 @@ export const mcpSendChatMessageOutputSchema =
 
 // Dispatched only inside the authenticated MCP route slice.
 export const mcpChatCommandContract = initContract().router({
+  realtimeToken: {
+    method: "POST",
+    path: "/internal/mcp/chat/realtime-token",
+    headers: authHeadersSchema,
+    body: object({}),
+    responses: {
+      200: ablyTokenRequestSchema,
+      401: apiErrorSchema,
+      500: apiErrorSchema,
+    },
+  },
   send: {
     ...chatEventsContract.send,
     path: "/internal/mcp/chat/send",

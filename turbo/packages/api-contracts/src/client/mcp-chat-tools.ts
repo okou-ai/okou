@@ -7,6 +7,15 @@ import type { ClientDescriptor } from "./types";
 export const mcpChatCommandContract: ClientDescriptor<
   typeof OriginalMcpChatCommandContract
 > = {
+  realtimeToken: {
+    method: "POST",
+    path: "/internal/mcp/chat/realtime-token",
+    statuses: {
+      200: true,
+      401: true,
+      500: true,
+    },
+  },
   send: {
     method: "POST",
     path: "/internal/mcp/chat/send",

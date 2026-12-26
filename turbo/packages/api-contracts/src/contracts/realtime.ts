@@ -154,10 +154,8 @@ export const platformRealtimeTokenContract = c.router({
    * Get an Ably token for the authenticated user and active organization
    *
    * @deprecated Use `GET /api/realtime/token` (`platformRealtimeTokenContract.get`)
-   * for locally signed Ably JWTs. Retained for installed legacy iOS, Android, and
-   * Desktop builds and for OAuth MCP `get_chat_realtime_token`; remove once client
-   * compatibility floors exclude legacy callers and MCP no longer depends on this
-   * TokenRequest endpoint.
+   * for locally signed Ably JWTs on session clients. Retain POST until client
+   * floors exclude legacy builds and direct OAuth devices have migrated to MCP.
    */
   create: {
     method: "POST",
