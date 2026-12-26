@@ -54,12 +54,13 @@ internal sealed interface WorkflowSharing {
 }
 
 class WorkflowState
-internal constructor(
+private constructor(
     internal val membership: WorkflowMembership,
     val catalogStartedAt: TimeMark?,
     internal val rules: Map<String, List<WorkflowAutomation>>?,
     val connections: Set<String>?,
     internal val detail: WorkflowDetail?,
+    private val fileCompleteness: Lazy<Boolean>,
     internal val detailReadStart: WorkflowReadStart?,
     val catalogFailure: WorkflowReadFailure?,
     val rulesFailure: WorkflowReadFailure?,
@@ -79,6 +80,16 @@ internal constructor(
     internal val contentEditable
         get() = detail?.canManage == true || access?.canEdit == true
 
+    internal val filesComplete by fileCompleteness
+
+    // Role and rule updates can replace the detail while retaining both immutable file lists.
+    private fun fileCompletenessFor(updated: WorkflowDetail?): Lazy<Boolean> {
+        val files = updated?.files
+        val contents = updated?.fileContents
+        if (files === detail?.files && contents === detail?.fileContents) return fileCompleteness
+        return lazy { completeWorkflowFiles(files, contents) != null }
+    }
+
     internal val viewingFile
         get() = editing is WorkflowEditSession.File && !contentEditable && !hasUnsavedEdits
 
@@ -92,6 +103,7 @@ internal constructor(
         rules = null,
         connections = null,
         detail = null,
+        fileCompleteness = lazyOf(false),
         detailReadStart = null,
         catalogFailure = catalogFailure,
         rulesFailure = null,
@@ -151,6 +163,7 @@ internal constructor(
             rules = rules,
             connections = connections,
             detail = detail,
+            fileCompleteness = fileCompletenessFor(detail),
             detailReadStart = detailReadStart,
             catalogFailure = catalogFailure,
             rulesFailure = rulesFailure,
@@ -1405,7 +1418,7 @@ class WorkflowModel(
         return state.editing === editing &&
             !state.writing &&
             authorized() &&
-            state.detail?.canEdit(editing.draft, state.contentEditable) == true
+            state.canEdit(editing.draft)
     }
 
     internal fun editRuleOptions(
@@ -1459,7 +1472,7 @@ class WorkflowModel(
         val state = mutable.value
         val detail = state.detail ?: return
         if (state.editor != editor) return
-        val status = WorkflowEditStatus(state, detail, editor)
+        val status = WorkflowEditStatus(state, editor)
         if (!status.canSave) return
         when (editor) {
             is WorkflowEdit.File -> {

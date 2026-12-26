@@ -383,7 +383,6 @@ fun WorkflowDetailHost(
                     }
                 editor != null ->
                     WorkflowEditor(
-                        detail,
                         editor,
                         state,
                         model,
@@ -1232,7 +1231,7 @@ private fun WorkflowDetailPane(
                                 )
                             }
                         }
-                        val complete = detail.completeFiles() != null
+                        val complete = state.filesComplete
                         if (state.contentEditable || !detail.files.isNullOrEmpty()) {
                             item(key = "workflow_files_heading") {
                                 Column(bodyFade.padding(top = 20.dp)) {

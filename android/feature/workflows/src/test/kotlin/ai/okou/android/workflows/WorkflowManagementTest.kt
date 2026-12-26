@@ -686,7 +686,7 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
         val reads = service.detailReads
         for (input in listOf(" notes.txt", "notes.txt ", "notes.txt\n", "note\rs.txt")) {
             checkNotNull(editing.path).edit { replace(0, length, input) }
-            val status = WorkflowEditStatus(ui, checkNotNull(ui.detail), editing.draft)
+            val status = WorkflowEditStatus(ui, editing.draft)
             assertEquals(existing, status.replacement)
             assertTrue(status.canSave)
             saveAndRun(editing.draft)
@@ -753,7 +753,7 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
         model.edit(WorkflowEdit.File(existing.path, existing.content))
         val editing = ui.editing as WorkflowEditSession.File
         fun checkChanges(expected: Boolean) {
-            val status = WorkflowEditStatus(ui, checkNotNull(ui.detail), editing.draft)
+            val status = WorkflowEditStatus(ui, editing.draft)
             assertEquals(expected, status.canSave)
             assertEquals(expected, ui.hasUnsavedEdits)
         }
@@ -779,6 +779,43 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
     }
 
     @Test
+    fun fileInputAndSaveFollowBothConfirmedListsWithoutLosingTheDraft() = workflowTest {
+        val file = WorkflowDetailFileContentsItem("notes", "one")
+        val sibling = WorkflowDetailFileContentsItem("other", "two")
+        val metadata = FileItem(file.path, 3.0)
+        val complete =
+            service.detail.copy(
+                files = listOf(metadata, FileItem(sibling.path, 3.0)),
+                fileContents = listOf(file, sibling),
+            )
+        service.detail = complete
+        openWorkflow()
+        model.edit(WorkflowEdit.File(file))
+        val editing = ui.editing as WorkflowEditSession.File
+        assertTrue(model.canEdit(editing))
+        editing.content.edit { replace(0, length, "unsaved") }
+
+        fun refresh(detail: WorkflowDetail, editable: Boolean) {
+            service.detail = detail
+            reforeground()
+            assertEquals(WorkflowEdit.File(file, "unsaved"), ui.editor)
+            assertEquals(editable, model.canEdit(editing))
+            assertEquals(editable, WorkflowEditStatus(ui, editing.draft).canSave)
+        }
+
+        for (incomplete in
+            listOf(
+                complete.copy(fileContents = null),
+                complete.copy(fileContents = listOf(file, sibling.copy(path = "mismatch"))),
+                complete.copy(fileContents = listOf(file, file)),
+                complete.copy(files = listOf(metadata, metadata)),
+            )) {
+            refresh(incomplete, editable = false)
+            refresh(complete, editable = true)
+        }
+    }
+
+    @Test
     fun fileDraftSurvivesAnIncompleteReadAndAConcurrentRemoval() {
         val draft =
             WorkflowEdit.File(WorkflowDetailFileContentsItem("notes.txt ", "one"), "unsaved")
@@ -788,7 +825,7 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
                 .copy(files = listOf(FileItem(draft.path, 3.0)), fileContents = null)
         assertTrue(session.receiveConfirmed(missing))
         assertEquals(draft, session.draft)
-        assertFalse(missing.canEdit(session.draft))
+        assertFalse(WorkflowState().copy(detail = missing).canEdit(session.draft))
         val deleted = missing.copy(files = emptyList(), fileContents = emptyList())
         assertTrue(session.receiveConfirmed(deleted))
         assertEquals(draft.path, session.draft.path)
@@ -796,7 +833,7 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
         assertNull(session.path)
         assertNull(session.draft.replacementIn(deleted))
         val state = WorkflowState().copy(detail = deleted)
-        assertTrue(WorkflowEditStatus(state, deleted, session.draft).canSave)
+        assertTrue(WorkflowEditStatus(state, session.draft).canSave)
         assertFalse(session.receiveConfirmed(deleted, contentEditable = false))
     }
 
@@ -810,7 +847,7 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
         openWorkflow()
         val initialReads = service.detailReads
         val draft = WorkflowEdit.File("notes/child", "two")
-        val status = WorkflowEditStatus(ui, checkNotNull(ui.detail), draft)
+        val status = WorkflowEditStatus(ui, draft)
         assertEquals(R.string.workflow_file_path_conflict, status.pathError)
         assertFalse(status.canSave)
         model.edit(draft)
