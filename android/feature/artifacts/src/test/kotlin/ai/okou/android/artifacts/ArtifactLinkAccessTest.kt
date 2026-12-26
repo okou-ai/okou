@@ -411,6 +411,44 @@ class ArtifactLinkAccessTest {
     }
 
     @Test
+    fun confirmedSiteSaveRestoresSharingAfterAnotherSourceLostItsSaveResponse() = runTest {
+        ArtifactsTestApi().use { api ->
+            val id = artifactId(120)
+            val address = "https://launch.example.com/"
+            val firstSave = AtomicBoolean(true)
+            api.onPath("/api/host/sites/fixture/url") { siteUrlResponse(id) }
+            api.onVisibility(id) { request ->
+                when {
+                    request.method == "GET" -> sitePolicy(id, "private", "viewer", address)
+                    firstSave.getAndSet(false) ->
+                        MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+                    else -> sitePolicy(id, "public", "viewer", address)
+                }
+            }
+            val cache = ArtifactLinkCache(api.artifacts.links, backgroundScope, {})
+            val catalog = cache.catalogSite(id, id)
+            val favorite = cache.editor(ArtifactLinkSource.SiteAlias("fixture", id, id))
+            catalog.refreshReady()
+            favorite.refreshReady()
+            favorite.select(ArtifactAudience.PUBLIC)
+            favorite.save()
+            val failed = favorite.state.first { !it.busy }
+            assertEquals(ArtifactLinkPhase.SaveFailed, failed.phase)
+            assertTrue(failed.accessUnconfirmed)
+            assertNull(failed.usable)
+
+            catalog.select(ArtifactAudience.PUBLIC)
+            catalog.save()
+            val saved = catalog.state.first { !it.busy }
+            assertEquals(ArtifactAudience.PUBLIC, saved.usable?.audience)
+            val recovered = favorite.state.value
+            assertEquals(ArtifactAudience.PUBLIC, recovered.usable?.audience)
+            assertEquals(ArtifactLinkPhase.Ready, recovered.phase)
+            assertFalse(recovered.canSave)
+        }
+    }
+
+    @Test
     fun linkEditorCacheReusesEvictsLeastRecentlyUsedAndInvalidatesOnDenial() =
         withArtifactCatalogModel { api, model, _ ->
             val blockedReadGate = LatchGate()

@@ -570,7 +570,15 @@ internal constructor(
         val link = current.confirmed ?: return
         if (link.siteId != saved.siteId || link.artifactId != saved.artifactId) return
         val updated = saved.copy(address = link.address, version = link.version)
-        mutable.value = current.copy(confirmed = updated, draft = current.refreshedDraft(updated))
+        mutable.value =
+            current.copy(
+                phase =
+                    if (current.phase == ArtifactLinkPhase.SaveFailed) ArtifactLinkPhase.Ready
+                    else current.phase,
+                confirmed = updated,
+                draft = current.refreshedDraft(updated),
+                accessUnconfirmed = false,
+            )
     }
 
     private fun ArtifactLinkState.refreshedDraft(link: ArtifactLink): ArtifactAccessDraft {
