@@ -514,6 +514,42 @@ class MailDraftBounceModelTest {
 
 class MailDraftBulkModelTest {
     @Test
+    fun lateDetailCannotUndoASentDraftWhileTheNextSendIsPending() = mailTest {
+        val first = mailDraft("First").copy(gmailMessageId = "rev-a")
+        val second = mailDraft("Second").copy(gmailMessageId = "rev-b")
+        fixture.setDrafts(firstMailId to first, secondMailId to second)
+        fixture.onSwitches = { setOf("_googleOAuthRemediation") }
+        val sendFirst = SuspendGate()
+        val sendSecond = SuspendGate()
+        val detail = SuspendGate()
+        completeOnExit(sendFirst.release, sendSecond.release, detail.release) {
+            fixture.onReviewed = { id, _, _ ->
+                if (id == secondMailId) {
+                    sendSecond.hold()
+                    throw httpError(429)
+                }
+                sendFirst.hold()
+                val sent = first.copy(status = Status.SENT)
+                fixture[id] = sent
+                GmailSendResult.Updated(sent)
+            }
+            idle { model.activateBatch(mailBatchId, reviewing = true) }
+            step { selectAndConfirmBatch(MailDraftModel.Write.Send, firstMailId, secondMailId) }
+            sendFirst.started.await()
+            fixture.beforeRead = { if (fixture.reads.last() == firstMailId) detail.hold() }
+            activate(firstMailId)
+            detail.started.await()
+            step { sendFirst.release.complete(Unit) }
+            sendSecond.started.await()
+            assertEquals(Status.SENT, statusOf(firstMailId))
+            step { detail.release.complete(Unit) }
+            idle { sendSecond.release.complete(Unit) }
+            batchResult().assertFields(sent = 1, rateLimited = true, notStarted = 1)
+            assertLocked(firstMailId, status = Status.SENT)
+        }
+    }
+
+    @Test
     fun bulkSendHandlesSentQueuedSendingDeletedAndSkippedWithoutGetStorm() = mailTest {
         val sentDraft = mailDraft("First")
         val outlook = outlookDraft("Third")
@@ -1274,6 +1310,36 @@ class MailDraftQueuedDiscardTest {
         sendCurrent(secondMailId)
         assertEquals(listOf(secondMailId), fixture.sends)
         assertEquals(Status.SENT, statusOf(secondMailId))
+    }
+
+    @Test
+    fun aDetailReadStartedBeforeConfirmationSurvivesAnEarlyStop() = mailTest {
+        idle { model.activateBatch(mailBatchId, reviewing = true) }
+        fixture.deleteFailure = { httpError(429) }
+        withHeldRead(start = { model.activate(listOf(secondMailId)) }) {
+            discardBatch(firstMailId, secondMailId).assertFields(rateLimited = true, notStarted = 2)
+        }
+        assertEquals(listOf(secondMailId), fixture.reads)
+        assertEditable(secondMailId, fixture[secondMailId])
+    }
+
+    @Test
+    fun switchingBatchesAfterClosingTheQueuedDetailKeepsTheDraftRetryable() = mailTest {
+        fixture.deleteFailure = { if (it == firstMailId) httpError(429) else null }
+        withFirstDeleteHeld {
+            activateReviewing(secondMailId)
+            assertLocked(secondMailId, noError = true)
+            deactivate(secondMailId)
+            model.closeBatchReview(mailBatchId)
+            model.deactivateBatch(mailBatchId)
+            idle { model.activateBatch(otherBatch, reviewing = true) }
+        }
+        assertNull(model.state.value[secondMailId])
+        val row = checkNotNull(model.batchMemberReviews.value[otherBatch]?.get(secondMailId))
+        assertTrue(row.canDelete)
+        idle { model.discardBatch(otherBatch, listOf(secondMailId)) }
+        assertEquals(listOf(firstMailId, secondMailId), fixture.deletes)
+        assertEquals(listOf(secondMailId), fixture.reads)
     }
 
     @Test

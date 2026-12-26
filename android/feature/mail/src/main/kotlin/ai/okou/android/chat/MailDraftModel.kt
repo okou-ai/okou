@@ -1409,7 +1409,7 @@ class MailDraftModel(
         stream: BatchReviewStream,
     ) {
         val existing = mutableBatchMemberReviews.value[batchId]?.get(memberId)
-        if (existing?.busy == true || mutable.value[memberId]?.busy == true) return
+        if (existing?.busy == true) return
         if (item.failed) {
             if (existing?.summary?.status?.isTerminal == true) return
             putBatchMemberReview(
@@ -1707,7 +1707,7 @@ class MailDraftModel(
                     service.get(id)
                 },
                 onSuccess = { draft ->
-                    acceptRead(id, draft)
+                    applyDraft(id, draft)
                     if (draft.provider.connectorSlug in changedConnectorSlugs) refresh(id)
                 },
                 onFailure = { readFailure(id, it) },
@@ -1736,7 +1736,13 @@ class MailDraftModel(
         mutableRetrying.update { if (id in it) it - id else it }
     }
 
-    private fun acceptRead(id: String, draft: MailDraft) {
+    private fun acceptWriteDraft(id: String, draft: MailDraft) {
+        // A later batch member can suspend before this draft's writer is released.
+        if (id in draftReads) cancelRead(id)
+        applyDraft(id, draft)
+    }
+
+    private fun applyDraft(id: String, draft: MailDraft) {
         val pendingWrite = unconfirmedWrites[id]
         val survivingOutlookDraft =
             pendingWrite == PendingWrite.OutlookDeleteAcknowledged &&
@@ -2048,7 +2054,7 @@ class MailDraftModel(
                 try {
                     val result = reviewedSend.review(id, draft, null, GmailAction.Read)
                     currentCoroutineContext().ensureActive()
-                    if (result != null && mutable.value[id]?.draft == draft) acceptRead(id, result)
+                    if (result != null && mutable.value[id]?.draft == draft) applyDraft(id, result)
                 } catch (error: ApiFailure) {
                     currentCoroutineContext().ensureActive()
                     readFailure(id, error, fromGmailRead = true)
@@ -2194,7 +2200,7 @@ class MailDraftModel(
                             unconfirmedWrites.remove(id)
                             val draft = item.mailDraft
                             if (draft != null) {
-                                acceptRead(id, draft)
+                                acceptWriteDraft(id, draft)
                                 suppressPendingRefresh += id
                             } else {
                                 applyBatchMemberStatus(id, MailDraftStatus.SENT)
@@ -2217,12 +2223,12 @@ class MailDraftModel(
                                     draft.status == MailDraftStatus.DRAFT
                             ) {
                                 unconfirmedWrites.remove(id)
-                                acceptRead(id, draft)
+                                acceptWriteDraft(id, draft)
                                 suppressPendingRefresh += id
                                 failed++
                             } else {
                                 if (draft != null) {
-                                    acceptRead(id, draft)
+                                    acceptWriteDraft(id, draft)
                                     suppressPendingRefresh += id
                                 } else {
                                     applyBatchMemberStatus(
@@ -2239,7 +2245,7 @@ class MailDraftModel(
                             unconfirmedWrites.remove(id)
                             val draft = item.mailDraft
                             if (draft != null) {
-                                acceptRead(id, draft)
+                                acceptWriteDraft(id, draft)
                                 suppressPendingRefresh += id
                             } else {
                                 applyBatchMemberStatus(id, MailDraftStatus.DELETED)
@@ -2426,7 +2432,7 @@ class MailDraftModel(
                 !Entry(fresh).canSend ||
                 fresh.provider == MailDraftProvider.GMAIL && fresh.gmailMessageId.isNullOrBlank()
         ) {
-            acceptRead(id, fresh)
+            acceptWriteDraft(id, fresh)
             if (effectiveStatus == MailDraftStatus.DRAFT)
                 setMemberError(batchId, id, Error.ReviewChanged)
             return MailDraftBatchSendResult(id, MailDraftBatchSendOutcome.SKIPPED)
@@ -2447,7 +2453,7 @@ class MailDraftModel(
                 MailDraftStatus.DRAFT -> {
                     if (!result.needsReconnect && result != fresh) {
                         unconfirmedWrites.remove(id)
-                        acceptRead(id, result)
+                        acceptWriteDraft(id, result)
                         setMemberError(batchId, id, Error.ReviewChanged)
                         MailDraftBatchSendOutcome.SKIPPED
                     } else MailDraftBatchSendOutcome.SENDING
@@ -2567,7 +2573,7 @@ class MailDraftModel(
                                     effectiveStatus != MailDraftStatus.DRAFT ||
                                     !Entry(fresh).canDelete
                             ) {
-                                acceptRead(id, fresh)
+                                acceptWriteDraft(id, fresh)
                                 if (effectiveStatus == MailDraftStatus.DRAFT) {
                                     setMemberError(batchId, id, Error.ReviewChanged)
                                 }
@@ -2575,7 +2581,7 @@ class MailDraftModel(
                             } else {
                                 val result =
                                     reviewedSend.review(id, fresh, batchId, GmailAction.Trash)
-                                if (result != null) acceptRead(id, result)
+                                if (result != null) acceptWriteDraft(id, result)
                                 if (result?.gmailReview == GmailReviewState.TRASHED) discarded++
                                 else skipped++
                                 stopLoop = batchReviewGeneration(batchId) != generation
@@ -2591,7 +2597,7 @@ class MailDraftModel(
                             try {
                                 val verified = permits.withPermit { service.get(id) }
                                 currentCoroutineContext().ensureActive()
-                                acceptRead(id, verified)
+                                acceptWriteDraft(id, verified)
                                 allowPendingRefresh = false
                                 when {
                                     verified.status == MailDraftStatus.DELETED -> {
@@ -2632,7 +2638,7 @@ class MailDraftModel(
                             unconfirmedWrites.remove(id)
                             val loadedDraft = mutable.value[id]?.draft
                             if (loadedDraft != null) {
-                                acceptRead(
+                                acceptWriteDraft(
                                     id,
                                     loadedDraft.copy(
                                         status = MailDraftStatus.DELETED,
@@ -2779,15 +2785,16 @@ class MailDraftModel(
     private fun beginWrites(ids: List<String>, action: Write) {
         for (id in ids) activeWrites[id] = action
         for (id in ids) {
-            mutable.value[id]?.let { put(id, it.copy(writing = action, error = null)) }
+            // Keep a first read alive for visible drafts that may never reach dispatch.
+            mutable.value[id]?.let {
+                put(id, it.copy(writing = action, error = null))
+                cancelRead(id)
+            }
             updateAllBatchMemberReviews(id) { it.copy(writing = action, error = null) }
-            cancelRead(id)
         }
     }
 
     private fun finishWrite(id: String, allowPendingRefresh: Boolean = true) {
-        // A full write response supersedes any detail read started during the write.
-        if (id in draftReads && mutable.value[id]?.draft != null) cancelRead(id)
         val unconfirmed = unconfirmedWrites[id]
         mutable.update { entries ->
             if (!drafts.isVisible(id)) entries - id
@@ -2837,7 +2844,7 @@ class MailDraftModel(
                         return@launch
                     }
                 if (fresh != reviewed) {
-                    acceptRead(id, fresh)
+                    acceptWriteDraft(id, fresh)
                     if (
                         fresh.status == MailDraftStatus.DRAFT &&
                             fresh.detailAvailable &&
@@ -2879,14 +2886,14 @@ class MailDraftModel(
                             !result.needsReconnect
                     ) {
                         unconfirmedWrites.remove(id)
-                        acceptRead(id, result)
+                        acceptWriteDraft(id, result)
                         put(id, Entry(result, Error.ReviewChanged, writing = writing))
                         return@launch
                     }
                     if (result.needsReconnect && result.status == MailDraftStatus.DRAFT) {
                         unconfirmedWrites.remove(id)
                     }
-                    acceptRead(id, result)
+                    acceptWriteDraft(id, result)
                 } else {
                     unconfirmedWrites[id] = PendingWrite.Delete
                     service.delete(id)
@@ -2896,13 +2903,13 @@ class MailDraftModel(
                         try {
                             val result = permits.withPermit { service.get(id) }
                             currentCoroutineContext().ensureActive()
-                            acceptRead(id, result)
+                            acceptWriteDraft(id, result)
                         } catch (error: ApiFailure) {
                             currentCoroutineContext().ensureActive()
                             readFailure(id, error)
                         }
                     } else {
-                        acceptRead(
+                        acceptWriteDraft(
                             id,
                             fresh.copy(status = MailDraftStatus.DELETED, detailAvailable = false),
                         )
