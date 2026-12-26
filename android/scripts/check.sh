@@ -12,15 +12,15 @@ core_test_checks=(
   :core:network:test :core:push:testDebugUnitTest :core:realtime:testDebugUnitTest
   :core:ui:testDebugUnitTest
 )
-# Balanced across three 4-core CI shards; heavier modules appear first so Gradle schedules them in Wave 1.
+# Balanced across three 4-core CI shards by test and Robolectric suite count; heavier modules appear first.
 feature_modules_shard_0=(
-  mail workflows browser banking play-updates
+  artifacts conversation mail browser
 )
 feature_modules_shard_1=(
-  chat-list conversation remote-devices updates
+  composer connectors settings updates
 )
 feature_modules_shard_2=(
-  artifacts composer settings connectors
+  remote-devices workflows chat-list play-updates banking
 )
 
 feature_test_checks=()
