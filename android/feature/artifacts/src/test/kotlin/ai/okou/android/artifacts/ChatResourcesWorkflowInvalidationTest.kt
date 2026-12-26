@@ -1,9 +1,11 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.*
+import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -513,6 +515,71 @@ class ChatResourcesWorkflowInvalidationTest {
         }
     }
 
+    @Test
+    fun leavingChatDuringWorkflow403PersistenceMarksDeniedAndFinishesCacheDelete() {
+        val deleteStarted = CompletableDeferred<Unit>()
+        val allowDelete = CompletableDeferred<Unit>()
+        val cache =
+            InMemoryResourcesCache(
+                onSaveWorkflows = { data ->
+                    if (data == null) {
+                        deleteStarted.complete(Unit)
+                        allowDelete.await()
+                    }
+                },
+            )
+        val changes = MutableSharedFlow<ArtifactCatalogChanges>()
+        try {
+            withArtifactCatalogModel(catalogChanges = changes, cache = cache) { api, model, _ ->
+                api.onPath("/api/workflows") { workflowsJson(WORKFLOW_LAUNCH to "Launch") }
+                model.relatedWorkflowIds(TEST_CHAT_PERSONAL, setOf(WORKFLOW_LAUNCH))
+                model.setActive(true, chatA)
+                model.awaitSettledResources(chatA)
+
+                api.onPath("/api/workflows") { MockResponse().setResponseCode(403) }
+                changes.emit(ArtifactCatalogChange(workflowThreads = setOf(TEST_CHAT_PERSONAL)))
+                deleteStarted.await()
+
+                // Leaving cancels workflowRefresh while 403 deletion is still in flight;
+                // active state must report denied and the sibling delete must still finish.
+                model.setActive(false)
+                runCurrent()
+                val stopped = model.observeCatalog(chatA).value.workflows
+                assertTrue(stopped.denied)
+                assertNull(stopped.confirmed)
+                assertFalse(stopped.checking)
+
+                allowDelete.complete(Unit)
+                runCurrent()
+                assertNull(cache.storedWorkflows)
+                assertEquals(2, cache.workflowWrites.size)
+                assertNull(cache.workflowWrites.last())
+            }
+        } finally {
+            allowDelete.complete(Unit)
+        }
+    }
+
+    @Test
+    fun evictDeniedCatalogsDeletesPersistedWorkflowsWhenArtifactCatalogDeletionFails() {
+        for (failure in listOf(IOException("disk full"), CancellationException("owner retired"))) {
+            val cache = InMemoryResourcesCache(onDeleteArtifactCatalog = { throw failure })
+            withArtifactCatalogModel(cache = cache) { api, model, _ ->
+                api.onPath("/api/workflows") { workflowsJson(WORKFLOW_LAUNCH to "Launch") }
+                model.relatedWorkflowIds(TEST_CHAT_PERSONAL, setOf(WORKFLOW_LAUNCH))
+                model.setActive(true, chatA)
+                model.awaitSettledResources(chatA)
+                assertNotNull(cache.storedWorkflows)
+
+                model.evictDeniedCatalogs()
+                runCurrent()
+                assertNull(cache.storedWorkflows)
+                assertEquals(2, cache.workflowWrites.size)
+                assertNull(cache.workflowWrites.last())
+            }
+        }
+    }
+
     private suspend fun TestScope.withRecreatedModel(
         api: ArtifactsTestApi,
         cache: ArtifactCatalogCache,
@@ -566,6 +633,7 @@ private fun createdChatResponse(threadId: String, title: String): MockResponse =
 private class InMemoryResourcesCache(
     private val onLoadWorkflows: (suspend () -> ConfirmedWorkflowResources?)? = null,
     private val onSaveWorkflows: (suspend (ConfirmedWorkflowResources?) -> Unit)? = null,
+    private val onDeleteArtifactCatalog: (suspend (String?) -> Unit)? = null,
 ) : ArtifactCatalogCache {
     private val catalogs = mutableMapOf<String, ConfirmedArtifactCatalog>()
     private val related = mutableMapOf<String, ConfirmedRelatedChats>()
@@ -585,6 +653,7 @@ private class InMemoryResourcesCache(
     }
 
     override suspend fun deleteArtifactCatalog(threadId: String?) {
+        onDeleteArtifactCatalog?.invoke(threadId)
         if (threadId == null) catalogs.clear() else catalogs.remove(threadId)
     }
 

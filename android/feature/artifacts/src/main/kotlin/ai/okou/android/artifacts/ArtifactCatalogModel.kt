@@ -508,12 +508,21 @@ class ArtifactCatalogModel(
                         refreshFailure = null,
                     ),
                 workflows =
-                    it.workflows.copy(
-                        checking = false,
-                        syncingStale = false,
-                        readStart = null,
-                        refreshFailure = null,
-                    ),
+                    if (
+                        workspaceWorkflowsDenied &&
+                            !workspaceCatalogDenied &&
+                            chatFailure(it.query.chatThreadId) == null &&
+                            !it.workflows.failed
+                    ) {
+                        workflowStateFor(it.query.chatThreadId, peek = true)
+                    } else {
+                        it.workflows.copy(
+                            checking = false,
+                            syncingStale = false,
+                            readStart = null,
+                            refreshFailure = null,
+                        )
+                    },
             )
         }
     }
@@ -1287,6 +1296,8 @@ class ArtifactCatalogModel(
             storeCatalog(allowUnauthorized = true) {
                 it.deleteArtifactCatalog()
                 it.deleteRelatedResources(null)
+            }
+            storeCatalog(allowUnauthorized = true) {
                 if (writeRevision == workflowRevision) {
                     it.saveWorkflowResources(null)
                 }

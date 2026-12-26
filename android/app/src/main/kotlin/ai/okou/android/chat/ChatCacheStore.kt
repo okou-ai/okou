@@ -463,9 +463,20 @@ internal constructor(
         }
 
         override suspend fun loadRelatedResources(threadId: String): ConfirmedRelatedChats? =
-            loadChatRelations(threadId)?.let {
-                ConfirmedRelatedChats(it.created, it.communicating).takeIf { related ->
-                    related.oldestConfirmation != null
+            withContext(dispatcher) {
+                readDatabase(this@Lease) { db ->
+                    val row = db.chats().relatedResources(key, threadId)
+                    if (row?.authorization != authorization) return@readDatabase null
+                    val cached =
+                        try {
+                            OkouPersistenceJson.decodeFromString<CachedChatRelations>(row.payload)
+                        } catch (_: SerializationException) {
+                            Log.w("ChatCacheStore", "Ignoring unreadable chat resource cache")
+                            return@readDatabase null
+                        }
+                    ConfirmedRelatedChats(cached.created, cached.communicating).takeIf {
+                        it.oldestConfirmation != null
+                    }
                 }
             }
 
@@ -492,26 +503,21 @@ internal constructor(
                 }
             }
 
-        private suspend fun loadChatRelations(threadId: String): CachedChatRelations? =
-            withContext(dispatcher) {
-                readDatabase(this@Lease) { db -> readChatRelations(db.chats(), threadId) }
-            }
-
-        private suspend fun readChatRelations(dao: ChatCacheDao, threadId: String) =
-            dao.relatedResources(key, threadId)
-                ?.takeIf { it.authorization == authorization }
-                ?.let {
-                    try {
-                        OkouPersistenceJson.decodeFromString<CachedChatRelations>(it.payload)
-                    } catch (_: SerializationException) {
-                        Log.w("ChatCacheStore", "Ignoring unreadable chat resource cache")
-                        null
-                    }
-                }
-
         override suspend fun saveRelatedResources(threadId: String, data: ConfirmedRelatedChats?) {
-            updateChatRelations(threadId) {
-                it.copy(created = data?.created, communicating = data?.communicating)
+            if (data == null) {
+                deleteRelatedResources(threadId)
+                return
+            }
+            withContext(dispatcher) {
+                persist(clear = { it.deleteRelatedResources(key, threadId) }, saved = {}) { dao ->
+                    val payload =
+                        OkouPersistenceJson.encodeToString(
+                            CachedChatRelations(data.created, data.communicating),
+                        )
+                    val record = ChatRelatedResourceRecord(key, threadId, authorization, payload)
+                    dao.putRelatedResources(record)
+                    true
+                }
             }
         }
 
@@ -548,25 +554,6 @@ internal constructor(
                 }
             }
         }
-
-        private suspend fun updateChatRelations(
-            threadId: String,
-            update: (CachedChatRelations) -> CachedChatRelations,
-        ) =
-            withContext(dispatcher) {
-                persist(clear = { it.deleteRelatedResources(key, threadId) }, saved = {}) { dao ->
-                    val data = update(readChatRelations(dao, threadId) ?: CachedChatRelations())
-                    dao.putRelatedResources(
-                        ChatRelatedResourceRecord(
-                            key,
-                            threadId,
-                            authorization,
-                            OkouPersistenceJson.encodeToString(data),
-                        ),
-                    )
-                    true
-                }
-            }
 
         override suspend fun deleteRelatedResources(threadId: String?) {
             withContext(dispatcher) {

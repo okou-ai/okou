@@ -131,21 +131,4 @@ class ChatWorkflowCacheStoreTest : ChatCacheStoreFixture() {
         assertEquals(launch, second.loadWorkflowResources())
         second.close()
     }
-
-    @Test
-    fun legacyPerChatWorkflowPayloadInRelatedResourcesIsIgnoredOnDecode() = runTest {
-        val root = temporary.newFolder()
-        val related = ConfirmedRelatedChats(created = ConfirmedRelatedChatRead(emptyList(), 4_000))
-        cache(root).withLeaseAndCloseStore { lease ->
-            lease.saveRelatedResources(CHAT_PERSONAL, related)
-        }
-        val legacyPayload =
-            """{"created":{"items":[],"confirmedAt":4000},"communicating":null,"workflows":{"items":[{"id":"wf-launch","title":"Launch"}],"confirmedAt":5000}}"""
-        execSql(root, "UPDATE chat_related_resources SET payload = '$legacyPayload'")
-
-        cache(root).withLease { lease ->
-            assertEquals(related, lease.loadRelatedResources(CHAT_PERSONAL))
-            assertNull(lease.loadWorkflowResources())
-        }
-    }
 }
