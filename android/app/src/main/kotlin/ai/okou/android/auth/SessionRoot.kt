@@ -128,8 +128,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -432,12 +434,7 @@ internal fun SessionRoot(
                                             fromSettings = fromSettings,
                                         )
                                         LaunchedEffect(destination) {
-                                            if (destination == null) {
-                                                settingsReturn.page = null
-                                                settingsReturn.email = false
-                                                settingsReturn.featureSwitches = false
-                                                settingsReturn.memberBalances = false
-                                            }
+                                            settingsReturn.reconcile(destination)
                                         }
                                     },
                                     conversationDebugVisibility = { visible ->
@@ -615,6 +612,12 @@ internal fun okouClerkTheme(
     )
 }
 
+private enum class ReturnTargetReadiness {
+    Ready,
+    Waiting,
+    Retired,
+}
+
 private class WorkspaceSettingsReturn(
     pageState: MutableState<SettingsDestination?>,
     emailState: MutableState<Boolean>,
@@ -625,7 +628,57 @@ private class WorkspaceSettingsReturn(
     var email by emailState
     var featureSwitches by featureSwitchesState
     var memberBalances by memberBalancesState
+
+    fun reconcile(destination: SettingsDestination?) {
+        if (destination == null) {
+            page = null
+            email = false
+            featureSwitches = false
+            memberBalances = false
+            return
+        }
+        if (
+            destination != SettingsDestination.DeveloperOptions &&
+                destination != SettingsDestination.FeatureSwitches
+        ) {
+            featureSwitches = false
+        }
+        if (
+            destination != SettingsDestination.CreditBalance &&
+                destination != SettingsDestination.MemberCreditBalances
+        ) {
+            memberBalances = false
+        }
+        if (
+            destination != SettingsDestination.Overview &&
+                destination != SettingsDestination.Account
+        ) {
+            email = false
+        }
+        val target = page
+        if (
+            target != null &&
+                destination != SettingsDestination.Overview &&
+                !destination.belongsToOverviewOrigin(target)
+        ) {
+            page = null
+        }
+    }
 }
+
+private fun SettingsDestination.belongsToOverviewOrigin(origin: SettingsDestination): Boolean =
+    when (origin) {
+        SettingsDestination.DeveloperOptions ->
+            this == SettingsDestination.DeveloperOptions ||
+                this == SettingsDestination.FeatureSwitches
+        SettingsDestination.CreditBalance ->
+            this == SettingsDestination.CreditBalance ||
+                this == SettingsDestination.MemberCreditBalances
+        SettingsDestination.OpenSourceLicenses ->
+            this == SettingsDestination.OpenSourceLicenses ||
+                this == SettingsDestination.OpenSourceLicenseDetail
+        else -> this == origin
+    }
 
 @Composable
 private fun WorkspaceSettingsContent(
@@ -674,6 +727,7 @@ private fun WorkspaceSettingsContent(
     val tools = settings?.builtInTools
     val showBuiltInTools = settings == null || tools != null
     val proactive = settings?.proactive
+    val showProactiveServices = settings == null || proactive != null
     val workspaceName =
         ready?.organization?.name ?: workspace?.name ?: stringResource(R.string.auth_workspace)
     val actionsEnabled = ready != null
@@ -686,19 +740,25 @@ private fun WorkspaceSettingsContent(
     if (interactive && settings != null) {
         WorkspaceSettingsFeedback(settings, ready?.preferences, snackbar, destination)
     }
+    val focusManager = LocalFocusManager.current
     val rowFocus = remember { SettingsDestination.entries.associateWith { FocusRequester() } }
     val emailFocus = remember { FocusRequester() }
     var focused by remember { mutableStateOf<SettingsDestination?>(null) }
+    var emailFocused by remember { mutableStateOf(false) }
+    var pageHasFocus by remember { mutableStateOf(false) }
     fun focusFor(page: SettingsDestination) =
         Modifier.focusRequester(rowFocus.getValue(page)).onFocusChanged {
             if (it.isFocused) focused = page else if (focused == page) focused = null
         }
     fun openPage(page: SettingsDestination) {
-        returnFocus.email = false
+        if (focused == page) focusManager.clearFocus()
         when (page) {
-            SettingsDestination.FeatureSwitches -> returnFocus.featureSwitches = page == focused
-            SettingsDestination.MemberCreditBalances -> returnFocus.memberBalances = page == focused
-            else -> returnFocus.page = page.takeIf { it == focused }
+            SettingsDestination.FeatureSwitches -> returnFocus.featureSwitches = true
+            SettingsDestination.MemberCreditBalances -> returnFocus.memberBalances = true
+            else -> {
+                returnFocus.email = false
+                returnFocus.page = page
+            }
         }
         open(page)
     }
@@ -716,12 +776,14 @@ private fun WorkspaceSettingsContent(
                 (developerOptionsUnavailable || (settings == null && !waitingForSettings))
         ) {
             returnFocus.featureSwitches = false
+            returnFocus.email = false
             returnFocus.page = SettingsDestination.Account
             open(SettingsDestination.Overview)
         } else if (
             destination == SettingsDestination.ModelUsage &&
                 (modelUsageUnavailable || (settings == null && !waitingForSettings))
         ) {
+            returnFocus.email = false
             returnFocus.page = SettingsDestination.ModelAccounts
             open(SettingsDestination.Overview)
         } else if (
@@ -744,38 +806,131 @@ private fun WorkspaceSettingsContent(
             SettingsDestination.FeatureSwitches -> settings != null
             else -> true
         }
-    val inputMode = LocalInputModeManager.current
-    // Back can reactivate the same settings page before its exit finishes.
-    LaunchedWhileInteractive(destination) {
-        if (destination == SettingsDestination.DeveloperOptions && returnFocus.featureSwitches) {
-            rowFocus.getValue(SettingsDestination.FeatureSwitches).restoreFocusIfKeyboard(inputMode)
-            returnFocus.featureSwitches = false
-        }
-        if (destination == SettingsDestination.CreditBalance && returnFocus.memberBalances) {
-            if (creditState?.usagePack?.value != null && creditState.showMemberCreditBalances) {
-                rowFocus
-                    .getValue(SettingsDestination.MemberCreditBalances)
-                    .restoreFocusIfKeyboard(inputMode)
-            }
-            returnFocus.memberBalances = false
-        }
-        if (destination == SettingsDestination.Overview) {
-            if (returnFocus.email) emailFocus.restoreFocusIfKeyboard(inputMode)
-            else
-                returnFocus.page?.let { page ->
-                    val rowAvailable =
-                        when (page) {
-                            SettingsDestination.BuiltInTools -> showBuiltInTools
-                            SettingsDestination.DeveloperOptions -> showDeveloperOptions
-                            SettingsDestination.ModelUsage -> showModelUsage
-                            else -> true
+    val memberBalancesRowReady =
+        hasPageContent &&
+            creditState?.usagePack?.value != null &&
+            creditState.showMemberCreditBalances
+    val memberBalancesRowRetired =
+        (!hasPageContent && !waitingForSettings) ||
+            startupReadFailed ||
+            memberBalancesUnavailable ||
+            (creditState != null &&
+                (creditState.usagePack.initialFailure ||
+                    creditState.memberCredits.initialFailure ||
+                    creditState.orgMembers.initialFailure))
+    val returnReadiness =
+        when {
+            destination == SettingsDestination.DeveloperOptions && returnFocus.featureSwitches ->
+                when {
+                    showDeveloperOptions -> ReturnTargetReadiness.Ready
+                    startupReadFailed ||
+                        developerOptionsUnavailable ||
+                        (settings == null && !waitingForSettings) -> ReturnTargetReadiness.Retired
+                    else -> ReturnTargetReadiness.Waiting
+                }
+            destination == SettingsDestination.CreditBalance && returnFocus.memberBalances ->
+                when {
+                    memberBalancesRowReady -> ReturnTargetReadiness.Ready
+                    memberBalancesRowRetired -> ReturnTargetReadiness.Retired
+                    else -> ReturnTargetReadiness.Waiting
+                }
+            destination == SettingsDestination.Overview && returnFocus.email ->
+                ReturnTargetReadiness.Ready
+            destination == SettingsDestination.Overview && returnFocus.page != null ->
+                when (returnFocus.page) {
+                    SettingsDestination.BuiltInTools ->
+                        if (showBuiltInTools) ReturnTargetReadiness.Ready
+                        else ReturnTargetReadiness.Retired
+                    SettingsDestination.ProactiveServices ->
+                        if (showProactiveServices) ReturnTargetReadiness.Ready
+                        else ReturnTargetReadiness.Retired
+                    SettingsDestination.DeveloperOptions ->
+                        when {
+                            showDeveloperOptions -> ReturnTargetReadiness.Ready
+                            startupReadFailed ||
+                                developerOptionsUnavailable ||
+                                (settings == null && !waitingForSettings) ->
+                                ReturnTargetReadiness.Retired
+                            else -> ReturnTargetReadiness.Waiting
                         }
-                    if (rowAvailable) {
-                        rowFocus.getValue(page).restoreFocusIfKeyboard(inputMode)
+                    SettingsDestination.ModelUsage ->
+                        when {
+                            showModelUsage -> ReturnTargetReadiness.Ready
+                            startupReadFailed ||
+                                modelUsageUnavailable ||
+                                (settings == null && !waitingForSettings) ->
+                                ReturnTargetReadiness.Retired
+                            else -> ReturnTargetReadiness.Waiting
+                        }
+                    SettingsDestination.CreditBalance,
+                    SettingsDestination.CreditUsage,
+                    SettingsDestination.ModelAccounts,
+                    SettingsDestination.Instructions,
+                    SettingsDestination.Account,
+                    SettingsDestination.OpenSourceLicenses -> ReturnTargetReadiness.Ready
+                    else -> ReturnTargetReadiness.Retired
+                }
+            else -> null
+        }
+    val inputMode = LocalInputModeManager.current
+    val waitingFocusedElsewhere =
+        returnReadiness == ReturnTargetReadiness.Waiting &&
+            (pageHasFocus || focused != null || emailFocused)
+    // Back can reactivate the same settings page before its exit finishes.
+    LaunchedWhileInteractive(destination, returnReadiness, waitingFocusedElsewhere) {
+        if (waitingFocusedElsewhere || returnReadiness == ReturnTargetReadiness.Retired) {
+            when (destination) {
+                SettingsDestination.DeveloperOptions -> returnFocus.featureSwitches = false
+                SettingsDestination.CreditBalance -> returnFocus.memberBalances = false
+                SettingsDestination.Overview -> {
+                    returnFocus.email = false
+                    returnFocus.page = null
+                }
+                else -> Unit
+            }
+            return@LaunchedWhileInteractive
+        }
+        if (returnReadiness != ReturnTargetReadiness.Ready) return@LaunchedWhileInteractive
+        fun restoreOrClear(requester: FocusRequester, currentlyFocused: Boolean) {
+            if (inputMode.inputMode == InputMode.Touch) {
+                if (currentlyFocused) focusManager.clearFocus()
+            } else {
+                requester.restoreFocusIfKeyboard(inputMode)
+            }
+        }
+        when (destination) {
+            SettingsDestination.DeveloperOptions -> {
+                if (returnFocus.featureSwitches) {
+                    returnFocus.featureSwitches = false
+                    restoreOrClear(
+                        rowFocus.getValue(SettingsDestination.FeatureSwitches),
+                        focused == SettingsDestination.FeatureSwitches,
+                    )
+                }
+            }
+            SettingsDestination.CreditBalance -> {
+                if (returnFocus.memberBalances) {
+                    returnFocus.memberBalances = false
+                    restoreOrClear(
+                        rowFocus.getValue(SettingsDestination.MemberCreditBalances),
+                        focused == SettingsDestination.MemberCreditBalances,
+                    )
+                }
+            }
+            SettingsDestination.Overview -> {
+                if (returnFocus.email) {
+                    returnFocus.email = false
+                    returnFocus.page = null
+                    restoreOrClear(emailFocus, emailFocused)
+                } else {
+                    val page = returnFocus.page
+                    returnFocus.page = null
+                    if (page != null) {
+                        restoreOrClear(rowFocus.getValue(page), focused == page)
                     }
                 }
-            returnFocus.email = false
-            returnFocus.page = null
+            }
+            else -> Unit
         }
     }
     if (!hasPageContent && !waitingForSettings) {
@@ -792,16 +947,18 @@ private fun WorkspaceSettingsContent(
         SettingsDestination.ModelAccounts,
         SettingsDestination.CreditBalance,
         SettingsDestination.MemberCreditBalances ->
-            WorkspaceSettingsDataPage(
-                destination = destination,
-                workspace = workspaceName,
-                model = settings,
-                viewportHeight = viewportHeight,
-                actionsEnabled = actionsEnabled,
-                startupReadFailed = startupReadFailed,
-                onOpenMemberBalances = { openPage(SettingsDestination.MemberCreditBalances) },
-                rowFocusModifier = ::focusFor,
-            )
+            Box(Modifier.fillMaxWidth().onFocusChanged { pageHasFocus = it.hasFocus }) {
+                WorkspaceSettingsDataPage(
+                    destination = destination,
+                    workspace = workspaceName,
+                    model = settings,
+                    viewportHeight = viewportHeight,
+                    actionsEnabled = actionsEnabled,
+                    startupReadFailed = startupReadFailed,
+                    onOpenMemberBalances = { openPage(SettingsDestination.MemberCreditBalances) },
+                    rowFocusModifier = ::focusFor,
+                )
+            }
         SettingsDestination.CreditUsage -> {
             val openUsageChatScope = rememberCoroutineScope()
             val openUsageChatJob = remember { arrayOfNulls<Job>(1) }
@@ -880,156 +1037,168 @@ private fun WorkspaceSettingsContent(
         SettingsDestination.Instructions -> {
             val instructionsOpen = destination == SettingsDestination.Instructions
             val preferenceModel = ready?.preferences
-            SettingsScreen(
-                profile = { SettingsProfileCard(account) },
-                appUpdates =
-                    if (appUpdates == null) null
-                    else {
-                        { appUpdates(snackbar) }
+            Column(
+                Modifier.fillMaxWidth().onFocusChanged { pageHasFocus = it.hasFocus },
+                verticalArrangement = Arrangement.spacedBy(24.dp),
+            ) {
+                SettingsScreen(
+                    profile = { SettingsProfileCard(account) },
+                    appUpdates =
+                        if (appUpdates == null) null
+                        else {
+                            { appUpdates(snackbar) }
+                        },
+                    notifications = notifications,
+                    workspacePreferences = {
+                        MemberPreferencesSettings(preferenceModel, state.cachedPreferences)
+                        if (state.stage == SessionStage.Unavailable && !state.working) {
+                            SettingsDetailStatus(stringResource(R.string.auth_unavailable))
+                        }
                     },
-                notifications = notifications,
-                workspacePreferences = {
-                    MemberPreferencesSettings(preferenceModel, state.cachedPreferences)
-                    if (state.stage == SessionStage.Unavailable && !state.working) {
-                        SettingsDetailStatus(stringResource(R.string.auth_unavailable))
-                    }
-                },
-                workspace = {
-                    WorkspaceSettings(
-                        workspaceId,
-                        workspace,
-                        state,
-                        switchWorkspace,
-                        joinWorkspace,
-                        createWorkspace,
-                        refreshWorkspaceChooser,
-                    ) {
-                        WorkspaceCardDivider()
-                        SettingsRow(
-                            stringResource(SettingsR.string.settings_credit_balance),
-                            leading = { WorkspaceCardIcon(R.drawable.ic_paid) },
-                            modifier = focusFor(SettingsDestination.CreditBalance),
-                            onClick = { openPage(SettingsDestination.CreditBalance) },
-                        )
-                        WorkspaceCardDivider()
-                        SettingsRow(
-                            stringResource(UiR.string.okou_credit_usage),
-                            leading = { WorkspaceCardIcon(UiR.drawable.okou_ic_history) },
-                            modifier = focusFor(SettingsDestination.CreditUsage),
-                            onClick = { openPage(SettingsDestination.CreditUsage) },
-                        )
-                        WorkspaceCardDivider()
-                        OpenOnWebRow(snackbar)
-                    }
-                },
-                models = {
-                    DefaultModelSetting(
-                        ready?.settings?.defaultModel,
-                        snackbar,
-                        onFeedbackInOverlay,
-                        fallbackFocus = rowFocus.getValue(SettingsDestination.ModelAccounts),
-                    )
-                    SettingsRow(
-                        stringResource(SettingsR.string.settings_model_accounts),
-                        leading = { SettingsIcon(UiR.drawable.okou_ic_cpu) },
-                        modifier = focusFor(SettingsDestination.ModelAccounts),
-                        onClick = { openPage(SettingsDestination.ModelAccounts) },
-                    )
-                    if (showModelUsage) {
-                        SettingsDivider()
-                        SettingsRow(
-                            stringResource(SettingsR.string.settings_model_usage),
-                            leading = { SettingsIcon(UiR.drawable.okou_ic_monitoring) },
-                            modifier = focusFor(SettingsDestination.ModelUsage),
-                            onClick = { openPage(SettingsDestination.ModelUsage) },
-                        )
-                    }
-                },
-                tools =
-                    if (showBuiltInTools) {
-                        {
+                    workspace = {
+                        WorkspaceSettings(
+                            workspaceId,
+                            workspace,
+                            state,
+                            switchWorkspace,
+                            joinWorkspace,
+                            createWorkspace,
+                            refreshWorkspaceChooser,
+                        ) {
+                            WorkspaceCardDivider()
                             SettingsRow(
-                                stringResource(SettingsR.string.settings_built_in_tools),
-                                leading = { SettingsIcon(R.drawable.ic_home_repair_service) },
-                                modifier = focusFor(SettingsDestination.BuiltInTools),
-                                onClick = { openPage(SettingsDestination.BuiltInTools) },
+                                stringResource(SettingsR.string.settings_credit_balance),
+                                leading = { WorkspaceCardIcon(R.drawable.ic_paid) },
+                                modifier = focusFor(SettingsDestination.CreditBalance),
+                                onClick = { openPage(SettingsDestination.CreditBalance) },
                             )
+                            WorkspaceCardDivider()
+                            SettingsRow(
+                                stringResource(UiR.string.okou_credit_usage),
+                                leading = { WorkspaceCardIcon(UiR.drawable.okou_ic_history) },
+                                modifier = focusFor(SettingsDestination.CreditUsage),
+                                onClick = { openPage(SettingsDestination.CreditUsage) },
+                            )
+                            WorkspaceCardDivider()
+                            OpenOnWebRow(snackbar)
                         }
-                    } else null,
-                myOkou = {
-                    InstructionsSetting(instructionsOpen, true) {
-                        open(SettingsDestination.Instructions)
-                    }
-                    if (settings == null || settings.proactive != null) {
-                        SettingsDivider()
-                        SettingsRow(
-                            stringResource(SettingsR.string.settings_proactive_services),
-                            leading = { SettingsIcon(UiR.drawable.okou_ic_auto_awesome) },
-                            modifier = focusFor(SettingsDestination.ProactiveServices),
-                            onClick = { openPage(SettingsDestination.ProactiveServices) },
+                    },
+                    models = {
+                        DefaultModelSetting(
+                            ready?.settings?.defaultModel,
+                            snackbar,
+                            onFeedbackInOverlay,
+                            fallbackFocus = rowFocus.getValue(SettingsDestination.ModelAccounts),
                         )
-                    }
-                },
-                account = {
-                    SettingsSection(stringResource(UiR.string.settings_account)) {
-                        SettingsGroup {
-                            SettingsRow(
-                                stringResource(SettingsR.string.settings_account_security),
-                                leading = { SettingsIcon(R.drawable.ic_account_circle) },
-                                modifier = focusFor(SettingsDestination.Account),
-                                supportingText = account?.email,
-                                onClick = { openPage(SettingsDestination.Account) },
-                            )
+                        SettingsRow(
+                            stringResource(SettingsR.string.settings_model_accounts),
+                            leading = { SettingsIcon(UiR.drawable.okou_ic_cpu) },
+                            modifier = focusFor(SettingsDestination.ModelAccounts),
+                            onClick = { openPage(SettingsDestination.ModelAccounts) },
+                        )
+                        if (showModelUsage) {
                             SettingsDivider()
-                            EmailSubscriptionSetting(
-                                settings?.emailSubscription,
-                                modifier = Modifier.focusRequester(emailFocus),
-                                actionsEnabled = actionsEnabled,
-                                startupReadFailed = startupReadFailed,
-                            ) { restoreEmailFocus ->
-                                returnFocus.page = null
-                                returnFocus.email = restoreEmailFocus
-                                open(SettingsDestination.Account)
-                            }
-                            SettingsDivider()
-                            SignOutRow(signOut)
-                        }
-                        if (state.entryFailure == SessionEntryFailure.SignOut) {
-                            // The tapped row ends the page, so its answer lands under the fold.
-                            // Settings opened later, from its top, keeps its place.
-                            val reveal = remember { BringIntoViewRequester() }
-                            LaunchedEffect(reveal) {
-                                withFrameNanos {}
-                                if (scroll.value > 0) reveal.bringIntoView()
-                            }
-                            SignOutFailure(
-                                Modifier.bringIntoViewRequester(reveal)
-                                    .padding(horizontal = OkouListDefaults.RowEdge),
-                            )
-                        }
-                    }
-                },
-                developerOptions =
-                    if (showDeveloperOptions) {
-                        {
                             SettingsRow(
-                                stringResource(SettingsR.string.settings_developer_options),
-                                leading = { SettingsIcon(UiR.drawable.okou_ic_code) },
-                                modifier = focusFor(SettingsDestination.DeveloperOptions),
-                                onClick = { openPage(SettingsDestination.DeveloperOptions) },
+                                stringResource(SettingsR.string.settings_model_usage),
+                                leading = { SettingsIcon(UiR.drawable.okou_ic_monitoring) },
+                                modifier = focusFor(SettingsDestination.ModelUsage),
+                                onClick = { openPage(SettingsDestination.ModelUsage) },
                             )
                         }
-                    } else null,
-                support = { SettingsSupportRows(snackbar) },
-                about = {
-                    SettingsRow(
-                        stringResource(SettingsR.string.settings_open_source_licenses),
-                        leading = { SettingsIcon(UiR.drawable.okou_ic_description) },
-                        modifier = focusFor(SettingsDestination.OpenSourceLicenses),
-                        onClick = { openPage(SettingsDestination.OpenSourceLicenses) },
-                    )
-                },
-            )
+                    },
+                    tools =
+                        if (showBuiltInTools) {
+                            {
+                                SettingsRow(
+                                    stringResource(SettingsR.string.settings_built_in_tools),
+                                    leading = { SettingsIcon(R.drawable.ic_home_repair_service) },
+                                    modifier = focusFor(SettingsDestination.BuiltInTools),
+                                    onClick = { openPage(SettingsDestination.BuiltInTools) },
+                                )
+                            }
+                        } else null,
+                    myOkou = {
+                        SettingsRow(
+                            stringResource(SettingsR.string.instructions_title),
+                            leading = { SettingsIcon(R.drawable.ic_edit) },
+                            modifier = focusFor(SettingsDestination.Instructions),
+                            onClick = { openPage(SettingsDestination.Instructions) },
+                        )
+                        if (showProactiveServices) {
+                            SettingsDivider()
+                            SettingsRow(
+                                stringResource(SettingsR.string.settings_proactive_services),
+                                leading = { SettingsIcon(UiR.drawable.okou_ic_auto_awesome) },
+                                modifier = focusFor(SettingsDestination.ProactiveServices),
+                                onClick = { openPage(SettingsDestination.ProactiveServices) },
+                            )
+                        }
+                    },
+                    account = {
+                        SettingsSection(stringResource(UiR.string.settings_account)) {
+                            SettingsGroup {
+                                SettingsRow(
+                                    stringResource(SettingsR.string.settings_account_security),
+                                    leading = { SettingsIcon(R.drawable.ic_account_circle) },
+                                    modifier = focusFor(SettingsDestination.Account),
+                                    supportingText = account?.email,
+                                    onClick = { openPage(SettingsDestination.Account) },
+                                )
+                                SettingsDivider()
+                                EmailSubscriptionSetting(
+                                    settings?.emailSubscription,
+                                    modifier =
+                                        Modifier.focusRequester(emailFocus).onFocusChanged {
+                                            emailFocused = it.isFocused
+                                        },
+                                    actionsEnabled = actionsEnabled,
+                                    startupReadFailed = startupReadFailed,
+                                ) {
+                                    if (emailFocused) focusManager.clearFocus()
+                                    returnFocus.page = null
+                                    returnFocus.email = true
+                                    open(SettingsDestination.Account)
+                                }
+                                SettingsDivider()
+                                SignOutRow(signOut)
+                            }
+                            if (state.entryFailure == SessionEntryFailure.SignOut) {
+                                // The tapped row ends the page, so its answer lands under the fold.
+                                // Settings opened later, from its top, keeps its place.
+                                val reveal = remember { BringIntoViewRequester() }
+                                LaunchedEffect(reveal) {
+                                    withFrameNanos {}
+                                    if (scroll.value > 0) reveal.bringIntoView()
+                                }
+                                SignOutFailure(
+                                    Modifier.bringIntoViewRequester(reveal)
+                                        .padding(horizontal = OkouListDefaults.RowEdge),
+                                )
+                            }
+                        }
+                    },
+                    developerOptions =
+                        if (showDeveloperOptions) {
+                            {
+                                SettingsRow(
+                                    stringResource(SettingsR.string.settings_developer_options),
+                                    leading = { SettingsIcon(UiR.drawable.okou_ic_code) },
+                                    modifier = focusFor(SettingsDestination.DeveloperOptions),
+                                    onClick = { openPage(SettingsDestination.DeveloperOptions) },
+                                )
+                            }
+                        } else null,
+                    support = { SettingsSupportRows(snackbar) },
+                    about = {
+                        SettingsRow(
+                            stringResource(SettingsR.string.settings_open_source_licenses),
+                            leading = { SettingsIcon(UiR.drawable.okou_ic_description) },
+                            modifier = focusFor(SettingsDestination.OpenSourceLicenses),
+                            onClick = { openPage(SettingsDestination.OpenSourceLicenses) },
+                        )
+                    },
+                )
+            }
             if (instructionsOpen) {
                 PersonalInstructionsSettings(
                     entries?.instructions,
@@ -1057,9 +1226,17 @@ private fun WorkspaceStartupRecovery(signOut: () -> Unit, signOutFailed: Boolean
             stringResource(R.string.auth_unavailable),
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
-        SettingsTrigger(content = { dismiss -> SignOutConfirmation(dismiss, signOut) }) {
-            modifier,
-            open ->
+        SettingsTrigger(
+            content = { dismiss ->
+                SignOutConfirmation(
+                    dismiss = dismiss,
+                    signOut = {
+                        dismiss.withoutFocusReturn()
+                        signOut()
+                    },
+                )
+            },
+        ) { modifier, open ->
             OkouActionButton(
                 label = stringResource(R.string.auth_sign_out),
                 onClick = open,
@@ -1166,40 +1343,20 @@ private fun WorkspaceCardDivider() {
     SettingsDivider(startInset = OkouListDefaults.DividerInsetWithAccount)
 }
 
-@Composable
-private fun InstructionsSetting(
-    instructionsOpen: Boolean,
-    enabled: Boolean,
-    openInstructions: () -> Unit,
-) {
-    val inputMode = LocalInputModeManager.current
-    val instructionsFocus = remember { FocusRequester() }
-    var focused by remember { mutableStateOf(false) }
-    var restoreFocus by rememberSavedBoolean()
-    LaunchedWhenInteractive(instructionsOpen, enabled, restoreFocus) {
-        if (!instructionsOpen && restoreFocus && enabled) {
-            restoreFocus = false
-            instructionsFocus.restoreFocusIfKeyboard(inputMode)
-        }
-    }
-    SettingsRow(
-        stringResource(SettingsR.string.instructions_title),
-        leading = { SettingsIcon(R.drawable.ic_edit) },
-        modifier =
-            Modifier.focusRequester(instructionsFocus).onFocusChanged { focused = it.isFocused },
-        enabled = enabled,
-        onClick = {
-            restoreFocus = focused
-            openInstructions()
-        },
-    )
-}
-
 /** iOS draws the last row of Settings, icon and title, in the destructive colour. */
 @Composable
 private fun SignOutRow(signOut: () -> Unit) {
-    SettingsTrigger(content = { dismiss -> SignOutConfirmation(dismiss, signOut) }) { modifier, open
-        ->
+    SettingsTrigger(
+        content = { dismiss ->
+            SignOutConfirmation(
+                dismiss = dismiss,
+                signOut = {
+                    dismiss.withoutFocusReturn()
+                    signOut()
+                },
+            )
+        },
+    ) { modifier, open ->
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.error) {
             SettingsRow(
                 stringResource(R.string.auth_sign_out),

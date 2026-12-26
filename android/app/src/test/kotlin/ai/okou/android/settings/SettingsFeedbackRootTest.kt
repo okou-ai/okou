@@ -157,7 +157,10 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
         val row = text("Email updates").performScrollTo()
         row.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
         awaitClick("Check your account email")
-        awaitLabel("Close profile").assertIsDisplayed().clickAndExpect { row.assertIsFocused() }
+        awaitLabel("Close profile").assertIsDisplayed().clickAndExpect {
+            row.assertIsFocused()
+            text("Account and security").assertIsNotFocused()
+        }
     }
 
     @Test

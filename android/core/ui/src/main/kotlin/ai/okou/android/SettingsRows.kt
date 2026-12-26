@@ -42,8 +42,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -55,6 +57,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.disabled
@@ -368,7 +371,7 @@ fun SettingsPickerRow(
         visible = visible,
         fallbackFocus = fallbackFocus,
         awaitFallbackFocus = awaitFallbackFocus,
-        content = sheet,
+        content = { dismiss -> sheet(dismiss) },
     ) { triggerModifier, open ->
         SettingsRow(
             title,
@@ -384,6 +387,14 @@ fun SettingsPickerRow(
 
 private class PendingFallbackFocus(var inputMode: InputMode? = null)
 
+@Stable
+class SettingsTriggerDismiss internal constructor(private val close: (Boolean) -> Unit) :
+    () -> Unit {
+    override fun invoke() = close(true)
+
+    fun withoutFocusReturn() = close(false)
+}
+
 @Composable
 fun SettingsTrigger(
     enabled: Boolean = true,
@@ -392,7 +403,7 @@ fun SettingsTrigger(
     awaitFallbackFocus: Boolean = false,
     keepOpenWhenHidden: Boolean = false,
     dismissToken: Int = 0,
-    content: @Composable (dismiss: () -> Unit) -> Unit,
+    content: @Composable (dismiss: SettingsTriggerDismiss) -> Unit,
     trigger: @Composable (Modifier, open: () -> Unit) -> Unit,
 ) {
     SettingsMenuTrigger(
@@ -416,28 +427,32 @@ fun SettingsMenuTrigger(
     keepOpenWhenHidden: Boolean = false,
     dismissToken: Int = 0,
     holdFocusReturn: Boolean = false,
-    menu: @Composable (expanded: Boolean, dismiss: () -> Unit) -> Unit,
+    menu: @Composable (expanded: Boolean, dismiss: SettingsTriggerDismiss) -> Unit,
     trigger: @Composable (Modifier, open: () -> Unit) -> Unit,
 ) {
     var open by rememberSavedBoolean()
     var focused by remember { mutableStateOf(false) }
     var restoreFocus by rememberSavedBoolean()
+    var handledDismissToken by remember { mutableIntStateOf(0) }
     val pendingFallback = remember { PendingFallbackFocus() }
-    val restoreInputMode = remember { PendingFallbackFocus() }
     val focus = remember { FocusRequester() }
-    val inputMode = LocalInputModeManager.current.inputMode
+    val focusManager = LocalFocusManager.current
+    val inputModeManager = LocalInputModeManager.current
+    val inputMode = inputModeManager.inputMode
+    val dismissPending = dismissToken > 0 && dismissToken != handledDismissToken
     LaunchedEffect(dismissToken) {
+        handledDismissToken = dismissToken
         if (dismissToken > 0) {
             open = false
             restoreFocus = false
             pendingFallback.inputMode = null
-            restoreInputMode.inputMode = null
         }
     }
     val showContent = open && enabled && (visible || keepOpenWhenHidden)
     // Latch return focus before Compose removes the trigger from focus traversal.
     val triggerUnavailable = !visible || (!enabled && (fallbackFocus != null || awaitFallbackFocus))
-    val triggerHadFocus = triggerUnavailable && (focused || restoreFocus)
+    val triggerHadFocus =
+        triggerUnavailable && (focused || (restoreFocus && inputMode == InputMode.Keyboard))
     SideEffect {
         if (
             (pendingFallback.inputMode != null && pendingFallback.inputMode != inputMode) ||
@@ -448,6 +463,7 @@ fun SettingsMenuTrigger(
             triggerUnavailable &&
                 !showContent &&
                 triggerHadFocus &&
+                inputMode == InputMode.Keyboard &&
                 pendingFallback.inputMode == null
         ) {
             pendingFallback.inputMode = inputMode
@@ -456,14 +472,23 @@ fun SettingsMenuTrigger(
     if (visible) {
         trigger(Modifier.focusRequester(focus).onFocusChanged { focused = it.isFocused }) {
             if (enabled) {
-                restoreFocus = focused
-                restoreInputMode.inputMode = if (focused) inputMode else null
+                if (focused) focusManager.clearFocus()
+                restoreFocus = true
                 open = true
             }
         }
     }
+    val dismiss = remember {
+        SettingsTriggerDismiss { restore ->
+            open = false
+            if (!restore) {
+                restoreFocus = false
+                pendingFallback.inputMode = null
+            }
+        }
+    }
     val activated = rememberDestinationActivated(showContent)
-    menu(showContent && LocalDestinationInteractive.current && activated) { open = false }
+    menu(showContent && LocalDestinationInteractive.current && activated, dismiss)
     LaunchedWhenInteractive(
         open,
         enabled,
@@ -474,18 +499,21 @@ fun SettingsMenuTrigger(
         inputMode,
         restoreFocus,
         holdFocusReturn,
+        dismissPending,
     ) {
+        if (dismissPending) return@LaunchedWhenInteractive
         if (triggerUnavailable && !showContent) {
             open = false
             restoreFocus = false
-            restoreInputMode.inputMode = null
-            val waitingMode = pendingFallback.inputMode ?: inputMode.takeIf { triggerHadFocus }
+            val waitingMode =
+                pendingFallback.inputMode
+                    ?: inputMode.takeIf { triggerHadFocus && it == InputMode.Keyboard }
             if (waitingMode == null) return@LaunchedWhenInteractive
             if (waitingMode != inputMode) {
                 pendingFallback.inputMode = null
             } else if (fallbackFocus != null) {
                 pendingFallback.inputMode = null
-                fallbackFocus.requestFocus()
+                fallbackFocus.restoreFocusIfKeyboard(inputModeManager)
             } else {
                 pendingFallback.inputMode = if (awaitFallbackFocus) waitingMode else null
             }
@@ -495,20 +523,19 @@ fun SettingsMenuTrigger(
             }
             val resumeOrigin = pendingFallback.inputMode == inputMode
             pendingFallback.inputMode = null
-            val shouldRestore = restoreFocus || resumeOrigin
             if (holdFocusReturn) {
                 if (resumeOrigin) {
                     restoreFocus = true
-                    restoreInputMode.inputMode = inputMode
                 }
-            } else if (!open && enabled && shouldRestore) {
-                val expectedMode = restoreInputMode.inputMode
+            } else if (!open && enabled && (restoreFocus || resumeOrigin)) {
                 restoreFocus = false
-                restoreInputMode.inputMode = null
-                if (expectedMode == null || expectedMode == inputMode) focus.requestFocus()
+                if (inputMode == InputMode.Touch) {
+                    if (focused) focusManager.clearFocus()
+                } else {
+                    focus.restoreFocusIfKeyboard(inputModeManager)
+                }
             } else if (resumeOrigin) {
                 restoreFocus = true
-                restoreInputMode.inputMode = inputMode
             }
         }
     }
