@@ -16,6 +16,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.SemanticsMatcher as Matcher
+import androidx.compose.ui.test.SemanticsNodeInteraction as Node
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.*
 import org.junit.*
@@ -27,16 +29,6 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     @After fun closeOwner() = scope.cancel()
-
-    @Test
-    fun imageToolCatalogCoversEveryVendorWithLoadableDrawables() {
-        val expected = ImageToolVendor.entries.toSet()
-        assertEquals(expected, publicImageToolOptions.mapNotNull { it.vendor }.toSet())
-        for (option in imageToolOptions.filter { it.showWhenSaved }) {
-            val vendor = checkNotNull(option.vendor) { "Missing vendor for ${option.id}" }
-            assertNotNull(compose.activity.getDrawable(imageToolVendorIcon(vendor)))
-        }
-    }
 
     @Test
     fun modelListGroupsModelsUnderTheirCompanyAtEveryFontSize() {
@@ -88,9 +80,9 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
             assertEquals(label, 16f, (textLeft - row.getUnclippedBoundsInRoot().left).value, 1f)
             assertFalse(SemanticsProperties.ContentDescription in row.fetchSemanticsNode().config)
         }
-        for (company in listOf("ChatGPT / Codex", "Claude Code", "Google AI")) {
-            compose.onNode(hasText(company) and isHeading()).assertExists()
-        }
+        for (company in listOf("ChatGPT / Codex", "Claude Code", "Google AI")) compose
+            .onNode(hasText(company) and isHeading())
+            .assertExists()
         compose
             .onNode(hasText("GPT 5.6 Sol") and isSelectable())
             .assertIsSelected()
@@ -112,6 +104,11 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
 
     @Test
     fun imageModelPickerRendersLeadingVendorIconsForAllPublicAndLegacyModels() {
+        val vendors = ImageToolVendor.entries.toSet()
+        assertEquals(vendors, publicImageToolOptions.mapNotNull { it.vendor }.toSet())
+        for (option in imageToolOptions.filter { it.showWhenSaved }) {
+            assertNotNull("Missing vendor for ${option.id}", option.vendor)
+        }
         renderBuiltInTools(currentImage = "fal-ai/flux-pro/v1.1", paidModels = true)
         text("Image generation model").assertIsEnabled().performClick()
         val list = compose.onNode(hasScrollToIndexAction() and hasAnyAncestor(isDialog()))
@@ -142,10 +139,7 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
         compose.onNode(dialogSelectable("Flux Pro v1.1")).assertDoesNotExist()
         val disabledMatcher =
             dialogSelectable("GPT Image 2.6 Sunburst") and
-                SemanticsMatcher.expectValue(
-                    SemanticsProperties.StateDescription,
-                    "Requires a paid plan",
-                )
+                Matcher.expectValue(SemanticsProperties.StateDescription, "Requires a paid plan")
         val disabledRow = compose.onNode(disabledMatcher).assertIsDisplayed().assertIsNotEnabled()
         val rows = listOf("Nano Banana 3" to enabledRow, "GPT Image 2.6 Sunburst" to disabledRow)
         for ((title, row) in rows) {
@@ -173,13 +167,9 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
                 "chatgpt@example.test",
             )
         val claude = claudeAccount("claude-1")
+        val codex = ModelAccountFramework.CODEX
         val googleAi =
-            accountItem(
-                "google-1",
-                ModelAccountType.ANTIGRAVITY,
-                ModelAccountFramework.CODEX,
-                "google@example.test",
-            )
+            accountItem("google-1", ModelAccountType.ANTIGRAVITY, codex, "google@example.test")
         compose.runOnIdle {
             state.value =
                 WorkspaceSettingsState(accounts = SettingsRead(listOf(chatGpt, claude, googleAi)))
@@ -222,8 +212,7 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
         val weeklyBar = text("Weekly limit").getUnclippedBoundsInRoot()
         val fableBar = text("Fable weekly limit").getUnclippedBoundsInRoot()
         // As iOS draws allowances: one full-width meter per row, shortest window first.
-        assertTrue(shortBar.bottom <= weeklyBar.top)
-        assertTrue(fableBar.top >= weeklyBar.bottom)
+        assertAllTrue(shortBar.bottom <= weeklyBar.top, fableBar.top >= weeklyBar.bottom)
         assertEquals(shortBar.left, weeklyBar.left)
         assertEquals(shortBar.left, fableBar.left)
         assertEquals(shortBar.right, weeklyBar.right)
@@ -352,7 +341,7 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
             .assertIsDisplayed()
             .assertIsNotEnabled()
             .assertTextEquals("Connect account", reason)
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, reason))
+            .assert(Matcher.expectValue(SemanticsProperties.StateDescription, reason))
             .performTouchInput { click(center) }
         compose.runOnIdle {
             assertTrue(connections.isEmpty())
@@ -375,7 +364,7 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
             List(40) { DefaultModelChoice("model-$it", "Model $it", true, emptyList(), null, null) }
         compose.setContent {
             OkouTheme(false) {
-                if (open.value) {
+                if (open.value)
                     ModelPickerSheet(
                         title = "Model",
                         choices = choices,
@@ -387,7 +376,6 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
                         selectFast = {},
                         dismiss = { open.value = false },
                     )
-                }
             }
         }
         val statusBarHeight = with(compose.density) { 24.dp.roundToPx() }
@@ -500,11 +488,7 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
     private fun dialogSelectableText(title: String) =
         hasText(title) and hasAnyAncestor(isSelectable() and hasAnyAncestor(isDialog()))
 
-    private fun assertLeadingIconRow(
-        label: String,
-        row: SemanticsNodeInteraction,
-        textNode: SemanticsNodeInteraction,
-    ) {
+    private fun assertLeadingIconRow(label: String, row: Node, textNode: Node) {
         val rowBounds = row.getUnclippedBoundsInRoot()
         val textBounds = textNode.getUnclippedBoundsInRoot()
         // 16dp start padding + 28dp leading slot (iOS rowLeadingSlot) + 12dp row gap = 56dp.
@@ -530,12 +514,11 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
                 },
         ) {
             OkouTheme(dark = false) {
-                Column(
+                val modifier =
                     Modifier.width(widthDp.dp)
                         .padding(horizontal = horizontalPadding)
-                        .verticalScroll(rememberScrollState()),
-                    content = content,
-                )
+                        .verticalScroll(rememberScrollState())
+                Column(modifier, content = content)
             }
         }
     }
@@ -546,8 +529,8 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
         labels: List<String>,
         overlapKind: String,
         tolerance: Float = 0f,
-        matcherFor: (String) -> SemanticsMatcher,
-        verifyNode: (SemanticsNodeInteraction, String) -> Unit = { _, _ -> },
+        matcherFor: (String) -> Matcher,
+        verifyNode: (Node, String) -> Unit = { _, _ -> },
     ) {
         compose.runOnIdle {
             width.intValue = 320

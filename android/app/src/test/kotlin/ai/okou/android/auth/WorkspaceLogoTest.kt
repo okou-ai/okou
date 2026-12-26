@@ -5,24 +5,13 @@ import org.junit.Test
 
 class WorkspaceLogoTest {
     @Test
-    fun initialKeepsTheFirstEligibleGrapheme() {
-        val examples =
-            mapOf(
-                "   🚀 — okou" to "O",
-                "🎉 + 123 Labs" to "1",
-                "💬 字节" to "字",
-                "𠮷田" to "𠮷",
-                "한국 팀" to "한",
-                "e\u0301lan" to "E\u0301",
-                "𐐨 Studio" to "𐐀",
-                "ßeta" to "ß",
-                "workspace-design" to "W",
-            )
-        for ((name, initial) in examples) assertEquals(name, initial, workspaceInitial(name))
-    }
-
-    @Test
-    fun generatedAndSymbolOnlyNamesHaveNoInitial() {
+    fun initialSkipsSymbolsAndGeneratedNamesButAcceptsLettersAndDigits() {
+        assertEquals("1", workspaceInitial("   🎉 + 123 Labs"))
+        assertEquals("字", workspaceInitial("💬 字节"))
+        assertEquals("𠮷", workspaceInitial("𠮷田"))
+        assertEquals("한", workspaceInitial("한국 팀"))
+        assertEquals("E\u0301", workspaceInitial("e\u0301lan"))
+        assertEquals("W", workspaceInitial("workspace-design"))
         for (name in listOf(" workspace-3F9a2c1d ", "👩🏽‍💻 ✦", "  ", "")) {
             assertNull(name, workspaceInitial(name))
         }

@@ -3,6 +3,8 @@ package ai.okou.android
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.chat.*
 import ai.okou.android.connectors.*
+import ai.okou.android.connectors.ConnectorAuthGrantKind as AuthGrantKind
+import ai.okou.android.connectors.ConnectorAuthMethod as AuthMethod
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.listsandrows.OkouCheckRow
 import ai.okou.android.designsystem.foundations.OkouLightColors
@@ -21,6 +23,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.SemanticsMatcher as Matcher
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
@@ -28,7 +31,6 @@ import androidx.lifecycle.*
 import androidx.lifecycle.viewmodel.*
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
-import kotlin.math.abs
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -106,10 +108,9 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
             val bodyHeight = tag("confirm_body").getBoundsInRoot().height
             val twoLinesDp =
                 with(compose.density) { OkouTypography.bodyMedium.lineHeight.toDp() * 2 }
-            assertTrue(
-                "Confirmation visible body height $bodyHeight must fit two readable lines ($twoLinesDp)",
-                bodyHeight >= twoLinesDp - 1.dp,
-            )
+            val message =
+                "Confirmation visible body height $bodyHeight must fit two readable lines ($twoLinesDp)"
+            assertTrue(message, bodyHeight >= twoLinesDp - 1.dp)
             text("Disconnect").scrollAndAssertDisplayed().performClick()
             compose.runOnIdle { assertTrue(confirmed) }
         }
@@ -170,8 +171,7 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
                         WorkspaceHubStandalone(WorkspaceSearchType.Connectors, connectors = model)
                     }
                     waitAny(hasText("Google Calendar"))
-                    tag("connector-$CONNECTOR_CALENDAR").performClick()
-                    waitAny(hasText("工作日历"))
+                    tag("connector-$CONNECTOR_CALENDAR").clickAndExpect { waitAny(hasText("工作日历")) }
                     text("工作日历").performClick()
                     awaitAnyMatch(hasText("Rename") and isEnabled()).performClick()
                     val input = tag("connector-input")
@@ -179,22 +179,19 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
                     save.assertIsNotEnabled()
                     input.performImeAction()
                     save.assertIsNotEnabled()
-                    input.performTextReplacement("Submitted calendar")
-                    save.assertIsEnabled()
+                    input.replaceTextAndExpect("Submitted calendar") { save.assertIsEnabled() }
                     input.performImeAction()
                     compose.waitUntil(10_000) { fixture.renameRequests.get() == 1 }
                     text("Saving…").assertIsNotEnabled()
                     input.performTextReplacement("工作日历")
                     input.performTextInputSelection(TextRange(0, 2))
-                    releaseRename.countDown()
-                    waitAny(hasText("Save"))
+                    releaseRename.signalAndAwait { waitAny(hasText("Save")) }
                     input
                         .assertTextContains("工作日历")
                         .assertIsFocused()
                         .assertSelection(TextRange(0, 2))
                     save.assertIsEnabled()
-                    input.performTextReplacement("Submitted calendar")
-                    save.assertIsNotEnabled()
+                    input.replaceTextAndExpect("Submitted calendar") { save.assertIsNotEnabled() }
                 }
             } finally {
                 compose.runOnUiThread { store.clear() }
@@ -209,16 +206,8 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
                 ConnectorServiceDetail(
                     ConnectorEntry("sample", "Sample", "Sample service", null, null, null),
                     listOf(
-                        ConnectorAuthMethod(
-                            "oauth",
-                            "OAuth sign-in",
-                            grantKind = ConnectorAuthGrantKind.AuthCode,
-                        ),
-                        ConnectorAuthMethod(
-                            "token",
-                            "API key",
-                            grantKind = ConnectorAuthGrantKind.None,
-                        ),
+                        AuthMethod("oauth", "OAuth sign-in", grantKind = AuthGrantKind.AuthCode),
+                        AuthMethod("token", "API key", grantKind = AuthGrantKind.None),
                     ),
                     hasPermissions = false,
                 )
@@ -241,8 +230,7 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
             apiKey.assertHeightIsAtLeast(56.dp).assertRadioButton(selected = false)
             // As on iOS the chosen row has no fill: the radio alone carries the choice.
             assertSameRowGround(oauth, apiKey)
-            apiKey.performClick()
-            apiKey.assertIsSelected()
+            apiKey.clickAndExpect { apiKey.assertIsSelected() }
             oauth.assertIsNotSelected()
             assertSameRowGround(apiKey, oauth)
         }
@@ -338,9 +326,7 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
                 checkSlot.any { x ->
                     (0 until standbyPixels.height).any { y ->
                         val actual = standbyPixels[x, y]
-                        abs(colors.primary.red - actual.red) <= COLOR_TOLERANCE &&
-                            abs(colors.primary.green - actual.green) <= COLOR_TOLERANCE &&
-                            abs(colors.primary.blue - actual.blue) <= COLOR_TOLERANCE
+                        isRgbClose(actual, colors.primary, COLOR_TOLERANCE)
                     }
                 },
             )
@@ -370,11 +356,10 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
                 .assertIsNotEnabled()
                 .assertTextEquals("other@example.test")
             activeRow.assertIsNotEnabled().assertIsSelected()
-            val switchingIndicator =
-                node(
-                    hasContentDescription("Switching…") and
-                        hasAnyAncestor(hasText("other@example.test")),
-                )
+            val matcher =
+                hasContentDescription("Switching…") and
+                    hasAnyAncestor(hasText("other@example.test"))
+            val switchingIndicator = node(matcher)
             switchingIndicator
                 .assertIsDisplayed()
                 .assertWidthIsEqualTo(20.dp)
@@ -382,21 +367,15 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
                 .assert(indeterminateProgress)
                 .assert(politeLiveRegion)
             assertEquals(standbyBoundsBefore.height, standbyRow.bounds().height)
-            assertEquals(
-                standbyEmailBefore.width,
-                unmergedText("other@example.test").bounds().width,
-            )
+            val expected = standbyEmailBefore.width
+            assertEquals(expected, unmergedText("other@example.test").bounds().width)
             switchingIndicator.pixels().assertHasColor(colors.primary, "switching indicator")
             standbyRow.performSemanticsAction(SemanticsActions.OnClick)
             activeRow.performSemanticsAction(SemanticsActions.OnClick)
             compose.runOnIdle {
                 assertEquals(listOf("standby"), activations)
-                state.value =
-                    accountsState(
-                        active.copy(isActive = false),
-                        standby.copy(isActive = true),
-                        reconnect,
-                    )
+                val updatedActive = active.copy(isActive = false)
+                state.value = accountsState(updatedActive, standby.copy(isActive = true), reconnect)
             }
             switchingIndicator.assertDoesNotExist()
             standbyRow
@@ -505,10 +484,7 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
             text("Disabled switch")
                 .assertIsNotEnabled()
                 .assert(
-                    SemanticsMatcher.expectValue(
-                        SemanticsProperties.ToggleableState,
-                        ToggleableState.On,
-                    ),
+                    Matcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On),
                 )
             for (label in
                 listOf(
@@ -517,9 +493,7 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
                     "Row detail",
                     "Disabled switch",
                     "Switch detail",
-                )) {
-                assertEquals(label, disabledContent, textColor(label))
-            }
+                )) assertEquals(label, disabledContent, textColor(label))
             val disabledRowPixels = tag("disabled_row").pixels()
             val disabledOnSurface = disabledContent.compositeOver(colors.surface)
             assertTrue(
@@ -612,9 +586,9 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
                 // The image placeholder still takes Material's surfaceContainerHigh.
                 tag("inline_image_wrap").pixels().assertHasColor(containerHigh, "inline_image_wrap")
                 // Skeletons paint the Web's skeleton grey under the shared shimmer, as on iOS.
-                for (tagName in listOf("settings_skeleton", "connector_skeleton")) {
-                    tag(tagName).pixels().assertHasColor(OkouLightColors.tokens.skeleton, tagName)
-                }
+                for (tagName in listOf("settings_skeleton", "connector_skeleton")) tag(tagName)
+                    .pixels()
+                    .assertHasColor(OkouLightColors.tokens.skeleton, tagName)
             }
         }
     }
@@ -630,8 +604,8 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
                 testTag = "test_tool_filter",
                 onMenuOpened = {},
                 enabled = enabled,
-            ) { close ->
-                listOf(WorkspaceMenuItem("Only me", selected = false, onClick = close))
+            ) {
+                listOf(WorkspaceMenuItem("Only me", selected = false, onClick = it))
             }
         }
         tag("test_tool_filter").assertEnabledAndClick()
@@ -818,12 +792,12 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
         assertHeightIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
 
     private fun SemanticsNodeInteraction.assertRadioButton(selected: Boolean) =
-        assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)).let {
+        assert(Matcher.expectValue(SemanticsProperties.Role, Role.RadioButton)).let {
             if (selected) it.assertIsSelected() else it.assertIsNotSelected()
         }
 
     private fun SemanticsNodeInteraction.assertSelection(range: TextRange) =
-        assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, range))
+        assert(Matcher.expectValue(SemanticsProperties.TextSelectionRange, range))
 
     private fun PixelMap.assertPixel(x: Int, y: Int, expected: Color, label: String = "pixel") =
         assertColorClose(

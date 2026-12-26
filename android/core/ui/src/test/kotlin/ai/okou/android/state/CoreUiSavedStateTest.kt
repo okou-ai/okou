@@ -2,27 +2,11 @@ package ai.okou.android.state
 
 import ai.okou.android.CoreUiContentFixture
 import ai.okou.android.DirectoryReturnFocus
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.MutableFloatState
-import androidx.compose.runtime.MutableIntState
-import androidx.compose.runtime.MutableLongState
-import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
-import androidx.compose.runtime.saveable.SaveableStateHolder
-import androidx.compose.runtime.saveable.SaveableStateRegistry
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.*
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -206,10 +190,7 @@ class CoreUiSavedStateTest : CoreUiContentFixture() {
     @Test
     fun savedKeyRejectsNegativeMaxChars() {
         assertThrows(IllegalArgumentException::class.java) {
-            compose.setContent {
-                val invalid = rememberSavedKey(maxChars = -1)
-                assertNull(invalid.value)
-            }
+            compose.setContent { assertNull(rememberSavedKey(maxChars = -1).value) }
         }
     }
 
@@ -300,11 +281,8 @@ class CoreUiSavedStateTest : CoreUiContentFixture() {
         restoration.setContent { focus = rememberDirectoryReturnFocus("scope-a") }
 
         compose.runOnIdle {
-            focus.returningFrom(
-                rowKey = "x".repeat(MAX_SAVED_SEARCH_QUERY_CHARS + 1),
-                inputMode = InputMode.Touch,
-                keyboardOnly = false,
-            )
+            val rowKey = "x".repeat(MAX_SAVED_SEARCH_QUERY_CHARS + 1)
+            focus.returningFrom(rowKey = rowKey, inputMode = InputMode.Touch, keyboardOnly = false)
         }
 
         restoration.emulateSavedInstanceStateRestore()
@@ -317,18 +295,5 @@ class CoreUiSavedStateTest : CoreUiContentFixture() {
         val record =
             savedRecord("present" to "value", "absent" to null, "count" to 3, "flag" to false)
         assertEquals(mapOf("present" to "value", "count" to 3, "flag" to false), record)
-    }
-
-    @Composable
-    private fun TransformSavedState(transform: (Any?) -> Any?, content: @Composable () -> Unit) {
-        val parent = checkNotNull(LocalSaveableStateRegistry.current)
-        val registry =
-            remember(parent) {
-                object : SaveableStateRegistry by parent {
-                    override fun registerProvider(key: String, valueProvider: () -> Any?) =
-                        parent.registerProvider(key) { transform(valueProvider()) }
-                }
-            }
-        CompositionLocalProvider(LocalSaveableStateRegistry provides registry, content = content)
     }
 }

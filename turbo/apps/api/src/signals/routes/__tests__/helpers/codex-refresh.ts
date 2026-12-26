@@ -4,7 +4,7 @@ import { http, HttpResponse } from "msw";
 // account eligible for its own cron without consuming a scripted response.
 export function codexRefreshHandler(
   tokens: readonly string[],
-  respond: (token: string, clientId: unknown) => Response,
+  respond: (token: string, clientId: unknown) => Response | Promise<Response>,
 ) {
   return http.post(
     "https://auth.openai.com/oauth/token",
@@ -20,7 +20,7 @@ export function codexRefreshHandler(
           { status: 503 },
         );
       }
-      return respond(token, clientId);
+      return await respond(token, clientId);
     },
   );
 }

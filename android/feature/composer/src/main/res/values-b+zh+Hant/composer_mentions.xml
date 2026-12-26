@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="composer_mention_title">插入引用</string>
+    <string name="composer_mention_search">搜尋引用</string>
+    <string name="composer_mention_empty">沒有可用的引用</string>
+    <string name="composer_mention_no_match">沒有相符的引用</string>
+    <string name="composer_mention_loading">正在載入引用…</string>
+    <string name="composer_mention_unavailable">部分引用暫時無法使用</string>
+    <string name="composer_mention_resource_item">%1$s，%2$s</string>
+    <string name="composer_mention_chat_item">%1$s，對話</string>
+    <string name="composer_mention_project_item">%1$s，專案</string>
+    <string name="composer_suggestions_dismiss">關閉建議</string>
+    <string name="composer_chrome_profiles">Chrome 個人資料</string>
+    <string name="composer_chrome_apply">套用</string>
+    <string name="composer_chrome_unavailable">請檢查電腦控制權限，並在 Okou 桌面版連結 Chrome 個人資料。</string>
+    <string name="composer_chrome_missing">%1$s · 無法使用</string>
+    <string name="composer_chrome_changed">草稿已變更，請重新開啟「加入對話」。</string>
+</resources>

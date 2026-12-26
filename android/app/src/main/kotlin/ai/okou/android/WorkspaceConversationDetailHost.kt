@@ -18,7 +18,6 @@ import ai.okou.android.chat.ChatModelPickerState
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationCodeVisit
-import ai.okou.android.chat.ConversationComposerLink
 import ai.okou.android.chat.ConversationContent
 import ai.okou.android.chat.ConversationContentMaxWidth
 import ai.okou.android.chat.ConversationFailureCard
@@ -43,21 +42,27 @@ import ai.okou.android.chat.ConversationToolbarActionsButton
 import ai.okou.android.chat.ConversationUiState as HistoryConversationUiState
 import ai.okou.android.chat.HistoryInlineReference
 import ai.okou.android.chat.HistoryPhase
-import ai.okou.android.chat.LocalConversationComposerLink
 import ai.okou.android.chat.LocalSendMotion
 import ai.okou.android.chat.NewConversationWelcome
 import ai.okou.android.chat.SendFlightOverlay
 import ai.okou.android.chat.SendMotion
+import ai.okou.android.chat.WorkspaceArtifactParser
+import ai.okou.android.chat.WorkspaceExternalActions
 import ai.okou.android.chat.WorkspaceRenameTarget
 import ai.okou.android.chat.allowsComputerLink
 import ai.okou.android.chat.composerDestinationHeadroom
 import ai.okou.android.chat.conversationAttachmentPickerAction
 import ai.okou.android.chat.rememberChatModelPicker
 import ai.okou.android.chat.rememberConversationInteraction
+import ai.okou.android.chat.rememberConversationLinkHost
 import ai.okou.android.chat.rememberConversationQueueCount
 import ai.okou.android.chat.rememberWorkspaceComposerAttachmentPreviews
 import ai.okou.android.chat.rememberWorkspaceComposerDestination
 import ai.okou.android.chat.rememberWorkspaceComposerModelControls
+import ai.okou.android.chat.rememberWorkspaceExternalActions
+import ai.okou.android.chat.toConversationPresentation
+import ai.okou.android.chat.toModelLabelMap
+import ai.okou.android.chat.workspaceConversationUsageRows
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.browser.R as BrowserR
@@ -460,50 +465,56 @@ internal fun WorkspaceDetailActionsHost(state: WorkspaceState, frame: WorkspaceF
                 },
         )
     }
+    val manageThread = actionableThread.takeIf { models.chats != null }
+    val toolbarActions = rememberWorkspaceConversationToolbarActions(models.listState, manageThread)
+    val renameFocus =
+        (models.namePresentation?.focusReturn as? WorkspaceRenameTarget.Chat)?.takeIf {
+            it.fromConversation && it.id == session.visibleConversationId
+        }
     ConversationToolbarActions(
-        listState = models.listState,
-        thread = actionableThread.takeIf { models.chats != null },
-        onManage = { target, restore -> models.namePresentation?.manageChat(target, restore) },
-        renameFocus =
-            (models.namePresentation?.focusReturn as? WorkspaceRenameTarget.Chat)?.takeIf {
-                it.fromConversation && it.id == session.visibleConversationId
+        threadId = manageThread?.id,
+        actionState = toolbarActions,
+        onManage =
+            manageThread?.let { selected ->
+                {
+                    models.namePresentation?.manageChat(
+                        WorkspaceRenameTarget.Chat(selected.id, fromConversation = true),
+                        restoreFocus = true,
+                    )
+                }
             },
-        onRenameFocusFinished = actions::finishRenameFocus,
+        restoreManageFocusKey = renameFocus,
+        onManageFocusRestored = { renameFocus?.let(actions::finishRenameFocus) },
         openResources =
             actionableThread
                 ?.id
                 ?.takeIf { models.chatArtifacts != null }
-                ?.let { id -> { restore -> actions.openResources(id, restore) } },
+                ?.let { id -> { actions.openResources(id) } },
         openAutomations =
             actionableThread
                 ?.id
                 ?.takeIf { models.workflows != null && models.chats != null }
-                ?.let { id ->
-                    { restore -> actions.openResources(id, restore, automations = true) }
-                },
+                ?.let { id -> { actions.openResources(id, automations = true) } },
         openBrowser =
             actionableThread
                 ?.id
                 ?.takeIf { frame.workspaceReady }
                 ?.let { id -> { actions.openConversationBrowser(id, browserTitle) } },
         actionsFocus = chrome.resourcesFocus,
-        onFind =
-            actionableThread?.let { selected ->
-                { restoreFocus -> actions.openFind(selected, restoreFocus) }
-            },
+        onFind = actionableThread?.let { selected -> { actions.openFind(selected) } },
         canShare = {
             frame.workspaceReady &&
                 actionableThread?.id?.let { models.sharing?.canShare(it) } == true
         },
-        onShare =
-            actionableThread?.let { selected ->
-                { restore -> actions.openShare(selected.id, restore) }
-            },
+        onShare = actionableThread?.let { selected -> { actions.openShare(selected.id) } },
         dismissToken = chrome.composerOverlayDismiss,
     )
-    LaunchedWhenInteractive(chrome.restoreConversationActionsFocus, actionableThread != null) {
-        if (chrome.restoreConversationActionsFocus && actionableThread != null) {
-            chrome.restoreConversationActionsFocus = false
+    LaunchedWhenInteractive(chrome.restoreConversationActionsThreadId, actionableThread?.id) {
+        val targetThreadId =
+            chrome.restoreConversationActionsThreadId ?: return@LaunchedWhenInteractive
+        val currentThreadId = actionableThread?.id ?: return@LaunchedWhenInteractive
+        chrome.restoreConversationActionsThreadId = null
+        if (currentThreadId == targetThreadId) {
             chrome.resourcesFocus.restoreFocusIfKeyboard(platform.returnInputMode)
         }
     }
@@ -832,6 +843,8 @@ internal fun WorkspaceConversationSubpageHost(
                     visit,
                     htmlPreviewEnabled = models.htmlPreviewEnabled,
                     chatFormsEnabled = models.chatFormsEnabled,
+                    artifactParser = WorkspaceArtifactParser,
+                    externalActions = WorkspaceExternalActions(),
                     history =
                         retainLivePageContent(
                             interactive,
@@ -1102,18 +1115,24 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                 pageReplyShare = pageReplyShare,
                 pageShareChromeConversation = pageShareChromeConversation,
             )
-        var followup by remember(chatTarget, confirmedTarget) { mutableStateOf<String?>(null) }
+        var followup by
+            remember(pageContext.interaction, models.composer, confirmedTarget) {
+                mutableStateOf<String?>(null)
+            }
         val sendMotion = remember { SendMotion() }
-        val composerLink = remember(pageContext.interaction) { ConversationComposerLink() }
+        val composerHost =
+            remember(pageContext.interaction, models.composer) {
+                WorkspaceConversationComposerHost(models.composer)
+            }
         CompositionLocalProvider(
             LocalSendMotion provides sendMotion.takeUnless { rememberReducedMotion() },
-            LocalConversationComposerLink provides composerLink,
         ) {
             WorkspaceConversationTranscriptHost(
                 state = state,
                 frame = frame,
                 pageContext = pageContext,
-                onFollowup = { followup = it },
+                composerHost = composerHost,
+                onFollowup = { if (composerHost.canActOnEditor()) followup = it },
                 titleHeight = titleHeight.takeIf { showsBar },
                 modifier = Modifier.fillMaxWidth().weight(1f),
             )
@@ -1122,22 +1141,25 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                     pageReplyShare,
                     models.workspaceName,
                     chatFormsEnabled = models.chatFormsEnabled,
+                    artifactParser = WorkspaceArtifactParser,
                     onDone = { state.actions.finishShare(pageReplyShare) },
                 )
             }
             val runControlModel = session.runControlModel
             val runHistory = session.runHistory
-            if (runControlModel != null && runHistory != null && confirmedTarget?.threadId != null)
+            val stopThreadId = confirmedTarget?.threadId
+            if (runControlModel != null && runHistory != null && stopThreadId != null)
                 ConversationStopNotice(
                     runControlModel,
                     runHistory,
-                    confirmedTarget.threadId,
+                    stopThreadId,
                     Modifier.align(Alignment.CenterHorizontally),
                 )
             WorkspaceConversationBottomBar(
                 state = state,
                 frame = frame,
                 pageContext = pageContext,
+                composerHost = composerHost,
                 followup = followup,
                 onFollowupInserted = { followup = null },
             )
@@ -1182,6 +1204,7 @@ private fun WorkspaceConversationTranscriptHost(
     state: WorkspaceState,
     frame: WorkspaceFrameSnapshot,
     pageContext: WorkspaceMainPageContext,
+    composerHost: WorkspaceConversationComposerHost,
     onFollowup: (String) -> Unit,
     titleHeight: Dp?,
     modifier: Modifier = Modifier,
@@ -1197,7 +1220,6 @@ private fun WorkspaceConversationTranscriptHost(
     val pageDraft = pageContext.pageDraft
     val confirmedTarget = pageContext.confirmedTarget
     val hasComposer = pageContext.hasComposer
-    val composerLink = checkNotNull(LocalConversationComposerLink.current)
     Box(modifier) {
         // Keep the transcript mounted when the list confirms a first send.
         val threadId = pageContext.interaction.threadId
@@ -1300,22 +1322,64 @@ private fun WorkspaceConversationTranscriptHost(
                         attachmentPicker,
                         attachmentPicker?.active,
                         state,
+                        composerHost,
                     ) {
                         conversationAttachmentPickerAction(
-                            hasComposer = hasComposer,
-                            confirmedTarget = confirmedTarget,
-                            draftKey = composerDraftKey,
-                            sharing = attachmentPickerSharing,
-                            attachmentPicker = attachmentPicker,
-                            onLaunch = { state.platform.cancelNotificationRouting() },
-                        )
+                                hasComposer = hasComposer,
+                                confirmedTarget = confirmedTarget,
+                                draftKey = composerDraftKey,
+                                sharing = attachmentPickerSharing,
+                                attachmentPicker = attachmentPicker,
+                                onLaunch = { state.platform.cancelNotificationRouting() },
+                            )
+                            ?.let { launch ->
+                                {
+                                    if (composerHost.canActOnEditor()) launch()
+                                }
+                            }
                     }
                 val controls =
                     if (currentMain) session.runPresentation(models.composerInput) else null
+                val historyAvailable =
+                    if (chatTarget == null) session.provisionalChat != null
+                    else if (currentMain) !session.awaitingCreatedChat else pageThread != null
+                val artifacts =
+                    remember(artifactActions) { artifactActions?.toConversationPresentation() }
+                val modelOptions =
+                    models.defaultModel?.state?.collectAsStateWithLifecycle()?.value?.options
+                val modelLabels = remember(modelOptions) { modelOptions.toModelLabelMap() }
+                val externalActions =
+                    rememberWorkspaceExternalActions(
+                        remoteAccessVerified = frame.workspaceReady,
+                        allowTriggers = hasComposer && confirmedTarget != null,
+                    )
+                val externalLinks =
+                    rememberConversationLinkHost(
+                        threadId = threadId,
+                        historyAvailable = historyAvailable,
+                        overlayDismissEpoch = frame.deepLinkEpoch,
+                        onQuoteSelection =
+                            if (
+                                hasComposer &&
+                                    composer != null &&
+                                    confirmedTarget != null &&
+                                    pageContext.pageShareVisit == null &&
+                                    pageContext.pageReplyShare == null &&
+                                    canQuoteDraft
+                            ) {
+                                { selection ->
+                                    composer.addFeedback(confirmedTarget, selection).also {
+                                        if (it) state.platform.cancelNotificationRouting()
+                                    }
+                                }
+                            } else null,
+                    )
+                val threadState =
+                    rememberWorkspaceConversationThreadState(models.listState, threadId)
                 ConversationRoute(
                     history,
                     threadId,
-                    models.listState,
+                    threadState,
                     Modifier.fillMaxSize(),
                     visible = LocalDestinationInteractive.current,
                     localMessages =
@@ -1325,12 +1389,11 @@ private fun WorkspaceConversationTranscriptHost(
                     interaction = pageContext.interaction,
                     onRetryRejectedSend =
                         composer?.let {
-                            { eventId -> composerLink.retryRejectedSend(threadId, eventId) }
+                            { eventId -> composerHost.retryRejectedSend(threadId, eventId) }
                         },
-                    historyAvailable =
-                        if (chatTarget == null) session.provisionalChat != null
-                        else if (currentMain) !session.awaitingCreatedChat else pageThread != null,
+                    historyAvailable = historyAvailable,
                     controls = controls,
+                    runControlHost = composerHost,
                     workflowOpen = chrome.workflowOverlay.open,
                     feedback =
                         session.conversationSnackbar.takeIf {
@@ -1350,8 +1413,7 @@ private fun WorkspaceConversationTranscriptHost(
                     underComposer = hasComposer && pageContext.pageShareVisit == null,
                     codeReading = frame.codeReading.takeIf { chatTarget != null },
                     readVisit = session.conversationReadVisit.takeIf { currentMain },
-                    modelOptions =
-                        models.defaultModel?.state?.collectAsStateWithLifecycle()?.value?.options,
+                    modelLabels = modelLabels,
                     actionOrgId = models.actionOrgId,
                     actionUserId = models.actionUserId,
                     shareVisit = pageContext.pageShareVisit,
@@ -1372,7 +1434,14 @@ private fun WorkspaceConversationTranscriptHost(
                         },
                     onForkReply =
                         if (canForkReply) {
-                            { output, selection -> actions.openFork(threadId, output, selection) }
+                            { output, selection ->
+                                composerHost.canActOnEditor() &&
+                                    actions.openFork(
+                                        threadId,
+                                        output,
+                                        selection?.toComposerFeedbackSelection(),
+                                    )
+                            }
                         } else null,
                     onQuoteSelection =
                         if (
@@ -1384,7 +1453,7 @@ private fun WorkspaceConversationTranscriptHost(
                                 canQuoteDraft
                         ) {
                             { selection ->
-                                composer.addFeedback(confirmedTarget, selection).also {
+                                composerHost.quoteSelection(confirmedTarget, selection).also {
                                     if (it) state.platform.cancelNotificationRouting()
                                 }
                             }
@@ -1395,7 +1464,10 @@ private fun WorkspaceConversationTranscriptHost(
                     chatFormsEnabled = models.chatFormsEnabled,
                     onFollowup = if (hasComposer && confirmedTarget != null) onFollowup else null,
                     onPickAttachment = onPickAttachment,
-                    artifactActions = artifactActions,
+                    artifacts = artifacts,
+                    externalActions = externalActions,
+                    externalLinks = externalLinks,
+                    formatUsageRows = { usage -> workspaceConversationUsageRows(usage) },
                     findTarget =
                         if (pageContext.findMatch) {
                             retainLivePageContent(
@@ -1476,19 +1548,25 @@ private fun WorkspaceConversationTranscriptHost(
                     val recovery = models.recovery
                     val input = models.composerInput
                     if (recovery != null && input != null && confirmedTarget != null) {
+                        val savingModelState =
+                            remember(models.listState, confirmedTarget.threadId) {
+                                derivedStateOf(structuralEqualityPolicy()) {
+                                    confirmedTarget.threadId?.let { id ->
+                                        models.listState.value.hasPendingModelSwitch(id)
+                                    } == true
+                                }
+                            }
                         AssistantRecoveryPanel(
                             recovery,
                             input,
-                            composerLink,
+                            composerHost,
                             confirmedTarget,
                             failure = failure,
                             restoreOpenModelAccountsFocus =
                                 if (chrome.restoreModelAccountsFailureId == failure.id) {
                                     { chrome.restoreModelAccountsFailureId = null }
                                 } else null,
-                            onOpenModelAccounts = { restore ->
-                                actions.openModelAccountsRecovery(failure.id, restore)
-                            },
+                            onOpenModelAccounts = { actions.openModelAccountsRecovery(failure.id) },
                             onOpenClaude = {
                                 actions.openConversationWebLink(
                                     "https://claude.ai",
@@ -1497,7 +1575,7 @@ private fun WorkspaceConversationTranscriptHost(
                             },
                             onOpenCredits = actions::openCreditsRecovery,
                             onNewChat = { actions.openRecoveryNewChat(confirmedTarget.projectId) },
-                            listState = models.listState,
+                            savingModelState = savingModelState,
                         )
                     } else {
                         ConversationFailureCard(failure)
@@ -1532,6 +1610,7 @@ private fun WorkspaceConversationBottomBar(
     state: WorkspaceState,
     frame: WorkspaceFrameSnapshot,
     pageContext: WorkspaceMainPageContext,
+    composerHost: WorkspaceConversationComposerHost,
     followup: String?,
     onFollowupInserted: () -> Unit,
 ) {
@@ -1560,6 +1639,7 @@ private fun WorkspaceConversationBottomBar(
                     visit,
                     models.workspaceName,
                     chatFormsEnabled = models.chatFormsEnabled,
+                    artifactParser = WorkspaceArtifactParser,
                     onDone = { actions.finishShare(visit) },
                 )
             }
@@ -1600,7 +1680,7 @@ private fun WorkspaceConversationBottomBar(
                         Modifier.widthIn(max = ConversationContentMaxWidth).pointerInput(Unit) {},
                     followup = followup,
                     onFollowupInserted = onFollowupInserted,
-                    conversationHost = LocalConversationComposerLink.current,
+                    conversationHost = composerHost,
                     isCurrentDestination = pageContext.interaction::canAct,
                     beforeSend = {
                         if (session.wideWelcome) {

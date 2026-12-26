@@ -16,7 +16,7 @@ struct NativeAuthView: View {
     GeometryReader { geometry in
       ScrollView {
         VStack(alignment: .leading, spacing: 0) {
-          navigation
+          navigation(leadingInset: geometry.signInHeaderInset)
           if flow.step == .options {
             options(minimumHeight: max(0, geometry.size.height - 88))
           } else {
@@ -49,7 +49,7 @@ struct NativeAuthView: View {
     }
   }
 
-  private var navigation: some View {
+  private func navigation(leadingInset: CGFloat) -> some View {
     ZStack {
       if flow.step != .options { OkouWordmark(width: 60) }
       HStack {
@@ -68,6 +68,7 @@ struct NativeAuthView: View {
         }
         Spacer(minLength: 0)
       }
+      .padding(.leading, leadingInset)
     }
     .frame(height: OkouControl.minimumTarget)
   }

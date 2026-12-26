@@ -4,9 +4,7 @@ import ai.okou.android.chat.MarkdownMathBlock as MathBlock
 import ai.okou.android.instructions.styleInstructionsMarkdown
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.font.FontWeight
-import io.ratex.DisplayItem
-import io.ratex.DisplayList
-import io.ratex.RaTeXColor
+import io.ratex.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.commonmark.node.*
 import org.junit.Assert.*
@@ -266,9 +264,8 @@ class CoreMarkdownEngineTest {
 
     @Test
     fun inlineMathNeverTakesItsClosingDelimiterFromTheNextLineOrParagraph() {
-        val source = "unfinished \\( no\ncloser \\)\n\nfollowed by \\(x^2\\)"
         val formulas =
-            parseHistoryMarkdownDocument(source)
+            parseHistoryMarkdownDocument("unfinished \\( no\ncloser \\)\n\nfollowed by \\(x^2\\)")
                 .descendants()
                 .filterIsInstance<MarkdownMathInline>()
                 .toList()
@@ -299,24 +296,21 @@ class CoreMarkdownEngineTest {
     @Test
     fun quotesKeepCurrencyAndMarkupLiteralAndShareBothMathModes() {
         val source = "**plain** \$5 \\\\(escaped\\\\) \\(x_2\\)\n$$\ny^2\n$$\nAfter"
-        assertEquals(
+        val expected =
             listOf(
                 QuotedMathPart.Text("**plain** \$5 \\\\(escaped\\\\) "),
                 QuotedMathPart.Formula(MathFormula("\\(x_2\\)", "x_2"), false),
                 QuotedMathPart.Formula(MathFormula("$$\ny^2\n$$", "y^2"), true),
                 QuotedMathPart.Text("After"),
-            ),
-            splitQuotedMath(source),
-        )
+            )
+        assertEquals(expected, splitQuotedMath(source))
     }
 
     @Test
     fun quotedMathSkipsEmptyDisplayBlocksHandlesEscapedClosersAndStaysLinear() {
         val text = QuotedMathPart.Text("$$\n$$\nHello")
-        assertEquals(
-            listOf(text, QuotedMathPart.Formula(MathFormula("$$\nx^2\n$$", "x^2"), true)),
-            splitQuotedMath("$$\n$$\nHello\n$$\nx^2\n$$"),
-        )
+        val expected = listOf(text, QuotedMathPart.Formula(MathFormula("$$\nx^2\n$$", "x^2"), true))
+        assertEquals(expected, splitQuotedMath("$$\n$$\nHello\n$$\nx^2\n$$"))
         assertEquals(
             listOf(
                 QuotedMathPart.Formula(
@@ -326,10 +320,7 @@ class CoreMarkdownEngineTest {
             ),
             splitQuotedMath("""\(a \\) + b\)"""),
         )
-        assertEquals(
-            listOf(QuotedMathPart.Text("""\[a \\]""")),
-            splitQuotedMath("""\[a \\]"""),
-        )
+        assertEquals(listOf(QuotedMathPart.Text("""\[a \\]""")), splitQuotedMath("""\[a \\]"""))
         val unclosedInline = "\\( ".repeat(5_000)
         assertEquals(listOf(QuotedMathPart.Text(unclosedInline)), splitQuotedMath(unclosedInline))
         val unclosedDisplay = "\\[\n".repeat(5_000)

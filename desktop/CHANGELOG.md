@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.57.1](https://github.com/okou-ai/okou/compare/desktop-v1.57.0...desktop-v1.57.1) (2026-12-25)
+
+
+### Performance Improvements
+
+* **ci:** decouple mobile design-doc audit and tighten docs/native ci routing ([#59810](https://github.com/okou-ai/okou/issues/59810)) ([7acd92f](https://github.com/okou-ai/okou/commit/7acd92f52bec388b04455bc105fe06ede75a7445))
+
+## [1.57.0](https://github.com/okou-ai/okou/compare/desktop-v1.56.1...desktop-v1.57.0) (2026-12-25)
+
+
+### Features
+
+* **desktop:** connect subscriptions and open a local project during mac setup ([#59756](https://github.com/okou-ai/okou/issues/59756)) ([2a845d4](https://github.com/okou-ai/okou/commit/2a845d41e3127cef71f30d0e4939ddc08db78cbd))
+
+## [1.56.1](https://github.com/okou-ai/okou/compare/desktop-v1.56.0...desktop-v1.56.1) (2026-12-25)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.56.0](https://github.com/okou-ai/okou/compare/desktop-v1.55.3...desktop-v1.56.0) (2026-12-25)
 
 

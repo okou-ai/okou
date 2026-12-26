@@ -1,7 +1,6 @@
 package ai.okou.android
 
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.ApiTransport
+import ai.okou.android.api.*
 import ai.okou.android.api.generated.*
 import ai.okou.android.artifacts.*
 import ai.okou.android.auth.*
@@ -53,8 +52,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
         fun assertBackIgnored() {
             input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
             input.backCompleted()
-            assertEquals(0, backCalls)
-            assertEquals(0, dismissCalls)
+            assertEachCount(0, backCalls, dismissCalls)
         }
         val lifecycle = mountScoped {
             SettingsModal({ dismissCalls++ }, fullScreen = true, onBack = { backCalls++ }) {
@@ -113,13 +111,8 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
             ) { model ->
                 val lifecycle = mountScoped {
                     ArtifactVisibilityLifecycle(model)
-                    ChatArtifactSequence(
-                        model,
-                        visit,
-                        wide = false,
-                        onBack = {},
-                        actions = rememberArtifactPreviewActions(),
-                    )
+                    val actions = rememberArtifactPreviewActions()
+                    ChatArtifactSequence(model, visit, wide = false, onBack = {}, actions = actions)
                 }
                 lifecycle.onIdleThenResume {
                     assertFalse(model.active)
@@ -162,8 +155,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
             assertEquals(Lifecycle.State.STARTED, lifecycles[passive])
             assertEquals(false, interactives[passive])
         }
-        compose.waitForIdle()
-        assertActivePage(0)
+        compose.expectAfterIdle { assertActivePage(0) }
         updateAndSettle { runBlocking { pager.scrollToPage(1) } }
         assertActivePage(1)
     }
@@ -176,8 +168,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
             InlineImageRequest(CHAT_PERSONAL, "/artifacts/${inlineFixture.readyReference}", 240)
         val lifecycle = mountScoped(ScopedTheme.None) { images.visibleImageState(request) }
         lifecycle.onIdleThenResume {
-            assertEquals(0, inlineFixture.references.size)
-            assertEquals(0, inlineFixture.thumbnails.size)
+            assertEachCount(0, inlineFixture.references.size, inlineFixture.thumbnails.size)
         }
         awaitCondition { inlineFixture.references.isNotEmpty() }
     }
@@ -203,16 +194,11 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
     fun conversationRunControlVerificationDefersChecksWhileStarted() {
         val historyRowReads = AtomicInteger()
         val detailReads = AtomicInteger()
-        val runningPrompt =
-            HistoryEvent.decode(
-                promptEventWire("10000000-0000-4000-8000-000000000021", 1L, "Keep running"),
-            )
-        val thread =
-            Json.decodeFromString<ChatArchive>(
-                    """{"chatThreads":[{"id":"$CHAT_PERSONAL","projectId":null,"title":"Thread","sortAt":"$CHAT_DATE","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","pinnedAt":null,"archived":false,"renamedAt":null}]}""",
-                )
-                .chatThreads
-                .single()
+        val event = promptEventWire("10000000-0000-4000-8000-000000000021", 1L, "Keep running")
+        val runningPrompt = HistoryEvent.decode(event)
+        val jsonText =
+            """{"chatThreads":[{"id":"$CHAT_PERSONAL","projectId":null,"title":"Thread","sortAt":"$CHAT_DATE","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","pinnedAt":null,"archived":false,"renamedAt":null}]}"""
+        val thread = Json.decodeFromString<ChatArchive>(jsonText).chatThreads.single()
         val service =
             object : RunControlService {
                 override suspend fun sendControl(request: SendRequest) =
@@ -271,11 +257,10 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
                 }
                 val lifecycle = ScopedLifecycle()
                 compose.setContent {
-                    if (mounted) {
+                    if (mounted)
                         ScopedEntryLifecycleOwner(lifecycle.maxState) {
                             ConversationRunControlVerification(controls, history, CHAT_PERSONAL)
                         }
-                    }
                 }
                 fun historyReady() =
                     history.uiState.value.let {
@@ -331,14 +316,14 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
             )
         val draftReads = AtomicInteger()
         val partReads = AtomicInteger()
-        withMailCards(
+        val mailDraftService =
             testMailDraftService(
                 get = { draft.also { draftReads.incrementAndGet() } },
                 part = { _, _, _ -> png.also { partReads.incrementAndGet() } },
-            ),
-        ) { cards, model ->
+            )
+        withMailCards(mailDraftService) { cards, model ->
             val lifecycle = mountScoped {
-                CompositionLocalProvider(LocalConversationActionCards provides cards) {
+                CompositionLocalProvider(*conversationActionCardLocals(cards)) {
                     Column {
                         MailReviewCard(
                             review = MailReviewLink.Single(draftId),
@@ -355,8 +340,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
                 }
             }
             lifecycle.onIdleThenResume {
-                assertEquals(0, draftReads.get())
-                assertEquals(0, partReads.get())
+                assertEachCount(0, draftReads.get(), partReads.get())
             }
             awaitCondition { draftReads.get() == 1 && partReads.get() == 1 }
             compose.waitUntilAtLeastOneExists(hasContentDescription("Inline chart"), 5_000)
@@ -376,15 +360,12 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
         val attachment = MailDraftAttachment("notes.txt", "text/plain", 12L, partId = "att-1")
         val downloads = AtomicInteger()
         var downloadedFile: File? = null
-        withMailCards(
-            testMailDraftService(
-                downloadPart = { _, _, file, _ ->
-                    downloads.incrementAndGet()
-                    file.writeText("Release note")
-                    downloadedFile = file
-                },
-            ),
-        ) { _, model ->
+        val mailDraftService = testMailDraftService { _, _, file, _ ->
+            downloads.incrementAndGet()
+            file.writeText("Release note")
+            downloadedFile = file
+        }
+        withMailCards(mailDraftService) { _, model ->
             val lifecycle = mountScoped {
                 MailPartPreview(model, draftId, attachment, AppMailAttachmentHost, close = {})
             }
@@ -450,9 +431,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
             fallback.assertDoesNotExist()
             lifecycle.resume()
             awaitCondition { "/broken-logo.png" in paths }
-            compose.waitUntil(5_000) {
-                hasAny(hasText("A"), useUnmergedTree = true)
-            }
+            compose.waitUntil(5_000) { hasAny(hasText("A"), useUnmergedTree = true) }
             fallback.assertIsDisplayed()
             lifecycle.pauseAndWait()
             fallback.assertIsDisplayed()
@@ -492,19 +471,18 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
                 item.id,
                 item,
                 content =
-                    ArtifactContent.HostedPresentation(
+                    ArtifactContent.HostedWeb(
                         "https://slides.okou.app/started-deck".toHttpUrl(),
                         2,
                     ),
             )
         val lifecycle = mountScoped {
-            PresentationViewerPage(preview, item.title, Modifier.fillMaxSize(), active = true)
+            HostedWebViewerPage(preview, item.title, Modifier.fillMaxSize(), active = true)
         }
         fun mountedWebView(): WebView? = compose.runOnIdle {
             compose.activity.window.decorView.allViews.filterIsInstance<WebView>().singleOrNull()
         }
-        compose.waitForIdle()
-        assertNull(mountedWebView())
+        compose.expectAfterIdle { assertNull(mountedWebView()) }
         lifecycle.resume()
         compose.waitUntil(5_000) { mountedWebView() != null }
         val mounted = checkNotNull(mountedWebView())
@@ -584,7 +562,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
         val lifecycle =
             mountScoped(ScopedTheme.Okou) {
                 WorkspaceMenu(showMenu, listOf(WorkspaceMenuItem("Reset action") {}), close = {})
-                if (showDialog) {
+                if (showDialog)
                     OkouConfirmationDialog(
                         "Delete item?",
                         "Delete",
@@ -597,7 +575,6 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
                         }
                         Text("Confirm body")
                     }
-                }
             }
         val action = text("Reset action")
         val popup = tag("workspace_popup")
@@ -622,8 +599,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
             showMenu = false
             showDialog = true
         }
-        compose.waitForIdle()
-        dialog.assertIsDisplayed()
+        compose.expectAfterIdle { dialog.assertIsDisplayed() }
         updateAndSettle {
             assertEquals(2, dialogMountCount)
             lifecycle.maxState = Lifecycle.State.STARTED
@@ -654,16 +630,9 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
                 override suspend fun paidImageModelsAvailable() =
                     true.also { toolsReads.incrementAndGet() }
             }
+        val identity = testIdentity()
         val builtInTools =
-            BuiltInToolsSettings(
-                scope,
-                toolsService,
-                testIdentity(),
-                null,
-                { true },
-                { throw it },
-                notice = {},
-            )
+            BuiltInToolsSettings(scope, toolsService, identity, null, { true }, { throw it }) {}
         val featureSwitches =
             FeatureSwitchSettings(scope, api.service, { true }, { throw it }, {}, {})
         val modelUsage = ModelUsageSettings(scope, api.service, { true }, { throw it }, {})
@@ -672,12 +641,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
             mountScoped(ScopedTheme.Okou) {
                 Box(Modifier.size(400.dp, 800.dp)) {
                     Column {
-                        BuiltInToolsPage(
-                            "My Space",
-                            builtInTools,
-                            toolsSnackbar,
-                            onFeedbackInOverlay = {},
-                        )
+                        BuiltInToolsPage("My Space", builtInTools, toolsSnackbar) {}
                         FeatureSwitchPage(
                             featureSwitches,
                             actionsEnabled = true,
@@ -688,8 +652,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
                 }
             }
         lifecycle.onIdleThenResume {
-            assertEquals(0, toolsReads.get())
-            assertEquals(0, fixture.labReads.get())
+            assertEachCount(0, toolsReads.get(), fixture.labReads.get())
             assertTrue(fixture.modelUsageReads.isEmpty())
             assertNull(modelUsage.state.value.timezone)
         }
@@ -721,9 +684,8 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
                 request.requestUrl?.encodedPath == "/api/custom-connectors/custom-1/oauth2/start" &&
                     request.method == "POST"
             ) {
-                jsonResponse(
-                    """{"result":"authorization","authorizationUrl":"https://provider.example/auth","oauthAttemptId":"attempt-1"}""",
-                )
+                """{"result":"authorization","authorizationUrl":"https://provider.example/auth","oauthAttemptId":"attempt-1"}"""
+                    .toJsonResponse()
             } else MockResponse().setResponseCode(404)
         }) { transport, _ ->
             ApiTransport(transport.server.url("/"), { "connector-test" }, version = "0.1.0").use {
@@ -795,16 +757,13 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
                     Modifier,
                     manageTimeout = false,
                 )
-                PaneFeedback(
-                    errors = emptyList(),
-                    result = {
-                        resultReceipt?.let { receipt ->
-                            PaneFeedbackResult(snackbar, receipt, receipt.value) {
-                                resultReceipt = null
-                            }
+                PaneFeedback(errors = emptyList()) {
+                    resultReceipt?.let { receipt ->
+                        PaneFeedbackResult(snackbar, receipt, receipt.value) {
+                            resultReceipt = null
                         }
-                    },
-                )
+                    }
+                }
                 WorkspaceFeedbackHost(snackbar, Modifier)
                 ObserveCommittedSearchInput(input) { committed += it }
             }
@@ -822,11 +781,9 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
         }
         copied.assertIsDisplayed()
         lifecycle.pauseAndWait()
-        advance(6_000)
-        copied.assertIsDisplayed()
+        advanceAndExpect(6_000) { copied.assertIsDisplayed() }
         lifecycle.resumeAndWait()
-        advance(5_500)
-        copied.assertDoesNotExist()
+        advanceAndExpect(5_500) { copied.assertDoesNotExist() }
         compose.runOnIdle { assertNull(resultReceipt) }
     }
 
@@ -863,8 +820,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
         lifecycle.onIdleThenResume {
             assertEquals(3, checkingCount())
             assertEquals("row-1", returnFocus.pending?.rowKey)
-            assertNull(renameFinished)
-            assertNull(focusedChoice.value)
+            assertAllNull(renameFinished, focusedChoice.value)
         }
         awaitCondition { checkingCount() == 0 }
         compose.runOnIdle {
@@ -923,9 +879,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
         }
 
     private inline fun withMainScope(block: (CoroutineScope) -> Unit) =
-        withFixtureScope(Job() + Dispatchers.Main.immediate) { scope ->
-            block(scope)
-        }
+        withFixtureScope(Job() + Dispatchers.Main.immediate) { block(it) }
 
     private fun withApiScope(block: (ChatListApiFixture, CoroutineScope) -> Unit) =
         ChatListApiFixture().use { api -> withMainScope { block(api, it) } }

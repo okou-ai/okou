@@ -84,7 +84,7 @@ test("the reply carries only missing device requests and keeps each one actionab
   expect(screen.getByTestId("remote-device-approval-card")).toBe(cards[0]);
 });
 
-test("a device request keeps its scope visible and reveals the full multiline reason on hover", async () => {
+test("a device request keeps its scope visible and opens the full multiline reason from its second line", async () => {
   const user = userEvent.setup();
   const reason =
     "Read the build log and check the failed steps in the release directory.\nLeave the build settings unchanged.";
@@ -120,7 +120,7 @@ test("a device request keeps its scope visible and reveals the full multiline re
   });
   await setupPage({ context, path: `/chats/${context.resourceId}` });
   const card = await screen.findByTestId("remote-device-approval-card");
-  const title = "Allow access to Build Mac?";
+  const title = "Allow Okou to access Build Mac?";
   await within(card).findByText(title);
   const css = document.createElement("style");
   css.textContent = cardStyles;
@@ -132,13 +132,11 @@ test("a device request keeps its scope visible and reveals the full multiline re
     },
     { once: true },
   );
-  const summary = within(card).getByText(/Read the build log/);
+  const summary = within(card).getByText(/Read the build log/).parentElement!;
   expect(getComputedStyle(summary).whiteSpace).toBe("nowrap");
   expect(getComputedStyle(summary).textOverflow).toBe("ellipsis");
-  await user.hover(summary);
-  const preview = await screen.findByRole("dialog", {
-    name: "Reason for access",
-  });
+  await user.click(within(card).getByLabelText("View permission details"));
+  const preview = await screen.findByRole("dialog");
   expect(within(card).getByText("Run commands")).toBeVisible();
   expect(preview).toHaveTextContent("Run commands");
   expect(preview.textContent).toContain(reason);
@@ -197,7 +195,7 @@ test("cancelling one device request leaves its policy alone and a later card app
   const cards = await screen.findAllByTestId("remote-device-approval-card");
   const [firstCard, secondCard] = cards;
   expect(cards).toHaveLength(2);
-  await within(firstCard!).findByText("Allow access to Build Mac?");
+  await within(firstCard!).findByText("Allow Okou to access Build Mac?");
   click(await findFastControl("button", "Cancel", firstCard!));
   expect(firstCard).not.toBeInTheDocument();
   expect(approvals).toStrictEqual([]);
@@ -214,7 +212,7 @@ test("cancelling one device request leaves its policy alone and a later card app
   });
   expect(approvals).toStrictEqual([]);
   challenge.resolve(undefined);
-  await within(secondCard!).findByText("Device access granted");
+  await within(secondCard!).findByText("Allowed");
   await waitFor(() => {
     expect(continuations).toMatchObject([
       {
@@ -287,7 +285,7 @@ test("dismissing identity verification keeps the device request open without an 
   expect(approvals).toStrictEqual([]);
 
   click(await findFastControl("button", "Allow for 1 hour", card));
-  await within(card).findByText("Device access granted");
+  await within(card).findByText("Allowed");
   expect(approvals).toStrictEqual([
     { threadId: context.resourceId, body: { deviceId } },
   ]);
@@ -371,7 +369,7 @@ test("the exact approval link opens an owner confirmation without a transcript c
   );
   await setupPage({ context, path: `${url.pathname}${url.search}` });
   const dialog = await screen.findByRole("dialog", {
-    name: "Allow access to Build Mac?",
+    name: "Allow Okou to access Build Mac?",
   });
   expect(within(dialog).getByText("Read the build log.")).toBeInTheDocument();
   await expect(
@@ -515,7 +513,7 @@ test("approval card reflects live device access on load and reloads on remoteDev
   });
   await setupPage({ context, path: `/chats/${context.resourceId}` });
   const card = await screen.findByTestId("remote-device-approval-card");
-  await within(card).findByText("Device access granted");
+  await within(card).findByText("Allowed");
   expect(queryFastControl("button", "Allow for 1 hour", card)).toBeNull();
   expect(queryFastControl("button", "Cancel", card)).toBeNull();
 
@@ -531,7 +529,7 @@ test("approval card reflects live device access on load and reloads on remoteDev
   await expect(
     findFastControl("button", "Allow for 1 hour", card),
   ).resolves.toBeEnabled();
-  expect(within(card).queryByText("Device access granted")).toBeNull();
+  expect(within(card).queryByText("Allowed")).toBeNull();
 
   // Re-granting elsewhere hides Allow again.
   device = {
@@ -540,7 +538,7 @@ test("approval card reflects live device access on load and reloads on remoteDev
     accessExpiresAt: new Date(start + 3_600_000).toISOString(),
   };
   context.mocks.ably.trigger("remoteDevicesChanged");
-  await within(card).findByText("Device access granted");
+  await within(card).findByText("Allowed");
   expect(queryFastControl("button", "Allow for 1 hour", card)).toBeNull();
 });
 
@@ -579,7 +577,7 @@ test("approval card allows re-approving when an earlier temporary grant has expi
   await expect(
     findFastControl("button", "Allow for 1 hour", card),
   ).resolves.toBeEnabled();
-  expect(within(card).queryByText("Device access granted")).toBeNull();
+  expect(within(card).queryByText("Allowed")).toBeNull();
 });
 
 test("a malformed device approval URL explains why access cannot be granted", async () => {
@@ -663,7 +661,7 @@ async function loseApprovalResponse(prompt?: string) {
   click(await findFastControl("button", "Allow for 1 hour", card));
   await within(card).findByText("Could not save the device change.");
   context.mocks.ably.trigger("remoteDevicesChanged");
-  await within(card).findByText("Device access granted");
+  await within(card).findByText("Allowed");
   expect(within(card).queryByRole("alert")).toBeNull();
   return { card, actionId, sends, setGranted };
 }
@@ -687,7 +685,7 @@ test.each(["inline", "dialog"])(
       presentation === "dialog"
         ? await screen.findByRole("dialog")
         : await screen.findByTestId("remote-device-approval-card");
-    await within(card).findByText("Device access granted");
+    await within(card).findByText("Allowed");
     await expect(
       findFastControl("button", "Continue task", card),
     ).resolves.toBeEnabled();
@@ -704,7 +702,7 @@ test.each(["inline", "dialog"])(
     await waitFor(() => {
       expect(queryFastControl("button", "Continue task", card)).toBeNull();
     });
-    expect(within(card).getByText("Device access granted")).toBeInTheDocument();
+    expect(within(card).getByText("Allowed")).toBeInTheDocument();
     expect(sends).toStrictEqual([]);
   },
 );
@@ -755,7 +753,7 @@ test.each(["on load", "on click"])(
     );
     await setupPage({ context, path: `/chats/${context.resourceId}` });
     const card = await screen.findByTestId("remote-device-approval-card");
-    await within(card).findByText("Device access granted");
+    await within(card).findByText("Allowed");
     if (timing === "on click") {
       const resume = await findFastControl("button", "Continue task", card);
       recorded = true;
@@ -788,7 +786,7 @@ test("a grant from another client after verification fails offers a manual follo
 
   setGranted(true);
   context.mocks.ably.trigger("remoteDevicesChanged");
-  await within(card).findByText("Device access granted");
+  await within(card).findByText("Allowed");
   expect(within(card).queryByRole("alert")).toBeNull();
   await expect(
     findFastControl("button", "Continue task", card),
@@ -830,7 +828,6 @@ test("a disconnected receipt check keeps the recovered grant and offers a retry"
   await within(card).findByText(
     "Device access was granted. The task could not continue.",
   );
-  expect(within(card).getByText("Device access granted")).toBeInTheDocument();
   expect(queryFastControl("button", "Continue task", card)).toBeNull();
   context.mocks.api(chatInputStatusContract.get, ({ params, respond }) => {
     return respond(200, {
@@ -914,7 +911,7 @@ test("a delayed chat receipt retires the failed follow-up after device approval"
     expect(queryFastControl("button", "Continue task", card)).toBeNull();
     expect(within(card).queryByRole("alert")).toBeNull();
   });
-  expect(within(card).getByText("Device access granted")).toBeInTheDocument();
+  expect(within(card).getByText("Allowed")).toBeInTheDocument();
 });
 
 function installRemoteBatch() {

@@ -307,20 +307,7 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
 
             // Pure helper checks for expiry filtering and eligibility.
             val now = 1_700_000_000_000L
-            val base =
-                ModelAccountSubscription(
-                    id = "acct",
-                    isActive = true,
-                    type = ModelAccountType.CODEX_OAUTH_TOKEN,
-                    framework = ModelAccountFramework.CODEX,
-                    createdAt = "2026-01-01T00:00:00Z",
-                    updatedAt = "2026-01-01T00:00:00Z",
-                    needsReconnect = false,
-                    lastRefreshErrorCode = null,
-                    subscriptionResetSupported = true,
-                    subscriptionResetCredits = 1L,
-                    subscriptionResetCreditsNextExpiresAt = "2023-11-15T00:00:00Z",
-                )
+            val base = resetAccount("2023-11-15T00:00:00Z")
             assertEquals(1L, base.availableResetCredits())
             assertNotNull(base.resetCreditExpiresAt(now))
             assertNull(
@@ -339,6 +326,21 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
             assertNull(base.copy(subscriptionResetCredits = null).availableResetCredits())
         }
 
+    private fun resetAccount(expiresAt: String) =
+        ModelAccountSubscription(
+            id = "acct",
+            isActive = true,
+            type = ModelAccountType.CODEX_OAUTH_TOKEN,
+            framework = ModelAccountFramework.CODEX,
+            createdAt = "2026-01-01T00:00:00Z",
+            updatedAt = "2026-01-01T00:00:00Z",
+            needsReconnect = false,
+            lastRefreshErrorCode = null,
+            subscriptionResetSupported = true,
+            subscriptionResetCredits = 1L,
+            subscriptionResetCreditsNextExpiresAt = expiresAt,
+        )
+
     @Test
     fun resetCreditExpiringSoonUses24HourDurationThreshold() {
         val now = 1_700_000_000_000L // 2023-11-14T22:13:20Z
@@ -355,6 +357,35 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
     }
 
     @Test
+    fun resetClockDeadlinesIncludeWarningAndCreditExpiryOnlyWhenResetEligible() {
+        val creditExpiry = Instant.parse("2026-12-20T12:00:00Z")
+        val warningBoundary = creditExpiry - 24.hours
+        val base = resetAccount(creditExpiry.toString())
+        assertEquals(listOf(warningBoundary, creditExpiry), base.resetClockDeadlines())
+
+        val withEarlierQuota =
+            base.copy(
+                subscriptionUsage =
+                    SubscriptionUsage(
+                        fiveHour = SubscriptionQuotaWindow(null, 80.0, shortReset, 18_000.0),
+                        weekly = null,
+                    ),
+            )
+        assertEquals(
+            listOf(Instant.parse(shortReset), warningBoundary, creditExpiry),
+            withEarlierQuota.resetClockDeadlines(),
+        )
+
+        assertTrue(base.copy(subscriptionResetCredits = 0L).resetClockDeadlines().isEmpty())
+        assertTrue(base.copy(subscriptionResetSupported = false).resetClockDeadlines().isEmpty())
+        assertTrue(base.copy(needsReconnect = true).resetClockDeadlines().isEmpty())
+        val missingExpiry = base.copy(subscriptionResetCreditsNextExpiresAt = null)
+        val invalidExpiry = base.copy(subscriptionResetCreditsNextExpiresAt = "not-an-instant")
+        assertTrue(missingExpiry.resetClockDeadlines().isEmpty())
+        assertTrue(invalidExpiry.resetClockDeadlines().isEmpty())
+    }
+
+    @Test
     fun modelWindowsAppearAfterOverallWindowsWithRemainingAndResetAt() {
         val quotas =
             claudeQuotas(
@@ -364,15 +395,14 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
                 modelWindow("Sonnet", used = 30.0, resetAt = sonnetReset),
             )
 
-        assertEquals(
+        val expected =
             listOf(
                 expectedQuota(Period.Short, 80.0, shortReset, 18_000.0),
                 expectedQuota(Period.Week, 60.0, weekReset),
                 expectedQuota(Period.ModelWeek, 45.0, fableReset, modelLabel = "Fable"),
                 expectedQuota(Period.ModelWeek, 70.0, sonnetReset, modelLabel = "Sonnet"),
-            ),
-            quotas,
-        )
+            )
+        assertEquals(expected, quotas)
     }
 
     @Test

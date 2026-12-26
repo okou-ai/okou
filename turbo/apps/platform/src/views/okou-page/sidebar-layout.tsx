@@ -1,3 +1,6 @@
+import { imagePreviewMode$ } from "../../signals/image-preview-mode.ts";
+import { artifactDetailPreview } from "../../signals/artifacts-page/artifact-catalog-preview.ts";
+import { closeArtifactCatalogPreview$ } from "../../signals/artifacts-page/artifact-catalog-signals.ts";
 import { useClosePanel } from "./use-panel-actions.ts";
 import { ArtifactCatalogSidebar } from "../artifacts-page/artifact-catalog-sidebar.tsx";
 import { artifactCatalogSidebar } from "../../signals/artifacts-page/artifact-catalog-instance.ts";
@@ -36,7 +39,7 @@ import { useGet, useSet, useLastLoadable, useLoadable } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Share2, UserPlus } from "lucide-react";
 import type { RouteKey } from "../../signals/route-paths.ts";
-import { Button, cn } from "@okouai/ui";
+import { Button, cn, Dialog, DialogContent } from "@okouai/ui";
 import {
   ChatListColumn,
   Sidebar,
@@ -359,6 +362,148 @@ export function Workspace({
     </PageLayout>
   );
 }
+function ImagePreviewDialog({
+  children,
+  filename,
+  fullscreen,
+  onClose,
+}: {
+  children: ReactNode;
+  filename: string | undefined;
+  fullscreen: boolean;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) {
+          onClose();
+        }
+      }}
+    >
+      <DialogContent
+        data-image-preview-dialog
+        aria-label={
+          filename === undefined
+            ? t(($) => {
+                return $.artifacts.sidebar.singularTitle;
+              })
+            : t(
+                ($) => {
+                  return $.artifacts.preview.dialogLabel;
+                },
+                { filename },
+              )
+        }
+        showCloseButton={false}
+        initialFocus={() => {
+          // The gallery may still be resolving when Base UI requests focus.
+          const dialog = document.querySelector<HTMLElement>(
+            "[data-image-preview-dialog]",
+          );
+          return (
+            dialog?.querySelector<HTMLElement>(
+              "[data-image-navigation-owner]",
+            ) ?? dialog
+          );
+        }}
+        maxWidth={1120}
+        height={720}
+        surface="canvas"
+        mode={fullscreen ? "fullscreen" : "windowed"}
+        scrollable={false}
+        contentClassName="flex flex-col gap-0 p-0"
+      >
+        {children}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function imageDialogPanel(
+  content: ReactNode,
+  filename: string | undefined,
+  fullscreen: boolean,
+  onClose: () => void,
+): WorkspacePanel {
+  return {
+    open: true,
+    overlay: true,
+    content: (
+      <ImagePreviewDialog
+        filename={filename}
+        fullscreen={fullscreen}
+        onClose={onClose}
+      >
+        {content}
+      </ImagePreviewDialog>
+    ),
+  };
+}
+
+function useGalleryPanel(dialog: boolean) {
+  const image = useGet(imagePanel$);
+  const close = useClosePanel(closeWorkspacePanel$);
+  if (image) {
+    const content = <ImagePanel panel={image} />;
+    return dialog
+      ? imageDialogPanel(
+          content,
+          image.current?.filename,
+          image.fullscreen,
+          close,
+        )
+      : { open: true, fullscreen: image.fullscreen, content };
+  }
+  return undefined;
+}
+
+function usePanelImageFilename(dialog: boolean) {
+  const tools = useGet(toolPanel$);
+  const target = useGet(tools?.panel.target$ ?? emptyTarget$);
+  const detail = useLoadable(
+    dialog
+      ? (tools?.panel.artifactCatalog.selectedArtifactDetail$ ??
+          artifactCatalogSidebar.detail$)
+      : emptyTarget$,
+  );
+  const ref =
+    target?.type === "artifact" && target.source.kind === "attachment"
+      ? target.source.ref
+      : detail.state === "hasData" && detail.data
+        ? artifactDetailPreview(detail.data)
+        : undefined;
+  return ref?.kind === "image" ? ref.filename : undefined;
+}
+
+function useImageDialogPanel(panel: WorkspacePanel | undefined) {
+  const dialog = useGet(imagePreviewMode$) === "dialog";
+  const gallery = useGalleryPanel(dialog);
+  const tools = useGet(toolPanel$);
+  const filename = usePanelImageFilename(dialog);
+  const library = useGet(artifactCatalogSidebar.open$);
+  const libraryFullscreen = useGet(artifactCatalogSidebar.fullscreen$);
+  const closeArtifact = useClosePanel(
+    library
+      ? closeArtifactCatalogPreview$
+      : (tools?.panel.close$ ?? closeWorkspacePanel$),
+  );
+  if (gallery) {
+    return gallery;
+  }
+  if (!dialog || !panel?.open || !filename) {
+    return panel;
+  }
+  return imageDialogPanel(
+    panel.content,
+    filename,
+    library ? libraryFullscreen : Boolean(panel.fullscreen),
+    closeArtifact,
+  );
+}
+
 function useWorkspacePanel(): WorkspacePanel {
   const tools = useGet(toolPanel$);
   const attachment = useLoadable(toolAttachment$);
@@ -457,7 +602,7 @@ function PageLayout({
 }) {
   const pwaNavigation = useGet(mobileChatViewport$);
   const chatListVisible = useGet(pwaChatListVisible$);
-  const image = useGet(imagePanel$);
+  const workspacePanel = useImageDialogPanel(panel);
   const activeRoute = useGet(activeRoute$);
 
   const agentChatPage = activeRoute === "home";
@@ -487,15 +632,7 @@ function PageLayout({
   return (
     <PageFrame
       sidebar={sidebar}
-      panel={
-        image
-          ? {
-              open: true,
-              fullscreen: image.fullscreen,
-              content: <ImagePanel panel={image} />,
-            }
-          : panel
-      }
+      panel={workspacePanel}
       header={workspaceHeader}
       footer={workspaceFooter}
       pwaNavigation={pwaNavigation}

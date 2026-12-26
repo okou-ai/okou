@@ -50,12 +50,21 @@ def package(archive, output, version):
             or (bundle / "_CodeSignature").exists()
         ):
             raise ValueError("Expected an unsigned staging bundle with TEST authentication")
+        if set(info.get("UIDeviceFamily", [])) != {1, 2}:
+            raise ValueError(f"{bundle.name} must support both iPhone and iPad")
         key = info["ClerkPublishableKey"].removeprefix("pk_test_")
         frontend = base64.b64decode(key + "=" * (-len(key) % 4)).decode()
         if frontend != "informed-calf-6.clerk.accounts.dev$":
             raise ValueError("Staging must use the Web TEST authentication instance")
         validate_device(bundle / info["CFBundleExecutable"])
         infos.append(info)
+    if set(infos[0].get("UISupportedInterfaceOrientations~ipad", [])) != {
+        "UIInterfaceOrientationPortrait",
+        "UIInterfaceOrientationPortraitUpsideDown",
+        "UIInterfaceOrientationLandscapeLeft",
+        "UIInterfaceOrientationLandscapeRight",
+    }:
+        raise ValueError("The iPad app must support all four window orientations")
     if (
         infos[0].get("WebBaseURL") != "https://staging-app-okou-app-preview.vm0.workers.dev"
         or infos[0].get("ConnectorCallbackHost") != "staging-app.omby.ai"

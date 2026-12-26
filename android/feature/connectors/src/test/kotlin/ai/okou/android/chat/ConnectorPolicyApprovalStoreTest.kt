@@ -321,8 +321,7 @@ class ConnectorPolicyApprovalStoreTest {
             fixture.setFirewallGrant(gmail.slug, gmail.name, "allow")
             val id = cardId(30)
             val request = req(listOf(calendar, gmail), "Check both")
-            val ready = policy.activateReady(id, request)
-            whileSavingFirstGroup(fixture, policy, id, ready) {
+            whileSavingFirstGroup(fixture, policy, id, policy.activateReady(id, request)) {
                 policy.deactivate(id)
                 fixture.setFirewallGrant(gmail.slug, gmail.name, "deny")
             }
@@ -439,8 +438,7 @@ class ConnectorPolicyApprovalStoreTest {
             fixture.setFirewallGrant(calendar.slug, calendar.name, "deny")
             policy.notifyPerms()
             policy.retryFollowup(id)
-            val updated = policy.awaitEntry(id) { it.phase != Phase.Reading }
-            assertReverted(updated, calendar)
+            assertReverted(policy.awaitEntry(id) { it.phase != Phase.Reading }, calendar)
             runStep { policy.retryFollowup(id) }
             assertTrue(continuation.accepted.isEmpty())
             assertEquals(1, fixture.firewallWrites.size)
@@ -502,8 +500,7 @@ class ConnectorPolicyApprovalStoreTest {
             assertEquals(Dur.Day, visible.value?.chosenDuration)
             policy.clearAndAssert(id)
             policy.deactivate(id)
-            assertEquals(1, fixture.firewallReads.size)
-            assertEquals(1, fixture.firewallWrites.size)
+            assertEachCount(1, fixture.firewallReads.size, fixture.firewallWrites.size)
             assertTrue(continuation.accepted.isEmpty())
         }
     }
@@ -530,8 +527,7 @@ class ConnectorPolicyApprovalStoreTest {
             policy.confirmPolicy(id, ready)
             runCurrent()
             assertEquals(2, fixture.firewallReads.size)
-            assertTrue(fixture.firewallWrites.isEmpty())
-            assertTrue(continuation.accepted.isEmpty())
+            assertAllTrue(fixture.firewallWrites.isEmpty(), continuation.accepted.isEmpty())
         }
 
     @Test
@@ -663,17 +659,16 @@ class ConnectorPolicyApprovalStoreTest {
             setGmail("allow")
             val satisfied = policy.awaitPhase(id, Phase.Ready)
             assertFalse(satisfied.needsPolicyChange)
-            assertNull(satisfied.selectedDuration)
-            assertNull(satisfied.chosenDuration)
+            assertAllNull(satisfied.selectedDuration, satisfied.chosenDuration)
             setGmail("deny")
             val _ = policy.awaitEntry(id) { it.phase == Phase.Ready && it.needsPolicyChange }
             policy.chooseAndAssert(id, Dur.Day)
             setGmail("allow")
-            assertNull(
+            val actual =
                 policy
                     .awaitEntry(id) { it.phase == Phase.Ready && !it.needsPolicyChange }
-                    .chosenDuration,
-            )
+                    .chosenDuration
+            assertNull(actual)
         }
 
     @Test
@@ -709,8 +704,7 @@ class ConnectorPolicyApprovalStoreTest {
             assertEquals(1, reverifyAttempts.get())
             assertNull(restored.selectedDuration)
             assertEquals(Dur.Week, restored.chosenDuration)
-            assertTrue(fixture.firewallWrites.isEmpty())
-            assertTrue(continuation.accepted.isEmpty())
+            assertAllTrue(fixture.firewallWrites.isEmpty(), continuation.accepted.isEmpty())
 
             fixture.onReverify = null
             policy.confirmPolicy(id, restored)
@@ -728,17 +722,14 @@ class ConnectorPolicyApprovalStoreTest {
                 account,
                 ConnectorAccountPolicyChoice.Deny,
             )
-            val request =
-                ConnectorConversationRequest(
-                    threadId,
-                    null,
-                    ConnectorConversationAction.MemberApproval(
-                        CONNECTOR_CALENDAR,
-                        custom = false,
-                        connectionId = account,
-                        requestId = id,
-                    ),
+            val memberApproval =
+                ConnectorConversationAction.MemberApproval(
+                    CONNECTOR_CALENDAR,
+                    custom = false,
+                    connectionId = account,
+                    requestId = id,
                 )
+            val request = ConnectorConversationRequest(threadId, null, memberApproval)
             assertTrue(policy.activateReady(id, request).needsPolicyChange)
 
             policy.chooseAndAssert(id, Dur.Week)

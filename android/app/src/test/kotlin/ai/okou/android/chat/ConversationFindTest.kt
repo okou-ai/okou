@@ -26,7 +26,7 @@ class ConversationFindTest {
             event.id,
             event.runId,
             role,
-            listOf(HistoryBlock(HistoryBlockKind.Text, text)),
+            textBlocks(text),
             streaming = streaming,
         )
 
@@ -46,9 +46,20 @@ class ConversationFindTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         visit.commitQuery(query)
         backgroundScope.launch(dispatcher) {
-            if (timeFormats != null)
-                visit.search(dispatcher = dispatcher, timeFormats = timeFormats)
-            else visit.search(dispatcher = dispatcher)
+            if (timeFormats != null) {
+                visit.search(
+                    dispatcher = dispatcher,
+                    timeFormats = timeFormats,
+                    artifactParser = WorkspaceArtifactParser,
+                    externalActions = WorkspaceExternalActions(),
+                )
+            } else {
+                visit.search(
+                    dispatcher = dispatcher,
+                    artifactParser = WorkspaceArtifactParser,
+                    externalActions = WorkspaceExternalActions(),
+                )
+            }
         }
         runCurrent()
         return visit
@@ -79,18 +90,13 @@ class ConversationFindTest {
     fun changingTimeFormatReindexesTheCurrentFindQuery() = runTest {
         val event = testHistoryEvent(seq = 1)
         val timeFormats = MutableStateFlow(MarkdownTimeFormat(Locale.US, "UTC", "HH:mm"))
+        val replyText = "At <time datetime=\"2026-02-02T18:30:00Z\">fallback</time>."
         val visit =
-            startVisit(
-                event,
-                query = "18:30",
-                replyText = "At <time datetime=\"2026-02-02T18:30:00Z\">fallback</time>.",
-                timeFormats = timeFormats,
-            )
+            startVisit(event, query = "18:30", replyText = replyText, timeFormats = timeFormats)
         assertEquals(event.id, visit.results?.single()?.id)
 
         timeFormats.value = MarkdownTimeFormat(Locale.US, "America/Los_Angeles", "HH:mm")
-        runCurrent()
-        assertEquals(emptyList<FindResult>(), visit.results)
+        expectCurrent { assertEquals(emptyList<FindResult>(), visit.results) }
         commitAndRun(visit, "10:30")
         assertEquals("At 10:30.", visit.results?.single()?.text)
     }
@@ -149,8 +155,7 @@ class ConversationFindTest {
             """
                 .trimIndent()
         val reply = textMessage(preview, "Before\n```html-preview\n$html\n```\nAfter")
-        val example = textMessage(code, "```html\n$html\n```")
-        val messages = listOf(reply, example)
+        val messages = listOf(reply, textMessage(code, "```html\n$html\n```"))
         val expected = "Before\n\nSales & Tax\n\nAfter\n\n$html"
         assertEquals(expected, messages.copyText("Image", null, null, htmlPreviewEnabled = true))
         suspend fun find(keyword: String) =
@@ -197,14 +202,12 @@ class ConversationFindTest {
             }
         runCurrent()
         Snapshot.withMutableSnapshot { visit.hydrateSnapshot(transcript, rows, false, null) }
-        runCurrent()
-        assertEquals(emptyList<FindResult>(), visit.results)
+        expectCurrent { assertEquals(emptyList<FindResult>(), visit.results) }
         first.cancel()
         backgroundScope.launch(dispatcher) {
             visit.search(dispatcher = dispatcher, htmlPreviewEnabled = false)
         }
-        runCurrent()
-        assertEquals(html, visit.results?.single()?.text)
+        expectCurrent { assertEquals(html, visit.results?.single()?.text) }
         val actual = transcript.messages.copyText("Image", null, null, htmlPreviewEnabled = false)
         assertEquals(html, actual)
     }
@@ -232,11 +235,9 @@ class ConversationFindTest {
     @Test
     fun inlineOptionsCopyAndFindKeepLinkLabelsAndVisibleUrls() = runTest {
         val row = testHistoryEvent(seq = 1)
-        val fence =
-            PlanOptionsFence.replace(
-                "First **preview**",
-                "[Read more](https://example.org/hidden-target) or https://example.org/visible",
-            )
+        val linkSource =
+            "[Read more](https://example.org/hidden-target) or https://example.org/visible"
+        val fence = PlanOptionsFence.replace("First **preview**", linkSource)
         val messages = listOf(textMessage(row, fence))
         val options = OptionsText(row.threadId)
         val visible = "Read more or https://example.org/visible"
@@ -310,8 +311,7 @@ class ConversationFindTest {
         runCurrent()
         selection = OptionsText(row.threadId, mapOf(request.requestId to "two"))
         Snapshot.withMutableSnapshot { visit.hydrateSnapshot(transcript, listOf(row), false, null) }
-        runCurrent()
-        assertEquals("Plan Long Hidden detail", visit.results?.single()?.text)
+        expectCurrent { assertEquals("Plan Long Hidden detail", visit.results?.single()?.text) }
         visit.open(checkNotNull(visit.results).single())
         assertEquals(row.id, visit.target?.id)
         assertEquals("1", visit.target?.markdownBlockPath)
@@ -319,11 +319,8 @@ class ConversationFindTest {
 
         selection = OptionsText(row.threadId)
         visit.returnToResults(InputMode.Touch)
-        backgroundScope.launch(dispatcher) {
-            visit.search(dispatcher = dispatcher) { selection }
-        }
-        runCurrent()
-        assertEquals(emptyList<FindResult>(), visit.results)
+        backgroundScope.launch(dispatcher) { visit.search(dispatcher = dispatcher) { selection } }
+        expectCurrent { assertEquals(emptyList<FindResult>(), visit.results) }
         commitAndRun(visit, "First preview")
         assertEquals("Plan Brief First preview", visit.results?.single()?.text)
     }
@@ -396,6 +393,8 @@ class ConversationFindTest {
                     imageNames = emptyMap(),
                     keyword = keyword,
                     actionContext = context,
+                    artifactParser = WorkspaceArtifactParser,
+                    externalActions = WorkspaceExternalActions(),
                 )
 
             assertTrue(find("connectors/accounts").isEmpty())

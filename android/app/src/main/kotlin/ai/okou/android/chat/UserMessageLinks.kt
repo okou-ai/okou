@@ -1,21 +1,13 @@
 package ai.okou.android.chat
 
-import ai.okou.android.BuildConfig
-import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
-import ai.okou.android.remotedevices.RemoteDeviceReadFailure
 import androidx.compose.foundation.text.selection.SelectionState
 import okhttp3.HttpUrl.Companion.toHttpUrl
-
-// The first visit can open the signed-in directory by ID without loading it here.
-// A denied directory also has a null list, but must leave the reference inert.
-internal fun RemoteDeviceDirectoryUiState.allowsComputerLink(deviceId: String): Boolean =
-    directoryFailure != RemoteDeviceReadFailure.Unavailable &&
-        devices?.any { it.id.equals(deviceId, ignoreCase = true) } != false
 
 internal class UserMessageActions(
     val context: ConversationActionContext,
     val links: ConversationLinkActions,
-    val artifacts: ChatArtifactActions?,
+    val artifacts: ConversationArtifactPresentation?,
+    val externalActions: ConversationExternalActions? = null,
     val canInvoke: () -> Boolean = { true },
     val canOpenReference: (HistoryInlineReference) -> Boolean,
 ) {
@@ -49,7 +41,7 @@ internal class UserMessageActions(
                     is HistoryInlineReference.Chat ->
                         links.open(ConversationLink.Chat(item.threadId.lowercase(), null), key)
                     is HistoryInlineReference.Artifact ->
-                        artifacts?.open?.invoke(item.artifactId.lowercase(), "link/$key")
+                        artifacts?.openArtifactReference(item.artifactId.lowercase(), "link/$key")
                     is HistoryInlineReference.Project ->
                         links.open(webPage("projects/${item.projectId.lowercase()}"), key)
                     is HistoryInlineReference.Computer ->
@@ -65,7 +57,9 @@ internal class UserMessageActions(
     }
 
     private fun webPage(path: String) =
-        ConversationLink.Web("${BuildConfig.WEB_ORIGIN.trimEnd('/')}/$path".toHttpUrl())
+        ConversationLink.Web(
+            "${TrustedPlatformUrls.defaultWebOrigin.trimEnd('/')}/$path".toHttpUrl(),
+        )
 }
 
 internal class UserMessageLinks(

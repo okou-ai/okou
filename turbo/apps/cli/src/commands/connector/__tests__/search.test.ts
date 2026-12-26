@@ -52,6 +52,7 @@ function builtin(
 
 function customResult(
   connector: CustomConnectorResponse,
+  integrationManaged = false,
 ): BuiltinConnectorSearchItem {
   return {
     ...builtin(connector.slug, connector.displayName),
@@ -59,7 +60,7 @@ function customResult(
     custom: {
       id: connector.id,
       kind: connector.kind,
-      integrationManaged: false,
+      integrationManaged,
     },
   };
 }
@@ -1294,6 +1295,133 @@ describe("okou connector search command", () => {
         `[Review ${connector.displayName} accounts](http://localhost:3000/connectors)`,
       );
       expect(output).not.toContain(`/connectors/${connector.slug}/authorize`);
+    });
+
+    it("directs an unadmitted managed feishu connector to its custom connect landing page with callback support", async () => {
+      server.use(stubRunConnectorAccountInventory({ accounts: [] }));
+      const connector = customConnector({
+        slug: "_feishu-11111111-1111-4111-8111-111111111111",
+        displayName: "Feishu-Okou",
+      });
+      server.use(stubSearch([customResult(connector, true)]));
+
+      vi.stubEnv("OKOU_CHAT_THREAD_ID", "");
+      await searchCommand.parseAsync(["node", "cli", "feishu"]);
+      const text = mockConsoleLog.mock.calls.flat().join("\n");
+      expect(text).toContain(
+        `[Connect Feishu-Okou](http://localhost:3000/connectors/${connector.slug}/connect)`,
+      );
+
+      mockConsoleLog.mockClear();
+      vi.stubEnv("OKOU_CHAT_THREAD_ID", THREAD_UUID);
+      await searchCommand.parseAsync(["node", "cli", "feishu"]);
+      const webChatText = mockConsoleLog.mock.calls.flat().join("\n");
+      expect(webChatText).toContain(
+        `Connect Feishu-Okou: okou connector search ${connector.slug} --limit 1 --callback-prompt "SOMETHING_AGENT_WANT_TO_BE_CALLBACK"`,
+      );
+
+      mockConsoleLog.mockClear();
+      await searchCommand.parseAsync([
+        "node",
+        "cli",
+        connector.slug,
+        "--limit",
+        "1",
+        "--callback-prompt",
+        "Continue Feishu lookup",
+        "--json",
+      ]);
+      expect(
+        JSON.parse(mockConsoleLog.mock.calls.flat().join("\n")),
+      ).toMatchObject({
+        actions: [
+          {
+            url: `http://localhost:3000/connectors/${connector.slug}/connect?callbackPrompt=Continue+Feishu+lookup&threadId=${THREAD_UUID}`,
+            supportsCallback: true,
+          },
+        ],
+      });
+    });
+
+    it("directs a reconnect-required managed feishu connector to its exact custom reconnect landing page", async () => {
+      const connector = customConnector({
+        slug: "_feishu-11111111-1111-4111-8111-111111111111",
+        displayName: "Feishu-Okou",
+      });
+      const target = {
+        kind: "custom" as const,
+        customConnectorId: connector.id,
+      };
+      vi.stubEnv("OKOU_CHAT_THREAD_ID", THREAD_UUID);
+      server.use(
+        stubSearch([customResult(connector, true)]),
+        stubRunConnectorAccountInventory({
+          chatThreadId: THREAD_UUID,
+          accounts: [
+            {
+              target,
+              connectionId: RUN_CONNECTION_ID,
+              displayName: null,
+              enabled: true,
+              isCurrent: true,
+              isDefault: true,
+            },
+          ],
+        }),
+        stubRunConnectorAccountInspection([
+          {
+            kind: "available",
+            connectionId: RUN_CONNECTION_ID,
+            target,
+            authMethod: "oauth",
+            connectionStatus: "reconnect-required",
+            reconnectReason: "authorization_expired_or_revoked",
+            supportsReconnectCard: true,
+            displayName: null,
+            externalId: "ou_ethan",
+            externalUsername: "Ethan",
+            externalEmail: null,
+            configuredFieldKeys: [],
+            missingRequiredFields: [],
+          },
+        ]),
+      );
+
+      await searchCommand.parseAsync([
+        "node",
+        "cli",
+        `custom:${connector.id}`,
+        "--limit",
+        "1",
+        "--callback-prompt",
+        "Resume Feishu task",
+        "--json",
+      ]);
+      expect(
+        JSON.parse(mockConsoleLog.mock.calls.flat().join("\n")),
+      ).toMatchObject({
+        actions: [
+          {
+            url: `http://localhost:3000/connectors/custom:${connector.id}/reconnect/${RUN_CONNECTION_ID}?callbackPrompt=Resume+Feishu+task&threadId=${THREAD_UUID}`,
+            supportsCallback: true,
+          },
+        ],
+      });
+    });
+
+    it("keeps non-managed connectors with a _feishu- prefix on standard Connectors settings", async () => {
+      server.use(stubRunConnectorAccountInventory({ accounts: [] }));
+      const connector = customConnector({
+        slug: "_feishu-custom-user-api",
+        displayName: "Custom Feishu Proxy",
+      });
+      server.use(stubSearch([customResult(connector, false)]));
+
+      await searchCommand.parseAsync(["node", "cli", connector.slug]);
+      const output = mockConsoleLog.mock.calls.flat().join("\n");
+      expect(output).toContain(
+        `[Review Custom Feishu Proxy accounts](http://localhost:3000/connectors)`,
+      );
     });
   });
 

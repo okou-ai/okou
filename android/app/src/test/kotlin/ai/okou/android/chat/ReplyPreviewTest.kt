@@ -3,9 +3,11 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.R
 import ai.okou.android.artifacts.*
+import ai.okou.android.artifacts.ArtifactPreviewVisit as Visit
 import androidx.compose.runtime.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.SemanticsMatcher as Matcher
 import java.util.Locale
 import org.junit.Assert.*
 import org.junit.Test
@@ -13,7 +15,7 @@ import org.robolectric.annotation.*
 
 @Config(qualifiers = "en-rUS-w412dp-h1000dp")
 internal class ReplyPreviewTest : ActivityComposeFixture() {
-    private var opened: Pair<ArtifactPreviewVisit, String>? = null
+    private var opened: Pair<Visit, String>? = null
     private var replies by mutableStateOf(emptyList<HistoryMessage>())
     private var restoreKey by mutableStateOf<String?>(null)
     private var clock by mutableStateOf(MarkdownTimeFormat(Locale.US, "UTC", "h:mm a"))
@@ -25,12 +27,9 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
             val fixture = InlineImageFixture(api).apply { install(earlier = false) }
             val image = "/artifacts/${fixture.readyReference}#detail"
             val clip = "https://a.okou.io/abc1234567.mp4"
-            showReply(
-                api,
-                "Preparing",
-                "| Earlier |\n| --- |\n| [Original]($clip) |\n\n[Chart]($image) · [Replay]($clip)",
-                mediaGalleryEnabled = true,
-            )
+            val markdown =
+                "| Earlier |\n| --- |\n| [Original]($clip) |\n\n[Chart]($image) · [Replay]($clip)"
+            showReply(api, "Preparing", markdown, mediaGalleryEnabled = true)
             text("Chart · Replay").performFirstLinkClick()
             val pages = listOf(clip, image)
             assertEquals(ViewerCountMode.Visible, awaitVisit(pages, 1).first.countMode)
@@ -44,14 +43,10 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
             val fixture = InlineImageFixture(api).apply { install(earlier = false) }
             val image = "/artifacts/${fixture.readyReference}"
             val clip = "https://a.okou.io/abc1234567.mp4"
-            showReply(
-                api,
-                "Preparing",
-                "| Earlier |\n| --- |\n| [Original]($clip) |\n\n![Chart]($image)\n\n![Replay]($clip)",
-                mediaGalleryEnabled = true,
-            )
-            val preview =
-                SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected) and hasClickAction()
+            val markdown =
+                "| Earlier |\n| --- |\n| [Original]($clip) |\n\n![Chart]($image)\n\n![Replay]($clip)"
+            showReply(api, "Preparing", markdown, mediaGalleryEnabled = true)
+            val preview = Matcher.keyNotDefined(SemanticsProperties.Selected) and hasClickAction()
             awaitMatch(hasContentDescription("Chart") and preview).performClick()
             val pages = listOf(clip, image)
             assertEquals(ViewerCountMode.AccessibilityOnly, awaitVisit(pages, 1).first.countMode)
@@ -143,8 +138,7 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
         val chart = "/artifacts/frames0001.png"
         val earlier = "| Result |\n| --- |\n| [Clip]($earlierClip) |\n\n[Details]($footer)"
         withReply(earlier, "[Frames]($chart)") {
-            text("Details").performClick()
-            awaitVisit(listOf(chart, footer), 1)
+            text("Details").clickAndExpect { awaitVisit(listOf(chart, footer), 1) }
             tag("conversation_reply_summary").performClick()
             text("Clip").performFirstLinkClick()
             awaitVisit(listOf(earlierClip, footer), 0)
@@ -201,8 +195,7 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
             }
             card("Full recording").assertIsFocused()
             tag("message_latest").assertDoesNotExist()
-            card("Full recording").performClick()
-            awaitVisit(listOf(clip), 0)
+            card("Full recording").clickAndExpect { awaitVisit(listOf(clip), 0) }
         }
     }
 
@@ -227,9 +220,7 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
 
     /** The result card named [name]; a picture or video tile carries its name unseen. */
     private fun card(name: String) =
-        compose.onNode(
-            (hasText(name) or hasContentDescription("Preview $name")) and hasClickAction(),
-        )
+        node((hasText(name) or hasContentDescription("Preview $name")) and hasClickAction())
 
     private fun tapClipAndAppend(next: HistoryMessage) {
         val opener = card("Clip").fetchSemanticsNode()
@@ -251,8 +242,7 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
             val (_, key) = awaitVisit(listOf(chart, clip), 1)
             assertEquals("latest", imageFocusReply(key))
             text("Download").assertIsDisplayed()
-            card("Clip").performClick()
-            awaitVisit(listOf(archive, chart, clip), 2)
+            card("Clip").clickAndExpect { awaitVisit(listOf(archive, chart, clip), 2) }
         }
     }
 
@@ -331,18 +321,16 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
     private fun withReply(
         earlier: String,
         latest: String,
-        streaming: Boolean = false,
         block: () -> Unit,
     ): Unit =
         ChatListApiFixture().use { api ->
-            showReply(api, earlier, latest, streaming = streaming)
+            showReply(api, earlier, latest)
             block()
         }
 
-    private fun assertRestoredLinkFocused(ancestor: SemanticsMatcher, index: Int) {
+    private fun assertRestoredLinkFocused(ancestor: Matcher, index: Int) {
         val links =
-            SemanticsMatcher.keyIsDefined(SemanticsProperties.LinkTestMarker) and
-                hasAnyAncestor(ancestor)
+            Matcher.keyIsDefined(SemanticsProperties.LinkTestMarker) and hasAnyAncestor(ancestor)
         compose.onAllNodes(links, useUnmergedTree = true)[index].assertDisplayedAndFocused()
     }
 
@@ -366,16 +354,17 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
                 OkouTheme {
                     ConversationMessageRow(
                         conversationTurns(replies, emptySet()).messages.single(),
-                        artifactActions =
+                        artifacts =
                             ChatArtifactActions(
-                                open = { _, _ -> error("Expected a reply preview") },
-                                restoreKey = restoreKey,
-                                restored = { restoreKey = null },
-                                threadId = "thread",
-                                images = images,
-                                openPreview = { visit, key -> opened = visit to key },
-                                mediaGalleryEnabled = mediaGalleryEnabled,
-                            ),
+                                    open = { _, _ -> error("Expected a reply preview") },
+                                    restoreKey = restoreKey,
+                                    restored = { restoreKey = null },
+                                    threadId = "thread",
+                                    images = images,
+                                    openPreview = { visit, key -> opened = visit to key },
+                                    mediaGalleryEnabled = mediaGalleryEnabled,
+                                )
+                                .toConversationPresentation(),
                         links =
                             ConversationLinkActions(
                                 open = { _, _ -> error("Artifact left the reply") },
@@ -388,10 +377,7 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
         }
     }
 
-    private fun awaitVisit(
-        sources: List<String>,
-        selected: Int,
-    ): Pair<ArtifactPreviewVisit, String> {
+    private fun awaitVisit(sources: List<String>, selected: Int): Pair<Visit, String> {
         waitIdle(5_000) { opened != null }
         val result = compose.runOnIdle { checkNotNull(opened).also { opened = null } }
         val visit = result.first

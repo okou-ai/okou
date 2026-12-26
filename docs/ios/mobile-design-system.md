@@ -227,7 +227,7 @@ appearance. A 24-unit SVG viewBox is a drawing coordinate system, not a required
 - **Glass controls (iOS-only native capability)** use `OkouGlassControl`: native `.glassEffect(.regular.interactive())`
   drawn on an exact 44 pt shape — `.circle` for a single glyph (the chat's menu),
   `.capsule` at the same 44 pt height for a labeled control or a group (the sidebar's search
-  field; its chat list menu and back, which share one capsule). Every bar control is the
+  field or the paired chat list menu and collapse button). Every bar control is the
   same clear glass, the sidebar's "New Message" capsule included —
   no dark-tinted "prominent" circle. `.buttonStyle(.glass)`
   drew a ~35 pt circle inside its 44 pt frame and looked smaller than the UIKit glass
@@ -819,10 +819,11 @@ boundaries:
   controllers, and native Form/List row chrome retain platform interaction and
   material behavior. Product labels and supplied menu icons use the shared
   typography/assets where the public API permits it.
-- The chat composer uses the native multiline Return key. The toolbar Send button
-  submits the draft. Accepting a follow-up inserts editable text in the same
-  keyboard session. The active input method and suggestion lists own candidate
-  confirmation.
+- The chat composer keeps the native multiline onscreen Return key. Hardware
+  Return submits the draft like the toolbar Send button and never stops a run.
+  Shift-Return inserts a newline. The active input method and suggestion lists
+  own candidate confirmation. Accepting a follow-up inserts editable text in the
+  same keyboard session.
 - First-party authentication uses native provider, email, code, password, and
   required-profile steps, composed from shared controls. Provider availability,
   required fields, verification, transport, OAuth, and session authority come from
@@ -933,7 +934,7 @@ python3 ios/scripts/sync-design-tokens.py --check
 python3 ios/scripts/sync-design-assets.py --check
 python3 ios/scripts/sync-workspace-assets.py --check
 python3 ios/scripts/sync-okou-avatar.py --check
-python3 scripts/check-mobile-design-docs.py
+python3 .github/scripts/checks/check-mobile-design-docs.py
 xcrun swift-format lint --strict --recursive ios/Okou ios/OkouTests ios/Push
 ```
 

@@ -1,6 +1,7 @@
 package ai.okou.android.settings
 
 import ai.okou.android.*
+import ai.okou.android.R
 import ai.okou.android.api.httpError
 import ai.okou.android.auth.*
 import ai.okou.android.feature.settings.R as SettingsR
@@ -153,7 +154,8 @@ internal class ModelUsageUiTest : MainActivityFixture() {
             openModelUsage {
                 val row = hasText("Time zone") and isEnabled()
                 awaitMatch(row).scrollAndClick()
-                node(hasScrollToIndexAction()).performScrollToKey("America/Los_Angeles")
+                awaitMainMatch(hasScrollToIndexAction() and hasAnyAncestor(isDialog()))
+                    .performScrollToKey("America/Los_Angeles")
                 val losAngeles = hasText("Los Angeles", substring = true)
                 node(losAngeles and isSelectable()).performClick()
                 node(row and losAngeles).assertIsDisplayed()
@@ -200,8 +202,7 @@ internal class ModelUsageUiTest : MainActivityFixture() {
             desc("Today: 170K tokens").assertIsFocused()
 
             val claudeRow = text("Claude Sonnet 4").performScrollTo()
-            claudeRow.performClick()
-            claudeRow.assertIsSelected()
+            claudeRow.clickAndExpect { claudeRow.assertIsSelected() }
             claudeRow.performClick()
         }
 
@@ -247,8 +248,7 @@ internal class ModelUsageUiTest : MainActivityFixture() {
         assertDisplayed("Credit usage")
 
         // Open Credit balance -> verify read-only cards and Member balances child route.
-        text("Credit balance").performClick()
-        awaitText("860", substring = true)
+        text("Credit balance").clickAndExpect { awaitText("860", substring = true) }
         awaitText("2,400", substring = true)
         awaitText("Member balances")
         assertSingleTimeFormatReceiver()
@@ -290,12 +290,10 @@ internal class ModelUsageUiTest : MainActivityFixture() {
         }
         waitTag("chat_$CHAT_PERSONAL")
         compose.openChatListSettings()
-        awaitLabel("Credit balance").performClick()
-        awaitText("860", substring = true)
+        awaitLabel("Credit balance").clickAndExpect { awaitText("860", substring = true) }
         awaitText("2,400", substring = true)
         compose.waitUntil(10_000) { app.orgMembersCompleted.get() >= 1 }
-        compose.waitForIdle()
-        assertMissing("Member balances")
+        compose.expectAfterIdle { assertMissing("Member balances") }
         back()
         awaitText("Credit usage")
 
@@ -303,23 +301,97 @@ internal class ModelUsageUiTest : MainActivityFixture() {
         app.fixture.creditUsageRecordResponse = { _, _, page, pageSize ->
             """{"period":null,"rows":[{"threadId":"missing-thread-id","title":"Deleted sprint","credits":42.0,"tokens":1000,"breakdown":[{"kind":"model","credits":42.0,"providers":[{"provider":"gpt-5","displayName":"GPT-5","credits":42.0,"usageKinds":[{"kind":"model","credits":42.0}]}]}],"member":null,"lastActivityAt":"2026-12-13T10:00:00Z"},{"threadId":"$CHAT_PERSONAL","title":"Quarterly forecast","credits":120.5,"tokens":45000,"breakdown":[{"kind":"model","credits":120.5,"providers":[{"provider":"claude-sonnet-4","displayName":"Claude Sonnet 4","credits":120.5,"usageKinds":[{"kind":"model","credits":120.5}]}]}],"member":null,"lastActivityAt":"2026-12-13T09:00:00Z"}],"totalCredits":162.5,"pagination":{"page":$page,"pageSize":$pageSize,"total":2}}"""
         }
-        text("Credit usage").performClick()
-        awaitText("Deleted sprint", substring = true)
+        text("Credit usage").clickAndExpect { awaitText("Deleted sprint", substring = true) }
         partialText("Deleted sprint").scrollAndClick()
         awaitLabel("Open chat").performClick()
         awaitText("This conversation was deleted or is unavailable.")
 
         // Verify accessible thread closes Settings into the conversation.
         partialText("Quarterly forecast").scrollAndClick()
+        awaitLabel("Open chat").clickAndExpect { awaitText("Personal chat") }
+    }
+
+    @Test
+    fun creditUsageOpenChatResolvesThreadsCreatedWhileSettingsWasOpenAndCancelsOnExit() {
+        val newThreadId = "88888888-8888-4888-8888-888888888888"
+        val newEventId = "99999999-9999-4999-8999-999999999999"
+        val resolveGate = LatchGate()
+        val catchUpMode = AtomicInteger(0)
+        val defaultEvents = app.transport.events
+        waitTag("chat_$CHAT_PERSONAL")
+        compose.openChatListSettings()
+
+        app.fixture.creditUsageRecordResponse = { _, _, page, pageSize ->
+            """{"period":null,"rows":[{"threadId":"missing-thread-id","title":"Deleted sprint","credits":42.0,"tokens":1000,"breakdown":[{"kind":"model","credits":42.0,"providers":[{"provider":"gpt-5","displayName":"GPT-5","credits":42.0,"usageKinds":[{"kind":"model","credits":42.0}]}]}],"member":null,"lastActivityAt":"2026-12-13T10:00:00Z"},{"threadId":"$newThreadId","title":"Fresh usage report","credits":84.0,"tokens":22000,"breakdown":[{"kind":"model","credits":84.0,"providers":[{"provider":"claude-sonnet-4","displayName":"Claude Sonnet 4","credits":84.0,"usageKinds":[{"kind":"model","credits":84.0}]}]}],"member":null,"lastActivityAt":"2026-12-13T11:00:00Z"}],"totalCredits":126.0,"pagination":{"page":$page,"pageSize":$pageSize,"total":2}}"""
+        }
+        app.transport.events = { request ->
+            if (request.requestUrl?.queryParameter("sinceSeqId") != null) {
+                when (catchUpMode.get()) {
+                    0 -> {
+                        resolveGate.hold(10)
+                        """{"events":[],"hasMore":false}""".toJsonResponse()
+                    }
+                    1 -> httpStatusResponse(503)
+                    else -> {
+                        val created =
+                            chatEventWire(
+                                id = newEventId,
+                                seq = 24,
+                                thread = newThreadId,
+                                title = "Fresh usage chat",
+                            )
+                        """{"events":[$created],"hasMore":false}""".toJsonResponse()
+                    }
+                }
+            } else {
+                defaultEvents(request)
+            }
+        }
+
+        awaitLabel("Credit usage").performClick()
+        awaitText("Deleted sprint", substring = true)
+
+        // Leaving Credit Usage while resolution is in flight cancels it without showing a snackbar.
+        releaseLatches(resolveGate.release) {
+            partialText("Deleted sprint").scrollAndClick()
+            awaitLabel("Open chat").performClick()
+            compose.waitUntil(10_000) { resolveGate.started.count == 0L }
+            back()
+            awaitText("Credit usage")
+            resolveGate.release.countDown()
+        }
+        compose.waitForIdle()
+        assertMissing("This conversation was deleted or is unavailable.")
+
+        // Transient catch-up failures report load failure rather than claiming the chat is deleted.
+        catchUpMode.set(1)
+        awaitLabel("Credit usage").performClick()
+        awaitText("Fresh usage report", substring = true)
+        compose.runOnIdle {
+            val chats = compose.activity.sessionModel().uiState.value.ready?.chats
+            assertTrue(chats?.uiState?.value?.threads.orEmpty().none { it.id == newThreadId })
+        }
+        partialText("Fresh usage report").scrollAndClick()
         awaitLabel("Open chat").performClick()
-        awaitText("Personal chat")
+        awaitText(app.getString(R.string.history_failed))
+        assertMissing("This conversation was deleted or is unavailable.")
+
+        // Once catch-up succeeds, opening a thread created while Settings hid the list resolves it.
+        catchUpMode.set(2)
+        partialText("Fresh usage report").scrollAndClick()
+        awaitLabel("Open chat").performClick()
+        awaitText("Fresh usage chat")
+        assertMissing("Credit usage")
+        compose.runOnIdle {
+            val history = compose.activity.sessionModel().uiState.value.ready?.history
+            assertEquals(newThreadId, history?.uiState?.value?.thread?.id)
+        }
     }
 
     @Test
     fun adminRevocationExitsMemberBalancesBackToCreditBalance() {
         openSettings()
-        awaitLabel("Credit balance").performClick()
-        awaitText("860", substring = true)
+        awaitLabel("Credit balance").clickAndExpect { awaitText("860", substring = true) }
         awaitText("2,400", substring = true)
         awaitLabel("Member balances").scrollAndClick()
         awaitText("Alex Chen", substring = true)

@@ -146,4 +146,41 @@
     <string name="conversation_action_cancel_request">Cancel request</string>
     <string name="for_you">For you</string>
     <string name="recovery_retry">Retry</string>
+    <string name="chat_attachment_done">Done</string>
+    <string name="chat_search_loading">Searching…</string>
+    <string name="chat_search_workflow_match">Workflow</string>
+    <string name="conversation_feedback_email_draft">an email draft</string>
+    <string name="conversation_feedback_sent_email">a sent email</string>
+    <string name="conversation_feedback_source_one">Quoted from %1$s</string>
+    <string name="inline_reference_artifact">Artifact</string>
+    <string name="inline_reference_chat">Chat</string>
+    <string name="inline_reference_computer">Computer</string>
+    <string name="inline_reference_file">File</string>
+    <string name="inline_reference_folder">Folder</string>
+    <string name="inline_reference_project">Project</string>
+    <string name="inline_reference_skill">Skill</string>
+    <string name="inline_reference_template">Template</string>
+    <string name="updates_open_settings">Open Settings</string>
+    <string name="voice_clip">Clip %1$d of %2$d</string>
+    <string name="voice_message">Voice message</string>
+    <string name="approval_service">Service</string>
+    <string name="browser_input_clear">Clear</string>
+    <string name="browser_input_choose_date">Choose date</string>
+    <string name="browser_input_choose_time">Choose time</string>
+    <string name="browser_input_picker_confirm">Select</string>
+    <string name="browser_input_date_format" translatable="false">YYYY-MM-DD</string>
+    <string name="mail_review_deny_send">Don\'t allow</string>
+    <string name="mail_review_gmail" translatable="false">Gmail</string>
+    <string name="mail_review_allow_any_recipient">Always allow for any recipient</string>
+    <string name="mail_review_allow_once">Allow once</string>
+    <string name="mail_review_allow_recipient">Always allow for this recipient only</string>
+    <string name="mail_review_allow_recipients">Always allow for these recipients only</string>
+    <string name="mail_review_read_draft">Read an email draft</string>
+    <string name="mail_review_allow_draft">Always allow Okou to read email drafts</string>
+    <string name="mail_review_allow_owner">Always allow access to items owned by this person</string>
+    <string name="mail_review_allow_owners">Always allow access to items owned by these people</string>
+    <string name="chat_actions">Chat actions</string>
+    <string name="chat_manage">Manage chat</string>
+    <string name="chat_sync_failed">Unable to update chats</string>
+    <string name="composer_first_send_rejected">Couldn’t send. Your draft is kept.</string>
 </resources>

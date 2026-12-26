@@ -278,23 +278,11 @@ class HistoryProjectionTest {
         }
         val output = projectEvents(err("output", 1, "Ordinary output error"))
         assertTrue("Ordinary output error" in output.texts())
-        val rejected =
-            ev(
-                "rejected",
-                1,
-                "input.rejected",
-                run = null,
-                payload =
-                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Hello"}]},"error":"insufficient_credits"}""",
-            )
-        val pairedFailure =
-            ev(
-                "failure",
-                2,
-                "output.error",
-                run = null,
-                payload = """{"content":"Insufficient credits.","error":"insufficient_credits"}""",
-            )
+        val jsonText =
+            """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Hello"}]},"error":"insufficient_credits"}"""
+        val rejected = ev("rejected", 1, "input.rejected", run = null, payload = jsonText)
+        val source = """{"content":"Insufficient credits.","error":"insufficient_credits"}"""
+        val pairedFailure = ev("failure", 2, "output.error", run = null, payload = source)
         val creditRejection = projectEvents(rejected, pairedFailure)
         val userBubble = creditRejection.messages.first()
         assertTrue(userBubble.rejected)
@@ -373,13 +361,11 @@ class HistoryProjectionTest {
         assertEquals(setOf(queued.id), pending.pendingInputIds)
         val msg = pending.messages.single()
         assertEquals(queued.id, msg.id)
-        assertTrue(msg.queued)
-        assertTrue(msg.blocks.isEmpty())
+        assertAllTrue(msg.queued, msg.blocks.isEmpty())
 
         val consumed =
             projectEvents(queued, ev("delivered", 2, "input.automation", revoke = queued.id))
-        assertTrue(consumed.pendingInputIds.isEmpty())
-        assertTrue(consumed.messages.isEmpty())
+        assertAllTrue(consumed.pendingInputIds.isEmpty(), consumed.messages.isEmpty())
     }
 
     @Test

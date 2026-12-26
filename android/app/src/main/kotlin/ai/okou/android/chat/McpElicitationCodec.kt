@@ -1,6 +1,5 @@
 package ai.okou.android.chat
 
-import ai.okou.android.connectors.MemberToolGrant
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -30,6 +29,53 @@ internal data class ElicitationActionRequest(
     override fun toString() = "ElicitationActionRequest"
 }
 
+internal data class ElicitationToolGrant(val slug: String, val toolName: String)
+
+internal enum class ElicitationConfirmationSource {
+    Okou,
+    Provider,
+}
+
+internal data class ElicitationConfirmationCallback(val message: String, val refused: Boolean) {
+    override fun toString() = "ElicitationConfirmationCallback(refused=$refused)"
+}
+
+internal sealed interface ElicitationConfirmationForm<Payload> {
+    val payload: Payload
+
+    data class Pending<Payload>(
+        override val payload: Payload,
+        val token: String,
+        val source: ElicitationConfirmationSource,
+    ) : ElicitationConfirmationForm<Payload> {
+        override fun toString() = "ElicitationConfirmationForm.Pending(source=$source)"
+    }
+
+    data class Answered<Payload>(
+        override val payload: Payload,
+        val callback: ElicitationConfirmationCallback,
+    ) : ElicitationConfirmationForm<Payload> {
+        override fun toString() = "ElicitationConfirmationForm.Answered"
+    }
+}
+
+internal interface ElicitationConfirmationClient {
+    suspend fun readForm(
+        threadId: String,
+        requestId: String,
+    ): ElicitationConfirmationForm<McpElicitationPayload>
+
+    suspend fun reverify()
+
+    suspend fun answerForm(
+        threadId: String,
+        requestId: String,
+        token: String,
+        response: ElicitationResponse,
+        grant: ElicitationToolGrant?,
+    ): ElicitationConfirmationCallback
+}
+
 internal data class McpElicitationPayload(
     val source: String?,
     val title: String?,
@@ -37,7 +83,7 @@ internal data class McpElicitationPayload(
     val schema: McpElicitationSchema,
     val requiresMemberConfirmation: Boolean,
     val toolContext: String? = null,
-    val grant: MemberToolGrant? = null,
+    val grant: ElicitationToolGrant? = null,
 )
 
 internal data class McpElicitationSchema(
@@ -123,13 +169,13 @@ internal fun parseMemberConfirmationPayload(
 private val grantSlug = Regex("[a-z0-9][a-z0-9-]{0,63}")
 private val grantTool = Regex("[A-Za-z0-9_.-]{1,128}")
 
-private fun JsonObject.memberGrant(): MemberToolGrant? {
+private fun JsonObject.memberGrant(): ElicitationToolGrant? {
     val target = get("grant")?.objectValue() ?: return null
     require(target.keys == setOf("slug", "toolName"))
     val slug = target["slug"].stringValue()
     val toolName = target["toolName"].stringValue()
     require(grantSlug.matches(slug) && grantTool.matches(toolName))
-    return MemberToolGrant(slug, toolName)
+    return ElicitationToolGrant(slug, toolName)
 }
 
 private fun parsePayload(payload: JsonObject): McpElicitationPayload {

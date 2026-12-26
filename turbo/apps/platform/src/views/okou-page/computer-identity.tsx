@@ -1,6 +1,6 @@
 import { cn } from "@okouai/ui";
 import { useLastResolved, useSet } from "ccstate-react";
-import { Laptop } from "lucide-react";
+import { Laptop, Smartphone } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type {
   ComputerSharing,
@@ -78,6 +78,7 @@ export function ComputerIdentity({
   readonly className?: string;
 }) {
   const monitor = useSet(mountRemoteHostStatus$);
+  const kind = useLastResolved(computer.kind$);
   const name = useLastResolved(computer.name$) ?? "";
   const sharing = useLastResolved(computer.sharing$);
   const online = useLastResolved(computer.online$) ?? null;
@@ -92,7 +93,11 @@ export function ComputerIdentity({
       )}
     >
       <span className="col-start-1 row-start-1 flex size-8 items-center justify-center rounded-lg bg-nested-fill text-muted-foreground">
-        <Laptop size={16} aria-hidden />
+        {kind === "android" ? (
+          <Smartphone size={16} aria-hidden />
+        ) : (
+          <Laptop size={16} aria-hidden />
+        )}
       </span>
       <div className="flex min-w-0 flex-col items-start gap-0.5 @xs:flex-row @xs:items-center @xs:gap-2">
         <span

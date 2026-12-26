@@ -1,6 +1,5 @@
 package ai.okou.android.chat
 
-import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouActionSurface
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
@@ -8,7 +7,6 @@ import ai.okou.android.R
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.auth.FeatureSwitchSnapshot
-import ai.okou.android.connectors.ConnectorMark
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.ChatCardActions
 import ai.okou.android.designsystem.components.content.ChatCardDefaults
@@ -18,7 +16,6 @@ import ai.okou.android.designsystem.components.identity.OkouLogoTile
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
-import ai.okou.android.feature.mail.R as MailR
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,8 +44,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.serialization.json.JsonPrimitive
 
 private val persistentChoices =
@@ -136,6 +131,7 @@ internal fun WorkspaceApprovalCard(
     showInput: Boolean,
     enabled: Boolean,
     note: ActionStatusNote?,
+    presentation: ConversationApprovalPresentation? = null,
     modifier: Modifier,
     choose: (McpElicitationOption) -> Unit,
 ) {
@@ -147,8 +143,9 @@ internal fun WorkspaceApprovalCard(
             verticalArrangement = Arrangement.spacedBy(OkouSpace.md),
         ) {
             val action = approval.action
-            if (action != null && action.gmail) GmailApprovalSummary(payload, approval, action)
-            else
+            if (action != null && action.gmail) {
+                GmailApprovalSummary(payload, approval, action, presentation)
+            } else
                 ChatCardHeader(
                     payload.title?.let(::approvalPrompt)
                         ?: stringResource(R.string.elicitation_answer),
@@ -176,6 +173,7 @@ private fun GmailApprovalSummary(
     payload: McpElicitationPayload,
     approval: WorkspaceApproval,
     action: WorkspaceAction,
+    presentation: ConversationApprovalPresentation?,
 ) {
     val prompt = approval.field.title
     val heading =
@@ -183,9 +181,9 @@ private fun GmailApprovalSummary(
             ?: prompt?.let(::approvalPrompt)
             ?: stringResource(R.string.elicitation_gmail_review_request)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(OkouSpace.ten)) {
-        GmailApprovalLogo()
+        GmailApprovalLogo(presentation)
         ChatCardHeader(heading, icon = null, modifier = Modifier.weight(1f)) {
-            Text("${stringResource(MailR.string.mail_review_gmail)} · ${action.account}")
+            Text("${stringResource(UiR.string.mail_review_gmail)} · ${action.account}")
         }
     }
     val reason =
@@ -209,20 +207,17 @@ private fun GmailApprovalSummary(
 }
 
 @Composable
-private fun GmailApprovalLogo() {
-    val mail = LocalConversationActionCards.current?.mailDrafts
-    val mark =
-        if (mail != null && LocalDestinationInteractive.current) {
-            val provider = remember(mail) { mail.observeProviderMark(MailDraftProvider.GMAIL) }
-            provider
-                .collectAsStateWithLifecycle(
-                    initialValue = null,
-                    minActiveState = Lifecycle.State.RESUMED,
-                )
-                .value
-        } else null
-    OkouLogoTile(OkouSpace.section) {
-        ConnectorMark((mark as? ConnectorMailProviderMark)?.icon, OkouIconSize.partnerLogo)
+private fun GmailApprovalLogo(presentation: ConversationApprovalPresentation?) {
+    if (presentation != null) {
+        presentation.GmailProviderLogo()
+    } else {
+        OkouLogoTile(OkouSpace.section) {
+            Icon(
+                painterResource(UiR.drawable.okou_ic_mail),
+                contentDescription = null,
+                modifier = Modifier.size(OkouIconSize.partnerLogo),
+            )
+        }
     }
 }
 
@@ -380,7 +375,7 @@ internal fun gmailActionName(tool: String?): String? =
         "create_draft" -> stringResource(R.string.elicitation_gmail_create_draft)
         "forward" -> stringResource(R.string.elicitation_gmail_forward)
         "send_message" -> stringResource(R.string.elicitation_gmail_send)
-        "get_draft" -> stringResource(MailR.string.mail_review_read_draft)
+        "get_draft" -> stringResource(UiR.string.mail_review_read_draft)
         "trash_message" -> stringResource(R.string.elicitation_gmail_trash_email)
         "trash_thread" -> stringResource(R.string.elicitation_gmail_trash_conversation)
         "get_thread" -> stringResource(R.string.elicitation_gmail_read_conversation)
@@ -396,7 +391,7 @@ internal fun gmailActionName(tool: String?): String? =
 private fun WorkspaceApproval.optionLabel(option: McpElicitationOption): String {
     val operation = action ?: return option.label
     return when (option.value to option.label) {
-        "ALLOW_ONCE" to "Allow once" -> stringResource(MailR.string.mail_review_allow_once)
+        "ALLOW_ONCE" to "Allow once" -> stringResource(UiR.string.mail_review_allow_once)
         "DENY_ONCE" to "Don't allow" -> stringResource(R.string.elicitation_decline)
         "ALLOW_TOOL_ALWAYS" to "Always allow this tool" -> operation.persistentLabel()
         "ALLOW_RESOURCE_ALWAYS" to "Always allow for this email" ->
@@ -421,9 +416,9 @@ private fun McpElicitationOption.readLabel(): String =
         "ALLOW_RESOURCE_ALWAYS" to "Always allow for these files" ->
             stringResource(R.string.elicitation_allow_files)
         "ALLOW_OWNER_ALWAYS" to "Always allow for this owner" ->
-            stringResource(MailR.string.mail_review_allow_owner)
+            stringResource(UiR.string.mail_review_allow_owner)
         "ALLOW_OWNER_ALWAYS" to "Always allow for these owners" ->
-            stringResource(MailR.string.mail_review_allow_owners)
+            stringResource(UiR.string.mail_review_allow_owners)
         else -> label
     }
 
@@ -432,8 +427,8 @@ private fun WorkspaceAction.audienceLabel(single: Boolean): String? =
     when {
         gmail && name == "send_message" ->
             stringResource(
-                if (single) MailR.string.mail_review_allow_recipient
-                else MailR.string.mail_review_allow_recipients,
+                if (single) UiR.string.mail_review_allow_recipient
+                else UiR.string.mail_review_allow_recipients,
             )
         gmail && name == "forward" ->
             stringResource(
@@ -452,12 +447,12 @@ private fun WorkspaceAction.audienceLabel(single: Boolean): String? =
 private fun WorkspaceAction.persistentLabel(): String {
     if (gmail) {
         when (name) {
-            "get_draft" -> return stringResource(MailR.string.mail_review_allow_draft)
+            "get_draft" -> return stringResource(UiR.string.mail_review_allow_draft)
             "get_thread" -> return stringResource(R.string.elicitation_gmail_allow_conversation)
             "get_message" -> return stringResource(R.string.elicitation_gmail_allow_email)
             "search_threads" -> return stringResource(R.string.elicitation_gmail_allow_search)
             "forward" -> return stringResource(R.string.elicitation_gmail_allow_forward)
-            "send_message" -> return stringResource(MailR.string.mail_review_allow_any_recipient)
+            "send_message" -> return stringResource(UiR.string.mail_review_allow_any_recipient)
         }
     }
     val action = if (gmail) gmailActionName(name) ?: name else name

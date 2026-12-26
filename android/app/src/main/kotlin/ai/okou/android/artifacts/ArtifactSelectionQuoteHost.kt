@@ -184,10 +184,17 @@ internal fun rememberArtifactTextSelectionModifier(
                     selectAllLabel = selectAllLabel,
                     inputModeManager = inputModeManager,
                     quoteLabel = quoteLabel,
-                    source = target.source,
                     onQuote = { selection ->
                         val live = currentTarget
-                        if (live == null) false else live.onQuote(selection, currentOnAccepted)
+                        if (live == null) false
+                        else
+                            live.onQuote(
+                                ComposerFeedbackSelection(
+                                    quote = selection.quote,
+                                    source = live.source,
+                                ),
+                                currentOnAccepted,
+                            )
                     },
                 )
             }

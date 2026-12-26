@@ -221,10 +221,9 @@ private fun ConversationMessage.arrival(
     return ConversationRowArrival(entrance, id)
 }
 
-/** How far a row has come in, from 0 to 1, read as it is drawn. */
-internal interface RowEntrance {
-    val entered: Float
-}
+/** The identity a sent message keeps from the tap until its confirmed copy replaces it. */
+internal val HistoryMessage.sendIdentity: String
+    get() = inputOriginId ?: id
 
 internal class ConversationArrivalAnimation(
     val arrivals: ConversationArrivals,

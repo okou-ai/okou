@@ -6,10 +6,7 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontWeight
-import kotlin.coroutines.Continuation
-import kotlin.coroutines.CoroutineContext
-import kotlin.coroutines.resume
-import kotlin.coroutines.startCoroutine
+import kotlin.coroutines.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
@@ -271,28 +268,34 @@ class ArtifactMarkdownFindLogicTest {
         assertTrue(supportsPdfTextSearch(sdkInt = 35) { 0 })
     }
 
+    private fun openFind() =
+        PreviewFindController().apply {
+            bind(owner = Any(), findMode = PreviewFindMode.NavigateMatches)
+            open()
+        }
+
+    private fun PreviewFindController.assertMatches(index: Int, count: Int) {
+        assertEquals(index, activeMatchIndex)
+        assertEquals(PreviewFindStatus.Matches(activeIndex = index, count = count), status)
+    }
+
     @Test
     fun commitQueryKeepsActiveMatchIndexUntilDebounceAppliesOrClears() {
-        val controller = PreviewFindController()
-        controller.bind(owner = Any(), findMode = PreviewFindMode.NavigateMatches)
-        controller.open()
+        val controller = openFind()
         controller.commitQuery("alpha")
         controller.applyDebouncedQuery("alpha")
         controller.updateStatus(PreviewFindStatus.Matches(activeIndex = 0, count = 5))
         repeat(3) { controller.navigateMatch(forward = true) }
-        assertEquals(3, controller.activeMatchIndex)
-        assertEquals(PreviewFindStatus.Matches(activeIndex = 3, count = 5), controller.status)
+        controller.assertMatches(3, 5)
 
         // Pending edit before debounce fires must not jump activeMatchIndex or desync status.
         controller.commitQuery("alphab")
-        assertEquals(3, controller.activeMatchIndex)
-        assertEquals(PreviewFindStatus.Matches(activeIndex = 3, count = 5), controller.status)
+        controller.assertMatches(3, 5)
 
         // Reverting within the debounce window keeps activeMatchIndex and status synchronized.
         controller.commitQuery("alpha")
         controller.applyDebouncedQuery("alpha")
-        assertEquals(3, controller.activeMatchIndex)
-        assertEquals(PreviewFindStatus.Matches(activeIndex = 3, count = 5), controller.status)
+        controller.assertMatches(3, 5)
 
         // Applying a new debounced query resets activeMatchIndex to 0.
         controller.commitQuery("alphab")
@@ -311,48 +314,39 @@ class ArtifactMarkdownFindLogicTest {
 
     @Test
     fun updateStatusKeepsActiveMatchIndexSynchronizedWhenMatchCountShrinks() {
-        val controller = PreviewFindController()
-        controller.bind(owner = Any(), findMode = PreviewFindMode.NavigateMatches)
-        controller.open()
+        val controller = openFind()
         controller.updateStatus(PreviewFindStatus.Matches(activeIndex = 0, count = 6))
         repeat(4) { controller.navigateMatch(forward = true) }
         assertEquals(4, controller.activeMatchIndex)
 
         controller.updateStatus(PreviewFindStatus.Matches(activeIndex = 2, count = 3))
-        assertEquals(2, controller.activeMatchIndex)
-        assertEquals(PreviewFindStatus.Matches(activeIndex = 2, count = 3), controller.status)
+        controller.assertMatches(2, 3)
 
         controller.updateStatus(PreviewFindStatus.Matches(activeIndex = 9, count = 2))
-        assertEquals(1, controller.activeMatchIndex)
-        assertEquals(PreviewFindStatus.Matches(activeIndex = 1, count = 2), controller.status)
+        controller.assertMatches(1, 2)
 
         controller.updateStatus(PreviewFindStatus.Matches(activeIndex = 1, count = 0))
-        assertEquals(0, controller.activeMatchIndex)
-        assertEquals(PreviewFindStatus.Matches(activeIndex = 0, count = 0), controller.status)
+        controller.assertMatches(0, 0)
     }
 
     @Test
     fun flushDebounceCommitsLatestTextFieldStateAndResetsOnClear() {
-        val controller = PreviewFindController()
-        controller.bind(owner = Any(), findMode = PreviewFindMode.NavigateMatches)
-        controller.open()
-        controller.queryInput.state.setTextAndPlaceCursorAtEnd("alpha")
-        assertTrue(controller.flushDebounce())
-        assertEquals("alpha", controller.committedQuery)
-        assertEquals("alpha", controller.debouncedQuery)
+        val controller = openFind()
+        fun editAndFlush(query: String) {
+            controller.queryInput.state.setTextAndPlaceCursorAtEnd(query)
+            assertTrue(controller.flushDebounce())
+            assertEquals(query, controller.committedQuery)
+            assertEquals(query, controller.debouncedQuery)
+        }
+
+        editAndFlush("alpha")
         assertFalse(controller.flushDebounce())
 
         // Simulate same-frame TextFieldState edit before ObserveCommittedSearchInput runs.
-        controller.queryInput.state.setTextAndPlaceCursorAtEnd("beta")
-        assertTrue(controller.flushDebounce())
-        assertEquals("beta", controller.committedQuery)
-        assertEquals("beta", controller.debouncedQuery)
+        editAndFlush("beta")
         assertEquals(0, controller.activeMatchIndex)
 
-        controller.queryInput.state.setTextAndPlaceCursorAtEnd("")
-        assertTrue(controller.flushDebounce())
-        assertEquals("", controller.committedQuery)
-        assertEquals("", controller.debouncedQuery)
+        editAndFlush("")
         assertEquals(PreviewFindStatus.Idle, controller.status)
     }
 

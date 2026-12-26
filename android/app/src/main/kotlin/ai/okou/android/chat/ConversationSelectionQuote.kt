@@ -44,9 +44,8 @@ internal fun Modifier.conversationSelectionContextMenu(
     quoteLabel: String? = null,
     forkLabel: String? = null,
     eventId: String? = null,
-    source: ComposerFeedbackSource? = null,
-    onQuote: ((ComposerFeedbackSelection) -> Boolean)? = null,
-    onFork: ((ComposerFeedbackSelection) -> Boolean)? = null,
+    onQuote: ((ConversationSelectionQuote) -> Boolean)? = null,
+    onFork: ((ConversationSelectionQuote) -> Boolean)? = null,
 ): Modifier {
     val hasQuote = quoteLabel != null && onQuote != null
     val hasFork = forkLabel != null && onFork != null
@@ -55,18 +54,17 @@ internal fun Modifier.conversationSelectionContextMenu(
         if (component.key != TextContextMenuKeys.SelectAllKey && component.key !is ProcessTextKey) {
             true
         } else {
-            selectionRawText(selectionState.selectedTexts).trimWebWhitespace().isEmpty()
+            conversationSelectionRawText(selectionState.selectedTexts).trimJsWhitespace().isEmpty()
         }
     }
         .appendTextContextMenuComponents {
             val selectedTexts = selectionState.selectedTexts
             val selectableTexts = selectionState.getSelectableTexts()
             val selection =
-                normalizeSelectionQuote(
+                normalizeConversationSelectionQuote(
                     selectedTexts = selectedTexts,
                     selectableTexts = selectableTexts,
                     eventId = eventId,
-                    source = source,
                 ) ?: return@appendTextContextMenuComponents
             if (quoteLabel != null && onQuote != null) {
                 item(key = ConversationTextContextMenuKeys.Quote, label = quoteLabel) {
@@ -92,7 +90,7 @@ internal fun Modifier.conversationSelectionContextMenu(
                     }
                 }
             }
-            val processText = selectionRawText(selectedTexts)
+            val processText = conversationSelectionRawText(selectedTexts)
             val processTextActivities = queryProcessTextActivities(context)
             if (processTextActivities.isNotEmpty()) {
                 val packageManager = context.packageManager
@@ -108,6 +106,34 @@ internal fun Modifier.conversationSelectionContextMenu(
                 }
             }
         }
+}
+
+private fun conversationSelectionRawText(texts: List<AnnotatedString>): String =
+    texts.joinToString("\n") { it.text }.replace("\u2060", "")
+
+internal fun normalizeConversationSelectionQuote(
+    selectedTexts: List<AnnotatedString>,
+    selectableTexts: List<AnnotatedString>,
+    eventId: String? = null,
+): ConversationSelectionQuote? {
+    val quote = conversationSelectionRawText(selectedTexts).trimJsWhitespace()
+    if (quote.isEmpty()) return null
+    val normalizedEventId = eventId?.takeIf { it.isNotBlank() }
+    val resolvedRange =
+        if (normalizedEventId != null) {
+            val visibleText = conversationSelectionRawText(selectableTexts)
+            val first = visibleText.indexOf(quote)
+            val last = if (first >= 0) visibleText.lastIndexOf(quote) else -1
+            if (first >= 0 && first == last) {
+                ConversationSelectionRange(first, first + quote.length)
+            } else null
+        } else null
+    // Backend schema requires eventId and range to be paired; omit both when range is ambiguous.
+    return ConversationSelectionQuote(
+        quote = quote,
+        eventId = normalizedEventId.takeIf { resolvedRange != null },
+        range = resolvedRange,
+    )
 }
 
 private fun isEntireSelection(

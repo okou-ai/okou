@@ -6,10 +6,6 @@ import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.targetUnavailable
 import ai.okou.android.auth.FeatureSwitchSnapshot
-import ai.okou.android.connectors.MemberConfirmationCallback
-import ai.okou.android.connectors.MemberConfirmationForm
-import ai.okou.android.connectors.MemberConfirmationSource
-import ai.okou.android.connectors.MemberToolGrant
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -33,7 +29,7 @@ internal data class ElicitationReceiptKey(
     val threadId: String,
     val requestId: String,
     val member: Boolean,
-    val grant: MemberToolGrant?,
+    val grant: ElicitationToolGrant?,
 )
 
 internal val ElicitationActionRequest.receiptKey: ElicitationReceiptKey
@@ -178,7 +174,7 @@ internal sealed interface MemberConfirmationState {
     data class Pending(
         val payload: McpElicitationPayload,
         val token: String,
-        val source: MemberConfirmationSource,
+        val source: ElicitationConfirmationSource,
         val answerStatus: MemberAnswerStatus = MemberAnswerStatus.Ready,
     ) : MemberConfirmationState {
         override fun toString() =
@@ -187,7 +183,7 @@ internal sealed interface MemberConfirmationState {
 
     data class Answered(
         val payload: McpElicitationPayload,
-        val callback: MemberConfirmationCallback,
+        val callback: ElicitationConfirmationCallback,
     ) : MemberConfirmationState {
         override fun toString() = "MemberConfirmationState.Answered(refused=${callback.refused})"
     }
@@ -215,12 +211,12 @@ internal data class ElicitationCardState(
 
 class ElicitationActionModel
 internal constructor(
-    private val composer: ChatComposerService,
+    private val continuation: ConversationDocumentContinuation,
     private val history: StateFlow<ConversationUiState>,
     private val onAccepted: (String) -> Unit,
     private val onSessionFailure: (ApiFailure) -> Unit,
     scope: CoroutineScope,
-    private val memberConfirmations: MemberConfirmationService? = null,
+    private val memberConfirmations: ElicitationConfirmationClient? = null,
     private val featureSwitches: StateFlow<FeatureSwitchSnapshot> =
         MutableStateFlow(FeatureSwitchSnapshot()),
 ) {
@@ -238,11 +234,41 @@ internal constructor(
             }
     }
 
-    private val continuation = ChatActionContinuation(composer, history)
     private val mutable = MutableStateFlow(State())
     private val state = mutable.asStateFlow()
     private val cards = ConversationCardTracker<ElicitationReceiptKey>(scope)
     private var retired = false
+    private val statusReads =
+        InputStatusReads<ElicitationReceiptKey>(
+            scope = scope,
+            history = history,
+            canRead = ::canReadStatus,
+            read = { key -> continuation.observeInput(key.threadId, key.requestId) },
+            onSuccess = { key, observed ->
+                setEntry(
+                    key,
+                    observed.disposition?.toFollowupState() ?: effectiveEntry(key),
+                    readStatus = ElicitationReadStatus.Pending,
+                )
+            },
+            onFailure = { key, unavailable ->
+                if (unavailable) {
+                    setEntry(
+                        key,
+                        FollowupState.Idle,
+                        readStatus = ElicitationReadStatus.Unavailable,
+                    )
+                } else if (state.value.readStatuses[key] != ElicitationReadStatus.Unavailable) {
+                    setEntry(
+                        key,
+                        effectiveEntry(key),
+                        readStatus = ElicitationReadStatus.LoadFailed,
+                    )
+                }
+            },
+            onSessionFailure = onSessionFailure,
+            onFinish = { key -> if (!retired) prune(key) },
+        )
 
     internal fun onChatChanges(changes: ChatChanges) {
         if (retired || !changes.resync) return
@@ -376,7 +402,7 @@ internal constructor(
     internal fun observe(request: ElicitationActionRequest): Flow<ElicitationCardState> {
         val recorded =
             history
-                .map { continuation.recorded(request.threadId, request.requestId, it) }
+                .map { it.recordedInput(request.threadId, request.requestId) }
                 .distinctUntilChanged()
         return combine(state, recorded, featureSwitches) { current, receipt, switches ->
                 project(request, current, receipt, switches)
@@ -405,150 +431,147 @@ internal constructor(
         if (retired) return
         val key = request.receiptKey
         if (cards.deactivate(key)) {
-            if (!key.member && (state.value.entries[key] ?: FollowupState.Idle).canSend) {
-                cards.cancel(key)
+            statusReads.cancel(key)
+            if (key.member && (state.value.entries[key] ?: FollowupState.Idle).canSend) {
+                if (cards.cancel(key)) clearMemberLoading(key)
             }
             prune(key)
         }
     }
 
+    private fun canReadStatus(key: ElicitationReceiptKey): Boolean =
+        !retired &&
+            !key.member &&
+            cards.isVisible(key) &&
+            !reconcileRecorded(key) &&
+            effectiveEntry(key) != FollowupState.Sending
+
     private fun refreshStatus(key: ElicitationReceiptKey) {
+        statusReads.refresh(key)
+    }
+
+    private fun loadMemberConfirmation(key: ElicitationReceiptKey) {
+        fun canReadState(current: MemberConfirmationState?) =
+            current !is MemberConfirmationState.Answered &&
+                current != MemberConfirmationState.Unavailable
+
         fun canRead() =
             !retired &&
+                key.member &&
                 cards.isVisible(key) &&
                 !reconcileRecorded(key) &&
-                effectiveEntry(key) != FollowupState.Sending
+                effectiveEntry(key) != FollowupState.Sending &&
+                canReadState(state.value.memberConfirmations[key])
 
+        fun stopIfInvalid(): Boolean {
+            if (canRead()) return false
+            if (reconcileRecorded(key)) {
+                cards.clearPending(key)
+                clearMemberLoading(key)
+            }
+            return true
+        }
+
+        if (!canRead()) return
+        val service = memberConfirmations
+        if (service == null) {
+            markMemberUnavailable(key)
+            return
+        }
         cards.launchCoalesced(
             key = key,
             shouldContinue = ::canRead,
-            onFinally = { if (!retired) prune(key) },
+            onFinally = {
+                if (!retired) {
+                    clearMemberLoading(key)
+                    prune(key)
+                }
+            },
         ) {
+            if (state.value.memberConfirmations[key] !is MemberConfirmationState.Pending) {
+                setMemberConfirmation(key, MemberConfirmationState.Loading)
+            }
             try {
-                val observed =
+                val form =
                     readWithBoundedRetry(::canRead) {
-                        composer.observeInput(key.threadId, key.requestId)
+                        service.readForm(key.threadId, key.requestId)
                     }
                 currentCoroutineContext().ensureActive()
-                if (!canRead()) return@launchCoalesced
-                setEntry(
-                    key,
-                    observed.disposition?.toFollowupState() ?: effectiveEntry(key),
-                    readStatus = ElicitationReadStatus.Pending,
-                )
+                if (stopIfInvalid()) return@launchCoalesced
+                val current =
+                    state.value.memberConfirmations[key] as? MemberConfirmationState.Pending
+                if (form.payload.grant != key.grant) {
+                    markMemberUnavailable(key)
+                } else {
+                    when (form) {
+                        is ElicitationConfirmationForm.Answered -> {
+                            restoreMemberForm(key, form)
+                            cards.clearPending(key)
+                        }
+                        is ElicitationConfirmationForm.Pending -> {
+                            val loaded = form.toMemberConfirmationState()
+                            if (current == null) {
+                                setMemberConfirmation(key, loaded, entry = FollowupState.Idle)
+                            } else if (
+                                current.answerStatus == MemberAnswerStatus.Rejected ||
+                                    current.copy(answerStatus = MemberAnswerStatus.Ready) != loaded
+                            ) {
+                                markMemberUnavailable(key)
+                            }
+                        }
+                    }
+                }
             } catch (error: ApiFailure) {
                 currentCoroutineContext().ensureActive()
-                if (!canRead()) return@launchCoalesced
+                if (stopIfInvalid()) return@launchCoalesced
                 when {
-                    error.isWorkspaceSessionFailure() -> onSessionFailure(error)
-                    error.targetUnavailable() -> {
+                    error.isWorkspaceSessionFailure() -> {
                         cards.clearPending(key)
-                        setEntry(
-                            key,
-                            FollowupState.Idle,
-                            readStatus = ElicitationReadStatus.Unavailable,
-                        )
+                        clearMemberLoading(key)
+                        onSessionFailure(error)
                     }
-                    state.value.readStatuses[key] != ElicitationReadStatus.Unavailable ->
-                        setEntry(
-                            key,
-                            effectiveEntry(key),
-                            readStatus = ElicitationReadStatus.LoadFailed,
-                        )
+                    error.targetUnavailable() -> markMemberUnavailable(key)
+                    state.value.memberConfirmations[key] !is MemberConfirmationState.Pending ->
+                        setMemberConfirmation(key, MemberConfirmationState.LoadFailed)
                 }
             }
         }
     }
 
-    private fun loadMemberConfirmation(key: ElicitationReceiptKey) {
-        if (retired || !key.member) return
-        if (reconcileRecorded(key)) return
-        when (state.value.memberConfirmations[key]) {
-            is MemberConfirmationState.Loading,
-            is MemberConfirmationState.Pending,
-            is MemberConfirmationState.Answered,
-            MemberConfirmationState.Unavailable -> return
-            MemberConfirmationState.Unloaded,
-            MemberConfirmationState.LoadFailed,
-            null -> Unit
+    private fun clearMemberLoading(key: ElicitationReceiptKey) {
+        if (state.value.memberConfirmations[key] == MemberConfirmationState.Loading) {
+            setMemberConfirmation(key, MemberConfirmationState.Unloaded)
         }
-        val service = memberConfirmations
-        if (service == null) {
-            setMemberConfirmation(key, MemberConfirmationState.Unavailable)
-            return
-        }
-        cards.launchExclusive(
-            key = key,
-            onStarted = { setMemberConfirmation(key, MemberConfirmationState.Loading) },
-            onFinally = {
-                if (!retired) {
-                    if (state.value.memberConfirmations[key] == MemberConfirmationState.Loading) {
-                        setMemberConfirmation(key, MemberConfirmationState.Unloaded)
-                    }
-                    prune(key)
-                }
-            },
-        ) {
-            if (reconcileRecorded(key)) {
-                setMemberConfirmation(key, MemberConfirmationState.Unloaded)
-                return@launchExclusive
-            }
-            try {
-                val form =
-                    readWithBoundedRetry({
-                        !retired && cards.isVisible(key) && !reconcileRecorded(key)
-                    }) {
-                        service.readForm(key.threadId, key.requestId)
-                    }
-                if (reconcileRecorded(key)) {
-                    setMemberConfirmation(key, MemberConfirmationState.Unloaded)
-                } else if (form.payload.grant != key.grant) {
-                    setMemberConfirmation(key, MemberConfirmationState.Unavailable)
-                } else {
-                    restoreMemberForm(key, form)
-                }
-            } catch (error: ApiFailure) {
-                currentCoroutineContext().ensureActive()
-                if (reconcileRecorded(key)) {
-                    setMemberConfirmation(key, MemberConfirmationState.Unloaded)
-                    return@launchExclusive
-                }
-                when {
-                    error.isWorkspaceSessionFailure() -> {
-                        setMemberConfirmation(key, MemberConfirmationState.Unloaded)
-                        onSessionFailure(error)
-                    }
-                    error.targetUnavailable() ->
-                        setMemberConfirmation(
-                            key,
-                            MemberConfirmationState.Unavailable,
-                            closeEditor = true,
-                        )
-                    else -> setMemberConfirmation(key, MemberConfirmationState.LoadFailed)
-                }
-            }
-        }
+    }
+
+    private fun markMemberUnavailable(key: ElicitationReceiptKey) {
+        cards.clearPending(key)
+        setMemberConfirmation(
+            key,
+            MemberConfirmationState.Unavailable,
+            entry = FollowupState.Idle,
+            closeEditor = true,
+        )
     }
 
     // A saved decision may already have reached Chat from another device, outside loaded history.
     private suspend fun restoreMemberForm(
         key: ElicitationReceiptKey,
-        form: MemberConfirmationForm<McpElicitationPayload>,
+        form: ElicitationConfirmationForm.Answered<McpElicitationPayload>,
     ) {
         val receipt =
-            if (form is MemberConfirmationForm.Answered) {
-                readWithBoundedRetry({ !retired && !reconcileRecorded(key) }) {
-                        composer.observeInput(key.threadId, key.requestId)
-                    }
-                    .disposition
-                    ?.toFollowupState()
-            } else null
+            readWithBoundedRetry({ !retired && !reconcileRecorded(key) }) {
+                    continuation.observeInput(key.threadId, key.requestId)
+                }
+                .disposition
+                ?.toFollowupState()
+        currentCoroutineContext().ensureActive()
         if (retired || reconcileRecorded(key)) return
         setMemberConfirmation(
             key,
             form.toMemberConfirmationState(),
             entry = receipt ?: FollowupState.Idle,
-            closeEditor = form is MemberConfirmationForm.Answered,
+            closeEditor = true,
         )
     }
 
@@ -561,6 +584,7 @@ internal constructor(
         if (!effectiveEntry(key).canSend) return
         val answered =
             state.value.memberConfirmations[key] as? MemberConfirmationState.Answered ?: return
+        cards.cancel(key)
         cards.launchExclusive(
             key = key,
             onStarted = { setEntry(key, FollowupState.Sending, ElicitationPendingAction.Notify) },
@@ -820,7 +844,10 @@ internal constructor(
 
     private fun prune(key: ElicitationReceiptKey) {
         if (
-            cards.isVisible(key) || cards.hasJob(key) || activeEditor()?.request?.receiptKey == key
+            cards.isVisible(key) ||
+                cards.hasJob(key) ||
+                statusReads.isRunning(key) ||
+                activeEditor()?.request?.receiptKey == key
         ) {
             return
         }
@@ -956,7 +983,7 @@ internal constructor(
             return
         }
         // A pending status read must not block or race with an explicit submission write.
-        cards.cancel(key)
+        statusReads.cancel(key)
         cards.launchExclusive(
             key = key,
             onStarted = { setEntry(key, FollowupState.Sending, pendingAction) },
@@ -1001,6 +1028,8 @@ internal constructor(
     ) {
         val key = request.receiptKey
         val service = memberConfirmations ?: return
+        // A pending form refresh must not block or race with an explicit confirmation write.
+        cards.cancel(key)
         cards.launchExclusive(
             key = key,
             onStarted = { setEntry(key, FollowupState.Sending, pendingAction) },
@@ -1013,7 +1042,7 @@ internal constructor(
                     reconcileMemberConfirmation(key, service, pending) ?: return@launchExclusive
             }
             if (
-                pending.source == MemberConfirmationSource.Okou &&
+                pending.source == ElicitationConfirmationSource.Okou &&
                     response is ElicitationResponse.Accept
             ) {
                 try {
@@ -1072,7 +1101,7 @@ internal constructor(
 
     private suspend fun reconcileMemberConfirmation(
         key: ElicitationReceiptKey,
-        service: MemberConfirmationService,
+        service: ElicitationConfirmationClient,
         previous: MemberConfirmationState.Pending,
     ): MemberConfirmationState.Pending? {
         if (reconcileRecorded(key)) return null
@@ -1083,7 +1112,7 @@ internal constructor(
                 return null
             }
             when (form) {
-                is MemberConfirmationForm.Pending -> {
+                is ElicitationConfirmationForm.Pending -> {
                     // Only an ambiguous write may be retried, and only against the same decision.
                     val refreshed = previous.copy(answerStatus = MemberAnswerStatus.Ready)
                     if (
@@ -1100,7 +1129,7 @@ internal constructor(
                     setMemberConfirmation(key, refreshed)
                     if (reconcileRecorded(key)) null else refreshed
                 }
-                is MemberConfirmationForm.Answered -> {
+                is ElicitationConfirmationForm.Answered -> {
                     restoreMemberForm(key, form)
                     null
                 }
@@ -1123,7 +1152,7 @@ internal constructor(
 
     private suspend fun deliverMemberConfirmationCallback(
         key: ElicitationReceiptKey,
-        callback: MemberConfirmationCallback,
+        callback: ElicitationConfirmationCallback,
         labels: ChatQuestionAnswerLabels,
     ) {
         try {
@@ -1170,13 +1199,16 @@ internal constructor(
         val previous = mutable.getAndUpdate { State() }
         previous.editor?.clearTextInputs()
         previous.inlineChoices.values.forEach(ElicitationEditor::clearTextInputs)
+        statusReads.clear()
         cards.clear()
     }
 }
 
-private fun MemberConfirmationForm<McpElicitationPayload>.toMemberConfirmationState():
+private fun ElicitationConfirmationForm<McpElicitationPayload>.toMemberConfirmationState():
     MemberConfirmationState =
     when (this) {
-        is MemberConfirmationForm.Pending -> MemberConfirmationState.Pending(payload, token, source)
-        is MemberConfirmationForm.Answered -> MemberConfirmationState.Answered(payload, callback)
+        is ElicitationConfirmationForm.Pending ->
+            MemberConfirmationState.Pending(payload, token, source)
+        is ElicitationConfirmationForm.Answered ->
+            MemberConfirmationState.Answered(payload, callback)
     }

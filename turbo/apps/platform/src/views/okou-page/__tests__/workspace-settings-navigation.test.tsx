@@ -1,5 +1,5 @@
 import { test, expect } from "vitest";
-import { screen, within, waitFor } from "@testing-library/react";
+import { act, screen, within, waitFor } from "@testing-library/react";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -16,6 +16,7 @@ import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
 import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import { personalAccount } from "./personal-account-settings-fixtures.ts";
 import { defaultBillingStatus } from "../../../mocks/handlers/api-billing.ts";
+import { holdResponseField } from "./browser-response-fixture.ts";
 
 const context = testContext();
 
@@ -167,6 +168,73 @@ test("settings-model-loading-003 a billing notification updates the reopened bal
     within(after).findByText("25,000 credits"),
   ).resolves.toBeVisible();
 });
+
+test.each(["account", "workspace"] as const)(
+  "A late billing refresh cannot replace the new %s balance",
+  async (change) => {
+    const clerk = context.mocks.clerk();
+    const previous = holdResponseField(
+      context,
+      (url, credits) => {
+        return (
+          url.pathname === billingStatusContract.get.path && credits === 19_000
+        );
+      },
+      "credits",
+    );
+    let status = {
+      ...defaultBillingStatus(),
+      orgId: "org_default",
+      credits: 20_000,
+    };
+    context.mocks.api(billingStatusContract.get, ({ respond }) => {
+      return respond(200, status);
+    });
+
+    await setupPage({ context, path: "/?settings=usage" });
+    const settings = await screen.findByRole("dialog", { name: "Settings" });
+    const panel = within(settings);
+    await panel.findByText("20,000");
+
+    status = { ...status, credits: 19_000 };
+    context.mocks.ably.trigger("billing:changed");
+    await previous.received.promise;
+    try {
+      status = {
+        ...status,
+        orgId: change === "workspace" ? "org_next" : status.orgId,
+        credits: 25_000,
+      };
+      act(() => {
+        if (change === "workspace") {
+          clerk.organization({
+            activeOrg: { id: status.orgId, name: "New workspace" },
+            memberships: [{ id: status.orgId }],
+          });
+        } else {
+          clerk.user(
+            { id: "next-member", fullName: "Next member" },
+            { token: "next-session" },
+          );
+        }
+        clerk.stateChanged();
+      });
+      await expect(panel.findByText("25,000")).resolves.toBeInTheDocument();
+    } finally {
+      await act(async () => {
+        previous.release.resolve();
+        await previous.consumed.promise;
+      });
+    }
+
+    expect(panel.getByText("25,000")).toBeInTheDocument();
+    expect(panel.queryByText("19,000")).toBeNull();
+    click(getAction("button", "Models", settings));
+    await panel.findByRole("heading", { name: "Use more models" });
+    click(getAction("button", "Credit balance", settings));
+    await expect(panel.findByText("25,000")).resolves.toBeInTheDocument();
+  },
+);
 
 test.each(["billing", "subscriptions"] as const)(
   "Reopening Models waits for the subscription even when %s settles first",

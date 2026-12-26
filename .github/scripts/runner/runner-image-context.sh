@@ -354,8 +354,7 @@ cleanup_ci_changed_tmp() {
 ci_script_path_matches() {
   local scope=$1 path=$2
   case "$path" in
-    # Independently verified by Security's workflow-script-tests shards and
-    # guarded by runner-image-context-test.sh's static transitive-closure check.
+    # Independently verified by dedicated lint/workflow test steps.
     .github/scripts/tests/* | .github/scripts/__tests__/*)
       return 1
       ;;
@@ -389,6 +388,7 @@ ci_script_path_matches() {
     .github/scripts/checks/check-action-pins.py | \
     .github/scripts/checks/check-db-boundary.sh | \
     .github/scripts/checks/check-gitleaks-config.py | \
+    .github/scripts/checks/check-mobile-design-docs.py | \
     .github/scripts/checks/check-pr-ci-capacity.sh | \
     .github/scripts/checks/check-pr-title.sh | \
     .github/scripts/checks/check-product-names.py | \
@@ -412,13 +412,11 @@ ci_script_path_matches() {
     .github/scripts/prepare-okou-app-worker-shell.sh | \
     .github/scripts/resolve-app-preview-alias.sh | \
     .github/scripts/resolve-app-worker-preview-url.sh | \
-    .github/scripts/run-workflow-script-test-shard.sh | \
     .github/scripts/runner-memory-calibrate.md | \
     .github/scripts/runner-memory-calibrate.py | \
     .github/scripts/verify-app-preview-ingress.sh | \
     .github/scripts/verify-okou-production-domains.sh | \
-    .github/scripts/wait-production-deploy-queue.sh | \
-    .github/scripts/workflow-script-test-shards.txt)
+    .github/scripts/wait-production-deploy-queue.sh)
       return 1
       ;;
     # Turbo-only preview, CLI-E2E, and parity scripts.

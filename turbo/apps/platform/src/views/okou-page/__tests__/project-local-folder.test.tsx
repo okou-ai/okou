@@ -1710,6 +1710,35 @@ test("defaults to Agents tab when repository is clean and agents are active, or 
   await screen.findByText("No supported coding agents found");
 });
 
+test("retries a lost agent stream and prompts for a node update on refusal", async () => {
+  showProjectRows();
+  installDesktopDevice({ kind: "standalone" });
+  const local = {
+    ...project("Server"),
+    connectionId: CONNECTION_ID,
+    path: HOME + "/dev/server",
+  };
+  let attempts = 0;
+  mockTunnelNode(context, {
+    nodeId: CONNECTION_ID,
+    fs: homeFolderFs,
+    localAgent: {
+      rejectSession() {
+        attempts++;
+        return attempts === 1 ? "reset" : "refused";
+      },
+    },
+  });
+
+  await projectEditor(context, [local], {
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
+    path: `/projects/${local.id}?pnl_type=local&pnl_projectId=${local.id}&pnl_localTab=agents`,
+  });
+
+  await screen.findByText("Update Okou Node to view local agents");
+  expect(attempts).toBe(2);
+});
+
 test("shows standalone CLI hook setup and update guidance for standalone nodes", async () => {
   showProjectRows();
   installDesktopDevice({ kind: "standalone" });

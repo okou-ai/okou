@@ -114,18 +114,17 @@ internal class BuiltInToolsPageTest : SettingsLayoutFixture() {
     fun imageModelCanBeChangedWhileTheOptimisticEnableIsSaving() {
         val toggleGate = SuspendGate()
         val imageChanges = mutableListOf<String>()
-        val model =
-            render(
-                ToolFixture(
-                    imageEnabled = false,
-                    onSetEnabled = { id, enabled ->
-                        assertEquals(imageGenerationTool, id)
-                        toggleGate.hold()
-                        enabled
-                    },
-                    onSelectImage = { it.also(imageChanges::add) },
-                ),
+        val toolFixture =
+            ToolFixture(
+                imageEnabled = false,
+                onSetEnabled = { id, enabled ->
+                    assertEquals(imageGenerationTool, id)
+                    toggleGate.hold()
+                    enabled
+                },
+                onSelectImage = { it.also(imageChanges::add) },
             )
+        val model = render(toolFixture)
         val generation = imageToggle()
         val picker = modelPicker()
         val bounds = picker.assertIsNotEnabled().getUnclippedBoundsInRoot()
@@ -239,6 +238,65 @@ internal class BuiltInToolsPageTest : SettingsLayoutFixture() {
         selectable("FLUX.2 Pro").assertDoesNotExist()
     }
 
+    @Test
+    fun planDowngradeDuringPendingImageSaveKeepsChoiceVisibleAndHonorsFallbackClick() {
+        val sunburstId = "openai/gpt-image-2.6-sunburst"
+        val nanoBananaId = "google/gemini-nano-banana-3"
+        val holdFirstWrite = CompletableDeferred<Unit>()
+        val writes = mutableListOf<String>()
+        val service =
+            ToolFixture(
+                currentImage = "bytedance-seed/seedream-5-5",
+                onSelectImage = { id ->
+                    writes += id
+                    if (id == sunburstId) holdFirstWrite.await()
+                    id
+                },
+            )
+        val model = render(service)
+        val picker = modelPicker()
+        val sunburst = selectableMatcher(sunburstLabel)
+        val nanoBanana = selectableMatcher(nanoBananaLabel)
+        val recraft = selectableMatcher("Recraft V4.1 Vector")
+
+        completeOnExit(holdFirstWrite) {
+            text("Seedream 5.5").assertIsDisplayed()
+            picker.assertIsEnabled().performClick()
+            compose.onNode(sunburst).performClick()
+            text(sunburstLabel).assertIsDisplayed()
+            compose.waitUntil { compose.runOnIdle { writes == listOf(sunburstId) } }
+
+            compose.runOnIdle {
+                service.paidModels = false
+                model.invalidateBilling()
+            }
+            compose.waitUntil {
+                compose.runOnIdle { model.state.value.paidImageModelsAvailable == false }
+            }
+            text(sunburstLabel).assertIsDisplayed()
+
+            picker.assertIsEnabled().performClick()
+            compose.onNode(sunburst).assertIsSelected().assertIsNotEnabled()
+            compose.onNode(recraft).assertIsNotEnabled()
+            compose.onNode(nanoBanana).assertIsEnabled().assertIsNotSelected().performClick()
+            text(nanoBananaLabel).assertIsDisplayed()
+            compose.runOnIdle { assertEquals(listOf(sunburstId), writes) }
+        }
+
+        compose.waitUntil { compose.runOnIdle { model.state.value.pendingImage == null } }
+        compose.runOnIdle { assertEquals(listOf(sunburstId, nanoBananaId), writes) }
+        text(nanoBananaLabel).assertIsDisplayed()
+
+        compose.runOnIdle {
+            service.paidModels = true
+            model.invalidateBilling()
+        }
+        compose.waitUntil {
+            compose.runOnIdle { model.state.value.paidImageModelsAvailable == true }
+        }
+        text(nanoBananaLabel).assertIsDisplayed()
+    }
+
     private fun http400(): Nothing = throw ApiFailure.Http(400, null, null, null)
 
     private fun modelPicker() = text("Image generation model")
@@ -277,12 +335,10 @@ internal class BuiltInToolsPageTest : SettingsLayoutFixture() {
                 catalogClock =
                     if (nowMillis == System::currentTimeMillis) MemorySnapshotClock
                     else monotonicTimeSource(nowMillis),
-                notice = {
-                    if (it == SettingsNotice.ImageModelSaveFailed) {
-                        imageFailure.value = FeedbackReceipt(it)
-                    }
-                },
-            )
+            ) {
+                if (it == SettingsNotice.ImageModelSaveFailed)
+                    imageFailure.value = FeedbackReceipt(it)
+            }
         compose.setContent {
             CompositionLocalProvider(
                 LocalInputModeManager provides (inputModeManager ?: LocalInputModeManager.current),
@@ -316,9 +372,8 @@ internal class BuiltInToolsPageTest : SettingsLayoutFixture() {
                             ),
                         )
                         WorkspaceFeedbackTimeout(snackbar)
-                        if (!feedbackInOverlay.value) {
+                        if (!feedbackInOverlay.value)
                             WorkspaceFeedbackHost(snackbar, Modifier, manageTimeout = false)
-                        }
                     }
                 }
             }
@@ -329,6 +384,7 @@ internal class BuiltInToolsPageTest : SettingsLayoutFixture() {
     private class ToolFixture(
         private val currentImage: String = "gpt-image-2.5-flare",
         var imageEnabled: Boolean = true,
+        var paidModels: Boolean = true,
         private val onCatalog: suspend () -> List<DataToolFamily> = { emptyList() },
         private val onSetEnabled: (suspend (String, Boolean) -> Boolean)? = null,
         private val onSelectImage: suspend (String) -> String = { it },
@@ -346,6 +402,6 @@ internal class BuiltInToolsPageTest : SettingsLayoutFixture() {
 
         override suspend fun selectImageModel(id: String) = onSelectImage(id)
 
-        override suspend fun paidImageModelsAvailable() = true
+        override suspend fun paidImageModelsAvailable() = paidModels
     }
 }

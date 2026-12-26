@@ -4,8 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.artifacts.ArtifactPreviewFixture
 import android.app.Activity
 import android.content.Intent
-import android.graphics.BitmapFactory
-import android.graphics.Color
+import android.graphics.*
 import android.net.Uri
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
@@ -78,24 +77,19 @@ internal class ConversationMermaidViewerTest : ArtifactPreviewFixture() {
             )
         assertEquals(Intent.ACTION_SEND, send.action)
         assertEquals("image/png", send.type)
-        assertEquals(
-            Intent.FLAG_GRANT_READ_URI_PERMISSION,
+        val actual =
             send.flags and
-                (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION),
-        )
+                (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION, actual)
         val uri =
             checkNotNull(
                 IntentCompat.getParcelableExtra(send, Intent.EXTRA_STREAM, Uri::class.java),
             )
         assertEquals(authority, uri.authority)
         assertEquals(uri, send.clipData?.getItemAt(0)?.uri)
-        val png =
-            checkNotNull(
-                activity.contentResolver.openInputStream(uri)?.use {
-                    BitmapFactory.decodeStream(it)
-                },
-            )
-        assertTrue(png.sameAs(checkNotNull(visit.image)))
+        val pngOrNull =
+            activity.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+        assertTrue(checkNotNull(pngOrNull).sameAs(checkNotNull(visit.image)))
     }
 
     @Test
@@ -119,8 +113,7 @@ internal class ConversationMermaidViewerTest : ArtifactPreviewFixture() {
         val output = ByteArrayOutputStream()
         shadowOf(compose.activity.contentResolver).registerOutputStream(destination, output)
         pick(Activity.RESULT_OK, Intent().setData(destination)) {
-            compose.runOnIdle { interactive.value = false }
-            compose.waitForIdle()
+            updateAndSettle { interactive.value = false }
         }
         compose.runOnIdle { interactive.value = true }
         val next = Uri.parse("content://save-fixture/active.png")
@@ -140,8 +133,7 @@ internal class ConversationMermaidViewerTest : ArtifactPreviewFixture() {
         runBlocking {
             val preview = checkNotNull(renderer.render(wide).bitmap)
             val larger = checkNotNull(renderer.renderViewer(wide))
-            assertTrue(preview.width <= 2560)
-            assertTrue(larger.width in 2561..4096)
+            assertAllTrue(preview.width <= 2560, larger.width in 2561..4096)
             assertTrue(larger.width * larger.height <= 4_000_000)
             assertSame(preview, renderer.cached(wide)?.bitmap)
         }

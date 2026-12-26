@@ -3,8 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.R
-import ai.okou.android.connectors.MemberToolGrant
-import ai.okou.android.connectors.PermissionDuration
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.ChatActionCard
 import ai.okou.android.designsystem.components.content.ChatCardActions
@@ -12,8 +10,6 @@ import ai.okou.android.designsystem.components.content.ChatCardHeader
 import ai.okou.android.designsystem.components.content.OkouApprovalDetailRow
 import ai.okou.android.designsystem.components.content.OkouApprovalSection
 import ai.okou.android.designsystem.foundations.OkouSpace
-import ai.okou.android.feature.connectors.R as ConnectorsR
-import ai.okou.android.feature.mail.R as MailR
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -22,7 +18,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -34,9 +29,9 @@ internal fun ElicitationActionCard(
     request: ElicitationActionRequest,
     modifier: Modifier = Modifier,
 ) {
-    val cards = LocalConversationActionCards.current
-    val model = cards?.elicitationActions
-    if (cards == null || model == null) {
+    val builtIn = LocalConversationBuiltInCards.current
+    val model = builtIn?.elicitationActions
+    if (builtIn == null || model == null) {
         ConversationActionWithoutModel(modifier)
         return
     }
@@ -84,7 +79,7 @@ internal fun ElicitationActionCard(
     // A form that saved its decision hands the focus of its card to the button that shares it.
     val focus =
         rememberCardOverlayFocus(
-            cards,
+            builtIn.overlays,
             request,
             busy = sending || state.editor != null,
             enabled = actionsEnabled,
@@ -93,6 +88,7 @@ internal fun ElicitationActionCard(
         ElicitationFormCard(
             request,
             formPayload,
+            model,
             focus,
             state,
             title,
@@ -110,6 +106,7 @@ internal fun ElicitationActionCard(
             showInput = showInput,
             enabled = actionsEnabled,
             note = note.takeUnless { sending },
+            presentation = builtIn.approvalPresentation,
             modifier = modifier,
         ) {
             model.chooseApproval(request, it, questionLabels)
@@ -128,7 +125,15 @@ internal fun ElicitationActionCard(
                         Text(payload.message)
                     }
                 }
-                if (grant != null && showInput) GrantDuration(request, model, state, actionsEnabled)
+                if (grant != null && showInput) {
+                    GrantDuration(
+                        request,
+                        model,
+                        state,
+                        actionsEnabled,
+                        builtIn.approvalPresentation,
+                    )
+                }
                 if (payload == null) {
                     MemberConfirmationNote(request, state)
                     return@Column
@@ -171,7 +176,7 @@ internal fun ElicitationActionCard(
                         state,
                         questionLabels,
                         actionsEnabled,
-                        Modifier.focusRequester(focus.requester),
+                        focus.modifier,
                     )
                 else ->
                     InlineElicitationActions(
@@ -192,6 +197,7 @@ internal fun ElicitationActionCard(
 private fun ElicitationFormCard(
     request: ElicitationActionRequest,
     payload: McpElicitationPayload,
+    model: ElicitationActionModel,
     focus: CardOverlayFocus,
     state: ElicitationCardState,
     title: String,
@@ -210,12 +216,12 @@ private fun ElicitationFormCard(
                 else -> payload.message
             },
         testTag = "elicitation-action-card",
-        modifier = modifier,
+        modifier = modifier.then(focus.focusTracker),
         focusRequester = focus.requester,
         enabled = !state.isCheckingStatus,
         onOpen =
             if (actionsEnabled) {
-                { focus.open(ConversationCardOverlay.Form(request)) }
+                { focus.open(ConversationFormOverlay(request, model)) }
             } else null,
     ) { close ->
         ConversationApprovalSheet(
@@ -236,7 +242,7 @@ internal fun ElicitationQuestion(payload: McpElicitationPayload) {
         listOfNotNull(payload.source, payload.toolContext)
             .joinToString(" · ")
             .takeIf { it.isNotEmpty() }
-            ?.let { OkouApprovalDetailRow(stringResource(ConnectorsR.string.approval_service), it) }
+            ?.let { OkouApprovalDetailRow(stringResource(UiR.string.approval_service), it) }
         ConversationApprovalText(payload.message)
     }
 }
@@ -302,7 +308,7 @@ private fun InlineElicitationActions(
     val declineLabel =
         stringResource(
             when {
-                grant != null -> MailR.string.mail_review_deny_send
+                grant != null -> UiR.string.mail_review_deny_send
                 payload.schema.fields.isNotEmpty() -> R.string.elicitation_decline_answer
                 else -> R.string.elicitation_decline
             },
@@ -352,9 +358,9 @@ internal fun chatAnswerLabels() =
     )
 
 @Composable
-private fun grantTitle(grant: MemberToolGrant): String {
+private fun grantTitle(grant: ElicitationToolGrant): String {
     val gmail = grant.slug.isGmailConnector()
-    val app = if (gmail) stringResource(MailR.string.mail_review_gmail) else grant.slug
+    val app = if (gmail) stringResource(UiR.string.mail_review_gmail) else grant.slug
     val action = if (gmail) gmailActionName(grant.toolName) ?: grant.toolName else grant.toolName
     return stringResource(R.string.elicitation_grant_title, action, app)
 }
@@ -365,14 +371,11 @@ private fun GrantDuration(
     model: ElicitationActionModel,
     state: ElicitationCardState,
     enabled: Boolean,
+    presentation: ConversationApprovalPresentation?,
 ) {
-    val chosen = state.inlineDraft["duration"]
-    ConnectorPermissionDurationRow(
-        PermissionDuration.entries.firstOrNull { JsonPrimitive(it.wireValue) == chosen }
-            ?: PermissionDuration.Hour,
-        enabled = enabled,
-    ) {
-        model.selectInlineChoice(request, JsonPrimitive(it.wireValue))
+    val chosen = (state.inlineDraft["duration"] as? JsonPrimitive)?.content ?: "1h"
+    presentation?.GrantDurationPicker(chosen, enabled) { wireValue ->
+        model.selectInlineChoice(request, JsonPrimitive(wireValue))
     }
 }
 

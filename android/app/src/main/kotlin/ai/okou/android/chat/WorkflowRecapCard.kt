@@ -2,8 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouMonoFontFamily
-import ai.okou.android.connectors.ConnectorEntry
-import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouIconSize
@@ -25,9 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -35,31 +31,15 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.flow.StateFlow
-
-internal val LocalWorkflowRecapCatalog =
-    staticCompositionLocalOf<StateFlow<ConnectorUiState>?> { null }
 
 @Composable
 private fun recapConnectorNames(slugs: List<String>): Map<String, String> {
     if (slugs.isEmpty()) return emptyMap()
-    val catalog = LocalWorkflowRecapCatalog.current
-    val state = key(catalog) { catalog?.collectAsStateWithLifecycle()?.value }
-    return remember(slugs, state) {
-        val names = slugs.associateWithTo(mutableMapOf(), ::connectorLabel)
-        // Recaps identify public services by slug. A custom connector can use the same slug.
-        fun useName(entry: ConnectorEntry) {
-            if (!entry.isCustom && entry.slug in names && entry.name.isNotBlank()) {
-                names[entry.slug] = entry.name
-            }
+    val hostNames = LocalWorkflowRecapConnectorNames.current?.collectNames().orEmpty()
+    return remember(slugs, hostNames) {
+        slugs.associateWith { slug ->
+            hostNames[slug]?.takeIf(String::isNotBlank) ?: connectorLabel(slug)
         }
-        state?.selectedPreview?.let(::useName)
-        state?.connected?.data?.values?.forEach { useName(it.entry) }
-        state?.browse?.data?.entries?.forEach(::useName)
-        state?.matches?.entries?.data?.entries?.forEach(::useName)
-        state?.detail?.data?.entry?.let(::useName)
-        names
     }
 }
 

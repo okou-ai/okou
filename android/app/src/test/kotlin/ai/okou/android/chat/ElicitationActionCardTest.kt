@@ -1,9 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.*
 import ai.okou.android.api.generated.SendRequestVariant1UserMessage
-import ai.okou.android.api.httpError
 import ai.okou.android.auth.FeatureSwitchSnapshot
 import ai.okou.android.politeLiveRegion
 import android.provider.Settings
@@ -27,19 +26,16 @@ import org.robolectric.annotation.Config
 internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
     @Test
     fun shortRequiredChoiceCanBeRevisedBeforeSubmittingTheOriginalValue() {
-        val form =
-            elicitationFixtureRequest(
-                """"approval_choice":{"type":"string","title":"File access","enum":["ALLOW_ONCE","ALLOW_RESOURCE_ALWAYS","DENY_ONCE"],"enumNames":["Allow once","Always allow this file","Don't allow"]}""",
-                """"approval_choice"""",
-            )
+        val jsonText =
+            """"approval_choice":{"type":"string","title":"File access","enum":["ALLOW_ONCE","ALLOW_RESOURCE_ALWAYS","DENY_ONCE"],"enumNames":["Allow once","Always allow this file","Don't allow"]}"""
+        val form = elicitationFixtureRequest(jsonText, """"approval_choice"""")
         render { ElicitationActionCard(form) }
         await("Decline to answer")
         text("Submit").assertIsNotEnabled()
         text("Always allow this file").performClick()
         text("Don't allow").performClick().assertIsSelected()
-        compose.runOnIdle { assertTrue(api.writes.isEmpty()) }
-        text("Submit").performClick()
-        awaitSubmitted()
+        onIdle { assertTrue(api.writes.isEmpty()) }
+        text("Submit").clickAndExpect { awaitSubmitted() }
         assertTrue(
             singleWritePrompt()
                 .contains(""""action":"accept","content":{"approval_choice":"DENY_ONCE"}"""),
@@ -48,17 +44,14 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
 
     @Test
     fun cancellingARequestOmitsTheSelectedDefaultAndKeepsTheOriginalEventId() {
-        val form =
-            elicitationFixtureRequest(
-                """"region":{"type":"string","oneOf":[{"const":"eu","title":"Europe"},{"const":"us","title":"United States"}],"default":"eu"}""",
-                """"region"""",
-            )
+        val jsonText =
+            """"region":{"type":"string","oneOf":[{"const":"eu","title":"Europe"},{"const":"us","title":"United States"}],"default":"eu"}"""
+        val form = elicitationFixtureRequest(jsonText, """"region"""")
         render { ElicitationActionCard(form) }
         await("Cancel request")
         text("Europe").assertIsSelected()
-        text("Cancel request").performClick()
-        awaitSubmitted()
-        compose.runOnIdle {
+        text("Cancel request").clickAndExpect { awaitSubmitted() }
+        onIdle {
             val sent = api.writes.single()
             assertEquals(form.requestId, sent.clientEventId)
             assertTrue(
@@ -73,31 +66,24 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
     fun sheetValidatesBeforeSubmittingAndClosingItDiscardsTheDraft() {
         render { ElicitationActionCard(nameForm()) }
         openSheet()
-        text("Submit").performClick()
-        await("This field is required.")
+        text("Submit").clickAndExpect { await("This field is required.") }
         node(hasSetTextAction()).performTextInput("Discard")
         closeSheet()
         openSheet()
-        text("Submit").performClick()
-        await("This field is required.")
+        text("Submit").clickAndExpect { await("This field is required.") }
         node(hasSetTextAction()).performTextInput("Ada")
-        text("Submit").performClick()
-        awaitSubmitted()
+        text("Submit").clickAndExpect { awaitSubmitted() }
         assertTrue(singleWritePrompt().contains(""""name":"Ada""""))
     }
 
     @Test
     fun submitFocusesFirstInvalidFieldInSheet() = compose.withKeyboardInput {
-        val form =
-            nameForm(
-                extraFields = """"confirm":{"type":"boolean","title":"Confirm request"}""",
-                extraRequired = """"confirm"""",
-            )
+        val extraFields = """"confirm":{"type":"boolean","title":"Confirm request"}"""
+        val form = nameForm(extraFields = extraFields, extraRequired = """"confirm"""")
         render { ElicitationActionCard(form) }
         openSheet()
         val nameField = node(hasSetTextAction())
-        text("Submit").performClick()
-        await("This field is required.")
+        text("Submit").clickAndExpect { await("This field is required.") }
         nameField.assertIsFocused()
     }
 
@@ -132,14 +118,13 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
             },
         )
         text("Open request").performFirstLinkClick()
-        compose.runOnIdle {
+        onIdle {
             assertEquals(1, opened.size)
             final.value = true
         }
         await("Submit")
         tag("elicitation-action-card").assertIsDisplayed()
-        text("Decline").performClick()
-        awaitSubmitted()
+        text("Decline").clickAndExpect { awaitSubmitted() }
         assertTrue(singleWritePrompt().contains(""""action":"decline"}"""))
     }
 
@@ -157,11 +142,9 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
         await(openableCard)
         compose.onAllNodes(openableCard).onLast().performClick()
         node(hasSetTextAction()).performTextInput("Ada")
-        compose.runOnIdle { list.requestScrollToItem(100) }
-        tag("elicitation-action-card").assertDoesNotExist()
-        tag("elicitation-action-sheet").assertIsDisplayed()
-        text("Submit").performClick()
-        waitGone(hasTestTag("elicitation-action-sheet"), 5_000)
+        onIdle { list.requestScrollToItem(100) }
+        assertMissingThenDisplayed(tag("elicitation-action-card"), tag("elicitation-action-sheet"))
+        text("Submit").clickAndExpect { waitGone(hasTestTag("elicitation-action-sheet"), 5_000) }
         tag("elicitation-action-sheet").assertDoesNotExist()
         assertTrue(singleWritePrompt().contains(""""name":"Ada""""))
     }
@@ -193,11 +176,8 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
         openSheet()
         text("Select an option").scrollAndClick()
         awaitCardText("APAC").performClick()
-        listOf("Work", "Home", "Notify me", "Clear").forEach {
-            text(it).scrollAndClick()
-        }
-        text("Submit").performClick()
-        awaitSubmitted()
+        listOf("Work", "Home", "Notify me", "Clear").forEach { text(it).scrollAndClick() }
+        text("Submit").clickAndExpect { awaitSubmitted() }
         val prompt = singleWritePrompt()
         assertTrue(prompt.contains(""""region":"ap""""))
         assertTrue(prompt.contains(""""tags":["work","home"]"""))
@@ -212,16 +192,14 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
         compose.onAllNodes(hasSetTextAction())[0].performTextInput("Ada")
         text("Note 6").performScrollTo()
         api.send = { throw ApiFailure.Network(IOException("Response lost")) }
-        text("Submit").performClick()
-        await("Couldn’t submit your response. Try again.")
+        text("Submit").clickAndExpect { await("Couldn’t submit your response. Try again.") }
         tag("elicitation-action-card")
             .assert(hasText("Couldn’t submit your response. Try again.", substring = true))
         node(hasText("Couldn’t submit your response. Try again.") and inSheet).assertIsDisplayed()
         assertMissing("Check status")
         api.send = {}
-        node(hasText("Submit") and inSheet).assertEnabledAndClick()
-        awaitSubmitted()
-        compose.runOnIdle {
+        node(hasText("Submit") and inSheet).assertIsEnabled().clickAndExpect { awaitSubmitted() }
+        onIdle {
             val expected = listOf(form.requestId, form.requestId)
             assertEquals(expected, api.writes.map { it.clientEventId })
             assertTrue(api.writes.last().prompt.orEmpty().contains(""""name":"Ada""""))
@@ -231,11 +209,9 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
     @Test
     fun passiveReceiptClosingSheetUnblocksOpeningAnotherFormAfterChatSwitch() {
         val formA = nameForm()
+        val newThreadId = "11111111-1111-4111-8111-111111111111"
         val formB =
-            formA.copy(
-                requestId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
-                threadId = "11111111-1111-4111-8111-111111111111",
-            )
+            formA.copy(requestId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", threadId = newThreadId)
         val history = MutableStateFlow(ConversationUiState())
         val activeForm = mutableStateOf(formA)
         render(history = history) { ElicitationActionCard(activeForm.value) }
@@ -256,8 +232,7 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
         // Scroll away from the first required field, then submit invalid -> brings it into view.
         text("Note 9").performScrollTo()
         text("Display name (required)").assertIsNotDisplayed()
-        node(hasText("Submit") and inSheet).performClick()
-        await("This field is required.")
+        node(hasText("Submit") and inSheet).clickAndExpect { await("This field is required.") }
         assertDisplayed("Display name (required)")
         // Scroll away again and repeat invalid submit -> brings it into view again.
         text("Note 9").performScrollTo()
@@ -290,13 +265,11 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
             openSheet()
             assertEquals(initialHeight, card.bounds().run { bottom - top })
             assertSheetAnswers { assertIsEnabled() }
-            text("Submit").performClick()
-            await("This field is required.")
+            text("Submit").clickAndExpect { await("This field is required.") }
             await("Select at least one option.")
             text("This field is required.").assertIsDisplayed().assert(politeLiveRegion)
             text("Select at least one option.").assertIsDisplayed().assert(politeLiveRegion)
-            text("Fast").performClick()
-            assertMissing("This field is required.")
+            text("Fast").clickAndExpect { assertMissing("This field is required.") }
             closeSheet()
         } finally {
             Settings.Global.putString(resolver, setting, savedScale)
@@ -310,10 +283,9 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
         await("Allow once")
         val messageBounds = text(form.payload.message).bounds()
         val fieldLabelBounds = text("File access (required)").bounds()
-        assertTrue(
-            "Expected at least 8.dp gap between message (${messageBounds.bottom}) and inline field (${fieldLabelBounds.top})",
-            fieldLabelBounds.top - messageBounds.bottom >= 8.dp,
-        )
+        val reason =
+            "Expected at least 8.dp gap between message (${messageBounds.bottom}) and inline field (${fieldLabelBounds.top})"
+        assertTrue(reason, fieldLabelBounds.top - messageBounds.bottom >= 8.dp)
         val firstChoiceTop = text("Allow once").bounds().top
         val lastChoiceBottom = text("Don't allow").bounds().bottom
         text("Don't allow").performClick()
@@ -321,10 +293,9 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
         text("Submit").performClick()
         val statusBounds = awaitCardText("Couldn’t submit your response. Try again.").bounds()
         val submitBounds = text("Submit").bounds()
-        assertTrue(
-            "Expected inline status (${statusBounds.top}) below last choice ($lastChoiceBottom)",
-            statusBounds.top >= lastChoiceBottom,
-        )
+        val failureMessage =
+            "Expected inline status (${statusBounds.top}) below last choice ($lastChoiceBottom)"
+        assertTrue(failureMessage, statusBounds.top >= lastChoiceBottom)
         assertTrue(
             "Expected inline status (${statusBounds.bottom}) above action buttons (${submitBounds.top})",
             statusBounds.bottom <= submitBounds.top,
@@ -391,7 +362,7 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
         resync(cards) { api.observe = { _, _ -> throw httpError(403) } }
         await("Action unavailable")
         assertMissing(tag("elicitation-action-sheet"), tag("elicitation-action-card"))
-        compose.runOnIdle {
+        onIdle {
             assertNull(cards.activeOverlay)
             assertTrue(api.writes.isEmpty())
         }
@@ -403,9 +374,8 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
         render { ElicitationActionCard(envForm()) }
         awaitCardText("Couldn’t check this request. You can still submit.").assert(politeLiveRegion)
         text("prod").performClick()
-        text("Submit").assertEnabledAndClick()
-        awaitSubmitted()
-        compose.runOnIdle { assertEquals(1, api.writes.size) }
+        text("Submit").assertIsEnabled().clickAndExpect { awaitSubmitted() }
+        onIdle { assertEquals(1, api.writes.size) }
     }
 
     @Test
@@ -471,12 +441,9 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
             if (extraFields.isNotEmpty()) add(extraFields)
         }
             .joinToString(",")
+        val jsonText = """"name"""".takeIf { required }
         val req =
-            listOfNotNull(
-                    """"name"""".takeIf { required },
-                    extraRequired.takeIf { it.isNotEmpty() },
-                )
-                .joinToString(",")
+            listOfNotNull(jsonText, extraRequired.takeIf { it.isNotEmpty() }).joinToString(",")
         return elicitationFixtureRequest(fields, req)
     }
 
@@ -508,9 +475,7 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
         )
     }
 
-    private fun singleWritePrompt(): String = onIdle {
-        api.writes.single().prompt.orEmpty()
-    }
+    private fun singleWritePrompt(): String = onIdle { api.writes.single().prompt.orEmpty() }
 }
 
 internal class ElicitationQuestionTest : ConversationActionCardTestFixture() {
@@ -526,8 +491,7 @@ internal class ElicitationQuestionTest : ConversationActionCardTestFixture() {
         val input = node(singleWriteIn)
         input.performTextInput("  ")
         text("Europe").assertIsSelected()
-        input.performTextReplacement("Japan")
-        text("Europe").assertIsNotSelected()
+        input.replaceTextAndExpect("Japan") { text("Europe").assertIsNotSelected() }
         input.performTextClearance()
         text("Submit").assertIsNotEnabled()
         text("USA").performClick()
@@ -557,7 +521,7 @@ internal class ElicitationQuestionTest : ConversationActionCardTestFixture() {
         }
         text("Europe").assertIsNotSelected()
         text("Submit").assertIsNotEnabled()
-        compose.runOnIdle { assertTrue(api.writes.isEmpty()) }
+        onIdle { assertTrue(api.writes.isEmpty()) }
     }
 
     @Test
@@ -584,18 +548,13 @@ internal class ElicitationQuestionTest : ConversationActionCardTestFixture() {
     @Test
     fun choosingADropdownOptionRemovesTheTypedAnswer() {
         switches.value = chatForms
-        val form =
-            regionForm(
-                """["us","eu","ap","sa","af"]""",
-                """["US","EU","APAC","SA","Africa"]""",
-                required = false,
-            )
+        val jsonText = """["us","eu","ap","sa","af"]"""
+        val form = regionForm(jsonText, """["US","EU","APAC","SA","Africa"]""", required = false)
         renderQuestion(form)
         openSheet()
         node(singleWriteIn).performTextInput("Japan")
         text("Select an option").scrollAndClick()
-        awaitCardText("APAC").performClick()
-        assertMissing("Japan")
+        awaitCardText("APAC").clickAndExpect { assertMissing("Japan") }
         text("Submit").performClick()
         checkQuestionReceipt("accept", """{"region":"ap"}""")
         assertDisplayed("APAC")
@@ -622,36 +581,28 @@ internal class ElicitationQuestionTest : ConversationActionCardTestFixture() {
     @Test
     fun multipleChoiceCountsDistinctResolvedValuesAndPreservesDraftOnRetry() {
         switches.value = chatForms
-        val form =
-            elicitationFixtureRequest(
-                """"tags":{"type":"array","title":"Tags","minItems":2,"maxItems":2,"items":{"anyOf":[{"const":"work","title":"Work"},{"const":"home","title":"Home"}]}}""",
-                """"tags"""",
-            )
-        renderQuestion(form)
+        val jsonText =
+            """"tags":{"type":"array","title":"Tags","minItems":2,"maxItems":2,"items":{"anyOf":[{"const":"work","title":"Work"},{"const":"home","title":"Home"}]}}"""
+        renderQuestion(elicitationFixtureRequest(jsonText, """"tags""""))
         openSheet()
         text("Work").performClick()
         val input = node(hasSetTextAction() and hasContentDescription("Add another answer"))
         input.performTextInput("  Work  ")
-        text("Submit").performClick()
-        text("Select at least 2.").assertExists()
-        input.performTextReplacement("work")
-        text("Select at least 2.").assertExists()
-        text("Home").performClick()
-        assertMissing("Select at least 2.")
+        text("Submit").clickAndExpect { text("Select at least 2.").assertExists() }
+        input.replaceTextAndExpect("work") { text("Select at least 2.").assertExists() }
+        text("Home").clickAndExpect { assertMissing("Select at least 2.") }
         input.performTextReplacement("  Studio  ")
-        text("Submit").performClick()
-        text("Select at most 2.").assertExists()
-        compose.runOnIdle { assertTrue(api.writes.isEmpty()) }
+        text("Submit").clickAndExpect { text("Select at most 2.").assertExists() }
+        onIdle { assertTrue(api.writes.isEmpty()) }
         text("Home").performClick()
         api.send = { throw ApiFailure.Network(IOException("Response lost")) }
-        text("Submit").performClick()
-        await("Couldn’t submit your response. Try again.")
+        text("Submit").clickAndExpect { await("Couldn’t submit your response. Try again.") }
         input.assert(hasText("  Studio  "))
         api.send = {}
         text("Submit").performClick()
         checkQuestionReceipt("accept", """{"tags":["work","Studio"]}""", attempts = 2)
         assertDisplayed("Work\nStudio")
-        compose.runOnIdle {
+        onIdle {
             assertEquals(api.writes.first().prompt, api.writes.last().prompt)
             assertTrue(api.writes.last().prompt.orEmpty().contains("Work, Studio"))
         }
@@ -663,18 +614,18 @@ internal class ElicitationQuestionTest : ConversationActionCardTestFixture() {
         val cards = renderQuestion(form)
         await("Europe")
         node(singleWriteIn).assertDoesNotExist()
-        compose.runOnIdle { switches.value = chatForms }
+        onIdle { switches.value = chatForms }
         node(singleWriteIn).performTextInput("Japan")
         text("Submit").assertIsEnabled()
-        compose.runOnIdle {
+        onIdle {
             switches.value = FeatureSwitchSnapshot(full = emptySet())
             checkNotNull(cards.elicitationActions).submit(form)
         }
         node(singleWriteIn).assertDoesNotExist()
         text("Submit").assertIsNotEnabled()
-        compose.runOnIdle { assertTrue(api.writes.isEmpty()) }
+        onIdle { assertTrue(api.writes.isEmpty()) }
         text("USA").performClick()
-        compose.runOnIdle { switches.value = chatForms }
+        onIdle { switches.value = chatForms }
         assertMissing("Japan")
         text("Submit").performClick()
         checkQuestionReceipt("accept", """{"region":"USA"}""")
@@ -683,20 +634,18 @@ internal class ElicitationQuestionTest : ConversationActionCardTestFixture() {
     @Test
     fun workspaceDecisionSheetRejectsAnUnlistedValueEvenWithChatForms() {
         switches.value = chatForms
-        val question =
-            elicitationFixtureRequest(
-                """"decision":{"type":"string","title":"Access","enum":["Allow","Deny"]}""",
-            )
+        val jsonText = """"decision":{"type":"string","title":"Access","enum":["Allow","Deny"]}"""
+        val question = elicitationFixtureRequest(jsonText)
         val approval = question.copy(payload = question.payload.copy(source = "google-drive"))
         val cards = renderQuestion(approval)
         openSheet()
         node(hasSetTextAction()).assertDoesNotExist()
-        compose.runOnIdle {
+        onIdle {
             checkNotNull(cards.elicitationActions)
                 .submit(approval, mapOf("decision" to JsonPrimitive("custom")))
         }
         text("Enter a valid value.").assertExists()
-        compose.runOnIdle { assertTrue(api.writes.isEmpty()) }
+        onIdle { assertTrue(api.writes.isEmpty()) }
     }
 
     @Test
@@ -739,7 +688,7 @@ internal class ElicitationQuestionTest : ConversationActionCardTestFixture() {
         openSheet()
         assertDisplayed("Skip all")
         closeSheet()
-        compose.runOnIdle { assertTrue(api.writes.isEmpty()) }
+        onIdle { assertTrue(api.writes.isEmpty()) }
         openSheet()
         text("A").scrollAndClick()
         assertDisplayed("Submit")
@@ -747,14 +696,13 @@ internal class ElicitationQuestionTest : ConversationActionCardTestFixture() {
         assertDisplayed("Skip all")
         node(hasSetTextAction()).performScrollTo().performTextInput("x")
         text("Submit").performClick()
-        compose.runOnIdle { assertTrue(api.writes.isEmpty()) }
+        onIdle { assertTrue(api.writes.isEmpty()) }
         node(hasSetTextAction()).performTextClearance()
         withHeldSend {
-            text("Skip all").assertDisplayedAndClick()
-            awaitIn("Submitting…", inSheet)
+            text("Skip all").assertIsDisplayed().clickAndExpect { awaitIn("Submitting…", inSheet) }
             node(hasText("Submitting…") and inSheet).assertIsNotEnabled()
             node(hasText("Decline to answer") and inSheet).assertIsNotEnabled()
-            compose.runOnIdle { cards.dismissOverlays() }
+            onIdle { cards.dismissOverlays() }
             tag("elicitation-action-sheet").assertDoesNotExist()
             tag("elicitation-action-card")
                 .assert(hasText("Submitting…", substring = true))
@@ -762,6 +710,72 @@ internal class ElicitationQuestionTest : ConversationActionCardTestFixture() {
         }
         checkQuestionReceipt("decline", null)
         compose.onAllNodesWithText("Skipped").assertCountEquals(2)
+    }
+
+    @Test
+    fun deferredReadFailureHoldsNoticeDuringFollowUpAndPreservesChoiceAfterFinalExhaustion() {
+        val firstFinalGate = SuspendGate()
+        val recoveryFollowUpGate = SuspendGate()
+        val secondFinalGate = SuspendGate()
+        val failingFollowUpGate = SuspendGate()
+        var reads = 0
+        api.observe = { thread, event ->
+            when (++reads) {
+                1,
+                2 -> throw httpError(503, retryAfter = 0)
+                3 -> {
+                    firstFinalGate.hold()
+                    throw httpError(503, retryAfter = 0)
+                }
+                4 -> {
+                    recoveryFollowUpGate.hold()
+                    InputObservation(thread, event, disposition = null)
+                }
+                5,
+                6 -> throw httpError(503, retryAfter = 0)
+                7 -> {
+                    secondFinalGate.hold()
+                    throw httpError(503, retryAfter = 0)
+                }
+                8 -> {
+                    failingFollowUpGate.hold()
+                    throw httpError(503, retryAfter = 0)
+                }
+                else -> throw httpError(503, retryAfter = 0)
+            }
+        }
+        val notice = "Couldn’t check this request. You can still submit."
+        val cards = renderQuestion(regionForm())
+        completeOnExit(
+            firstFinalGate.release,
+            recoveryFollowUpGate.release,
+            secondFinalGate.release,
+            failingFollowUpGate.release,
+        ) {
+            compose.waitUntil(5_000) { firstFinalGate.started.isCompleted }
+            resync(cards)
+            onIdle { firstFinalGate.release.complete(Unit) }
+            compose.waitUntil(5_000) { recoveryFollowUpGate.started.isCompleted }
+            assertMissing(notice, "Submit")
+
+            onIdle { recoveryFollowUpGate.release.complete(Unit) }
+            await("Submit")
+            assertMissing(notice)
+
+            text("USA").performClick().assertIsSelected()
+            resync(cards)
+            compose.waitUntil(5_000) { secondFinalGate.started.isCompleted }
+            resync(cards)
+            onIdle { secondFinalGate.release.complete(Unit) }
+            compose.waitUntil(5_000) { failingFollowUpGate.started.isCompleted }
+            assertMissing(notice)
+
+            onIdle { failingFollowUpGate.release.complete(Unit) }
+            awaitCardText(notice).assert(politeLiveRegion)
+            text("USA").assertIsSelected()
+            text("Submit").assertEnabledAndClick()
+            checkQuestionReceipt("accept", """{"region":"USA"}""")
+        }
     }
 
     private var receipt by mutableStateOf<List<HistoryBlock>?>(null)
@@ -776,10 +790,8 @@ internal class ElicitationQuestionTest : ConversationActionCardTestFixture() {
             if (names != null) append(""","enumNames":$names""")
             if (default != null) append(""","default":"$default"""")
         }
-        return elicitationFixtureRequest(
-            """"region":{"type":"string","title":"Region","enum":$values$extra}""",
-            if (required) """"region"""" else "",
-        )
+        val jsonText = """"region":{"type":"string","title":"Region","enum":$values$extra}"""
+        return elicitationFixtureRequest(jsonText, if (required) """"region"""" else "")
     }
 
     private fun renderQuestion(form: ElicitationActionRequest, fontScale: Float = 1f) =
@@ -790,7 +802,7 @@ internal class ElicitationQuestionTest : ConversationActionCardTestFixture() {
 
     private fun checkQuestionReceipt(action: String, content: String?, attempts: Int = 1) {
         awaitSubmitted()
-        compose.runOnIdle {
+        onIdle {
             assertEquals(attempts, api.writes.size)
             val sent = api.writes.last()
             val wire =

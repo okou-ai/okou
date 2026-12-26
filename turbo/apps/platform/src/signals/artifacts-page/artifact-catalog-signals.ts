@@ -8,7 +8,7 @@ import {
   updateSearchParams$,
 } from "../route.ts";
 import { panelParams } from "../chat-page/panel-location.ts";
-import { command, state } from "ccstate";
+import { command, computed, state } from "ccstate";
 import { animationFrame } from "signal-timers";
 import {
   pageCatalog,
@@ -21,7 +21,6 @@ import type {
 } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { ROUTES } from "../route-paths.ts";
 import { onRef } from "../utils.ts";
-import { pageSignal$ } from "../page-signal.ts";
 import {
   catalogKinds,
   catalogCategories,
@@ -116,8 +115,11 @@ const writeArtifactCatalogQueryToRoute$ = command(
 );
 
 export const setArtifactCatalogCategory$ = command(
-  ({ set }, category: ArtifactCatalogCategory | null) => {
-    set(pageCatalog.setCategory$, category);
+  ({ set }, category: ArtifactCatalogCategory | null, signal: AbortSignal) => {
+    if (signal.aborted) {
+      return;
+    }
+    set(pageCatalog.setCategory$, category, signal);
     set(writeArtifactCatalogQueryToRoute$, false);
   },
 );
@@ -125,16 +127,20 @@ export const setArtifactCatalogCategory$ = command(
 export const artifactLibraryCollection$ = pageCatalog.collection$;
 
 export const setArtifactLibraryCollection$ = command(
-  ({ set }, collection: ArtifactLibraryCollection) => {
-    set(pageCatalog.setCollection$, collection);
+  ({ set }, collection: ArtifactLibraryCollection, signal: AbortSignal) => {
+    if (signal.aborted) {
+      return;
+    }
+    set(pageCatalog.setCollection$, collection, signal);
     set(writeArtifactCatalogQueryToRoute$, false);
   },
 );
 
 export const clearArtifactLibraryFilters$ = command(
   async ({ set }, signal: AbortSignal) => {
-    set(pageCatalog.setCollection$, "all");
-    set(pageCatalog.setCategory$, null);
+    signal.throwIfAborted();
+    set(pageCatalog.setCollection$, "all", signal);
+    set(pageCatalog.setCategory$, null, signal);
     const update = set(pageCatalog.setSearch$, "", signal);
     set(writeArtifactCatalogQueryToRoute$, true);
     await update;
@@ -157,8 +163,11 @@ export const setArtifactCatalogSearch$ = command(
 export const artifactCatalogDirection$ = pageCatalog.direction$;
 
 export const setArtifactCatalogDirection$ = command(
-  ({ set }, direction: ArtifactCatalogDirection) => {
-    set(pageCatalog.setDirection$, direction);
+  ({ set }, direction: ArtifactCatalogDirection, signal: AbortSignal) => {
+    if (signal.aborted) {
+      return;
+    }
+    set(pageCatalog.setDirection$, direction, signal);
     set(writeArtifactCatalogQueryToRoute$, false);
   },
 );
@@ -170,7 +179,28 @@ export const cancelArtifactCatalogQuery$ = command(({ set }) => {
 
 export const reloadArtifactCatalog$ = pageCatalog.reload$;
 
-export const artifactCatalog$ = pageCatalog.catalog$;
+// Scroll events describe the page already on screen. Only a successfully
+// loaded catalog can supply a cursor. A refetch owns a fresh snapshot, so
+// even a late completion from the old view cannot start its next page.
+const visibleCatalog$ = computed((get) => {
+  const request = get(pageCatalog.catalog$);
+  let nextCursor: string | null = null;
+  const read = async () => {
+    const page = await request;
+    nextCursor = page.nextCursor;
+    return page;
+  };
+  return {
+    page: read(),
+    hasMore() {
+      return nextCursor !== null;
+    },
+  };
+});
+
+export const artifactCatalog$ = computed((get) => {
+  return get(visibleCatalog$).page;
+});
 
 export const artifactCatalogContent$ = pageCatalog.content$;
 
@@ -212,23 +242,12 @@ export const loadMoreArtifactCatalogNearEnd$ = command(
       viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
     if (
       remaining > viewport.clientHeight * 2 ||
-      get(artifactCatalogPagingState$) !== "idle"
+      get(artifactCatalogPagingState$) !== "idle" ||
+      !get(visibleCatalog$).hasMore()
     ) {
       return;
     }
-    // An already settled catalog wins the race because its reaction is queued
-    // before the marker's; a pending catalog yields the marker instead.
-    const [current] = await Promise.allSettled([
-      Promise.race([get(artifactCatalog$), Promise.resolve(null)]),
-    ]);
     signal.throwIfAborted();
-    if (
-      current.status === "rejected" ||
-      current.value === null ||
-      current.value.nextCursor === null
-    ) {
-      return;
-    }
     await set(loadMoreArtifactCatalog$, signal);
   },
 );
@@ -270,28 +289,33 @@ export const rememberArtifactCatalogScrollTarget$ = command(
   },
 );
 
-export const closeArtifactCatalogPreview$ = command(({ get, set }) => {
-  const previewTrigger = get(internalPreviewTrigger$);
-  set(internalPreviewTrigger$, null);
-  set(updatePanelParams$, new URLSearchParams());
-  if (get(pathname$) === ROUTES.artifacts) {
-    const viewport = get(artifactCatalogViewport$);
-    animationFrame(
-      () => {
-        if (get(artifactCatalogSidebar.open$)) {
-          return;
-        }
-        const target = previewTrigger?.isConnected
-          ? previewTrigger
-          : viewport?.isConnected
-            ? viewport
-            : null;
-        target?.focus({ preventScroll: true });
-      },
-      { signal: get(pageSignal$) },
-    );
-  }
-});
+export const closeArtifactCatalogPreview$ = command(
+  ({ get, set }, signal: AbortSignal) => {
+    if (signal.aborted) {
+      return;
+    }
+    const previewTrigger = get(internalPreviewTrigger$);
+    set(internalPreviewTrigger$, null);
+    set(updatePanelParams$, new URLSearchParams());
+    if (get(pathname$) === ROUTES.artifacts) {
+      const viewport = get(artifactCatalogViewport$);
+      animationFrame(
+        () => {
+          if (get(artifactCatalogSidebar.open$)) {
+            return;
+          }
+          const target = previewTrigger?.isConnected
+            ? previewTrigger
+            : viewport?.isConnected
+              ? viewport
+              : null;
+          target?.focus({ preventScroll: true });
+        },
+        { signal },
+      );
+    }
+  },
+);
 
 export const openArtifactFromTrigger$ = command(
   ({ get, set }, artifactId: string, trigger: HTMLElement) => {

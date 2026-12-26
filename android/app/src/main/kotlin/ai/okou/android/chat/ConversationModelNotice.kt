@@ -5,8 +5,6 @@ import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
-import ai.okou.android.feature.settings.R as SettingsR
-import ai.okou.android.settings.DefaultModelOptions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -54,7 +52,7 @@ internal fun ConversationModelNotice(label: String, modifier: Modifier = Modifie
 @Composable
 internal fun conversationModelNoticeLabel(
     change: HistoryModelChange,
-    options: DefaultModelOptions?,
+    modelLabels: Map<String, String> = emptyMap(),
 ): String {
     val selection = change.selection
     if (change.kind == HistoryModelChangeKind.FastMode) {
@@ -76,11 +74,8 @@ internal fun conversationModelNoticeLabel(
         return stringResource(R.string.conversation_speed_changed, speed)
     }
     val model =
-        if (isAutoDefaultModel(selection.selectedModel))
-            stringResource(SettingsR.string.settings_auto_model)
-        else
-            options?.choices?.firstOrNull { it.id == selection.selectedModel }?.label
-                ?: checkNotNull(selection.selectedModel)
+        if (isAutoDefaultModel(selection.selectedModel)) stringResource(UiR.string.app_name)
+        else modelLabels[selection.selectedModel] ?: checkNotNull(selection.selectedModel)
     val display =
         when (selection.serviceTier) {
             ChatArchiveChatThreadsItemServiceTier.ULTRAFAST ->

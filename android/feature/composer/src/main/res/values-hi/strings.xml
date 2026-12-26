@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_options_clear_draft">ड्राफ़्ट हटाएँ</string>
+    <string name="chat_options_model">मॉडल</string>
+    <string name="chat_options_open">अटैचमेंट और टूल जोड़ें</string>
+    <string name="chat_options_title">चैट में जोड़ें</string>
+    <plurals name="composer_skip_attachments_message">
+        <item quantity="one">भेजने से पहले ड्राफ़्ट से %1$d अटैचमेंट हटाया जाएगा:</item>
+        <item quantity="other">भेजने से पहले ड्राफ़्ट से %1$d अटैचमेंट हटाए जाएँगे:</item>
+    </plurals>
+    <string name="composer_accept_followup">सुझाव स्वीकार करें</string>
+    <string name="composer_empty_prompt">मैं कैसे मदद कर सकता हूँ?</string>
+    <string name="composer_message">संदेश</string>
+    <string name="composer_model_attention">मॉडल सेटिंग्स पर ध्यान देना ज़रूरी है</string>
+    <string name="composer_model_settings">मॉडल सेटिंग्स</string>
+    <string name="composer_project_destination">%1$s। %2$s को भेजें</string>
+    <string name="composer_project_target_unavailable">यह प्रोजेक्ट उपलब्ध नहीं है। कोई दूसरा गंतव्य चुनें।</string>
+    <string name="composer_send_to">यहाँ भेजें</string>
+    <string name="composer_skip_attachments_edit">संपादन पर लौटें</string>
+    <string name="composer_skip_attachments_send">भेजना जारी रखें</string>
+    <string name="composer_skip_attachments_title">अपलोड न हुए अटैचमेंट छोड़ें?</string>
+    <string name="composer_stopping">रोका जा रहा है…</string>
+    <string name="controls_stop">चल रहा काम रोकें</string>
+    <plurals name="composer_quote_count">
+        <item quantity="one">%1$d उद्धरण</item>
+        <item quantity="other">%1$d उद्धरण</item>
+    </plurals>
+    <string name="composer_quote_note_hint">इस उद्धरण पर पूछें या टिप्पणी करें</string>
+    <string name="composer_quote_remove">उद्धरण हटाएँ</string>
+</resources>

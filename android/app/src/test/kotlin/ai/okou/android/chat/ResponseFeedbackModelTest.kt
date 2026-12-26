@@ -204,10 +204,8 @@ internal class ResponseFeedbackModelTest {
         load(owner)
         owner.toggle(ResponseReason.OTHER)
         runStep { owner.submit() }
-        assertEquals(
-            setOf(ResponseReason.SLOW, ResponseReason.OTHER),
-            owner.state.value.draft?.reasons,
-        )
+        val expected = setOf(ResponseReason.SLOW, ResponseReason.OTHER)
+        assertEquals(expected, owner.state.value.draft?.reasons)
         assertEquals(listOf("read", "read"), service.requests)
         runStep { result.complete(emptyMap()) }
         runStep { owner.submit() }

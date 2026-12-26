@@ -56,8 +56,7 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
         val owner = LocalLifecycleOwner.current
         val lifecycleState by owner.lifecycle.currentStateAsState()
         val interactive = LocalDestinationInteractive.current
-        val destinationResumed = rememberDestinationResumed()
-        firstCompositionResumed.putIfAbsent(page, destinationResumed)
+        firstCompositionResumed.putIfAbsent(page, rememberDestinationResumed())
         firstCompositionLifecycle.putIfAbsent(page, lifecycleState)
         interactiveByPage[page] = interactive
         ObservePageLifecycle(page, lifecycles)
@@ -408,11 +407,10 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
             compose.mainClock.advanceTimeBy(32)
             val rewindContainerLeft = unclippedPageBounds("nav-container").left.value
             val rewindPage0Left = pageUnclipped(0, unmerged = true).left.value
-            assertTrue(
+            val message =
                 "Expected rewinding underlay to remain parallaxed left of $rewindContainerLeft " +
-                    "within 25%, saw $rewindPage0Left",
-                (rewindContainerLeft - rewindPage0Left) in 1f..75.5f,
-            )
+                    "within 25%, saw $rewindPage0Left"
+            assertTrue(message, (rewindContainerLeft - rewindPage0Left) in 1f..75.5f)
             // Non-predictive Push mid-rewind must clear drag-tracking state even before settling.
             applyStack(0, 1, 2)
             compose.mainClock.advanceTimeBy(MidSlideMillis)
@@ -442,17 +440,15 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
             pageNode(0).assertIsDisplayed()
             pageNode(1, unmerged = true).assertExists()
             val page1Left = assertLeftMatchesBounds(1, unmerged = true)
-            assertTrue(
+            val reason =
                 "Expected standard slide-over pop to accelerate past 25% width, " +
-                    "saw ${page1Left - containerLeft}",
-                (page1Left - containerLeft) > containerWidth * 0.25f,
-            )
+                    "saw ${page1Left - containerLeft}"
+            assertTrue(reason, (page1Left - containerLeft) > containerWidth * 0.25f)
             val page0Left = pageUnclipped(0).left
-            assertTrue(
+            val failureMessage =
                 "Expected returning underlay page 0 to parallax from left of $containerLeft, " +
-                    "saw $page0Left",
-                page0Left < containerLeft,
-            )
+                    "saw $page0Left"
+            assertTrue(failureMessage, page0Left < containerLeft)
             val frame = capturePixels()
             val bottomCenter = frame.sample(0.5f, 0.99f)
             assertTrue(
@@ -484,9 +480,7 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
                     modifier = Modifier.fillMaxSize(),
                     contentKey = { route -> route.substringBefore(':') },
                     onBack = if (stack.size > 1) ({ stack = stack.dropLast(1) }) else null,
-                    transition = { from, to, _ ->
-                        if (from == to) null else WorkspacePageTransition(Direction.Push)
-                    },
+                    transition = { from, to, _ -> if (from == to) null else Direction.Push },
                 ) { route ->
                     val localToken = remember { ++mountCount }
                     retainedCounter = localToken
@@ -534,17 +528,14 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
                         currentLeft > draggedLeft + 5.dp &&
                             currentLeft < initial.right - 5.dp &&
                             capturePixels().sample(0.95f) == Color.Blue
-                    ) {
+                    )
                         sawIntermediateSlide = true
-                    }
                 }
             }
-            assertTrue(
-                "Expected predictive-back commit to continue sliding smoothly from release",
-                sawIntermediateSlide,
-            )
-            compose.mainClock.advanceTimeBy(200)
-            compose.waitForIdle()
+            val message =
+                "Expected predictive-back commit to continue sliding smoothly from release"
+            assertTrue(message, sawIntermediateSlide)
+            compose.advanceAndSettle(200)
             assertEquals(initial, pageUnclipped(0))
             assertEquals(Color.Red, capturePixels().sample(0.5f))
             pageNode(1, unmerged = true).assertDoesNotExist()
@@ -560,17 +551,15 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
         val rightSlide = pageUnclipped(1)
         assertTrue(rightSlide.left > initial.left)
         assertTrue(rightSlide.right > initial.right)
-        assertTrue(
-            "Expected right slide to stay clipped inside $containerBounds, saw ${pageBounds("nav-page-1")}",
-            pageBounds("nav-page-1").right <= containerBounds.right + 0.5f,
-        )
+        val message =
+            "Expected right slide to stay clipped inside $containerBounds, saw ${pageBounds("nav-page-1")}"
+        assertTrue(message, pageBounds("nav-page-1").right <= containerBounds.right + 0.5f)
         cancelBack()
         drag(progress = 0.8f, edge = NavigationEvent.EDGE_RIGHT)
         assertTrue(pageUnclipped(1).left < initial.left)
-        assertTrue(
-            "Expected left slide to stay clipped inside $containerBounds, saw ${pageBounds("nav-page-1")}",
-            pageBounds("nav-page-1").left >= containerBounds.left - 0.5f,
-        )
+        val reason =
+            "Expected left slide to stay clipped inside $containerBounds, saw ${pageBounds("nav-page-1")}"
+        assertTrue(reason, pageBounds("nav-page-1").left >= containerBounds.left - 0.5f)
         cancelBack()
     }
 
@@ -780,7 +769,7 @@ internal abstract class OkouNavDisplayFixture {
         }
 
     protected fun pushPopTransition(from: Int, to: Int, stackDirection: Direction?) =
-        WorkspacePageTransition(stackDirection ?: if (to > from) Direction.Push else Direction.Pop)
+        stackDirection ?: if (to > from) Direction.Push else Direction.Pop
 
     protected fun setThemedContent(
         registerBackInput: Boolean = true,
@@ -789,9 +778,8 @@ internal abstract class OkouNavDisplayFixture {
         compose.setContent {
             MaterialTheme(colorScheme = lightColorScheme(background = Color.White)) { content() }
         }
-        if (registerBackInput) {
+        if (registerBackInput)
             compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(backInput) }
-        }
     }
 
     protected fun renderOnPage1() {
@@ -849,18 +837,15 @@ internal abstract class OkouNavDisplayFixture {
     }
 
     protected fun drag(progress: Float, edge: Int = NavigationEvent.EDGE_LEFT) {
-        compose.runOnIdle { startBackDrag(progress, edge) }
-        compose.waitForIdle()
+        compose.updateAndSettle { startBackDrag(progress, edge) }
     }
 
     protected fun cancelBack() {
-        compose.runOnIdle { backInput.backCancelled() }
-        compose.waitForIdle()
+        compose.updateAndSettle { backInput.backCancelled() }
     }
 
     protected fun completeBack() {
-        compose.runOnIdle { backInput.backCompleted() }
-        compose.waitForIdle()
+        compose.updateAndSettle { backInput.backCompleted() }
     }
 
     protected companion object {
@@ -871,18 +856,14 @@ internal abstract class OkouNavDisplayFixture {
 class OkouNavRouteMetadataTest {
     @Test
     fun okouNavRouteChecksRuntimeTypeAndReturnsNullOnMismatch() {
-        val matching =
+        fun entryWithRoute(route: Any) =
             NavEntry(
                 key = "detail",
                 contentKey = "detail",
-                metadata = mapOf(OkouNavRouteMetadataKey to "detail"),
+                metadata = mapOf(OkouNavRouteMetadataKey to route),
             ) {}
-        val mismatched =
-            NavEntry(
-                key = "detail",
-                contentKey = "detail",
-                metadata = mapOf(OkouNavRouteMetadataKey to 42),
-            ) {}
+        val matching = entryWithRoute("detail")
+        val mismatched = entryWithRoute(42)
         val missing = NavEntry(key = "detail", contentKey = "detail") {}
 
         assertEquals("detail", matching.okouNavRoute())

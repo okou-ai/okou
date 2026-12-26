@@ -7,20 +7,17 @@ import ai.okou.android.chat.*
 import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.entry.OkouDynamicShortcutPublisher
 import ai.okou.android.foryou.ForYouService
-import ai.okou.android.instructions.PersonalInstructionsDraftStore
-import ai.okou.android.instructions.PersonalInstructionsService
+import ai.okou.android.instructions.*
 import ai.okou.android.preferences.*
 import ai.okou.android.push.*
 import ai.okou.android.settings.*
 import ai.okou.android.updates.*
-import ai.okou.android.widget.StatusChatsWidgetPublisher
-import ai.okou.android.widget.WidgetSnapshotStore
+import ai.okou.android.widget.*
 import ai.okou.android.workflows.WorkflowService
 import androidx.media3.common.Player
-import coil3.SingletonImageLoader
+import coil3.*
 import coil3.annotation.DelicateCoilApi
 import coil3.disk.DiskCache
-import coil3.imageDecoderEnabled
 import coil3.request.allowHardware
 import java.io.File
 import java.util.UUID
@@ -115,6 +112,8 @@ open class TestOkouApplication : OkouApplication() {
                 .maxSizeBytes(256L * 1024 * 1024)
                 .build()
         }
+
+    override fun startBrandTypefacePrewarm() = Unit
 
     override fun startCrashReporting() = Unit
 
@@ -440,7 +439,7 @@ class TestAuthentication(initial: AuthenticationState = testAuthenticationState(
             pendingInvitationsList.firstOrNull { it.id == invitationId }
                 ?: error("Unknown invitation $invitationId")
         pendingInvitationsList = pendingInvitationsList.filterNot { it.id == invitationId }
-        if (available.none { it.id == invitation.workspaceId }) {
+        if (available.none { it.id == invitation.workspaceId })
             available =
                 available +
                     WorkspaceMembership(
@@ -449,17 +448,12 @@ class TestAuthentication(initial: AuthenticationState = testAuthenticationState(
                         invitation.role,
                         invitation.uploadedImageUrl,
                     )
-        }
         invitation.workspaceId
     }
     var createWorkspaceAction: suspend (NativeSession, String, Boolean) -> WorkspaceMembership =
         { _, name, _ ->
             val created =
-                WorkspaceMembership(
-                    id = "org-created-${++createdWorkspaceSequence}",
-                    name = name,
-                    role = "org:admin",
-                )
+                WorkspaceMembership("org-created-${++createdWorkspaceSequence}", name, "org:admin")
             available = available + created
             created
         }

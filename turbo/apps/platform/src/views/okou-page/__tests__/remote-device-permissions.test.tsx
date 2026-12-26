@@ -755,19 +755,14 @@ test.each([
   });
   await setupPage({ context, path: `/chats/${context.resourceId}` });
   const card = await screen.findByTestId("remote-device-approval-card");
+  await within(card).findByText("Allow Okou to access Build Mac?");
   await within(card).findByText(
     network
-      ? "Network · Allow access to Build Mac?"
-      : "Allow access to Build Mac?",
-  );
-  await within(card).findByText(
-    network
-      ? /Forward any reachable TCP port/
+      ? /Network · Forward any reachable TCP port/
       : /Run commands · Access files · Remote desktop · Resources/,
   );
   click(await findFastControl("button", "Allow for 1 hour", card));
-  await within(card).findByText("Device access granted");
-  expect(within(card).getByText("Build Mac")).toBeVisible();
+  await within(card).findByText("Allowed");
   expect(changes).toStrictEqual([
     {
       deviceId,
@@ -953,7 +948,8 @@ test("a recipient can open the shared desktop and terminal without agent permiss
   }
 });
 
-test("a failed Control approval can be retried from the card without granting Network", async () => {
+/** Its first approval fails. The directory follows `policy` as it changes. */
+async function openControlRequest(policy: { durations?: string[] }) {
   const link = new URL(authorizationLink(crypto.randomUUID()));
   link.searchParams.set("remoteService", "exec");
   const requests: unknown[] = [];
@@ -967,6 +963,7 @@ test("a failed Control approval can be retried from the card without granting Ne
           accessExpiresAt: null,
           connections: [],
           batchAccess: true,
+          accessDurations: policy.durations,
           services: [
             {
               service: "exec",
@@ -1007,21 +1004,46 @@ test("a failed Control approval can be retried from the card without granting Ne
   await setupPage({ context, path: `/chats/${context.resourceId}` });
   const card = await screen.findByTestId("remote-device-approval-card");
   await within(card).findByText(/Run commands/);
+  return { card, requests };
+}
+
+test("a failed Control approval can be retried from the card without granting Network", async () => {
+  const { card, requests } = await openControlRequest({});
   click(await findFastControl("button", "Allow for 1 hour", card));
   await within(card).findByText("Could not save the device change.");
-  click(within(card).getByLabelText("Permission duration"));
-  click(await screen.findByRole("option", { name: "24 hours" }));
-  const retry = await findFastControl("button", "Allow for 24 hours", card);
-  expect(retry).toBeEnabled();
+  click(await findFastControl("button", "More options", card));
+  const day = await findFastControl("menuitem", "Allow for 24 hours");
   expect(requests).toHaveLength(1);
-  click(retry);
-  await within(card).findByText("Device access granted");
+  click(day);
+  await within(card).findByText("Allowed");
   const approval = {
     service: "control",
     action: "approve",
     threadId: context.resourceId,
   };
   expect(requests).toStrictEqual([approval, { ...approval, expiresIn: "24h" }]);
+});
+
+test("a limit lowered after a failed approval moves the button to a duration still on offer", async () => {
+  const policy = { durations: ["1h", "24h"] };
+  const { card, requests } = await openControlRequest(policy);
+  click(await findFastControl("button", "More options", card));
+  click(await findFastControl("menuitem", "Allow for 24 hours"));
+  await within(card).findByText("Could not save the device change.");
+  await expect(
+    findFastControl("button", "Allow for 24 hours", card),
+  ).resolves.toBeEnabled();
+
+  policy.durations = ["1h"];
+  context.mocks.ably.trigger("remoteDevicesChanged");
+  click(await findFastControl("button", "Allow for 1 hour", card));
+  await within(card).findByText("Allowed");
+  const approval = {
+    service: "control",
+    action: "approve",
+    threadId: context.resourceId,
+  };
+  expect(requests).toStrictEqual([{ ...approval, expiresIn: "24h" }, approval]);
 });
 
 test.each(["offline", "denied"])(
@@ -1073,3 +1095,77 @@ test.each(["offline", "denied"])(
     expect(queryFastControl("button", "Allow for 1 hour", dialog)).toBeNull();
   },
 );
+
+test("approves Control access on an Android phone from a chat approval card", async () => {
+  const link = new URL(authorizationLink(crypto.randomUUID()));
+  link.searchParams.set("remoteService", "control");
+  const requests: unknown[] = [];
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id: deviceId,
+          displayName: "Pixel",
+          accessAllowed: requests.length > 0,
+          accessExpiresAt: null,
+          supportsTunnelV3: true,
+          serviceSessions: true,
+          connections: [
+            {
+              id: deviceId,
+              kind: "android",
+              displayName: "Pixel",
+              lastSeenAt: null,
+            },
+          ],
+          services: [
+            {
+              service: "exec",
+              action: requests.length > 0 ? "allow" : "ask",
+              expiresAt: null,
+            },
+            {
+              service: "fs",
+              action: requests.length > 0 ? "allow" : "ask",
+              expiresAt: null,
+            },
+            { service: "forward", action: "ask", expiresAt: null },
+          ],
+        },
+      ],
+    });
+  });
+  context.mocks.api(
+    remoteDevicesContract.setServiceAccess,
+    ({ body, respond }) => {
+      requests.push(body);
+      return respond(204);
+    },
+  );
+  mockResourceHost();
+  installMessageExperienceChat({
+    threadId: context.resourceId,
+    chatEvents: [
+      {
+        id: "android-request",
+        role: "assistant",
+        content: link.href,
+        runId,
+        seqId: 1,
+        createdAt: "2026-11-26T06:00:00Z",
+      },
+    ],
+  });
+  await setupPage({ context, path: `/chats/${context.resourceId}` });
+  const card = await screen.findByTestId("remote-device-approval-card");
+  await within(card).findByText("Allow Okou to access Pixel?");
+  click(await findFastControl("button", "Allow for 1 hour", card));
+  await within(card).findByText("Allowed");
+  expect(requests).toStrictEqual([
+    {
+      service: "control",
+      action: "approve",
+      threadId: context.resourceId,
+    },
+  ]);
+});

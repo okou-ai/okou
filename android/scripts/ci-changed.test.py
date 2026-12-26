@@ -66,6 +66,16 @@ class ChangeSelectionTest(unittest.TestCase):
                 ".github/scripts/release/publish-android-update.py",
                 ".github/actions/setup-r2-sccache/r2-sccache-proxy.py",
                 "docs/testing.md",
+                "docs/android/android-development.md",
+                "docs/docs.md",
+                "mobile/design/principles.md",
+                "android/README.md",
+                "android/AUTHENTICATION.md",
+                "android/CHANGELOG.md",
+                "android/capture/README.md",
+                "ios/Okou/Resources/Fonts/README.md",
+                ".github/scripts/checks/check-mobile-design-docs.py",
+                ".github/scripts/tests/check-mobile-design-docs-test.py",
             ):
                 with self.subTest(excluded=path):
                     current = git("rev-parse", "HEAD")
@@ -83,11 +93,6 @@ class ChangeSelectionTest(unittest.TestCase):
                 ".github/workflows/android-node.yml",
                 ".github/workflows/android-release-apk.yml",
                 ".node-version",
-                "docs/android/android-development.md",
-                "docs/docs.md",
-                "mobile/design/principles.md",
-                "scripts/check-mobile-design-docs.py",
-                "scripts/check-mobile-design-docs.test.py",
                 ".github/scripts/artifacts/sign-okou-android-apk.sh",
                 ".github/scripts/artifacts/build-okou-android-aab.sh",
                 ".github/scripts/artifacts/sign-okou-android-aab.sh",

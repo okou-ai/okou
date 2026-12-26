@@ -5,8 +5,7 @@ import ai.okou.android.R
 import ai.okou.android.auth.WorkspaceChatModels
 import ai.okou.android.httpStatusResponse
 import ai.okou.android.settings.*
-import android.os.Build
-import android.os.TransactionTooLargeException
+import android.os.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -39,7 +38,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
 
     @Test
     fun streamingCopyKeepsVisibleProseAndNeverReplacesTheClipboardWithAHiddenCard() {
-        val clipboard = ConversationTestClipboard()
+        val clipboard = RecordingClipboard()
         val partial = PlanOptionsFence.substringBeforeLast("```")
         val body = mutableStateOf("Choose\n\n$partial")
         val failure = AtomicInteger()
@@ -54,12 +53,10 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
             }
         }
         val copy = desc("Copy reply")
-        copy.performClick()
-        waitIdle { clipboard.attempts == 1 }
+        copy.clickAndExpect { waitIdle { clipboard.attempts == 1 } }
         assertEquals("Choose", clipboard.clipText())
         compose.runOnIdle { body.value = partial }
-        copy.performClick()
-        compose.waitUntil(5_000) { failure.get() != 0 }
+        copy.clickAndExpect { compose.waitUntil(5_000) { failure.get() != 0 } }
         assertEquals(R.string.conversation_reply_copy_failed, failure.get())
         assertEquals(1, clipboard.attempts)
         assertEquals("Choose", clipboard.clipText())
@@ -73,7 +70,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         val reply = "A plain reply with nothing to open."
         fixture.setHistoryEvents(thread, completedReplyEvents(thread, reply))
         fixture.installArchiveCommands(thread)
-        val clipboard = ConversationTestClipboard()
+        val clipboard = RecordingClipboard()
         val copyFeedback = ConversationCopyFeedback().apply { showFor(thread) }
         val feedback = SnackbarHostState()
         lateinit var chats: ChatListModel
@@ -108,7 +105,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
                 ConversationRoute(
                     model.history,
                     thread,
-                    list,
+                    rememberWorkspaceConversationThreadState(list, thread),
                     feedback = feedback,
                     onCopyFeedback = { copyFeedback.report(thread, it) },
                 )
@@ -116,8 +113,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         }
         val copy = desc("Copy reply")
         waitDesc("Copy reply")
-        copy.performClick()
-        waitIdle { clipboard.attempts == 1 }
+        copy.clickAndExpect { waitIdle { clipboard.attempts == 1 } }
         val confirmation = text("Reply copied")
         if (Build.VERSION.SDK_INT == 32) {
             confirmation.assertIsDisplayed()
@@ -144,8 +140,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
             feedback.currentSnackbarData?.dismiss()
             clipboard.rejection = CancellationException("Copy cancelled")
         }
-        copy.performClick()
-        waitIdle { clipboard.attempts == 3 }
+        copy.clickAndExpect { waitIdle { clipboard.attempts == 3 } }
         assertMissing(failure, confirmation)
     }
 
@@ -180,7 +175,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
                 ConversationRoute(
                     model.history,
                     thread,
-                    list,
+                    rememberWorkspaceConversationThreadState(list, thread),
                     codeReading = remember { ConversationCodeReading(mutableStateOf(null)) },
                 )
             }
@@ -261,19 +256,16 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         waitTag("conversation_jump")
         showFeedback(model, feedback, "Could not archive chat")
         assertEquals(anchorBounds, anchor.bounds())
-        assertEquals(
-            8f,
-            (tagBounds("conversation_feedback").top - tagBounds("conversation_jump").bottom).value,
-            1f,
-        )
+        val actual =
+            (tagBounds("conversation_feedback").top - tagBounds("conversation_jump").bottom).value
+        assertEquals(8f, actual, 1f)
         assertFadeAtBottom()
         dismissFeedback(feedback)
         assertEquals(anchorBounds, anchor.bounds())
         assertEquals(8f, (viewportBottom - tagBounds("conversation_jump").bottom).value, 1f)
         tag("conversation_reading_fade").assertIsDisplayed()
         showFeedback(model, feedback, "Could not archive chat")
-        tag("conversation_jump").performClick()
-        waitGone(hasTestTag("conversation_jump"))
+        tag("conversation_jump").clickAndExpect { waitGone(hasTestTag("conversation_jump")) }
         tag("conversation_feedback").assertIsDisplayed()
         assertNoReadingFade()
     }
@@ -315,7 +307,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
                 ConversationRoute(
                     model.history,
                     CHAT_PERSONAL,
-                    list,
+                    rememberWorkspaceConversationThreadState(list, CHAT_PERSONAL),
                     controls = runControls,
                     feedback = feedback,
                 )
@@ -331,10 +323,9 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         assertNoReadingFade()
         showFeedback(model, feedback, "Could not stop the task")
         val feedbackBounds = tag("conversation_feedback").bounds()
-        assertTrue(
-            feedbackBounds.top < activityBefore.bottom &&
-                feedbackBounds.bottom > activityBefore.top,
-        )
+        val overlap =
+            feedbackBounds.top < activityBefore.bottom && feedbackBounds.bottom > activityBefore.top
+        assertTrue(overlap)
         assertEquals(activityBefore, activityNode.bounds())
         assertEquals(promptBefore, lastPrompt.bounds())
         assertNoReadingFade()
@@ -386,10 +377,9 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         }
         partialText("Gemini 4 Carbon").assertDoesNotExist()
         assertEquals(prompt, text("Input 1").bounds())
-        assertEquals(
-            "Input 1",
-            model.history.uiState.value.transcript?.messages?.first()?.blocks?.first()?.text,
-        )
+        val actual =
+            model.history.uiState.value.transcript?.messages?.first()?.blocks?.first()?.text
+        assertEquals("Input 1", actual)
     }
 
     @Test
@@ -421,9 +411,9 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
 
     private fun openNoticeRoute(fontScale: Float = 1f) =
         openOkouRoute(waitForIdle = true) { model, list ->
-            CompositionLocalProvider(
-                LocalDensity provides Density(LocalDensity.current.density, fontScale),
-            ) {
+            val densityOverride =
+                LocalDensity provides Density(LocalDensity.current.density, fontScale)
+            CompositionLocalProvider(densityOverride) {
                 Column(Modifier.fillMaxSize()) {
                     Button({
                         model.list.saveConversationModel(
@@ -439,9 +429,9 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
                     ConversationRoute(
                         model.history,
                         CHAT_PERSONAL,
-                        list,
+                        rememberWorkspaceConversationThreadState(list, CHAT_PERSONAL),
                         Modifier.weight(1f),
-                        modelOptions = options,
+                        modelLabels = options.toModelLabelMap(),
                     )
                 }
             }
@@ -535,7 +525,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
             ConversationRoute(
                 model.history,
                 threadId,
-                list,
+                rememberWorkspaceConversationThreadState(list, threadId),
                 feedback = feedback,
                 workflowOpen = workflowOverlay?.open == true,
             )

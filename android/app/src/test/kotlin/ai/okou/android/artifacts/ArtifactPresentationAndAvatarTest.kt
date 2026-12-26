@@ -7,8 +7,7 @@ import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.state.ArtifactPageState
-import android.content.Context
-import android.content.Intent
+import android.content.*
 import android.net.Uri
 import android.view.MotionEvent
 import android.view.ViewGroup
@@ -18,8 +17,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
@@ -71,7 +69,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
         val media = ArtifactContent.Media("https://cdn.example.test/avatar.mp4".toHttpUrl(), true)
         val preview = ArtifactPreviewState(avatar.id, avatar, content = media)
         assertTrue(preview.isVideo)
-        withFakeMediaPlayers(compose.activity.application as TestOkouApplication) {
+        withFakeMediaPlayers {
             compose.setOkouContent {
                 val lifecycle = remember { TestLifecycleOwner(Lifecycle.State.RESUMED) }
                 CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
@@ -103,9 +101,8 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
             api.stubCatalogDetail(pptxId) {
                 if (revokeDetail) httpStatusResponse(403)
                 else
-                    jsonResponse(
-                        """{"id":"$pptxId","kind":"file","title":"Board slides.pptx","thumbnail":null,"createdAt":"2026-12-14T08:00:00.000Z","updatedAt":"2026-12-14T08:30:00.000Z","sourceChatThreadId":"thread-1","file":{"id":"file-pptx-1","filename":"board-slides.pptx","contentType":"$pptxType","size":4096,"url":"$fileUrl","previewImageUrl":null}}""",
-                    )
+                    """{"id":"$pptxId","kind":"file","title":"Board slides.pptx","thumbnail":null,"createdAt":"2026-12-14T08:00:00.000Z","updatedAt":"2026-12-14T08:30:00.000Z","sourceChatThreadId":"thread-1","file":{"id":"file-pptx-1","filename":"board-slides.pptx","contentType":"$pptxType","size":4096,"url":"$fileUrl","previewImageUrl":null}}"""
+                        .toJsonResponse()
             }
             val info = runBlocking { api.service.artifacts.info(pptxId) }
             assertEquals(Kind.PresentationFile, info.item.kind)
@@ -116,10 +113,8 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
             assertFalse(
                 ArtifactPreviewState(pptxId, info.item, problem = ArtifactProblem.Denied).isHosted,
             )
-            assertFalse(
-                ArtifactPreviewEntry(pptxId, info.item.title, item = info.item)
-                    .isHostedPresentation,
-            )
+            val hosted = ArtifactPreviewEntry(pptxId, info.item.title, item = info.item).isHosted
+            assertFalse(hosted)
             compose.withViewModelStore { viewModels ->
                 val model =
                     createCatalogModel(viewModels, api) {
@@ -127,10 +122,8 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                     }
                 val page = ArtifactPageState(selectedId = pptxId)
                 compose.setOkouContent {
-                    val saveLauncher =
-                        rememberLauncherForActivityResult(
-                            ActivityResultContracts.StartActivityForResult(),
-                        ) {}
+                    val contract = ActivityResultContracts.StartActivityForResult()
+                    val saveLauncher = rememberLauncherForActivityResult(contract) {}
                     ArtifactSelectionPreview(
                         model = model,
                         page = page,
@@ -178,16 +171,13 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
     fun presentationViewerNeighborDefersLoadingAnnouncementUntilDelay() {
         val active = mutableStateOf(false)
         val interactive = mutableStateOf(true)
+        val readStartedAt = TimeSource.Monotonic.markNow()
         val preview =
-            ArtifactPreviewState(
-                id = "slides-neighbor",
-                item = null,
-                readStartedAt = TimeSource.Monotonic.markNow(),
-            )
+            ArtifactPreviewState(id = "slides-neighbor", item = null, readStartedAt = readStartedAt)
         compose.runWithManualClock {
             compose.setOkouContent {
                 CompositionLocalProvider(LocalDestinationInteractive provides interactive.value) {
-                    PresentationViewerPage(
+                    HostedWebViewerPage(
                         preview = preview,
                         description = "Slides",
                         modifier = Modifier.fillMaxSize(),
@@ -204,7 +194,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
             skeleton.assertIsDisplayed().assert(noLiveRegion)
             advance(ContentReadFeedbackDelayMillis + 48)
             skeleton.assertIsDisplayed().assert(politeLiveRegion)
-            compose.runOnIdle { Snapshot.withMutableSnapshot { interactive.value = false } }
+            onIdle { Snapshot.withMutableSnapshot { interactive.value = false } }
             advanceFrame()
             skeleton.assertIsDisplayed().assert(noLiveRegion)
         }
@@ -286,9 +276,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                 compose.setContent { SlidesSequenceHost(env) }
                 val moreActions = waitForMoreActions()
                 clickOpenInBrowser()
-                denySlidesDetail(env.api, env.slides.id) {
-                    refreshGate.hold(10)
-                }
+                denySlidesDetail(env.api, env.slides.id) { refreshGate.hold(10) }
                 env.lifecycle.setLifecycle(Lifecycle.State.STARTED)
                 compose.runOnIdle {
                     env.lifecycle.currentState = Lifecycle.State.RESUMED
@@ -321,7 +309,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
             assertTrue(loaded.isHosted)
             assertFalse(loaded.isFullScreenMedia)
             val webView = checkNotNull(activeWebView())
-            assertTrue(webView is PresentationWebView)
+            assertTrue(webView is HostedArtifactWebView)
             val layoutParams = checkNotNull(webView.layoutParams)
             assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, layoutParams.width)
             assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, layoutParams.height)
@@ -344,7 +332,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
     @Test
     fun hostedPresentationRestoresScrollWithoutRecomposingOnScroll() {
         val url = "https://slides.okou.app/deck".toHttpUrl()
-        val content = ArtifactContent.HostedPresentation(url, remainingRetries = 2)
+        val content = ArtifactContent.HostedWeb(url, remainingRetries = 2)
         val preview = ArtifactPreviewState("slides", item = null, content = content)
         val counter = PreviewCompositionCounter()
         val restoration = StateRestorationTester(compose)
@@ -356,7 +344,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                 onDispose { handle.dispose() }
             }
             OkouTheme(false) {
-                PresentationViewerPage(
+                HostedWebViewerPage(
                     preview,
                     "Slides",
                     Modifier,
@@ -420,15 +408,13 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                     showDetail = true,
                     animateNavigation = false,
                     list = { modifier -> Box(modifier) { Text("Artifacts list") } },
-                    detail = { modifier ->
-                        Box(modifier) { SlidesSequenceHost(env, wide = true, standalone = true) }
-                    },
-                )
+                ) { modifier ->
+                    Box(modifier) { SlidesSequenceHost(env, wide = true, standalone = true) }
+                }
             }
             val initialView = awaitLoadedWebView(scrollY = 120)
             val preview = tag("artifact_preview")
-            val paneWidth = preview.bounds().width
-            assertWebScrollAcrossExpandCollapse(initialView, paneWidth, preview)
+            assertWebScrollAcrossExpandCollapse(initialView, preview.bounds().width, preview)
         }
 
     @Test
@@ -463,7 +449,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
         var observedMoves = 0
         var settledPage = 1
         var scrollInProgress = false
-        class ControllablePresentationWebView(context: Context) : PresentationWebView(context) {
+        class ControllableHostedWebView(context: Context) : HostedArtifactWebView(context) {
             private var moveCount = 0
 
             override fun canScrollHorizontally(direction: Int): Boolean =
@@ -511,7 +497,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                     1 ->
                         AndroidView(
                             modifier = Modifier.fillMaxSize().testTag("presentation_webview"),
-                            factory = { ControllablePresentationWebView(it) },
+                            factory = { ControllableHostedWebView(it) },
                         )
                     else -> Box(Modifier.fillMaxSize()) { Text("Next item") }
                 }
@@ -544,15 +530,13 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
         dropRightMidDrag = true
         observedMoves = 0
         swipeWebView(0.8f, 0.2f)
-        compose.waitForIdle()
-        assertEquals(1, settledPage)
+        compose.expectAfterIdle { assertEquals(1, settledPage) }
         assertTrue(observedMoves > 0)
         dropRightMidDrag = false
         canScrollLeft = false
         canScrollRight = true
         webView.performTouchInput { swipeUp() }
-        compose.waitForIdle()
-        assertEquals(1, settledPage)
+        compose.expectAfterIdle { assertEquals(1, settledPage) }
         swipeOutAndReturn(0.2f, 0.8f, target = 0, returnRight = false)
         // Overflowing at right edge: inward swipeRight stays with WebView; fresh swipeLeft hands
         // off to Page 2.
@@ -560,8 +544,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
         canScrollRight = false
         observedMoves = 0
         swipeWebView(0.2f, 0.8f)
-        compose.waitForIdle()
-        assertEquals(1, settledPage)
+        compose.expectAfterIdle { assertEquals(1, settledPage) }
         assertTrue(observedMoves > 0)
         swipeWebView(0.8f, 0.2f)
         awaitSettled(2)
@@ -639,9 +622,8 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
             configure = { api, fixture ->
                 val pdfUrl = api.server.url("/artifact-bytes/locked-report.pdf").toString()
                 api.stubCatalogDetail(pdfId) {
-                    jsonResponse(
-                        """{"id":"$pdfId","kind":"file","title":"Locked report.pdf","thumbnail":null,"createdAt":"2026-12-14T08:00:00.000Z","updatedAt":"2026-12-14T08:30:00.000Z","sourceChatThreadId":"thread-1","file":{"id":"file-pdf-1","filename":"locked-report.pdf","contentType":"application/pdf","size":1024,"url":"$pdfUrl","previewImageUrl":null}}""",
-                    )
+                    """{"id":"$pdfId","kind":"file","title":"Locked report.pdf","thumbnail":null,"createdAt":"2026-12-14T08:00:00.000Z","updatedAt":"2026-12-14T08:30:00.000Z","sourceChatThreadId":"thread-1","file":{"id":"file-pdf-1","filename":"locked-report.pdf","contentType":"application/pdf","size":1024,"url":"$pdfUrl","previewImageUrl":null}}"""
+                        .toJsonResponse()
                 }
                 api.interceptCommandPath("/artifact-bytes/locked-report.pdf") {
                     MockResponse()
@@ -654,8 +636,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
         ) { _ ->
             waitExists(hasText("Password required"), 5_000)
             tag("artifact_pdf_password_input").performTextInput("open-sesame")
-            text("Unlock").performClick()
-            waitTag("artifact_pdf_surface", 5_000)
+            text("Unlock").clickAndExpect { waitTag("artifact_pdf_surface", 5_000) }
             assertMissing("Password required")
             val preview = tag("artifact_preview")
             val paneWidth = preview.bounds().width
@@ -679,7 +660,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
     fun sequenceWideExpandPreservesVideoAndPresentationAndSystemBackCollapsesFirst() {
         val lifecycle = TestLifecycleOwner(Lifecycle.State.RESUMED)
         var onBackCount = 0
-        withFakeMediaPlayers(compose.activity.application as TestOkouApplication) { players ->
+        withFakeMediaPlayers { players ->
             withTwoPaneSequence(
                 includeVideo = true,
                 locals = arrayOf(LocalLifecycleOwner provides lifecycle),
@@ -703,27 +684,22 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                 }
                 fun assertPlayerIntact() {
                     assertSame(initialPlayer, compose.runOnIdle { players.current })
-                    assertEquals(3_750L, compose.runOnIdle { players.current?.currentPosition })
+                    assertEquals(3_750L, onIdle { players.current?.currentPosition })
                     assertEquals(1, players.maxActiveCount)
                 }
                 expandPreview(preview, paneWidth)
                 assertPlayerIntact()
 
-                compose.pressSystemBack()
-                desc("Expand preview").assertIsDisplayed()
+                compose.pressBackAndExpect { desc("Expand preview").assertIsDisplayed() }
                 assertEquals(0, onBackCount)
                 assertEquals(paneWidth, preview.bounds().width)
                 assertPlayerIntact()
+                val matcher =
+                    hasContentDescription(fixture.video.title) and
+                        SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions)
                 val actions =
-                    node(
-                            hasContentDescription(fixture.video.title) and
-                                SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions),
-                        )
-                        .fetchSemanticsNode()
-                        .config[SemanticsActions.CustomActions]
-                compose.runOnIdle {
-                    assertTrue(actions.single { it.label == "Next item" }.action())
-                }
+                    node(matcher).fetchSemanticsNode().config[SemanticsActions.CustomActions]
+                onIdle { assertTrue(actions.single { it.label == "Next item" }.action()) }
                 waitDesc(fixture.slides.title, 5_000)
                 val initialWebView = awaitLoadedWebView(scrollY = 120)
                 expandPreview(preview, paneWidth)
@@ -733,8 +709,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                     initialWebView.scrollTo(0, 240)
                 }
 
-                compose.pressSystemBack()
-                desc("Expand preview").assertIsDisplayed()
+                compose.pressBackAndExpect { desc("Expand preview").assertIsDisplayed() }
                 assertEquals(0, onBackCount)
                 assertEquals(paneWidth, preview.bounds().width)
                 compose.runOnIdle {
@@ -742,8 +717,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                     assertEquals(240, initialWebView.scrollY)
                 }
 
-                compose.pressSystemBack()
-                assertEquals(1, onBackCount)
+                compose.pressBackAndExpect { assertEquals(1, onBackCount) }
             }
         }
     }
@@ -793,7 +767,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                             if (includeImage) showArtifactVisit(visit)
                             else select(slides.id, slides)
                         }
-                    block(
+                    val slidesEnv =
                         SlidesEnv(
                             api,
                             slides,
@@ -801,8 +775,8 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                             model,
                             TestLifecycleOwner(Lifecycle.State.RESUMED),
                             ArtifactPageState(selectedId = slides.id),
-                        ),
-                    )
+                        )
+                    block(slidesEnv)
                 }
             }
         }
@@ -831,8 +805,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
             saveLauncher = saveLauncher,
             scopeTitle = if (standalone) "Presentations" else null,
             standalone =
-                if (standalone) StandalonePreviewOptions(ArtifactPreviewMode.Presentation)
-                else null,
+                if (standalone) StandalonePreviewOptions(ArtifactPreviewMode.HostedWeb) else null,
             actions = rememberArtifactPreviewActions(),
         )
     }
@@ -868,11 +841,9 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                 )
             }
         }
-        if (lifecycle != null) {
+        if (lifecycle != null)
             CompositionLocalProvider(LocalLifecycleOwner provides lifecycle, content = content)
-        } else {
-            content()
-        }
+        else content()
     }
 
     private fun ChatListApiFixture.stubCatalogDetail(id: String, response: () -> MockResponse) =
@@ -932,7 +903,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
     }
 
     private fun browserAction() =
-        compose.onNode(
+        node(
             hasContentDescription("Open in browser") and
                 hasAnyAncestor(hasTestTag("artifact_image_toolbar")),
         )
@@ -974,12 +945,8 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                 val fixture =
                     ArtifactApiFixture(api, includeVideo = includeVideo).apply { install() }
                 val items = configure(api, fixture)
-                val visit =
-                    ArtifactPreviewVisit(
-                        threadId = null,
-                        entries = items.map(Item::previewEntry),
-                        start = 0,
-                    )
+                val entries = items.map(Item::previewEntry)
+                val visit = ArtifactPreviewVisit(threadId = null, entries = entries, start = 0)
                 val model = createCatalogModel(viewModels, api) { showArtifactVisit(visit) }
                 val page = ArtifactPageState(selectedId = items.first().id)
                 beforeContent()
@@ -994,19 +961,18 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                                 list = { modifier ->
                                     Box(modifier) { Text("Workspace list item") }
                                 },
-                                detail = { modifier ->
-                                    Box(modifier) {
-                                        detailOverlay()
-                                        TestArtifactDocumentHost(
-                                            model = model,
-                                            visit = visit,
-                                            page = page,
-                                            wide = true,
-                                            onBack = onBack,
-                                        )
-                                    }
-                                },
-                            )
+                            ) { modifier ->
+                                Box(modifier) {
+                                    detailOverlay()
+                                    TestArtifactDocumentHost(
+                                        model = model,
+                                        visit = visit,
+                                        page = page,
+                                        wide = true,
+                                        onBack = onBack,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1015,14 +981,12 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
         }
 
     private fun expandPreview(preview: SemanticsNodeInteraction, paneWidth: Dp) {
-        desc("Expand preview").performClick()
-        desc("Collapse preview").assertIsDisplayed()
+        desc("Expand preview").clickAndExpect { desc("Collapse preview").assertIsDisplayed() }
         assertTrue(preview.bounds().width > paneWidth)
     }
 
     private fun collapsePreview(preview: SemanticsNodeInteraction, paneWidth: Dp) {
-        desc("Collapse preview").performClick()
-        desc("Expand preview").assertIsDisplayed()
+        desc("Collapse preview").clickAndExpect { desc("Expand preview").assertIsDisplayed() }
         assertEquals(paneWidth, preview.bounds().width)
     }
 
@@ -1047,7 +1011,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
         }
     }
 
-    private fun activePdfView(): PdfView? = compose.runOnIdle {
+    private fun activePdfView(): PdfView? = onIdle {
         compose.activity.window.decorView.allViews.filterIsInstance<PdfView>().firstOrNull()
     }
 

@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import ai.okou.android.R
 import ai.okou.android.chat.ReplyPhase.*
 import androidx.annotation.StringRes
 import androidx.compose.ui.text.TextRange
@@ -15,7 +16,8 @@ class ConversationTurnsTest {
     @Test
     fun consumedInputKeepsWaitingActivityUntilHistoryReplacesTheQueuedPrompt() {
         val queued = prompt(1, run = null)
-        val consumed = listOf(preview(queued.id, "Prompt 1", TextDisposition.Consumed))
+        val consumed =
+            listOf(preview(queued.id, "Prompt 1", ConversationLocalMessageDisposition.Pending))
         val stale = content(queued, previews = consumed)
         assertTrue(stale.waitingToStart)
         assertEquals(queued.id, stale.messages.single().key)
@@ -128,7 +130,8 @@ class ConversationTurnsTest {
         val payload = promptPayload("Prompt 6")
         val steer = prompt(6, payload, run = null, time = "10:01:46")
         val claimed = prompt(7, payload, time = "10:01:49", revoke = steer.id)
-        val local = listOf(preview(steer.id, "Prompt 6", TextDisposition.Queued))
+        val local =
+            listOf(preview(steer.id, "Prompt 6", ConversationLocalMessageDisposition.Pending))
         val previewContent = content(*base, previews = local)
         val firstTurn = content(*base, steer, previews = local)
         assertEquals(listOf(delivered.id, second.id, steer.id), firstTurn.ids())
@@ -208,8 +211,7 @@ class ConversationTurnsTest {
     fun theFollowupKeyIsTheLatestUserInputOnceItsRunCompleted() {
         val input = prompt(1, time = "10:00:00")
         val reply = row(2, time = "10:00:25")
-        val completed = done(3, time = "10:00:46")
-        val base = arrayOf(input, reply, completed)
+        val base = arrayOf(input, reply, done(3, time = "10:00:46"))
         assertNull(projectEvents(input, reply).followupKey)
         val doneContent = content(*base)
         val finished = checkNotNull(doneContent.completion)
@@ -233,7 +235,7 @@ class ConversationTurnsTest {
         assertEquals(reply.id, olderCompletion.anchorKey)
         assertNull(olderCompletion.followupKey)
 
-        val local = listOf(preview("local", "Next", TextDisposition.Rejected))
+        val local = listOf(preview("local", "Next", ConversationLocalMessageDisposition.Rejected))
         assertNull(checkNotNull(content(*base, previews = local).completion).followupKey)
     }
 
@@ -288,15 +290,30 @@ class ConversationTurnsTest {
         val first = assistantMsg("first", "[Checklist]($checklist) and [Notes]($notes)")
         val second = assistantMsg("second", "[Notes again]($notes)")
         val latest = assistantMsg("latest", "[Current checklist]($checklist)")
-        val earlier = earlierReplyArtifacts(listOf(first, second))
+        val earlier = earlierReplyArtifacts(listOf(first, second), WorkspaceArtifactParser)
         assertEquals(
-            ReplyArtifactGroup(listOf(ReplyArtifact(notes, "Notes")), followsCard = true),
-            ReplyMarkdown(latest.blocks, interactiveLinks = true, earlier = earlier).footer,
+            ReplyArtifactGroup(
+                listOf(ReplyArtifact(notes, "Notes").toConversationReplyArtifact()),
+                followsCard = true,
+            ),
+            ReplyMarkdown(
+                    latest.blocks,
+                    interactiveLinks = true,
+                    earlier = earlier,
+                    artifactParser = WorkspaceArtifactParser,
+                )
+                .footer,
         )
         val recap = projectEvents(recapEvent(1)).messages.single()
         assertEquals(
             ReplyArtifactGroup(earlier, followsCard = true),
-            ReplyMarkdown(recap.blocks, interactiveLinks = true, earlier = earlier).footer,
+            ReplyMarkdown(
+                    recap.blocks,
+                    interactiveLinks = true,
+                    earlier = earlier,
+                    artifactParser = WorkspaceArtifactParser,
+                )
+                .footer,
         )
     }
 
@@ -446,8 +463,11 @@ class ConversationTurnsTest {
     private fun promptPayload(text: String) =
         """{"userMessage":{"version":1,"parts":[{"type":"text","text":"$text"}]}}"""
 
-    private fun preview(id: String, text: String, disposition: TextDisposition) =
-        ComposerMessagePreview(id, CHAT_PERSONAL, text, disposition)
+    private fun preview(
+        id: String,
+        text: String,
+        disposition: ConversationLocalMessageDisposition,
+    ) = ConversationLocalMessage(id, text, disposition)
 
     private fun assistantMsg(id: String, text: String, streaming: Boolean = false) =
         testReply(text, id = id, runId = HISTORY_RUN, streaming = streaming)
@@ -494,7 +514,7 @@ class ConversationTurnsTest {
     private fun content(
         vararg rows: HistoryEvent,
         output: RunOutputState = RunOutputState(),
-        previews: List<ComposerMessagePreview> = emptyList(),
+        previews: List<ConversationLocalMessage> = emptyList(),
     ) = conversationContent(projectEvents(*rows), output, CHAT_PERSONAL, previews, emptySet())
 }
 

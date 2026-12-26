@@ -79,7 +79,7 @@ class ConversationDaysTest {
                 id,
                 "run",
                 role,
-                listOf(HistoryBlock(HistoryBlockKind.Text, id)),
+                textBlocks(id),
                 streaming = streaming,
                 occurredAtMillis = at?.let(::millis),
             ),

@@ -1,22 +1,16 @@
 package ai.okou.android.designsystem.components.statusandfeedback
 
-import ai.okou.android.LocalOkouAnimationClock
 import ai.okou.android.animationCycleFraction
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.rememberAnimationActive
+import ai.okou.android.rememberAnimationFrameMillis
 import ai.okou.android.rememberReducedMotion
-import ai.okou.android.runAnimationFrameMillisLoop
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.LongState
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -43,25 +37,7 @@ fun OkouRunningSpinner(modifier: Modifier = Modifier, size: Dp = OkouIconSize.ru
     val reduced = rememberReducedMotion()
     val side = scaledWithBody(size)
     val active = rememberAnimationActive(reduced)
-    val sharedClock = LocalOkouAnimationClock.current
-    val frameMillis: LongState =
-        if (sharedClock != null) {
-            if (active) {
-                DisposableEffect(sharedClock) {
-                    sharedClock.acquire()
-                    onDispose { sharedClock.release() }
-                }
-            }
-            sharedClock.frameMillisState
-        } else {
-            val localFrameMillis = remember { mutableLongStateOf(0L) }
-            if (active) {
-                LaunchedEffect(Unit) {
-                    runAnimationFrameMillisLoop { value -> localFrameMillis.longValue = value }
-                }
-            }
-            localFrameMillis
-        }
+    val frameMillis = rememberAnimationFrameMillis(active)
     val periodMillis = OkouMotion.runningSpinMillis.toLong()
     CircularProgressIndicator(
         progress = { if (reduced) StillArc else TurningArc },

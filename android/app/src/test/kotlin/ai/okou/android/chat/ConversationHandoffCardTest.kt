@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.BuildConfig
 import ai.okou.android.api.httpError
+import ai.okou.android.chat.ConversationActionCards as Cards
 import ai.okou.android.httpStatusResponse
 import android.content.Intent
 import androidx.activity.ComponentActivity
@@ -63,8 +64,7 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
                 val card = tag("conversation_handoff")
                 card.assertIsDisplayed().assertHasNoClickAction()
                 val height = card.bounds().height
-                approve.countDown()
-                compose.waitForCardText("Approved · Continuing")
+                approve.signalAndAwait { compose.waitForCardText("Approved · Continuing") }
                 assertEquals(height, card.bounds().height)
                 compose.openApproval("conversation_handoff")
                 compose.onApprovalText("Approved · Continuing").assertIsDisplayed()
@@ -158,8 +158,7 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
                 compose.waitForCardText("Checking request…")
                 text("Open in Link").assertIsNotEnabled()
                 compose.onApprovalText("Couldn’t check authorization.").assertDoesNotExist()
-                releaseRefresh.countDown()
-                compose.waitForCardText("Approved · Continuing")
+                releaseRefresh.signalAndAwait { compose.waitForCardText("Approved · Continuing") }
             }
         }
     }
@@ -265,9 +264,7 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
             render(fixture, consentMarkdown, TestChatComposerService(), history = history)
             compose.waitForCardText("Link Wallet connected")
             text("Continue").assertIsEnabled()
-            onIdle {
-                history.value = historyWithInput(threadId, authorizationId)
-            }
+            onIdle { history.value = historyWithInput(threadId, authorizationId) }
             compose.waitForCardText("Follow-up sent")
             assertMissing("Continue")
         }
@@ -311,30 +308,24 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
     fun streamingAndTableLinksKeepTheirBoundariesAndCurrentThreadOpensOriginalUrl(): Unit =
         ChatListApiFixture().use { api ->
             api.interceptCommandPath("/api/chat-threads/$CHAT_PERSONAL/browser") {
-                jsonResponse(browserSessionWire())
+                browserSessionWire().toJsonResponse()
             }
             val source = mutableStateOf("/browsers/$CHAT_PERSONAL")
             val streaming = mutableStateOf(true)
             withOwnedCards(
                 buildStores = { scope ->
-                    ConversationActionCardStores(
-                        browserSessions =
-                            BrowserSessionModel(
-                                checkNotNull(api.service.browserSessions),
-                                { throw it },
-                                scope,
-                                allowLoopbackCleartext = BuildConfig.DEBUG,
-                            ),
-                    )
+                    val browserSessionModel =
+                        BrowserSessionModel(
+                            checkNotNull(api.service.browserSessions),
+                            { throw it },
+                            scope,
+                            allowLoopbackCleartext = BuildConfig.DEBUG,
+                        )
+                    ConversationActionCardStores(browserSessions = browserSessionModel)
                 },
                 content = {
                     Column {
-                        HandoffMarkdown(
-                            source = source.value,
-                            messageId = "browser",
-                            threadId = CHAT_PERSONAL,
-                            requireUrlTerminator = streaming.value,
-                        )
+                        HandoffMarkdown(source.value, "browser", CHAT_PERSONAL, streaming.value)
                     }
                 },
             ) {
@@ -362,16 +353,15 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
             val opened = mutableListOf<ConversationLink>()
             withOwnedCards(
                 buildStores = { scope ->
-                    ConversationActionCardStores(
-                        browserUserActions =
-                            BrowserUserActionModel(
-                                api.service,
-                                ChatActionContinuation(api.composer.service),
-                                {},
-                                { throw it },
-                                scope,
-                            ),
-                    )
+                    val browserUserActionModel =
+                        BrowserUserActionModel(
+                            api.service,
+                            ChatActionContinuation(api.composer.service),
+                            {},
+                            { throw it },
+                            scope,
+                        )
+                    ConversationActionCardStores(browserUserActions = browserUserActionModel)
                 },
                 content = { cards ->
                     HandoffMarkdown(
@@ -439,14 +429,13 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
             text("Open bank").assertIsDisplayed().performFirstLinkClick()
             assertTrue(opened.single() is ConversationLink.Web)
             assertDisplayed("Other chat")
-            assertEquals(
-                0,
+            val actual =
                 text("Other chat")
                     .fetchSemanticsNode()
                     .config
                     .getOrElse(SemanticsProperties.Text, ::emptyList)
-                    .sumOf { value -> value.getLinkAnnotations(0, value.length).size },
-            )
+                    .sumOf { value -> value.getLinkAnnotations(0, value.length).size }
+            assertEquals(0, actual)
         }
     }
 
@@ -475,10 +464,10 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
         }
     }
 
-    private fun statusJson(status: String) = jsonResponse("""{"status":"$status"}""")
+    private fun statusJson(status: String) = """{"status":"$status"}""".toJsonResponse()
 
     private fun authorizedWalletResponse() =
-        jsonResponse("""{"status":"authorized","authorizationId":"$authorizationId"}""")
+        """{"status":"authorized","authorizationId":"$authorizationId"}""".toJsonResponse()
 
     private fun withWalletConsent(
         respond: (Int) -> MockResponse = { authorizedWalletResponse() },
@@ -513,28 +502,27 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
             val tier = AtomicReference<String?>("limited-free-1")
             fixture.interceptCommandPath("/api/billing/status") {
                 tier.get()?.let { value ->
-                    jsonResponse(
-                        RecoveryApiFixture.billing.replace(
+                    RecoveryApiFixture.billing
+                        .replace(
                             "\"tier\":\"free\"",
                             "\"tier\":\"$value\"",
-                        ),
-                    )
+                        )
+                        .toJsonResponse()
                 } ?: httpStatusResponse(nullStatus)
             }
             render(fixture, markdown, invalidations = changes)
-            block(
-                TierEmitter { nextTier, change ->
-                    compose.runOnIdle {
-                        tier.set(nextTier)
-                        check(changes.tryEmit(change))
-                    }
-                },
-            )
+            val tierEmitter = TierEmitter { nextTier, change ->
+                compose.runOnIdle {
+                    tier.set(nextTier)
+                    check(changes.tryEmit(change))
+                }
+            }
+            block(tierEmitter)
         }
 
     private fun withBankingCards(
         configure: (BankingApiFixture) -> Unit = {},
-        content: @Composable (ConversationActionCards) -> Unit,
+        content: @Composable (Cards) -> Unit,
         block: () -> Unit,
     ): Unit =
         BankingApiFixture().use { api ->
@@ -555,7 +543,7 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
 
     private fun withOwnedCards(
         buildStores: (CoroutineScope) -> ConversationActionCardStores,
-        content: @Composable (ConversationActionCards) -> Unit,
+        content: @Composable (Cards) -> Unit,
         block: () -> Unit,
     ) = compose.withViewModelStore { store ->
         val owner =
@@ -564,10 +552,8 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
             }
         compose.setContent {
             val cards =
-                viewModel(viewModelStoreOwner = owner) {
-                    ConversationActionCards.forTesting(build = buildStores)
-                }
-            CompositionLocalProvider(LocalConversationActionCards provides cards) {
+                viewModel(viewModelStoreOwner = owner) { Cards.forTesting(build = buildStores) }
+            CompositionLocalProvider(*conversationActionCardLocals(cards)) {
                 OkouTheme(dark = false) { content(cards) }
             }
         }
@@ -607,27 +593,21 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
         dark: Boolean = false,
         open: Boolean = true,
     ) {
-        compose.renderMarkdownActionCard(
-            threadId = threadId,
-            markdown = markdown,
-            invalidations = invalidations,
-            fontScale = fontScale,
-            dark = dark,
-        ) { scope ->
-            ConversationActionCardStores(
-                financialCards =
-                    ApkFinancialCards(
-                        conversationHandoffs =
-                            ConversationHandoffModel(
-                                fixture.service.conversationActions::handoff,
-                                composer,
-                                {},
-                                {},
-                                scope = scope,
-                                history = history,
-                            ),
-                    ),
-            )
+        compose.renderMarkdownActionCard(threadId, markdown, invalidations, fontScale, dark) { scope
+            ->
+            val apkFinancialCards =
+                ApkFinancialCards(
+                    conversationHandoffs =
+                        ConversationHandoffModel(
+                            fixture.service.conversationActions::handoff,
+                            composer,
+                            {},
+                            {},
+                            scope = scope,
+                            history = history,
+                        ),
+                )
+            ConversationActionCardStores(financialCards = apkFinancialCards)
         }
         if (open) compose.openApproval("conversation_handoff")
     }

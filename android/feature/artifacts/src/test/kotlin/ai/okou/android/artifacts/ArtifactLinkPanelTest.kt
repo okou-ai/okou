@@ -1,10 +1,10 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.*
+import ai.okou.android.artifacts.ArtifactCatalogModel as CatalogModel
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.state.rememberArtifactPageState
-import android.os.Build
-import android.os.Looper
+import android.os.*
 import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.*
@@ -34,12 +34,8 @@ class ArtifactLinkPanelTest {
     private fun model(api: ArtifactsTestApi) = compose.runOnUiThread {
         ViewModelProvider(
             compose.activity,
-            viewModelFactory {
-                initializer {
-                    ArtifactCatalogModel(api.artifacts, sessionFailure = {})
-                }
-            },
-        )[ArtifactCatalogModel::class.java]
+            viewModelFactory { initializer { CatalogModel(api.artifacts, sessionFailure = {}) } },
+        )[CatalogModel::class.java]
     }
 
     @Test
@@ -72,7 +68,7 @@ class ArtifactLinkPanelTest {
     fun privateWebsiteCopyDismissesTheSharePanelOnlyOnSuccess(): Unit =
         ArtifactsTestApi().use { api ->
             val confirmedAddress = "https://launch.example.com/"
-            val clipboard = ArtifactsTestClipboard()
+            val clipboard = RecordingClipboard()
             setupPrivateWebsite(
                 api,
                 "10000000-1000-4000-8000-000000000003",
@@ -163,9 +159,7 @@ class ArtifactLinkPanelTest {
 
                     override suspend fun setClipEntry(clipEntry: ClipEntry?) {
                         started.complete(Unit)
-                        completeOnExit(cancelled) {
-                            awaitCancellation()
-                        }
+                        completeOnExit(cancelled) { awaitCancellation() }
                     }
                 }
             setupPrivateWebsite(api, "10000000-1000-4000-8000-000000000005", clipboard)
@@ -215,14 +209,14 @@ class ArtifactLinkPanelTest {
             val sharedAddress = "https://app.okou.ai/artifacts/shared.md"
             val reads = AtomicInteger()
             api.onVisibility(id) {
-                if (reads.incrementAndGet() == 1) {
+                if (reads.incrementAndGet() == 1)
                     filePolicy(
                         id,
                         "private",
                         ownerUrl = ownerAddress,
                         organizationId = api.workspaceId,
                     )
-                } else {
+                else
                     filePolicy(
                         id,
                         "public",
@@ -230,7 +224,6 @@ class ArtifactLinkPanelTest {
                         shareAddress = sharedAddress,
                         organizationId = api.workspaceId,
                     )
-                }
             }
             val model = model(api)
             setLinkControls(id, ArtifactLinkSource.File(id), "Release checklist", model)
@@ -262,14 +255,7 @@ class ArtifactLinkPanelTest {
         }
         val source =
             ArtifactLinkSource.Website("https://fixture.okou.app/".toHttpUrl(), id, artifactId = id)
-        setLinkControls(
-            id,
-            source,
-            "Launch site",
-            model(api),
-            clipboard = clipboard,
-            withFeedback = true,
-        )
+        setLinkControls(id, source, "Launch site", model(api), clipboard, withFeedback = true)
     }
 
     private fun openOverflow(awaitLabel: String? = null) {
@@ -277,7 +263,7 @@ class ArtifactLinkPanelTest {
         if (awaitLabel != null) compose.awaitText(awaitLabel)
     }
 
-    private fun awaitLinkLoaded(model: ArtifactCatalogModel, id: String, reads: AtomicInteger) {
+    private fun awaitLinkLoaded(model: CatalogModel, id: String, reads: AtomicInteger) {
         awaitMainIdle {
             reads.get() == 1 &&
                 model.linkEditor(ArtifactLinkSource.File(id)).state.value.usable != null
@@ -290,7 +276,7 @@ class ArtifactLinkPanelTest {
         id: String,
         source: ArtifactLinkSource,
         title: String,
-        model: ArtifactCatalogModel,
+        model: CatalogModel,
         clipboard: Clipboard? = null,
         interactive: (() -> Boolean)? = null,
         withFeedback: Boolean = false,
@@ -304,13 +290,8 @@ class ArtifactLinkPanelTest {
                 val export =
                     if (withFeedback) {
                         val page = rememberArtifactPageState()
-                        rememberArtifactExportControls(
-                            model,
-                            page,
-                            id,
-                            rememberArtifactSaveLauncher(model, page),
-                            null,
-                        )
+                        val artifactSaveLauncher = rememberArtifactSaveLauncher(model, page)
+                        rememberArtifactExportControls(model, page, id, artifactSaveLauncher, null)
                     } else null
                 Box(Modifier.fillMaxSize()) {
                     ArtifactLinkControls(
@@ -322,12 +303,11 @@ class ArtifactLinkPanelTest {
                     ) {
                         ArtifactOverflowMenu(UiR.string.chat_more_actions, it)
                     }
-                    if (export != null) {
+                    if (export != null)
                         ArtifactActionFeedback(
                             export.snackbar,
                             Modifier.align(Alignment.BottomCenter),
                         )
-                    }
                 }
             }
         }

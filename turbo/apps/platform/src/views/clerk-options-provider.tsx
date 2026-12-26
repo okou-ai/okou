@@ -1,5 +1,6 @@
 import { reverificationError } from "@clerk/shared/authorization-errors";
 import { isReverificationCancelledError } from "@clerk/shared/error";
+import { throwIfAbort } from "../signals/utils.ts";
 import {
   registerReverification$,
   reverificationHostRefs$,
@@ -96,6 +97,7 @@ function ReverificationHost() {
     register(async () => {
       const [outcome] = await Promise.allSettled([verify({ prompted: false })]);
       if (outcome.status === "rejected") {
+        throwIfAbort(outcome.reason);
         // Closing Clerk's dialog is the user's choice, not a failure.
         if (
           outcome.reason instanceof Error &&

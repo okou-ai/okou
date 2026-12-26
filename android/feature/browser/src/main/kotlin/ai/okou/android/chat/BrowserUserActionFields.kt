@@ -265,10 +265,10 @@ private fun BrowserTextField(
             }
         val format =
             when (input) {
-                InputType.DATE -> stringResource(BrowserR.string.browser_input_date_format)
+                InputType.DATE -> stringResource(UiR.string.browser_input_date_format)
                 InputType.TIME -> stringResource(BrowserR.string.browser_input_time_format)
                 InputType.DATETIME_LOCAL ->
-                    stringResource(BrowserR.string.browser_input_date_format) +
+                    stringResource(UiR.string.browser_input_date_format) +
                         "T" +
                         stringResource(BrowserR.string.browser_input_time_format)
                 InputType.MONTH -> stringResource(BrowserR.string.browser_input_month_format)
@@ -531,12 +531,7 @@ private fun BrowserConfirmCurrent(enabled: Boolean, confirm: () -> Unit) {
 
 @Composable
 fun BrowserClearButton(enabled: Boolean, clear: () -> Unit) {
-    OkouActionButton(
-        label = stringResource(BrowserR.string.browser_input_clear),
-        onClick = clear,
-        enabled = enabled,
-        treatment = OkouActionTreatment.Text,
-    )
+    ConversationClearButton(enabled = enabled, clear = clear)
 }
 
 @Composable

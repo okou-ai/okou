@@ -1,41 +1,28 @@
 package ai.okou.android
 
 import ai.okou.android.core.ui.R
-import ai.okou.android.designsystem.components.actions.OkouFloatingIconButton
-import ai.okou.android.designsystem.components.actions.OkouFloatingSurface
+import ai.okou.android.designsystem.components.actions.*
 import ai.okou.android.designsystem.components.content.LocalChatCardActions
-import ai.okou.android.designsystem.foundations.LocalOkouColors
-import ai.okou.android.designsystem.foundations.OkouColors
+import ai.okou.android.designsystem.foundations.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.LocalRippleConfiguration
-import androidx.compose.material3.Text
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.assertContentDescriptionEquals
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h820dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -60,10 +47,8 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
             // so pixel samples verify exact pressed-fill transitions under the test clock.
             CompositionLocalProvider(LocalRippleConfiguration provides null) {
                 Box(Modifier.background(okou.tokens.background)) {
-                    OkouFloatingSurface(
-                        onClick = {},
-                        modifier = Modifier.size(64.dp).testTag("floating_surface"),
-                    ) {
+                    val modifier = Modifier.size(64.dp).testTag("floating_surface")
+                    OkouFloatingSurface(onClick = {}, modifier = modifier) {
                         SideEffect { contentCompositions++ }
                         Box(Modifier.size(64.dp))
                     }
@@ -71,37 +56,47 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
             }
         }
         compose.waitForIdle()
-        val initialCompositions = contentCompositions
+        val initial = contentCompositions
         assertEquals(okou.floatingControl.toArgb(), sampleFill("floating_surface").toArgb())
+        checkPressedFill(
+            "floating_surface",
+            okou.floatingControl,
+            { contentCompositions },
+            initial = initial,
+            releaseFrames = 20,
+        ) { pressed ->
+            assertEquals(okou.floatingControlPressed.toArgb(), pressed.toArgb())
+        }
+    }
 
-        val surface = compose.onNodeWithTag("floating_surface")
+    private fun checkPressedFill(
+        tag: String,
+        rest: Color,
+        compositions: () -> Int,
+        offset: Dp? = null,
+        initial: Int,
+        releaseFrames: Int = 10,
+        checkPressed: (Color) -> Unit,
+    ) {
+        val surface = compose.onNodeWithTag(tag)
+        fun assertRest() = assertEquals(tag, rest.toArgb(), sampleFill(tag, offset).toArgb())
+        fun settle(previous: Int, frames: Int, duration: Long): Int {
+            compose.drawFrame()
+            val started = compositions()
+            assertTrue(tag, started <= previous + 1)
+            compose.drawFrames(frames)
+            assertEquals(tag, started, compositions())
+            compose.advanceAndSettle(duration)
+            assertEquals(tag, started, compositions())
+            return started
+        }
         compose.withManualClock {
             surface.performTouchInput { down(center) }
-            compose.drawFrame()
-            val compositionsAfterPressStart = contentCompositions
-            assertTrue(compositionsAfterPressStart <= initialCompositions + 1)
-
-            repeat(10) { compose.drawFrame() }
-            assertEquals(compositionsAfterPressStart, contentCompositions)
-            compose.mainClock.advanceTimeBy(400)
-            compose.waitForIdle()
-            assertEquals(compositionsAfterPressStart, contentCompositions)
-            assertEquals(
-                okou.floatingControlPressed.toArgb(),
-                sampleFill("floating_surface").toArgb(),
-            )
-
+            val pressed = settle(initial, 10, 400)
+            checkPressed(sampleFill(tag, offset))
             surface.performTouchInput { up() }
-            compose.drawFrame()
-            val compositionsAfterReleaseStart = contentCompositions
-            assertTrue(compositionsAfterReleaseStart <= compositionsAfterPressStart + 1)
-
-            repeat(20) { compose.drawFrame() }
-            assertEquals(compositionsAfterReleaseStart, contentCompositions)
-            compose.mainClock.advanceTimeBy(1_000)
-            compose.waitForIdle()
-            assertEquals(compositionsAfterReleaseStart, contentCompositions)
-            assertEquals(okou.floatingControl.toArgb(), sampleFill("floating_surface").toArgb())
+            settle(pressed, releaseFrames, 1000)
+            assertRest()
         }
     }
 
@@ -112,6 +107,8 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
         var outlineCompositions = 0
         var cardCompositions = 0
         var textCompositions = 0
+        var observedActionRipple = false
+        var actionRipple: RippleConfiguration? = null
         compose.setOkouContent {
             okou = LocalOkouColors.current
             // Suppress platform press ripple, whose fade runs on wall-clock time in Robolectric,
@@ -123,7 +120,12 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
                         modifier = Modifier.testTag("primary_action"),
                         treatment = OkouActionTreatment.Primary,
                     ) {
-                        SideEffect { primaryCompositions++ }
+                        val currentRipple = LocalRippleConfiguration.current
+                        SideEffect {
+                            observedActionRipple = true
+                            actionRipple = currentRipple
+                            primaryCompositions++
+                        }
                         Text("Save")
                     }
                     OkouActionSurface(
@@ -156,6 +158,8 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
             }
         }
         compose.waitForIdle()
+        assertTrue(observedActionRipple)
+        assertNull(actionRipple)
 
         assertEquals(
             "Card action surface keeps 44dp visual height inside 48dp touch target",
@@ -179,35 +183,11 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
         for ((tag, colors, readCount) in cases) {
             val (restColor, pressedColor) = colors
             assertEquals(tag, restColor.toArgb(), sampleFill(tag, 5.dp).toArgb())
-            val button = compose.onNodeWithTag(tag)
-            compose.withManualClock {
-                val beforePress = readCount()
-                button.performTouchInput { down(center) }
-                compose.drawFrame()
-                val afterPressStart = readCount()
-                assertTrue(tag, afterPressStart <= beforePress + 1)
-
-                repeat(10) { compose.drawFrame() }
-                assertEquals(tag, afterPressStart, readCount())
-                compose.mainClock.advanceTimeBy(400)
-                compose.waitForIdle()
-                assertEquals(tag, afterPressStart, readCount())
+            checkPressedFill(tag, restColor, readCount, 5.dp, readCount()) { pressed ->
                 assertTrue(
                     "$tag reaches its pressed fill",
-                    sampleFill(tag, 5.dp).sum() <= pressedColor.sum() + 0.01f,
+                    pressed.sum() <= pressedColor.sum() + 0.01f,
                 )
-
-                button.performTouchInput { up() }
-                compose.drawFrame()
-                val afterReleaseStart = readCount()
-                assertTrue(tag, afterReleaseStart <= afterPressStart + 1)
-
-                repeat(10) { compose.drawFrame() }
-                assertEquals(tag, afterReleaseStart, readCount())
-                compose.mainClock.advanceTimeBy(1_000)
-                compose.waitForIdle()
-                assertEquals(tag, afterReleaseStart, readCount())
-                assertEquals(tag, restColor.toArgb(), sampleFill(tag, 5.dp).toArgb())
             }
         }
 
@@ -251,19 +231,14 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
 
         val enabledNode = compose.onNodeWithTag("floating_icon_enabled")
         enabledNode.assertContentDescriptionEquals("Confirm")
-        assertEquals(
-            okou.floatingControl.toArgb(),
-            sampleFill("floating_icon_enabled", 8.dp).toArgb(),
-        )
+        val expected = okou.floatingControl.toArgb()
+        assertEquals(expected, sampleFill("floating_icon_enabled", 8.dp).toArgb())
         enabledNode.performTouchInput { down(center) }
         compose.mainClock.advanceTimeBy(600)
-        assertEquals(
-            okou.floatingControlPressed.toArgb(),
-            sampleFill("floating_icon_enabled", 8.dp).toArgb(),
-        )
+        val expectedValue = okou.floatingControlPressed.toArgb()
+        assertEquals(expectedValue, sampleFill("floating_icon_enabled", 8.dp).toArgb())
         enabledNode.performTouchInput { up() }
-        compose.mainClock.advanceTimeBy(1_000)
-        compose.waitForIdle()
+        compose.advanceAndSettle(1_000)
         assertEquals(
             okou.floatingControl.toArgb(),
             sampleFill("floating_icon_enabled", 8.dp).toArgb(),
@@ -284,8 +259,7 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
             sampleFill("floating_icon_disabled", 8.dp).toArgb(),
         )
         disabledNode.performTouchInput { up() }
-        compose.mainClock.advanceTimeBy(600)
-        compose.waitForIdle()
+        compose.advanceAndSettle(600)
         assertEquals(0, disabledClicks)
     }
 
@@ -298,15 +272,10 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
             fun close() {
                 events += if (isDirty) "discard" else "close"
             }
-            OkouActionButton(
-                label = "Cancel",
-                onClick = ::close,
-                treatment = OkouActionTreatment.Text,
-            )
+            OkouActionButton("Cancel", onClick = ::close, treatment = OkouActionTreatment.Text)
         }
         compose.waitForIdle()
-        compose.runOnIdle { dirty.value = true }
-        compose.waitForIdle()
+        compose.updateAndSettle { dirty.value = true }
         compose.onNodeWithText("Cancel").performClick()
         compose.runOnIdle { assertEquals(listOf("discard"), events) }
     }

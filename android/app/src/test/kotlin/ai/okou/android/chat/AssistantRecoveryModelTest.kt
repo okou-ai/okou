@@ -44,13 +44,13 @@ internal abstract class AssistantRecoveryTestFixture : AppFilesFixture() {
     )
 
     protected fun recoveryTest(
+        before: suspend (ChatListApiFixture, RecoveryApi, ComposerJournalStore) -> Unit =
+            { _, _, _ ->
+            },
         withList: Boolean = false,
         modelSaving: (String) -> Boolean = { false },
         retryWhenActive: Flow<Boolean> = flowOf(true),
         waitForRecovery: Boolean = true,
-        before: suspend (ChatListApiFixture, RecoveryApi, ComposerJournalStore) -> Unit =
-            { _, _, _ ->
-            },
         block: suspend TestScope.(Fixture) -> Unit,
     ) = runTest {
         withRecovery(
@@ -188,24 +188,19 @@ internal abstract class AssistantRecoveryTestFixture : AppFilesFixture() {
                         owners.put("composer", it)
                         it.viewModelScope.coroutineContext[Job]?.let(scopeJobs::add)
                     }
-            val thread =
-                Json.decodeFromString<ChatArchive>(
-                        """{"chatThreads":[{"id":"$CHAT_PERSONAL","projectId":null,"title":"Thread","sortAt":"$CHAT_DATE","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","pinnedAt":null,"archived":false,"renamedAt":null,"selectedModel":"gpt-recovery","serviceTier":"priority"}]}""",
-                    )
-                    .chatThreads
-                    .single()
-            activeHistory.open(thread)
+            val jsonText =
+                """{"chatThreads":[{"id":"$CHAT_PERSONAL","projectId":null,"title":"Thread","sortAt":"$CHAT_DATE","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","pinnedAt":null,"archived":false,"renamedAt":null,"selectedModel":"gpt-recovery","serviceTier":"priority"}]}"""
+            activeHistory.open(Json.decodeFromString<ChatArchive>(jsonText).chatThreads.single())
             activeHistory.uiState.first {
                 it.phase == HistoryPhase.Ready && it.detailPhase == ChatReadPhase.Ready
             }
-            if (waitForRecovery) {
+            if (waitForRecovery)
                 recovery.uiState.first {
                     it.phase in setOf(ChatReadPhase.Ready, ChatReadPhase.Failed)
                 }
-            }
             composer.open(target)
             composer.uiState.first { it.persistence != ComposerPersistence.Loading }
-            block(
+            val fixture =
                 Fixture(
                     api,
                     remote,
@@ -218,12 +213,12 @@ internal abstract class AssistantRecoveryTestFixture : AppFilesFixture() {
                     retired,
                     controls,
                     list,
-                ),
-            )
+                )
+            block(fixture)
         }
     }
 
-    protected fun outcomeResponse(outcome: String) = jsonResponse("""{"outcome":"$outcome"}""")
+    protected fun outcomeResponse(outcome: String) = """{"outcome":"$outcome"}""".toJsonResponse()
 
     protected fun subscriptionJson(
         id: String,
@@ -270,9 +265,7 @@ internal abstract class AssistantRecoveryTestFixture : AppFilesFixture() {
         val entered = CompletableDeferred<Unit>()
         val release = CountDownLatch(1)
         install(entered, release)
-        releaseLatches(release) {
-            block(entered, release)
-        }
+        releaseLatches(release) { block(entered, release) }
     }
 
     protected suspend fun Fixture.withHeldReset(
@@ -281,8 +274,7 @@ internal abstract class AssistantRecoveryTestFixture : AppFilesFixture() {
         withGate(
             install = { entered, release ->
                 remote.reset = {
-                    entered.complete(Unit)
-                    release.await()
+                    entered.signalAndAwait { release.await() }
                     outcomeResponse("reset")
                 }
             },
@@ -347,8 +339,7 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
                         request.requestUrl?.encodedPath == "/api/me/3rd-party-subscriptions" &&
                             hold.getAndSet(false)
                     ) {
-                        entered.complete(Unit)
-                        release.await()
+                        entered.signalAndAwait { release.await() }
                     }
                     previous(request)
                 }
@@ -360,17 +351,15 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
     @Test
     fun googleAiRecoveryMatchesActiveAndNullActiveAccountsAndOutputErrorsWithoutPilot() {
         val resetAt = "2026-11-18T00:00:00.000Z"
-        recoveryTest(
-            before = { _, remote, _ ->
-                remote.provider = "antigravity"
-                remote.subscriptions =
-                    subscriptionsBody(
-                        subscriptionJson("chatgpt", true, type = "codex-oauth-token"),
-                        subscriptionJson("google-old", false),
-                        subscriptionJson("google-active", true, "google@example.test", resetAt),
-                    )
-            },
-        ) { f ->
+        recoveryTest({ _, remote, _ ->
+            remote.provider = "antigravity"
+            remote.subscriptions =
+                subscriptionsBody(
+                    subscriptionJson("chatgpt", true, type = "codex-oauth-token"),
+                    subscriptionJson("google-old", false),
+                    subscriptionJson("google-active", true, "google@example.test", resetAt),
+                )
+        }) { f ->
             val active = f.recoveryData
             assertEquals(FailureKind.Usage, active.classification.kind)
             assertEquals(RecoveryFramework.Antigravity, active.classification.framework)
@@ -454,8 +443,7 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
         f.composer.edit(target, "Keep this draft")
         f.recoverAndWait()
         val original = f.entry.recovery!!
-        assertNull(original.reset)
-        assertNull(f.entry.pending)
+        assertAllNull(original.reset, f.entry.pending)
         assertTrue(f.remote.inputs.isEmpty())
         f.api.commandResponse = previous
         f.recoverAndWait(reset = true)
@@ -636,7 +624,7 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
                     if (request.requestUrl?.queryParameter("sinceSeqId") == null)
                         "${chatEventWire()},$other"
                     else ""
-                jsonResponse("""{"events":[$listJson],"hasMore":false}""")
+                """{"events":[$listJson],"hasMore":false}""".toJsonResponse()
             }
             list.refresh()
             list.uiState.first { it.listPhase == ChatReadPhase.Ready }
@@ -653,9 +641,8 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
                 val path = request.requestUrl!!.pathSegments
                 if (path.getOrNull(3) == "inputs") {
                     val id = path[4]
-                    jsonResponse(
-                        """{"threadId":"$CHAT_PERSONAL","eventId":"$id","input":{"eventId":"$id","seqId":3,"createdAt":"$CHAT_DATE"},"replacement":null,"status":"queued","runId":null,"terminal":null}""",
-                    )
+                    """{"threadId":"$CHAT_PERSONAL","eventId":"$id","input":{"eventId":"$id","seqId":3,"createdAt":"$CHAT_DATE"},"replacement":null,"status":"queued","runId":null,"terminal":null}"""
+                        .toJsonResponse()
                 } else previous(request)
             }
             advanceTimeBy(3_000)
@@ -683,8 +670,8 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
                     1 -> errorResponse("UNKNOWN", "Lost response", 503)
                     2 -> errorResponse("UNPROCESSABLE", "Input rejected", 422)
                     else ->
-                        jsonResponse("""{"threadId":"$CHAT_PERSONAL","createdAt":"$CHAT_DATE"}""")
-                            .setResponseCode(201)
+                        """{"threadId":"$CHAT_PERSONAL","createdAt":"$CHAT_DATE"}"""
+                            .toJsonResponse(201)
                 }
             }
             f.composer.edit(target, "Keep my unsent draft")
@@ -716,11 +703,10 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
             f.remote.set(
                 recoveryInput(),
                 recoveryFailure(),
-                historyEventWire(
+                promptPayloadWire(
                     rejected.eventId,
                     3,
-                    type = "input.prompt",
-                    payload = """{"userMessage":${acceptedWire.getValue("userMessage")}}""",
+                    """{"userMessage":${acceptedWire.getValue("userMessage")}}""",
                 ),
             )
             runStep { f.refresh() }
@@ -739,16 +725,14 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
                 posted.await()
                 abandonedEventId = f.singleInputId
                 val onDisk = f.journal.load(f.api.identity).journal.entries.getValue(target.key)
-                assertNull(onDisk.pending)
-                assertNull(onDisk.recovery?.send)
+                assertAllNull(onDisk.pending, onDisk.recovery?.send)
                 assertEquals(ResetOutcome.RESET, onDisk.recovery?.outcome)
                 f.owners.clear()
             }
             withRecovery(directory = restartDirectory, sharedApi = api) { f ->
                 f.composer.uiState.first { it.sync(target) == ComposerSync.Saved }
                 advanceTimeBy(60_000)
-                runCurrent()
-                assertNull(f.entry.pending)
+                expectCurrent { assertNull(f.entry.pending) }
                 assertEquals(ResetOutcome.RESET, f.entry.recovery?.outcome)
                 assertEquals("Draft across restart", f.entry.text)
                 assertTrue(f.composer.uiState.value.messagesFor(CHAT_PERSONAL).isEmpty())
@@ -882,15 +866,13 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
     @Test
     fun stopStartedDuringHeldRecoveryReadPreventsResetAndContinue() {
         val liveRun = "abababab-abab-4bab-8bab-abababababab"
-        recoveryTest(
-            before = { _, remote, _ ->
-                remote.set(
-                    recoveryInput(1, run = liveRun),
-                    recoveryInput(2),
-                    recoveryFailure(seq = 3),
-                )
-            },
-        ) { f ->
+        recoveryTest({ _, remote, _ ->
+            remote.set(
+                recoveryInput(1, run = liveRun),
+                recoveryInput(2),
+                recoveryFailure(seq = 3),
+            )
+        }) { f ->
             f.withHeldSubscriptions { entered, release ->
                 f.composer.recover(target, FAILURE, true)
                 entered.await()
@@ -954,13 +936,14 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
                 val entry = f.entry
                 val attempt = checkNotNull(entry.recovery)
                 assertNull(attempt.outcome)
-                assertEquals(originalKey, checkNotNull(attempt.reset).idempotencyKey)
+                val reset = checkNotNull(attempt.reset)
+                assertEquals(originalKey, reset.idempotencyKey)
                 assertEquals("Restore this draft", entry.text)
                 f.assertNoWrites()
                 f.remote.reset = { outcomeResponse("alreadyRedeemed") }
                 f.checkResetAndWait(originalKey)
                 val (account, request) = f.remote.resets.single()
-                assertEquals(attempt.reset.accountId, account)
+                assertEquals(reset.accountId, account)
                 assertEquals(originalKey, request.str("idempotencyKey"))
                 assertNotEquals(abandonedEvent, f.singleInputId)
             }
@@ -1023,10 +1006,8 @@ class AssistantFailureTest {
         val lateLegacy = outputError("late-legacy", 3)
         assertEquals(AssistantFailure.Run(FAILURE, "usage_limit"), latest(input, failure))
         assertEquals(latest(input, failure), latest(input, failure, lateLegacy))
-        assertEquals(
-            latest(input, failure),
-            latest(input, failure, replyEventWire("blank", 3, " \n")),
-        )
+        val expectedValue = latest(input, failure)
+        assertEquals(expectedValue, latest(input, failure, replyEventWire("blank", 3, " \n")))
         assertEquals(
             AssistantFailure.Output("late-legacy", "Ordinary output error"),
             latest(input, failure, recoveryInput(3), outputError("late-legacy", 4)),
@@ -1043,21 +1024,10 @@ class AssistantFailureTest {
         val input = recoveryInput()
         val failure = recoveryFailure()
         val queuedPrompt =
-            historyEventWire(
-                "queued-prompt",
-                3,
-                type = "input.prompt",
-                payload = """{"prompt":"Follow-up"}""",
-                run = null,
-            )
+            promptPayloadWire("queued-prompt", 3, """{"prompt":"Follow-up"}""", run = null)
         val cancelled = historyEventWire("cancelled", 3, type = "run.cancelled", payload = "{}")
-        val rejected =
-            historyEventWire(
-                "rejected",
-                4,
-                type = "input.rejected",
-                payload = """{"error":"Rejected"}""",
-            )
+        val payload = """{"error":"Rejected"}"""
+        val rejected = historyEventWire("rejected", 4, type = "input.rejected", payload = payload)
 
         fun hasNewer(vararg wire: String) =
             hasNewerMessageAfterFailure(checkpoint(*wire), failureId = FAILURE)
@@ -1100,10 +1070,9 @@ class AssistantFailureTest {
             )
         assertEquals(FailureKind.Safety, legacySafety.kind)
         assertFalse(legacySafety.canContinue)
-        assertEquals(
-            RecoveryLimit.Model,
-            classify(AssistantFailure.Output("id", "You've hit your usage limit for gpt-5")).limit,
-        )
+        val actual =
+            classify(AssistantFailure.Output("id", "You've hit your usage limit for gpt-5")).limit
+        assertEquals(RecoveryLimit.Model, actual)
         for (space in listOf('\u00a0', '\u2009', '\ufeff')) {
             val diagnostic = "You've${space}hit your usage limit"
             val failure = AssistantFailure.Output("id", diagnostic)

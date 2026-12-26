@@ -5,6 +5,7 @@ import { useGet } from "ccstate-react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import type { GmailReview } from "../../signals/chat-page/gmail-reviewed-send.ts";
+import { ChatActionCardFacts } from "./components/chat-action-card.tsx";
 import {
   PermissionCard,
   ProviderReviewDialog,
@@ -13,7 +14,7 @@ import { connectorCatalogIcon } from "./components/settings/connector-icons.tsx"
 import {
   approvalPrompt,
   ProviderApprovalSummary,
-  ProviderDetails,
+  ProviderMessage,
 } from "./provider-approval-summary.tsx";
 import { detach, Reason } from "../../signals/utils.ts";
 import { GoogleApprovalActions } from "./google-approval.tsx";
@@ -174,11 +175,10 @@ export function GmailSendReview({
       >
         {title && <p className="font-medium">{title}</p>}
         {(message || choices.description) && (
-          <ProviderDetails
+          <ProviderMessage
             provider={{ gmail: true, account: draft.from, title }}
             message={message ?? ""}
             description={choices.description}
-            showMessage
           />
         )}
         {actions}
@@ -199,11 +199,8 @@ export function GmailSendReview({
         busy={false}
         icon={icon}
         connectorName={name}
-        description={draft.subject || title}
-        detail={
-          <p className="truncate text-xs leading-5 text-muted-foreground">
-            {draft.from}
-          </p>
+        description={
+          <ChatActionCardFacts facts={[draft.subject || title, draft.from]} />
         }
       >
         {/* Send already started the review. Closing it leaves the pending choice untouched. */}

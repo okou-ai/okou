@@ -4,17 +4,23 @@ import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.IOException
 import java.io.InputStream
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import okhttp3.ConnectionPool
 import okhttp3.HttpUrl
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+
+val DEFAULT_TRANSFER_CONNECT_TIMEOUT = 20.seconds
+val DEFAULT_TRANSFER_IO_TIMEOUT = 60.seconds
 
 class SignedTransferHttpException(val status: Int, val retryAfterSeconds: Long?) :
     IOException("Signed transfer failed with HTTP $status")
@@ -30,8 +36,22 @@ class SignedTransferClient(
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     callTimeout: Duration = DEFAULT_CALL_TIMEOUT,
     private val allowLoopbackCleartext: Boolean = false,
+    connectTimeout: Duration = DEFAULT_TRANSFER_CONNECT_TIMEOUT,
+    readTimeout: Duration = DEFAULT_TRANSFER_IO_TIMEOUT,
+    writeTimeout: Duration = DEFAULT_TRANSFER_IO_TIMEOUT,
 ) : Closeable {
-    private val http = httpClient(callTimeout).build()
+    private val http = run {
+        validatePositiveTimeout(connectTimeout, "connect")
+        validatePositiveTimeout(readTimeout, "read")
+        validatePositiveTimeout(writeTimeout, "write")
+        httpClient(callTimeout)
+            .connectTimeout(connectTimeout.inWholeMilliseconds, TimeUnit.MILLISECONDS)
+            .readTimeout(readTimeout.inWholeMilliseconds, TimeUnit.MILLISECONDS)
+            .writeTimeout(writeTimeout.inWholeMilliseconds, TimeUnit.MILLISECONDS)
+            .retryOnConnectionFailure(true)
+            .connectionPool(ConnectionPool(5, 60, TimeUnit.SECONDS))
+            .build()
+    }
     private val reads = http.forCanonicalReads()
     private val closed = AtomicBoolean(false)
 
@@ -219,6 +239,12 @@ private val zeroLengthContentRangePattern = Regex("^bytes\\s+\\*/0$", RegexOptio
 
 private fun isZeroLengthContentRange(value: String?): Boolean =
     value != null && zeroLengthContentRangePattern.matches(value.trim())
+
+private fun validatePositiveTimeout(timeout: Duration, name: String) {
+    require(timeout.isFinite() && timeout.inWholeMilliseconds > 0) {
+        "The HTTP $name timeout must be finite and at least one millisecond"
+    }
+}
 
 private fun IOException.asSignedTransferFailure(): IOException =
     httpRejection()?.let { SignedTransferHttpException(it.status, retryAfter(it.retryAfter)) }

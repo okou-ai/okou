@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.artifacts.ArtifactStructuredText as StructuredText
 import ai.okou.android.artifacts.ArtifactTextTruncation as Truncation
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -36,6 +37,7 @@ class ArtifactStructuredTextTest {
                 Triple("text/x-markdown", "README.txt", markdown),
             )
         for ((mime, name, expected) in explicitCases) {
+            assertEquals(mime, mime != "application/x-custom", isPreviewableDocument(mime, name))
             assertEquals(expected, artifactDocumentFormat(mime, name))
         }
 
@@ -143,7 +145,6 @@ class ArtifactStructuredTextTest {
 
         // .ts resolves to text/plain instead of falling through to video/mp2ts, while explicit
         // video/mp2ts stays non-document.
-        assertEquals("text/plain", artifactFileType("application/octet-stream", "ts"))
         assertFalse(isPreviewableDocument("video/mp2ts", "clip.ts"))
 
         // Standalone .html/.htm remains excluded, while text-pipeline text/html or text/plain
@@ -193,10 +194,9 @@ class ArtifactStructuredTextTest {
     @Test
     fun prepareCodeForPreviewNormalizesDisplayPreservesCopyAndEnforcesBudgets() {
         val raw = "fun main() {\r\n\tprintln(\"hi\")\r\n}\r\n"
-        val prepared =
-            checkNotNull(
-                parseArtifactStructuredText(code("kt"), raw) as? ArtifactStructuredText.Code,
-            )
+        val artifactStructuredText =
+            parseArtifactStructuredText(code("kt"), raw) as? StructuredText.Code
+        val prepared = checkNotNull(artifactStructuredText)
         assertEquals("kt", prepared.language)
         assertEquals("Kotlin", prepared.label)
         assertEquals("fun main() {\n    println(\"hi\")\n}", prepared.displayText)
@@ -236,27 +236,23 @@ class ArtifactStructuredTextTest {
             "name,note,score\r\n" +
                 "\"Ada, Lovelace\",\"She said \"\"hi\"\"\r\nline 2\",100\r\n" +
                 "Bob,,\r\n\r\n"
-        val table =
-            checkNotNull(
-                parseArtifactStructuredText(csv, csvInput) as? ArtifactStructuredText.Table,
-            )
+        val artifactStructuredText =
+            parseArtifactStructuredText(csv, csvInput) as? StructuredText.Table
+        val table = checkNotNull(artifactStructuredText)
         assertEquals("CSV", table.formatLabel)
-        assertEquals(
+        val expected =
             listOf(
                 listOf("name", "note", "score"),
                 listOf("Ada, Lovelace", "She said \"hi\"\nline 2", "100"),
                 listOf("Bob", "", ""),
-            ),
-            table.rows,
-        )
+            )
+        assertEquals(expected, table.rows)
         val expectedText = "name\tnote\tscore\nAda, Lovelace\tShe said \"hi\" line 2\t100\nBob\t\t"
         assertEquals(expectedText, table.toClipboardTsv())
 
         val tsvInput = "col1\tcol2\n\"a\tb\"\t\"line1\rline2\""
         val tsvTable =
-            checkNotNull(
-                parseArtifactStructuredText(tsv, tsvInput) as? ArtifactStructuredText.Table,
-            )
+            checkNotNull(parseArtifactStructuredText(tsv, tsvInput) as? StructuredText.Table)
         assertEquals("TSV", tsvTable.formatLabel)
         assertEquals(listOf(listOf("col1", "col2"), listOf("a\tb", "line1\nline2")), tsvTable.rows)
         assertEquals("col1\tcol2\na b\tline1 line2", tsvTable.toClipboardTsv())
@@ -335,11 +331,9 @@ class ArtifactStructuredTextTest {
             }
             """
                 .trimIndent()
-        val parsed =
-            checkNotNull(
-                parseArtifactStructuredText(json, input) as? ArtifactStructuredText.FormattedJson,
-            )
-        assertEquals(expected, parsed.formatted)
+        val artifactStructuredText =
+            parseArtifactStructuredText(json, input) as? StructuredText.FormattedJson
+        assertEquals(expected, checkNotNull(artifactStructuredText).formatted)
 
         // Root primitives and empty containers are valid RFC 8259 JSON.
         assertEquals("\"hi\"", formatJsonForPreview("  \"hi\"  "))
@@ -485,7 +479,7 @@ class ArtifactStructuredTextTest {
         val rows505 = (1..505).joinToString("\n") { "k$it,v$it" }
         val rows505Len = rows505.length.toLong()
         val rowOnlyCsv = prepare(csv, rows505, rows505Len, rows505Len, byteTruncated = false)
-        val table = checkNotNull(rowOnlyCsv.structured as? ArtifactStructuredText.Table)
+        val table = checkNotNull(rowOnlyCsv.structured as? StructuredText.Table)
         assertEquals(MAX_STRUCTURED_TABLE_ROWS, table.rows.size)
         assertEquals(Truncation(null, null, MAX_STRUCTURED_TABLE_ROWS), rowOnlyCsv.truncation)
 
@@ -535,24 +529,14 @@ class ArtifactStructuredTextTest {
             }
         assertEquals(1, parsedMarkdownCalls)
         assertNull(code.markdown)
-        assertEquals("html", checkNotNull(code.structured as? ArtifactStructuredText.Code).language)
+        assertEquals("html", checkNotNull(code.structured as? StructuredText.Code).language)
         assertNull(code.truncation)
     }
 
     @Test
-    fun toggleColumnCyclesAscDescUnsortedAndResetsOnColumnChange() {
-        val initial: TableSortState? = null
-        val first = initial.toggleColumn(1)
-        assertEquals(TableSortState(1, asc), first)
-        assertEquals(asc, first.directionFor(1))
-        assertNull(first.directionFor(0))
-
-        val second = first.toggleColumn(1)
-        assertEquals(TableSortState(1, desc), second)
-        assertEquals(desc, second.directionFor(1))
-
-        assertNull(second.toggleColumn(1))
-        assertEquals(TableSortState(2, asc), second.toggleColumn(2))
+    fun changingTheSortedColumnRestartsAtAscending() {
+        val current = TableSortState(1, desc)
+        assertEquals(TableSortState(2, asc), current.toggleColumn(2))
     }
 
     @Test

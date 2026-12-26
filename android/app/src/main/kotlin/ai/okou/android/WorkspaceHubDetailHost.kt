@@ -139,7 +139,10 @@ internal fun WorkspaceHubDetailHost(
     when (kind) {
         HubDetailKind.Workflow -> {
             // Retain hub route across the phone Pop exit after selection clears.
-            val route = retainLivePageContent(interactive, frame.workflowRoute)
+            val selectedRoute =
+                frame.workflowRoute.takeIf { frame.hub.hubSelectedWorkflowId != null }
+                    ?: WorkflowsRoute(scope = frame.workflowRoute.scope)
+            val route = retainLivePageContent(interactive, selectedRoute)
             val workflowId = route.id
             val workflowContent: @Composable () -> Unit = {
                 WorkflowDetailHost(

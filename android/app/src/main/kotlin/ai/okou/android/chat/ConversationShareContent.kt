@@ -128,7 +128,7 @@ internal fun ConversationShareChoice(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     entry: ConversationMessage = ConversationMessage(message),
-    artifactActions: ChatArtifactActions? = null,
+    artifacts: ConversationArtifactPresentation? = null,
     optionsText: OptionsText? = null,
 ) {
     val okou = LocalOkouColors.current
@@ -162,7 +162,7 @@ internal fun ConversationShareChoice(
         ) {
             ConversationMessageRow(
                 entry,
-                artifactActions = artifactActions,
+                artifacts = artifacts,
                 optionsText = optionsText,
                 avatarInset = OkouAvatarSize.message + OkouSpace.sm,
             )
@@ -230,6 +230,7 @@ internal fun ConversationShareMessage(
     sharedNames: Map<String, String> = emptyMap(),
     optionsText: OptionsText? = null,
     htmlPreviewEnabled: Boolean = false,
+    artifactParser: ConversationArtifactParser? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val foreground = colors.onSurface
@@ -300,6 +301,7 @@ internal fun ConversationShareMessage(
                                 readOnlyLabels = true,
                                 readOnlyOptions = optionsText,
                                 readOnlyHtmlPreview = htmlPreviewEnabled,
+                                artifactParser = artifactParser,
                             )
                         } else {
                             Text(
@@ -346,6 +348,7 @@ internal fun ConversationShareActions(
     visit: ConversationShareVisit,
     workspaceName: String?,
     chatFormsEnabled: Boolean = false,
+    artifactParser: ConversationArtifactParser? = null,
     onDone: () -> Unit,
 ) {
     val state = visit.state.collectAsStateWithLifecycle().value
@@ -401,7 +404,7 @@ internal fun ConversationShareActions(
             )
         }
     }
-    ConversationShareSheet(visit, workspaceName, chatFormsEnabled, onDone)
+    ConversationShareSheet(visit, workspaceName, chatFormsEnabled, artifactParser, onDone)
 }
 
 @Composable
@@ -489,11 +492,12 @@ internal fun ConversationShareSheet(
     visit: ConversationShareVisit,
     workspaceName: String?,
     chatFormsEnabled: Boolean = false,
+    artifactParser: ConversationArtifactParser? = null,
     onDone: () -> Unit,
 ) {
     val state = visit.state.collectAsStateWithLifecycle().value
     val panel = state.panel ?: return
-    val options = LocalConversationActionCards.current?.optionsActions
+    val options = LocalConversationBuiltInCards.current?.optionsActions
     val optionsText =
         remember(visit, options, chatFormsEnabled) {
             options.textFor(visit.threadId, chatFormsEnabled)
@@ -525,7 +529,7 @@ internal fun ConversationShareSheet(
                     R.string.conversation_share_creating,
                     UiR.string.chat_project_checking,
                 )
-            ConversationSharePanel.Link -> listOf(R.string.chat_attachment_done)
+            ConversationSharePanel.Link -> listOf(UiR.string.chat_attachment_done)
             ConversationSharePanel.Access ->
                 listOf(UiR.string.instructions_save, UiR.string.settings_saving)
         }
@@ -669,6 +673,7 @@ internal fun ConversationShareSheet(
                                         sharedNames = sharedNames,
                                         optionsText = optionsText,
                                         htmlPreviewEnabled = htmlViewport != null,
+                                        artifactParser = artifactParser,
                                     )
                                 }
                             }

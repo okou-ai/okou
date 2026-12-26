@@ -55,7 +55,7 @@ internal abstract class MailAppPanelFixture : ActivityComposeFixture() {
         extraProviders: List<ProvidedValue<*>> = emptyList(),
     ) = compose.setOkouContent {
         val providers = buildList {
-            add(LocalConversationActionCards provides fixture.cards)
+            addAll(conversationActionCardLocals(fixture.cards))
             if (keyboard) add(LocalInputModeManager provides WorkspaceKeyboardInputModeManager)
             addAll(extraProviders)
         }
@@ -93,9 +93,8 @@ internal abstract class MailAppPanelFixture : ActivityComposeFixture() {
                         ),
                     actionContext = ConversationActionContext("thread"),
                 )
-                if (fixture.showReview) {
+                if (fixture.showReview)
                     linkHost.Overlay(missing = false, onLink = onLink, onQuoteSelection = null)
-                }
             }
             ConversationCardOverlayHost(fixture.cards)
         }
@@ -175,9 +174,9 @@ internal abstract class MailAppPanelFixture : ActivityComposeFixture() {
         override fun reviewBatch(id: String): Flow<MailReviewItem> {
             val members = drafts + (unavailableMailId to null)
             return flow {
-                for ((memberId, draft) in members) {
-                    emit(MailReviewItem(mailDraftId = memberId, draft = draft?.toReviewDraft()))
-                }
+                for ((memberId, draft) in members) emit(
+                    MailReviewItem(mailDraftId = memberId, draft = draft?.toReviewDraft()),
+                )
             }
         }
 

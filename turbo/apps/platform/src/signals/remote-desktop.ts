@@ -4,6 +4,7 @@ import type {
   ClipboardAction,
   ClipboardControls,
 } from "../lib/desktop/clipboard.ts";
+import type { PrivacyStyle } from "../lib/desktop/privacy.ts";
 import { reverify$ } from "./reverification.ts";
 
 import { command, computed, state, type Command, type State } from "ccstate";
@@ -35,6 +36,9 @@ export const closeRemotePanel$ = command(({ get, set }) => {
 export function desktopHref(id: string) {
   return "/connectors?scope=remote-control&desktop=" + encodeURIComponent(id);
 }
+
+// Forget confirmed choices with the owning store. Never assume a new stream is covered.
+const privacyByComputer$ = state<ReadonlyMap<string, PrivacyStyle>>(new Map());
 
 interface CapturePreference {
   readonly connectionId: string;
@@ -87,64 +91,84 @@ function desktopMount(
         if (!connectionId) {
           return;
         }
-        const [verification] = await Promise.allSettled([
-          set(reverify$, signal),
-        ]);
-        signal.throwIfAborted();
-        if (verification.status === "rejected" || !verification.value) {
-          update("denied");
-          return;
-        }
-        const [opened] = await Promise.allSettled([
-          set(openBrowserStream$, connectionId, "desktop", signal),
-        ]);
-        signal.throwIfAborted();
-        if (opened.status === "rejected") {
-          update("connectionFailed");
-          return;
-        }
-        const issued = opened.value;
-        if (issued.status !== 200) {
-          if (issued.body.error.code === "HOST_UNSUPPORTED") {
-            update("unsupported");
-          } else if (issued.body.error.code === "HOST_OFFLINE") {
-            update("offline");
-          } else {
-            update(issued.status === 403 ? "denied" : "connectionFailed");
+        let failure: DesktopPhase = "denied";
+        const connect = async () => {
+          const verified = await set(reverify$, signal);
+          signal.throwIfAborted();
+          if (!verified) {
+            return;
           }
-          return;
-        }
-        const lifetime = set(resetSession$, signal);
-        const preference = get(preference$);
-        await runDesktopClient(
-          {
-            ...issued.body,
-            resetSurface() {
-              return set(resetSurface$, lifetime);
+          failure = "connectionFailed";
+          const issued = await set(
+            openBrowserStream$,
+            connectionId,
+            "desktop",
+            signal,
+          );
+          signal.throwIfAborted();
+          if (issued.status !== 200) {
+            if (issued.body.error.code === "HOST_UNSUPPORTED") {
+              update("unsupported");
+            } else if (issued.body.error.code === "HOST_OFFLINE") {
+              update("offline");
+            } else {
+              update(issued.status === 403 ? "denied" : "connectionFailed");
+            }
+            return;
+          }
+          const lifetime = set(resetSession$, signal);
+          const preference = get(preference$);
+          await runDesktopClient(
+            {
+              ...issued.body,
+              resetSurface() {
+                return set(resetSurface$, lifetime);
+              },
+              savedPrivacy: get(privacyByComputer$).get(connectionId),
+              rememberPrivacy(style) {
+                if (lifetime.aborted) {
+                  return;
+                }
+                const choices = new Map(get(privacyByComputer$));
+                if (style === "off") {
+                  choices.delete(connectionId);
+                } else {
+                  choices.set(connectionId, style);
+                }
+                set(privacyByComputer$, choices);
+              },
+              displays(catalog) {
+                if (!lifetime.aborted) {
+                  set(displays$, catalog);
+                }
+              },
+              watching:
+                preference?.connectionId === connectionId &&
+                preference.watching,
+              resolution:
+                preference?.connectionId === connectionId
+                  ? preference.resolution
+                  : 1080,
             },
-            displays(catalog) {
-              if (!lifetime.aborted) {
-                set(displays$, catalog);
-              }
+            element,
+            {
+              lifetime,
+              stop() {
+                if (!lifetime.aborted) {
+                  set(resetSession$, signal);
+                }
+              },
             },
-            watching:
-              preference?.connectionId === connectionId && preference.watching,
-            resolution:
-              preference?.connectionId === connectionId
-                ? preference.resolution
-                : 1080,
-          },
-          element,
-          {
-            lifetime,
-            stop() {
-              if (!lifetime.aborted) {
-                set(resetSession$, signal);
-              }
-            },
-          },
-          update,
-        );
+            update,
+          );
+        };
+        await connect().finally(() => {
+          // Once admitted, the desktop client owns the terminal phase.
+          signal.throwIfAborted();
+          if (get(status$) === "connecting") {
+            update(failure);
+          }
+        });
       },
     ),
   );
@@ -212,6 +236,9 @@ export function createDesktopSignals() {
   const status$ = state<DesktopPhase>("connecting");
   const current$ = state<DesktopClient | undefined>(undefined);
   const displays$ = state<DisplayMenu | undefined>(undefined);
+  const resolution$ = computed((get) => {
+    return get(displays$)?.resolution ?? get(current$)?.resolution;
+  });
   const attempt$ = state(0);
   const preference$ = state<CapturePreference | undefined>(undefined);
   const retry$ = command(({ set }) => {
@@ -266,13 +293,18 @@ export function createDesktopSignals() {
     phase$: computed((get) => {
       return get(status$);
     }),
-    resolution$: computed((get) => {
-      return get(current$)?.resolution;
+    resolution$,
+    selectPrivacy$: command(({ get }, style: PrivacyStyle) => {
+      get(current$)?.selectPrivacy(style);
     }),
     selectResolution$: command(
       ({ get, set }, connectionId: string, resolution: CaptureHeight) => {
-        const current = get(current$)?.resolution;
-        if (current === undefined || current === resolution) {
+        const client = get(current$);
+        if (!client || get(resolution$) === resolution) {
+          return;
+        }
+        const result = client.changeResolution(resolution);
+        if (result === "busy") {
           return;
         }
         set(preference$, {
@@ -280,7 +312,9 @@ export function createDesktopSignals() {
           resolution,
           watching: get(status$) === "watching",
         });
-        set(retry$);
+        if (result === "reconnect") {
+          set(retry$);
+        }
       },
     ),
     generation$: computed((get) => {

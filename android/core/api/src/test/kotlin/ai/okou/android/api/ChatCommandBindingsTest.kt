@@ -30,8 +30,7 @@ class ChatCommandBindingsTest {
         val expected = JsonObject(fixture.wire("createDefaults").jsonObject + ("model" to JsonNull))
         assertEquals(expected, json.encodeToJsonElement(explicitAuto))
         val created = json.decodeFromJsonElement<CreatedThread>(fixture.wire("created"))
-        assertNull(created.selectedModel)
-        assertNull(created.serviceTier)
+        assertAllNull(created.selectedModel, created.serviceTier)
         assertEquals(fixture.wire("created"), json.encodeToJsonElement(created))
     }
 
@@ -62,10 +61,9 @@ class ChatCommandBindingsTest {
                 as SendRequestVariant4
         assertEquals(fresh.userMessage, firstInput.userMessage)
         assertSame(CanonicalInteger1, fresh.userMessage.version)
-        assertEquals(
-            fixture.wire("newInput").jsonObject.getValue("clientEventId").jsonPrimitive.content,
-            fresh.clientEventId,
-        )
+        val expected =
+            fixture.wire("newInput").jsonObject.getValue("clientEventId").jsonPrimitive.content
+        assertEquals(expected, fresh.clientEventId)
         val existing =
             json.decodeFromJsonElement<SendRequest>(fixture.wire("existingInput"))
                 as SendRequestVariant1
@@ -84,13 +82,12 @@ class ChatCommandBindingsTest {
     fun invalidVersionOrOverlappingCommandCannotBeSilentlyReinterpreted() {
         val input = fixture.wire("existingInput").jsonObject
         val document = input.getValue("userMessage").jsonObject
-        for (version in listOf(JsonPrimitive(2), JsonPrimitive("1"), JsonNull)) {
-            fixture.assertDecodeFails<SendRequest>(
+        for (version in listOf(JsonPrimitive(2), JsonPrimitive("1"), JsonNull)) fixture
+            .assertDecodeFails<SendRequest>(
                 JsonObject(
                     input + ("userMessage" to JsonObject(document + ("version" to version))),
                 ),
             )
-        }
         val privateValue = "private-command-text"
         val overlap =
             JsonObject(
@@ -106,14 +103,13 @@ class ChatCommandBindingsTest {
         fixture.assertDecodeFails<SendRequest>(
             JsonObject(project + ("threadId" to input.getValue("threadId"))),
         )
-        val source =
-            JsonObject(
-                mapOf(
-                    "type" to JsonPrimitive("source"),
-                    "kind" to JsonPrimitive("unknown"),
-                    "clientId" to JsonPrimitive("fixture-client"),
-                ),
+        val fields =
+            mapOf(
+                "type" to JsonPrimitive("source"),
+                "kind" to JsonPrimitive("unknown"),
+                "clientId" to JsonPrimitive("fixture-client"),
             )
+        val source = JsonObject(fields)
         val badSource = JsonObject(document + ("parts" to JsonArray(listOf(source))))
         fixture.assertDecodeFails<SendRequest>(JsonObject(input + ("userMessage" to badSource)))
     }
@@ -131,18 +127,14 @@ class ChatCommandBindingsTest {
             assertEquals(expected, json.encodeToJsonElement(checkNotNull(created.body())))
             val request = server.requireRequest("POST", "/api/chat-threads")
             assertEquals("Bearer fixture", request.getHeader("Authorization"))
-            assertEquals(
-                fixture.wire("createAuto"),
-                json.parseToJsonElement(request.body.readUtf8()),
-            )
+            val expectedValue = fixture.wire("createAuto")
+            assertEquals(expectedValue, json.parseToJsonElement(request.body.readUtf8()))
 
             for (name in
                 listOf("newInput", "existingInput", "explicitInput", "firstInputNewProject")) {
-                server.enqueue(
-                    MockResponse()
-                        .setResponseCode(201)
-                        .setBody(fixture.wire("accepted").toString()),
-                )
+                val response =
+                    MockResponse().setResponseCode(201).setBody(fixture.wire("accepted").toString())
+                server.enqueue(response)
                 val input = json.decodeFromJsonElement<SendRequest>(fixture.wire(name))
                 val accepted = api.sendInput("Bearer fixture", input)
                 assertEquals(201, accepted.code())
@@ -175,17 +167,14 @@ class ChatCommandBindingsTest {
     fun decodesGeneratedApiErrorAndUpgradeRequiredEnvelopes() = runTest {
         val wireError =
             Json.encodeToString(ApiError(ApiErrorError(message = "Try again", code = "FIXTURE")))
-        val wireUpgrade =
-            Json.encodeToString(
-                AndroidUpgradeRequired(
-                    error =
-                        AndroidUpgradeRequiredError(
-                            code = AndroidUpgradeRequiredErrorCode.ANDROID_UPDATE_REQUIRED,
-                            message = "Please update",
-                        ),
-                    minimumSupportedVersion = "1.4.0",
-                ),
+        val requiredError =
+            AndroidUpgradeRequiredError(
+                code = AndroidUpgradeRequiredErrorCode.ANDROID_UPDATE_REQUIRED,
+                message = "Please update",
             )
+        val androidUpgradeRequired =
+            AndroidUpgradeRequired(error = requiredError, minimumSupportedVersion = "1.4.0")
+        val wireUpgrade = Json.encodeToString(androidUpgradeRequired)
         withMockApiTransport(tokens = { "token" }, version = "1.2.3") { server, transport ->
             server.enqueue(MockResponse().setResponseCode(503).setBody(wireError))
             server.enqueue(MockResponse().setResponseCode(426).setBody(wireUpgrade))
@@ -215,8 +204,7 @@ class ChatCommandBindingsTest {
         withMockApiTransport(tokens = tokens) { server, transport ->
             server.enqueueBody("""{"enabled":true,"required":true}""")
             val api = ApiClient(transport)
-            val result = runCatching { api.reverify() }
-            assertEquals("cancelled", result.exceptionOrNull()?.message)
+            assertEquals("cancelled", runCatching { api.reverify() }.exceptionOrNull()?.message)
             assertEquals(1, server.requestCount)
             assertEquals("/api/org/reverification", server.requireRequest().path)
         }

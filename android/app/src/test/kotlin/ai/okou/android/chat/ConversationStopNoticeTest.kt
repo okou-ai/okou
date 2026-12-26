@@ -15,15 +15,14 @@ import org.robolectric.annotation.Config
 internal class ConversationStopNoticeTest : ConversationRouteTestFixture() {
     @Test
     fun anUnconfirmedStopStaysOnScreenUntilTheRunSettles() {
-        val prompt =
-            historyEventWire(HISTORY_LAST_EVENT, 1, type = "input.prompt", payload = PROMPT)
+        val prompt = promptPayloadWire(HISTORY_LAST_EVENT, 1, PROMPT)
         fixture.setChatHistory(prompt)
         val stops = AtomicInteger()
         fixture.commandResponse = { request ->
             if (request.requestUrl?.encodedPath == "/api/chat/events") {
                 stops.incrementAndGet()
-                jsonResponse("""{"error":{"code":"UNAVAILABLE","message":"Unknown after write"}}""")
-                    .setResponseCode(503)
+                """{"error":{"code":"UNAVAILABLE","message":"Unknown after write"}}"""
+                    .toJsonResponse(503)
             } else null
         }
         val shown = mutableStateOf<RunControlsModel?>(null)

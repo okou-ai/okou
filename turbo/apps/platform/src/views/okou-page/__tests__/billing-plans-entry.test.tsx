@@ -6,7 +6,8 @@ import {
 import { screen, waitFor, within } from "@testing-library/react";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
 import { expect, test } from "vitest";
-import { click } from "../../../__tests__/page-helper.ts";
+import { click, queryAllByRoleFast } from "../../../__tests__/page-helper.ts";
+import { mockNow } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { createDeferredPromise } from "../../../signals/utils.ts";
 import {
@@ -243,4 +244,66 @@ test("billing-plans-entry-012 Sidebar top-up entry is hidden when credits cannot
   context.mocks.ably.trigger("billing:changed", {});
   await expect(screen.findByText("Get Team")).resolves.toBeInTheDocument();
   expect(screen.queryByText("Top up from $5")).not.toBeInTheDocument();
+});
+test("billing-plans-entry-013 Christmas 20% off opens the promo code dialog from the Free Pro card and home header, and hides the sidebar badge on Pro", async () => {
+  mockNow(new Date("2026-12-26T00:00:00Z"), context.signal);
+  context.mocks.data.org({ tier: "limited-free-1" });
+  setBilling(context, () => {
+    return free;
+  });
+  await openWorkspace(context, "/");
+  await expect(screen.findByText("Get Pro")).resolves.toBeInTheDocument();
+  const sidebarBadge = await action("20% off");
+  const findHeaderOffer = () => {
+    return queryAllByRoleFast("button").find((button) => {
+      return (
+        button.textContent?.includes("20% off") &&
+        button.textContent?.includes("Holiday")
+      );
+    });
+  };
+  expect(findHeaderOffer()).toBeDefined();
+  click(sidebarBadge);
+  const dialog = await screen.findByRole("dialog", {
+    name: "20% off at checkout",
+  });
+  expect(within(dialog).getByText("CHRISTMAS20")).toBeInTheDocument();
+  const musicBoxLink = queryAllByRoleFast("link", dialog).find((link) => {
+    return link.textContent?.includes("Explore Christmas Music Box");
+  });
+  expect(musicBoxLink).toHaveAttribute(
+    "href",
+    "https://www.okou.ai/en/christmas",
+  );
+  click(await action("Close", dialog));
+  await waitFor(() => {
+    return expect(dialog).not.toBeInTheDocument();
+  });
+  context.mocks.data.org({ tier: "pro" });
+  setBilling(context, () => {
+    return billing("pro");
+  });
+  context.mocks.ably.trigger("billing:changed", {});
+  await expect(screen.findByText("Get Team")).resolves.toBeInTheDocument();
+  expect(findAction("20% off")).toBeUndefined();
+  expect(findHeaderOffer()).toBeDefined();
+});
+test("billing-plans-entry-014 Opening the upgrade dialog shows the CHRISTMAS20 promo pill next to Choose a plan", async () => {
+  mockNow(new Date("2026-12-26T00:00:00Z"), context.signal);
+  context.mocks.data.org({ tier: "limited-free-1" });
+  setBilling(context, () => {
+    return free;
+  });
+  packages(context);
+  await openWorkspace(context, "/");
+  click(await screen.findByText("Get Pro"));
+  const chooser = await screen.findByRole("dialog", { name: "Choose a plan" });
+  const banner = await within(chooser).findByTestId(
+    "christmas-offer-pricing-banner",
+  );
+  expect(within(banner).getByText("CHRISTMAS20")).toBeInTheDocument();
+  expect(findAction("Copy", banner)).toBeDefined();
+  expect(
+    within(chooser).getByRole("article", { name: "Pro plan" }),
+  ).toBeInTheDocument();
 });

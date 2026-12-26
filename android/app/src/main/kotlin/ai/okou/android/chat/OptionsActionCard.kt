@@ -33,7 +33,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -52,9 +51,9 @@ internal fun OptionsActionCard(
     modifier: Modifier = Modifier,
     links: ConversationLinkActions? = null,
 ) {
-    val cards = LocalConversationActionCards.current
-    val model = cards?.optionsActions
-    if (cards == null || model == null) {
+    val builtIn = LocalConversationBuiltInCards.current
+    val model = builtIn?.optionsActions
+    if (builtIn == null || model == null) {
         ConversationActionWithoutModel(modifier)
         return
     }
@@ -67,7 +66,7 @@ internal fun OptionsActionCard(
     val pickerFocus =
         if (hasMultipleOptions) {
             rememberCardOverlayFocus(
-                cards,
+                builtIn.overlays,
                 request,
                 busy = state.isSubmitting,
                 enabled = !state.controlsDisabled,
@@ -87,11 +86,9 @@ internal fun OptionsActionCard(
                 OkouOutlinedSelectionField(
                     label = stringResource(R.string.options_action_select_option),
                     value = state.selectedOption.label,
-                    modifier =
-                        Modifier.focusRequester(pickerFocus.requester)
-                            .testTag("options-action-selector"),
+                    modifier = pickerFocus.modifier.testTag("options-action-selector"),
                     enabled = !state.controlsDisabled,
-                    onClick = { pickerFocus.open(ConversationCardOverlay.Options(request)) },
+                    onClick = { pickerFocus.open(ConversationOptionsOverlay(request, model)) },
                 )
             }
         }

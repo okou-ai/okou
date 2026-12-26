@@ -82,49 +82,41 @@ private fun BankingWorkspaceSnapshot.toWireJson(): String = buildJsonObject {
             put("id", conn.id)
             put("status", conn.status.name.lowercase(Locale.ROOT))
             putJsonArray("accounts") {
-                for (account in conn.accounts) {
-                    addJsonObject {
-                        put("id", account.id)
-                        put("name", account.name)
-                        put("institutionName", account.institutionName)
-                        put("type", account.type)
-                        put("last4", account.last4)
-                        put("repairRequired", account.repairRequired)
-                    }
+                for (account in conn.accounts) addJsonObject {
+                    put("id", account.id)
+                    put("name", account.name)
+                    put("institutionName", account.institutionName)
+                    put("type", account.type)
+                    put("last4", account.last4)
+                    put("repairRequired", account.repairRequired)
                 }
             }
             putJsonArray("repairInstitutions") {
-                for (inst in conn.repairInstitutions) {
-                    addJsonObject {
-                        put("institutionLoginId", inst.institutionLoginId)
-                        put("institutionName", inst.institutionName)
-                    }
+                for (inst in conn.repairInstitutions) addJsonObject {
+                    put("institutionLoginId", inst.institutionLoginId)
+                    put("institutionName", inst.institutionName)
                 }
             }
         }
     }
     val sess = session
-    if (sess == null) {
-        put("session", JsonNull)
-    } else {
+    if (sess == null) put("session", JsonNull)
+    else
         putJsonObject("session") {
             put("id", sess.id)
             put("mode", sess.mode.name.lowercase(Locale.ROOT))
             put("status", sess.status.name.lowercase(Locale.ROOT))
             put("institutionLoginId", sess.institutionLoginId)
         }
-    }
     val g = grant
-    if (g == null) {
-        put("grant", JsonNull)
-    } else {
+    if (g == null) put("grant", JsonNull)
+    else
         putJsonObject("grant") {
             put("status", g.status.name.lowercase(Locale.ROOT))
             putJsonArray("accountIds") { g.accountIds.forEach(::add) }
             put("purpose", g.purpose)
             put("expiresAt", g.expiresAt)
         }
-    }
 }
     .toString()
 
@@ -145,7 +137,7 @@ internal class BankingApiFixture : Closeable {
 
     init {
         composer.chats.interceptCommandPath("/api/banking/access-requests/current", "GET") {
-            jsonResponse(status.toWireJson())
+            status.toWireJson().toJsonResponse()
         }
         composer.chats.interceptCommandPath("/api/banking/workspace/connect-sessions", "POST") {
             status =
@@ -166,13 +158,12 @@ internal class BankingApiFixture : Closeable {
                             null,
                         ),
                 )
-            jsonResponse(
-                buildJsonObject {
+            (buildJsonObject {
                     put("sessionId", BANK_SESSION)
                     put("url", connectUrl)
                 }
-                    .toString(),
-            )
+                    .toString())
+                .toJsonResponse()
         }
     }
 

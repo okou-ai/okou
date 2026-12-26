@@ -58,12 +58,12 @@ internal fun EditorPanel(page: EditorPage, dismiss: () -> Unit, back: (() -> Uni
         pageDepth = {
             when {
                 back != null -> 1
-                it.title == R.string.chat_manage -> 0
+                it.title == UiR.string.chat_manage -> 0
                 else -> null
             }
         },
         pageScroll = { it.scroll },
-        pageRetainedScroll = { if (it.title == R.string.chat_manage) rootScroll else null },
+        pageRetainedScroll = { if (it.title == UiR.string.chat_manage) rootScroll else null },
         title = stringResource(page.title),
         onDismiss = dismiss,
         onBack = back,
@@ -129,7 +129,7 @@ fun ChatManagementPanel(
                     LaunchedEffect(management) { dismiss() }
                     return
                 }
-                EditorPage(R.string.chat_manage) {
+                EditorPage(UiR.string.chat_manage) {
                     ManagementActions(
                         thread.title,
                         quick,

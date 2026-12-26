@@ -1,11 +1,20 @@
 package ai.okou.android.remotedevices
 
 import ai.okou.android.*
+import ai.okou.android.api.httpError
+import ai.okou.android.chat.RemoteDevicePolicyAction
+import ai.okou.android.chat.RemoteDevicePolicyService
+import ai.okou.android.chat.RemoteDeviceServicePolicy
 import ai.okou.android.state.ComputersDirectoryScope
+import ai.okou.android.state.ComputersDirectoryState
+import android.app.ActivityManager
 import android.content.ClipData
 import android.os.PersistableBundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -17,6 +26,8 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.viewModelScope
+import java.io.IOException
 import kotlin.time.Instant
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.runTest
@@ -24,6 +35,7 @@ import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 internal fun ComposeContentTestRule.setOkouContent(
@@ -35,6 +47,391 @@ internal fun ComposeContentTestRule.setOkouContent(
 @Config(sdk = [35], qualifiers = "en-rUS-mdpi")
 internal class ComputerToolsUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun phoneControlBelongsOnlyToTheMatchingOwnedAndroidRow() {
+        val local = phoneRow("local-id")
+        val link = PhoneLink.Linked(local.id)
+        assertEquals(ThisPhoneId, local.routeId(link))
+        assertEquals(local.id, local.routeId(PhoneLink.Loading))
+        assertEquals(local.id, local.copy(sharedWithMe = true).routeId(link))
+        assertEquals(local.id, local.copy(isAndroidHost = false).routeId(link))
+        assertEquals("other-id", phoneRow("other-id").routeId(link))
+        assertTrue(link.allowsGrants(local))
+        assertFalse(PhoneLink.Loading.allowsGrants(local))
+        assertFalse(PhoneLink.ReadFailed.allowsGrants(local))
+        assertFalse(PhoneLink.Corrupt.allowsGrants(local))
+        assertFalse(link.canManageRemotely(local))
+        assertTrue(link.canManageRemotely(phoneRow("other-id")))
+    }
+
+    private val api = AndroidNodeHostControllerTest.FakeHostApi()
+    private val engine = AndroidNodeHostControllerTest.FakeHostEngine()
+
+    private fun testPhone(
+        store: AndroidHostIdentityStore =
+            FileAndroidHostIdentityStore({ compose.activity.cacheDir }, "test-phone"),
+    ): ThisPhone {
+        val host =
+            AndroidNodeHostController(
+                api,
+                engine,
+                store,
+                { AndroidHostDeviceInfo("Pixel", "1.0.0", "Android 15") },
+                dispatcher = Dispatchers.Unconfined,
+            )
+        return ThisPhone(host)
+    }
+
+    private fun phoneRow(id: String) =
+        RemoteDeviceItem(
+            id = id,
+            displayName = "Pixel",
+            isAndroidHost = true,
+            accessAllowed = true,
+            connections = listOf(RemoteDeviceConnectionInfo(id, "Pixel", null)),
+            services =
+                listOf(
+                    RemoteDeviceServicePolicy(
+                        RemoteDevicePolicyService.FS,
+                        RemoteDevicePolicyAction.ALLOW,
+                    ),
+                    RemoteDeviceServicePolicy(
+                        RemoteDevicePolicyService.EXEC,
+                        RemoteDevicePolicyAction.ASK,
+                    ),
+                    RemoteDeviceServicePolicy(
+                        RemoteDevicePolicyService.FORWARD,
+                        RemoteDevicePolicyAction.ASK,
+                    ),
+                ),
+        )
+
+    private inner class PhoneDetail(val phone: ThisPhone) {
+        val service = RemoteDeviceDirectoryFixture.FakeService()
+        val model =
+            RemoteDeviceDirectoryModel(
+                service,
+                { true },
+                phone = phone,
+                onSessionFailure = { throw it },
+            )
+        val announcements = PaneReadAnnouncements()
+        var deleted: String? = null
+
+        @Composable
+        fun Detail(id: String?) {
+            ComputerDetailHost(
+                model,
+                model.uiState.collectAsState().value,
+                id,
+                "owner",
+                false,
+                announcements,
+                {},
+                { deleted = it },
+            )
+        }
+
+        fun openPhone() {
+            compose.runOnUiThread {
+                model.setOpen(true, catalogOpen = false)
+                model.select(ThisPhoneId)
+            }
+            compose.setOkouContent { Detail(ThisPhoneId) }
+        }
+
+        fun revokeAccess() {
+            compose.onNodeWithTag("computer-agent-access-row").performScrollTo().performClick()
+            compose.onNodeWithText("Allow for 1 hour").assertIsEnabled()
+            compose.onNodeWithText("Stop access and ask every time").performClick()
+        }
+    }
+
+    private fun withPhoneDetail(phone: ThisPhone = testPhone(), block: PhoneDetail.() -> Unit) {
+        val detail = PhoneDetail(phone)
+        try {
+            detail.block()
+        } finally {
+            compose.runOnUiThread {
+                phone.close()
+                detail.model.viewModelScope.cancel()
+            }
+        }
+    }
+
+    @Test
+    fun cachedAndroidRowAllowsRevocationWhileWaitingToIdentifyAnotherPhone() {
+        withPhoneDetail {
+            val other = phoneRow("other-id")
+            val cached = RemoteDeviceDirectoryUiState(devices = listOf(other))
+            compose.setOkouContent {
+                ComputerDetailHost(model, cached, other.id, "owner", false, announcements, {}, {})
+            }
+            compose.onNodeWithTag("computer-agent-access-row").performScrollTo().performClick()
+            compose.onNodeWithText("Stop access and ask every time").assertIsEnabled()
+            compose.onNodeWithText("Allow for 1 hour").assertDoesNotExist()
+            compose.runOnIdle { phone.prepare() }
+            compose.onNodeWithText("Allow for 1 hour").assertIsEnabled()
+            compose.runOnIdle { assertTrue(api.registerCalls.isEmpty()) }
+        }
+    }
+
+    @Test
+    fun backgroundRestrictionFollowsAndroidAndDismissalLastsOneSession() {
+        val phone = testPhone()
+        val activity = compose.activity
+        val manager = shadowOf(checkNotNull(activity.getSystemService(ActivityManager::class.java)))
+        val warning = compose.onNodeWithText("Background activity restricted")
+        val row = compose.onNodeWithText("Background activity")
+        fun event(value: EmbeddedHostEvent) {
+            compose.runOnIdle { runBlocking { engine.sendEvent(value) } }
+        }
+        fun returnFromSettings(restricted: Boolean) {
+            val intent = checkNotNull(shadowOf(activity).nextStartedActivity)
+            assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, intent.action)
+            assertEquals("package:${activity.packageName}", intent.dataString)
+            compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+            manager.setBackgroundRestricted(restricted)
+            compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        }
+        try {
+            manager.setBackgroundRestricted(true)
+            compose.runOnUiThread { phone.prepare() }
+            compose.setOkouContent {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    PhoneConnection(phone.uiState(), true, {}, {})
+                }
+            }
+            warning.assertDoesNotExist()
+            compose.runOnIdle { phone.start(AndroidNodeHostControllerTest.TestNotification()) }
+            warning.assertDoesNotExist()
+            event(EmbeddedHostEvent.Ready)
+            warning.assertExists()
+            row.assertDoesNotExist()
+            val cutoff = compose.runOnIdle { checkNotNull(phone.deadline) }
+            compose.onNodeWithText("Open settings").performScrollTo().performClick()
+            returnFromSettings(true)
+            warning.assertExists()
+            compose.onNodeWithText("Not now").performScrollTo().performClick()
+            warning.assertDoesNotExist()
+            row.assertExists()
+            event(EmbeddedHostEvent.Offline)
+            row.assertDoesNotExist()
+            warning.assertDoesNotExist()
+            event(EmbeddedHostEvent.Ready)
+            row.assertExists()
+            compose.runOnIdle { phone.pause() }
+            row.assertDoesNotExist()
+            compose.runOnIdle { phone.start(AndroidNodeHostControllerTest.TestNotification()) }
+            event(EmbeddedHostEvent.Ready)
+            warning.assertDoesNotExist()
+            row.performScrollTo().performClick()
+            compose.onNodeWithText("Choose Optimized", substring = true).assertExists()
+            compose.onNodeWithText("Open settings").performClick()
+            returnFromSettings(false)
+            warning.assertDoesNotExist()
+            row.assertDoesNotExist()
+            compose
+                .onNodeWithText("Okou will run in the background", substring = true)
+                .assertExists()
+            compose.runOnIdle {
+                assertEquals(cutoff, phone.deadline)
+                phone.stop()
+            }
+            manager.setBackgroundRestricted(true)
+            compose.runOnIdle { phone.start(null) }
+            event(EmbeddedHostEvent.Ready)
+            warning.assertDoesNotExist()
+            row.assertDoesNotExist()
+            compose.runOnIdle { phone.stop() }
+            compose.runOnIdle { phone.start(AndroidNodeHostControllerTest.TestNotification()) }
+            event(EmbeddedHostEvent.Ready)
+            warning.assertExists()
+        } finally {
+            compose.runOnUiThread { phone.close() }
+        }
+    }
+
+    @Test
+    fun phoneDetailConfirmsBeforeRegistrationAndUnlinksThroughOfflineNote() {
+        withPhoneDetail {
+            service.listDevicesHandler = {
+                listOfNotNull(phone.state.value.hostId?.let(::phoneRow))
+            }
+            openPhone()
+            compose.onNodeWithText("File and local network access", substring = true).assertExists()
+            compose.onNodeWithText("Go online").performClick()
+            compose.onNodeWithText("Bring this phone online").assertExists()
+            compose.onNodeWithText("30 minutes").performScrollTo().performClick()
+            compose.runOnIdle {
+                assertEquals(30, phone.minutes)
+                assertTrue(api.registerCalls.isEmpty())
+            }
+            compose.onNodeWithText("Cancel").performClick()
+            compose.onNodeWithText("Bring this phone online").assertDoesNotExist()
+            compose.runOnIdle { phone.start(null) }
+            compose.onNodeWithText("Going online").assertExists()
+            compose.runOnIdle { runBlocking { engine.sendEvent(EmbeddedHostEvent.Ready) } }
+            compose.onNodeWithText("Pause").performClick()
+            compose.onNodeWithText("Paused").assertExists()
+            compose.onNodeWithText("Go offline").performClick()
+            compose.onNodeWithTag("computer-manage").performClick()
+            compose.onNodeWithText("Rename phone").performClick()
+            compose.onNodeWithTag("computer-rename-input").assertExists()
+            compose.onNodeWithText("Cancel").performClick()
+            revokeAccess()
+            compose.runOnIdle {
+                assertEquals(RemoteDevicePolicyChoice.Ask, service.policyCalls.single().third)
+            }
+            compose
+                .onNodeWithText("This device still uses 1 slot.", substring = true)
+                .performScrollTo()
+                .performFirstLinkClick()
+            compose.runOnIdle { assertTrue(api.deleteCalls.isEmpty()) }
+            compose.onNodeWithText("Unlink").performClick()
+            compose.runOnIdle {
+                assertEquals(listOf("host-1"), api.deleteCalls)
+                assertTrue(service.deleteCalls.isEmpty())
+                assertEquals(ThisPhoneId, deleted)
+            }
+        }
+    }
+
+    @Test
+    fun remoteRemovalRequiresANewSlotAndKeepsTheOpenPhoneControlsAfterRegistration() {
+        val store = FileAndroidHostIdentityStore({ compose.activity.cacheDir }, "relink")
+        val oldId = "removed-phone"
+        val installation = store.getOrCreateInstallationId().installationId
+        store.updateHostId(installation, oldId)
+        val directory = ComputersDirectoryState(oldId)
+        withPhoneDetail(testPhone(store)) {
+            service.listDevicesHandler = { throw httpError(400, message = "Read failed") }
+            compose.setOkouContent {
+                ComputersVisibilityLifecycle(model, true, directory)
+                Detail(directory.deviceId)
+            }
+            compose.runOnIdle { model.setOpen(true, catalogOpen = false) }
+            val slot = compose.onNodeWithText("This device still uses 1 slot.", substring = true)
+            slot.assertExists()
+            val menu = compose.onNodeWithTag("computer-manage")
+            menu.performClick()
+            compose.onNodeWithText("Unlink").performClick()
+            val confirmation = compose.onNodeWithText("The slot is freed", substring = true)
+            confirmation.assertExists()
+            compose.runOnIdle {
+                assertEquals(ThisPhoneId, directory.deviceId)
+                assertEquals(
+                    RemoteDeviceReadFailure.Transient,
+                    model.uiState.value.directoryFailure,
+                )
+                phone.notificationDenied()
+                service.listDevicesHandler = { emptyList() }
+                model.onExternalChange()
+            }
+            slot.assertDoesNotExist()
+            confirmation.assertDoesNotExist()
+            menu.assertDoesNotExist()
+            compose.runOnIdle {
+                service.listDevicesHandler = { throw httpError(400, message = "Read failed") }
+                model.onExternalChange()
+            }
+            slot.assertDoesNotExist()
+            menu.assertDoesNotExist()
+            compose.onNodeWithText("Go online").performClick()
+            compose.onNodeWithText("Bring this phone online").assertExists()
+            val background =
+                compose.onNodeWithText("Okou will run in the background", substring = true)
+            background.assertExists()
+            compose.onNodeWithText("Cancel").performClick()
+            compose.runOnIdle {
+                assertTrue(api.registerCalls.isEmpty())
+                assertEquals(oldId, store.read()?.hostId)
+            }
+            compose.onNodeWithText("Stay online only in the app").performScrollTo().performClick()
+            compose.onNodeWithText("Bring this phone online").assertExists()
+            compose
+                .onNodeWithText(
+                    "Leaving the app or locking the screen will take this phone offline.",
+                )
+                .assertExists()
+            background.assertDoesNotExist()
+            compose.runOnIdle {
+                assertTrue(api.registerCalls.isEmpty())
+                service.listDevicesHandler = { listOf(phoneRow("host-1")) }
+            }
+            compose.onNode(hasText("Go online") and hasAnyAncestor(isDialog())).performClick()
+            compose.runOnIdle { runBlocking { engine.sendEvent(EmbeddedHostEvent.Ready) } }
+            revokeAccess()
+            compose.onNodeWithText("Go offline").performScrollTo().performClick()
+            slot.assertExists()
+            menu.performClick()
+            compose.onNodeWithText("Rename phone").performClick()
+            compose.onNodeWithTag("computer-rename-input").performTextReplacement("New Pixel")
+            compose.onNodeWithText("Save").performClick()
+            compose.runOnIdle {
+                assertEquals(listOf(installation), api.registerCalls)
+                assertEquals("host-1", store.read()?.hostId)
+                assertEquals("host-1", service.policyCalls.single().first)
+                assertEquals(RemoteDevicePolicyChoice.Ask, service.policyCalls.single().third)
+                assertEquals(listOf("host-1" to "New Pixel"), service.renameCalls)
+                assertEquals(ThisPhoneId, directory.deviceId)
+                assertTrue(api.deleteCalls.isEmpty())
+            }
+            menu.performClick()
+            compose.onNodeWithText("Unlink").performClick()
+            compose.onNodeWithText("Unlink").performClick()
+            compose.runOnIdle {
+                assertEquals(listOf("host-1"), api.deleteCalls)
+                assertEquals(ThisPhoneId, deleted)
+                assertNull(store.read())
+            }
+        }
+    }
+
+    @Test
+    fun removedPhoneRetainsOnlyLocalCleanupOnThePhoneRoute() {
+        val file = FileAndroidHostIdentityStore({ compose.activity.cacheDir }, "cleanup")
+        val id = "host-1"
+        file.updateHostId(file.getOrCreateInstallationId().installationId, id)
+        val store =
+            object : AndroidHostIdentityStore by file {
+                var readOnly = true
+
+                override fun clear() {
+                    if (readOnly) throw IOException("read-only storage")
+                    file.clear()
+                }
+            }
+        withPhoneDetail(testPhone(store)) {
+            service.listDevicesHandler = { listOf(phoneRow(id)) }
+            openPhone()
+            compose.onNodeWithTag("computer-manage").performClick()
+            compose.onNodeWithText("Unlink").performClick()
+            compose.onNodeWithText("Unlink").performClick()
+            compose
+                .onNodeWithText("Couldn’t clear the saved link on this phone. Try again.")
+                .assertExists()
+            compose.onNodeWithTag("computer-manage").assertDoesNotExist()
+            compose.onNodeWithTag("computer-agent-access-row").assertDoesNotExist()
+            compose.onNodeWithText("Go online").assertDoesNotExist()
+            compose.runOnIdle {
+                assertNull(model.uiState.value.deviceById(id))
+                assertNull(deleted)
+                assertEquals(id, file.read()?.hostId)
+                store.readOnly = false
+            }
+            compose.onNodeWithText("Try again").performScrollTo().performClick()
+            compose.runOnIdle {
+                assertEquals(listOf(id), api.deleteCalls)
+                assertTrue(service.deleteCalls.isEmpty())
+                assertNull(file.read())
+                assertEquals(ThisPhoneId, deleted)
+                assertEquals(PhoneLink.Unlinked, phone.link.value)
+                assertTrue(api.registerCalls.isEmpty())
+            }
+        }
+    }
 
     @Test
     fun catalogPromotesLocalGrantsAheadOfPersonalHistoryAndNumericNames() {
@@ -68,9 +465,7 @@ internal class ComputerToolsUiTest {
         var selected: CaptureLimit? = null
         compose.setOkouContent {
             val supported = listOf(CaptureLimit.Auto, CaptureLimit.FullHd, CaptureLimit.Qhd)
-            ResolutionSheet(CaptureLimit.FullHd, supported, {}) {
-                selected = it
-            }
+            ResolutionSheet(CaptureLimit.FullHd, supported, {}) { selected = it }
         }
         compose.onNodeWithText("1080p").assertIsSelected()
         compose.onNodeWithText("4K").assertDoesNotExist()
@@ -159,12 +554,11 @@ internal class ComputerToolsUiTest {
         val wire = WireFixture()
         phone.send(wire)
         val label = name.encodeToByteArray()
-        assertArrayEquals(
+        val expected =
             byteArrayOf(5, 0, 0, 0, (content.size + 1 + label.size).toByte(), label.size.toByte()) +
                 label +
-                content,
-            wire.sent,
-        )
+                content
+        assertArrayEquals(expected, wire.sent)
     }
 
     @Test

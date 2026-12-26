@@ -2,6 +2,9 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.api.generated.*
+import ai.okou.android.chat.HistoryExecution as Execution
+import ai.okou.android.chat.HistoryTranscript as Transcript
+import ai.okou.android.chat.RunOutputSignal as Signal
 import ai.okou.android.designsystem.foundations.OkouMotion
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.*
@@ -14,7 +17,7 @@ class RunOutputModelTest {
     private val eventId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
 
     private fun delta(index: Long, text: String = "piece", id: String = eventId) =
-        RunOutputSignal.Delta(
+        Signal.Delta(
             SessionOutputDelta(
                 CHAT_PERSONAL,
                 HISTORY_RUN,
@@ -35,8 +38,7 @@ class RunOutputModelTest {
                         )
                         .chatThreads
                         .single(),
-                transcript =
-                    HistoryTranscript(emptyList(), HistoryExecution.Running, 0, HISTORY_RUN),
+                transcript = Transcript(emptyList(), Execution.Running, 0, HISTORY_RUN),
                 source = ChatListSource.Network,
             )
         var authorized = true
@@ -52,7 +54,7 @@ class RunOutputModelTest {
             get() = checkNotNull(model.target.value)
 
         /** One chunk and the flush that shows it. */
-        fun receive(target: RunOutputTarget, signal: RunOutputSignal) {
+        fun receive(target: RunOutputTarget, signal: Signal) {
             model.receive(target, signal)
             clock.advanceUntilIdle()
         }
@@ -74,15 +76,14 @@ class RunOutputModelTest {
         // Rendering chooses persistence even before the projection's reconcile callback runs.
         val row = testHistoryEvent(eventId, 1, payload = """{"content":"Saved answer"}""")
         val transcript = projectEvents(row)
-        assertEquals(
-            "Saved answer",
+        val actual =
             transcript
                 .withOutput(owner.model.state.value, CHAT_PERSONAL)
                 .single()
                 .blocks
                 .single()
-                .text,
-        )
+                .text
+        assertEquals("Saved answer", actual)
         owner.current = owner.current.copy(transcript = transcript)
         owner.model.reconcile()
         assertTrue(owner.model.state.value.messages.isEmpty())
@@ -141,7 +142,7 @@ class RunOutputModelTest {
         owner.authorized = false
         owner.receive(owner.target, delta(1, "retired auth"))
         owner.authorized = true
-        owner.receive(owner.target, RunOutputSignal.Delta(delta(1).value.copy(threadId = "other")))
+        owner.receive(owner.target, Signal.Delta(delta(1).value.copy(threadId = "other")))
         assertEquals("prefix", owner.model.state.value.messages.single().blocks.single().text)
         val terminal = testHistoryEvent("terminal", 1, type = "run.completed", payload = "null")
         owner.persisted(terminal)
@@ -166,9 +167,7 @@ class RunOutputModelTest {
         assertEquals(expected, owner.model.state.value.messages.single().blocks.single().text)
         val queued = Owner()
         queued.current =
-            queued.current.copy(
-                transcript = HistoryTranscript(emptyList(), HistoryExecution.Queued, 0),
-            )
+            queued.current.copy(transcript = Transcript(emptyList(), Execution.Queued, 0))
         queued.model.reconcile()
         assertNull(queued.model.target.value)
         queued.model.close()
@@ -181,12 +180,9 @@ class RunOutputModelTest {
         val owner = Owner()
         owner.receive(owner.target, delta(0, "first"))
         val changedIdentity = delta(1).value.copy(runEventId = "different")
-        owner.receive(owner.target, RunOutputSignal.Delta(changedIdentity.copy(delta = " next")))
+        owner.receive(owner.target, Signal.Delta(changedIdentity.copy(delta = " next")))
         assertEquals("first next", owner.model.state.value.messages.single().blocks.single().text)
-        owner.receive(
-            owner.target,
-            RunOutputSignal.Delta(delta(0).value.copy(eventId = "other-event")),
-        )
+        owner.receive(owner.target, Signal.Delta(delta(0).value.copy(eventId = "other-event")))
         assertEquals(2, owner.model.state.value.messages.size)
         repeat(40) { owner.receive(owner.target, delta(0, "next", "id-$it")) }
         assertEquals(42, owner.model.state.value.messages.size)
@@ -211,8 +207,7 @@ class RunOutputModelTest {
         val nextRun = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
         val next = HistoryMessage("next", nextRun, HistoryRole.User, emptyList())
         val queued = HistoryMessage("queued", null, HistoryRole.User, emptyList())
-        val transcript =
-            HistoryTranscript(listOf(first, next, queued), HistoryExecution.Running, 0, nextRun)
+        val transcript = Transcript(listOf(first, next, queued), Execution.Running, 0, nextRun)
         assertEquals(
             listOf("input", eventId, "next", "queued"),
             transcript.withOutput(owner.model.state.value, CHAT_PERSONAL).map { it.id },
@@ -268,10 +263,8 @@ class RunOutputModelTest {
         owner.model.reconcile()
         assertNotEquals(previous, owner.target)
         owner.receive(previous, delta(2, "obsolete run visit"))
-        assertEquals(
-            "retained after return",
-            owner.model.state.value.messages.single().blocks.single().text,
-        )
+        val expected = "retained after return"
+        assertEquals(expected, owner.model.state.value.messages.single().blocks.single().text)
         owner.model.close()
         assertTrue(owner.model.state.value.messages.isEmpty())
     }
@@ -282,7 +275,7 @@ class RunOutputModelTest {
         owner.receive(owner.target, delta(0, "prefix"))
         owner.current =
             owner.current.copy(
-                transcript = HistoryTranscript(emptyList(), HistoryExecution.Idle, 0),
+                transcript = Transcript(emptyList(), Execution.Idle, 0),
                 source = ChatListSource.Cache,
             )
         owner.model.reconcile()

@@ -121,11 +121,8 @@ class ElicitationActionModelTest {
 
     @Test
     fun forbiddenInlineChoiceDoesNotReappearAfterReactivation() = runElicitationModel {
-        val choice =
-            elicitationFixtureRequest(
-                """"env":{"type":"string","enum":["dev","prod"]}""",
-                """"env"""",
-            )
+        val jsonText = """"env":{"type":"string","enum":["dev","prod"]}"""
+        val choice = elicitationFixtureRequest(jsonText, """"env"""")
         activateReady(choice)
         val initial = card(choice).inlineDraft
         model.selectInlineChoice(choice, JsonPrimitive("prod"))
@@ -249,8 +246,7 @@ class ElicitationActionModelTest {
             val failed = card()
             assertEquals(Failed, failed.entry)
             assertEquals(JsonPrimitive("Ada"), failed.editor?.draft?.get("name"))
-            assertTrue(failed.entry.canSend)
-            assertTrue(accepted.isEmpty())
+            assertAllTrue(failed.entry.canSend, accepted.isEmpty())
 
             api.send = {}
             submit()
@@ -349,22 +345,18 @@ class ElicitationActionModelTest {
             runStep { history.value = ConversationUiState() }
             assertEditorClosed(Revoked)
 
+            val threadId = "11111111-1111-4111-8111-111111111111"
             val otherForm =
-                form.copy(
-                    requestId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
-                    threadId = "11111111-1111-4111-8111-111111111111",
-                )
+                form.copy(requestId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", threadId = threadId)
             openForm(otherForm)
             assertEquals(otherForm, editor(otherForm)?.request)
         }
 
     @Test
     fun inlineChoicePersistsAcrossOffscreenScrollAndClearsOnReceipt() = runElicitationModel {
-        val inlineChoice =
-            elicitationFixtureRequest(
-                """"env":{"type":"string","title":"Environment","enum":["dev","staging","prod"]}""",
-                """"env"""",
-            )
+        val jsonText =
+            """"env":{"type":"string","title":"Environment","enum":["dev","staging","prod"]}"""
+        val inlineChoice = elicitationFixtureRequest(jsonText, """"env"""")
         activateReady(inlineChoice)
         model.selectInlineChoice(inlineChoice, JsonPrimitive("staging"))
         val expected = mapOf("env" to JsonPrimitive("staging"))
@@ -410,8 +402,7 @@ class ElicitationActionModelTest {
         submit()
         val firstAttempt = checkNotNull(editor())
         assertEquals(1, firstAttempt.validationAttempt)
-        assertTrue(firstAttempt.showValidation)
-        assertTrue(api.writes.isEmpty())
+        assertAllTrue(firstAttempt.showValidation, api.writes.isEmpty())
 
         submit()
         assertEquals(2, editor()?.validationAttempt)

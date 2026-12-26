@@ -87,6 +87,7 @@ import { db$, writeDb$ } from "../external/db";
 import {
   exchangeFeishuOAuthCode,
   FeishuOAuthTokenError,
+  loadFeishuMinutesOAuthScopes$,
   refreshFeishuOAuthToken,
 } from "../external/feishu-client";
 import {
@@ -99,6 +100,8 @@ import {
   CUSTOM_CONNECTOR_OAUTH_REFRESH_TOKEN_SECRET_NAME,
   connectorConnectionMutationFailure,
   getCustomConnectorById,
+  customConnectorRuntimeDefinitionReadPlan,
+  normaliseCustomConnectorRow,
   integrationManagedCustomConnectorMutationForbidden,
   serialiseCustomConnector,
   type CustomConnectorOAuthConfigRow,
@@ -718,6 +721,12 @@ interface AutomaticOAuthClientPresentation {
   readonly dcrClientMetadata: OAuthClientMetadata;
 }
 
+interface FeishuOAuthStartContext {
+  readonly installationId: string;
+  readonly expectedOpenId?: string;
+  readonly completionTarget: "custom" | "feishu";
+}
+
 interface StartCustomConnectorOAuth2Args {
   readonly nativeCallback?: ConnectorNativeCallback;
   readonly orgId: string;
@@ -726,11 +735,12 @@ interface StartCustomConnectorOAuth2Args {
   readonly redirectUri: string;
   readonly automaticOAuthClient?: AutomaticOAuthClientPresentation;
   readonly account: ConnectorAccountMutationIntent;
-  readonly feishuContext?: {
-    readonly installationId?: string;
-    readonly expectedOpenId?: string;
-  };
+  readonly feishuContext?: FeishuOAuthStartContext;
 }
+
+type OAuthStartSource =
+  | { readonly connector: CustomConnectorRow; readonly feishuContext?: never }
+  | { readonly feishuContext: FeishuOAuthStartContext };
 
 type PreparedOAuthStart = {
   readonly redirectUri: string;
@@ -789,6 +799,7 @@ function prepareCustomOAuthStart(
     readonly oauthConfig: CustomConnectorOAuthConfigRow;
   },
   args: StartCustomConnectorOAuth2Args,
+  additionalScopes: readonly string[],
 ): Extract<PreparedOAuthStart, { readonly authMode: "oauth" }> {
   const state = connectorHttpsReturnState({
     state: generateConnectorOAuthState(),
@@ -802,6 +813,7 @@ function prepareCustomOAuthStart(
     state,
     authorizationUrl: buildCustomConnectorOAuth2AuthorizationUrl({
       config: connector.oauthConfig,
+      scopes: [...connector.oauthConfig.scopes, ...additionalScopes],
       redirectUri: args.redirectUri,
       state,
       codeVerifier,
@@ -818,13 +830,7 @@ function prepareCustomOAuthStart(
         ? {
             providerContext: {
               provider: "feishu" as const,
-              completionTarget: "feishu" as const,
-              ...(args.feishuContext.installationId
-                ? { installationId: args.feishuContext.installationId }
-                : {}),
-              ...(args.feishuContext.expectedOpenId
-                ? { expectedOpenId: args.feishuContext.expectedOpenId }
-                : {}),
+              ...args.feishuContext,
             },
           }
         : {}),
@@ -1231,19 +1237,44 @@ const persistAutomaticNoAuthConnection$ = command(
   },
 );
 
+export const loadCustomOAuthStartDefinition$ = command(
+  async (
+    { set },
+    args: Pick<
+      StartCustomConnectorOAuth2Args,
+      "userId" | "orgId" | "connectorId"
+    >,
+    signal: AbortSignal,
+  ) => {
+    const plan = customConnectorRuntimeDefinitionReadPlan({
+      orgId: args.orgId,
+      userId: args.userId,
+      connectorIds: [args.connectorId],
+    });
+    const [row] = await set(writeDb$)
+      .select(plan.columns)
+      .from(plan.from)
+      .leftJoin(plan.join.table, plan.join.on)
+      .where(plan.where)
+      .limit(1);
+    signal.throwIfAborted();
+    return row
+      ? normaliseCustomConnectorRow(row.connector, row.oauthConfig)
+      : null;
+  },
+);
+
 export const startCustomConnectorOAuth2$ = command(
   async (
     { get, set },
-    args: StartCustomConnectorOAuth2Args,
+    args: StartCustomConnectorOAuth2Args & OAuthStartSource,
     signal: AbortSignal,
   ) => {
-    const connector = await get(
-      getCustomConnectorById({
-        userId: args.userId,
-        orgId: args.orgId,
-        connectorId: args.connectorId,
-      }),
-    );
+    // Managed reconciliation can rotate the OAuth configuration before start.
+    const connector =
+      "connector" in args
+        ? args.connector
+        : await set(loadCustomOAuthStartDefinition$, args, signal);
     signal.throwIfAborted();
     if (!connector) {
       return notFound("Custom connector not found");
@@ -1270,7 +1301,26 @@ export const startCustomConnectorOAuth2$ = command(
     );
     let prepared: PreparedOAuthStart;
     if (customOAuth) {
-      prepared = prepareCustomOAuthStart(connector, args);
+      const config = connector.oauthConfig;
+      const additionalScopes =
+        args.feishuContext &&
+        config.providerAdapter === "feishu" &&
+        feishuPlatformFromTokenUrl(config.tokenUrl) === "feishu"
+          ? await set(
+              loadFeishuMinutesOAuthScopes$,
+              {
+                installationId: args.feishuContext.installationId,
+                appId: config.clientId,
+              },
+              signal,
+            )
+          : [];
+      if (additionalScopes === null) {
+        return badRequestMessage(
+          "Unable to verify the Feishu app credentials. Ask a workspace administrator to check the bot configuration.",
+        );
+      }
+      prepared = prepareCustomOAuthStart(connector, args, additionalScopes);
     } else if (automaticOAuth && args.automaticOAuthClient) {
       const featureContext = await get(
         userFeatureSwitchContext(args.orgId, args.userId),

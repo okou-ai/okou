@@ -58,7 +58,7 @@ class NativeMediaPlaybackTest {
                         val response = baseHandler(request)
                         val body = JSONObject(checkNotNull(response?.getBody()).readUtf8())
                         body.getJSONObject("file").put("url", "/artifacts/$videoRef")
-                        jsonResponse(body.toString())
+                        body.toString().toJsonResponse()
                     }
                     "/api/artifact-references/$videoRef" -> {
                         val sig = videoGrants.incrementAndGet()
@@ -66,9 +66,8 @@ class NativeMediaPlaybackTest {
                             chatFixture.server
                                 .url("/artifact-bytes/landscape.mp4?X-Amz-Signature=$sig")
                                 .toString()
-                        jsonResponse(
-                            """{"url":"$url","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$url","filename":"walkthrough.mp4","contentType":"video/mp4","downloadAllowed":true,"target":{"kind":"file","id":"${artifacts.video.id}"}}""",
-                        )
+                        """{"url":"$url","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$url","filename":"walkthrough.mp4","contentType":"video/mp4","downloadAllowed":true,"target":{"kind":"file","id":"${artifacts.video.id}"}}"""
+                            .toJsonResponse()
                     }
                     "/artifact-bytes/landscape.mp4" -> {
                         videoByteReads.incrementAndGet()
@@ -76,9 +75,8 @@ class NativeMediaPlaybackTest {
                     }
                     "/api/web/file-url" -> {
                         val url = chatFixture.server.url("/artifact-bytes/recording.wav").toString()
-                        jsonResponse(
-                            """{"url":"$url","downloadUrl":"$url","expiresAt":"2099-01-01T00:00:00.000Z","publicUrl":null}""",
-                        )
+                        """{"url":"$url","downloadUrl":"$url","expiresAt":"2099-01-01T00:00:00.000Z","publicUrl":null}"""
+                            .toJsonResponse()
                     }
                     "/artifact-bytes/recording.wav" -> {
                         audioByteReads.incrementAndGet()

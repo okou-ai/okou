@@ -35,15 +35,10 @@
     <string name="browser_input_no_selection">No selection</string>
     <string name="browser_input_color_choice">Set color to %1$s</string>
     <string name="browser_input_confirm_current">Confirm current value</string>
-    <string name="browser_input_clear">Clear</string>
     <string name="browser_input_file_limits">Maximum files: %1$d · 10 MiB total</string>
     <string name="browser_input_no_files">No files selected</string>
     <string name="browser_input_choose_files">Choose files</string>
     <string name="browser_input_keep_files">Keep website files</string>
-    <string name="browser_input_choose_date">Choose date</string>
-    <string name="browser_input_choose_time">Choose time</string>
-    <string name="browser_input_picker_confirm">Select</string>
-    <string name="browser_input_date_format" translatable="false">YYYY-MM-DD</string>
     <string name="browser_input_time_format" translatable="false">HH:MM[:SS[.sss]]</string>
     <string name="browser_input_month_format" translatable="false">YYYY-MM</string>
     <string name="browser_input_week_format" translatable="false">YYYY-Www</string>

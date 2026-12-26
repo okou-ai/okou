@@ -282,6 +282,7 @@ open class OkouApplication :
             store = widgetSnapshotStore,
             untitledLabel = { ContextCompat.getString(this, UiR.string.composer_new) },
             onChanged = { snapshot -> StatusChatsWidgetProvider.refreshAll(this, snapshot) },
+            authentication = authentication,
         )
     }
 
@@ -363,6 +364,10 @@ open class OkouApplication :
             scope = applicationScope,
         )
 
+    protected open fun startBrandTypefacePrewarm() {
+        applicationScope.launch { prewarmBrandTypefaces(this@OkouApplication) }
+    }
+
     protected open fun startCrashReporting() = CrashReporting.start(this)
 
     protected open fun startPushRegistration() {
@@ -402,7 +407,7 @@ open class OkouApplication :
             }
             chatCache.removeLegacyReadingAnchors()
         }
-        applicationScope.launch { prewarmBrandTypefaces(this@OkouApplication) }
+        startBrandTypefacePrewarm()
         startCrashReporting()
         authentication.initialize()
         startPushRegistration()

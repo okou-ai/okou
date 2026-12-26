@@ -6,7 +6,6 @@ import ai.okou.android.designsystem.components.navigationandsearch.OkouSheetDrag
 import ai.okou.android.designsystem.components.navigationandsearch.OkouTopAppBar
 import android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
 import android.view.WindowManager.LayoutParams.MATCH_PARENT
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 import androidx.compose.foundation.focusable
@@ -290,10 +289,10 @@ private fun SettingsModalBackHandler(
 private fun SettingsDialogBackHandler(onBack: () -> Unit) {
     if (!rememberDestinationResumed()) return
     val owner = LocalView.current.findViewTreeOnBackPressedDispatcherOwner()
-    if (owner == null) BackHandler(onBack = onBack)
+    if (owner == null) LiveDestinationBackHandler(onBack = onBack)
     else
         CompositionLocalProvider(LocalOnBackPressedDispatcherOwner provides owner) {
-            BackHandler(onBack = onBack)
+            LiveDestinationBackHandler(onBack = onBack)
         }
 }
 

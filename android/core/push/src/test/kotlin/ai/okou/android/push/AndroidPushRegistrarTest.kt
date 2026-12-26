@@ -20,6 +20,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class AndroidPushRegistrarTest {
+    private val service = RecordingPushService()
+
     @get:Rule val temporary = TemporaryFolder()
 
     private class RecordingPushService : FakeAndroidPushService() {
@@ -105,7 +107,6 @@ class AndroidPushRegistrarTest {
     @Test
     fun registersDeduplicatesReRegistersOnNewTokenAndAccountSwitch() = runTest {
         val auth = defaultAuth()
-        val service = RecordingPushService()
         var channelCalls = 0
         val (_, registrar) = createRegistrar(auth, service, ensureChannel = { channelCalls++ })
 
@@ -138,7 +139,6 @@ class AndroidPushRegistrarTest {
 
     @Test
     fun unregistersWhenOsNotificationsDisabledAndSkipsDeleteWhenNeverRegistered() = runTest {
-        val service = RecordingPushService()
         var enabled = false
         var available = true
         val (store, registrar) =
@@ -202,7 +202,6 @@ class AndroidPushRegistrarTest {
 
     @Test
     fun nonGmsDevicesDegradeGracefullyWithoutCrashesOrNetworkCalls() = runTest {
-        val service = RecordingPushService()
         val (_, registrar) =
             createRegistrar(
                 service = service,
@@ -219,7 +218,6 @@ class AndroidPushRegistrarTest {
 
     @Test
     fun handles409ConflictAnd400TokenRejectionCleanly() = runTest {
-        val service = RecordingPushService()
         var enabled = true
         var providerCalls = 0
         val (store, registrar) =
@@ -264,7 +262,6 @@ class AndroidPushRegistrarTest {
     fun authorizationErrorsReportFailureOnlyForTheActiveRegistrationSession() = runTest {
         val active = testPushAuthState("user-a", "sess-a")
         val auth = FakePushAuthentication(active)
-        val service = RecordingPushService()
         val diagnostics = PushDiagnostics(auth, backgroundScope)
         val (store, registrar) =
             createRegistrar(
@@ -298,7 +295,6 @@ class AndroidPushRegistrarTest {
     @Test
     fun queuedSyncDoesNotConfirmBindingAfterSessionSignsOut() = runTest {
         val auth = defaultAuth()
-        val service = RecordingPushService()
         val (registerStarted, releaseRegister) = service.holdRegister()
         val (store, registrar) =
             createRegistrar(
@@ -321,7 +317,6 @@ class AndroidPushRegistrarTest {
 
     @Test
     fun onForegroundCoalescesInFlightRegistrationWithoutCancellingOrDoublePosting() = runTest {
-        val service = RecordingPushService()
         var enabled = true
         val (postEntered, releasePost) = service.holdRegister()
         val (_, registrar) =
@@ -362,7 +357,6 @@ class AndroidPushRegistrarTest {
     @Test
     fun nonGmsAndroid13ReportsUnavailableBeforePermissionCheckAndPreservesPermissionPrompted() =
         runTest {
-            val service = RecordingPushService()
             val storeFile = temporary.newFolder().resolve("push-nongms-13.preferences_pb")
             withChildScope { scope ->
                 val nonGmsProvider =

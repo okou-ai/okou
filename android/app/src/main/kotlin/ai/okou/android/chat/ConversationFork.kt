@@ -71,7 +71,7 @@ internal fun ConversationForkSheet(
             Text(
                 stringResource(
                     if (sending) UiR.string.composer_sending
-                    else R.string.composer_first_send_rejected,
+                    else UiR.string.composer_first_send_rejected,
                 ),
                 modifier =
                     textPadding.padding(bottom = 8.dp).semantics {

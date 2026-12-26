@@ -41,7 +41,6 @@ import ai.okou.android.remotedevices.ComputersCatalogBody
 import ai.okou.android.remotedevices.ComputersFilterButton
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryModel
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
-import ai.okou.android.remotedevices.RemoteDeviceItem
 import ai.okou.android.remotedevices.activeCloudChatRowKey
 import ai.okou.android.remotedevices.computersCatalogSections
 import ai.okou.android.remotedevices.rememberComputersCatalogState
@@ -53,6 +52,7 @@ import ai.okou.android.state.ConnectorDirectoryScope
 import ai.okou.android.state.ConnectorDirectoryState
 import ai.okou.android.state.WorkflowDraftAction
 import ai.okou.android.state.WorkflowScope
+import ai.okou.android.state.WorkflowsMode
 import ai.okou.android.state.WorkflowsRoute
 import ai.okou.android.workflows.WorkflowCatalogBody
 import ai.okou.android.workflows.WorkflowModel
@@ -92,6 +92,8 @@ internal fun WorkspaceHubPane(
     artifactSelectedId: String?,
     workflows: WorkflowModel?,
     workflowRoute: WorkflowsRoute,
+    workflowSelectedId: String? =
+        workflowRoute.id.takeIf { workflowRoute.mode == WorkflowsMode.Directory },
     workflowPosition: LazyListState,
     workflowReturnFocus: DirectoryReturnFocus,
     workflowDirectoryAnnouncements: PaneReadAnnouncements,
@@ -143,7 +145,7 @@ internal fun WorkspaceHubPane(
     onCreateCustomConnector: (() -> Unit)? = null,
     onCreateCustomConnectorFocusRestored: () -> Unit = {},
     onSelectComputersScope: (ComputersDirectoryScope) -> Unit = {},
-    onSelectComputerItem: (RemoteDeviceItem) -> Unit = {},
+    onSelectComputerItem: (String) -> Unit = {},
     onOpenCloudActiveChat: (ConfirmedChat) -> Unit = onOpenChat,
     onManageCloudLimit: (() -> Boolean)? = null,
 ) {
@@ -220,8 +222,8 @@ internal fun WorkspaceHubPane(
         } else null
     val recents = workspaceSearch?.recentlyOpened?.collectAsStateWithLifecycle()?.value
     val resolvedWorkflowState = workflowState ?: remember { WorkflowState() }
-    val workflowEditing = resolvedWorkflowState.isEditing
-    val workflowWriting = resolvedWorkflowState.writing
+    val workflowEditing = workflowSelectedId != null && resolvedWorkflowState.isEditing
+    val workflowWriting = workflowSelectedId != null && resolvedWorkflowState.writing
     val hubWriting =
         workflowWriting ||
             connectorState.customEditor?.saving == true ||
@@ -318,7 +320,7 @@ internal fun WorkspaceHubPane(
         restoreResultFocus =
             LocalDestinationInteractive.current &&
                 artifactSelectedId == null &&
-                workflowRoute.id == null &&
+                workflowSelectedId == null &&
                 connectorSelectedTarget == null &&
                 connectorState.customEditor?.session?.isCreate != true &&
                 computerSelectedId == null,
@@ -367,12 +369,13 @@ internal fun WorkspaceHubPane(
         },
         workflowsTab = { clearQuery, fallbackFocus ->
             val canNavigate = !workflowEditing && !workflowWriting && !handoffPending
-            val draftFocusAction = workflowRoute.draftReturn?.action
+            val draftFocusAction =
+                workflowRoute.takeIf { it.mode == WorkflowsMode.Directory }?.draftReturn?.action
             WorkflowCatalogBody(
                 model = workflows,
                 state = resolvedWorkflowState,
                 scope = workflowRoute.scope,
-                selectedId = workflowRoute.id.takeIf { wide },
+                selectedId = workflowSelectedId.takeIf { wide },
                 keyword = searchState.keyword,
                 hasPendingInput = searchState.hasPendingInput,
                 position = workflowPosition,
@@ -380,7 +383,7 @@ internal fun WorkspaceHubPane(
                 canNavigate = canNavigate,
                 canCreate = workspaceReady && workflows != null,
                 waitingForWorkspace = workflows == null,
-                startupRecovery = toolStartupRecovery.takeIf { workflowRoute.id == null || wide },
+                startupRecovery = toolStartupRecovery.takeIf { workflowSelectedId == null || wide },
                 keepCreateFocus =
                     !workflowEditing &&
                         !workflowWriting &&

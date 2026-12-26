@@ -311,28 +311,6 @@ private fun PreviewContent(
         DisablePreviewFind(find)
     }
     when {
-        content is ArtifactContent.WebsiteCover && content.bitmap == null ->
-            Box(surface) {
-                OpenInBrowserStatus(
-                    label = R.string.artifact_website_no_cover,
-                    icon = preview.item?.kind?.icon() ?: UiR.drawable.okou_ic_description,
-                    onOpenInBrowser = onOpenInBrowser,
-                    focusable = interactiveActive,
-                )
-            }
-        content is ArtifactContent.WebsiteCover -> {
-            val cover = content.bitmap ?: return
-            Image(
-                remember(cover) { cover.asImageBitmap() },
-                contentDescription = stringResource(R.string.artifact_website_cover_description),
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .aspectRatio(cover.width.toFloat() / cover.height)
-                        .previewPictureFrame()
-                        .testTag("artifact_website_cover"),
-                contentScale = ContentScale.Fit,
-            )
-        }
         content is ArtifactContent.Text ->
             ArtifactTextPreviewBody(
                 text = content.text,

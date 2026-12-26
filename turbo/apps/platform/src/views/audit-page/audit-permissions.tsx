@@ -7,7 +7,7 @@ import { currentServiceAction } from "@okouai/api-contracts/validators/remote-de
 import { UNKNOWN_PERMISSION_GRANT } from "@okouai/connectors/firewall-contracts";
 import { Button, Skeleton, surfaceVariants } from "@okouai/ui";
 import { useGet, useLoadable, useSet } from "ccstate-react";
-import { ChevronDown, Laptop } from "lucide-react";
+import { ChevronDown, Laptop, Smartphone } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { now } from "../../lib/time.ts";
@@ -375,7 +375,13 @@ function useDeviceRows(formatters: AuditFormatters, query: string) {
       <PermissionRow
         key={device.id}
         name={device.displayName}
-        icon={<Laptop className="size-4" />}
+        icon={
+          device.connections[0]?.kind === "android" ? (
+            <Smartphone className="size-4" />
+          ) : (
+            <Laptop className="size-4" />
+          )
+        }
         summary={labels.join(" · ")}
       >
         <dl className={DETAIL_GRID_CLASS}>

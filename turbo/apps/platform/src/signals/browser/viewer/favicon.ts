@@ -1,5 +1,5 @@
 import type { CdpClient } from "../cdp/client.ts";
-import { isRecord } from "../cdp/errors.ts";
+import { CdpFault, isRecord } from "../cdp/errors.ts";
 import { releaseRuntimeObjects } from "../cdp/runtime-objects.ts";
 
 // Keep both the serialized reply and retained URL small, including inline icons.
@@ -16,16 +16,19 @@ const expression = `/* okou-browser favicon */ (() => {
 export async function readFavicon(
   client: CdpClient,
   sessionId: string,
-): Promise<string | null | undefined> {
+): Promise<string | null | undefined | CdpFault> {
   const release = (result: unknown) => {
     return releaseRuntimeObjects(client, sessionId, result);
   };
-  const result = await client.request(
+  const result = await client.exchange(
     "Runtime.evaluate",
     { expression, returnByValue: true, timeout: 1000 },
     sessionId,
     { late: release, phase: "favicon" },
   );
+  if (result instanceof CdpFault) {
+    return result;
+  }
   release(result);
   const value: unknown = isRecord(result.result) ? result.result.value : null;
   if (value === false) {

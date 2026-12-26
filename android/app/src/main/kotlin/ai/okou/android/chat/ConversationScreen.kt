@@ -19,14 +19,12 @@ import ai.okou.android.designsystem.components.statusandfeedback.OkouChatSkeleto
 import ai.okou.android.designsystem.components.statusandfeedback.OkouEmptyState
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouSpace
-import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.isKeyboardFocus
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.restoreFocusIfKeyboard
-import ai.okou.android.settings.DefaultModelOptions
 import ai.okou.android.state.ConversationSharePosition
 import ai.okou.android.state.rememberConversationSharePosition
 import ai.okou.android.underFloatingBars
@@ -70,7 +68,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -137,13 +134,17 @@ internal val LocalConversationOverlayEpoch = compositionLocalOf { 0 }
 internal class ConversationInteraction(
     val threadId: String?,
     private val feedback: ResponseFeedbackModel?,
-    private val cards: ConversationActionCards?,
+    private val builtInCards: ConversationBuiltInCards?,
     private val isCurrentDestination: () -> Boolean,
 ) {
     var usageRunId by mutableStateOf<String?>(null)
 
     fun canAct(): Boolean {
-        if (!isCurrentDestination() || usageRunId != null || cards?.hasOpenPanel == true)
+        if (
+            !isCurrentDestination() ||
+                usageRunId != null ||
+                builtInCards?.overlays?.hasOpenPanel == true
+        )
             return false
         val rating = feedback?.state?.value
         return rating?.threadId != threadId || rating?.draft == null
@@ -157,10 +158,10 @@ internal fun rememberConversationInteraction(
     feedback: ResponseFeedbackModel?,
     isCurrentDestination: () -> Boolean = { true },
 ): ConversationInteraction {
-    val cards = LocalConversationActionCards.current
-    return key(threadId, overlayDismissEpoch, feedback, cards) {
+    val builtInCards = LocalConversationBuiltInCards.current
+    return key(threadId, overlayDismissEpoch, feedback, builtInCards) {
         val current by rememberUpdatedState(isCurrentDestination)
-        remember { ConversationInteraction(threadId, feedback, cards) { current() } }
+        remember { ConversationInteraction(threadId, feedback, builtInCards) { current() } }
     }
 }
 
@@ -178,13 +179,14 @@ internal data class ConversationActivityRow(
 internal fun ConversationRoute(
     model: ConversationHistoryModel,
     threadId: String,
-    listState: State<ChatListUiState>,
+    threadState: ConversationThreadState,
     modifier: Modifier = Modifier,
     visible: Boolean = true,
-    localMessages: List<ComposerMessagePreview> = emptyList(),
+    localMessages: List<ConversationLocalMessage> = emptyList(),
     onRetryRejectedSend: ((String) -> Unit)? = null,
     historyAvailable: Boolean = true,
     controls: ConversationRunControls? = null,
+    runControlHost: ConversationRunControlHost? = null,
     workflowOpen: Boolean = false,
     feedback: SnackbarHostState? = null,
     feedbackBottomPadding: Dp = 8.dp,
@@ -195,7 +197,7 @@ internal fun ConversationRoute(
     dismissQueue: () -> Unit = {},
     codeReading: ConversationCodeReading? = null,
     readVisit: State<ConversationReadSession?>? = null,
-    artifactActions: ChatArtifactActions? = null,
+    artifacts: ConversationArtifactPresentation? = null,
     findTarget: ConversationFindTarget? = null,
     linkPosition: ConversationLinkPosition? = null,
     onLink: ((ConversationLink, ConversationLinkSource) -> Unit)? = null,
@@ -211,13 +213,13 @@ internal fun ConversationRoute(
     onSearchMessageResolved: (SearchMessageAnchor, Boolean) -> Unit = { _, _ -> },
     onFollowup: ((String) -> Unit)? = null,
     onPickAttachment: (() -> Unit)? = null,
-    modelOptions: DefaultModelOptions? = null,
+    modelLabels: Map<String, String> = emptyMap(),
     actionOrgId: String? = null,
     actionUserId: String? = null,
     shareVisit: ConversationShareVisit? = null,
     onShareReply: ((String) -> Boolean)? = null,
-    onForkReply: ((HistoryMessage, ComposerFeedbackSelection?) -> Boolean)? = null,
-    onQuoteSelection: ((ComposerFeedbackSelection) -> Boolean)? = null,
+    onForkReply: ((HistoryMessage, ConversationSelectionQuote?) -> Boolean)? = null,
+    onQuoteSelection: ((ConversationSelectionQuote) -> Boolean)? = null,
     forkReplyId: String? = null,
     shareReplyId: String? = null,
     remoteAccessVerified: Boolean = true,
@@ -230,18 +232,58 @@ internal fun ConversationRoute(
     underComposer: Boolean = false,
     interaction: ConversationInteraction =
         rememberConversationInteraction(threadId, overlayDismissEpoch, model.responseFeedback),
+    externalActions: ConversationExternalActions? = null,
+    externalLinks: ConversationExternalLinkHost? = null,
+    formatUsageRows: ConversationUsageRowsFormatter = ::defaultConversationUsageRows,
     recovery: @Composable (HistoryMessage) -> Unit = { ConversationFailureCard(it) },
 ) {
     // Deferred work must acknowledge this composition's confirmation, never a newer State.value.
     val interactive = visible && LocalDestinationInteractive.current
+    val latestInteractive by rememberUpdatedState(interactive)
+    val latestOnFollowup by rememberUpdatedState(onFollowup)
+    val latestOnPickAttachment by rememberUpdatedState(onPickAttachment)
+    val latestOnRetryRejectedSend by rememberUpdatedState(onRetryRejectedSend)
+    val canInvokeReplyAction = { latestInteractive && interaction.canAct() }
+    val hasFollowup = onFollowup != null && shareVisit == null
+    val hasPickAttachment = onPickAttachment != null && shareVisit == null
+    val guardedFollowup =
+        remember(hasFollowup, interaction) {
+            if (hasFollowup) {
+                { prompt: String ->
+                    if (latestInteractive && interaction.canAct()) {
+                        latestOnFollowup?.invoke(prompt)
+                    }
+                }
+            } else null
+        }
+    val guardedPickAttachment =
+        remember(hasPickAttachment, interaction) {
+            if (hasPickAttachment) {
+                {
+                    if (latestInteractive && interaction.canAct()) {
+                        latestOnPickAttachment?.invoke()
+                    }
+                }
+            } else null
+        }
+    val hasRetryRejectedSend = onRetryRejectedSend != null
+    val guardedRetryRejectedSend =
+        remember(hasRetryRejectedSend, interaction) {
+            if (hasRetryRejectedSend) {
+                { eventId: String ->
+                    if (latestInteractive && interaction.canAct()) {
+                        latestOnRetryRejectedSend?.invoke(eventId)
+                    }
+                }
+            } else null
+        }
     ScopedEntryLifecycleOwner(
         if (interactive) Lifecycle.State.RESUMED else Lifecycle.State.STARTED,
     ) {
         CompositionLocalProvider(
             LocalDestinationInteractive provides interactive,
-            LocalConversationFollowup provides onFollowup.takeIf { shareVisit == null },
-            LocalConversationAttachmentPicker provides
-                onPickAttachment.takeIf { shareVisit == null },
+            LocalConversationFollowup provides guardedFollowup,
+            LocalConversationAttachmentPicker provides guardedPickAttachment,
         ) {
             // Activity and rows must advance together when history claims a waiting input.
             val state =
@@ -249,23 +291,21 @@ internal fun ConversationRoute(
                     ?: key(model, threadId) {
                         remember { model.observe(threadId) }.collectAsStateWithLifecycle().value
                     }
-            val actionCards = LocalConversationActionCards.current
-            val linkHost =
-                rememberConversationLinkHost(threadId, historyAvailable, overlayDismissEpoch)
+            val builtInCards = LocalConversationBuiltInCards.current
             var handledDismissEpoch by
-                remember(actionCards) { mutableIntStateOf(overlayDismissEpoch) }
+                remember(builtInCards) { mutableIntStateOf(overlayDismissEpoch) }
             if (overlayDismissEpoch != handledDismissEpoch) {
-                LaunchedEffect(actionCards, overlayDismissEpoch) {
+                LaunchedEffect(builtInCards, overlayDismissEpoch) {
                     handledDismissEpoch = overlayDismissEpoch
-                    actionCards?.dismissOverlays()
+                    builtInCards?.overlays?.dismissOverlays()
                     model.responseFeedback?.dismiss()
                 }
             }
             val sharing = shareVisit?.state?.collectAsStateWithLifecycle()?.value
             val shareOptionsText =
-                remember(shareVisit, actionCards, chatFormsEnabled) {
+                remember(shareVisit, builtInCards, chatFormsEnabled) {
                     shareVisit?.let {
-                        actionCards?.optionsActions.textFor(it.threadId, chatFormsEnabled)
+                        builtInCards?.optionsActions.textFor(it.threadId, chatFormsEnabled)
                     }
                 }
             val output = controls?.output ?: model.output.state.collectAsStateWithLifecycle().value
@@ -278,6 +318,7 @@ internal fun ConversationRoute(
                     controls?.presentation
                         ?: rememberConversationContent(transcript, output, threadId, localMessages)
             val content = presentation?.messages.orEmpty()
+            val structuralContent = content.structuralMessages()
             val queue = presentation?.queue.orEmpty()
             val hasContent = transcript != null || content.isNotEmpty() || queue.isNotEmpty()
             val firstReadFailed = !hasContent && thread != null && state.initialReadFailed
@@ -302,10 +343,10 @@ internal fun ConversationRoute(
                     else -> null
                 }
             val activeMessage =
-                remember(content, activeRun, execution) {
+                remember(structuralContent, activeRun, execution) {
                     if (execution == null) null
                     else
-                        content.lastOrNull {
+                        structuralContent.lastOrNull {
                             it.message.isUnclaimedPrompt() ||
                                 (execution == HistoryExecution.Running &&
                                     it.message.runId == activeRun &&
@@ -326,26 +367,7 @@ internal fun ConversationRoute(
                 visit?.activityText?.collectAsStateWithLifecycle()?.value?.takeIf {
                     it.runId == summarizeRun
                 }
-            val conversationRow by rememberConversationRow(listState, threadId)
-            val gmailActionsEnabled = thread != null && !missing && shareVisit == null
-            val gmailAttachmentsEnabled =
-                gmailActionsEnabled &&
-                    actionCards
-                        ?.gmailAttachments
-                        ?.switches
-                        ?.collectAsStateWithLifecycle()
-                        ?.value
-                        ?.get(GmailReviewSwitch) == true
-            val gmailTriggersEnabled =
-                gmailActionsEnabled &&
-                    remoteAccessVerified &&
-                    onFollowup != null &&
-                    actionCards
-                        ?.gmailTriggers
-                        ?.switches
-                        ?.collectAsStateWithLifecycle()
-                        ?.value
-                        ?.get(GmailReviewSwitch) == true
+            val confirmedThread = thread != null && !missing && shareVisit == null
             val rowActionContext =
                 remember(
                     threadId,
@@ -353,8 +375,7 @@ internal fun ConversationRoute(
                     actionUserId,
                     htmlPreviewEnabled,
                     chatFormsEnabled,
-                    gmailAttachmentsEnabled,
-                    gmailTriggersEnabled,
+                    confirmedThread,
                 ) {
                     ConversationActionContext(
                         threadId = threadId,
@@ -362,17 +383,16 @@ internal fun ConversationRoute(
                         userId = actionUserId,
                         htmlPreviewEnabled = htmlPreviewEnabled,
                         chatFormsEnabled = chatFormsEnabled,
-                        gmailAttachmentsEnabled = gmailAttachmentsEnabled,
-                        gmailTriggersEnabled = gmailTriggersEnabled,
+                        confirmedThread = confirmedThread,
                     )
                 }
             val completion = presentation?.completion?.takeIf { activity == null }
             val candidate = completion?.takeIf {
                 it.followupKey != null && onFollowup != null && shareVisit == null
             }
-            val interactiveLinks = onLink != null || linkHost.hasNativeLinks
-            val artifactCards = artifactActions != null
-            val inlineImages = artifactActions?.images != null
+            val interactiveLinks = onLink != null || externalLinks?.hasNativeLinks == true
+            val artifactCards = artifacts != null
+            val inlineImages = artifacts?.hasInlineImages == true
             val markdownTimeFormat = rememberMarkdownTimeFormat()
             // A fixed suggestion can contradict a preview the reader can still change.
             val hasOptions =
@@ -383,6 +403,8 @@ internal fun ConversationRoute(
                     artifactCards,
                     inlineImages,
                     markdownTimeFormat,
+                    artifacts?.parser,
+                    externalActions,
                 ) {
                     candidate?.replies?.any {
                         it.hasOptionsCard(
@@ -391,6 +413,8 @@ internal fun ConversationRoute(
                             artifactCards = artifactCards,
                             inlineImages = inlineImages,
                             timeFormat = markdownTimeFormat,
+                            artifactParser = artifacts?.parser,
+                            externalActions = externalActions,
                         )
                     } == true
                 }
@@ -404,26 +428,25 @@ internal fun ConversationRoute(
                     it.key == followupKey
                 } ?: followupKey?.let { model.cachedFollowup(threadId, state.generation, it) }
             // The composer below offers the suggestion and the stop control.
-            val composerLink = LocalConversationComposerLink.current
-            if (composerLink != null) {
+            if (runControlHost != null) {
                 val suggested = followupResult?.followup?.prompt
                 // Output can still list a run the transcript has finished; only a run shown as
                 // working takes the Send slot.
                 val stoppable = controls.takeIf { execution == HistoryExecution.Running }
-                SideEffect { composerLink.publish(stoppable, suggested) }
-                DisposableEffect(composerLink) { onDispose { composerLink.publish(null, null) } }
+                SideEffect { runControlHost.publish(stoppable, suggested) }
+                DisposableEffect(runControlHost) {
+                    onDispose { runControlHost.publish(null, null) }
+                }
             }
             val incomingTimeline =
-                remember(content, activity, activeMessage, replying, completion, summarizeRun) {
-                    conversationTimeline(
-                        content = content,
-                        activity = activity,
-                        activeMessage = activeMessage,
-                        replying = replying,
-                        completion = completion,
-                        summarizeRun = summarizeRun,
-                    )
-                }
+                rememberConversationTimeline(
+                    content = content,
+                    activity = activity,
+                    activeMessage = activeMessage,
+                    replying = replying,
+                    completion = completion,
+                    summarizeRun = summarizeRun,
+                )
             // A read behind content that is already there stays silent until it keeps failing.
             val syncFailing =
                 hasContent &&
@@ -436,7 +459,7 @@ internal fun ConversationRoute(
                     PaneFeedbackRetry(
                         feedback,
                         streak,
-                        stringResource(ChatListR.string.chat_sync_failed),
+                        stringResource(UiR.string.chat_sync_failed),
                         retry = model::retry,
                         onDismissed = { acknowledged = true },
                     )
@@ -491,12 +514,12 @@ internal fun ConversationRoute(
                 }
             }
             val targetMessageId =
-                remember(readingTarget, content) {
+                remember(readingTarget, structuralContent) {
                     when {
                         readingTarget == null -> null
                         !readingTarget.isRun -> readingTarget.id
                         else ->
-                            content
+                            structuralContent
                                 .firstOrNull { it.message.runId == readingTarget.id }
                                 ?.firstMessageId
                     }
@@ -578,8 +601,8 @@ internal fun ConversationRoute(
                 val previewId = content.lastOrNull()?.preview?.eventId
                 var lastPreviewId by remember { mutableStateOf(previewId) }
                 val newestReply =
-                    remember(content) {
-                        content
+                    remember(structuralContent) {
+                        structuralContent
                             .lastOrNull {
                                 it.message.role == HistoryRole.Assistant &&
                                     it.message.blocks.isNotEmpty()
@@ -598,9 +621,12 @@ internal fun ConversationRoute(
                 val density = LocalDensity.current
                 val showQueue = queueOpen && !missing
                 val jumpDistance = with(density) { 80.dp.roundToPx() }
+                val structuralTimeline = timeline.structuralTimeline()
                 // Measure the tail and the nearest four rows, including their message spacing.
                 val recentKeys =
-                    remember(timeline) { listOf(TimelineEnd) + timeline.take(4).map { it.key } }
+                    remember(structuralTimeline) {
+                        listOf(TimelineEnd) + structuralTimeline.take(4).map { it.key }
+                    }
                 val recentSizes = remember(position) { mutableStateMapOf<String, Int>() }
                 val pastJumpThresholdState =
                     remember(position, jumpDistance, recentKeys) {
@@ -619,10 +645,10 @@ internal fun ConversationRoute(
                         )
                 }
                 val foundIndex =
-                    remember(targetMessageId, timeline) {
+                    remember(targetMessageId, structuralTimeline) {
                         if (targetMessageId == null) -1
                         else
-                            timeline.indexOfFirst {
+                            structuralTimeline.indexOfFirst {
                                 it is ConversationMessage && it.includes(targetMessageId)
                             }
                     }
@@ -630,9 +656,9 @@ internal fun ConversationRoute(
                 val restored = initialReadingPosition
                 val restoredAnchor = restored?.anchor.takeUnless { positioned }
                 val restoredIndex =
-                    remember(restoredAnchor, timeline) {
+                    remember(restoredAnchor, structuralTimeline) {
                         restoredAnchor?.let { anchor ->
-                            timeline.indexOfFirst {
+                            structuralTimeline.indexOfFirst {
                                 it is ConversationMessage &&
                                     (it.key == anchor.eventId || it.includes(anchor.eventId))
                             }
@@ -679,6 +705,7 @@ internal fun ConversationRoute(
                 ) {
                     visit?.showResponseFeedback()
                 }
+                val shareSelectionActive = shareVisit != null
                 val usageStore = model.runUsage
                 val terminatedRuns =
                     transcript
@@ -686,10 +713,11 @@ internal fun ConversationRoute(
                         ?.takeIf { usageStore != null && remoteAccessVerified && !missing }
                         .orEmpty()
                 val usageAnchors =
-                    remember(visibleTimeline, terminatedRuns, shareVisit) {
-                        if (terminatedRuns.isEmpty() || shareVisit != null) emptyMap()
-                        else runUsageAnchors(visibleTimeline, terminatedRuns)
-                    }
+                    rememberRunUsageAnchors(
+                        visibleTimeline = visibleTimeline,
+                        terminatedRuns = terminatedRuns,
+                        shareSelectionActive = shareSelectionActive,
+                    )
                 val latestUsageAnchors by rememberUpdatedState(usageAnchors)
                 val lifecycle = LocalLifecycleOwner.current.lifecycle
                 LaunchedWhileInteractive(
@@ -719,14 +747,16 @@ internal fun ConversationRoute(
                     }
                 }
                 val usageState = usageStore?.state?.collectAsStateWithLifecycle()
-                val canInvokeReplyAction = { interactive && interaction.canAct() }
-                val onForkSelection: ((HistoryMessage, ComposerFeedbackSelection) -> Boolean)? =
+                val onTranscriptQuoteSelection: ((ConversationSelectionQuote) -> Boolean)? =
+                    if (onQuoteSelection != null && shareVisit == null) {
+                        { selection -> canInvokeReplyAction() && onQuoteSelection(selection) }
+                    } else null
+                val onForkSelection: ((HistoryMessage, ConversationSelectionQuote) -> Boolean)? =
                     if (onForkReply != null && shareVisit == null && shareReplyId == null) {
                         { message, selection ->
                             canInvokeReplyAction() && onForkReply(message, selection)
                         }
                     } else null
-                val shareSelectionActive = shareVisit != null
                 val canShareReply = onShareReply != null
                 val canForkReply = onForkReply != null
                 val baseTurnActionsFor: (ConversationTimelineRow) -> ResolvedTurnActions? =
@@ -979,7 +1009,7 @@ internal fun ConversationRoute(
                     lastPreviewId = previewId
                 }
                 val latestConfirmed =
-                    remember(transcript, content) {
+                    remember(transcript, structuralContent) {
                         val id =
                             transcript
                                 ?.messages
@@ -988,7 +1018,7 @@ internal fun ConversationRoute(
                                         it.id !in transcript.pendingInputIds
                                 }
                                 ?.id
-                        content.lastOrNull { it.includes(id) }?.key
+                        structuralContent.lastOrNull { it.includes(id) }?.key
                     }
                 val completingReply = latestConfirmed?.takeIf { it == completionAnchor }
                 val latestAtReadingEdgeState =
@@ -1020,12 +1050,9 @@ internal fun ConversationRoute(
                         else ->
                             state.cachedConfirmation?.let { cached ->
                                 val canConfirm by
-                                    remember(listState, threadId, cached.readBoundary) {
+                                    remember(threadState, cached.readBoundary) {
                                         derivedStateOf(structuralEqualityPolicy()) {
-                                            listState.value.canConfirmCachedRead(
-                                                threadId,
-                                                cached.readBoundary,
-                                            )
+                                            threadState.canConfirmCachedRead(cached.readBoundary)
                                         }
                                     }
                                 cached.takeIf { canConfirm }
@@ -1079,7 +1106,7 @@ internal fun ConversationRoute(
                         .collect { model.rememberReadingAnchor(threadId, it.anchor) }
                 }
                 val newReplyUnseen =
-                    replyBadge.newReply || (!replyBadge.hasSeenLatest && conversationRow.unread)
+                    replyBadge.newReply || (!replyBadge.hasSeenLatest && threadState.unread)
                 val jumpState =
                     remember(
                         position,
@@ -1115,31 +1142,57 @@ internal fun ConversationRoute(
                             }
                         }
                     }
-                val restoringLink = linkHost.restoreKey ?: linkFocusKey
+                val restoringLink = externalLinks?.restoreKey ?: linkFocusKey
                 val linkRestored = {
-                    if (linkHost.restoreKey != null) linkHost.restored() else onLinkFocusRestored()
+                    if (externalLinks?.restoreKey != null) externalLinks.restored()
+                    else onLinkFocusRestored()
+                }
+                val readingAnchor: () -> ConversationAnchor? = {
+                    position
+                        .firstVisibleMessage()
+                        ?.takeIf { position.canScrollBackward }
+                        ?.readingAnchor(density)
+                }
+                val activeLinkRestoreKey = restoringLink.takeIf {
+                    destinationResumed && readingReady
                 }
                 val links =
                     if (interactiveLinks) {
-                        linkHost.rememberActions(
-                            onLink = onLink,
-                            readingAnchor = {
-                                position
-                                    .firstVisibleMessage()
-                                    ?.takeIf { position.canScrollBackward }
-                                    ?.readingAnchor(density)
-                            },
-                            restoreKey =
-                                restoringLink.takeIf { destinationResumed && readingReady },
-                            restored = linkRestored,
-                            canOpenTrigger = canOpenTriggerLink,
-                        )
+                        if (externalLinks != null) {
+                            externalLinks.rememberActions(
+                                onLink = onLink,
+                                readingAnchor = readingAnchor,
+                                restoreKey = activeLinkRestoreKey,
+                                restored = linkRestored,
+                                canOpenTrigger = canOpenTriggerLink,
+                            )
+                        } else {
+                            val currentOnLink by rememberUpdatedState(onLink)
+                            val currentReadingAnchor by rememberUpdatedState(readingAnchor)
+                            val currentRestored by rememberUpdatedState(linkRestored)
+                            val currentCanOpenTrigger by rememberUpdatedState(canOpenTriggerLink)
+                            val canOpenNonMail = onLink != null
+                            remember(activeLinkRestoreKey, canOpenNonMail) {
+                                ConversationLinkActions(
+                                    open = { link, key ->
+                                        currentOnLink?.invoke(
+                                            link,
+                                            ConversationLinkSource(key, currentReadingAnchor()),
+                                        )
+                                    },
+                                    restoreKey = activeLinkRestoreKey,
+                                    restored = { currentRestored() },
+                                    canOpenTrigger = { currentCanOpenTrigger(it) },
+                                    canOpenNonMail = canOpenNonMail,
+                                )
+                            }
+                        }
                     } else null
                 val browserUnavailable =
                     remember(onBrowserUnavailable, threadId) {
                         onBrowserUnavailable?.let { report -> { report(threadId) } }
                     }
-                val sourceFocus = artifactActions?.restoreKey ?: restoringLink
+                val sourceFocus = artifacts?.restoreKey ?: restoringLink
                 val imageReply = imageFocusReply(sourceFocus)
                 val attachmentMessage = attachmentFocusMessage(sourceFocus)
                 val artifactTurn = artifactCardFocusTurn(sourceFocus)
@@ -1157,7 +1210,7 @@ internal fun ConversationRoute(
                         }
                         val keyboardMode = inputMode.inputMode == InputMode.Keyboard
                         if (index < 0 && (!keyboardMode || timelineFocus.requestFocus())) {
-                            if (artifactActions?.restoreKey != null) artifactActions.restored()
+                            if (artifacts?.restoreKey != null) artifacts.restored()
                             else linkRestored()
                         } else if (index >= 0 && !position.shows(visibleTimeline[index].key)) {
                             position.scrollToItem(index + 1)
@@ -1166,8 +1219,8 @@ internal fun ConversationRoute(
                 }
                 val visibleArtifacts =
                     if (!destinationResumed || (returnMessage != null && !readingReady)) {
-                        artifactActions?.copy(restoreKey = null)
-                    } else artifactActions
+                        artifacts?.withoutRestoreKey()
+                    } else artifacts
                 val userActions =
                     if (
                         links != null &&
@@ -1180,11 +1233,12 @@ internal fun ConversationRoute(
                     ) {
                         val currentCanInvoke by rememberUpdatedState(canInvokeReplyAction)
                         val currentCanOpenReference by rememberUpdatedState(canOpenUserReference)
-                        remember(rowActionContext, links, visibleArtifacts) {
+                        remember(rowActionContext, links, visibleArtifacts, externalActions) {
                             UserMessageActions(
                                 rowActionContext,
                                 links,
                                 visibleArtifacts,
+                                externalActions = externalActions,
                                 canInvoke = { currentCanInvoke() },
                                 canOpenReference = { currentCanOpenReference(it) },
                             )
@@ -1219,7 +1273,7 @@ internal fun ConversationRoute(
                     }
                 val currentShareReply by rememberUpdatedState(onShareReply)
                 val currentForkReply by rememberUpdatedState(onForkReply)
-                val currentCards by rememberUpdatedState(actionCards)
+                val currentBuiltInCards by rememberUpdatedState(builtInCards)
                 val currentCanInvoke by rememberUpdatedState(canInvokeReplyAction)
                 val replyActionBar =
                     remember(
@@ -1236,7 +1290,12 @@ internal fun ConversationRoute(
                         ReplyActionBarHost(
                             htmlPreviewEnabled = htmlPreviewEnabled,
                             optionsText = {
-                                currentCards?.optionsActions.textFor(threadId, chatFormsEnabled)
+                                currentBuiltInCards
+                                    ?.optionsActions
+                                    .textFor(
+                                        threadId,
+                                        chatFormsEnabled,
+                                    )
                             },
                             artifacts = visibleArtifacts,
                             onCopyFeedback = copyActions.feedback,
@@ -1575,7 +1634,7 @@ internal fun ConversationRoute(
                                                             message,
                                                             entry = entry,
                                                             optionsText = shareOptionsText,
-                                                            artifactActions = visibleArtifacts,
+                                                            artifacts = visibleArtifacts,
                                                             enabled = sharing.canChoose,
                                                             selected =
                                                                 message.id in sharing.selected,
@@ -1665,7 +1724,7 @@ internal fun ConversationRoute(
                                                     ConversationModelNotice(
                                                         conversationModelNoticeLabel(
                                                             it,
-                                                            modelOptions,
+                                                            modelLabels,
                                                         ),
                                                         Modifier.padding(bottom = OkouSpace.sm),
                                                     )
@@ -1706,15 +1765,16 @@ internal fun ConversationRoute(
                                                     ) {
                                                         ConversationMessageRow(
                                                             entry,
-                                                            artifactActions = visibleArtifacts,
+                                                            artifacts = visibleArtifacts,
                                                             retryRejectedSend =
                                                                 if (
-                                                                    entry.preview?.rejectedSend !=
-                                                                        null &&
-                                                                        onRetryRejectedSend != null
+                                                                    entry.preview?.canRetry ==
+                                                                        true &&
+                                                                        guardedRetryRejectedSend !=
+                                                                            null
                                                                 ) {
                                                                     {
-                                                                        onRetryRejectedSend(
+                                                                        guardedRetryRejectedSend(
                                                                             entry.message.id,
                                                                         )
                                                                     }
@@ -1733,10 +1793,9 @@ internal fun ConversationRoute(
                                                             beforeDiagramResize =
                                                                 beforeRichContentResize,
                                                             onQuoteSelection =
-                                                                if (shareVisit == null)
-                                                                    onQuoteSelection
-                                                                else null,
+                                                                onTranscriptQuoteSelection,
                                                             onForkSelection = onForkSelection,
+                                                            externalActions = externalActions,
                                                             failureContent = recovery,
                                                             motion = motion.forRow(entry),
                                                         )
@@ -1874,15 +1933,12 @@ internal fun ConversationRoute(
                     remoteAccessVerified = remoteAccessVerified,
                     missing = missing,
                     shareSelectionActive = shareSelectionActive,
+                    formatUsageRows = formatUsageRows,
                 )
                 if (interactive && shareVisit == null && ratingModel != null && ratings != null) {
                     ResponseFeedbackSheet(ratings, ratingModel)
                 }
-                linkHost.Overlay(
-                    missing = missing,
-                    onLink = onLink,
-                    onQuoteSelection = onQuoteSelection.takeIf { shareVisit == null },
-                )
+                externalLinks?.Overlay(missing = missing, onLink = onLink)
             }
         }
     }
@@ -1891,6 +1947,56 @@ internal fun ConversationRoute(
 private val TimelineFixedKeys =
     setOf(TimelineEnd, TimelineStart, TimelineInitial, TimelineActivity, ConversationCompletionKey)
 
+internal class ConversationTimelineLayout(
+    val rows: List<ConversationTimelineRow>,
+    val completionIndex: Int,
+    val activityIndex: Int,
+)
+
+internal fun conversationTimelineLayout(
+    content: List<ConversationMessage>,
+    @StringRes activity: Int?,
+    activeMessageKey: String?,
+    replying: Boolean,
+    completion: ConversationCompletion?,
+    summarizeRun: String?,
+): ConversationTimelineLayout {
+    val messages = content.asReversed()
+    var completionIndex = -1
+    var activityIndex = -1
+    val capacity =
+        messages.size + (if (completion != null) 1 else 0) + (if (activity != null) 1 else 0)
+    val rows =
+        buildList(capacity) {
+            addAll(messages)
+            if (completion != null) {
+                completionIndex =
+                    messages.indexOfFirst { it.key == completion.anchorKey }.coerceAtLeast(0)
+                add(completionIndex, completion)
+            }
+            if (activity != null) {
+                // Reverse layout places the status below its owning message.
+                val anchorIndex = indexOfFirst { row ->
+                    row is ConversationMessage &&
+                        (row.key == activeMessageKey ||
+                            (summarizeRun != null &&
+                                row.message.runId == summarizeRun &&
+                                row.message.isTurnFeedback()))
+                }
+                val anchor = getOrNull(anchorIndex) as? ConversationMessage
+                val activityRow =
+                    ConversationActivityRow(
+                        activity,
+                        showHeader = !replying && anchor?.feedbackHeaderPhase == null,
+                        summarizeRun,
+                    )
+                activityIndex = anchorIndex.coerceAtLeast(0)
+                add(activityIndex, activityRow)
+            }
+        }
+    return ConversationTimelineLayout(rows, completionIndex, activityIndex)
+}
+
 internal fun conversationTimeline(
     content: List<ConversationMessage>,
     @StringRes activity: Int?,
@@ -1898,34 +2004,16 @@ internal fun conversationTimeline(
     replying: Boolean,
     completion: ConversationCompletion?,
     summarizeRun: String?,
-): List<ConversationTimelineRow> {
-    val messages = content.asReversed()
-    return buildList {
-        addAll(messages)
-        if (completion != null) {
-            val index = messages.indexOfFirst { it.key == completion.anchorKey }
-            add(index.coerceAtLeast(0), completion)
-        }
-        if (activity != null) {
-            // Reverse layout places the status below its owning message.
-            val anchorIndex = indexOfFirst { row ->
-                row is ConversationMessage &&
-                    (row.key == activeMessage?.key ||
-                        (summarizeRun != null &&
-                            row.message.runId == summarizeRun &&
-                            row.message.isTurnFeedback()))
-            }
-            val anchor = getOrNull(anchorIndex) as? ConversationMessage
-            val activityRow =
-                ConversationActivityRow(
-                    activity,
-                    showHeader = !replying && anchor?.feedbackHeaderPhase == null,
-                    summarizeRun,
-                )
-            add(anchorIndex.coerceAtLeast(0), activityRow)
-        }
-    }
-}
+): List<ConversationTimelineRow> =
+    conversationTimelineLayout(
+            content = content,
+            activity = activity,
+            activeMessageKey = activeMessage?.key,
+            replying = replying,
+            completion = completion,
+            summarizeRun = summarizeRun,
+        )
+        .rows
 
 /** The timeline is newest first, including any status or completion row at the end of a turn. */
 internal fun runUsageAnchors(
@@ -2053,36 +2141,6 @@ private fun LazyListItemInfo.readingAnchor(
         key as String,
         with(density) { (DefaultTimelineEndClearance.roundToPx() - offset).toDp().value },
     )
-
-internal data class ConversationRow(
-    val chat: ConfirmedChat?,
-    val modelEdits: ConversationModelEdits?,
-    val unread: Boolean,
-)
-
-@Composable
-internal fun rememberListedChat(list: State<ChatListUiState>, threadId: String?) =
-    remember(list, threadId) {
-        // Indicator and pending-action updates reuse the same immutable list.
-        val threads by derivedStateOf(referentialEqualityPolicy()) { list.value.threads }
-        derivedStateOf(structuralEqualityPolicy()) {
-            threadId?.let { id -> threads.firstOrNull { it.id == id } }
-        }
-    }
-
-@Composable
-internal fun rememberConversationRow(
-    list: State<ChatListUiState>,
-    threadId: String,
-): State<ConversationRow> {
-    val chat by rememberListedChat(list, threadId)
-    return remember(list, threadId) {
-        derivedStateOf(structuralEqualityPolicy()) {
-            val state = list.value
-            ConversationRow(chat, state.conversationModelEdits(threadId), state.isUnread(threadId))
-        }
-    }
-}
 
 internal data class ConversationReplyBadge(
     val hasSeenLatest: Boolean = false,
@@ -2342,7 +2400,7 @@ private fun MessageTopSpacer(
 private class ReplyActionBarHost(
     private val htmlPreviewEnabled: Boolean,
     private val optionsText: () -> OptionsText?,
-    private val artifacts: ChatArtifactActions?,
+    private val artifacts: ConversationArtifactPresentation?,
     private val onCopyFeedback: (CopyFeedbackNotice) -> Unit,
     private val canInvoke: () -> Boolean,
     private val onShare: (String) -> Boolean,
@@ -2459,6 +2517,7 @@ private fun ConversationUsageOverlay(
     remoteAccessVerified: Boolean,
     missing: Boolean,
     shareSelectionActive: Boolean,
+    formatUsageRows: ConversationUsageRowsFormatter,
 ) {
     val usageRunId = interaction.usageRunId ?: return
     val selectedUsage by
@@ -2492,7 +2551,11 @@ private fun ConversationUsageOverlay(
         if (selectedUsage == null) interaction.usageRunId = null
     }
     selectedUsage?.let { usage ->
-        ConversationUsagePanel(usage, onDismiss = { interaction.usageRunId = null })
+        ConversationUsagePanel(
+            usage,
+            onDismiss = { interaction.usageRunId = null },
+            formatRows = formatUsageRows,
+        )
     }
 }
 

@@ -3,15 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.artifacts.AnimatedImageBadge
-import ai.okou.android.artifacts.ArtifactItem
-import ai.okou.android.artifacts.ArtifactKind
-import ai.okou.android.artifacts.ArtifactPreviewEntry
-import ai.okou.android.artifacts.ArtifactPreviewVisit
-import ai.okou.android.artifacts.InlineArtifactImages
-import ai.okou.android.artifacts.InlineImageRequest
-import ai.okou.android.artifacts.InlineImageStatus
-import ai.okou.android.artifacts.attachmentPreviewId
-import ai.okou.android.artifacts.fileArtifactKind
 import ai.okou.android.artifacts.localVideoFrameRequest
 import ai.okou.android.artifacts.rememberLocalAnimatedImage
 import ai.okou.android.core.media.R as MediaR
@@ -91,14 +82,17 @@ internal fun ChatAttachmentReference.matchesAttachmentFocus(
 private fun ChatAttachmentReference.attachmentFocusKey(messageId: String, index: Int) =
     "chat-attachment/$messageId/$index/$id"
 
-private fun ChatAttachmentReference.artifactKind(): ArtifactKind =
-    fileArtifactKind(contentType, filename)
-
 private fun ChatAttachmentReference.resolvedType(): String =
     resolveAttachmentContentType(contentType, filename)
 
-private val ArtifactKind.isPicture: Boolean
-    get() = this == ArtifactKind.Image || this == ArtifactKind.Video
+private val ChatAttachmentReference.isImage: Boolean
+    get() = resolvedType().isAttachmentImage
+
+private val ChatAttachmentReference.isVideo: Boolean
+    get() = resolvedType().isAttachmentVideo
+
+private val ChatAttachmentReference.isPicture: Boolean
+    get() = isImage || isVideo
 
 /**
  * The files of a sent message, as iOS `MessageAttachmentsView`: each keeps its place in the order
@@ -109,44 +103,10 @@ private val ArtifactKind.isPicture: Boolean
 internal fun ChatMessageAttachments(
     messageId: String,
     attachments: List<ChatAttachmentReference>,
-    actions: ChatArtifactActions?,
+    artifacts: ConversationArtifactPresentation?,
     localFiles: Map<String, File>,
 ) {
-    val openPreview = actions?.openPreview
-    fun openAttachment(index: Int, key: String) {
-        if (actions == null) return
-        if (openPreview != null) {
-            // The viewer pages through the pictures before it reaches the other files.
-            val ordered = attachments.withIndex().sortedBy { !it.value.artifactKind().isPicture }
-            openPreview(
-                ArtifactPreviewVisit(
-                    actions.threadId,
-                    ordered.map { (_, file) ->
-                        val id = file.attachmentPreviewId()
-                        val kind = file.artifactKind()
-                        ArtifactPreviewEntry(
-                            id,
-                            file.filename,
-                            localFile =
-                                localFiles[file.id].takeIf {
-                                    kind == ArtifactKind.Image ||
-                                        kind == ArtifactKind.Video ||
-                                        kind == ArtifactKind.Audio ||
-                                        kind == ArtifactKind.Pdf
-                                },
-                            item = ArtifactItem(id, file.filename, kind, null),
-                        )
-                    },
-                    ordered.indexOfFirst { it.index == index },
-                    autoPlayInitial = attachments[index].artifactKind() == ArtifactKind.Video,
-                    scopeTitleRes = R.string.artifact_scope_message_attachments,
-                ),
-                key,
-            )
-        } else actions.open(attachments[index].attachmentPreviewId(), key)
-    }
-    val images = actions?.images
-    val threadId = actions?.threadId.orEmpty()
+    val visuals = artifacts?.visualSource
     Column(
         Modifier.fillMaxWidth().testTag("chat-message-attachments"),
         horizontalAlignment = Alignment.End,
@@ -161,10 +121,10 @@ internal fun ChatMessageAttachments(
                     messageId,
                     run,
                     attachments,
-                    actions,
+                    artifacts,
                     ResultShape,
-                ) {
-                    openAttachment(index, it)
+                ) { key ->
+                    artifacts?.openMessageAttachments(attachments, index, localFiles, key)
                 }
             if (run.first < run.last) {
                 val count = run.count()
@@ -176,10 +136,10 @@ internal fun ChatMessageAttachments(
                     },
                 ) { offset ->
                     val picture = attachments[index + offset]
-                    AttachmentTile(picture, images, threadId, localFiles[picture.id])
+                    AttachmentTile(picture, visuals, localFiles[picture.id])
                 }
-            } else if (file.artifactKind().isPicture) {
-                AttachmentTile(file, images, threadId, localFiles[file.id], action, focus)
+            } else if (file.isPicture) {
+                AttachmentTile(file, visuals, localFiles[file.id], action, focus)
             } else {
                 val result = remember(file) { fileResult(file.filename, file.resolvedType()) }
                 OkouResultCard(
@@ -199,8 +159,8 @@ private fun List<ChatAttachmentReference>.pictureRuns(): List<IntRange> = buildL
         val previous = lastOrNull()
         val joins =
             previous != null &&
-                this@pictureRuns[index].artifactKind() == ArtifactKind.Image &&
-                this@pictureRuns[previous.last].artifactKind() == ArtifactKind.Image
+                this@pictureRuns[index].isImage &&
+                this@pictureRuns[previous.last].isImage
         if (joins) set(lastIndex, previous.first..index) else add(index..index)
     }
 }
@@ -232,11 +192,11 @@ private fun Modifier.attachmentAction(
     messageId: String,
     run: IntRange,
     attachments: List<ChatAttachmentReference>,
-    actions: ChatArtifactActions?,
+    artifacts: ConversationArtifactPresentation?,
     shape: Shape,
     open: (String) -> Unit,
 ): Modifier {
-    if (actions == null) return this
+    if (artifacts == null) return this
     val inputMode = LocalInputModeManager.current
     val key = attachments[run.first].attachmentFocusKey(messageId, run.first)
     val focus = remember { FocusRequester() }
@@ -248,11 +208,13 @@ private fun Modifier.attachmentAction(
             interactive &&
                 resumed &&
                 run.any {
-                    attachments[it].matchesAttachmentFocus(actions.restoreKey, messageId, it)
+                    attachments[it].matchesAttachmentFocus(artifacts.restoreKey, messageId, it)
                 }
         )
             Modifier.focusRequester(focus).onGloballyPositioned {
-                if (latestInteractive && focus.restoreFocusIfKeyboard(inputMode)) actions.restored()
+                if (latestInteractive && focus.restoreFocusIfKeyboard(inputMode)) {
+                    artifacts.restored()
+                }
             }
         else Modifier
     return focusProperties { if (!interactive) canFocus = false }
@@ -276,26 +238,18 @@ private class AttachmentPicture(
 @Composable
 private fun rememberAttachmentPicture(
     file: ChatAttachmentReference,
-    images: InlineArtifactImages?,
-    threadId: String,
+    visuals: ConversationAttachmentVisualSource?,
     localFile: File?,
     width: Int,
 ): AttachmentPicture {
-    val isVideo = file.artifactKind() == ArtifactKind.Video
+    val isVideo = file.isVideo
     var localFailed by remember(localFile) { mutableStateOf(false) }
-    val source = remember(file) { file.attachmentPreviewId() }
     val hasLocal =
         localFile != null &&
             !localFailed &&
-            (isVideo || images == null || images.canUseUploadedVisual(source))
-    val remote =
-        if (images == null) null
-        else {
-            val request =
-                remember(threadId, source, width) { InlineImageRequest(threadId, source, width) }
-            images.visibleImageState(request, fetch = !hasLocal)
-        }
-    val unavailable = remote?.status == InlineImageStatus.Unavailable
+            (isVideo || visuals == null || visuals.canUseUploadedVisual(file))
+    val remote = visuals?.observeRemoteVisual(file, widthPx = width, fetch = !hasLocal)
+    val unavailable = remote?.status == ConversationRemoteVisualStatus.Unavailable
     val image = remote?.bitmap?.takeUnless { unavailable }
     val showLocal = !unavailable && image == null && hasLocal
     val localAnimated = rememberLocalAnimatedImage(localFile.takeIf { showLocal && !isVideo })
@@ -316,7 +270,9 @@ private fun rememberAttachmentPicture(
         return AttachmentPicture(OkouPreviewState.Image(painter), localAnimated && !isVideo)
     }
     val failed = !isVideo && remote?.status?.failed == true
-    val loading = images != null && (remote == null || remote.status == InlineImageStatus.Loading)
+    val loading =
+        visuals != null &&
+            (remote == null || remote.status == ConversationRemoteVisualStatus.Loading)
     return AttachmentPicture(
         if (loading) OkouPreviewState.Loading
         else
@@ -336,15 +292,14 @@ private fun rememberAttachmentPicture(
 @Composable
 private fun AttachmentTile(
     file: ChatAttachmentReference,
-    images: InlineArtifactImages?,
-    threadId: String,
+    visuals: ConversationAttachmentVisualSource?,
     localFile: File?,
     modifier: Modifier = Modifier,
     retryFocus: FocusRequester? = null,
 ) {
-    val isVideo = file.artifactKind() == ArtifactKind.Video
+    val isVideo = file.isVideo
     val width = with(LocalDensity.current) { OkouControl.mediaTileWidth.roundToPx() }
-    val picture = rememberAttachmentPicture(file, images, threadId, localFile, width)
+    val picture = rememberAttachmentPicture(file, visuals, localFile, width)
     val state =
         when (picture.state) {
             is OkouPreviewState.Placeholder if picture.failed ->
@@ -368,14 +323,14 @@ private fun AttachmentTile(
             else Modifier,
             isVideo = isVideo,
         )
-        if (picture.failed && images != null && retryFocus != null) {
+        if (picture.failed && visuals != null && retryFocus != null) {
             val inputMode = LocalInputModeManager.current
             val retry = stringResource(UiR.string.okou_retry)
             // Lies over the tile's own refresh glyph; the rest of the tile opens the viewer.
             IconButton(
                 onClick = {
                     retryFocus.restoreFocusIfKeyboard(inputMode)
-                    images.retryFailedThumbnails(file.attachmentPreviewId())
+                    visuals.retryFailedVisual(file)
                 },
                 modifier =
                     Modifier.align(Alignment.Center).semantics { contentDescription = retry },
@@ -400,16 +355,15 @@ private fun BoxScope.AttachmentAnimatedBadge() {
 @Composable
 internal fun ChatAttachmentImage(
     file: ChatAttachmentReference,
-    images: InlineArtifactImages?,
-    threadId: String,
+    visuals: ConversationAttachmentVisualSource?,
     localFile: File?,
     modifier: Modifier,
     describe: Boolean = true,
 ) {
-    val isVideo = file.artifactKind() == ArtifactKind.Video
+    val isVideo = file.isVideo
     BoxWithConstraints(modifier) {
         val width = with(LocalDensity.current) { maxWidth.roundToPx() }.coerceAtLeast(1)
-        val picture = rememberAttachmentPicture(file, images, threadId, localFile, width)
+        val picture = rememberAttachmentPicture(file, visuals, localFile, width)
         val animatedState =
             if (picture.isAnimated && describe)
                 stringResource(MediaR.string.artifact_image_animated_state)

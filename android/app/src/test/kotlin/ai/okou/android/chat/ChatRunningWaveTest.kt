@@ -10,8 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
-import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -171,10 +170,9 @@ class ChatRunningWaveTest {
         assertEquals(restHollow, countCenterHollowPixels(wrap))
         assertEquals(mid0Hollow, mid1Hollow)
         assertEquals(contractingHollow, expandingHollow)
-        assertTrue(
-            "expected short-axis circle ($mid0Hollow) < contracting ($contractingHollow) < rest ($restHollow)",
-            mid0Hollow < contractingHollow && contractingHollow < restHollow,
-        )
+        val message =
+            "expected short-axis circle ($mid0Hollow) < contracting ($contractingHollow) < rest ($restHollow)"
+        assertTrue(message, mid0Hollow < contractingHollow && contractingHollow < restHollow)
 
         // Full 1.6s (180°) cycle wraps identically back to beat 0 start.
         assertEquals(beat0Start[60, 32], wrap[60, 32])
@@ -186,10 +184,8 @@ class ChatRunningWaveTest {
         var count = 0
         // Outer cleft sits at r ≈ 23.6 px; x/y in 17..47 (max r ≈ 21.2 px) isolates the inner
         // cutout.
-        for (y in 17..47) {
-            for (x in 17..47) {
-                if (pixels[x, y].alpha < 0.5f) count++
-            }
+        for (y in 17..47) for (x in 17..47) {
+            if (pixels[x, y].alpha < 0.5f) count++
         }
         return count
     }
@@ -231,27 +227,33 @@ class ChatRunningWaveComposeTest {
 
     @get:Rule val compose = createComposeRule(ComposeUiTestConfig(motion))
 
+    private lateinit var frame: LongState
+
+    @Composable
+    private fun RunningRows(idleFirst: Boolean) {
+        val list = rememberLazyListState()
+        frame = rememberRunningWaveFrame(list, setOf("running"))
+        LazyColumn(Modifier.height(52.dp).testTag("list"), state = list) {
+            if (idleFirst) item(key = "idle") { Spacer(Modifier.height(52.dp)) }
+            item(key = "running") { Spacer(Modifier.height(52.dp)) }
+        }
+    }
+
+    private fun sample(): Long {
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(80)
+        return compose.runOnIdle { frame.longValue }
+    }
+
     @Test
     fun sharedFrameAdvancesOnlyForVisibleRunningRowsWithMotionEnabled() {
         compose.runWithManualClock {
             lateinit var lifecycle: TestLifecycleOwner
-            lateinit var frame: LongState
             compose.setContent {
                 lifecycle = remember { TestLifecycleOwner(Lifecycle.State.STARTED) }
                 CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
-                    val list = rememberLazyListState()
-                    frame = rememberRunningWaveFrame(list, setOf("running"))
-                    LazyColumn(Modifier.height(52.dp).testTag("list"), state = list) {
-                        item(key = "idle") { Spacer(Modifier.height(52.dp)) }
-                        item(key = "running") { Spacer(Modifier.height(52.dp)) }
-                    }
+                    RunningRows(idleFirst = true)
                 }
-            }
-
-            fun sample(): Long {
-                compose.waitForIdle()
-                compose.mainClock.advanceTimeBy(80)
-                return compose.runOnIdle { frame.longValue }
             }
 
             assertEquals(STATIC_RUNNING_FRAME, sample())
@@ -279,25 +281,14 @@ class ChatRunningWaveComposeTest {
     fun sharedFramePausesWhenDestinationIsNotInteractiveAndResumesOnReturn() {
         compose.runWithManualClock {
             var interactive by mutableStateOf(true)
-            lateinit var frame: LongState
             compose.setContent {
                 val lifecycle = remember { TestLifecycleOwner(Lifecycle.State.STARTED) }
                 CompositionLocalProvider(
                     LocalLifecycleOwner provides lifecycle,
                     LocalDestinationInteractive provides interactive,
                 ) {
-                    val list = rememberLazyListState()
-                    frame = rememberRunningWaveFrame(list, setOf("running"))
-                    LazyColumn(Modifier.height(52.dp).testTag("list"), state = list) {
-                        item(key = "running") { Spacer(Modifier.height(52.dp)) }
-                    }
+                    RunningRows(idleFirst = false)
                 }
-            }
-
-            fun sample(): Long {
-                compose.waitForIdle()
-                compose.mainClock.advanceTimeBy(80)
-                return compose.runOnIdle { frame.longValue }
             }
 
             fun nextFrame(): Long {
@@ -321,10 +312,8 @@ class ChatRunningWaveComposeTest {
             // static mid-transition once the recomposition frame applies the change.
             compose.runOnIdle { Snapshot.withMutableSnapshot { interactive = false } }
             val pausedFrame = nextFrame()
-            assertTrue(
-                "expected paused frame >= active ($secondFrame), got $pausedFrame",
-                pausedFrame >= secondFrame,
-            )
+            val reason = "expected paused frame >= active ($secondFrame), got $pausedFrame"
+            assertTrue(reason, pausedFrame >= secondFrame)
             assertEquals(pausedFrame, sample())
             assertEquals(pausedFrame, sample())
 

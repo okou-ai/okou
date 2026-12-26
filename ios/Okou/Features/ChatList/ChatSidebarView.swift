@@ -174,8 +174,7 @@ struct ChatSidebarView: View {
     .scrollContentBackground(.hidden)
     // The top is the system's soft edge (the app's default): rows blur away under the glass
     // buttons. The workspace name would sit over chat titles there, so it leaves as soon as
-    // rows scroll under the bar. Keep the bottom free of blur. Only the column footer
-    // reserves a solid strip when both panes are visible.
+    // rows scroll under the bar. Keep the bottom free of blur.
     .scrollEdgeEffectHidden(true, for: .bottom)
     .onScrollGeometryChange(for: Bool.self) { geometry in
       geometry.contentOffset.y + geometry.contentInsets.top > OkouSpace.xs
@@ -186,6 +185,7 @@ struct ChatSidebarView: View {
     // the glass buttons.
     .safeAreaBar(edge: .top, spacing: OkouSpace.md) {
       header
+        .containerCornerOffset(.horizontal, sizeToFit: true)
         .padding(.horizontal, rowInset)
         .padding(.top, display.headerMargin)
     }
@@ -276,7 +276,8 @@ struct ChatSidebarView: View {
   /// For you is always the list's first row, whatever the chats below it are doing.
   private var forYouRow: some View {
     ForYouSidebarRow(
-      summary: forYouSummary, rowInset: rowInset, open: store.sidebarInteraction.openForYou)
+      summary: forYouSummary, rowInset: rowInset, selected: store.sidebarInteraction.selectsForYou,
+      open: store.sidebarInteraction.openForYou)
   }
 
   /// For you, then the projects, oldest first, then the chats outside them. Each list leads
@@ -475,17 +476,8 @@ struct ChatSidebarView: View {
       EdgeInsets(top: 0, leading: rowInset + indentation, bottom: 0, trailing: rowInset)
     )
     .listRowSeparator(.hidden)
-    // Opaque, as Messages' rows are, so the list's own removal animation covers a departing
-    // row rather than showing its title through the row that takes its place.
     .listRowBackground(
-      RoundedRectangle(cornerRadius: OkouRadius.control)
-        .fill(
-          selectedThreadID == thread.id
-            ? OkouColor.stateSelected : .clear
-        )
-        .padding(.leading, OkouSpace.md + indentation)
-        .padding(.trailing, OkouSpace.md)
-        .background(OkouColor.sidebar)
+      SidebarRowBackground(selected: selectedThreadID == thread.id, indentation: indentation)
     )
     .accessibilityIdentifier("chat-\(thread.id)")
     .accessibilityAddTraits(selectedThreadID == thread.id ? .isSelected : [])
@@ -564,7 +556,9 @@ struct ChatSidebarView: View {
 
 extension ChatSidebarView {
   /// This render's selected chat, with the synchronous value for a first render.
-  private var selectedThreadID: String? { resolvedSelection ?? store.selectedThreadID }
+  private var selectedThreadID: String? {
+    store.sidebarInteraction.selectsForYou ? nil : resolvedSelection ?? store.selectedThreadID
+  }
 
   /// This render's Project state, with the synchronous value for a first render.
   private var projectState: ChatProjectStore.Presentation {
@@ -723,12 +717,27 @@ private struct ChatSidebarThreadStates: View {
   }
 }
 
+/// Keep the row opaque so removal animations cover the departing title.
+private struct SidebarRowBackground: View {
+  let selected: Bool
+  var indentation: CGFloat = 0
+
+  var body: some View {
+    RoundedRectangle(cornerRadius: OkouRadius.control)
+      .fill(selected ? OkouColor.stateSelected : .clear)
+      .padding(.leading, OkouSpace.md + indentation)
+      .padding(.trailing, OkouSpace.md)
+      .background(OkouColor.sidebar)
+  }
+}
+
 /// The way into For you, drawn as a chat row is: its glyph in the status column at the chat
 /// glyph's size and grey, its title on the chats' edge, and the unread dot in the trailing
 /// column, with the medium title an unread chat has.
 private struct ForYouSidebarRow: View {
   let summary: Loadable<Bool>
   let rowInset: CGFloat
+  let selected: Bool
   let open: () -> Void
 
   private var states: OkouChatStates {
@@ -748,7 +757,8 @@ private struct ForYouSidebarRow: View {
     .buttonStyle(.plain)
     .listRowInsets(EdgeInsets(top: 0, leading: rowInset, bottom: 0, trailing: rowInset))
     .listRowSeparator(.hidden)
-    .listRowBackground(Color.clear)
+    .listRowBackground(SidebarRowBackground(selected: selected))
+    .accessibilityAddTraits(selected ? .isSelected : [])
     .accessibilityIdentifier("for-you-sidebar")
   }
 }

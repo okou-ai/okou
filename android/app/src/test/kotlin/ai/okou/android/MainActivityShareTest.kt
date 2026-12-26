@@ -47,11 +47,8 @@ internal class MainActivityShareTest : EmptyComposeFixture() {
         app.contextGate.countDown()
         if (releaseSendGate) app.sendGate.countDown()
         val scenario =
-            if (intent != null) {
-                ActivityScenario.launch<MainActivity>(intent)
-            } else {
-                ActivityScenario.launch(MainActivity::class.java)
-            }
+            if (intent != null) ActivityScenario.launch<MainActivity>(intent)
+            else ActivityScenario.launch(MainActivity::class.java)
         try {
             block(scenario)
         } finally {
@@ -81,18 +78,15 @@ internal class MainActivityShareTest : EmptyComposeFixture() {
 
     private fun configureChooseWorkspace() {
         val auth = app.authentication as TestAuthentication
-        auth.state.value =
-            AuthenticationState(
-                initialized = true,
-                session =
-                    NativeSession(
-                        userId = "user-a",
-                        sessionId = "session-a",
-                        workspaceId = null,
-                        active = false,
-                        choosingWorkspace = true,
-                    ),
+        val nativeSession =
+            NativeSession(
+                userId = "user-a",
+                sessionId = "session-a",
+                workspaceId = null,
+                active = false,
+                choosingWorkspace = true,
             )
+        auth.state.value = AuthenticationState(initialized = true, session = nativeSession)
         auth.available =
             listOf(
                 WorkspaceMembership("org-a", "Workspace A", "org:member"),
@@ -161,8 +155,7 @@ internal class MainActivityShareTest : EmptyComposeFixture() {
             waitMainText("New Message", timeoutMillis = 5_000)
             val initialSession = scenario.sessionModel()
             waitMainNode(hasContentDescription("Settings"), 5_000)
-            desc("Settings").performClick()
-            text("Appearance").assertExists()
+            desc("Settings").clickAndExpect { text("Appearance").assertExists() }
             submitShare("Shared while in Settings")
             waitMainNode(hasSetTextAction() and hasText("Shared while in Settings"), 5_000)
             assertMissing("Appearance")
@@ -226,8 +219,7 @@ internal class MainActivityShareTest : EmptyComposeFixture() {
     fun largeSharedTextStaysWithinActivitySavedStatePolicyBudget() {
         val largeText = "Shared paragraph content. ".repeat(3_000)
         assertTrue(largeText.toByteArray().size > SavedStatePolicy.ACTIVITY_BYTES)
-        val share = submitShare(largeText)
-        forwardShare(share) { scenario ->
+        forwardShare(submitShare(largeText)) { scenario ->
             waitMainIdle(5_000) {
                 scenario.readyComposer()?.uiState?.value?.entry(ComposerTarget())?.text == largeText
             }
@@ -237,8 +229,7 @@ internal class MainActivityShareTest : EmptyComposeFixture() {
             waitMainIdle(5_000) {
                 scenario.readyComposer()?.uiState?.value?.entry(ComposerTarget())?.text == largeText
             }
-            compose.waitForIdle()
-            assertComposerSelectionEnd(largeText.length)
+            compose.expectAfterIdle { assertComposerSelectionEnd(largeText.length) }
         }
     }
 
@@ -256,14 +247,14 @@ internal class MainActivityShareTest : EmptyComposeFixture() {
             val composer = checkNotNull(scenario.readyComposer())
             scenario.onActivity {
                 val key = composer.uiState.value.attachments(ComposerTarget()).single().key
-                composer.showDraftPreview(
+                val chatDraftPreviewVisit =
                     ChatDraftPreviewVisit(
                         targetKey = "new:",
                         draftKey = "new:",
                         target = ChatDraftPreviewTarget.Images(listOf(key), 0),
                         restoreKeyboard = false,
-                    ),
-                )
+                    )
+                composer.showDraftPreview(chatDraftPreviewVisit)
             }
             submitShare("Second wide share")
             val matcher = hasSetTextAction() and hasText("Second wide share", substring = true)
@@ -288,12 +279,9 @@ internal class MainActivityShareTest : EmptyComposeFixture() {
                 assertTrue(composer.attachmentFile(key).delete())
             }
             waitMainNode(hasContentDescription("Attachment count 1"), 5_000)
-            desc("Attachment count 1").performClick()
-            assertDisplayed("Done")
-            desc("note.txt").performClick()
-            waitMainIdle(5_000) { !hasAny(hasText("Done")) }
-            clickBack()
-            waitMainText("Done", timeoutMillis = 5_000)
+            desc("Attachment count 1").clickAndExpect { assertDisplayed("Done") }
+            desc("note.txt").clickAndExpect { waitMainIdle(5_000) { !hasAny(hasText("Done")) } }
+            clickBackAndExpect { waitMainText("Done", timeoutMillis = 5_000) }
             desc("note.txt").assertIsDisplayed()
         }
     }

@@ -48,20 +48,15 @@ internal class ArtifactPdfPageWidthCacheTest {
             val widths = alternatingWidths(pageCount)
             val cache = PdfPageWidthCache()
             val requested = mutableListOf<Int>()
+            suspend fun maxWidth(range: IntRange) =
+                cache.resolveMaxWidth(range) { page ->
+                    requested.add(page)
+                    widths[page]
+                }
 
-            val forwardRanges = forwardOverlappingRanges(pageCount)
-            for (range in forwardRanges) {
-                val cachedMax =
-                    cache.resolveMaxWidth(range) { page ->
-                        requested.add(page)
-                        widths[page]
-                    }
-                val expectedMax = range.maxOf { widths[it] }
-                assertEquals(expectedMax, cachedMax)
-                assertEquals(
-                    pdfZoomLocksPaging(zoom, viewportWidthPx, expectedMax),
-                    pdfZoomLocksPaging(zoom, viewportWidthPx, cachedMax),
-                )
+            for (range in forwardOverlappingRanges(pageCount)) {
+                val cachedMax = maxWidth(range)
+                assertEquals(range.maxOf { widths[it] }, cachedMax)
             }
             assertEquals(
                 "Expected one lookup per page on forward scroll",
@@ -71,37 +66,16 @@ internal class ArtifactPdfPageWidthCacheTest {
 
             // Reversing through overlapping ranges within cache capacity requires zero lookups.
             for (range in reverseOverlappingRanges(pageCount)) {
-                val cachedMax =
-                    cache.resolveMaxWidth(range) { page ->
-                        requested.add(page)
-                        widths[page]
-                    }
-                val expectedMax = range.maxOf { widths[it] }
-                assertEquals(expectedMax, cachedMax)
-                assertEquals(
-                    pdfZoomLocksPaging(zoom, viewportWidthPx, expectedMax),
-                    pdfZoomLocksPaging(zoom, viewportWidthPx, cachedMax),
-                )
+                val cachedMax = maxWidth(range)
+                assertEquals(range.maxOf { widths[it] }, cachedMax)
             }
             assertEquals("Expected zero extra lookups on reverse scroll", pageCount, requested.size)
 
             // Pinching in/out across mixed-width pages [0, 1] -> [0] -> [0, 1] reuses cached
             // widths.
-            val overlapWidth =
-                cache.resolveMaxWidth(0..1) { page ->
-                    requested.add(page)
-                    widths[page]
-                }
-            val singleNarrowWidth =
-                cache.resolveMaxWidth(0..0) { page ->
-                    requested.add(page)
-                    widths[page]
-                }
-            val restoredOverlapWidth =
-                cache.resolveMaxWidth(0..1) { page ->
-                    requested.add(page)
-                    widths[page]
-                }
+            val overlapWidth = maxWidth(0..1)
+            val singleNarrowWidth = maxWidth(0..0)
+            val restoredOverlapWidth = maxWidth(0..1)
             assertEquals(792, overlapWidth)
             assertEquals(612, singleNarrowWidth)
             assertEquals(792, restoredOverlapWidth)
@@ -117,81 +91,38 @@ internal class ArtifactPdfPageWidthCacheTest {
         val widths = listOf(612, 792, 680)
         val cache = PdfPageWidthCache(maxEntries = 2)
         val requested = mutableListOf<Int>()
-
-        assertEquals(
-            792,
-            cache.resolveMaxWidth(0..1) { page ->
+        suspend fun maxWidth(range: IntRange) =
+            cache.resolveMaxWidth(range) { page ->
                 requested.add(page)
                 widths[page]
-            },
-        )
+            }
+
+        assertEquals(792, maxWidth(0..1))
         assertEquals(listOf(0, 1), requested)
 
         // Touch page 0 so page 1 becomes least recently used.
-        assertEquals(
-            612,
-            cache.resolveMaxWidth(0..0) { page ->
-                requested.add(page)
-                widths[page]
-            },
-        )
+        assertEquals(612, maxWidth(0..0))
         assertEquals(listOf(0, 1), requested)
 
         // Loading page 2 evicts page 1 while keeping pages 0 and 2.
-        assertEquals(
-            680,
-            cache.resolveMaxWidth(2..2) { page ->
-                requested.add(page)
-                widths[page]
-            },
-        )
+        assertEquals(680, maxWidth(2..2))
         assertEquals(listOf(0, 1, 2), requested)
 
-        assertEquals(
-            612,
-            cache.resolveMaxWidth(0..0) { page ->
-                requested.add(page)
-                widths[page]
-            },
-        )
+        assertEquals(612, maxWidth(0..0))
         assertEquals(listOf(0, 1, 2), requested)
 
         // Revisiting evicted page 1 triggers a fresh read and evicts page 2.
-        assertEquals(
-            792,
-            cache.resolveMaxWidth(1..1) { page ->
-                requested.add(page)
-                widths[page]
-            },
-        )
+        assertEquals(792, maxWidth(1..1))
         assertEquals(listOf(0, 1, 2, 1), requested)
 
         // A range wider than maxEntries still returns the true max while remaining bounded.
-        assertEquals(
-            792,
-            cache.resolveMaxWidth(0..2) { page ->
-                requested.add(page)
-                widths[page]
-            },
-        )
+        assertEquals(792, maxWidth(0..2))
         assertEquals(listOf(0, 1, 2, 1, 2), requested)
 
         // Pages 1 and 2 remain cached; page 0 was evicted by inserting page 2.
-        assertEquals(
-            792,
-            cache.resolveMaxWidth(1..2) { page ->
-                requested.add(page)
-                widths[page]
-            },
-        )
+        assertEquals(792, maxWidth(1..2))
         assertEquals(listOf(0, 1, 2, 1, 2), requested)
-        assertEquals(
-            612,
-            cache.resolveMaxWidth(0..0) { page ->
-                requested.add(page)
-                widths[page]
-            },
-        )
+        assertEquals(612, maxWidth(0..0))
         assertEquals(listOf(0, 1, 2, 1, 2, 0), requested)
     }
 

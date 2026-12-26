@@ -15,7 +15,6 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.lifecycle.ViewModelStore
-import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import org.junit.*
 import org.junit.Assert.*
@@ -289,13 +288,8 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
     @Test
     fun projectDeleteDialogHostDisablesWhileBusyAndClosesWhenHidden() {
         val project = confirmedProject("Research", CHAT_PROJECT)
-        val state =
-            mutableStateOf(
-                ChatListUiState(
-                    projectList =
-                        ProjectListUiState(listOf(project), source = ChatListSource.Network),
-                ),
-            )
+        val projectList = ProjectListUiState(listOf(project), source = ChatListSource.Network)
+        val state = mutableStateOf(ChatListUiState(projectList = projectList))
         val showList = mutableStateOf(true)
         val targetId = mutableStateOf<String?>(CHAT_PROJECT)
         var dismissed = 0
@@ -318,8 +312,7 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
                 state.value.copy(inFlightProjectMoves = mapOf(CHAT_PERSONAL to setOf(CHAT_PROJECT)))
         }
         dialogText("Delete project").assertIsNotEnabled()
-        compose.runOnIdle { showList.value = false }
-        compose.waitForIdle()
+        updateAndSettle { showList.value = false }
         assertEquals(1, dismissed)
         assertMissing("Delete project?")
     }
@@ -327,17 +320,10 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
     @Test
     fun projectRenameDialogHostClosesWhenProjectDisappearsFromReadyList() {
         val project = confirmedProject("Research", CHAT_PROJECT)
-        val state =
-            mutableStateOf(
-                ChatListUiState(
-                    projectList =
-                        ProjectListUiState(
-                            rows = listOf(project),
-                            phase = ChatReadPhase.Ready,
-                            source = ChatListSource.Network,
-                        ),
-                ),
-            )
+        val rows = listOf(project)
+        val projectListUiState =
+            ProjectListUiState(rows, phase = ChatReadPhase.Ready, source = ChatListSource.Network)
+        val state = mutableStateOf(ChatListUiState(projectList = projectListUiState))
         val cache = InMemoryChatListCache()
         val identity =
             WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a", "member")
@@ -352,26 +338,16 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
                     readDetail = { null },
                 )
             }
-            val editor =
-                mutableStateOf<ProjectRename?>(
-                    ProjectRename(
-                        WorkspaceRenameTarget.Project(project.id),
-                        project.name,
-                        restoreFocus = false,
-                    ),
-                )
+            val target = WorkspaceRenameTarget.Project(project.id)
+            val projectRename = ProjectRename(target, project.name, restoreFocus = false)
+            val editor = mutableStateOf<ProjectRename?>(projectRename)
             var closed = 0
             compose.setOkouContent {
                 editor.value?.let { active ->
-                    ProjectRenameDialogHost(
-                        chats = chats,
-                        list = state.value,
-                        editor = active,
-                        dismiss = {
-                            closed++
-                            editor.value = null
-                        },
-                    )
+                    ProjectRenameDialogHost(chats = chats, list = state.value, editor = active) {
+                        closed++
+                        editor.value = null
+                    }
                 }
             }
             assertDisplayed("Rename project")
@@ -415,10 +391,7 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
         val actual = chosen[8, chosen.height / 2]
         assertTrue(
             "selected row ground expected $expected, got $actual",
-            abs(actual.red - expected.red) <= COLOR_TOLERANCE &&
-                abs(actual.green - expected.green) <= COLOR_TOLERANCE &&
-                abs(actual.blue - expected.blue) <= COLOR_TOLERANCE &&
-                abs(actual.alpha - expected.alpha) <= COLOR_TOLERANCE,
+            isColorClose(actual, expected, COLOR_TOLERANCE),
         )
     }
 

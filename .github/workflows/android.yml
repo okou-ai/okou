@@ -104,13 +104,8 @@ jobs:
             .github/scripts
             android
             crates/okou-node-android
-            docs/android
-            docs/ios
             ios/Okou/Resources/Fonts
-            mobile/design
-            scripts
             turbo/packages/api-contracts/src/validators/fixtures
-            turbo/packages/core/src
       - &android-java
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -303,6 +298,7 @@ jobs:
           android/feature/banking/build/test-results/testDebugUnitTest
           android/feature/browser/build/test-results/testDebugUnitTest
           android/feature/chat-list/build/test-results/testDebugUnitTest
+          android/feature/composer/build/test-results/testDebugUnitTest
           android/feature/connectors/build/test-results/testDebugUnitTest
           android/feature/mail/build/test-results/testDebugUnitTest
           android/feature/play-updates/build/test-results/testDebugUnitTest
@@ -948,4 +944,4 @@ jobs:
         run: |
           set -euo pipefail
           prefix="native-results/android-native-results-${GITHUB_SHA}-shard-"
-          python3 android/scripts/check-native-results.py "${prefix}0" 25 "${prefix}1" "${prefix}2"
+          python3 android/scripts/check-native-results.py "${prefix}0" 19 "${prefix}1" "${prefix}2"

@@ -12,6 +12,7 @@ import type { CdpClient, CdpEvent } from "../cdp/client.ts";
 import { CdpFault, isRecord, requestDetails } from "../cdp/errors.ts";
 import type { NavigationAction, NavigationReceipt } from "../viewer/types.ts";
 import type { DisplayViewport } from "../display/viewport.ts";
+import { NavigationFault } from "../navigation/action.ts";
 import type { NavigationData } from "../navigation/data.ts";
 import { NativeNavigationFault } from "../navigation/rejection.ts";
 import type { EditingContext, NativeInputHost } from "./port.ts";
@@ -242,11 +243,20 @@ function createCaretObservation(
       job: InputJob,
       signal: AbortSignal,
     ): Promise<{ caret: Point; editing: EditingContext } | null> => {
-      const result = await set(queue.caret$, job, {
-        expression: caretPosition,
-        returnByValue: true,
-      });
+      const result = await set(
+        queue.caret$,
+        job,
+        {
+          expression: caretPosition,
+          returnByValue: true,
+        },
+        signal,
+      );
       signal.throwIfAborted();
+      if (result instanceof CdpFault) {
+        // A rejected caret probe invalidates both keyboard hints.
+        return null;
+      }
       const value: unknown = result.result.value;
       if (
         result.exceptionDetails ||
@@ -312,10 +322,9 @@ function createCaretObservation(
       const job = get(caretJob$)!;
       const version = get(caretVersion$);
       set(caretJob$, null);
-      const [result] = await Promise.allSettled([set(readCaret$, job, signal)]);
+      const observation = await set(readCaret$, job, signal);
       signal.throwIfAborted();
       if (version === get(caretVersion$) && set(lifecycle.owns$, job.owner)) {
-        const observation = result.status === "fulfilled" ? result.value : null;
         set(internalCaret$, observation?.caret ?? null);
         set(internalEditing$, observation?.editing ?? null);
         set(graph.nativeHost.synchronize$);
@@ -453,17 +462,25 @@ function createSessionCleanup(graph: SessionActions) {
       signal.throwIfAborted();
     },
   );
-  const suspend$ = command(
-    async ({ get, set }, signal: AbortSignal): Promise<void> => {
+  const suspendReceipt$ = command(
+    async ({ get, set }, signal: AbortSignal): Promise<CdpFault | void> => {
       signal.throwIfAborted();
       if (!get(available$)) {
-        throw new CdpFault("input", "Input cleanup is unavailable.");
+        return new CdpFault("input", "Input cleanup is unavailable.");
       }
       set(revoke$);
-      await set(settleInput$, graph.client.signal);
+      await set(queue.settle$);
       signal.throwIfAborted();
+      return set(effects.suspension$);
     },
   );
+  const suspend$ = command(async ({ set }, signal: AbortSignal) => {
+    const fault = await set(suspendReceipt$, signal);
+    signal.throwIfAborted();
+    if (fault) {
+      throw fault;
+    }
+  });
   const dispose$ = command(({ get, set }, reason: InputStop = "disposed") => {
     if (!get(available$)) {
       return;
@@ -481,19 +498,18 @@ function createSessionCleanup(graph: SessionActions) {
       reason: Exclude<InputStop, "disconnected">,
       signal: AbortSignal,
     ): Promise<void> => {
-      using _retirement = {
-        [Symbol.dispose]: () => {
+      // Even a failed drain must revoke the original owner and join its releases.
+      await using _retirement = {
+        async [Symbol.asyncDispose]() {
           set(dispose$, reason);
+          if (!signal.aborted) {
+            await set(effects.completion$, "retirement");
+            signal.throwIfAborted();
+          }
         },
       };
-      const [drained] = await Promise.allSettled([set(queue.settle$)]);
+      await set(queue.settle$);
       signal.throwIfAborted();
-      set(dispose$, reason);
-      await set(effects.completion$, "retirement");
-      signal.throwIfAborted();
-      if (drained.status === "rejected") {
-        throw drained.reason;
-      }
     },
   );
   const retire$ = command(
@@ -515,6 +531,7 @@ function createSessionCleanup(graph: SessionActions) {
   return {
     revoke$,
     suspend$,
+    suspendReceipt$,
     drain$: drainInput$,
     settle$: settleInput$,
     dispose$,
@@ -851,7 +868,7 @@ function createSessionPointer(graph: SessionObservations) {
 }
 
 // Metadata is optional; native input follows remote focus under the current owner.
-function createSessionComposition(graph: SessionObservations) {
+function createSessionComposition(graph: SessionActions) {
   const {
     accepting$,
     cancelComposition$,
@@ -891,37 +908,35 @@ function createSessionComposition(graph: SessionObservations) {
       const token = value.text
         ? set(lifecycle.compose$, job.owner)
         : set(lifecycle.composition$, job.owner);
-      const [result] = await Promise.allSettled([
-        set(queue.write$, job, {
-          method: "Input.imeSetComposition",
-          params: value,
-        }),
-      ]);
+      using _preedit = {
+        [Symbol.dispose]: () => {
+          // A late preedit must be cancelled only in its original document.
+          if (
+            !signal.aborted &&
+            !set(lifecycle.owns$, job.owner) &&
+            set(lifecycle.retainsDocument$, job.owner)
+          ) {
+            set(cancelComposition$);
+          }
+        },
+      };
+      const fault = await set(queue.write$, job, {
+        method: "Input.imeSetComposition",
+        params: value,
+      });
       signal.throwIfAborted();
-      if (result.status === "fulfilled") {
-        if (!value.text) {
-          set(lifecycle.finishComposition$, job.owner, token);
+      if (fault) {
+        if (fault.code !== -32_601) {
+          set(graph.failed$, fault);
+          return;
         }
-        set(refreshCaret$, job);
-      } else if (
-        result.reason instanceof CdpFault &&
-        result.reason.code === -32_601
-      ) {
         set(preeditSupported$, false);
+      }
+      if (!value.text || !get(preeditSupported$)) {
         set(lifecycle.finishComposition$, job.owner, token);
       }
-      // A late original-session preedit must be cancelled in its original document.
-      if (
-        !set(lifecycle.owns$, job.owner) &&
-        set(lifecycle.retainsDocument$, job.owner)
-      ) {
-        set(cancelComposition$);
-      }
-      if (
-        result.status === "rejected" &&
-        !(result.reason instanceof CdpFault && result.reason.code === -32_601)
-      ) {
-        throw result.reason;
+      if (get(preeditSupported$)) {
+        set(refreshCaret$, job);
       }
     },
   );
@@ -955,11 +970,15 @@ function createSessionComposition(graph: SessionObservations) {
       if (!token) {
         return;
       }
-      await set(queue.write$, job, {
+      const fault = await set(queue.write$, job, {
         method: "Input.imeSetComposition",
         params: { text: "", selectionStart: 0, selectionEnd: 0 },
       });
       signal.throwIfAborted();
+      if (fault) {
+        set(graph.failed$, fault);
+        return;
+      }
       set(lifecycle.finishComposition$, job.owner, token);
     },
   );
@@ -1078,6 +1097,40 @@ function createNavigationAdmission(graph: SessionActions) {
   );
 }
 
+function navigationReceipt(
+  scope: object,
+  action: NavigationAction,
+  result: unknown,
+): NavigationReceipt {
+  if (result instanceof CdpFault) {
+    throw new NavigationFault(scope, result);
+  }
+  if (isRecord(result) && result.errorText) {
+    throw new NavigationFault(
+      scope,
+      new NativeNavigationFault(result.errorText),
+    );
+  }
+  if (typeof action === "string") {
+    return { kind: "ack" };
+  }
+  if (!isRecord(result) || typeof result.frameId !== "string") {
+    throw new NavigationFault(
+      scope,
+      new CdpFault("protocol", "The navigation receipt is invalid."),
+    );
+  }
+  const identity = {
+    frameId: result.frameId,
+    ...(typeof result.loaderId === "string"
+      ? { loaderId: result.loaderId }
+      : {}),
+  };
+  return result.isDownload === true
+    ? { kind: "download", ...identity }
+    : { kind: "ack", ...identity };
+}
+
 function createSessionNavigation(graph: SessionActions) {
   const checkNavigation$ = createNavigationAdmission(graph);
   const {
@@ -1098,14 +1151,20 @@ function createSessionNavigation(graph: SessionActions) {
     ): Promise<NavigationReceipt> => {
       signal.throwIfAborted();
       if (!get(accepting$)) {
-        throw new CdpFault("input", "Input is unavailable.");
+        throw new NavigationFault(
+          navigation.scope,
+          new CdpFault("input", "Input is unavailable."),
+        );
       }
       const url =
         typeof action === "string" ? "" : navigationAddress(action.url);
       if (typeof action !== "string" && !url) {
-        throw new CdpFault(
-          "input",
-          "Enter a page address, such as example.com or about:blank.",
+        throw new NavigationFault(
+          navigation.scope,
+          new CdpFault(
+            "input",
+            "Enter a page address, such as example.com or about:blank.",
+          ),
         );
       }
       const lifetime = get(lifetime$);
@@ -1142,6 +1201,9 @@ function createSessionNavigation(graph: SessionActions) {
         const history = await set(navigation.readHistory$, signal);
         signal.throwIfAborted();
         set(checkNavigation$, gate, lifetime, owner);
+        if (history instanceof CdpFault) {
+          throw new NavigationFault(navigation.scope, history);
+        }
         const entry =
           history.entries[history.currentIndex + (action === "back" ? -1 : 1)];
         if (!entry) {
@@ -1162,24 +1224,7 @@ function createSessionNavigation(graph: SessionActions) {
       // Document events caused by this navigation replace the input owner, not
       // this protocol receipt. Authority/scope revocation still cancels it.
       set(checkNavigation$, gate, lifetime);
-      if (isRecord(result) && result.errorText) {
-        throw new NativeNavigationFault(result.errorText);
-      }
-      if (typeof action === "string") {
-        return { kind: "ack" };
-      }
-      if (!isRecord(result) || typeof result.frameId !== "string") {
-        throw new CdpFault("protocol", "The navigation receipt is invalid.");
-      }
-      const identity = {
-        frameId: result.frameId,
-        ...(typeof result.loaderId === "string"
-          ? { loaderId: result.loaderId }
-          : {}),
-      };
-      return result.isDownload === true
-        ? { kind: "download", ...identity }
-        : { kind: "ack", ...identity };
+      return navigationReceipt(navigation.scope, action, result);
     },
   );
 
@@ -1268,7 +1313,7 @@ export function createInputSession(
     ...readiness,
     ...createSessionEvents(actions),
     ...createSessionPointer(observed),
-    ...createSessionComposition(observed),
+    ...createSessionComposition(actions),
     ...createSessionKeyboard(observed),
     ...createSessionNavigation(actions),
   };

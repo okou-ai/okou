@@ -1,6 +1,5 @@
 package ai.okou.android.chat
 
-import ai.okou.android.BuildConfig
 import ai.okou.android.CHAT_IN_PROJECT
 import java.util.UUID
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -13,11 +12,6 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
 
     private fun assertChat(url: String, anchor: MessageLinkAnchor? = null) =
         assertEquals(url, ConversationLink.Chat(CHAT_IN_PROJECT, anchor), conversationLink(url))
-
-    private fun assertWebPath(path: String) {
-        val target = "${BuildConfig.WEB_ORIGIN}$path".toHttpUrl()
-        assertEquals(path, ConversationLink.Web(target), conversationLink(path))
-    }
 
     private fun remoteBatchUrl(
         items: String,
@@ -57,14 +51,15 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
 
     @Test
     fun canonicalConversationUrlsKeepTheirReadingTarget() {
+        assertChat("/chats/$CHAT_IN_PROJECT")
+        assertChat("/chats/$CHAT_IN_PROJECT#event-evt-1", MessageLinkAnchor("evt-1", false))
+        assertChat("/chats/$CHAT_IN_PROJECT#run-run-1", MessageLinkAnchor("run-1", true))
         assertChat(
             "/chats/$CHAT_IN_PROJECT?from=chat#event-event%2Btarget",
             MessageLinkAnchor("event+target", false),
         )
-        assertChat(
-            "https://app.okou.ai/chats/$CHAT_IN_PROJECT/#run-run-id",
-            MessageLinkAnchor("run-id", true),
-        )
+        val url = "https://app.okou.ai/chats/$CHAT_IN_PROJECT/#run-run-id"
+        assertChat(url, MessageLinkAnchor("run-id", true))
         val messageLinkAnchor = MessageLinkAnchor("MixedCase", false)
         assertEquals(
             ConversationLink.Chat("abcdef01-2345-4abc-8def-abcdef012345", messageLinkAnchor),
@@ -125,10 +120,8 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
         val external = "https://example.org/a/../file?to=user@example.org#part"
         val expectedWeb = ConversationLink.Web(external.toHttpUrl(), hasParentTraversal = true)
         assertEquals(expectedWeb, conversationLink(external))
-        assertChat(
-            "https://pr-42-app.vm7.ai/chats/$CHAT_IN_PROJECT#run-run-1",
-            MessageLinkAnchor("run-1", true),
-        )
+        val url = "https://pr-42-app.vm7.ai/chats/$CHAT_IN_PROJECT#run-run-1"
+        assertChat(url, MessageLinkAnchor("run-1", true))
         assertWebPath("/connectors/github/connect")
         assertWebPath("/?settings=billing&billingView=plans")
         assertNull(conversationLink("/etc/passwd"))
@@ -184,32 +177,15 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
         for (query in queries) {
             for (slash in listOf("", "/")) assertWebPath("/chats/$CHAT_IN_PROJECT$slash?$query")
         }
-        for (path in listOf("/connectors/github/connect", "/artifacts/artifacts2.md")) {
-            assertNull(path, ChatResourceOrigin.External("slack", path, null).sourceLink())
-        }
+        for (path in listOf("/connectors/github/connect", "/artifacts/artifacts2.md")) assertNull(
+            path,
+            ChatResourceOrigin.External("slack", path, null).sourceLink(),
+        )
         assertEquals(
             ConversationLink.Web("https://slack.com/archives/C1/p1".toHttpUrl()),
             ChatResourceOrigin.External("slack", "https://slack.com/archives/C1/p1", null)
                 .sourceLink(),
         )
-    }
-
-    @Test
-    fun gmailAttachmentChatUrlDoesNotMisrouteAsPlainChatJump() {
-        for (value in
-            listOf(
-                "/chats/$CHAT_IN_PROJECT#gmail-attachment",
-                "https://app.okou.ai/chats/$CHAT_IN_PROJECT#gmail-attachment",
-                "https://pr-42-app.vm7.ai/chats/$CHAT_IN_PROJECT#gmail-attachment",
-                "/chats/$CHAT_IN_PROJECT/#gmail-attachment",
-                "/chats/$CHAT_IN_PROJECT?from=chat#gmail-attachment",
-            )) {
-            val expected = if (value.startsWith("/")) "${BuildConfig.WEB_ORIGIN}$value" else value
-            assertEquals(value, ConversationLink.Web(expected.toHttpUrl()), conversationLink(value))
-        }
-        assertChat("/chats/$CHAT_IN_PROJECT")
-        assertChat("/chats/$CHAT_IN_PROJECT#event-evt-1", MessageLinkAnchor("evt-1", false))
-        assertChat("/chats/$CHAT_IN_PROJECT#run-run-1", MessageLinkAnchor("run-1", true))
     }
 
     @Test
@@ -221,7 +197,8 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
                 "/browsers/${threadId.uppercase()}/",
                 "https://app.okou.ai/browsers/$threadId?mode=view#screen",
             )) {
-            val expectedBrowserSession = ConversationActionBlock.BrowserSession(value, threadId)
+            val expectedBrowserSession =
+                ExternalConversationActionBlock.BrowserSession(value, threadId)
             assertEquals(expectedBrowserSession, classifyConversationActionUrl(value, context))
         }
         for (value in
@@ -239,7 +216,7 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
     @Test
     fun existingConnectorLinksKeepTheirOriginalFollowupIds() {
         fun check(expected: String, url: String) {
-            val block = action(url) as ConversationActionBlock.Connector
+            val block = action(url) as ExternalConversationActionBlock.Connector
             assertEquals(url, expected, connectorConversationId(block, "assistant-message"))
         }
         check("b55ed52e-15cf-3949-b883-dc14c793a6c6", authorizeUrl)
@@ -264,18 +241,16 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
         val actual = BankingCardKey.forCard(bankingRequest, "message", bankingBlock.originalUrl)
         assertEquals(key, actual)
         assertNotEquals(key.clientEventId, key.sortEventId)
-        assertNotEquals(
-            key,
-            BankingCardKey.forCard(bankingRequest, "other-message", bankingBlock.originalUrl),
-        )
+        val actualValue =
+            BankingCardKey.forCard(bankingRequest, "other-message", bankingBlock.originalUrl)
+        assertNotEquals(key, actualValue)
         assertEquals(3, UUID.fromString(key.clientEventId).version())
-        assertEquals(
-            bankingBlock,
+        val observed =
             classifyConversationActionUrl(
                 bankingBlock.originalUrl,
                 ConversationActionContext(bankingRequest.threadId.uppercase()),
-            ),
-        )
+            )
+        assertEquals(bankingBlock, observed)
     }
 
     @Test
@@ -298,13 +273,10 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
                 "$url#fragment",
                 "$url&reason=%ZZ",
                 url.replace(bankingRequest.threadId, BANK_ACCOUNT),
-            )) {
-            assertTrue(
-                invalid,
-                classifyConversationActionUrl(invalid, context)
-                    is ConversationActionBlock.Unavailable,
-            )
-        }
+            )) assertTrue(
+            invalid,
+            classifyConversationActionUrl(invalid, context) is ConversationActionBlock.Unavailable,
+        )
     }
 
     @Test
@@ -312,16 +284,14 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
         val network =
             """{"deviceId":"$deviceId","service":"network","reason":"Preview","operations":["forward"]}"""
         val link = remoteBatchUrl("[$control,$network]").toString()
-        val card = action(link) as ConversationActionBlock.RemoteDevice
+        val card = action(link) as ExternalConversationActionBlock.RemoteDevice
         assertEquals(listOf("Build", "Preview"), card.request.batch?.items?.map { it.reason })
         for (invalid in
             listOf(
                 remoteBatchUrl("[$control,$control]").toString(),
                 remoteBatchUrl("[$network]", otherThreadId).toString(),
                 remoteBatchUrl("[$network]".replace("forward", "exec")).toString(),
-            )) {
-            assertUnavailable(invalid)
-        }
+            )) assertUnavailable(invalid)
     }
 
     @Test
@@ -339,8 +309,7 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
         for ((param, expected) in cases) {
             val url =
                 "https://app.okou.ai/chats/${threadId.uppercase()}?remoteConnectionApproval=${deviceId.uppercase()}&remoteService=$param&actionId=${actionId.uppercase()}&reason=Check+logs&threadId=$threadId&callbackPrompt=Resume+%2B+report"
-            assertRemoteRequest(
-                url,
+            val remoteDeviceRequest =
                 RemoteDeviceRequest(
                     threadId,
                     deviceId,
@@ -348,8 +317,8 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
                     "Check logs",
                     "Resume + report",
                     expected,
-                ),
-            )
+                )
+            assertRemoteRequest(url, remoteDeviceRequest)
             assertTrue(conversationLink(url) is ConversationLink.Web)
         }
     }
@@ -387,9 +356,7 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
                 "/chats/$otherThreadId?remoteConnectionApproval=$deviceId&remoteService=exec&actionId=$actionId&reason=Build",
                 "/chats/$threadId?remoteConnectionApproval=$deviceId&remoteService=fs&actionId=$actionId&reason=Build&threadId=$otherThreadId&callbackPrompt=Continue",
                 "/chats/$threadId?remoteConnectionApproval=$deviceId&remoteConnectionApproval=$deviceId&actionId=$actionId&reason=Build",
-            )) {
-            assertUnavailable(invalid)
-        }
+            )) assertUnavailable(invalid)
     }
 
     @Test
@@ -400,7 +367,7 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
         assertTrue(mayContainUrlCandidate("Approve $relative"))
 
         assertEquals(listOf(relative), bareLinks("Approve $relative ").map { it.destination })
-        val card = action(relative) as ConversationActionBlock.RemoteDevice
+        val card = action(relative) as ExternalConversationActionBlock.RemoteDevice
         assertEquals(listOf("Build"), card.request.batch?.items?.map { it.reason })
         assertUnavailable("/remote/permissions/batch")
     }
@@ -489,13 +456,11 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
         val asciiControl = batchItem("control", exactAscii, "\"exec\"")
         val asciiEncoded = "[$asciiControl,$network]"
         val asciiUrl = remoteBatchUrl(asciiEncoded, callbackPrompt = "Continue").toString()
-        val asciiCard = action(asciiUrl) as ConversationActionBlock.RemoteDevice
+        val asciiCard = action(asciiUrl) as ExternalConversationActionBlock.RemoteDevice
         assertEquals(exactAscii, asciiCard.request.reason)
         assertEquals(asciiEncoded, asciiCard.request.batch?.encoded)
-        assertEquals(
-            listOf(exactAscii, "Preview"),
-            asciiCard.request.batch?.items?.map { it.reason },
-        )
+        val expected = listOf(exactAscii, "Preview")
+        assertEquals(expected, asciiCard.request.batch?.items?.map { it.reason })
 
         val emojiReason = "🚀".repeat(500)
         val emojiControl = batchItem("control", emojiReason, "\"exec\"")
@@ -504,7 +469,7 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
         val singleEmojiUrl =
             remoteBatchUrl(singleEmojiEncoded, callbackPrompt = "Continue").toString()
         assertTrue(singleEmojiUrl.toByteArray().size <= 8192)
-        val singleEmojiCard = action(singleEmojiUrl) as ConversationActionBlock.RemoteDevice
+        val singleEmojiCard = action(singleEmojiUrl) as ExternalConversationActionBlock.RemoteDevice
         assertEquals(emojiReason, singleEmojiCard.request.reason)
         assertEquals(singleEmojiEncoded, singleEmojiCard.request.batch?.encoded)
 

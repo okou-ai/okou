@@ -35,14 +35,10 @@
     <string name="browser_input_no_selection">未選擇</string>
     <string name="browser_input_color_choice">將顏色設為 %1$s</string>
     <string name="browser_input_confirm_current">確認目前的值</string>
-    <string name="browser_input_clear">清除</string>
     <string name="browser_input_file_limits">最多 %1$d 個檔案，總大小不得超過 10 MiB</string>
     <string name="browser_input_no_files">未選擇檔案</string>
     <string name="browser_input_choose_files">選擇多個檔案</string>
     <string name="browser_input_keep_files">保留網站上的檔案</string>
-    <string name="browser_input_choose_date">選擇日期</string>
-    <string name="browser_input_choose_time">選擇時間</string>
-    <string name="browser_input_picker_confirm">確定</string>
     <string name="browser_input_website">網站</string>
     <string name="browser_input_private_note">內容會直接填入瀏覽器表單，不會傳送到聊天。</string>
     <string name="browser_input_requested">需要填寫的內容</string>

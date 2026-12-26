@@ -11,9 +11,13 @@ import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.ConversationMermaidRenderer
 import ai.okou.android.chat.ConversationSharingModel
+import ai.okou.android.chat.LocalComposerVoicePlayback
+import ai.okou.android.chat.LocalConversationVoicePlayback
 import ai.okou.android.chat.LocalVoicePlayback
 import ai.okou.android.chat.ProjectExpansionModel
 import ai.okou.android.chat.RunControlsModel
+import ai.okou.android.chat.UnboundComposerVoicePlayback
+import ai.okou.android.chat.UnboundConversationVoicePlayback
 import ai.okou.android.chat.VoicePlayback
 import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.chat.WorkspaceSearchModel
@@ -108,7 +112,7 @@ internal data class OkouAppHost(
             scroll: ScrollState,
             open: (SettingsDestination) -> Unit,
             close: () -> Unit,
-            openChat: (String) -> Boolean,
+            openChat: suspend (String) -> String?,
         ) -> Unit,
     val workspaceAvatar: @Composable (() -> Unit)? = null,
     val startupRecovery: @Composable (() -> Unit)? = null,
@@ -244,6 +248,8 @@ internal fun OkouApp(
         }
     CompositionLocalProvider(
         LocalVoicePlayback provides voicePlayback,
+        LocalComposerVoicePlayback provides (voicePlayback ?: UnboundComposerVoicePlayback),
+        LocalConversationVoicePlayback provides (voicePlayback ?: UnboundConversationVoicePlayback),
         LocalSystemTimeFormatRevision provides timeFormatRevision,
     ) {
         WorkspaceDerivedStateHost(state) {

@@ -2,8 +2,7 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.*
 import android.graphics.Bitmap
-import android.view.View
-import android.view.ViewGroup
+import android.view.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.material3.*
@@ -52,13 +51,11 @@ class ImageViewerPagerContainmentTest {
             node.config.getOrNull(SemanticsActions.CustomActions)?.any { it.label == label } == true
         }
 
-    private fun findPresentationWebView(view: View): PresentationWebView? {
-        if (view is PresentationWebView) return view
+    private fun findHostedWebView(view: View): HostedArtifactWebView? {
+        if (view is HostedArtifactWebView) return view
         if (view is ViewGroup) {
-            for (i in 0 until view.childCount) {
-                findPresentationWebView(view.getChildAt(i))?.let {
-                    return it
-                }
+            for (i in 0 until view.childCount) findHostedWebView(view.getChildAt(i))?.let {
+                return it
             }
         }
         return null
@@ -91,11 +88,11 @@ class ImageViewerPagerContainmentTest {
                         val pagingFocus =
                             ViewerPagingFocus(actions = pagingActions, focusForPaging = active)
                         if (index == 0 && page0PresentationUrl != null) {
-                            PresentationViewerPage(
+                            HostedWebViewerPage(
                                 source =
-                                    MediaPresentationSource(
-                                        presentation =
-                                            HostedPresentation(
+                                    MediaHostedWebSource(
+                                        document =
+                                            HostedWebDocument(
                                                 page0PresentationUrl.toHttpUrl(),
                                                 remainingRetries = 0,
                                             ),
@@ -122,13 +119,11 @@ class ImageViewerPagerContainmentTest {
                 }
             }
         }
-        if (platformScale != null) {
+        if (platformScale != null)
             CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
                 body()
             }
-        } else {
-            body()
-        }
+        else body()
     }
 
     @Test
@@ -230,9 +225,8 @@ class ImageViewerPagerContainmentTest {
         val pager = PagerState(currentPage = 0) { 2 }
         val firstBitmap = testBitmap()
         val secondBitmap = testBitmap()
-        val scale = mutableFloatStateOf(0f)
 
-        renderImagePager(pager, platformScale = scale) { index ->
+        renderImagePager(pager, platformScale = mutableFloatStateOf(0f)) { index ->
             if (index == 0) firstBitmap to "Photo 1" else secondBitmap to "Photo 2"
         }
 
@@ -253,9 +247,7 @@ class ImageViewerPagerContainmentTest {
             compose.onAllNodes(first and fitAction).fetchSemanticsNodes().isEmpty()
         }
 
-        compose.onNodeWithTag("image_viewer_pager").performKeyInput {
-            pressKey(Key.DirectionRight)
-        }
+        compose.onNodeWithTag("image_viewer_pager").performKeyInput { pressKey(Key.DirectionRight) }
         compose.waitForIdle()
         assertEquals(1, pager.currentPage)
         compose
@@ -270,21 +262,17 @@ class ImageViewerPagerContainmentTest {
         val secondBitmap = testBitmap()
         lateinit var rootView: View
 
-        renderImagePager(
-            pager,
-            page0PresentationUrl = "https://slides.example.test/deck",
-            onRootView = { rootView = it },
-        ) {
+        val url = "https://slides.example.test/deck"
+        renderImagePager(pager, page0PresentationUrl = url, onRootView = { rootView = it }) {
             secondBitmap to "Photo 2"
         }
 
         compose.waitForIdle()
-        val webView = compose.runOnIdle { findPresentationWebView(rootView) }
-        assertNotNull("Expected PresentationWebView to mount on active page 0", webView)
+        val webView = compose.runOnIdle { findHostedWebView(rootView) }
+        assertNotNull("Expected HostedArtifactWebView to mount on active page 0", webView)
         val view = checkNotNull(webView)
         val childView = compose.runOnIdle {
-            assertTrue(view.isFocusable)
-            assertTrue(view.isFocusableInTouchMode)
+            assertAllTrue(view.isFocusable, view.isFocusableInTouchMode)
             assertEquals(ViewGroup.FOCUS_BEFORE_DESCENDANTS, view.descendantFocusability)
             View(view.context)
                 .apply {
@@ -304,8 +292,7 @@ class ImageViewerPagerContainmentTest {
         compose.runOnIdle {
             assertFalse(childView.hasFocus())
             assertFalse(view.hasFocus())
-            assertFalse(view.isFocusable)
-            assertFalse(view.isFocusableInTouchMode)
+            assertAllFalse(view.isFocusable, view.isFocusableInTouchMode)
             assertEquals(ViewGroup.FOCUS_BLOCK_DESCENDANTS, view.descendantFocusability)
             assertFalse(childView.requestFocus())
             assertFalse(view.hasFocus())
@@ -315,8 +302,7 @@ class ImageViewerPagerContainmentTest {
         compose.runOnIdle { runBlocking { pager.scrollToPage(0) } }
         compose.waitForIdle()
         compose.runOnIdle {
-            assertTrue(view.isFocusable)
-            assertTrue(view.isFocusableInTouchMode)
+            assertAllTrue(view.isFocusable, view.isFocusableInTouchMode)
             assertEquals(ViewGroup.FOCUS_BEFORE_DESCENDANTS, view.descendantFocusability)
             assertTrue(childView.requestFocus())
             assertTrue(view.hasFocus())

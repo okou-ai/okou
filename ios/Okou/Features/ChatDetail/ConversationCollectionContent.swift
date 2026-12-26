@@ -17,13 +17,23 @@ struct ConversationContentInput<Content: View> {
   let canPrefetch: Bool
 }
 
+private struct MessageHeightReader: View, Sendable {
+  let didChange: @MainActor (CGFloat) -> Void
+
+  var body: some View {
+    Color.clear.onGeometryChange(for: CGFloat.self, of: \.size.height) { height in
+      didChange(height)
+    }
+  }
+}
+
 /// Bounded rendered trees and their original prefetch Task belong to this native control.
 @MainActor
 final class ConversationCollectionContent<Content: View> {
   func isPresentedMarker(_ marker: ConversationRowMarker) -> Bool {
     guard let input = input() else { return false }
     let collection = input.collection
-    guard input.displayedWidth == collection.bounds.width,
+    guard input.displayedWidth == collection.conversationRowWidth,
       input.displayedCategory == input.traits.preferredContentSizeCategory
     else { return false }
     guard let index = input.dataSource.indexPath(for: marker.messageID),
@@ -135,20 +145,18 @@ final class ConversationCollectionContent<Content: View> {
   ) -> some UIContentConfiguration {
     let content = source.content(row, source.anchor)
     let scrollActivity = scrollActivity
+    let heightReader = MessageHeightReader { [weak self] height in
+      observation.height = height
+      guard observation.cell?.representedRowID == row.id else { return }
+      self?.didObserveHeight(height, measurement)
+    }
     return UIHostingConfiguration {
       content
         .id(row.id)
-        .frame(width: measurement.width, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
-        .backgroundPreferenceValue(MessagePreparationPending.self) { [weak self] pending in
-          if !pending {
-            Color.clear
-              .onGeometryChange(for: CGFloat.self, of: \.size.height) { [weak self] height in
-                observation.height = height
-                guard observation.cell?.representedRowID == row.id else { return }
-                self?.didObserveHeight(height, measurement)
-              }
-          }
+        // SwiftUI can evaluate this preference on its asynchronous display thread.
+        .backgroundPreferenceValue(MessagePreparationPending.self) { @Sendable pending in
+          if !pending { heightReader }
         }
         .frame(height: measurement.height, alignment: .topLeading)
         .environment(\.okouAvatarScrollActivity, scrollActivity)

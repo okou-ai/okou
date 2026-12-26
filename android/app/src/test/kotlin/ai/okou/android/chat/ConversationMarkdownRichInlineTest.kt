@@ -1,8 +1,7 @@
 package ai.okou.android.chat
 
 import java.util.Locale
-import org.commonmark.node.HtmlInline
-import org.commonmark.node.Node
+import org.commonmark.node.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -23,10 +22,8 @@ class ConversationMarkdownRichInlineTest {
             "First<br>second<br/>third<BR />fourth.\n\n" +
                 "| Name |\n| --- |\n| Top<br>Bottom |\n\n" +
                 "Code: `<br>`\n\n```html\n<br>\n```"
-        assertCopy(
-            "First\nsecond\nthird\nfourth.\n\nName\nTop Bottom\n\nCode: <br>\n\n<br>",
-            source,
-        )
+        val expected = "First\nsecond\nthird\nfourth.\n\nName\nTop Bottom\n\nCode: <br>\n\n<br>"
+        assertCopy(expected, source)
         assertCopy("\n", "<br />")
         assertCopy("Trailing\n", "Trailing<br>")
         assertCopy("One\ntwo\nthree", "One<br>\ntwo\n<br/>\nthree")
@@ -46,9 +43,7 @@ class ConversationMarkdownRichInlineTest {
                 "Intro\n\n<br>\nHello **world**" to "\nHello world",
                 "- <br>\n  Hello **world**" to "\nHello world",
                 "> <br>\n> Hello **world**" to "\nHello world",
-            )) {
-            assertEquals(markdown, expected, passages(markdown).last().text)
-        }
+            )) assertEquals(markdown, expected, passages(markdown).last().text)
     }
 
     @Test
@@ -62,9 +57,7 @@ class ConversationMarkdownRichInlineTest {
                 "\\<br>\n**example**" to "<br> example",
                 "<br class=x>\n**literal**" to "<br class=x>\n**literal**",
                 "<div>\n<br>\n**literal**\n</div>" to "<div>\n<br>\n**literal**\n</div>",
-            )) {
-            assertEquals(source, visible, conversationMarkdownForCopy(source, "Image"))
-        }
+            )) assertEquals(source, visible, conversationMarkdownForCopy(source, "Image"))
     }
 
     @Test
@@ -170,9 +163,7 @@ class ConversationMarkdownRichInlineTest {
                 "mailto:user@example.org#fragment",
                 "mailto:alice%0Abcc@example.org",
                 "mailto:user@example.org?subject=%ZZ",
-            )) {
-            assertNull(invalid, conversationLink(invalid))
-        }
+            )) assertNull(invalid, conversationLink(invalid))
         assertNull(conversationLink("www.example.org"))
     }
 
@@ -187,10 +178,9 @@ class ConversationMarkdownRichInlineTest {
         val expectedList = listOf("WWW.example.org/release", "www.under_score.example.org")
         assertEquals(expectedList, nodes.map { it.raw })
         assertEquals(nodes.map { "https://${it.raw}" }, nodes.map { it.destination })
-        assertCopy(
-            "Site WWW.example.org/release; www.under_score.example.org, www.foo, and www.foo.",
-            source,
-        )
+        val expected =
+            "Site WWW.example.org/release; www.under_score.example.org, www.foo, and www.foo."
+        assertCopy(expected, source)
     }
 
     @Test

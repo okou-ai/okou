@@ -85,9 +85,8 @@ class WorkspaceFeedbackTimingTest : CoreUiActivityFixture() {
                 outcome = snackbar.showFeedbackAction("New chat created", "Open")
             }
             LaunchedEffect(snackbar) { snackbar.showFeedbackResult("Copied") }
-            if (fail.value) {
+            if (fail.value)
                 LaunchedEffect(snackbar) { snackbar.showFeedbackFailure("Could not switch") }
-            }
         }
         val open = compose.onNodeWithText("Open").assertIsDisplayed()
         val copied = compose.onNodeWithText("Copied")
@@ -122,12 +121,11 @@ class WorkspaceFeedbackTimingTest : CoreUiActivityFixture() {
                             }
                         },
                     ),
-                result = {
-                    result.value?.let { receipt ->
-                        PaneFeedbackResult(snackbar, receipt, receipt.value) { result.value = null }
-                    }
-                },
-            )
+            ) {
+                result.value?.let { receipt ->
+                    PaneFeedbackResult(snackbar, receipt, receipt.value) { result.value = null }
+                }
+            }
         }
         val copied = compose.onNodeWithText("Copied").assertIsDisplayed()
         compose.runOnIdle { error.value = FeedbackReceipt("Could not refresh") }
@@ -232,14 +230,13 @@ class WorkspaceFeedbackTimingTest : CoreUiActivityFixture() {
         val scale = mutableFloatStateOf(1f)
         val longMessage = "Could not refresh this workspace.\nCheck your connection.\nTry again."
         val shortMessage = "Saved"
-        val content =
-            mutableStateOf(
-                ChatFeedbackContent(longMessage, "Undo", enabled = true, showDismiss = true),
-            )
+        val chatFeedbackContent =
+            ChatFeedbackContent(longMessage, "Undo", enabled = true, showDismiss = true)
+        val content = mutableStateOf(chatFeedbackContent)
         compose.setContent {
             OkouTheme {
                 CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                    Box(Modifier.fillMaxSize(), Alignment.BottomCenter) {
                         WorkspaceFeedbackHost(
                             snackbar,
                             Modifier,
@@ -274,30 +271,25 @@ class WorkspaceFeedbackTimingTest : CoreUiActivityFixture() {
                 phase: String,
                 requireNonNegativeTop: Boolean = false,
             ): List<Dp> {
-                compose.runOnIdle { content.value = content.value.copy(message = message) }
-                compose.waitForIdle()
+                compose.updateAndSettle { content.value = content.value.copy(message = message) }
                 val offsets = mutableListOf<Dp>()
                 return buildList {
                     repeat(6) {
-                        compose.mainClock.advanceTimeByFrame()
-                        compose.waitForIdle()
+                        compose.drawFrame()
                         val bounds = surface.bounds()
                         add(bounds.bottom - bounds.top)
-                        assertTrue(
-                            "Snackbar bottom should remain anchored while $phase: $restingBottom vs ${bounds.bottom}",
-                            abs(restingBottom.value - bounds.bottom.value) <= 1f,
-                        )
+                        val reason =
+                            "Snackbar bottom should remain anchored while $phase: $restingBottom vs ${bounds.bottom}"
+                        assertTrue(reason, abs(restingBottom.value - bounds.bottom.value) <= 1f)
                         val offset = textNode.bounds().top - bounds.top
-                        assertTrue(
-                            "Message should not move above the surface while $phase: saw $offset",
-                            !requireNonNegativeTop || offset >= 0.dp,
-                        )
+                        val failureMessage =
+                            "Message should not move above the surface while $phase: saw $offset"
+                        assertTrue(failureMessage, !requireNonNegativeTop || offset >= 0.dp)
                         offsets += offset
                     }
                 }
                     .also {
-                        compose.mainClock.advanceTimeBy(300)
-                        compose.waitForIdle()
+                        compose.advanceAndSettle(300)
                         val settled = surface.bounds()
                         val endTopOffset = textNode.bounds().top - settled.top
                         val low = minOf(startTopOffset, endTopOffset).value - 2f
@@ -341,25 +333,14 @@ class WorkspaceFeedbackTimingTest : CoreUiActivityFixture() {
                 val paneFocus = remember { FocusRequester() }
                 OkouTheme {
                     Column {
-                        Button(
-                            onClick = {},
-                            modifier = Modifier.focusRequester(paneFocus).testTag("pane_target"),
-                        ) {
-                            Text("Pane")
+                        val modifier = Modifier.focusRequester(paneFocus).testTag("pane_target")
+                        Button({}, modifier) { Text("Pane") }
+                        if (includeOtherTarget)
+                            Button({}, Modifier.testTag("other_target")) { Text("Other") }
+                        WorkspaceFeedbackHost(snackbar, Modifier) { threadId ->
+                            restored += threadId
+                            paneFocus.requestFocus()
                         }
-                        if (includeOtherTarget) {
-                            Button(onClick = {}, modifier = Modifier.testTag("other_target")) {
-                                Text("Other")
-                            }
-                        }
-                        WorkspaceFeedbackHost(
-                            snackbar,
-                            Modifier,
-                            restorePaneFocus = { threadId ->
-                                restored += threadId
-                                paneFocus.requestFocus()
-                            },
-                        )
                     }
                 }
                 LaunchedEffect(snackbar) { snackbar.showSnackbar(undoSnackbar("thread-1")) }

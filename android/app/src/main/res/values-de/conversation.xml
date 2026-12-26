@@ -44,14 +44,11 @@
     </plurals>
     <string name="conversation_link_unavailable">Dieser Unterhaltungslink ist nicht verfügbar</string>
     <string name="conversation_feedback_suggestion">Vorschlag</string>
-    <string name="conversation_feedback_email_draft">einem E-Mail-Entwurf</string>
-    <string name="conversation_feedback_sent_email">einer gesendeten E-Mail</string>
     <string name="conversation_feedback_reply_one">Aus Ihrer Antwort zitiert</string>
     <plurals name="conversation_feedback_reply_many">
         <item quantity="one">%1$d Teil Ihrer Antwort zitiert</item>
         <item quantity="other">%1$d Teile Ihrer Antwort zitiert</item>
     </plurals>
-    <string name="conversation_feedback_source_one">Aus %1$s zitiert</string>
     <plurals name="conversation_feedback_source_many">
         <item quantity="one">%1$d Teil aus %2$s zitiert</item>
         <item quantity="other">%1$d Teile aus %2$s zitiert</item>
@@ -63,12 +60,6 @@
     </plurals>
     <string name="conversation_selection_quote">Zitieren</string>
     <string name="conversation_selection_fork">Verzweigen</string>
-    <string name="composer_quote_note_hint">Frage oder Kommentar zu diesem Zitat</string>
-    <string name="composer_quote_remove">Zitat entfernen</string>
-    <plurals name="composer_quote_count">
-        <item quantity="one">%1$d Zitat</item>
-        <item quantity="other">%1$d Zitate</item>
-    </plurals>
     <string name="response_feedback_good">Gute Antwort</string>
     <string name="response_feedback_bad">Schlechte Antwort</string>
     <string name="response_feedback_title">Was könnte besser sein?</string>

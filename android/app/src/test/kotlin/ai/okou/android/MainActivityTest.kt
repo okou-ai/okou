@@ -29,20 +29,19 @@ internal class MainActivityTest : MainActivityComposeFixture {
     fun settingsOnlyShowTheActiveAccountAndSignOutRequiresConfirmation() {
         val app = compose.activity.application as TestOkouApplication
         val auth = app.authentication as TestAuthentication
-        compose.runOnIdle { auth.account.value = NativeAccount("other-user", "other@okou.test") }
+        onIdle { auth.account.value = NativeAccount("other-user", "other@okou.test") }
         compose.openChatListSettings()
         text("Account and security").performScrollTo()
         assertMissing("other@okou.test")
         val email = "account@example.com"
         compose.runOnIdle { auth.account.value = NativeAccount("user-a", email) }
-        assertEquals(
-            1,
+        val actual =
             compose
                 .onAllNodesWithText(email, useUnmergedTree = true)[0]
                 .scrollAndAssertDisplayed()
                 .textLayoutResult()
-                .lineCount,
-        )
+                .lineCount
+        assertEquals(1, actual)
         // Sign out is on the Settings home page, in the destructive colour, as on iOS.
         text("Appearance").assertExists()
         val signOut = text("Sign out")
@@ -51,11 +50,9 @@ internal class MainActivityTest : MainActivityComposeFixture {
         val destructive = resolvePalette(OkouColorPalette.DEFAULT, dark = false).error
         val actualColor = unmergedText("Sign out").textLayoutResult().layoutInput.style.color
         assertEquals(destructive, actualColor)
-        signOut.performClick()
-        text("Sign out of Okou?").assertIsDisplayed()
-        text("Cancel").performClick()
-        signOut.assertIsFocused()
-        compose.runOnIdle { assertTrue(auth.state.value.session?.active == true) }
+        signOut.clickAndExpect { text("Sign out of Okou?").assertIsDisplayed() }
+        text("Cancel").clickAndExpect { signOut.assertIsFocused() }
+        onIdle { assertTrue(auth.state.value.session?.active == true) }
     }
 
     @Test
@@ -86,9 +83,7 @@ internal class MainActivityTest : MainActivityComposeFixture {
         compose.runOnIdle { auth.state.value = AuthenticationState(failed = true) }
         text(app.getString(R.string.auth_unavailable)).assertIsDisplayed()
         assertMissing("Sign out")
-        compose.runOnIdle {
-            auth.initializeAction = { auth.state.value = testAuthenticationState() }
-        }
+        onIdle { auth.initializeAction = { auth.state.value = testAuthenticationState() } }
         text(app.getString(UiR.string.okou_retry)).performClick()
         compose.openChatListSettings()
         text("Account and security").scrollAndAssertDisplayed()
@@ -169,7 +164,7 @@ internal class MainActivityTest : MainActivityComposeFixture {
             val actual = LocaleManagerCompat.getApplicationLocales(compose.activity)[0]?.language
             assertEquals("ja", actual)
             assertEquals("en", LocaleManagerCompat.getSystemLocales(compose.activity)[0]?.language)
-            compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            onIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
             desc(compose.activity.getString(ChatListR.string.chat_list_title)).assertExists()
         } finally {
             compose.runOnUiThread { resetApplicationLocale() }

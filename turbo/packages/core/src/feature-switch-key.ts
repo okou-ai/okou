@@ -19,6 +19,7 @@ export enum FeatureSwitchKey {
   HolidayTemplates = "holidayTemplates",
   NewYear = "newyear",
   ComposerWebsiteCategories = "composerWebsiteCategories",
+  DesktopOnboarding = "desktopOnboarding",
   DesktopComputers = "desktopComputers",
   OkouChromeExtension = "okouChromeExtension",
   OkouAnimatedAvatar = "okouAnimatedAvatar",
@@ -62,6 +63,7 @@ export enum FeatureSwitchKey {
   ChatMediaQuote = "chatMediaQuote",
   ChatMediaGallery = "chatMediaGallery",
   ImagePanelThumbnails = "imagePanelThumbnails",
+  ImagePreviewMode = "imagePreviewMode",
   ChatRunActivity = "chatRunActivity",
   RunEstimate = "runEstimate",
 }

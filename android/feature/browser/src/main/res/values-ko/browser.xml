@@ -35,14 +35,10 @@
     <string name="browser_input_no_selection">선택 안 함</string>
     <string name="browser_input_color_choice">색상을 %1$s(으)로 설정</string>
     <string name="browser_input_confirm_current">현재 값 확인</string>
-    <string name="browser_input_clear">지우기</string>
     <string name="browser_input_file_limits">최대 파일 수: %1$d개 · 총 10 MiB</string>
     <string name="browser_input_no_files">선택한 파일 없음</string>
     <string name="browser_input_choose_files">파일 여러 개 선택</string>
     <string name="browser_input_keep_files">웹사이트 파일 유지</string>
-    <string name="browser_input_choose_date">날짜 선택</string>
-    <string name="browser_input_choose_time">시간 선택</string>
-    <string name="browser_input_picker_confirm">선택</string>
     <string name="browser_input_website">웹사이트</string>
     <string name="browser_input_private_note">입력한 값은 브라우저 양식에 바로 입력되며 채팅으로 전송되지 않습니다.</string>
     <string name="browser_input_requested">요청된 입력</string>

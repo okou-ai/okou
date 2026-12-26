@@ -520,16 +520,26 @@ describe("okou chat list command", () => {
       }),
     );
 
-    await chatCommand.parseAsync(["node", "cli", "list", "--unread", "--json"]);
+    await chatCommand.parseAsync([
+      "node",
+      "cli",
+      "list",
+      "--unread",
+      "--limit",
+      "all",
+      "--json",
+    ]);
     expect(requestCount).toBe(1);
     const output = JSON.parse(String(mockConsoleLog.mock.calls[0]?.[0])) as {
       readonly total: number;
+      readonly complete: boolean;
       readonly threads: readonly {
         readonly id: string;
         readonly unreadAt: string;
       }[];
     };
     expect(output.total).toBe(6);
+    expect(output.complete).toBe(true);
     expect(output.threads).toHaveLength(6);
     expect(output.threads[0]).toMatchObject({
       id: threads.at(-1)?.id,
@@ -687,13 +697,13 @@ describe("okou chat list command", () => {
   });
 
   it.each([
-    { count: 1, unreadComplete: true },
-    { count: 50, unreadComplete: true },
-    { count: 50, unreadComplete: false },
-    { count: 1, unreadComplete: undefined },
+    { count: 1, unreadComplete: true, limit: "all", complete: true },
+    { count: 50, unreadComplete: true, limit: "all", complete: true },
+    { count: 50, unreadComplete: false, limit: "all", complete: false },
+    { count: 2, unreadComplete: true, limit: "1", complete: false },
   ])(
-    "uses the Project unread window across pages ($count rows, complete=$unreadComplete)",
-    async ({ count, unreadComplete }) => {
+    "reports Project completeness across pages ($count rows, unreadComplete=$unreadComplete, limit=$limit)",
+    async ({ count, unreadComplete, limit, complete }) => {
       const { projectId, all } = mockProjectPages();
       const unread = all.slice(-count);
       server.use(
@@ -726,17 +736,20 @@ describe("okou chat list command", () => {
         projectId,
         "--unread",
         "--limit",
-        "all",
+        limit,
         "--json",
       ]);
       expect(
         JSON.parse(String(mockConsoleLog.mock.calls[0]?.[0])),
       ).toMatchObject({
         total: count,
-        complete: unreadComplete === true,
-        threads: [...unread].reverse().map((thread) => {
-          return { id: thread.id, unreadAt: thread.sortAt };
-        }),
+        complete,
+        threads: [...unread]
+          .reverse()
+          .slice(0, limit === "all" ? count : Number(limit))
+          .map((thread) => {
+            return { id: thread.id, unreadAt: thread.sortAt };
+          }),
       });
     },
   );

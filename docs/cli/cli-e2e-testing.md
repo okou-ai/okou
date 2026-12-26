@@ -160,12 +160,24 @@ the Playwright fixture suite. Personal subscription choices remain available in
 the isolated mocked native-harness profiles.
 
 Every retained Runner identity uses Pro to preserve billing and
-personal-subscription test prerequisites. Runner preparation creates fresh Clerk
-users and admin organizations, signs in, completes onboarding through
-the public API, creates a public usage-pack checkout, completes hosted Stripe
-payment, and verifies the resulting public entitlement before publishing tokens.
-Platform Vitest covers the video onboarding UI and checkout return flow.
-The deployed Playwright suite covers one chat send-and-reply happy path.
+personal-subscription test prerequisites. After creating fresh Clerk users
+and admin organizations, prepare all three sets of credentials concurrently.
+Use organization-scoped Clerk test sessions, complete onboarding through the
+public API and start a public usage-pack checkout. Create a real Stripe test
+subscription for that session's customer, line items and metadata. Deliver
+the signed paid invoice to the matching preview first. The listener can
+forward the same invoice, and the invoice handler deduplicates it. Wait for
+acknowledgement before delivering the signed checkout completion so the two
+handlers do not race to activate the subscription. Verify public entitlement
+and credits before publishing device-flow tokens.
+Keep browser installation and browser imports out of this job.
+
+The independent Playwright checkout test owns the browser journey. Sign in
+with a different account, submit the hosted Stripe test form, verify the
+return to the preview and wait for the public billing state to settle through
+provider webhooks. Do not inject events in this test. Keep chat and IME
+coverage in the chat smoke. Platform Vitest covers the video onboarding UI
+and checkout return flow.
 
 Clerk's configured Creator Role determines the role granted by `created_by`,
 as defined by its
@@ -221,14 +233,10 @@ directory growth, then explicitly adjust capacity or design resumable discovery.
 do not guarantee progress past that capacity limit. Do not delete skipped
 organizations or introduce blind retries to work around it.
 
-The single Playwright chat smoke owns its account; no unused global account is
-created. Failed checkouts report HTTP status, request ID, and Retry-After for
-runner account preparation, and the chat smoke retains a trace on failure.
-
-If sign-in fails during Runner credential preparation, CI retains
-`runner-e2e-sign-in-diagnostics` for one day, separately from payment diagnostics
-and credentials. This best-effort upload preserves the original test result.
-Credential generation and token upload still must succeed.
+Each Playwright test owns its account. The chat smoke retains a trace on
+failure. Hosted Checkout uses separate sign-in and payment diagnostics.
+Mask payment fields and omit Checkout URLs, session tokens and raw traces.
+Diagnostic failures must preserve the original test result.
 
 The Postmark permission refresh test signs in separately for each permission
 change. If sign-in fails, the shard's `e2e-runner-junit-<index>` artifact retains
@@ -266,7 +274,7 @@ unique canonical source-SHA meta declaration in the immutable bundled shell,
 not the expected artifact or request. Default and production entries omit it.
 The wrapper annotates the existing Response without consuming its body.
 
-Runner preparation carries the resolved artifact SHA as
+The browser checkout test receives the resolved app artifact SHA as
 `OKOU_EXPECTED_APP_BUILD_SHA`; failure reports retain its valid/missing/invalid
 classification separately from each eligible CDP document hop's observation.
 `requestId` plus `redirectHop` identify the hop. Observations are

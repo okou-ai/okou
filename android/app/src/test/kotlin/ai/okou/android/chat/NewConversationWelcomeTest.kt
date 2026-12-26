@@ -31,9 +31,10 @@ import org.robolectric.annotation.*
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class NewConversationWelcomeTest {
+internal class NewConversationWelcomeTest : ComposeRuleFixture {
     private val motion = TestMotionDurationScale()
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
+    @get:Rule
+    override val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
 
     @Test
     fun theGreetingUsesTheFirstNameWhenTheAccountHasOne() {
@@ -58,41 +59,20 @@ internal class NewConversationWelcomeTest {
         motion.scaleFactor = 0f
         compose.runWithManualClock {
             showGreeting { "Welcome back, Mia." }
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
+            nextFrameAndSettle()
 
-            val actual = compose.onAllNodesWithText("Welcome back, Mia.").fetchSemanticsNodes().size
-            assertEquals(1, actual)
+            compose.onAllNodesWithText("Welcome back, Mia.").assertCountEquals(1)
             val diagnostic = "Expected visible greeting pixels immediately under reduced motion"
-            assertTrue(diagnostic, nonWhitePixelCount(capturePixels("greeting-host")) > 200)
+            assertTrue(diagnostic, nonWhitePixelCount(greetingPixels()) > 200)
         }
     }
 
     @Test
     fun sharedEntranceStaggersWordsAndSettlesVisibly() = compose.runWithManualClock {
         showGreeting { "Hello brave new world" }
-        compose.mainClock.advanceTimeByFrame()
-        compose.waitForIdle()
-        val start = capturePixels("greeting-host")
-
-        compose.mainClock.advanceTimeBy(180L)
-        compose.waitForIdle()
-        val mid = capturePixels("greeting-host")
-
-        compose.mainClock.advanceTimeBy(1_200L)
-        compose.waitForIdle()
-        val settled = capturePixels("greeting-host")
-
-        val diagnostic = "Expected visible entrance progress during greeting stagger"
-        assertFalse(diagnostic, start.buffer.contentEquals(mid.buffer))
-        assertFalse(
-            "Expected greeting to continue settling after mid-entrance frame",
-            mid.buffer.contentEquals(settled.buffer),
-        )
+        val (start, settled) = checkEntrance("Hello brave new world", 1_200L)
         val failureMessage = "Expected settled greeting to render avatar and words"
         assertTrue(failureMessage, nonWhitePixelCount(settled) > nonWhitePixelCount(start) + 200)
-        val actual = compose.onAllNodesWithText("Hello brave new world").fetchSemanticsNodes().size
-        assertEquals(1, actual)
     }
 
     @Test
@@ -100,22 +80,14 @@ internal class NewConversationWelcomeTest {
         var tagline by mutableStateOf("Welcome back.")
         compose.runWithManualClock {
             showGreeting { tagline }
-            compose.mainClock.advanceTimeBy(200L)
-            compose.waitForIdle()
+            advanceAndSettle(200L)
 
-            compose.runOnIdle { tagline = "What are we working on, Mia?" }
-            compose.mainClock.advanceTimeBy(1_100L)
-            compose.waitForIdle()
+            onIdle { tagline = "What are we working on, Mia?" }
+            advanceAndSettle(1_100L)
 
-            assertEquals(
-                1,
-                compose
-                    .onAllNodesWithText("What are we working on, Mia?")
-                    .fetchSemanticsNodes()
-                    .size,
-            )
+            compose.onAllNodesWithText("What are we working on, Mia?").assertCountEquals(1)
             val diagnostic = "Expected extended tagline to finish settling cleanly"
-            assertTrue(diagnostic, nonWhitePixelCount(capturePixels("greeting-host")) > 200)
+            assertTrue(diagnostic, nonWhitePixelCount(greetingPixels()) > 200)
         }
     }
 
@@ -181,8 +153,7 @@ internal class NewConversationWelcomeTest {
         assertEquals(OkouMotion.greetingWordStepMillis, greetingStepMillis(6))
         assertEquals(OkouMotion.greetingWordStepMillis, greetingStepMillis(8))
         val tenStep = greetingStepMillis(10)
-        assertTrue(tenStep < OkouMotion.greetingWordStepMillis)
-        assertTrue(tenStep * 10 <= 560)
+        assertAllTrue(tenStep < OkouMotion.greetingWordStepMillis, tenStep * 10 <= 560)
     }
 
     @Test
@@ -228,32 +199,11 @@ internal class NewConversationWelcomeTest {
                     }
                 }
             }
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
-            val start = capturePixels("greeting-host")
-
-            compose.mainClock.advanceTimeBy(180L)
-            compose.waitForIdle()
-            val mid = capturePixels("greeting-host")
-
-            compose.mainClock.advanceTimeBy(1_300L)
-            compose.waitForIdle()
-            val settled = capturePixels("greeting-host")
-
-            assertFalse(
-                "Expected mid-entrance CJK stagger frame",
-                start.buffer.contentEquals(mid.buffer),
-            )
-            assertFalse(
-                "Expected CJK greeting to keep progressing after mid-entrance",
-                mid.buffer.contentEquals(settled.buffer),
-            )
-            assertEquals(1, compose.onAllNodesWithText(text).fetchSemanticsNodes().size)
+            val (_, settled) = checkEntrance(text, 1_300L)
             val bounds = compose.onNodeWithTag("greeting-host").getUnclippedBoundsInRoot()
-            assertTrue(
-                "Expected narrow 200% fontScale CJK greeting to wrap onto multiple lines",
-                bounds.bottom - bounds.top > 130.dp,
-            )
+            val failureMessage =
+                "Expected narrow 200% fontScale CJK greeting to wrap onto multiple lines"
+            assertTrue(failureMessage, bounds.bottom - bounds.top > 130.dp)
             val bottomBandStart = (settled.height - 40).coerceAtLeast(0)
             val horizontalMargins = horizontalInkMargins(settled, bottomBandStart, settled.height)
             assertNotNull("Expected visible wrapped text pixels in lower band", horizontalMargins)
@@ -283,15 +233,29 @@ internal class NewConversationWelcomeTest {
             greetings.sumOf { compose.onAllNodesWithText(it).fetchSemanticsNodes().size },
         )
 
-    private fun capturePixels(tag: String): PixelMap = compose.onNodeWithTag(tag).pixels()
+    private fun greetingPixels() = compose.onNodeWithTag("greeting-host").pixels()
+
+    private fun checkEntrance(text: String, settleMillis: Long): Pair<PixelMap, PixelMap> {
+        nextFrameAndSettle()
+        val start = greetingPixels()
+        advanceAndSettle(180L)
+        val mid = greetingPixels()
+        advanceAndSettle(settleMillis)
+        val settled = greetingPixels()
+        assertFalse("Expected entrance progress for $text", start.buffer.contentEquals(mid.buffer))
+        assertFalse(
+            "Expected continued progress for $text",
+            mid.buffer.contentEquals(settled.buffer),
+        )
+        compose.onAllNodesWithText(text).assertCountEquals(1)
+        return start to settled
+    }
 
     private fun nonWhitePixelCount(pixels: PixelMap): Int {
         var count = 0
-        for (y in 0 until pixels.height) {
-            for (x in 0 until pixels.width) {
-                val p = pixels[x, y]
-                if (p.red < 0.95f || p.green < 0.95f || p.blue < 0.95f) count++
-            }
+        for (y in 0 until pixels.height) for (x in 0 until pixels.width) {
+            val p = pixels[x, y]
+            if (p.red < 0.95f || p.green < 0.95f || p.blue < 0.95f) count++
         }
         return count
     }

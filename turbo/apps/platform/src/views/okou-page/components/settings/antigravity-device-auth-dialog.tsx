@@ -1,17 +1,15 @@
-import { Button, buttonVariants } from "@okouai/ui/components/ui/button";
-import { Input } from "@okouai/ui/components/ui/input";
 import { useGet, useLoadable, useSet } from "ccstate-react";
-import { useLoadableSet } from "ccstate-react/experimental";
-import { Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import {
   antigravitySignInAddress$,
-  antigravitySignInAddressEditedSinceSubmit$,
+  antigravitySignInSubmission$,
   antigravitySignInDialog$,
   antigravitySignInError$,
   antigravitySignInSession$,
   antigravitySignInStart$,
+  antigravitySignInStep$,
+  showAntigravitySignInAddress$,
   closeAntigravitySignIn$,
   restartAntigravitySignIn$,
   setAntigravitySignInAddress$,
@@ -19,6 +17,7 @@ import {
 } from "../../../../signals/okou-page/settings/antigravity-device-auth.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
+import { GeminiSignInSteps } from "./gemini-sign-in-steps.tsx";
 import {
   DeviceAuthDialogShell,
   DeviceAuthLoadingContent,
@@ -97,102 +96,80 @@ function AntigravitySignInBody({ reconnect }: { readonly reconnect: boolean }) {
     <AntigravitySignInForm
       key={session.sessionToken}
       browserUrl={session.browserUrl}
+      reconnect={reconnect}
     />
   );
 }
 
 function AntigravitySignInForm({
   browserUrl,
+  reconnect,
 }: {
   readonly browserUrl: string;
+  readonly reconnect: boolean;
 }) {
   const { t } = useTranslation();
+  const step = useGet(antigravitySignInStep$);
+  const showAddress = useSet(showAntigravitySignInAddress$);
   const address = useGet(antigravitySignInAddress$);
-  const addressEditedSinceSubmit = useGet(
-    antigravitySignInAddressEditedSinceSubmit$,
-  );
+  const submission = useLoadable(antigravitySignInSubmission$);
   const error = useGet(antigravitySignInError$);
   const setAddress = useSet(setAntigravitySignInAddress$);
-  const [submission, submit] = useLoadableSet(submitAntigravitySignIn$);
+  const submit = useSet(submitAntigravitySignIn$);
   const pageSignal = useGet(pageSignal$);
   const submitting = submission.state === "loading";
+  const failed = submission.state === "hasError";
+  const clipboardBlocked = failed && !address.trim();
   const message =
     error ??
-    (submission.state === "hasError" && !addressEditedSinceSubmit
+    (clipboardBlocked
       ? t(($) => {
-          return $.settings.models.deviceAuth.antigravity.failed;
+          return $.settings.models.deviceAuth.antigravity.clipboardBlocked;
         })
-      : null);
+      : failed
+        ? t(($) => {
+            return $.settings.models.deviceAuth.antigravity.failed;
+          })
+        : null);
   return (
     <form
-      className="space-y-3"
+      className="min-w-0"
       onSubmit={(event) => {
-        // The dialog submits through the API, not a page navigation.
         event.preventDefault();
-        if (submitting) {
-          return;
+        if (!submitting && address.trim()) {
+          submit("manual", pageSignal);
         }
-        detach(submit(pageSignal), Reason.DomCallback);
       }}
     >
-      <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3 text-xs leading-5 text-muted-foreground">
-        <p>
-          {t(($) => {
-            return $.settings.models.deviceAuth.antigravity.usageNotice;
-          })}
-        </p>
-        <p>
-          {t(($) => {
-            return $.settings.models.deviceAuth.antigravity.instructions;
-          })}
-        </p>
-      </div>
-      <a
-        href={browserUrl}
-        target="_blank"
-        rel="noopener noreferrer"
-        className={buttonVariants({ variant: "outline", className: "w-full" })}
-      >
-        {t(($) => {
-          return $.settings.models.deviceAuth.antigravity.openApproval;
+      <GeminiSignInSteps
+        browserUrl={browserUrl}
+        accountHint={
+          reconnect
+            ? t(($) => {
+                return $.settings.models.deviceAuth.antigravity.reconnectHint;
+              })
+            : t(($) => {
+                return $.settings.models.deviceAuth.antigravity.accountHint;
+              })
+        }
+        notice={t(($) => {
+          return $.settings.models.deviceAuth.antigravity.usageNotice;
         })}
-      </a>
-      <div className="flex flex-col gap-2">
-        <label
-          className="text-sm font-medium text-foreground"
-          htmlFor="antigravity-sign-in-address"
-        >
-          {t(($) => {
-            return $.settings.models.deviceAuth.antigravity.address;
-          })}
-        </label>
-        <Input
-          id="antigravity-sign-in-address"
-          value={address}
-          placeholder={t(($) => {
-            return $.settings.models.deviceAuth.antigravity.addressPlaceholder;
-          })}
-          readOnly={submitting}
-          onChange={(event) => {
-            setAddress(event.target.value);
-          }}
-        />
-      </div>
-      {message && (
-        <p className="text-xs text-destructive" role="alert">
-          {message}
-        </p>
-      )}
-      <Button type="submit" className="w-full gap-2" disabled={submitting}>
-        {submitting && <Loader2 size={14} className="animate-spin" />}
-        {submitting
-          ? t(($) => {
-              return $.settings.shared.connecting;
-            })
-          : t(($) => {
-              return $.settings.models.deviceAuth.antigravity.submit;
-            })}
-      </Button>
+        started={step !== "start"}
+        onStart={() => {
+          showAddress();
+        }}
+        address={address}
+        onAddressChange={setAddress}
+        message={message}
+        manual={step === "manual" || clipboardBlocked}
+        busy={submitting}
+        onPaste={() => {
+          if (!submitting) {
+            submit("paste", pageSignal);
+          }
+        }}
+      />
     </form>
   );
 }

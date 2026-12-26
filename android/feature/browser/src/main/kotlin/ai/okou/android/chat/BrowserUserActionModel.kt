@@ -286,6 +286,7 @@ class BrowserUserActionModel(
         val form = editor.form ?: return
         if (entry.operation != null && entry.operation != BrowserActionOperation.Reading) return
         if (form.action.fields.none { it.key == key }) return
+        if (returnedFiles[request.token]?.first == key) returnedFiles.remove(request.token)
         if (value is BrowserFieldEdit.Text) editor.textInputs[key]?.sync(value.value)
         updateEditor(request) {
             val currentForm = it.form ?: return@updateEditor it

@@ -22,7 +22,7 @@ dependencies {
     implementation(libs.termlib)
     debugImplementation(libs.compose.ui.test.manifest)
     testImplementation(testFixtures(project(":core:network")))
-    testImplementation(libs.activity.compose)
+    implementation(libs.activity.compose)
     testImplementation(libs.compose.ui.test)
     testImplementation(libs.coroutines.test)
     testImplementation(libs.junit)

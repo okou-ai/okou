@@ -1,7 +1,7 @@
 import { command, computed, state, type Computed, type State } from "ccstate";
 import type { Protocol } from "devtools-protocol";
 import type { CdpClient, CdpEvent } from "../cdp/client.ts";
-import { isRecord } from "../cdp/errors.ts";
+import { CdpFault, isRecord } from "../cdp/errors.ts";
 import type { ViewerHistory, ViewerNavigation } from "../viewer/types.ts";
 
 function cancelled(): DOMException {
@@ -21,7 +21,7 @@ function createAttachment(
       const owner = requestSignal
         ? AbortSignal.any([signal, requestSignal])
         : signal;
-      const history = await client.request(
+      const history = await client.exchange(
         "Page.getNavigationHistory",
         undefined,
         sessionId,
@@ -55,6 +55,9 @@ function createNavigationReads(graph: NavigationState) {
       return null;
     }
     const history = await attachment.readHistory();
+    if (history instanceof CdpFault) {
+      throw history;
+    }
     if (!get(admitted$)) {
       throw cancelled();
     }

@@ -1,10 +1,11 @@
 package ai.okou.android
 
-import ai.okou.android.designsystem.components.statusandfeedback.OkouLiveWaveform
-import ai.okou.android.designsystem.components.statusandfeedback.OkouLoadingMark
+import ai.okou.android.designsystem.components.statusandfeedback.*
 import ai.okou.android.designsystem.foundations.OkouLightColors
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
@@ -60,10 +61,9 @@ class OkouLiveWaveformAndFilterRowTest : CoreUiActivityFixture() {
         val faintDist = colorDistance(faintBar, WAVEFORM_HOST_COLOR)
         val midDist = colorDistance(midFadeBar, WAVEFORM_HOST_COLOR)
         val fullDist = colorDistance(fullBar, WAVEFORM_HOST_COLOR)
-        assertTrue(
-            "Expected monotonic leading fade: faint=$faintDist mid=$midDist full=$fullDist",
-            faintDist > 0.05f && faintDist < midDist && midDist < fullDist,
-        )
+        val message =
+            "Expected monotonic leading fade: faint=$faintDist mid=$midDist full=$fullDist"
+        assertTrue(message, faintDist > 0.05f && faintDist < midDist && midDist < fullDist)
     }
 
     @Test
@@ -85,17 +85,15 @@ class OkouLiveWaveformAndFilterRowTest : CoreUiActivityFixture() {
         compose.waitForIdle()
 
         compose.runOnIdle { zeroSize = false }
-        val idlePixels = capturePixels("waveform-host")
         assertColorNear(
-            idlePixels[207, 4],
+            capturePixels("waveform-host")[207, 4],
             WAVEFORM_HOST_COLOR,
             "Idle baseline dots should leave upper waveform area unpainted",
         )
 
         compose.runOnIdle { levels = List(40) { 1f } }
-        val activePixels = capturePixels("waveform-host")
         assertColorNear(
-            activePixels[207, 4],
+            capturePixels("waveform-host")[207, 4],
             OkouLightColors.tokens.foreground,
             "Updating levels must redraw active bars without invalidating size",
         )
@@ -217,8 +215,7 @@ class OkouLiveWaveformAndFilterRowTest : CoreUiActivityFixture() {
             }
             compose.drawFrames(2)
             val early = compose.onNodeWithTag("waveform-host").captureToImage().asAndroidBitmap()
-            compose.mainClock.advanceTimeBy(32L)
-            compose.waitForIdle()
+            compose.advanceAndSettle(32L)
             val later = compose.onNodeWithTag("waveform-host").captureToImage().asAndroidBitmap()
             assertFalse("Expected live waveform to animate while STARTED", early.sameAs(later))
 
@@ -231,34 +228,76 @@ class OkouLiveWaveformAndFilterRowTest : CoreUiActivityFixture() {
     }
 
     @Test
-    fun loadingMarkStopsInfiniteTransitionBelowStartedAndAnimatesAtStarted() {
+    fun loadingMarkSharesClockPausesBelowStartedAndAvoidsRecomposition() {
         var lifecycle by mutableStateOf(Lifecycle.State.CREATED)
-        compose.setContent {
-            OkouTheme(dark = false) {
-                ScopedEntryLifecycleOwner(maxState = lifecycle) {
-                    OkouLoadingMark(Modifier.testTag("loading-mark"))
-                }
+        var markCompositions = 0
+        val clock = compose.setAnimationContent {
+            ScopedEntryLifecycleOwner(maxState = lifecycle) {
+                SideEffect { markCompositions++ }
+                OkouLoadingMark(Modifier.testTag("loading-mark"))
             }
         }
-
-        // Settling idle under autoAdvance proves CREATED does not run rememberInfiniteTransition.
-        compose.waitForIdle()
 
         compose.withManualClock {
             compose.runOnIdle {
                 Snapshot.withMutableSnapshot { lifecycle = Lifecycle.State.STARTED }
             }
             compose.drawFrames(2)
+            clock.assertSubscribers(1)
+            val compositionsBeforeTicks = markCompositions
             val early = compose.onNodeWithTag("loading-mark").captureToImage().asAndroidBitmap()
-            compose.mainClock.advanceTimeBy(600L)
-            compose.waitForIdle()
+            compose.advanceAndSettle(600L)
             val later = compose.onNodeWithTag("loading-mark").captureToImage().asAndroidBitmap()
             assertFalse("Expected loading mark to animate while STARTED", early.sameAs(later))
+            assertEquals(compositionsBeforeTicks, markCompositions)
 
             compose.runOnIdle {
                 Snapshot.withMutableSnapshot { lifecycle = Lifecycle.State.CREATED }
             }
             compose.drawFrame()
+            clock.assertSubscribers(0)
+            assertEquals(0L, clock.frameMillisState.longValue)
+        }
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun loadingMarkReducedMotionDoesNotSubscribeAndSettlesIdle() = compose.checkReducedMotion {
+        OkouLoadingMark(Modifier.testTag("loading-mark"))
+    }
+
+    @Test
+    fun standaloneLoadingMarkAnimatesWithoutOkouThemeAndStopsOnReducedMotion() {
+        val scale = mutableFloatStateOf(1f)
+        var capturedClock: OkouAnimationClock? = null
+        compose.withManualClock {
+            compose.setContent {
+                MaterialTheme(colorScheme = lightColorScheme(background = Color.White)) {
+                    capturedClock = LocalOkouAnimationClock.current
+                    CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
+                        OkouLoadingMark(Modifier.testTag("loading-mark"))
+                    }
+                }
+            }
+
+            compose.drawFrames(2)
+            assertNull(capturedClock)
+            val early = compose.onNodeWithTag("loading-mark").captureToImage().asAndroidBitmap()
+            compose.mainClock.advanceTimeBy(600L)
+            compose.waitForIdle()
+            val later = compose.onNodeWithTag("loading-mark").captureToImage().asAndroidBitmap()
+            assertFalse("Expected standalone loading mark to animate", early.sameAs(later))
+
+            compose.runOnUiThread { Snapshot.withMutableSnapshot { scale.floatValue = 0f } }
+            compose.drawFrame()
+            val stopped = compose.onNodeWithTag("loading-mark").captureToImage().asAndroidBitmap()
+            compose.mainClock.advanceTimeBy(600L)
+            compose.waitForIdle()
+            val settled = compose.onNodeWithTag("loading-mark").captureToImage().asAndroidBitmap()
+            assertTrue(
+                "Expected standalone loading mark to hold still under reduced motion",
+                stopped.sameAs(settled),
+            )
         }
         compose.waitForIdle()
     }

@@ -11,50 +11,56 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
 
   func makeCoordinator() -> Coordinator { Coordinator(sidebar: sidebar) }
 
-  func makeUIViewController(context: Context) -> WorkspaceColumnsController {
+  func makeUIViewController(context: Context) -> UIViewController {
     let coordinator = context.coordinator
-    let container = WorkspaceColumnsController()
     updatePages(coordinator, environment: context.environment)
+    if UIDevice.current.userInterfaceIdiom == .pad {
+      return coordinator.makeSplitView()
+    }
+    let container = WorkspaceColumnsController()
     coordinator.install(on: container)
     return container
   }
 
-  func updateUIViewController(_ container: WorkspaceColumnsController, context: Context) {
-    let navigation = container.navigation
-    container.display = context.environment.workspaceDisplay
-    #if DEBUG || STAGING
-      if container.additionalSafeAreaInsets != container.display.previewInsets {
-        container.additionalSafeAreaInsets = container.display.previewInsets
-      }
-    #endif
+  func updateUIViewController(_ controller: UIViewController, context: Context) {
     let coordinator = context.coordinator
     updatePages(coordinator, environment: context.environment)
+    let display = context.environment.workspaceDisplay
+    coordinator.container?.display = display
+    #if DEBUG || STAGING
+      if coordinator.container?.additionalSafeAreaInsets != display.previewInsets {
+        coordinator.container?.additionalSafeAreaInsets = display.previewInsets
+      }
+    #endif
     let onDeck = sidebar.path.last == .forYou
-    navigation.popPan.requiresLeadingEdge = onDeck && forYouState == .showingCard
-    let atColumnRoot = sidebar.hasListColumn && sidebar.path.count < 2
-    navigation.popPan.isEnabled = !atColumnRoot && !(onDeck && forYouState == .busy)
+    let atColumnRoot = (sidebar.hasListColumn || sidebar.isSplit) && sidebar.path.count < 2
+    coordinator.navigation?.popPan.requiresLeadingEdge = onDeck && forYouState == .showingCard
+    coordinator.navigation?.popPan.isEnabled = !atColumnRoot && !(onDeck && forYouState == .busy)
     // Reconcile in UIKit's layout lifecycle, outside SwiftUI's update transaction.
-    container.view.setNeedsLayout()
+    controller.view.setNeedsLayout()
   }
 
   private func updatePages(_ coordinator: Coordinator, environment: EnvironmentValues) {
-    coordinator.list.rootView = AnyView(
-      list().environment(\.chatRowTitleLines, sidebar.hasListColumn ? 2 : 1)
-        .environment(\.self, environment))
-    coordinator.forYou.rootView = AnyView(forYou().environment(\.self, environment))
+    coordinator.list.rootView = AnyView(list().environment(\.self, environment))
+    // A growing sidebar temporarily leaves part of the live detail outside its
+    // destination frame. Keep the content centered in the visible width.
+    let edges: Edge.Set = sidebar.isSplit ? .horizontal : []
+    coordinator.forYou.rootView = AnyView(
+      forYou().ignoresSafeArea(.container, edges: edges).environment(\.self, environment))
     coordinator.chat.content.rootView = AnyView(
       chat()
+        .ignoresSafeArea(.container, edges: edges)
         .environment(\.workspaceChatPresentation, coordinator.presentation)
         .environment(\.self, environment))
   }
 
   static func dismantleUIViewController(
-    _ container: WorkspaceColumnsController, coordinator: Coordinator
+    _ controller: UIViewController, coordinator: Coordinator
   ) {
-    let navigation = container.navigation
-    container.reconcile = nil
-    navigation.delegate = nil
-    navigation.popPan.isEnabled = false
+    coordinator.container?.reconcile = nil
+    coordinator.split?.reconcile = nil
+    coordinator.navigation?.delegate = nil
+    coordinator.navigation?.popPan.isEnabled = false
     coordinator.sidebar.setTransitioning(false)
   }
 
@@ -66,7 +72,9 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
     let forYou = UIHostingController(rootView: AnyView(EmptyView()))
     let presentation: WorkspaceChatPresentation
     let chat: WorkspaceChatHostingController
-    private weak var container: WorkspaceColumnsController?
+    weak var container: WorkspaceColumnsController?
+    weak var split: WorkspaceSplitViewController?
+    var navigation: WorkspaceNavigationController? { split?.navigation ?? container?.navigation }
     private var pathAtTransitionStart: [WorkspacePage]?
 
     init(sidebar: SidebarInteraction) {
@@ -82,6 +90,18 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
       list.safeAreaRegions = .container
     }
 
+    func makeSplitView() -> WorkspaceSplitViewController {
+      let split = WorkspaceSplitViewController(
+        sidebar: sidebar, list: list, pages: sidebar.isOpen ? [chat] : pages)
+      self.split = split
+      split.navigation.delegate = self
+      split.reconcile = { [weak self] in
+        guard let self, pathAtTransitionStart == nil else { return }
+        self.split?.presentSelection(pages)
+      }
+      return split
+    }
+
     func install(on container: WorkspaceColumnsController) {
       self.container = container
       container.placeList(list, inColumn: false)
@@ -95,7 +115,7 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
       animationControllerFor operation: UINavigationController.Operation,
       from fromVC: UIViewController, to toVC: UIViewController
     ) -> (any UIViewControllerAnimatedTransitioning)? {
-      operation == .pop ? container?.navigation.popPan.transition : nil
+      operation == .pop ? navigation?.popPan.transition : nil
     }
 
     func navigationController(
@@ -121,8 +141,7 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
       let paired = sidebar.hasListColumn
       let movingList = paired != (list.parent === container)
       if movingList {
-        // A visible column shares the keyboard with the editor. Keep its footer reachable.
-        list.safeAreaRegions = paired ? .all : .container
+        list.safeAreaRegions = sidebar.followsChatKeyboard ? .all : .container
         container.placeList(list, inColumn: paired)
       }
       let stack = paired ? pages : [container.listPage] + pages
@@ -150,7 +169,7 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
       if sidebar.path == pathAtTransitionStart {
         let stack = navigationController.viewControllers
         let settled: [WorkspacePage] = stack.compactMap { controller in
-          if controller === container?.listPage { return nil }
+          if controller === list || controller === container?.listPage { return nil }
           return controller === forYou ? .forYou : .chat
         }
         if settled != sidebar.visiblePages { sidebar.path = settled }
@@ -158,6 +177,7 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
       pathAtTransitionStart = nil
       presentation.finishTransition(showsChat: viewController === chat)
       sidebar.setTransitioning(false)
+      split?.view.setNeedsLayout()
       container?.view.setNeedsLayout()
     }
   }

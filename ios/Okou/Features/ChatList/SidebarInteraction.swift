@@ -1,5 +1,5 @@
-import Foundation
 import Observation
+import UIKit
 
 enum WorkspacePage {
   case forYou, chat
@@ -7,20 +7,33 @@ enum WorkspacePage {
 
 @MainActor @Observable
 final class SidebarInteraction {
-  enum Layout {
+  enum Layout: Equatable {
     case stack, columns, book
+    case split(showingList: Bool)
   }
 
   private(set) var layout = Layout.stack
   private var prefersDetailOnly = false
+  @ObservationIgnored weak var splitView: WorkspaceSplitViewController?
 
   /// Resizing never selects a row or starts a new feedback visit.
   var hasListColumn: Bool {
-    layout == .book || (layout == .columns && (!prefersDetailOnly || isOpen))
+    if case .split(let showingList) = layout { return showingList }
+    return layout == .book || (layout == .columns && (!prefersDetailOnly || isOpen))
+  }
+
+  var isSplit: Bool {
+    if case .split = layout { return true }
+    return false
+  }
+
+  /// On iPad only the conversation moves above the keyboard.
+  var followsChatKeyboard: Bool {
+    hasListColumn && UIDevice.current.userInterfaceIdiom != .pad
   }
 
   var visiblePages: [WorkspacePage] {
-    hasListColumn && isOpen ? [.chat] : path
+    layout != .stack && isOpen ? [.chat] : path
   }
 
   func arrange(_ next: Layout) {
@@ -34,6 +47,9 @@ final class SidebarInteraction {
       let hide = hasListColumn
       if isOpen { setOpen(false) }
       prefersDetailOnly = hide
+    case .split(let showingList):
+      if showingList && isOpen { setOpen(false) }
+      splitView?.setListVisible(!showingList)
     case .book: break
     }
   }
@@ -51,6 +67,7 @@ final class SidebarInteraction {
 
   var isOpen: Bool { path.isEmpty }
   var showsChat: Bool { visiblePages.last == .chat }
+  var selectsForYou: Bool { isSplit && path.last == .forYou }
   private(set) var isTransitioning = false
 
   func openForYou() { path = [.forYou] }

@@ -2,8 +2,7 @@ package ai.okou.android.auth
 
 import ai.okou.android.*
 import ai.okou.android.api.*
-import ai.okou.android.preferences.MemberLocale
-import ai.okou.android.preferences.MemberPreferencesUpdate
+import ai.okou.android.preferences.*
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.*
 import org.junit.*
@@ -39,9 +38,8 @@ class CanonicalWorkspaceSessionTest {
         server.enqueueBody(preferencesBody(timezone, memoryInitialized))
 
     private fun sessionTest(
-        timezone: String? = "Asia/Shanghai",
         block: suspend (CanonicalWorkspaceSession) -> Unit,
-    ) = runTest { owner(timezone).use { block(it) } }
+    ) = runTest { owner().use { block(it) } }
 
     @Test
     fun preferenceUpdateUsesTheCanonicalScopedRouteAndOnlyTheSelectedFields() = sessionTest {
@@ -75,10 +73,8 @@ class CanonicalWorkspaceSessionTest {
             owner().use { assertEquals("UTC", it.preferences().timezone) }
             server.requireRequest()
             val initialize = server.requireRequest("POST", "/api/user-preferences/initialize")
-            assertEquals(
-                """{"timezone":"Asia/Shanghai","locale":"zh-Hant"}""",
-                initialize.body.readUtf8(),
-            )
+            val expected = """{"timezone":"Asia/Shanghai","locale":"zh-Hant"}"""
+            assertEquals(expected, initialize.body.readUtf8())
         }
     }
 
@@ -100,21 +96,17 @@ class CanonicalWorkspaceSessionTest {
         server.enqueueBody(
             """{"id":"org-b","name":"Other","tier":"pro","role":"member","computerLimit":5}""",
         )
-        owner().use {
-            expectFailure<ApiFailure.Unauthenticated> { it.organization() }
-        }
+        owner().use { expectFailure<ApiFailure.Unauthenticated> { it.organization() } }
         assertEquals("/api/org", server.requireRequest().path)
-        server.enqueueBody(
-            """{"id":"org-a","name":"A","tier":"pro","role":"member","computerLimit":5}""",
-        )
+        val body = """{"id":"org-a","name":"A","tier":"pro","role":"member","computerLimit":5}"""
+        server.enqueueBody(body)
         owner().use { assertEquals("org-a", it.organization().id) }
     }
 
     @Test
     fun closingWorkspaceImmediatelyRejectsFurtherRequests() = sessionTest { session ->
-        server.enqueueBody(
-            """{"id":"org-a","name":"A","tier":"pro","role":"member","computerLimit":5}""",
-        )
+        val body = """{"id":"org-a","name":"A","tier":"pro","role":"member","computerLimit":5}"""
+        server.enqueueBody(body)
         assertEquals("org-a", session.organization().id)
         session.close()
         expectFailure<IllegalStateException> { session.organization() }

@@ -8,9 +8,8 @@ import ai.okou.android.state.ConnectorDirectoryScope
 import androidx.lifecycle.viewModelScope
 import java.util.concurrent.*
 import kotlin.coroutines.CoroutineContext
+import kotlin.time.*
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TestTimeSource
-import kotlin.time.TimeSource
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
@@ -19,11 +18,15 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
+    private fun ConnectorUiState.hasSnapshots() =
+        browse.data != null &&
+            connected.data != null &&
+            detail.data != null &&
+            accounts.data != null
+
     private fun assertModelSnapshotsCleared(model: ConnectorModel) {
-        assertNull(model.uiState.value.browse.data)
-        assertNull(model.uiState.value.connected.data)
-        assertNull(model.uiState.value.detail.data)
-        assertNull(model.uiState.value.accounts.data)
+        assertAllNull(model.uiState.value.browse.data, model.uiState.value.connected.data)
+        assertAllNull(model.uiState.value.detail.data, model.uiState.value.accounts.data)
     }
 
     @Test
@@ -141,11 +144,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 model.select(calendarTarget)
                 model.setFilter(ConnectorBrowseFilter(null, "email"))
                 model.await {
-                    it.browse.data != null &&
-                        it.connected.data != null &&
-                        it.detail.data != null &&
-                        it.accounts.data != null &&
-                        it.matches?.entries?.data != null
+                    it.hasSnapshots() && it.matches?.entries?.data != null
                 }
                 model.select(Target.Builtin("slack"))
                 model.await { it.detail.data?.entry?.slug == "slack" }
@@ -190,8 +189,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                     fixture.unauthenticated = true
                     assertTrue(model.rename(CONNECTOR_CALENDAR_PRIMARY, "Unauthorized rename"))
                     model.await { !isAuthorized && it.action == null }
-                    assertNull(model.uiState.value.action)
-                    assertNull(model.uiState.value.accounts.data)
+                    assertAllNull(model.uiState.value.action, model.uiState.value.accounts.data)
                     assertTrue(policies.state.value.pendingPolicies.isEmpty())
                 } finally {
                     fixture.unauthenticated = false
@@ -237,10 +235,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 // only inspection can set Slack's status. Let it finish so the rename
                 // triggers the first session failure.
                 model.await {
-                    it.browse.data != null &&
-                        it.connected.data != null &&
-                        it.detail.data != null &&
-                        it.accounts.data != null &&
+                    it.hasSnapshots() &&
                         it.accountsFor("slack").singleOrNull()?.status ==
                             ConnectorAccountStatus.Reauthorize
                 }
@@ -282,10 +277,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 isAuthorized = true
                 model.resume()
                 model.await {
-                    it.browse.data != null &&
-                        it.connected.data != null &&
-                        it.detail.data != null &&
-                        it.accounts.data != null
+                    it.hasSnapshots()
                 }
             }
         } finally {
@@ -326,11 +318,9 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 else fixture.accountsReplyGate = releaseSecondReply
                 authorization.setOpen(true, loadBrowse = false)
                 authorization.select(calendarTarget)
-                if (accountsFirst) {
+                if (accountsFirst)
                     assertNull(authorization.await { it.accounts.data != null }.detail.data)
-                } else {
-                    assertNull(authorization.await { it.detail.data != null }.accounts.data)
-                }
+                else assertNull(authorization.await { it.detail.data != null }.accounts.data)
                 releaseSecondReply.countDown()
                 authorization.await { it.detail.data != null && it.accounts.data != null }
                 authorization.startAuthorization(CONNECTOR_CALENDAR_SECONDARY, "oauth", emptyMap())
@@ -463,13 +453,13 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 withTimeout(10.seconds) {
                     model.memberPolicies.state.first { key !in it.pendingPolicies }
                 }
-                assertNull(
+                val actual =
                     model.uiState.value.connected.data
                         ?.get(calendarTarget)
                         ?.accounts
                         ?.single { it.id == id }
-                        ?.policy,
-                )
+                        ?.policy
+                assertNull(actual)
                 fixture.losePolicyReply = false
                 assertTrue(model.uiState.value.action?.busy == true)
             } finally {
@@ -496,11 +486,9 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
             assertNull(
                 model.uiState.value.account(CONNECTOR_CALENDAR, CONNECTOR_CALENDAR_PRIMARY).policy,
             )
-            assertNotNull(
-                model.uiState.value
-                    .account(CONNECTOR_CALENDAR, CONNECTOR_CALENDAR_SECONDARY)
-                    .policy,
-            )
+            val actual =
+                model.uiState.value.account(CONNECTOR_CALENDAR, CONNECTOR_CALENDAR_SECONDARY).policy
+            assertNotNull(actual)
             assertNull(model.uiState.value.accounts.confirmedAt)
 
             // Hold slack detail and account reads in flight while a policy write returns 403:
@@ -511,8 +499,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
             val restartedPolicyGate = CountDownLatch(1)
             fixture.detailReplyGate = detailGate
             fixture.onAccountListReply = {
-                firstAccountsStarted.complete(Unit)
-                firstAccountsGate.await()
+                firstAccountsStarted.signalAndAwait { firstAccountsGate.await() }
             }
             try {
                 model.select(Target.Builtin("slack"))
@@ -549,10 +536,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 model.setOpen(true)
                 model.select(Target.Builtin(CONNECTOR_CALENDAR))
                 model.uiState.first {
-                    it.browse.data != null &&
-                        it.connected.data != null &&
-                        it.detail.data != null &&
-                        it.accounts.data != null
+                    it.hasSnapshots()
                 }
                 runCurrent()
                 val query = ConnectorBrowseFilter("calendar", null)
@@ -655,8 +639,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                     it.permissions.startedAt == null &&
                     it.permissionGrants.startedAt == null
             }
-            assertNull(catalogDenied.permissions.data)
-            assertNull(catalogDenied.permissionGrants.data)
+            assertAllNull(catalogDenied.permissions.data, catalogDenied.permissionGrants.data)
             assertTrue(catalogDenied.permissionDraft.edits.isEmpty())
         }
 
@@ -677,8 +660,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
             val captured = CompletableDeferred<Unit>()
             val release = CountDownLatch(1)
             fixture.onAccountListReply = {
-                captured.complete(Unit)
-                release.await()
+                captured.signalAndAwait { release.await() }
             }
             try {
                 model.checkAuthorization()

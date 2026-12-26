@@ -77,7 +77,7 @@ data class ArtifactPreviewState(
         get() = isImage || isVideo || isPdf
 
     val isHosted: Boolean
-        get() = item?.kind == ArtifactKind.Presentation
+        get() = resolvedKind?.isHostedWebKind == true
 
     val hasReadResult: Boolean
         get() = access != null || content != null || problem != null
@@ -89,7 +89,7 @@ data class ArtifactPreviewState(
                 content is ArtifactContent.OriginalImage ||
                 content is ArtifactContent.Pdf ||
                 content is ArtifactContent.ReadyFile ||
-                content is ArtifactContent.WebsiteCover
+                content is ArtifactContent.HostedWeb
 }
 
 enum class ArtifactCatalogRead {
@@ -787,6 +787,17 @@ class ArtifactCatalogModel(
                     }
                 }
                 val failed = createdResult.isFailure || communicatingResult.isFailure
+                val sessionFailed =
+                    createdResult.exceptionOrNull()?.isWorkspaceSessionFailure() == true ||
+                        communicatingResult.exceptionOrNull()?.isWorkspaceSessionFailure() == true
+                if (sessionFailed) relatedRefresh.discardPending()
+                val followUpPending = relatedRefresh.hasPending
+                if (failed && followUpPending) {
+                    if (updated != null && updated != base) {
+                        updateCatalog { it.copy(relatedChats = state.copy(confirmed = updated)) }
+                    }
+                    return@request
+                }
                 val refreshFailure =
                     if (failed && updated != null) ArtifactRefreshFailure() else null
                 updateCatalog {
@@ -798,6 +809,8 @@ class ArtifactCatalogModel(
                                     RelatedChatReadFailure.Temporary.takeIf {
                                         failed && updated == null
                                     },
+                                checking = followUpPending,
+                                readStart = state.readStart.takeIf { followUpPending },
                                 refreshFailure = refreshFailure,
                             ),
                     )
@@ -838,6 +851,7 @@ class ArtifactCatalogModel(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
+            currentCoroutineContext().ensureActive()
             when (problem(error)) {
                 ArtifactProblem.Denied,
                 ArtifactProblem.Missing -> throw RelatedChatAccessLost()
@@ -899,13 +913,17 @@ class ArtifactCatalogModel(
                     retryArtifactOperation(canRetry = ::isAuthorized) {
                         service.relatedWorkflows(ids)
                     }
+                val followUpPending = workflowRefresh.hasPending
                 WorkflowResourcesState(
-                    ConfirmedWorkflowResources(items, wallMillis()),
+                    confirmed = ConfirmedWorkflowResources(items, wallMillis()),
+                    checking = followUpPending,
+                    readStart = state.readStart.takeIf { followUpPending },
                     confirmedIds = ids,
                 )
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
                 handleSessionFailure(error)
                 if (error.isAccessDeniedFailure()) {
                     workflowRefresh.discardPending()
@@ -920,7 +938,11 @@ class ArtifactCatalogModel(
                     }
                     return
                 }
+                if (error.isWorkspaceSessionFailure()) {
+                    workflowRefresh.discardPending()
+                }
                 if (!isAuthorized()) return
+                if (workflowRefresh.hasPending) return
                 WorkflowResourcesState(
                     confirmed = baseline,
                     failed = baseline == null,
@@ -1279,6 +1301,9 @@ private class ResourceRefresh(
 ) {
     private var job: Job? = null
     private var pending = false
+
+    val hasPending: Boolean
+        get() = pending && job?.isActive == true && canContinue()
 
     fun request(read: suspend () -> Unit) {
         if (!canContinue()) return

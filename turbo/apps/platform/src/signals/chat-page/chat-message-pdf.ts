@@ -1,7 +1,10 @@
 import { chatThreadPdfFilenameContract } from "@okouai/api-contracts/client/chat-thread-pdf-filename";
 import { command } from "ccstate";
 import type { Root } from "hast";
-import { markdownImageSources } from "../../lib/message-pdf/assets.ts";
+import {
+  hasHtmlPreviewNodes,
+  markdownImageSources,
+} from "../../lib/message-pdf/assets.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 import { artifactDownloadType } from "../../lib/artifact-download-type.ts";
@@ -14,6 +17,7 @@ import { eventBodyPlan } from "./parse-body-blocks.ts";
 import { onRef, throwIfAbort } from "../utils.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { hasMermaidNodes, mermaidRuntime$ } from "../mermaid-diagram.ts";
+import { cssTreeRuntime$ } from "../markdown-html-preview.ts";
 
 /** Pass the committed DOM owner's lifetime directly to the click action. */
 export class GenerateMessagePdfEvent extends Event {
@@ -77,9 +81,14 @@ const generatePdfContent$ = command(
     input: Pick<MessagePdfInput, "contents" | "trees">,
     signal: AbortSignal,
   ): Promise<Blob> => {
+    const cssTreeRuntime = input.trees.some(hasHtmlPreviewNodes)
+      ? get(cssTreeRuntime$)
+      : undefined;
+    const cssTree = cssTreeRuntime ? await cssTreeRuntime : undefined;
+    signal.throwIfAborted();
     const imageSources = new Set<string>();
     for (const tree of input.trees) {
-      for (const source of markdownImageSources(tree, location.href)) {
+      for (const source of markdownImageSources(tree, location.href, cssTree)) {
         if (!source.startsWith("data:")) {
           imageSources.add(source);
         }
@@ -108,13 +117,24 @@ const generatePdfContent$ = command(
     const mermaidRuntime = input.trees.some(hasMermaidNodes)
       ? get(mermaidRuntime$)
       : undefined;
+    const htmlPreview =
+      features[FeatureSwitchKey.MarkdownHtmlPreview] && "chat";
+    const pdfCssTreeRuntime =
+      cssTreeRuntime ??
+      (htmlPreview &&
+      sources.some((source) => {
+        return source.includes("html-preview");
+      })
+        ? get(cssTreeRuntime$)
+        : undefined);
     return await generateMessagePdfBlob(
       sources,
       {
         imageUrls,
         fileCards,
-        htmlPreview: features[FeatureSwitchKey.MarkdownHtmlPreview] && "chat",
+        htmlPreview,
         mermaidRuntime,
+        cssTreeRuntime: pdfCssTreeRuntime,
       },
       signal,
     );

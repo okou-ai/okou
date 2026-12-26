@@ -45,21 +45,27 @@ Settings, search, or More control and no divider:
     [Workspace search](workspace-search.md) hub alongside their contextual
     entries.
 - **iOS:**
-  - The Sidebar and the active conversation are always two separate full-screen
-    pages on one native navigation stack (edge-swipe right pops from the chat
-    back to the Sidebar; VoiceOver escape returns to the chat).
+  - Follow the [window and pane rules](../shared/layout-and-navigation.md#window-and-pane-rules).
+    In a stack, an edge swipe returns from the chat to the Sidebar and
+    VoiceOver escape returns to the chat. In two columns, selecting a row
+    updates the conversation in place. When the list slides in or out, the
+    transcript and composer move together to the center of the available pane
+    in one [transition](../shared/motion.md#timing-curves-and-reduced-motion).
+    Preserve the reading position and apply the final layout immediately
+    under Reduce Motion.
   - Rows scroll under the header with the native `.soft` top scroll-edge blur
     (bottom scroll edge hidden) and start below the header so selection never
     touches the Liquid Glass controls. As rows scroll under the header, the
-    workspace name beside the logo fades out while both Liquid Glass controls
+    workspace name beside the logo fades out while the Liquid Glass controls
     stay visible.
   - **Workspace switcher:** `28pt` circular logo inside a `44pt` circular
     Liquid Glass control (accessible label `Workspace: <name>`, with the
     adjacent name hidden from VoiceOver and placeholder-redacted until known).
-  - **List menu:** Trailing Liquid Glass capsule containing only the
-    `list-filter` control (accessible label `Chat list`, value the active
-    filter; no `Back to chat` button because the active chat is reached by
-    navigating forward or tapping a row).
+  - **List menu:** The trailing Liquid Glass capsule holds `list-filter`
+    (accessible label `Chat list`, value the active filter). In two columns,
+    `panel-left-close` (`Hide sidebar`) shares that capsule unless a fold
+    separates the panes. Each action has its own minimum `44pt` target.
+    A named filter takes precedence over the workspace name when space is tight.
   - Connectors and Computers live inside
     [Settings](settings.md#platform-differences-settings-layout) rather than in
     Search; hardware keyboard shortcuts `⌘1–⌘9` open the first nine chats
@@ -101,12 +107,16 @@ at the end. The bar has no divider or opaque shelf behind it.
     and safe bottom), place the bar inline at the start of the scrolling list
     (`8dp` vertical padding) and anchor Snackbars `8dp` above the safe bottom.
 - **iOS:**
+  - Align the `New Message` icon and text to the leading edge with `16pt`
+    insets when they fit. In a narrow capsule, center them together with at
+    least `8pt` on each side. Keep the gaps between controls unchanged.
   - Uses `44pt` Liquid Glass controls for the `New Message` capsule (tap only;
     no long-press `New project`) and trailing circular `search` button
     (accessible label `Search chats`, opening the Search modal sheet), beside
     the `44pt` account avatar (no app-update dot).
-  - Pinned in the bottom safe-area bar; floating feedback overlays anchor above
-    it.
+  - Pin the controls to the bottom safe area with floating feedback above them.
+    On iPad, keep the bar transparent and anchored to the sidebar's bottom
+    edge even when the conversation keyboard covers it.
 
 ## Filters and bulk read
 
@@ -192,6 +202,18 @@ regular (`400`).
     collapsed Projects announce nonzero unmuted unread/running child counts
     within the active filter; expanded Projects keep focus on the header as
     children appear or disappear.
+  - **Trailing status mark animation:** Live trailing mark changes on mounted
+    chat and For You rows animate within `150ms` ease-out (`press`) using
+    weight-calibrated scale (`0.4×` for the `8dp` unread dot, `0.65×` for the
+    `14dp` working spinner, `0.78×` for `20dp` muted/draft/pinned icons) and
+    `0%` ↔ `100%` opacity. Swaps between two visible marks stagger inside the
+    same `150ms` window (departing exits over `0–65ms`, entering starts after a
+    `35ms` delay over `115ms`), unmounting a departing working spinner as soon
+    as its exit completes while preserving the dynamic trailing column (released
+    once an exit settles to none). Mid-flight interruptions continue from live
+    visible values. Initial load, scroll-in, row-identity switches,
+    filter-leaving swipes, and reduced motion settle immediately; unread title
+    weight switches directly without per-frame reflow.
   - **Folder cover animation:** Uses the
     [shared Project expansion timing](../shared/motion.md#timing-curves-and-reduced-motion)
     for child list height and both header icons. The Lucide `folder` opens into
@@ -506,6 +528,9 @@ actions on the same object and rolling back failed unconfirmed projections.
   archived chats`.
 - Verify the bottom bar: avatar opens Settings, `New Message` fills the middle
   in `Placeholder` grey, and `search` opens Workspace search.
+- On iOS, compare the full-width list with a `320pt` sidebar. Check both gaps
+  against the bottom bar spacing and confirm the full English `New Message`
+  label fits at the default text size in both layouts.
 - Verify Inbox rows: status emoji or quiet `message-circle`, Medium titles only
   while unread, one trailing mark in Web order (working → muted → unread → draft
   → pinned) in `QuietMark`, sky `Running` unread dot, `For you` `hand-heart`,
@@ -520,12 +545,19 @@ actions on the same object and rolling back failed unconfirmed projections.
   `New version` dot, long-press `New Message` -> `New project`, regular vs.
   short-height bottom bar + Snackbar clearance, TalkBack `Active`/`Has draft`/
   `Pinned`, `14dp` row selection shape and full-pill swipe clip, `250ms`
-  swipe/list motion, animated folder
+  swipe/list motion, `150ms` chat/For You trailing mark transitions (including
+  `65ms`/`35ms` staggered swaps, dynamic slot release, and immediate settlement
+  on filter-leaving swipes and reduced motion), animated folder
   cover fold + `150ms` collapsed badge transition, `Manage chat` from both
   origins + nested Back/focus, leading-token-only status rules (`Current
   status`, `Remove first emoji`, BOM, panel Snackbar retry), `Move up`/`Move
   down` Project reorder, `Create and move`, and `Chat marked as read` Undo at
   `200%` font scale.
+- On iPad, rotate and resize with a draft, switch chats, and hide and restore
+  the list. Verify the active chat, reading position, draft, and selected filter.
+- On iPad, scroll rows behind the bottom controls and check that they remain
+  visible between the buttons. Show and dismiss the chat keyboard. The composer
+  follows the keyboard while the sidebar controls stay in place.
 - On iOS: verify `.soft` top scroll-edge blur and workspace name fade on scroll,
   `Workspace: <name>` and `Chat list` labels, collapsing status column when a
   section has no emojis/Projects, `14pt` translucent row selection, long-press

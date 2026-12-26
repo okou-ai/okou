@@ -1,7 +1,9 @@
 package ai.okou.android.chat
 
 import ai.okou.android.BuildConfig
+import ai.okou.android.R
 import ai.okou.android.artifacts.ArtifactDocumentActions
+import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactMarkdownContent
 import ai.okou.android.artifacts.ArtifactPreviewEntry
@@ -11,16 +13,21 @@ import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.artifacts.InlineImageStatus
 import ai.okou.android.artifacts.MessageArtifact
 import ai.okou.android.artifacts.PreviewTarget
+import ai.okou.android.artifacts.attachmentPreviewId
+import ai.okou.android.artifacts.fileArtifactKind
 import ai.okou.android.artifacts.inlineImageSource
 import ai.okou.android.artifacts.parseMessageArtifact
 import ai.okou.android.artifacts.parsePreviewTarget
-import ai.okou.android.feature.artifacts.R as ArtifactsR
+import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.rememberPendingInteraction
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -30,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -103,14 +111,240 @@ private fun MessageArtifact.toMarkdownArtifactMatch(): MarkdownArtifactMatch =
             },
     )
 
+internal object WorkspaceArtifactParser : ConversationArtifactParser {
+    override fun parseArtifact(destination: String): MarkdownArtifactMatch? =
+        parseMessageArtifact(destination)?.toMarkdownArtifactMatch()
+
+    override fun resolveInlineImage(source: String): String? = inlineImageSource(source)
+
+    override fun replyArtifactIdentity(source: String): String? =
+        ai.okou.android.chat.replyArtifactIdentity(source)
+}
+
 internal val BaseConversationParseHooks =
     MarkdownParseHooks(
-        parseArtifact = { parseMessageArtifact(it)?.toMarkdownArtifactMatch() },
-        resolveInlineImage = ::inlineImageSource,
+        parseArtifact = WorkspaceArtifactParser::parseArtifact,
+        resolveInlineImage = WorkspaceArtifactParser::resolveInlineImage,
     )
 
-@Composable
-internal fun artifactImageLabel(): String = stringResource(ArtifactsR.string.artifact_image)
+@Stable
+internal class WorkspaceAttachmentVisualSource(
+    private val images: InlineArtifactImages,
+    private val threadId: String,
+) : ConversationAttachmentVisualSource {
+    override fun canUseUploadedVisual(attachment: ChatAttachmentReference): Boolean =
+        images.canUseUploadedVisual(attachment.attachmentPreviewId())
+
+    @Composable
+    override fun observeRemoteVisual(
+        attachment: ChatAttachmentReference,
+        widthPx: Int,
+        fetch: Boolean,
+    ): ConversationRemoteVisual? {
+        val source = remember(attachment) { attachment.attachmentPreviewId() }
+        val request =
+            remember(threadId, source, widthPx) { InlineImageRequest(threadId, source, widthPx) }
+        val remote = images.visibleImageState(request, fetch = fetch) ?: return null
+        val status =
+            when {
+                remote.status == InlineImageStatus.Unavailable ->
+                    ConversationRemoteVisualStatus.Unavailable
+                remote.status == InlineImageStatus.Loading -> ConversationRemoteVisualStatus.Loading
+                remote.status.failed -> ConversationRemoteVisualStatus.Failed
+                else -> ConversationRemoteVisualStatus.Ready
+            }
+        return ConversationRemoteVisual(
+            bitmap = remote.bitmap,
+            isAnimated = remote.isAnimated,
+            status = status,
+        )
+    }
+
+    override fun retryFailedVisual(attachment: ChatAttachmentReference) {
+        images.retryFailedThumbnails(attachment.attachmentPreviewId())
+    }
+
+    override fun equals(other: Any?): Boolean =
+        other is WorkspaceAttachmentVisualSource &&
+            images === other.images &&
+            threadId == other.threadId
+
+    override fun hashCode(): Int = 31 * System.identityHashCode(images) + threadId.hashCode()
+}
+
+@Stable
+internal data class WorkspaceArtifactPresentation(
+    val actions: ChatArtifactActions,
+    private val turnPendingMedia: MutableState<ReplyMediaOpen?>? = null,
+) : ConversationArtifactPresentation {
+    override val parser: ConversationArtifactParser = WorkspaceArtifactParser
+    override val threadId: String
+        get() = actions.threadId
+
+    override val visualSource: ConversationAttachmentVisualSource? =
+        actions.images?.let { WorkspaceAttachmentVisualSource(it, actions.threadId) }
+
+    override val hasInlineImages: Boolean
+        get() = actions.images != null
+
+    override val mediaGalleryEnabled: Boolean
+        get() = actions.mediaGalleryEnabled
+
+    override val canOpenPreview: Boolean
+        get() = actions.openPreview != null
+
+    override val restoreKey: String?
+        get() = actions.restoreKey
+
+    override val restoreReply: (() -> Unit)?
+        get() = actions.restoreReply
+
+    override fun restored() {
+        actions.restored()
+    }
+
+    override fun withRestoreKey(key: String?): ConversationArtifactPresentation =
+        if (actions.restoreKey == key) this else copy(actions = actions.copy(restoreKey = key))
+
+    override fun withRestoreReply(restore: () -> Unit): ConversationArtifactPresentation =
+        copy(actions = actions.copy(restoreReply = restore))
+
+    override fun authorizedCopyImageNames(): Map<String, String> =
+        actions.images?.authorizedNames(actions.threadId).orEmpty()
+
+    override fun copyHooks(
+        imageLabel: String,
+        authorizedNames: Map<String, String>,
+    ): MarkdownCopyHooks = replyCopyHooks(imageLabel, authorizedNames)
+
+    override fun openArtifactReference(artifactId: String, focusKey: String) {
+        actions.open(artifactId, focusKey)
+    }
+
+    override fun openMessageAttachments(
+        attachments: List<ChatAttachmentReference>,
+        index: Int,
+        localFiles: Map<String, File>,
+        focusKey: String,
+    ) {
+        val openPreview = actions.openPreview
+        if (openPreview != null) {
+            // The viewer pages through the pictures before it reaches the other files.
+            val ordered =
+                attachments.withIndex().sortedBy {
+                    val kind = fileArtifactKind(it.value.contentType, it.value.filename)
+                    kind != ArtifactKind.Image && kind != ArtifactKind.Video
+                }
+            openPreview(
+                ArtifactPreviewVisit(
+                    actions.threadId,
+                    ordered.map { (_, file) ->
+                        val id = file.attachmentPreviewId()
+                        val kind = fileArtifactKind(file.contentType, file.filename)
+                        ArtifactPreviewEntry(
+                            id,
+                            file.filename,
+                            localFile =
+                                localFiles[file.id].takeIf {
+                                    kind == ArtifactKind.Image ||
+                                        kind == ArtifactKind.Video ||
+                                        kind == ArtifactKind.Audio ||
+                                        kind == ArtifactKind.Pdf
+                                },
+                            item = ArtifactItem(id, file.filename, kind, null),
+                        )
+                    },
+                    ordered.indexOfFirst { it.index == index },
+                    autoPlayInitial =
+                        fileArtifactKind(
+                            attachments[index].contentType,
+                            attachments[index].filename,
+                        ) == ArtifactKind.Video,
+                    scopeTitleRes = R.string.artifact_scope_message_attachments,
+                ),
+                focusKey,
+            )
+        } else {
+            actions.open(attachments[index].attachmentPreviewId(), focusKey)
+        }
+    }
+
+    @Composable
+    override fun rememberTurnPresentation(turnKey: String): ConversationArtifactPresentation {
+        val pendingMedia = rememberPendingInteraction<ReplyMediaOpen>(turnKey)
+        return remember(this, pendingMedia) { copy(turnPendingMedia = pendingMedia) }
+    }
+
+    @Composable
+    override fun rememberReplyScope(
+        artifactTurnKey: String,
+        messageId: String,
+        markdown: ReplyMarkdown?,
+        links: ConversationLinkActions?,
+    ): Pair<ConversationArtifactPresentation, ConversationLinkActions?> {
+        val pendingMedia =
+            turnPendingMedia ?: rememberPendingInteraction<ReplyMediaOpen>(artifactTurnKey)
+        val scoped =
+            replyArtifactActions(
+                actions,
+                pendingMedia,
+                messageId,
+                markdown,
+                artifactTurnKey,
+                links,
+            )
+        val replyLinks =
+            remember(links, scoped?.openInlineImage) { links?.withReplyPreviews(scoped) }
+        val presentation =
+            remember(scoped, turnPendingMedia) {
+                scoped?.let { WorkspaceArtifactPresentation(it, turnPendingMedia) } ?: this
+            }
+        return presentation to replyLinks
+    }
+
+    @Composable
+    override fun rememberMarkdownEmbeds(
+        blocks: List<MarkdownBlock>,
+        compactReply: Boolean,
+        focusPrefix: String,
+        artifactTurnKey: String,
+        links: ConversationLinkActions?,
+        highlight: ConversationFindHighlight?,
+        findImage: String?,
+        renderAction: MarkdownActionSlot,
+    ): MarkdownEmbedSlots =
+        conversationMarkdownEmbeds(
+            blocks = blocks,
+            compactReply = compactReply,
+            artifacts = actions,
+            focusPrefix = focusPrefix,
+            artifactTurnKey = artifactTurnKey,
+            links = links,
+            highlight = highlight,
+            findImage = findImage,
+            renderAction = renderAction,
+        )
+
+    @Composable
+    override fun RemainingArtifacts(
+        cards: List<ConversationReplyArtifact>,
+        turnKey: String,
+        modifier: Modifier,
+    ) {
+        val replyCards = remember(cards) { cards.map(ConversationReplyArtifact::toReplyArtifact) }
+        RemainingReplyArtifacts(
+            cards = replyCards,
+            turnKey = turnKey,
+            actions = actions,
+            modifier = modifier,
+        )
+    }
+}
+
+internal fun ChatArtifactActions.toConversationPresentation(): ConversationArtifactPresentation =
+    WorkspaceArtifactPresentation(this)
+
+@Composable internal fun artifactImageLabel(): String = stringResource(MediaR.string.artifact_image)
 
 @Composable
 internal fun conversationMarkdownEmbeds(
@@ -199,6 +433,7 @@ internal fun conversationMarkdownEmbeds(
                     }
                 }
             }
+        val presentation = artifacts?.toConversationPresentation()
         MarkdownEmbedSlots(
             media = galleries,
             renderMedia = { items ->
@@ -210,7 +445,7 @@ internal fun conversationMarkdownEmbeds(
             renderAction = renderActionSlot,
             renderImage = renderImage,
             copyTable = { source, path ->
-                withCurrentCopyImages(artifacts) { authorized ->
+                withCurrentCopyImages(presentation) { authorized ->
                     val document =
                         if (mayContainUrlCandidate(source.text)) {
                             parseConversationMarkdownWithLinks(source.text)
@@ -308,7 +543,7 @@ internal class ArtifactMarkdownDocument(
                 }
                 formatted
             } else blocks
-        val artifacts = actions?.media
+        val artifacts = remember(actions?.media) { actions?.media?.toConversationPresentation() }
         val links = actions?.links
         val code = actions?.let {
             ConversationCodeBody(it.code, "document", 0, it.media.restoreReply)

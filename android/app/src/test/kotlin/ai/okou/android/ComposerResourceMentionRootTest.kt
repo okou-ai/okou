@@ -1,12 +1,10 @@
 package ai.okou.android
 
-import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.*
 import ai.okou.android.feature.chatlist.R as ChatListR
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
-import androidx.lifecycle.ViewModelProvider
 import java.util.concurrent.CountDownLatch
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -44,11 +42,9 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
         feedback: Boolean = false,
     ): SemanticsNodeInteraction {
         app.contextGate.countDown()
-        app.sendGate.countDown()
-        waitExists(hasText("Research"))
+        app.sendGate.signalAndAwait { waitExists(hasText("Research")) }
         if (existingChat) {
-            text("Research").performClick()
-            waitTag("chat_$CHAT_IN_PROJECT")
+            text("Research").clickAndExpect { waitTag("chat_$CHAT_IN_PROJECT") }
             tag("chat_$CHAT_IN_PROJECT").performClick()
         } else text(str(ChatListR.string.chat_new_message)).performClick()
         captureOwners()
@@ -59,9 +55,7 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
     }
 
     private fun destination(id: String?) {
-        onIdle {
-            checkNotNull(editor).selectDestination(newChat, DraftSendDestination(id))
-        }
+        onIdle { checkNotNull(editor).selectDestination(newChat, DraftSendDestination(id)) }
     }
 
     private fun sentParts(): List<JsonObject> {
@@ -166,17 +160,15 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
         fixture.drafts[workspacePath] =
             plainDraftDocument("Weekly ", mentions = listOf(replacement))
         val model = checkNotNull(editor)
-        compose.runOnIdle { model.open(newChat) }
+        onIdle { model.open(newChat) }
         awaitConversation { model.uiState.value.mentions(newChat) == listOf(replacement) }
         input.assertIsFocused()
-        desc("Back").performClick()
-        waitExists(hasText(str(ChatListR.string.chat_new_message)))
+        desc("Back").clickAndExpect { waitExists(hasText(str(ChatListR.string.chat_new_message))) }
         text(str(ChatListR.string.chat_new_message)).performClick()
         waitExists(hasTestTag("message_input") and isEnabled())
         input().assertTextContains("Weekly", substring = true)
         sendButton().performClick()
-        val actualContent = sentParts().first().str("artifactId")
-        assertEquals(CHAT_PERSONAL, actualContent)
+        assertEquals(CHAT_PERSONAL, sentParts().first().str("artifactId"))
     }
 
     @Test
@@ -198,12 +190,10 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
         waitExists(hasTestTag("composer_gap_${draft.textGaps[1].id}") and isEnabled())
         gap.performClick().performTextInputSelection(TextRange(8))
         gap.performTextInput("@wee")
-        awaitMatch(artifact).performClick()
-        gap.assertIsFocused()
+        awaitMatch(artifact).clickAndExpect { gap.assertIsFocused() }
         val note = tag("composer_quote_note_${draft.feedbackBlocks.first().id}")
         note.performClick().performTextInput("@wee")
-        awaitMatch(computer).performClick()
-        note.assertIsFocused()
+        awaitMatch(computer).clickAndExpect { note.assertIsFocused() }
         assertTrue(fixture.inputs.isEmpty())
         sendButton().performClick()
         val parts = sentParts()
@@ -219,21 +209,23 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w600dp-h180dp")
-    fun compactSearchExcludesPhonesAndUnlinkedComputersAndPicksTheBoundDevice() {
+    fun compactSearchExcludesUnlinkedComputersAndPicksTheLinkedPhone() {
         app.contextGate.countDown()
         waitExists(hasText(str(ChatListR.string.chat_new_message)))
         text(str(ChatListR.string.chat_new_message)).performClick()
         waitExists(hasTestTag("message_input") and isEnabled())
         val input = input()
-        input.performClick().performTextInput("@spare")
+        input.performClick().performTextInput("@laptop")
         waitExists(hasText("No matching references"))
-        tag("composer-mention-search").performTextReplacement("wee")
-        awaitMatch(computer).performClick()
-        input.assertIsFocused()
+        tag("composer-mention-search").performTextReplacement("spare")
+        val phone = hasContentDescription("Spare phone, Computer")
+        waitExists(phone)
+        node(hasText("Spare laptop")).assertDoesNotExist()
+        awaitMatch(phone).clickAndExpect { input.assertIsFocused() }
         captureOwners()
         awaitConversation {
             editor?.uiState?.value?.mentions(newChat)?.singleOrNull()?.target ==
-                ComposerMentionTarget.Computer(MentionDeviceId, "Weekly")
+                ComposerMentionTarget.Computer(MentionPhoneDeviceId, "Spare phone")
         }
         assertTrue(fixture.inputs.isEmpty())
     }
@@ -245,8 +237,7 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
         waitExists(computer)
         waitExists(artifact)
         fixture.chats.interceptCommandPath(MentionDevicesPath, "GET") {
-            jsonResponse("""{"error":{"code":"FORBIDDEN","message":"No access"}}""")
-                .setResponseCode(403)
+            """{"error":{"code":"FORBIDDEN","message":"No access"}}""".toJsonResponse(403)
         }
         (app.realtimeService as TestRealtimeService).invalidate(ChatChanges(remoteDevices = true))
         waitExists(hasText("Some references are unavailable"))
@@ -277,7 +268,7 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
     @Test
     fun clearingADeniedSearchRechecksTheCatalogBeforeBindingASameNameReplacement() {
         fixture.chats.interceptCommandPath(MentionDevicesPath, "GET") {
-            jsonResponse("""{"devices":[]}""")
+            """{"devices":[]}""".toJsonResponse()
         }
         fixture.chats.interceptCommandPath(MentionCandidatesPath, "GET") { request ->
             if (request.requestUrl?.queryParameter("keyword") == null)
@@ -293,38 +284,33 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
             mentionArtifacts("Weekly", id = CHAT_PERSONAL)
         }
         input.press(Key.Backspace)
-        awaitMatch(artifact).performClick()
-        input.assertIsFocused()
+        awaitMatch(artifact).clickAndExpect { input.assertIsFocused() }
         sendButton().performClick()
-        val actualContent = sentParts().first().str("artifactId")
-        assertEquals(CHAT_PERSONAL, actualContent)
+        assertEquals(CHAT_PERSONAL, sentParts().first().str("artifactId"))
     }
 
     @Test
     fun aPartialCatalogIgnoresRetiredKeywordsAndChangedDestinations() {
-        val entered = CountDownLatch(1)
-        val release = CountDownLatch(1)
+        val response = LatchGate()
         val finished = CountDownLatch(1)
         fixture.chats.interceptCommandPath(MentionCandidatesPath, "GET") { request ->
             when (request.requestUrl?.queryParameter("keyword")) {
                 null -> mentionArtifacts("Other", more = true)
                 "week" -> {
-                    entered.countDown()
-                    release.await()
+                    response.hold()
                     finished.countDown()
                     mentionArtifacts("Weekend")
                 }
                 else -> mentionArtifacts("Weekly")
             }
         }
-        releaseLatches(release) {
+        releaseLatches(response.release) {
             val input = open()
             input.performClick().performTextInput("@week")
-            awaitConversation { entered.count == 0L }
+            awaitConversation { response.started.count == 0L }
             input.performTextInput("l")
             waitExists(artifact)
-            release.countDown()
-            awaitConversation { finished.count == 0L }
+            response.release.signalAndAwait { awaitConversation { finished.count == 0L } }
             node(artifact).assertIsDisplayed()
             destination(null)
             waitGone(artifact)
@@ -341,24 +327,20 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
 
     @Test
     fun aLateDirectoryResponseCannotSupplyAnotherWorkspace() {
-        val entered = CountDownLatch(1)
-        val release = CountDownLatch(1)
+        val response = LatchGate()
         val finished = CountDownLatch(1)
         fixture.chats.interceptCommandPath(MentionDevicesPath, "GET") {
-            entered.countDown()
-            release.await()
+            response.hold()
             finished.countDown()
             mentionDevices("Weekly A")
         }
-        releaseLatches(release) {
+        releaseLatches(response.release) {
             open().performClick().performTextInput("@wee")
-            awaitConversation { entered.count == 0L }
+            awaitConversation { response.started.count == 0L }
             fixture.chats.interceptCommandPath(MentionDevicesPath, "GET") {
                 mentionDevices("Weekly B", id = CHAT_PERSONAL)
             }
-            val session = onIdle {
-                ViewModelProvider(compose.activity)[SessionModel::class.java]
-            }
+            val session = onIdle { compose.activity.sessionModel() }
             (app.authentication as TestAuthentication).state.value =
                 testAuthenticationState(workspace = "org-b")
             awaitConversation { session.uiState.value.ready?.identity?.workspaceId == "org-b" }
@@ -369,8 +351,7 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
             input().performClick().performTextReplacement("@wee")
             val current = hasContentDescription("Weekly B, Computer")
             waitExists(current)
-            release.countDown()
-            awaitConversation { finished.count == 0L }
+            response.release.signalAndAwait { awaitConversation { finished.count == 0L } }
             desc("Weekly A, Computer").assertDoesNotExist()
             node(current).performClick()
             awaitConversation {

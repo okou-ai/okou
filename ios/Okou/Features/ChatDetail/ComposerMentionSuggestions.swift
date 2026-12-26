@@ -79,7 +79,6 @@ struct ComposerMentionSource: Equatable {
     let computers = ranked(
       devices.lazy.filter { device in
         !device.connections.isEmpty
-          && !device.connections.contains { $0.resolvedKind == .android }
       }.map { device in
         ComposerMentionSuggestion(
           referenceID: device.id.uuidString.lowercased(), title: device.displayName, kind: .computer

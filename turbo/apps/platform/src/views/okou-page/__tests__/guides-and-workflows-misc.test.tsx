@@ -104,7 +104,7 @@ async function openComputers(
   return await findFastControl("button", "Connect device");
 }
 
-test("owned phones and standalone Nodes count toward the limit but only computers offer chat", async () => {
+test("owned phones, Macs and standalone Nodes share chat and permissions while only browser-panel hosts link to dashboard", async () => {
   context.mocks.data.org({
     computerLimit: 3,
     role: "admin",
@@ -124,7 +124,20 @@ test("owned phones and standalone Nodes count toward the limit but only computer
           displayName,
           accessAllowed: false,
           accessExpiresAt: null,
-          services: [],
+          ...(hostKind !== "android" ? { ownerAccess: true } : {}),
+          services: [
+            {
+              service: "exec" as const,
+              action: "ask" as const,
+              expiresAt: null,
+            },
+            { service: "fs" as const, action: "ask" as const, expiresAt: null },
+            {
+              service: "forward" as const,
+              action: "ask" as const,
+              expiresAt: null,
+            },
+          ],
           connections: [
             {
               id,
@@ -141,7 +154,7 @@ test("owned phones and standalone Nodes count toward the limit but only computer
   await setupPage({ context, path: "/computers" });
   await screen.findByText("3 of 3 registered");
   expect(screen.getByText("Pixel")).toBeVisible();
-  expect(screen.getByText("Android phone")).toBeVisible();
+  expect(screen.getByLabelText("Manage Pixel permissions")).toBeInTheDocument();
   await expect(findFastControl("link", /Work Mac/)).resolves.toBeVisible();
   await expect(findFastControl("link", /Linux Node/)).resolves.toBeVisible();
   expect(queryFastControl("link", /Pixel/)).toBeNull();
@@ -149,7 +162,7 @@ test("owned phones and standalone Nodes count toward the limit but only computer
     queryAllByRoleFast("button").filter((button) => {
       return button.getAttribute("aria-label") === "New chat";
     }),
-  ).toHaveLength(2);
+  ).toHaveLength(3);
 });
 
 test("a Free admin at the computer limit can open the plan chooser", async () => {

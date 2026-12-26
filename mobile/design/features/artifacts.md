@@ -132,14 +132,12 @@ failures.
 ### Platform differences (Preview framing and containers)
 
 - **Android:**
-  - **Hosted websites:** Show a static server cover for published static HTML
-    sites without an embedded web view, with `Open in browser` in the toolbar. A
-    site without a cover shows the preview empty state (`No preview is available
-    for this website`) with a tonal `Open in browser`; the page is never blank.
-    Frame the cover (and any still picture in the reading column) like a
-    result-card cover: the `16dp` chat corner and a hairline `OutlineVariant`
-    edge over the neutral `state-hover` ground. For hosted websites and
-    presentations, `Open in browser` launches Android Custom Tabs with the
+  - **Hosted websites and presentations:** Render both hosted websites and
+    hosted HTML presentations live inside the same isolated full-viewport web
+    viewer (see [Presentation viewer](media-viewers.md#presentation-viewer)),
+    whether opened from chat links, Chat Resources, Artifacts, Search, or
+    Favorites, keeping server covers on list rows and chat cards only. Place
+    `Open in browser` in the toolbar, launching Android Custom Tabs with the
     authorized temporary preview link when private/workspace authorization is
     required (preserving canonical URLs for Copy/Share and public sites, and
     keeping generated hosted sites outside the
@@ -149,19 +147,16 @@ failures.
     | Category                | Container & viewport rule                                                                                                                                                                                                                                                                                                                                  |
     | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
     | Full-screen vs. panel   | Content previews open full screen on phones (`< 840dp`) and in the detail pane on wide windows (`>= 840dp`, with `maximize-2` / `minimize-2` expand/collapse). Action-confirmation flows (Mail review, Share preview) and unpreviewable ephemeral local files stay in the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs). |
-    | Spatial & canvas media  | Images, videos, video avatars, PDFs, and hosted HTML presentations use the `64dp` media viewer toolbar with **0dp stage padding** below the bar.                                                                                                                                                                                                           |
+    | Spatial & canvas media  | Images, videos, video avatars, PDFs, hosted websites, and hosted HTML presentations use the `64dp` media viewer toolbar with **0dp stage padding** below the bar.                                                                                                                                                                                          |
     | Linear reading content  | Markdown, plain text, CSV/TSV, JSON, code, configuration, archive listings, and SQLite database overviews center a reading column up to `768dp` (`20dp` phone / `32dp` wide horizontal insets, `16dp` top, `24dp` bottom).                                                                                                                                 |
-    | Light media & fallbacks | Audio, published website covers, `.pptx` presentations, and unsupported file fallbacks use the centered reading frame and shared controls.                                                                                                                                                                                                                 |
+    | Light media & fallbacks | Audio, `.pptx` presentations, and unsupported file fallbacks use the centered reading frame and shared controls.                                                                                                                                                                                                                                           |
     | System bars             | Always keep status and navigation bars visible within safe insets (no immersive hiding).                                                                                                                                                                                                                                                                   |
 
-  - **Opening and leaving:** Every preview, of any kind and from any place,
-    rises from the bottom over the page that opened it and leaves the same way.
-    Pulling it down moves it with the finger over a fading scrim; letting go
-    past `30%` of its height, or flicking down, closes it, and anything less
-    returns it. Text scrolls first: only a drag that begins at the top pulls. A
-    zoomed picture or PDF, an open Find bar, a sideways drag, and a pinch keep
-    their gesture. Hosted slides take every drag themselves, so they are pulled
-    by the toolbar.
+  - **Opening and leaving:** Every full-screen preview uses the standard `360ms`
+    horizontal page slide-over push/pop and system predictive Back (see
+    [Motion](../shared/motion.md#page-transitions-and-predictive-back)). Wide
+    search detail selection and wide-pane expand/collapse update directly in
+    place.
   - **Toolbar:** Back, then the open file's name, start-aligned in the shared
     top bar title style on one line. A long name shortens in the middle so its
     extension stays readable; the full name stays accessible. It changes when
@@ -210,8 +205,9 @@ failures.
     content.
 - **iOS:**
   - **Modal sheet presentation:** Every artifact preview opens in a native modal
-    navigation sheet with an inline filename title and trailing `x` close button
-    rather than a bottom-rise full-screen page or `840dp` two-pane split.
+    navigation sheet with an inline filename title and trailing `x` close button.
+    Use the system page size for documents and attachments so iPad previews
+    can use the wider reading area.
   - **Direct toolbar actions (no overflow menu):** Places contextual icon
     buttons directly before the trailing `x`: `copy` (accessible label
     `Copy content`) for ready text documents, `share` (`Share or save to Files`
@@ -225,8 +221,7 @@ failures.
   - **Hosted websites & covers:** Hosted websites render live inside an embedded
     ephemeral web viewer (see
     [Presentation viewer](media-viewers.md#presentation-viewer)) with off-screen
-    website cover snapshotting powering in-chat website cards, rather than a
-    static cover-only preview.
+    website cover snapshotting powering in-chat website cards.
   - **Metadata disclosure & copy differences:** When supplemental artifact
     metadata fails to load without blocking preview content, iOS shows a quiet
     bottom `File details unavailable` disclosure (`Some file details could not
@@ -260,10 +255,10 @@ failures.
     unknown.
   - **Paging & gesture handoff:** Swipe continuously between items while letting
     zoomed images, zoomed/selecting PDFs, horizontal scroll regions (tables,
-    code cards, wide math, CSV/TSV, JSON, hosted presentations), and media
-    scrubbers own gestures that begin while scrollable in the drag direction; a
-    fresh drag started at either horizontal boundary hands off to page turning.
-    Support keyboard arrows and TalkBack previous/next actions.
+    code cards, wide math, CSV/TSV, JSON, hosted websites and presentations), and
+    media scrubbers own gestures that begin while scrollable in the drag
+    direction; a fresh drag started at either horizontal boundary hands off to
+    page turning. Support keyboard arrows and TalkBack previous/next actions.
   - **Neighbor loading & pagination:** Prioritize the active page and prepare
     immediate neighbors from cache without auto-playing adjacent audio/video or
     unsolicited remote downloads for uncached PDFs/archives. Request additional
@@ -401,11 +396,13 @@ conversation's [composer draft](composer.md#quoted-passages).
 - On Android:
   - Verify previews in light and dark themes: code and JSON blocks and CSV/TSV
     tables on the neutral layers, preview empty states with their glyph circle,
-    status banners for partial previews, framed website covers, and the floating
-    edge loader. Confirm no amber appears outside the active Find match and
-    filled primary commits (tonal actions, sort arrows, the wrap toggle, and
-    diff selection remain ink or neutral), and viewer text follows the shared
-    mobile type scale (Body `17sp`, Subheadline `15sp`, Footnote `13sp`).
+    status banners for partial previews, hosted websites and presentations in
+    the isolated full-viewport web viewer across chat and catalog entries, and
+    the floating edge loader. Confirm no amber appears outside the active Find
+    match and filled primary commits (tonal actions, sort arrows, the wrap
+    toggle, and diff selection remain ink or neutral), and viewer text follows
+    the shared mobile type scale (Body `17sp`, Subheadline `15sp`, Footnote
+    `13sp`).
   - Check favorite status and failure recovery across lists and previews, search
     and page through favorites, and remove unavailable entries. Compare an
     owner's saved file with a viewer's preview and verify that Save and Manage

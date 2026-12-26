@@ -42,6 +42,7 @@ private val DefaultFocusRingTheme =
 /**
  * Configures Material's inset focus ring for the subtree. [OkouTheme] provides `onSurface` by
  * default; call this to override the ring color or inset on filled containers or custom surfaces.
+ * Preserves a null [LocalRippleConfiguration] when an enclosing caller suppresses ripples.
  */
 @Composable
 fun WithButtonFocusOutline(
@@ -49,6 +50,10 @@ fun WithButtonFocusOutline(
     inset: Dp = 1.dp,
     content: @Composable () -> Unit,
 ) {
+    if (LocalRippleConfiguration.current == null) {
+        content()
+        return
+    }
     val theme =
         remember(inset) {
             if (inset == 1.dp) DefaultFocusRingTheme

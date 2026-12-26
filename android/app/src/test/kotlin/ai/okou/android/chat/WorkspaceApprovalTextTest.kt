@@ -10,10 +10,8 @@ internal class WorkspaceApprovalTextTest {
         val warning =
             """Okou needs permission to read **2 external items**: **"A"**, **"B"**. Confidential."""
         for (message in listOf(incomplete, warning)) {
-            assertEquals(
-                GmailApprovalReason.Message(message),
-                gmailApprovalReason("search_threads", message),
-            )
+            val expected = GmailApprovalReason.Message(message)
+            assertEquals(expected, gmailApprovalReason("search_threads", message))
         }
     }
 
@@ -22,15 +20,11 @@ internal class WorkspaceApprovalTextTest {
         val draft =
             "To: team@example.org\nBody: The agents want to read this. Do you want to allow this?"
         assertEquals(draft, approvalPrompt(draft))
-        assertEquals(
-            "Okou needs permission under the external sharing policy.",
-            approvalPrompt("The agents need permission under the external sharing policy."),
-        )
+        val actual = approvalPrompt("The agents need permission under the external sharing policy.")
+        assertEquals("Okou needs permission under the external sharing policy.", actual)
         val text =
             """This agent wants to read **"Re: This agent & [plans](example.org)"** from an external user. Do you want to allow this?"""
-        assertEquals(
-            GmailApprovalReason.ExternalSender("Re: This agent & [plans](example.org)"),
-            gmailApprovalReason("get_message", text),
-        )
+        val expected = GmailApprovalReason.ExternalSender("Re: This agent & [plans](example.org)")
+        assertEquals(expected, gmailApprovalReason("get_message", text))
     }
 }

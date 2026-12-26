@@ -3,6 +3,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import ai.okou.android.ChatListApiFixture as ChatApi
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.*
 import ai.okou.android.auth.*
@@ -43,8 +44,7 @@ class HistoryWarmingTest : AppFilesFixture() {
     }
 
     private suspend fun ReadyChatListModel.warm(phase: ChatReadPhase = ChatReadPhase.Ready) {
-        val revision = resumeWarming()
-        awaitWarming(revision, phase)
+        awaitWarming(resumeWarming(), phase)
     }
 
     private fun ReadyChatListModel.recoverSnapshots(
@@ -72,15 +72,9 @@ class HistoryWarmingTest : AppFilesFixture() {
         }
     }
 
-    private fun snapshotResponse(
-        api: ChatListApiFixture,
-        path: String,
-        eventId: String,
-        seq: Long,
-    ) =
-        jsonResponse(
-            """{"url":"${api.server.url(path)}","expiresInSeconds":60,"lastEventId":"$eventId","lastSeqId":$seq}""",
-        )
+    private fun snapshotResponse(api: ChatApi, path: String, eventId: String, seq: Long) =
+        """{"url":"${api.server.url(path)}","expiresInSeconds":60,"lastEventId":"$eventId","lastSeqId":$seq}"""
+            .toJsonResponse()
 
     private suspend fun ReadyChatListModel.refreshSelectedHistory() {
         val before = history.uiState.value.confirmation
@@ -89,7 +83,7 @@ class HistoryWarmingTest : AppFilesFixture() {
     }
 
     private fun withModel(
-        prepare: (ChatListApiFixture) -> Unit = {},
+        prepare: (ChatApi) -> Unit = {},
         expectFailure: Boolean = false,
         warmingService: (ChatHistoryWarmingService) -> ChatHistoryWarmingService = { it },
         historyService: (ConversationHistoryService) -> ConversationHistoryService = { it },
@@ -115,14 +109,12 @@ class HistoryWarmingTest : AppFilesFixture() {
         replyEventWire(seqId(seq), seq, text, thread = CHAT_IN_PROJECT)
 
     private fun batch(seq: Long, text: String = "Warmed $seq") =
-        jsonResponse(
-            """{"events":{"$CHAT_IN_PROJECT":[${event(seq, text)}]},"notFoundThreads":[]}""",
-        )
+        """{"events":{"$CHAT_IN_PROJECT":[${event(seq, text)}]},"notFoundThreads":[]}"""
+            .toJsonResponse()
 
     private fun notFoundBatch(threads: Collection<String> = listOf(CHAT_IN_PROJECT)) =
-        jsonResponse(
-            """{"events":{},"notFoundThreads":[${threads.joinToString(",") { "\"$it\"" }}]}""",
-        )
+        """{"events":{},"notFoundThreads":[${threads.joinToString(",") { "\"$it\"" }}]}"""
+            .toJsonResponse()
 
     private fun emptyRows(id: String, seq: Long) = historyRowsResponse("", id, seq)
 
@@ -133,12 +125,11 @@ class HistoryWarmingTest : AppFilesFixture() {
 
     private val recoveringThreads = listOf(CHAT_IN_PROJECT, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
 
-    private fun recoveryCohort(api: ChatListApiFixture, threads: List<String> = recoveringThreads) {
+    private fun recoveryCohort(api: ChatApi, threads: List<String> = recoveringThreads) {
         api.historyThreadIds = api.historyThreadIds + threads
         api.indicators = {
-            jsonResponse(
-                """{"threads":{${threads.joinToString(",") { "\"$it\":\"active\"" }}},"unreadAt":{}}""",
-            )
+            """{"threads":{${threads.joinToString(",") { "\"$it\":\"active\"" }}},"unreadAt":{}}"""
+                .toJsonResponse()
         }
     }
 
@@ -217,9 +208,8 @@ class HistoryWarmingTest : AppFilesFixture() {
                     } else {
                         api.historyCatchUp = { request ->
                             assertEquals(recoveringThreads.associateWith { 37L }, cursors(request))
-                            jsonResponse(
-                                """{"events":{${recoveringThreads.joinToString(",") { "\"$it\":[]" }}},"notFoundThreads":[]}""",
-                            )
+                            """{"events":{${recoveringThreads.joinToString(",") { "\"$it\":[]" }}},"notFoundThreads":[]}"""
+                                .toJsonResponse()
                         }
                         runStep { updates.foreground(true) }
                     }
@@ -429,11 +419,11 @@ class HistoryWarmingTest : AppFilesFixture() {
             assertEquals(anchor, lease.loadReadingAnchor(CHAT_IN_PROJECT))
             val saved = checkNotNull(lease.loadHistory(CHAT_IN_PROJECT))
             assertEquals(52L, saved.checkpoint.cursor.seqId)
-            assertTrue(
+            val hasMessage =
                 projectHistory(saved.checkpoint).messages.any { row ->
                     row.blocks.any { it.text == "Foreground 52" }
-                },
-            )
+                }
+            assertTrue(hasMessage)
         }
     }
 
@@ -465,9 +455,7 @@ class HistoryWarmingTest : AppFilesFixture() {
     private suspend fun ReadyChatListModel.assertWarmedAndAnchorSaved() {
         assertEquals(55L, workspaceCache.historySeq(CHAT_IN_PROJECT))
         val anchor = ConversationAnchor(CHAT_IN_PROJECT, 12f)
-        assertTrue(
-            workspaceCache.saveReadingAnchor(CHAT_IN_PROJECT, anchor),
-        )
+        assertTrue(workspaceCache.saveReadingAnchor(CHAT_IN_PROJECT, anchor))
     }
 
     @Test
@@ -541,9 +529,7 @@ class HistoryWarmingTest : AppFilesFixture() {
         api.historyRows = { emptyRows(seqId(55), 55) }
         warm()
         expectedCursor = 55L
-        api.historySnapshot = {
-            errorResponse("CHAT_THREAD_NOT_FOUND", "Missing thread", 404)
-        }
+        api.historySnapshot = { errorResponse("CHAT_THREAD_NOT_FOUND", "Missing thread", 404) }
         warm()
         assertEquals(HistoryPhase.Ready, history.uiState.value.phase)
         val lease = reopenLease()
@@ -556,9 +542,8 @@ class HistoryWarmingTest : AppFilesFixture() {
     fun malformedBatchPartitionFailsWithoutPublishingRowsAndCanRecoverOnLaterDemand() =
         withModel(expectFailure = true) {
             api.historyCatchUp = {
-                jsonResponse(
-                    """{"events":{"$CHAT_IN_PROJECT":[${event(41)}]},"notFoundThreads":["$CHAT_IN_PROJECT"]}""",
-                )
+                """{"events":{"$CHAT_IN_PROJECT":[${event(41)}]},"notFoundThreads":["$CHAT_IN_PROJECT"]}"""
+                    .toJsonResponse()
             }
             warm(phase = ChatReadPhase.Failed)
             assertTrue(errors.single() is ApiFailure.IncompatibleResponse)
@@ -630,20 +615,17 @@ class HistoryWarmingTest : AppFilesFixture() {
                 val ids = recent + listOf(hidden, CHAT_PERSONAL, CHAT_IN_PROJECT)
                 api.historyThreadIds = ids.toSet()
                 api.snapshot = {
-                    jsonResponse(
-                        """{"url":"${api.server.url("/archive")}","expiresInSeconds":60,"latestEventId":"$CHAT_EVENT","latestSeqId":17}""",
-                    )
+                    """{"url":"${api.server.url("/archive")}","expiresInSeconds":60,"latestEventId":"$CHAT_EVENT","latestSeqId":17}"""
+                        .toJsonResponse()
                 }
                 api.archive = {
-                    jsonResponse(
-                        """{"chatThreads":[${ids.joinToString(",") { id -> """{"id":"$id","title":"History","sortAt":"$CHAT_DATE","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","pinnedAt":null,"archived":false,"hidden":${id == hidden},"renamedAt":null}""" }}]}""",
-                    )
+                    """{"chatThreads":[${ids.joinToString(",") { id -> """{"id":"$id","title":"History","sortAt":"$CHAT_DATE","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","pinnedAt":null,"archived":false,"hidden":${id == hidden},"renamedAt":null}""" }}]}"""
+                        .toJsonResponse()
                 }
-                api.events = { jsonResponse("""{"events":[],"hasMore":false}""") }
+                api.events = { """{"events":[],"hasMore":false}""".toJsonResponse() }
                 api.indicators = {
-                    jsonResponse(
-                        """{"threads":{"$CHAT_PERSONAL":"active","$CHAT_IN_PROJECT":"active"},"unreadAt":{}}""",
-                    )
+                    """{"threads":{"$CHAT_PERSONAL":"active","$CHAT_IN_PROJECT":"active"},"unreadAt":{}}"""
+                        .toJsonResponse()
                 }
                 val original = api.historyCatchUp
                 api.historyCatchUp = { request ->
@@ -811,13 +793,11 @@ internal class TestGate(count: Int = 1) {
 
     suspend fun awaitEntered() = signal.await()
 
-    fun awaitEnteredBlocking(timeoutSeconds: Long = 5) =
-        assertTrue(entered.await(timeoutSeconds, TimeUnit.SECONDS))
+    fun awaitEnteredBlocking() = assertTrue(entered.await(5, TimeUnit.SECONDS))
 
     fun open() = release.countDown()
 
-    fun awaitAnswered(timeoutSeconds: Long = 5) =
-        assertTrue(answered.await(timeoutSeconds, TimeUnit.SECONDS))
+    fun awaitAnswered() = assertTrue(answered.await(5, TimeUnit.SECONDS))
 }
 
 internal suspend fun withGate(
@@ -839,7 +819,7 @@ internal suspend fun withGate(
 
 internal class ReadyChatListModel(
     val scope: TestScope,
-    val api: ChatListApiFixture,
+    val api: ChatApi,
     val model: ChatListModel,
     val history: ConversationHistoryModel,
     val warming: ChatHistoryWarming,
@@ -872,7 +852,7 @@ internal class ReadyChatListModel(
 
 internal fun withReadyChatListModel(
     directory: File,
-    prepare: (ChatListApiFixture) -> Unit = {},
+    prepare: (ChatApi) -> Unit = {},
     warmingService: (ChatHistoryWarmingService) -> ChatHistoryWarmingService = { it },
     historyService: (ConversationHistoryService) -> ConversationHistoryService = { it },
     onError: ((Exception) -> Unit)? = null,
@@ -886,7 +866,7 @@ internal fun withReadyChatListModel(
         ChatCacheStore(ApplicationProvider.getApplicationContext(), directory, dispatcher)
             .useCache { cache ->
                 try {
-                    ChatListApiFixture().use { api ->
+                    ChatApi().use { api ->
                         prepare(api)
                         val owners = ViewModelStore()
                         try {
@@ -983,9 +963,8 @@ internal fun withReadyChatListModel(
                                     allowed,
                                 )
                                 .block()
-                            if (!expectFailure && onError == null) {
+                            if (!expectFailure && onError == null)
                                 assertTrue(errors.toString(), errors.isEmpty())
-                            }
                         } finally {
                             owners.clear()
                         }

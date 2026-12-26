@@ -11,22 +11,17 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.layout.*
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
 import kotlin.math.abs
 import kotlinx.coroutines.*
 import org.junit.*
 import org.junit.Assert.*
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.*
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class ForYouRenderingTest {
-    @get:Rule val compose = createComposeRule()
+internal class ForYouRenderingTest : ContentComposeFixture() {
 
     @Test
     fun scrollRegionFadesIntoCardGroundWithoutRecomposingBody() {
@@ -57,23 +52,20 @@ class ForYouRenderingTest {
 
         val atTop = capturePixels("card")
         val centerX = atTop.width / 2
-        assertTrue(
-            "expected white card ground at bottom edge fade, got ${atTop[centerX, roomBottomY]}",
-            atTop[centerX, roomBottomY].red > 0.85f,
-        )
-        assertTrue(
-            "expected solid black content above bottom fade band, got ${atTop[centerX, 200]}",
-            atTop[centerX, 200].red < 0.05f,
-        )
+        val reason =
+            "expected white card ground at bottom edge fade, got ${atTop[centerX, roomBottomY]}"
+        assertTrue(reason, atTop[centerX, roomBottomY].red > 0.85f)
+        val failureMessage =
+            "expected solid black content above bottom fade band, got ${atTop[centerX, 200]}"
+        assertTrue(failureMessage, atTop[centerX, 200].red < 0.05f)
 
         scrollTo(scope, scroll, scroll.maxValue / 2)
         val atMiddle = capturePixels("card")
         val message = "expected top edge fade into white card ground, got ${atMiddle[centerX, 1]}"
         assertTrue(message, atMiddle[centerX, 1].red > 0.85f)
-        assertTrue(
-            "expected solid black content below top fade band, got ${atMiddle[centerX, 120]}",
-            atMiddle[centerX, 120].red < 0.05f,
-        )
+        val diagnostic =
+            "expected solid black content below top fade band, got ${atMiddle[centerX, 120]}"
+        assertTrue(diagnostic, atMiddle[centerX, 120].red < 0.05f)
         assertTrue(
             "expected bottom fade into white card ground, got ${atMiddle[centerX, roomBottomY]}",
             atMiddle[centerX, roomBottomY].red > 0.85f,
@@ -125,14 +117,12 @@ class ForYouRenderingTest {
         val centerX = pixels.width / 2
         val message = "expected top edge to fade toward dark card ground, got ${pixels[centerX, 1]}"
         assertTrue(message, pixels[centerX, 1].red < 0.25f)
-        assertTrue(
-            "expected unmasked white midpoint between clamped bands, got ${pixels[centerX, 54]}",
-            pixels[centerX, 54].red > 0.95f,
-        )
-        assertTrue(
-            "expected bottom edge to fade toward dark card ground, got ${pixels[centerX, 106]}",
-            pixels[centerX, 106].red < 0.25f,
-        )
+        val reason =
+            "expected unmasked white midpoint between clamped bands, got ${pixels[centerX, 54]}"
+        assertTrue(reason, pixels[centerX, 54].red > 0.95f)
+        val failureMessage =
+            "expected bottom edge to fade toward dark card ground, got ${pixels[centerX, 106]}"
+        assertTrue(failureMessage, pixels[centerX, 106].red < 0.25f)
         assertEquals(settledCompositions, headingCompositions)
     }
 
@@ -144,8 +134,7 @@ class ForYouRenderingTest {
         var intrinsicCalls = 0
         var cardHeightPx = 0
         compose.setOkouContent {
-            val modifier = Modifier.width(240.dp).onSizeChanged { cardHeightPx = it.height }
-            ForYouCardSurface(modifier) {
+            ForYouCardSurface(Modifier.width(240.dp).onSizeChanged { cardHeightPx = it.height }) {
                 ForYouCardLayout(
                     height = 240.dp,
                     spacing = 16.dp,
@@ -167,26 +156,22 @@ class ForYouRenderingTest {
         assertEquals(0, intrinsicCalls)
 
         for (step in listOf(0.1f, 0.25f, 0.5f, 0.75f, 0.9f, 1f)) {
-            compose.runOnIdle { progress.floatValue = step }
-            compose.waitForIdle()
+            updateAndSettle { progress.floatValue = step }
             assertEquals("unexpected maxIntrinsicHeight at progress=$step", 0, intrinsicCalls)
         }
         // Settled context height = top (48) + heading (160) + textBottom (48) = 256px.
         assertEquals(256, cardHeightPx)
 
         // Dynamically removing source mid-transition must not keep stale sourceHeight.
-        compose.runOnIdle { progress.floatValue = 0.5f }
-        compose.waitForIdle()
+        updateAndSettle { progress.floatValue = 0.5f }
         // With source (72px): natural = 48 + 36 + 160 + 24 = 268 -> lerp(568, 268, 0.5) = 418px.
         assertEquals(418, cardHeightPx)
-        compose.runOnIdle { showSource.value = false }
-        compose.waitForIdle()
+        updateAndSettle { showSource.value = false }
         // Without source: natural = 48 + 0 + 160 + 24 = 232 -> lerp(568, 232, 0.5) = 400px.
         assertEquals(400, cardHeightPx)
 
         for (step in listOf(0.25f, 0f)) {
-            compose.runOnIdle { progress.floatValue = step }
-            compose.waitForIdle()
+            updateAndSettle { progress.floatValue = step }
         }
         assertEquals(568, cardHeightPx)
         assertEquals(0, intrinsicCalls)
@@ -234,23 +219,20 @@ class ForYouRenderingTest {
                 }
             }
         }
-        compose.waitForIdle()
-        assertEquals(0, unpinnedIntrinsicCalls)
+        compose.expectAfterIdle { assertEquals(0, unpinnedIntrinsicCalls) }
         assertEquals(256, coldHeightPx)
         val diagnostic = "expected at most one cold-start intrinsic probe, got $coldIntrinsicCalls"
         assertTrue(diagnostic, coldIntrinsicCalls <= 1)
 
         for (step in listOf(0.25f, 0.5f, 0.75f, 1f)) {
-            compose.runOnIdle { progress.floatValue = step }
-            compose.waitForIdle()
+            updateAndSettle { progress.floatValue = step }
         }
         assertEquals(0, unpinnedIntrinsicCalls)
         assertEquals(256, unpinnedHeightPx)
 
         val coldCallsAfterMount = coldIntrinsicCalls
         for (step in listOf(0.5f, 1f)) {
-            compose.runOnIdle { coldProgress.floatValue = step }
-            compose.waitForIdle()
+            updateAndSettle { coldProgress.floatValue = step }
         }
         assertEquals(coldCallsAfterMount, coldIntrinsicCalls)
         assertEquals(256, coldHeightPx)
@@ -271,34 +253,28 @@ class ForYouRenderingTest {
                 }
             }
         }
-        compose.waitForIdle()
-        assertEquals(1, veilCompositions)
+        compose.expectAfterIdle { assertEquals(1, veilCompositions) }
 
         val unveiled = capturePixels("ground")
         val centerY = unveiled.height / 2
         val centerColor = unveiled[unveiled.width / 2, centerY]
         for (x in (unveiled.width / 3)..(unveiled.width * 2 / 3)) {
             val pixel = unveiled[x, centerY]
-            assertTrue(
-                "expected center row free of corner texture at x=$x: $centerColor vs $pixel",
-                maxChannelDiff(pixel, centerColor) <= 2f / 255f,
-            )
+            val message =
+                "expected center row free of corner texture at x=$x: $centerColor vs $pixel"
+            assertTrue(message, maxChannelDiff(pixel, centerColor) <= 2f / 255f)
         }
-        assertTrue(
-            "expected textured corner pixels in top-left quadrant",
-            hasHorizontalTextureVariation(unveiled, 0 until unveiled.width / 4, 8..56),
-        )
-        assertTrue(
-            "expected textured corner pixels in bottom-right quadrant",
+        val hasTexture = hasHorizontalTextureVariation(unveiled, 0 until unveiled.width / 4, 8..56)
+        assertTrue("expected textured corner pixels in top-left quadrant", hasTexture)
+        val textureVariation =
             hasHorizontalTextureVariation(
                 unveiled,
                 (unveiled.width * 3 / 4) until unveiled.width,
                 (unveiled.height - 56)..(unveiled.height - 8),
-            ),
-        )
+            )
+        assertTrue("expected textured corner pixels in bottom-right quadrant", textureVariation)
 
-        compose.runOnIdle { scope.launch { scene.follow(sampleDirection(), reduced = true) } }
-        compose.waitForIdle()
+        updateAndSettle { scope.launch { scene.follow(sampleDirection(), reduced = true) } }
         assertEquals(1, veilCompositions)
         val veiled = capturePixels("ground")
         val veiledCenter = veiled[veiled.width / 2, centerY]
@@ -306,8 +282,7 @@ class ForYouRenderingTest {
         val diagnostic = "expected veil to lighten ground: before=$centerColor after=$veiledCenter"
         assertTrue(diagnostic, veiledCenter.blue > centerColor.blue)
 
-        compose.runOnIdle { boxHeight.value = 260.dp }
-        compose.waitForIdle()
+        updateAndSettle { boxHeight.value = 260.dp }
         val resized = capturePixels("ground")
         assertEquals(400, resized.width)
         assertEquals(520, resized.height)
@@ -343,18 +318,16 @@ class ForYouRenderingTest {
 
         compose.mainClock.autoAdvance = false
         try {
-            compose.runOnIdle {
+            onIdle {
                 Snapshot.withMutableSnapshot { lifecycle = Lifecycle.State.STARTED }
             }
-            compose.mainClock.advanceTimeBy(160L)
-            compose.waitForIdle()
+            advanceAndSettle(160L)
             val early =
                 compose
                     .onNodeWithTag("for_you_option_progress", useUnmergedTree = true)
                     .captureToImage()
                     .asAndroidBitmap()
-            compose.mainClock.advanceTimeBy(400L)
-            compose.waitForIdle()
+            advanceAndSettle(400L)
             val later =
                 compose
                     .onNodeWithTag("for_you_option_progress", useUnmergedTree = true)
@@ -362,11 +335,10 @@ class ForYouRenderingTest {
                     .asAndroidBitmap()
             assertFalse("Expected option progress to animate while STARTED", early.sameAs(later))
 
-            compose.runOnIdle {
+            onIdle {
                 Snapshot.withMutableSnapshot { lifecycle = Lifecycle.State.CREATED }
             }
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
+            nextFrameAndSettle()
         } finally {
             compose.mainClock.autoAdvance = true
         }
@@ -374,8 +346,7 @@ class ForYouRenderingTest {
     }
 
     private fun scrollTo(scope: CoroutineScope, scroll: ScrollState, value: Int) {
-        compose.runOnIdle { scope.launch { scroll.scrollTo(value) } }
-        compose.waitForIdle()
+        updateAndSettle { scope.launch { scroll.scrollTo(value) } }
     }
 
     private fun capturePixels(tag: String): PixelMap = compose.onNodeWithTag(tag).pixels()

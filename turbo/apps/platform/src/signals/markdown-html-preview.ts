@@ -11,10 +11,12 @@ import { visit } from "unist-util-visit";
 import type { Root } from "hast";
 
 import {
+  type CssTreeRuntime,
   type HtmlPreviewBlock,
   createHtmlPreviewTemplate,
   htmlPreviewImageData,
   htmlPreviewWithBridge,
+  loadCssTreeRuntime,
 } from "../lib/markdown/html-preview.ts";
 import { HtmlPreviewWheelEvent } from "../lib/markdown/html-preview-bridge.ts";
 import { monotonicNow } from "../lib/time.ts";
@@ -26,6 +28,7 @@ import {
 } from "./chat-page/chat-thread-pane-state.ts";
 import {
   createDeferredPromise,
+  createDemandReader,
   isNonArrayRecord,
   onRef,
   resetSignal,
@@ -37,6 +40,7 @@ export interface MarkdownHtmlPreviewSignals {
   readonly chatTheme$: Computed<"light" | "dark" | undefined>;
   readonly update$: Command<void, [HtmlPreviewBlock]>;
   readonly ready$: Computed<Promise<boolean>>;
+  readonly painting$: Computed<Promise<void> | null>;
   readonly frameRef$: Command<
     (() => void) | undefined,
     [HTMLIFrameElement | null]
@@ -49,22 +53,28 @@ declare module "hast" {
   }
 }
 
+// Share dynamic import across HTML preview renders and PDF exports until reload.
+export const cssTreeRuntime$ = computed(loadCssTreeRuntime);
+
 function createPreviewPreparation(
   block$: State<HtmlPreviewBlock>,
   chatTheme$: MarkdownHtmlPreviewSignals["chatTheme$"],
   baseUrl: string,
 ) {
   const documentUrl = new URL(baseUrl, location.href).href;
-  const template$ = computed((get) => {
+  const template$ = computed(async (get) => {
+    const cssTree: CssTreeRuntime = await get(cssTreeRuntime$);
     return createHtmlPreviewTemplate(
       get(block$),
       documentUrl,
+      cssTree,
       undefined,
       get(chatTheme$),
     );
   });
-  const resources$ = computed((get) => {
-    return get(template$).images.map((url) => {
+  const resources$ = computed(async (get) => {
+    const template = await get(template$);
+    return template.images.map((url) => {
       return {
         url,
         resourceUrl$: url.startsWith("data:")
@@ -75,13 +85,20 @@ function createPreviewPreparation(
   });
   return command(
     async ({ get }, block: HtmlPreviewBlock, signal: AbortSignal) => {
-      if (block.streaming || !get(resources$).length) {
+      const [template, resources] = await Promise.all([
+        get(template$),
+        get(resources$),
+      ]);
+      signal.throwIfAborted();
+      if (block.streaming || !resources.length) {
         // Never resolve an unfinished image reference. The final pass loads
         // the authorized bytes once, even when more prose follows the fence.
-        return get(template$);
+        return template;
       }
+      const cssTree = await get(cssTreeRuntime$);
+      signal.throwIfAborted();
       const replacements = new Map<string, string>();
-      for (const resource of get(resources$)) {
+      for (const resource of resources) {
         const url = resource.resourceUrl$
           ? await get(resource.resourceUrl$)
           : resource.url;
@@ -95,6 +112,7 @@ function createPreviewPreparation(
       return createHtmlPreviewTemplate(
         block,
         documentUrl,
+        cssTree,
         replacements,
         get(chatTheme$),
       );
@@ -204,7 +222,8 @@ const restorePreviewScroll$ = command(
       );
     });
     if (transition) {
-      await Promise.allSettled([transition.finished]);
+      // A replacement transition owns the next scroll restoration.
+      await transition.finished;
       signal.throwIfAborted();
     }
     for (const thread$ of [currentLeftThread$, currentRightThread$]) {
@@ -217,6 +236,19 @@ const restorePreviewScroll$ = command(
   },
 );
 
+const openPainter$ = createDemandReader((paint: () => Promise<void>) => {
+  return paint();
+});
+
+interface MountedPainter {
+  readonly signal: AbortSignal;
+  readonly reader: ReturnType<typeof openPainter$.write>;
+  readonly paint: (
+    block: HtmlPreviewBlock,
+    revision: AbortSignal,
+  ) => Promise<void>;
+}
+
 function createMarkdownHtmlPreviewSignals(
   initial: HtmlPreviewBlock,
   baseUrl: string,
@@ -226,20 +258,45 @@ function createMarkdownHtmlPreviewSignals(
     return get(block$).surface === "chat" ? get(theme$) : undefined;
   });
   const prepare$ = createPreviewPreparation(block$, chatTheme$, baseUrl);
+  // A ref can attach before useLoadable subscribes. Start each paint only
+  // when the view reads it, so even an immediate failure has an observer.
+  const pendingPaint$ = state<{
+    readonly reader: MountedPainter["reader"];
+    readonly paint: () => Promise<void>;
+  } | null>(null);
+  const painting$ = computed((get) => {
+    const pending = get(pendingPaint$);
+    return pending ? pending.reader.request(pending.paint) : null;
+  });
+  // The first height belongs to the frame. Paints have shorter lifetimes
+  // and can replace one another without hiding a previously laid-out frame.
   const operation$ = state<Promise<void> | null>(null);
   const ready$ = computed(async (get) => {
     const operation = get(operation$);
     await operation;
     return operation !== null;
   });
-  const mounted$ = state<{ refresh: (block: HtmlPreviewBlock) => void } | null>(
-    null,
-  );
-  const update$ = command(({ get, set }, next: HtmlPreviewBlock) => {
-    set(block$, next);
-    get(mounted$)?.refresh(next);
-  });
+  const mounted$ = state<MountedPainter | null>(null);
   const nextRevision$ = resetSignal();
+  const refresh$ = command(({ get, set }, block: HtmlPreviewBlock) => {
+    const mount = get(mounted$);
+    if (!mount) {
+      return;
+    }
+    const revision = set(nextRevision$, mount.signal);
+    set(pendingPaint$, {
+      reader: mount.reader,
+      async paint() {
+        revision.throwIfAborted();
+        // Keep the last result for the error fallback without retaining its iframe.
+        await get(mounted$)?.paint(block, revision);
+      },
+    });
+  });
+  const update$ = command(({ set }, next: HtmlPreviewBlock) => {
+    set(block$, next);
+    set(refresh$, next);
+  });
   const frameRef$ = onRef(
     command(({ get, set }, frame: HTMLIFrameElement, signal: AbortSignal) => {
       let nextPaint = 0;
@@ -300,21 +357,7 @@ function createMarkdownHtmlPreviewSignals(
         send(block, prepared.html);
       };
       set(operation$, loaded.promise);
-      const mount = {
-        refresh: onDomEventFn(async (block: HtmlPreviewBlock) => {
-          const revision = set(nextRevision$, signal);
-          const [result] = await Promise.allSettled([paint(block, revision)]);
-          // Invalid intermediate CSS or markup leaves the last good frame
-          // in place. A failed final revision still displays the source.
-          if (
-            result.status === "rejected" &&
-            !revision.aborted &&
-            !block.streaming
-          ) {
-            fail();
-          }
-        }),
-      };
+      const mount = { signal, reader: set(openPainter$, signal), paint };
       set(mounted$, mount);
       signal.addEventListener(
         "abort",
@@ -325,7 +368,7 @@ function createMarkdownHtmlPreviewSignals(
         },
         { once: true },
       );
-      mount.refresh(get(block$));
+      set(refresh$, get(block$));
     }),
   );
   return {
@@ -335,6 +378,7 @@ function createMarkdownHtmlPreviewSignals(
     chatTheme$,
     update$,
     ready$,
+    painting$,
     frameRef$,
   };
 }

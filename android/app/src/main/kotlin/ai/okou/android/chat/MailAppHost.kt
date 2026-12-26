@@ -8,6 +8,7 @@ import ai.okou.android.artifacts.localFilePreviewKind
 import ai.okou.android.connectors.ConnectorBrandIcon
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorResult
+import ai.okou.android.core.media.R as MediaR
 import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -32,11 +33,13 @@ internal fun rememberConversationLinkHost(
     threadId: String,
     historyAvailable: Boolean,
     overlayDismissEpoch: Int,
+    onQuoteSelection: ((ComposerFeedbackSelection) -> Boolean)? = null,
 ): ConversationLinkHost {
     val cards = LocalConversationActionCards.current
     val mail = cards?.mailDrafts.takeIf { historyAvailable }
+    val currentOnQuoteSelection by rememberUpdatedState(onQuoteSelection)
     return remember(threadId, cards, mail, overlayDismissEpoch) {
-        ConversationLinkHost(threadId, cards, mail)
+        ConversationLinkHost(threadId, cards, mail) { currentOnQuoteSelection }
     }
 }
 
@@ -44,14 +47,15 @@ internal class ConversationLinkHost(
     private val threadId: String,
     private val cards: ConversationActionCards?,
     private val mail: MailDraftModel?,
-) {
-    val hasNativeLinks: Boolean
+    private val quoteSelectionProvider: () -> ((ComposerFeedbackSelection) -> Boolean)? = { null },
+) : ConversationExternalLinkHost {
+    override val hasNativeLinks: Boolean
         get() = mail != null
 
-    var restoreKey by mutableStateOf<String?>(null)
+    override var restoreKey by mutableStateOf<String?>(null)
         private set
 
-    fun restored() {
+    override fun restored() {
         restoreKey = null
     }
 
@@ -62,7 +66,7 @@ internal class ConversationLinkHost(
     }
 
     @Composable
-    fun rememberActions(
+    override fun rememberActions(
         onLink: ((ConversationLink, ConversationLinkSource) -> Unit)?,
         readingAnchor: () -> ConversationAnchor?,
         restoreKey: String?,
@@ -117,6 +121,14 @@ internal class ConversationLinkHost(
             isNativeMail = { nativeMail(it) != null },
             canOpenNonMail = onLink != null,
         )
+
+    @Composable
+    override fun Overlay(
+        missing: Boolean,
+        onLink: ((ConversationLink, ConversationLinkSource) -> Unit)?,
+    ) {
+        Overlay(missing = missing, onLink = onLink, onQuoteSelection = quoteSelectionProvider())
+    }
 
     @Composable
     fun Overlay(
@@ -250,7 +262,7 @@ internal object AppMailAttachmentHost : MailAttachmentHost {
             if (tooLarge || part.partId == null) null
             else localFilePreviewKind(resolvedType, part.filename)
         if (previewKind != null) {
-            ModalLocalFileViewerDialog(onBack = close) { dismiss ->
+            ModalLocalFileViewerDialog(onBack = close) {
                 LocalFileViewer(
                     item =
                         LocalFilePreviewItem(
@@ -264,8 +276,8 @@ internal object AppMailAttachmentHost : MailAttachmentHost {
                         ),
                     wide = false,
                     handleSystemBack = false,
-                    onBack = dismiss,
-                    scopeTitle = stringResource(R.string.chat_attachments),
+                    onBack = close,
+                    scopeTitle = stringResource(MediaR.string.chat_attachments),
                 )
             }
         } else {
@@ -311,8 +323,9 @@ internal fun mailSelectionQuoteModifier(
                 selectAllLabel = selectAllLabel,
                 inputModeManager = inputModeManager,
                 quoteLabel = quoteLabel,
-                source = mailSource,
-                onQuote = onQuote,
+                onQuote = { selection ->
+                    onQuote(ComposerFeedbackSelection(quote = selection.quote, source = mailSource))
+                },
             )
         }
     }

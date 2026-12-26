@@ -72,10 +72,8 @@ class ApiClientTest {
             assertEquals("Android", moveRequest.getHeader("X-Client-Type"))
             assertEquals("0.1.0", moveRequest.getHeader("X-Client-Version"))
             assertJsonBody(moveRequest, """{"eventId":"$move","projectId":null}""")
-            assertJsonBody(
-                assertRequest("DELETE", "/api/projects/$project"),
-                """{"eventId":"$delete"}""",
-            )
+            val request = assertRequest("DELETE", "/api/projects/$project")
+            assertJsonBody(request, """{"eventId":"$delete"}""")
         }
     }
 
@@ -91,12 +89,9 @@ class ApiClientTest {
             )
             val value = api.renameProject(projectId, "Renamed", eventId)
             assertEquals("Renamed", value.name)
-            assertNull(value.sortOrder)
-            assertNull(value.archived)
-            assertJsonBody(
-                assertRequest("PATCH", "/api/projects/$projectId", auth = null),
-                """{"eventId":"$eventId","name":"Renamed"}""",
-            )
+            assertAllNull(value.sortOrder, value.archived)
+            val request = assertRequest("PATCH", "/api/projects/$projectId", auth = null)
+            assertJsonBody(request, """{"eventId":"$eventId","name":"Renamed"}""")
         }
     }
 
@@ -107,16 +102,14 @@ class ApiClientTest {
                 shareVisibility.replace("\"revision\":null,", ""),
                 shareVisibility.replace("\"private\"", "\"future-audience\""),
                 shareVisibility.replace("\"id\":\"share-1\"", "\"id\":{}"),
-            )) {
-            client().use { api ->
-                enqueue(response(body))
-                val result = runCatching {
-                    api.conversationShareVisibility("share-1")
-                }
-                    .exceptionOrNull()
-                val diagnostic = "Expected incompatible response for $body; actual=$result"
-                assertTrue(diagnostic, result is ApiFailure.IncompatibleResponse)
+            )) client().use { api ->
+            enqueue(response(body))
+            val result = runCatching {
+                api.conversationShareVisibility("share-1")
             }
+                .exceptionOrNull()
+            val diagnostic = "Expected incompatible response for $body; actual=$result"
+            assertTrue(diagnostic, result is ApiFailure.IncompatibleResponse)
         }
     }
 
@@ -157,8 +150,7 @@ class ApiClientTest {
         val entered = CompletableDeferred<Unit>()
         val token = CompletableDeferred<String>()
         client {
-            entered.complete(Unit)
-            token.await()
+            entered.signalAndAwait { token.await() }
         }
             .use { api ->
                 val request = async { api.organization() }
@@ -209,8 +201,7 @@ class ApiClientTest {
         val received = CompletableDeferred<Unit>()
         val release = CountDownLatch(1)
         dispatchWith {
-            received.complete(Unit)
-            release.await()
+            received.signalAndAwait { release.await() }
             response(organization)
         }
         releaseLatches(release) {
@@ -280,12 +271,11 @@ class ApiClientTest {
             assertEquals(500, rejected.status)
             assertNull(rejected.code)
             assertEquals(502, expectFailure<ApiFailure.Http> { api.organization() }.status)
-            assertEquals(
-                "0.2.0",
+            val actualValue =
                 expectFailure<ApiFailure.UpdateRequired> { api.organization() }
                     .requirement
-                    .minimumSupportedVersion,
-            )
+                    .minimumSupportedVersion
+            assertEquals("0.2.0", actualValue)
             assertEquals(5, server.requestCount)
         }
     }
@@ -306,8 +296,7 @@ class ApiClientTest {
         val release = CountDownLatch(1)
         dispatchWith { request ->
             if (request.path == "/api/org") {
-                received.complete(Unit)
-                release.await()
+                received.signalAndAwait { release.await() }
                 response(organization)
             } else {
                 response("invalid", 426)

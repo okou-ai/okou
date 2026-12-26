@@ -14,11 +14,12 @@ private const val tenMinutes = 600_000L
 internal fun TestScope.createOwner(
     service: ControlledUpdates,
     store: MemoryUpdateStore = MemoryUpdateStore(),
+    version: String = installedVersion,
 ) =
     AppUpdates(
         service,
         store,
-        installedVersion,
+        version,
         35,
         StandardTestDispatcher(testScheduler),
         now = { 1_000_000L + testScheduler.currentTime },

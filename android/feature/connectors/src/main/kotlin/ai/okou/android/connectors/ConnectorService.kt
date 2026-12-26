@@ -755,10 +755,7 @@ class ConnectorService(
     }
 
     suspend fun customDetail(id: String): ConnectorServiceDetail {
-        val definition = transport.read(service) { customConnectorGet(it, id) }.toDefinition()
-        if (!definition.id.equals(id, ignoreCase = true)) {
-            throw ApiFailure.IncompatibleResponse()
-        }
+        val definition = readCustomConnectorById(transport, service, id).toDefinition()
         if (definition.integrationManaged) {
             throw ApiFailure.Http(404, null, null, null)
         }
@@ -1403,7 +1400,7 @@ class ConnectorService(
         customConnectors().firstOrNull { it.slug.equals(slug, ignoreCase = true) }
 
     suspend fun customConnectorById(id: String): CustomConnectorDefinition? =
-        customConnectors().firstOrNull { it.id.equals(id, ignoreCase = true) }
+        readCustomConnectorByIdOrNull(transport, service, id)?.toDefinition()
 
     suspend fun customConnection(
         customConnectorId: String,
@@ -1835,6 +1832,29 @@ private fun ConnectorDetailConnectorAuthMethodsItem.toDomainOrNull(): ConnectorA
             },
     )
 }
+
+internal suspend fun readCustomConnectorById(
+    transport: ApiTransport,
+    service: ApiTransport.Service<ConnectorsApi>,
+    id: String,
+): CustomConnector {
+    val connector = transport.read(service) { customConnectorGet(it, id) }
+    if (!connector.id.equals(id, ignoreCase = true)) {
+        throw ApiFailure.IncompatibleResponse()
+    }
+    return connector
+}
+
+internal suspend fun readCustomConnectorByIdOrNull(
+    transport: ApiTransport,
+    service: ApiTransport.Service<ConnectorsApi>,
+    id: String,
+): CustomConnector? =
+    try {
+        readCustomConnectorById(transport, service, id)
+    } catch (error: ApiFailure.Http) {
+        if (error.status == 404) null else throw error
+    }
 
 private fun CustomConnector.toDefinition(): CustomConnectorDefinition {
     val domainOAuthConfig = oauthConfig?.let { wire ->

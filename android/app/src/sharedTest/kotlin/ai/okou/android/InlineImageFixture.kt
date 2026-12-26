@@ -59,9 +59,8 @@ internal class InlineImageFixture(private val api: ChatListApiFixture) {
                                 ?: api.server.url("/inline-thumbnail/$objectName").toString()
                         val poster =
                             if (missingThumbnail) "" else ""","previewImageUrl":"$thumbnail""""
-                        jsonResponse(
-                            """{"url":"$original","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$original","filename":"$file","contentType":"image/png","downloadAllowed":false,"target":{"kind":"file","id":"$readyFileId"}$poster}""",
-                        )
+                        """{"url":"$original","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$original","filename":"$file","contentType":"image/png","downloadAllowed":false,"target":{"kind":"file","id":"$readyFileId"}$poster}"""
+                            .toJsonResponse()
                     }
                 }
                 path.startsWith("/inline-thumbnail/") || path.startsWith("/inline-original/") -> {

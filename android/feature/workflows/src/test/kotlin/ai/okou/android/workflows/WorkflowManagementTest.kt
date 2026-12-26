@@ -8,6 +8,7 @@ import ai.okou.android.api.generated.workflows.WorkflowSummaryVisibility as Visi
 import ai.okou.android.api.httpError
 import ai.okou.android.feature.workflows.R
 import ai.okou.android.state.WorkflowTab
+import ai.okou.android.workflows.WorkflowFileConflict as FileConflict
 import java.nio.charset.CharacterCodingException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
@@ -79,11 +80,9 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
     @Test
     fun ownerChangesSharingWithoutEditingFilesOrInstructions() = workflowTest {
         openWorkflow()
+        val editor = UpdateWorkflowAccessRequestOrganizationRole.EDITOR
         val request =
-            UpdateWorkflowAccessRequest(
-                UpdateWorkflowAccessRequestVisibility.ORGANIZATION,
-                UpdateWorkflowAccessRequestOrganizationRole.EDITOR,
-            )
+            UpdateWorkflowAccessRequest(UpdateWorkflowAccessRequestVisibility.ORGANIZATION, editor)
         val shared = organizationEditorAccess(canManage = true)
         val catalog = service.holdCatalog()
         service.share = {
@@ -129,40 +128,38 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
 
     @Test
     fun tabChangesDuringARoleReadRefreshDetailOnceUnlessAccessWasDenied() {
-        for (denied in listOf(false, true)) {
-            workflowTest {
-                val catalog = service.holdCatalog()
-                val role = CompletableDeferred<Unit>()
-                val access = service.access
-                service.access = {
-                    role.await()
-                    access(it)
-                }
-                openWorkflow()
-                val shared = service.summary.copy(visibility = Visibility.PUBLIC)
-                completeAndRun(catalog, listOf(shared))
-                assertNull(ui.access)
-                selectAndRun(workflowId, WorkflowTab.Automations)
-                selectAndRun(workflowId, WorkflowTab.Instructions)
-                assertEquals(1, service.detailReads)
-
-                if (denied) {
-                    failAndRun(role, httpError(403))
-                    assertNull(ui.detail)
-                    assertEquals(1, service.detailReads)
-                } else {
-                    service.detail =
-                        service.detail.copy(
-                            visibility = WorkflowDetailVisibility.PUBLIC,
-                            instruction = "Updated elsewhere",
-                        )
-                    release(role)
-                    assertEquals(2, service.detailReads)
-                    assertEquals("Updated elsewhere", ui.detail?.instruction)
-                    assertEquals(OrgRole.VIEWER, ui.access?.organizationRole)
-                }
-                assertNull(ui.detailReadStart)
+        for (denied in listOf(false, true)) workflowTest {
+            val catalog = service.holdCatalog()
+            val role = CompletableDeferred<Unit>()
+            val access = service.access
+            service.access = {
+                role.await()
+                access(it)
             }
+            openWorkflow()
+            val shared = service.summary.copy(visibility = Visibility.PUBLIC)
+            completeAndRun(catalog, listOf(shared))
+            assertNull(ui.access)
+            selectAndRun(workflowId, WorkflowTab.Automations)
+            selectAndRun(workflowId, WorkflowTab.Instructions)
+            assertEquals(1, service.detailReads)
+
+            if (denied) {
+                failAndRun(role, httpError(403))
+                assertNull(ui.detail)
+                assertEquals(1, service.detailReads)
+            } else {
+                service.detail =
+                    service.detail.copy(
+                        visibility = WorkflowDetailVisibility.PUBLIC,
+                        instruction = "Updated elsewhere",
+                    )
+                release(role)
+                assertEquals(2, service.detailReads)
+                assertEquals("Updated elsewhere", ui.detail?.instruction)
+                assertEquals(OrgRole.VIEWER, ui.access?.organizationRole)
+            }
+            assertNull(ui.detailReadStart)
         }
     }
 
@@ -210,11 +207,9 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
         assertEquals(WorkflowVisibility.Public, ui.catalog?.single()?.visibility)
         assertNull(ui.access)
         assertEquals(2, reads)
+        val organization = WorkflowAccessVisibility.ORGANIZATION
         val sharedAccess =
-            privateAccess.copy(
-                visibility = WorkflowAccessVisibility.ORGANIZATION,
-                organizationRole = OrgRole.EDITOR,
-            )
+            privateAccess.copy(visibility = organization, organizationRole = OrgRole.EDITOR)
         completeAndRun(latest, sharedAccess)
         assertEquals(sharedAccess, ui.access)
         assertEquals(1, service.detailReads)
@@ -232,9 +227,7 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
     fun privateAccessUpdatesTheCacheWithoutOverwritingALaterTitle() = workflowTest {
         val detail = service.holdDetail()
         val catalog = service.holdCatalog()
-        service.access = {
-            privateOwnerAccess
-        }
+        service.access = { privateOwnerAccess }
         openWorkflow()
         completeAndRun(detail, service.detail.copy(visibility = WorkflowDetailVisibility.PUBLIC))
         val shared = service.summary.copy(displayName = "Renamed", visibility = Visibility.PUBLIC)
@@ -255,9 +248,7 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
     fun olderCatalogOmissionKeepsTheDraftUntilANewerReadRevokesAccess() = workflowTest {
         val detail = service.holdDetail()
         val catalog = service.holdCatalog()
-        service.access = {
-            organizationEditorAccess(canManage = false)
-        }
+        service.access = { organizationEditorAccess(canManage = false) }
         openWorkflow()
         // The role request starts after the catalog and confirms this member can still edit.
         completeAndRun(
@@ -296,9 +287,7 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
                 ),
             )
         }
-        service.access = {
-            organizationEditorAccess(canManage = false)
-        }
+        service.access = { organizationEditorAccess(canManage = false) }
         openWorkflow()
         assertTrue(ui.contentEditable)
     }
@@ -330,9 +319,7 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
         assertFalse(ui.viewingFile)
         assertTrue(model.canEdit(session))
 
-        service.access = {
-            editor.copy(organizationRole = OrgRole.VIEWER, canEdit = false)
-        }
+        service.access = { editor.copy(organizationRole = OrgRole.VIEWER, canEdit = false) }
         reforeground()
         assertEquals(session, ui.editing)
         assertTrue(ui.viewingFile)
@@ -350,13 +337,12 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
         assertEquals(WorkflowSharing.Private, ui.sharing)
         val readback = service.holdDetail()
         service.share = { throw networkError("Lost sharing response") }
-        model.share(
-            workflowId,
+        val accessRequest =
             UpdateWorkflowAccessRequest(
                 UpdateWorkflowAccessRequestVisibility.ORGANIZATION,
                 UpdateWorkflowAccessRequestOrganizationRole.EDITOR,
-            ),
-        )
+            )
+        model.share(workflowId, accessRequest)
         runCurrent()
         assertNull(ui.sharing)
         completeAndRun(readback, service.detail)
@@ -367,17 +353,13 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
     fun lostSharingReceiptRequiresConfirmationBeforeAnotherChange() = workflowTest {
         val owner = organizationEditorAccess(canManage = true)
         service.detail = service.detail.copy(visibility = WorkflowDetailVisibility.PUBLIC)
-        service.catalogRead = {
-            listOf(service.summary.copy(visibility = Visibility.PUBLIC))
-        }
+        service.catalogRead = { listOf(service.summary.copy(visibility = Visibility.PUBLIC)) }
         service.access = { owner }
         openWorkflow()
         assertEquals(owner, ui.access)
+        val viewer = UpdateWorkflowAccessRequestOrganizationRole.VIEWER
         val request =
-            UpdateWorkflowAccessRequest(
-                UpdateWorkflowAccessRequestVisibility.ORGANIZATION,
-                UpdateWorkflowAccessRequestOrganizationRole.VIEWER,
-            )
+            UpdateWorkflowAccessRequest(UpdateWorkflowAccessRequestVisibility.ORGANIZATION, viewer)
         var attempts = 0
         service.share = {
             attempts++
@@ -428,9 +410,7 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
         val draft = WorkflowEdit.File(existing, "my edit")
         model.edit(draft)
         val editor = checkNotNull(ui.access)
-        service.access = {
-            editor.copy(organizationRole = OrgRole.VIEWER, canEdit = false)
-        }
+        service.access = { editor.copy(organizationRole = OrgRole.VIEWER, canEdit = false) }
         reforeground()
         assertFalse(ui.contentEditable)
         assertEquals(draft, ui.editor)
@@ -461,13 +441,12 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
             error("Not an owner")
         }
         model.deleteWorkflow(workflowId)
-        model.share(
-            workflowId,
+        val accessRequest =
             UpdateWorkflowAccessRequest(
                 UpdateWorkflowAccessRequestVisibility.PRIVATE,
                 UpdateWorkflowAccessRequestOrganizationRole.VIEWER,
-            ),
-        )
+            )
+        model.share(workflowId, accessRequest)
         runCurrent()
         assertEquals(0, ownerWrites)
         model.edit(checkNotNull(ui.detail).editableInstructions())
@@ -519,9 +498,7 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
         completeAndRun(access, editorAccess)
         assertTrue(ui.contentEditable)
         assertEquals(draft, ui.editor)
-        service.access = {
-            editorAccess.copy(organizationRole = OrgRole.VIEWER, canEdit = false)
-        }
+        service.access = { editorAccess.copy(organizationRole = OrgRole.VIEWER, canEdit = false) }
         saveAndRun(draft)
         assertEquals(2, service.workflowUpdates.size)
         assertFalse(ui.contentEditable)
@@ -894,10 +871,8 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
         assertEquals(R.string.workflow_invalid_path, workflowPathError("SKILL.md/notes"))
         val files = listOf(FileItem("docs/notes", 0.0))
         assertEquals(R.string.workflow_file_path_conflict, workflowPathError("docs", files))
-        assertEquals(
-            R.string.workflow_file_path_conflict,
-            workflowPathError("docs/notes/child", files),
-        )
+        val expected = R.string.workflow_file_path_conflict
+        assertEquals(expected, workflowPathError("docs/notes/child", files))
         assertNull(workflowPathError("docs/notes", files))
         assertNull(workflowPathError("docs/notes.txt", files))
     }
@@ -919,27 +894,25 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
             sibling.path,
             detail.fileUpdate(file.path, file.content, null).files?.single()?.path,
         )
-        assertThrows(WorkflowFileConflict::class.java) {
+        assertThrows(FileConflict::class.java) {
             detail.copy(fileContents = listOf(file)).fileUpdate(file.path, file.content, null)
         }
         val changed =
-            assertThrows(WorkflowFileConflict::class.java) {
+            assertThrows(FileConflict::class.java) {
                 detail.fileUpdate(file.path, "stale", "overwrite")
             }
         assertEquals(detail, changed.latest)
         val directoryConflict =
-            assertThrows(WorkflowFileConflict::class.java) {
-                detail.fileUpdate("src", null, "new file")
-            }
+            assertThrows(FileConflict::class.java) { detail.fileUpdate("src", null, "new file") }
         assertEquals(detail, directoryConflict.latest)
         val incomplete =
-            assertThrows(WorkflowFileConflict::class.java) {
+            assertThrows(FileConflict::class.java) {
                 detail
                     .copy(fileContents = listOf(file, sibling.copy(content = "n")))
                     .fileUpdate(file.path, "stale", null)
             }
         assertNull(incomplete.latest)
-        assertThrows(WorkflowFileConflict::class.java) {
+        assertThrows(FileConflict::class.java) {
             val duplicate = FileItem(file.path, 3.0)
             detail
                 .copy(files = listOf(duplicate, duplicate))

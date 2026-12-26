@@ -15,8 +15,8 @@ export interface SplitButtonProps extends Pick<
   ButtonProps,
   "children" | "disabled" | "onClick" | "pending"
 > {
-  /** `default` for the one commit on a surface, `neutral` where several of
-   * these can be on screen together. */
+  /** `default` for the one commit on a surface, such as a card or a dialog.
+   * `neutral` when the pair sits beside a stronger action. */
   variant?: "default" | "neutral";
   /** Names the half that opens the menu. */
   menuLabel: string;

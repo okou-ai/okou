@@ -2,6 +2,7 @@ package ai.okou.android.settings
 
 import ai.okou.android.*
 import ai.okou.android.settings.CreditUsageKind as Kind
+import ai.okou.android.settings.CreditUsagePagination as Pagination
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -44,7 +45,7 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h800dp-392dpi")
     fun stackedBreakdownAmountAlignsWithItsLabelAtFractionalDensity() {
-        renderUsage(state = sampleMineState(loadMoreFailed = false), showTeamTab = false)
+        renderUsage(sampleMineState(), showTeamTab = false)
         text("Quarterly forecast").performScrollTo().performClick()
 
         assertModelsBreakdown(stacked = true)
@@ -72,16 +73,7 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
 
     @Test
     fun adminTeamTabShowsNoBillingPeriodEmptyState() {
-        renderUsage(
-            state =
-                CreditUsageState(
-                    selectedTab = CreditUsageTab.Team,
-                    timezone = "UTC",
-                    teamData =
-                        SettingsRead(TeamUsageSnapshot(period = null, members = emptyList())),
-                ),
-            showTeamTab = true,
-        )
+        renderUsage(teamState(TeamUsageSnapshot(null, emptyList())), showTeamTab = true)
 
         text("My usage").assertIsDisplayed()
         text("Team usage").assertIsDisplayed()
@@ -92,24 +84,7 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
     @Test
     @Config(qualifiers = "de-w400dp-h800dp-mdpi")
     fun unavailableThreadUsesLocalizedCopyEvenWhenServerSendsEnglishLiteral() {
-        val state =
-            sampleMineState(loadMoreFailed = false).let { current ->
-                val page = current.myData.value!!
-                current.copy(
-                    myData =
-                        SettingsRead(
-                            page.copy(
-                                rows =
-                                    page.rows.map { row ->
-                                        if (row.threadId == null) {
-                                            row.copy(title = "Unavailable thread")
-                                        } else row
-                                    },
-                            ),
-                        ),
-                )
-            }
-        renderUsage(state = state, showTeamTab = false)
+        renderUsage(sampleMineState(unavailableTitle = "Unavailable thread"), showTeamTab = false)
 
         text("Nicht verfügbarer Thread", substring = true).performScrollTo().assertIsDisplayed()
         text("Unavailable thread", substring = true).assertDoesNotExist()
@@ -123,22 +98,27 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
         text("Billing period").assertIsNotSelected()
     }
 
+    @Composable
+    private fun UsagePage(model: CreditUsageSettings?) {
+        val scroll = rememberScrollState()
+        Column(Modifier.verticalScroll(scroll).padding(24.dp)) {
+            CreditUsagePage(
+                workspaceName = "Acme",
+                model = model,
+                timezone = "UTC",
+                showTeamTab = false,
+                orgMembers = emptyList(),
+                scroll = scroll,
+                onOpenChat = {},
+            )
+        }
+    }
+
     @Test
     fun nullModelCreditUsagePageShowsWaitingChrome() {
         compose.setContent {
             OkouTheme {
-                val scroll = rememberScrollState()
-                Column(Modifier.verticalScroll(scroll).padding(24.dp)) {
-                    CreditUsagePage(
-                        workspaceName = "Acme",
-                        model = null,
-                        timezone = "UTC",
-                        showTeamTab = false,
-                        orgMembers = emptyList(),
-                        scroll = scroll,
-                        onOpenChat = {},
-                    )
-                }
+                UsagePage(null)
             }
         }
         text("Credit usage in “Acme”").assertIsDisplayed()
@@ -147,31 +127,9 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
 
     @Test
     fun exitingCreditUsagePageRetainsLoadedRowsOnHideAndRecoversAfterMidExitRewind() {
-        val samplePage =
-            checkNotNull(sampleMineState(loadMoreFailed = false).myData.value)
-                .copy(
-                    pagination = CreditUsagePagination(page = 1, pageSize = 20, total = 2),
-                    hasMore = false,
-                )
+        val samplePage = samplePage(total = 2)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        var usageReads = 0
-        val service =
-            object : CreditUsageService {
-                override suspend fun usageRecord(
-                    range: ModelUsageRange,
-                    timezone: String,
-                    page: Int,
-                    pageSize: Int,
-                ): CreditUsageRecordPage {
-                    usageReads++
-                    return samplePage
-                }
-
-                override suspend fun usageMembers(
-                    range: ModelUsageRange,
-                    timezone: String,
-                ): TeamUsageSnapshot = TeamUsageSnapshot(period = null, members = emptyList())
-            }
+        val service = UsageRecords().apply { respond = { _, _, _, _ -> samplePage } }
         val model =
             CreditUsageSettings(
                 scope = scope,
@@ -187,24 +145,13 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
                     CompositionLocalProvider(
                         LocalDestinationInteractive provides interactive.value,
                     ) {
-                        val scroll = rememberScrollState()
-                        Column(Modifier.verticalScroll(scroll).padding(24.dp)) {
-                            CreditUsagePage(
-                                workspaceName = "Acme",
-                                model = model,
-                                timezone = "UTC",
-                                showTeamTab = false,
-                                orgMembers = emptyList(),
-                                scroll = scroll,
-                                onOpenChat = {},
-                            )
-                        }
+                        UsagePage(model)
                     }
                 }
             }
             val matcher = hasText("Quarterly forecast", substring = true)
             compose.waitUntilExactlyOneExists(matcher, 5_000)
-            assertEquals(1, usageReads)
+            assertEquals(listOf(1), service.requests)
 
             // Begin Settings exit: host stops active reads via hide() while keeping leaveSettings()
             // deferred until the exiting scene unmounts, so loaded rows stay visible mid-exit.
@@ -222,11 +169,8 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
                 model.leaveSettings()
                 interactive.value = true
             }
-            compose.waitUntilExactlyOneExists(
-                hasText("Quarterly forecast", substring = true),
-                5_000,
-            )
-            assertEquals(2, usageReads)
+            compose.waitUntilExactlyOneExists(matcher, 5_000)
+            assertEquals(listOf(1, 1), service.requests)
         } finally {
             scope.cancel()
         }
@@ -235,15 +179,21 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun narrowWidthAndLargeTextStackUsageRowsCleanly() {
-        val mineState = sampleMineState(loadMoreFailed = false)
-        renderUsage(state = mineState, showTeamTab = true, fontScale = 2f, widthDp = 320)
+        renderUsage(sampleMineState(), showTeamTab = true, fontScale = 2f, widthDp = 320)
         compose.assertNoVisualOverflow("Total credits", "Models", "Quarterly forecast")
     }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun narrowWidthAndLargeTextStackTeamUsageRowsCleanly() {
-        renderUsage(state = sampleTeamState(), showTeamTab = true, fontScale = 2f, widthDp = 320)
+        val member = TeamMemberUsageItem("user-1", "alex@okou.ai", 120.5, listOf(sonnet(120.5)))
+        val period = ModelUsagePeriod("2026-12-01T00:00:00Z", "2026-12-31T23:59:59Z")
+        renderUsage(
+            teamState(TeamUsageSnapshot(period, listOf(member))),
+            showTeamTab = true,
+            fontScale = 2f,
+            widthDp = 320,
+        )
         text("Alex Chen")
             .assertHasClickAction()
             .assertTextEquals("Alex Chen", "alex@okou.ai", "120.5")
@@ -271,101 +221,51 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
             )
         }
 
-    private fun kindBreakdown(
-        kind: Kind,
-        provider: String,
-        credits: Double,
-        usageKind: String,
-        displayName: String? = null,
-    ) =
-        CreditUsageKindBreakdown(
-            kind = kind,
-            credits = credits,
-            providers =
-                listOf(
-                    CreditUsageProviderBreakdown(
-                        provider = provider,
-                        displayName = displayName,
-                        credits = credits,
-                        usageKinds = listOf(CreditUsageKindCount(usageKind, credits)),
-                    ),
-                ),
-        )
+    private fun teamState(snapshot: TeamUsageSnapshot) =
+        CreditUsageState(CreditUsageTab.Team, timezone = "UTC", teamData = SettingsRead(snapshot))
 
-    private fun sampleMineState(loadMoreFailed: Boolean): CreditUsageState =
+    private fun breakdown(kind: Kind, provider: CreditUsageProviderBreakdown) =
+        CreditUsageKindBreakdown(kind, provider.credits, listOf(provider))
+
+    private fun sonnet(credits: Double) =
+        breakdown(Kind.MODEL, usageProvider("claude-sonnet-4", credits, "model", "Claude Sonnet 4"))
+
+    private fun sampleMineState(loadMoreFailed: Boolean = false, unavailableTitle: String? = null) =
         CreditUsageState(
             timezone = "UTC",
-            myData =
-                SettingsRead(
-                    CreditUsageRecordPage(
-                        period = ModelUsagePeriod("2026-12-13T00:00:00Z", "2026-12-13T23:59:59Z"),
-                        rows =
-                            listOf(
-                                CreditUsageRecordRow(
-                                    threadId = "thread-1",
-                                    title = "Quarterly forecast",
-                                    credits = 120.5,
-                                    tokens = 45_000.0,
-                                    breakdown =
-                                        listOf(
-                                            kindBreakdown(
-                                                Kind.MODEL,
-                                                "claude-sonnet-4",
-                                                100.5,
-                                                "model",
-                                                displayName = "Claude Sonnet 4",
-                                            ),
-                                            kindBreakdown(Kind.OTHER, "exa", 20.0, "web-search"),
-                                        ),
-                                    lastActivityAt = "2026-12-13T10:00:00Z",
-                                ),
-                                CreditUsageRecordRow(
-                                    threadId = null,
-                                    title = null,
-                                    credits = 30.0,
-                                    tokens = 8_000.0,
-                                    breakdown =
-                                        listOf(
-                                            kindBreakdown(Kind.IMAGE, "gpt-image-2", 30.0, "image"),
-                                        ),
-                                    lastActivityAt = "2026-12-13T09:00:00Z",
-                                ),
-                            ),
-                        totalCredits = 150.5,
-                        pagination = CreditUsagePagination(page = 1, pageSize = 20, total = 25),
-                        hasMore = true,
-                    ),
-                ),
+            myData = SettingsRead(samplePage(unavailableTitle)),
             loadMoreFailed = loadMoreFailed,
         )
 
-    private fun sampleTeamState(): CreditUsageState =
-        CreditUsageState(
-            selectedTab = CreditUsageTab.Team,
-            timezone = "UTC",
-            teamData =
-                SettingsRead(
-                    TeamUsageSnapshot(
-                        period = ModelUsagePeriod("2026-12-01T00:00:00Z", "2026-12-31T23:59:59Z"),
-                        members =
-                            listOf(
-                                TeamMemberUsageItem(
-                                    userId = "user-1",
-                                    email = "alex@okou.ai",
-                                    creditsCharged = 120.5,
-                                    breakdown =
-                                        listOf(
-                                            kindBreakdown(
-                                                Kind.MODEL,
-                                                "claude-sonnet-4",
-                                                120.5,
-                                                "model",
-                                                displayName = "Claude Sonnet 4",
-                                            ),
-                                        ),
-                                ),
-                            ),
-                    ),
-                ),
+    private fun samplePage(
+        unavailableTitle: String? = null,
+        total: Int = 25,
+    ): CreditUsageRecordPage {
+        val search = breakdown(Kind.OTHER, usageProvider("exa", 20.0, "web-search"))
+        val image = breakdown(Kind.IMAGE, usageProvider("gpt-image-2", 30.0, "image"))
+        val forecast =
+            CreditUsageRecordRow(
+                "thread-1",
+                "Quarterly forecast",
+                credits = 120.5,
+                tokens = 45_000.0,
+                breakdown = listOf(sonnet(100.5), search),
+                lastActivityAt = "2026-12-13T10:00:00Z",
+            )
+        val unavailable =
+            CreditUsageRecordRow(
+                null,
+                unavailableTitle,
+                credits = 30.0,
+                tokens = 8_000.0,
+                breakdown = listOf(image),
+                lastActivityAt = "2026-12-13T09:00:00Z",
+            )
+        return CreditUsageRecordPage(
+            ModelUsagePeriod("2026-12-13T00:00:00Z", "2026-12-13T23:59:59Z"),
+            listOf(forecast, unavailable),
+            totalCredits = 150.5,
+            pagination = Pagination(page = 1, pageSize = 20, total = total),
         )
+    }
 }

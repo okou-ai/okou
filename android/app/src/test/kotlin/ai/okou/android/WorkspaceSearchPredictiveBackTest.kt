@@ -291,9 +291,7 @@ internal class WorkspaceSearchPredictiveBackTest : ComposeRuleFixture {
 
     private fun fieldSlotBounds() = tag("workspace_search_field").bounds()
 
-    private fun back(action: DirectNavigationEventInput.() -> Unit) = onIdle {
-        input.action()
-    }
+    private fun back(action: DirectNavigationEventInput.() -> Unit) = onIdle { input.action() }
 
     private fun completeAndAssertClosed() {
         back { backCompleted() }
@@ -309,11 +307,10 @@ internal class WorkspaceSearchPredictiveBackTest : ComposeRuleFixture {
 
     private fun assertQueryState(text: String, selection: TextRange? = null) {
         query.assertIsFocused().assertTextContains(text)
-        if (selection != null) {
+        if (selection != null)
             query.assert(
                 SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, selection),
             )
-        }
     }
 
     private fun dispatchImeVisibility(visible: Boolean) = compose.runOnIdle {
@@ -333,11 +330,9 @@ internal class WorkspaceSearchPredictiveBackTest : ComposeRuleFixture {
             ) {
                 MaterialTheme {
                     BackHandler { otherBacks++ }
+                    val ownsBack = searching && searchOwnsBack
                     val transition =
-                        rememberWorkspaceSearchTransition(
-                            searching,
-                            ownsBack = searching && searchOwnsBack,
-                        ) {
+                        rememberWorkspaceSearchTransition(searching, ownsBack) {
                             closes++
                             searching = false
                         }
@@ -396,11 +391,8 @@ internal class WorkspaceSearchPredictiveBackTest : ComposeRuleFixture {
     }
 
     private fun drag(progress: Float, start: Boolean = true) {
-        if (start) {
-            onIdle {
-                input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
-            }
-        }
+        if (start)
+            onIdle { input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT)) }
         compose.runOnIdle {
             val event = NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = progress)
             input.backProgressed(event)
@@ -417,9 +409,8 @@ internal class WorkspaceSearchPredictiveBackTest : ComposeRuleFixture {
     private fun awaitHomeAfterRelease(): DpRect {
         repeat(5) {
             step()
-            if (compose.onAllNodesWithTag("avatar").fetchSemanticsNodes().isNotEmpty()) {
+            if (compose.onAllNodesWithTag("avatar").fetchSemanticsNodes().isNotEmpty())
                 return fieldSlotBounds()
-            }
         }
         error("Home did not become live after Back")
     }

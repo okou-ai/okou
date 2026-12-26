@@ -68,4 +68,10 @@
     <string name="inline_video_loading">Memuat video…</string>
     <string name="inline_video_unavailable">Video tidak tersedia</string>
     <string name="artifact_find">Cari</string>
+    <string name="chat_attachment_too_large">File melebihi 512 MiB</string>
+    <string name="chat_attachment_type_image">Gambar</string>
+    <string name="chat_attachment_type_text">Teks</string>
+    <string name="chat_attachments">Lampiran</string>
+    <string name="artifact_site">Situs web</string>
+    <string name="artifact_image">Gambar</string>
 </resources>

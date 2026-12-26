@@ -46,9 +46,10 @@ class PreviewChromePrimitivesTest {
         val fallback = MediaR.string.artifact_preview_only
         assertNull(SaveResult.Saved.toShareFailureMessageRes())
         assertNull(SaveResult.Saving.toShareFailureMessageRes())
-        for (result in listOf(SaveResult.Saved, SaveResult.Denied, SaveResult.Failed)) {
-            assertEquals(fallback, resolveViewerActionFeedback(false, result, fallback))
-        }
+        for (result in listOf(SaveResult.Saved, SaveResult.Denied, SaveResult.Failed)) assertEquals(
+            fallback,
+            resolveViewerActionFeedback(false, result, fallback),
+        )
         val expected = MediaR.string.artifact_share_preparing
         assertEquals(expected, resolveViewerActionFeedback(true, SaveResult.Failed, fallback))
         val textIntent = createDocumentIntent("report.txt", "text/plain; charset=utf-8")
@@ -66,7 +67,7 @@ class PreviewChromePrimitivesTest {
         compose.setContent {
             InteractiveTheme(interactive.value, scale) {
                 val previewMode = mode.value
-                if (previewMode == null) {
+                if (previewMode == null)
                     ViewerStartupPlaceholder(
                         loading = loading.value,
                         ratio = 16f / 9f,
@@ -75,9 +76,7 @@ class PreviewChromePrimitivesTest {
                         modifier = Modifier.size(320.dp, 300.dp).testTag("test_startup_container"),
                         bottomReservedHeight = 72.dp,
                     )
-                } else {
-                    ArtifactStartupPlaceholder(previewMode, true, Modifier.size(320.dp, 300.dp))
-                }
+                else ArtifactStartupPlaceholder(previewMode, true, Modifier.size(320.dp, 300.dp))
             }
         }
 
@@ -96,7 +95,7 @@ class PreviewChromePrimitivesTest {
                 ArtifactPreviewMode.Image to "artifact_image_loading_skeleton",
                 ArtifactPreviewMode.Video to "artifact_video_loading_skeleton",
                 ArtifactPreviewMode.Pdf to "artifact_pdf_loading_skeleton",
-                ArtifactPreviewMode.Presentation to "artifact_preview_loading",
+                ArtifactPreviewMode.HostedWeb to "artifact_preview_loading",
             )
             .forEach { (previewMode, tagName) ->
                 compose.runOnIdle {
@@ -550,9 +549,7 @@ class PreviewChromePrimitivesTest {
         showSnackbarOnly: Boolean = false,
         onPicker: (MutableState<String?>) -> Unit = {},
         shouldReportShareFailure: (String) -> Boolean = { true },
-        writeSave: suspend (String, Uri) -> SaveResult = { _, _ ->
-            SaveResult.Saved
-        },
+        writeSave: suspend (String, Uri) -> SaveResult = { _, _ -> SaveResult.Saved },
     ): () -> LocalPreviewExport {
         lateinit var export: LocalPreviewExport
         compose.setContent {
@@ -567,10 +564,10 @@ class PreviewChromePrimitivesTest {
                         writeSave = writeSave,
                         shouldReportShareFailure = shouldReportShareFailure,
                     )
-                if (showFullOverlay || showSnackbarOnly) {
+                if (showFullOverlay || showSnackbarOnly)
                     Box(Modifier.fillMaxSize()) {
                         val bottom = Modifier.align(Alignment.BottomCenter)
-                        if (showFullOverlay) {
+                        if (showFullOverlay)
                             ViewerActionFeedbackOverlay(
                                 feedback =
                                     resolveViewerActionFeedback(
@@ -581,11 +578,8 @@ class PreviewChromePrimitivesTest {
                                 snackbar = export.snackbar,
                                 modifier = bottom,
                             )
-                        } else {
-                            ArtifactActionFeedback(export.snackbar, bottom)
-                        }
+                        else ArtifactActionFeedback(export.snackbar, bottom)
                     }
-                }
             }
         }
         return { export }

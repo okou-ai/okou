@@ -6,9 +6,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class HistoryProjectionContractTest {
+    private val id = "12345678-1234-4234-8234-123456789abc"
+
     @Test
     fun sameNameReferencesKeepTheirTargetsAndOrderedProfilesInBodyAndNote() {
-        val id = "12345678-1234-4234-8234-123456789abc"
         val other = "22345678-1234-4234-8234-123456789abc"
         val template =
             """{"type":"presentation","selection":{"templateId":"slides","outputFormat":"pptx"}}"""
@@ -27,14 +28,12 @@ class HistoryProjectionContractTest {
             {"type":"chat_thread","threadId":"$other","titleSnapshot":"Weekly"}
         """
                 .trimIndent()
-        val document =
-            Json.parseToJsonElement(
-                """{"version":1,"parts":[{"type":"chat_thread","threadId":"$id","titleSnapshot":"Origin","runId":"$other"},$parts,{"type":"feedback","quote":"Quote","note":[$parts]}]}""",
-            )
-        val blocks = projectUserMessageBlocks(document)
+        val jsonText =
+            """{"version":1,"parts":[{"type":"chat_thread","threadId":"$id","titleSnapshot":"Origin","runId":"$other"},$parts,{"type":"feedback","quote":"Quote","note":[$parts]}]}"""
+        val blocks = projectUserMessageBlocks(Json.parseToJsonElement(jsonText))
         val note = checkNotNull(blocks.last().feedback).note
         assertEquals(blocks.dropLast(1), note)
-        assertEquals(
+        val expected =
             listOf(
                 HistoryInlineReference.Chat(id),
                 HistoryInlineReference.Project(id),
@@ -48,18 +47,15 @@ class HistoryProjectionContractTest {
                 HistoryInlineReference.WorkspaceFile(id, "src/Weekly", true),
                 HistoryInlineReference.Skill(id, "skills/Weekly", "personal"),
                 HistoryInlineReference.Chat(other),
-            ),
-            note.map { it.inlineReference },
-        )
-        assertEquals(
-            "WeeklyWeeklyWeekly · Office · 个人WeeklyWeekly@src/Weekly@src/Weekly/WeeklyWeekly",
-            note.userSummaryText(),
-        )
+            )
+        assertEquals(expected, note.map { it.inlineReference })
+        val expectedValue =
+            "WeeklyWeeklyWeekly · Office · 个人WeeklyWeekly@src/Weekly@src/Weekly/WeeklyWeekly"
+        assertEquals(expectedValue, note.userSummaryText())
     }
 
     @Test
     fun invalidTargetsDoNotBorrowTrustFromTheirSnapshots() {
-        val id = "12345678-1234-4234-8234-123456789abc"
         val document =
             Json.parseToJsonElement(
                 """
@@ -80,12 +76,9 @@ class HistoryProjectionContractTest {
 
     @Test
     fun plainComputerReferenceDecodesWithoutChromeProfilesAndFormatsPlainLabel() {
-        val id = "12345678-1234-4234-8234-123456789abc"
-        val document =
-            Json.parseToJsonElement(
-                """{"version":1,"parts":[{"type":"remote_device","deviceId":"$id","nameSnapshot":"Mac"}]}""",
-            )
-        val blocks = projectUserMessageBlocks(document)
+        val jsonText =
+            """{"version":1,"parts":[{"type":"remote_device","deviceId":"$id","nameSnapshot":"Mac"}]}"""
+        val blocks = projectUserMessageBlocks(Json.parseToJsonElement(jsonText))
         assertEquals(
             listOf(HistoryInlineReference.Computer(id, emptyList())),
             blocks.map { it.inlineReference },

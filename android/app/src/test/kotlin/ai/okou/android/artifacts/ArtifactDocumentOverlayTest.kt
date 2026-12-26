@@ -1,12 +1,15 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.*
+import ai.okou.android.ArtifactApiFixture as ArtifactApi
+import ai.okou.android.ChatListApiFixture as ChatApi
 import ai.okou.android.R
+import ai.okou.android.artifacts.ArtifactCatalogModel as CatalogModel
+import ai.okou.android.artifacts.ArtifactProblem as Problem
 import ai.okou.android.chat.*
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.state.ArtifactPageState
-import ai.okou.android.state.rememberArtifactPageHolder
+import ai.okou.android.state.*
 import android.content.Intent
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
@@ -29,9 +32,8 @@ import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.time.*
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.TestTimeSource
-import kotlin.time.TimeMark
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
@@ -48,26 +50,12 @@ import org.robolectric.annotation.Config
 private val DEFAULT_OVERLAY_MARKDOWN =
     "~~~kotlin\n${(1..16).joinToString("\n") { "val item$it = $it" }}\n~~~"
 
-internal fun ArtifactApiFixture.Item.asItem(kind: ArtifactKind = ArtifactKind.File) =
+internal fun ArtifactApi.Item.asItem(kind: ArtifactKind = ArtifactKind.File) =
     ArtifactItem(id, title, kind, null)
 
-internal fun ArtifactCatalogModel.pauseAndResume() {
+internal fun CatalogModel.pauseAndResume() {
     pause()
     resume()
-}
-
-internal inline fun withFakeMediaPlayers(
-    app: TestOkouApplication,
-    block: (FakeMediaPlayerRegistry) -> Unit,
-) {
-    val previousFactory = app.mediaPlayerFactory
-    val players = FakeMediaPlayerRegistry()
-    app.mediaPlayerFactory = players.factory()
-    try {
-        block(players)
-    } finally {
-        app.mediaPlayerFactory = previousFactory
-    }
 }
 
 private fun documentVisit(id: String, threadId: String? = null): ArtifactPreviewVisit =
@@ -77,36 +65,35 @@ private fun documentVisit(id: String, threadId: String? = null): ArtifactPreview
         0,
     )
 
-private fun ArtifactCatalogModel.preview(id: String) = observePreview(id).value
+private fun CatalogModel.preview(id: String) = observePreview(id).value
 
-private fun ArtifactCatalogModel.hasText(id: String): Boolean =
-    preview(id)?.content is ArtifactContent.Text
+private fun CatalogModel.hasText(id: String): Boolean = preview(id)?.content is ArtifactContent.Text
 
-private fun ArtifactCatalogModel.markdown(id: String) =
+private fun CatalogModel.markdown(id: String) =
     (preview(id)?.content as? ArtifactContent.Text)?.markdown
 
-private val ArtifactCatalogModel.overlay
+private val CatalogModel.overlay
     get() = previewStore.documentOverlay
-private val ArtifactCatalogModel.docReturn
+private val CatalogModel.docReturn
     get() = previewStore.documentReturn
 
-private fun ArtifactCatalogModel.closeOverlay(target: ArtifactDocumentOverlay? = null) {
+private fun CatalogModel.closeOverlay(target: ArtifactDocumentOverlay? = null) {
     if (target != null) previewStore.closeDocumentOverlay(target)
     else previewStore.closeDocumentOverlay()
 }
 
-private fun ArtifactCatalogModel.openChecklistVisit(
-    fixture: ArtifactApiFixture,
+private fun CatalogModel.openChecklistVisit(
+    fixture: ArtifactApi,
     visit: ArtifactPreviewVisit = documentVisit(fixture.checklist.id),
 ) = previewStore.openDocumentVisit(fixture.summary.id, "link:checklist", visit)
 
 private fun createOverlayCatalogModel(
     store: ViewModelStore,
-    api: ChatListApiFixture,
+    api: ChatApi,
     key: String = "catalog",
     sessionFailure: (Exception) -> Unit = {},
-): ArtifactCatalogModel =
-    store.own(key, ArtifactCatalogModel(api.service.artifacts, sessionFailure = sessionFailure))
+): CatalogModel =
+    store.own(key, CatalogModel(api.service.artifacts, sessionFailure = sessionFailure))
 
 @Config(qualifiers = "en-rUS-w400dp-h800dp")
 internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
@@ -132,17 +119,15 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
         selectSummary: Boolean = false,
         includeVideo: Boolean = false,
         sessionFailure: (Exception) -> Unit = {},
-        configure: ChatListApiFixture.(ArtifactApiFixture) -> Unit = {},
-        block:
-            ChatListApiFixture.(ArtifactApiFixture, ArtifactCatalogModel, ViewModelStore) -> Unit,
+        configure: ChatApi.(ArtifactApi) -> Unit = {},
+        block: ChatApi.(ArtifactApi, CatalogModel, ViewModelStore) -> Unit,
     ): Unit =
-        ChatListApiFixture().use { api ->
-            val fixture = ArtifactApiFixture(api, includeVideo = includeVideo).apply { install() }
-            if (markdown != null) {
+        ChatApi().use { api ->
+            val fixture = ArtifactApi(api, includeVideo = includeVideo).apply { install() }
+            if (markdown != null)
                 api.interceptCommandPath("/artifact-bytes/summary") {
                     MockResponse().setBody(markdown)
                 }
-            }
             api.configure(fixture)
             compose.withViewModelStore { store ->
                 val model = compose.runOnUiThread {
@@ -197,8 +182,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
             }
             compose.runOnIdle {
                 val actions = checkNotNull(captured)
-                assertNull(actions.media.openPreview)
-                assertNull(actions.media.openInlineImage)
+                assertAllNull(actions.media.openPreview, actions.media.openInlineImage)
                 assertNull(actions.media.openInlineVideo)
                 assertFalse(actions.media.canOpenInlineMedia)
                 assertNull(actions.code.open)
@@ -206,10 +190,9 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
                 // mutating return state.
                 actions.links.open(ConversationLink.Chat("chat-1", null), "link:chat")
                 assertFalse(sourceOpened)
-                assertEquals(
-                    listOf(CopyFeedbackNotice(R.string.conversation_link_unavailable, true)),
-                    feedback,
-                )
+                val expectedValue =
+                    listOf(CopyFeedbackNotice(R.string.conversation_link_unavailable, true))
+                assertEquals(expectedValue, feedback)
                 assertNull(model.docReturn)
                 // Artifact links replace the root's single overlay in place without nesting.
                 actions.media.open("/artifacts/seconddoc1.md", "link:second")
@@ -250,12 +233,12 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
             compose.setOkouContent {
                 focusManager = LocalFocusManager.current
                 Column {
-                    Box(
+                    val modifier =
                         Modifier.size(24.dp)
                             .testTag("passive_anchor")
                             .focusRequester(anchorFocus)
-                            .focusable(),
-                    )
+                            .focusable()
+                    Box(modifier)
                     CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
                         val actions =
                             rememberDocumentActions(
@@ -278,9 +261,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
                 }
             }
             val clickableImage = hasContentDescription("Launch measurement") and hasClickAction()
-            waitMainIdle(5_000) {
-                nodeCount(clickableImage, useUnmergedTree = true) == 1
-            }
+            waitMainIdle(5_000) { nodeCount(clickableImage, useUnmergedTree = true) == 1 }
             compose.runOnIdle { assertTrue(anchorFocus.requestFocus()) }
             tag("passive_anchor").assertIsFocused()
             compose.runOnIdle { focusManager.moveFocus(FocusDirection.Next) }
@@ -294,8 +275,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
             unmergedNode(clickableImage).assertIsNotFocused()
             unmergedNode(clickableImage).performClick()
             text("Checklist").performFirstLinkClick()
-            compose.waitForIdle()
-            assertNull(model.overlay)
+            compose.expectAfterIdle { assertNull(model.overlay) }
         }
     }
 
@@ -310,7 +290,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
             setVisitContent {
                 val holder = rememberArtifactPageHolder()
                 val v = model.previewVisit
-                if (v != null) {
+                if (v != null)
                     holder.SaveableStateProvider("chat-artifact-link") {
                         ChatArtifactSequence(
                             model,
@@ -320,7 +300,6 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
                             actions = rememberArtifactPreviewActions(),
                         )
                     }
-                }
             }
             show(gallery)
             advanceFrom(first)
@@ -349,13 +328,8 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
             val v = visit(first, second)
             compose.runOnUiThread { model.showArtifactVisit(v) }
             setVisitContent(clipboard) {
-                ChatArtifactSequence(
-                    model,
-                    v,
-                    wide = false,
-                    onBack = {},
-                    actions = rememberArtifactPreviewActions(),
-                )
+                val actions = rememberArtifactPreviewActions()
+                ChatArtifactSequence(model, v, wide = false, onBack = {}, actions = actions)
             }
             waitMainIdle(5_000) { model.preview(first.id)?.linkSource != null }
             startOverflowCopy(clipboard)
@@ -410,7 +384,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
             openFullCode(model, f.summary.id)
             fail.set(true)
             compose.runOnIdle(model::pauseAndResume)
-            waitMainIdle { model.preview(f.summary.id)?.problem == ArtifactProblem.Temporary }
+            waitMainIdle { model.preview(f.summary.id)?.problem == Problem.Temporary }
             assertTrue(model.overlay is ArtifactDocumentOverlay.FullCode)
             tag("conversation_full_code").assertIsDisplayed()
             partialText("val item16 = 16").assertExists()
@@ -467,8 +441,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
         setInteractiveContent(interactive = { interactive.value }, lifecycle = lifecycle) {
             observed = rememberReadableFileState(fileState.value)
         }
-        compose.waitForIdle()
-        assertNull(observed)
+        compose.expectAfterIdle { assertNull(observed) }
         // Neighbor pages and STARTED windows still resolve local readability off-main-thread.
         compose.runOnIdle { fileState.value = existing }
         waitIdle(5_000) { observed == LocalFileState.Ready(existing) }
@@ -523,14 +496,12 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
             hasBrowserUrl.value = true
             focus.consume()
         }
-        assertFalse(focus.returned)
-        assertFalse(focus.restorePending)
+        assertAllFalse(focus.returned, focus.restorePending)
         // Switching to a different resetKey clears stale pending return.
         launch()
         assertTrue(focus.restorePending)
         updateAndSettle { resetKey.value = "slides-2" }
-        assertFalse(focus.restorePending)
-        assertFalse(focus.returned)
+        assertAllFalse(focus.restorePending, focus.returned)
         // Disabling clears pending return.
         launch()
         assertTrue(focus.restorePending)
@@ -541,8 +512,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
         var failures = 0
         withCheckedActivities(compose.activity.application) {
             launch { failures++ }
-            compose.waitForIdle()
-            assertEquals(1, failures)
+            compose.expectAfterIdle { assertEquals(1, failures) }
             assertFalse(focus.restorePending)
         }
     }
@@ -555,7 +525,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
         val failSession: (Exception) -> Unit = {
             throw AssertionError("Unexpected session failure", it)
         }
-        withFakeMediaPlayers(compose.activity.application as TestOkouApplication) { players ->
+        withFakeMediaPlayers { players ->
             withOverlayFixture(
                 includeVideo = true,
                 sessionFailure = failSession,
@@ -571,7 +541,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
                             .put("url", audioUrl)
                             .put("filename", "walkthrough.mp3")
                             .put("contentType", "audio/mpeg")
-                        jsonResponse(body.toString())
+                        body.toString().toJsonResponse()
                     }
                 },
             ) { fixture, firstModel, store ->
@@ -606,8 +576,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
                         }
                     }
                     waitTag("artifact_audio_player")
-                    desc("Play").performClick()
-                    waitIdle { players.current != null }
+                    desc("Play").clickAndExpect { waitIdle { players.current != null } }
                     val initial = checkNotNull(compose.runOnIdle { players.current })
                     updateAndSettle {
                         initial.pause()
@@ -627,8 +596,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
                     }
                     tag("artifact_audio_player").assertDoesNotExist()
                     assertTrue(initial.released)
-                    audioGate.countDown()
-                    waitTag("artifact_audio_player")
+                    audioGate.signalAndAwait { waitTag("artifact_audio_player") }
                     waitIdle { players.current != null }
                     assertEquals(4_500L, compose.runOnIdle { players.current?.currentPosition })
                 }
@@ -658,8 +626,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
             val skeleton = tag("artifact_image_loading_skeleton")
             advance(ContentReadFeedbackDelayMillis + 48)
             compose.waitUntil(5_000) { !hasAny(hasTestTag("artifact_image_loading_skeleton")) }
-            advance(ContentReadFeedbackDelayMillis + 48)
-            skeleton.assertDoesNotExist()
+            advanceAndExpect(ContentReadFeedbackDelayMillis + 48) { skeleton.assertDoesNotExist() }
             compose.runWithManualClock {
                 fun updateReadStart(readStartedAt: TimeMark) {
                     compose.runOnIdle {
@@ -693,7 +660,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
 
     private fun assertReplacementRetiresOverlay(
         body: String,
-        open: (ArtifactApiFixture, ArtifactCatalogModel) -> Unit,
+        open: (ArtifactApi, CatalogModel) -> Unit,
         assertGone: () -> Unit,
     ) {
         val fail = AtomicBoolean(false)
@@ -705,7 +672,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
                 val json =
                     """{"id":"${s.id}","title":"${s.title}","kind":"file","createdAt":"${s.date}","updatedAt":"${s.date}","thumbnail":null,"sourceChatThreadId":"$CHAT_PERSONAL","file":{"id":"${s.id}","filename":"launch.md","contentType":"text/markdown","size":40,"url":"$v2","previewImageUrl":null}}"""
                 interceptCommandPath("/api/artifacts/catalog/${s.id}") {
-                    if (fail.get()) jsonResponse(json) else null
+                    if (fail.get()) json.toJsonResponse() else null
                 }
                 interceptCommandPath("/artifact-bytes/summary-v2") {
                     httpStatusResponse(503, retryAfter = "0")
@@ -727,9 +694,8 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
         ArtifactPreviewVisit(CHAT_PERSONAL, items.map(ArtifactItem::previewEntry), 0)
 
     private fun privateVis(id: String) =
-        jsonResponse(
-            """{"artifactId":"$id","kind":"file","visibility":"private","ownerUrl":"https://app.okou.ai/artifacts/ownerlink1","shareUrl":null,"shortUrl":null,"organization":{"id":"org","name":"Launch team"}}""",
-        )
+        """{"artifactId":"$id","kind":"file","visibility":"private","ownerUrl":"https://app.okou.ai/artifacts/ownerlink1","shareUrl":null,"shortUrl":null,"organization":{"id":"org","name":"Launch team"}}"""
+            .toJsonResponse()
 
     private fun setVisitContent(clipboard: Clipboard? = null, content: @Composable () -> Unit) =
         compose.setOkouContent {
@@ -738,26 +704,16 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
             else content()
         }
 
-    private fun setLinkPreview(
-        model: ArtifactCatalogModel,
-        link: String,
-        clipboard: Clipboard? = null,
-    ) =
+    private fun setLinkPreview(model: CatalogModel, link: String, clipboard: Clipboard? = null) =
         setVisitContent(clipboard) {
-            ChatArtifactLinkPreview(
-                model,
-                link,
-                wide = false,
-                onClose = {},
-                actions = rememberArtifactPreviewActions(),
-            )
+            val actions = rememberArtifactPreviewActions()
+            ChatArtifactLinkPreview(model, link, wide = false, onClose = {}, actions = actions)
         }
 
     private fun showsText(label: String) = hasAny(hasText(label))
 
     private fun startOverflowCopy(clipboard: PendingClipboard) {
-        desc("More actions").performClick()
-        compose.waitUntil(5_000) { showsText("Copy link") }
+        desc("More actions").clickAndExpect { compose.waitUntil(5_000) { showsText("Copy link") } }
         text("Copy link").performClick()
         compose.waitUntil(5_000) { clipboard.started.isCompleted }
     }
@@ -767,7 +723,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
         text("Couldn’t copy link.").assertDoesNotExist()
     }
 
-    private fun openFullCode(model: ArtifactCatalogModel, summaryId: String) {
+    private fun openFullCode(model: CatalogModel, summaryId: String) {
         setLinkPreview(model, summaryId)
         waitForText("View full code")
         text("View full code").scrollAndClick()
@@ -797,9 +753,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
 
         override suspend fun setClipEntry(clipEntry: ClipEntry?) {
             started.complete(Unit)
-            completeOnExit(cancelled) {
-                awaitCancellation()
-            }
+            completeOnExit(cancelled) { awaitCancellation() }
         }
     }
 }
@@ -808,9 +762,9 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
 class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
 
     private suspend fun TestScope.awaitCondition(
-        timeoutMillis: Long = 5_000,
         condition: () -> Boolean,
     ) {
+        val timeoutMillis = 5_000L
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
         while (true) {
             runCurrent()
@@ -820,12 +774,11 @@ class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
         }
     }
 
-    private fun ArtifactCatalogModel.openAndSelectOverlay(
+    private fun CatalogModel.openAndSelectOverlay(
         openerId: String,
         targetId: String,
         openingFocus: String = "link:checklist",
         threadId: String? = null,
-        sourceChatId: String? = threadId,
         overlay: Boolean = true,
         item: ArtifactItem? = null,
     ): ArtifactPreviewVisit {
@@ -837,12 +790,12 @@ class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
                 documentVisit(targetId, threadId = threadId)
             }
         assertTrue(previewStore.openDocumentVisit(openerId, openingFocus, visit))
-        previewStore.selectForVisit(visit, targetId, item, sourceChatId, overlay = overlay)
+        previewStore.selectForVisit(visit, targetId, item, threadId, overlay = overlay)
         return visit
     }
 
     private fun TestScope.resumeWithUnavailable(
-        model: ArtifactCatalogModel,
+        model: CatalogModel,
         unavailable: MutableStateFlow<Set<String>>,
         ids: Set<String> = emptySet(),
     ) {
@@ -850,21 +803,21 @@ class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
         runStep { model.pauseAndResume() }
     }
 
-    private fun TestScope.reactivateWithoutCatalog(model: ArtifactCatalogModel) {
+    private fun TestScope.reactivateWithoutCatalog(model: CatalogModel) {
         model.setActive(false)
         runStep { model.setActive(true, showCatalog = false) }
     }
 
-    private suspend fun TestScope.awaitMissingPreview(model: ArtifactCatalogModel, id: String) {
+    private suspend fun TestScope.awaitMissingPreview(model: CatalogModel, id: String) {
         awaitCondition {
             val preview = model.preview(id)
-            preview?.problem == ArtifactProblem.Missing && preview.content == null
+            preview?.problem == Problem.Missing && preview.content == null
         }
     }
 
     private suspend fun TestScope.awaitSummaryRevisionChange(
-        model: ArtifactCatalogModel,
-        fixture: ArtifactApiFixture,
+        model: CatalogModel,
+        fixture: ArtifactApi,
         previousRevision: ByteString,
         extra: () -> Boolean = { true },
     ) = awaitCondition {
@@ -875,14 +828,12 @@ class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
             extra()
     }
 
-    private suspend fun TestScope.startProjectChecklist(
-        model: ArtifactCatalogModel,
-        fixture: ArtifactApiFixture,
-    ) = openChecklistOverlay(model, fixture, CHAT_IN_PROJECT, overlay = false, awaitLoaded = false)
+    private suspend fun TestScope.startProjectChecklist(model: CatalogModel, fixture: ArtifactApi) =
+        openChecklistOverlay(model, fixture, CHAT_IN_PROJECT, overlay = false, awaitLoaded = false)
 
     private suspend fun TestScope.openChecklistOverlay(
-        model: ArtifactCatalogModel,
-        fixture: ArtifactApiFixture,
+        model: CatalogModel,
+        fixture: ArtifactApi,
         threadId: String? = null,
         overlay: Boolean = true,
         awaitLoaded: Boolean = true,
@@ -902,25 +853,19 @@ class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
         unavailable: MutableStateFlow<Set<String>>? = null,
         sourceChatId: String? = null,
         query: ArtifactQuery? = null,
-        selectId: (ArtifactApiFixture) -> String = { it.summary.id },
-        configure: (ChatListApiFixture, ArtifactApiFixture) -> Unit = { _, _ -> },
-        block:
-            suspend TestScope.(
-                ChatListApiFixture,
-                ArtifactCatalogModel,
-                ArtifactApiFixture,
-            ) -> Unit,
+        selectId: (ArtifactApi) -> String = { it.summary.id },
+        configure: (ChatApi, ArtifactApi) -> Unit = { _, _ -> },
+        block: suspend TestScope.(ChatApi, CatalogModel, ArtifactApi) -> Unit,
     ) =
         withArtifactCatalogFixture(
             unavailableThreads = unavailable ?: emptyFlow(),
             query = query,
             onSessionFailure = {},
             configure = { api, fixture ->
-                if (markdown != null) {
+                if (markdown != null)
                     api.interceptCommandPath("/artifact-bytes/summary") {
                         MockResponse().setBody(markdown)
                     }
-                }
                 configure(api, fixture)
             },
         ) { api, fixture, model ->
@@ -1001,8 +946,7 @@ class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
             assertNotNull(model.overlay)
             // Selecting another root clears both overlay and document return.
             model.select(fixture.checklist.id)
-            assertNull(model.overlay)
-            assertNull(model.docReturn)
+            assertAllNull(model.overlay, model.docReturn)
         }
 
     @Test
@@ -1018,7 +962,7 @@ class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
             unavailable.value = setOf(CHAT_PERSONAL)
             awaitCondition {
                 model.overlay == null &&
-                    model.preview(fixture.summary.id)?.problem == ArtifactProblem.Missing
+                    model.preview(fixture.summary.id)?.problem == Problem.Missing
             }
             assertNull(model.docReturn)
             resumeWithUnavailable(model, unavailable)
@@ -1076,8 +1020,7 @@ class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
                 model.saveResult.value == (fixture.checklist.id to ArtifactSaveResult.Saved)
             }
             model.closeOverlay()
-            assertNull(model.overlay)
-            assertNull(model.saveResult.value)
+            assertAllNull(model.overlay, model.saveResult.value)
             assertTrue(model.hasText(fixture.summary.id))
             // Closing an overlay that viewed the same ID as the root keeps the root preview intact.
             model.openAndSelectOverlay(
@@ -1126,9 +1069,7 @@ class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
             },
         ) { _, model, fixture ->
             openChecklistOverlay(model, fixture, awaitLoaded = false)
-            awaitCondition {
-                model.preview(fixture.checklist.id)?.problem == ArtifactProblem.Denied
-            }
+            awaitCondition { model.preview(fixture.checklist.id)?.problem == Problem.Denied }
             model.closeOverlay()
             assertNull(model.overlay)
             assertNull(model.preview(fixture.checklist.id)?.problem)
@@ -1152,7 +1093,7 @@ class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
             assertTrue(model.hasText(fixture.checklist.id))
             unavailable.value = setOf(CHAT_PERSONAL)
             awaitCondition {
-                model.preview(fixture.summary.id)?.problem == ArtifactProblem.Missing &&
+                model.preview(fixture.summary.id)?.problem == Problem.Missing &&
                     model.preview(fixture.checklist.id) == null
             }
             // Open document-scoped overlay must also evict its cached preview on parent eviction.
@@ -1162,7 +1103,7 @@ class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
             unavailable.value = setOf(CHAT_PERSONAL)
             awaitCondition {
                 model.overlay == null &&
-                    model.preview(fixture.summary.id)?.problem == ArtifactProblem.Missing &&
+                    model.preview(fixture.summary.id)?.problem == Problem.Missing &&
                     model.preview(fixture.checklist.id) == null
             }
         }
@@ -1198,7 +1139,7 @@ class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
             reactivateWithoutCatalog(model)
             awaitCondition {
                 model.overlay == null &&
-                    model.preview(fixture.summary.id)?.problem == ArtifactProblem.Denied &&
+                    model.preview(fixture.summary.id)?.problem == Problem.Denied &&
                     model.preview(fixture.checklist.id) == null
             }
         }

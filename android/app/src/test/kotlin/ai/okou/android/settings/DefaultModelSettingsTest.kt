@@ -39,9 +39,7 @@ private fun jp(value: String) = JsonPrimitive(value)
 
 private fun withDefaultModel(
     block: suspend TestScope.(ChatListApiFixture, DefaultModelApiFixture) -> Unit,
-) = runChatApiTest { api ->
-    block(api, DefaultModelApiFixture(api))
-}
+) = runChatApiTest { api -> block(api, DefaultModelApiFixture(api)) }
 
 private fun TemporaryFolder.modelStore(scope: CoroutineScope) =
     DefaultModelStore(
@@ -66,8 +64,8 @@ private fun ChatListApiFixture.failWrites(
     val isPut = req.method == "PUT" && req.requestUrl?.encodedPath == PREF_PATH
     if (after) {
         val res = prev(req)
-        if (isPut && whenWrite()) jsonResponse("{}").setResponseCode(status) else res
-    } else if (isPut && whenWrite()) jsonResponse("{}").setResponseCode(status) else prev(req)
+        if (isPut && whenWrite()) "{}".toJsonResponse(status) else res
+    } else if (isPut && whenWrite()) "{}".toJsonResponse(status) else prev(req)
 }
 
 private fun DefaultModelApiFixture.setModelEffort(model: String, effort: String) {
@@ -191,8 +189,7 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
                 )
             m.foreground(true)
             m.showConversation(true)
-            advanceAndRun(6_000)
-            assertTrue(m.ui.catalogUnavailable)
+            expectAfter(6_000) { assertTrue(m.ui.catalogUnavailable) }
             assertEquals(3, reads)
             runStep { m.showComposerOptions(true) }
             assertFalse(m.ui.catalogUnavailable)
@@ -265,16 +262,13 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
             entered.await()
             m.showSettings(Dest.CreditBalance)
             runStep { release.complete(Unit) }
-            assertNull(m.ui.selectedModel)
-            assertNull(m.ui.record?.lastRefreshMillis)
+            assertAllNull(m.ui.selectedModel, m.ui.record?.lastRefreshMillis)
             assertEquals(listOf(0L), attempts)
             runStep { m.showSettings(null) }
             assertEquals(CLAUDE, m.ui.selectedModel)
             assertEquals(listOf(0L, 0L), attempts)
-            advanceAndRun(599_999)
-            assertEquals(2, attempts.size)
-            advanceAndRun(1)
-            assertEquals(600_000L, attempts.last())
+            expectAfter(599_999) { assertEquals(2, attempts.size) }
+            expectAfter(1) { assertEquals(600_000L, attempts.last()) }
             m.foreground(false)
             advanceTimeBy(600_000)
             assertEquals(3, attempts.size)
@@ -355,17 +349,16 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
                 reopened.load(api.identity.copy(workspaceId = "other")).confirmed.selectedModel,
             )
             assertNull(reopened.load(api.identity.copy(userId = "other")).confirmed.selectedModel)
-            assertNull(
+            val actual =
                 reopened
                     .load(api.identity.copy(authorizationScope = "other-scope"))
                     .confirmed
-                    .selectedModel,
-            )
+                    .selectedModel
+            assertNull(actual)
             val m = model(api, reopened, identity = api.identity.copy(sessionId = "renewed"))
             val restored = m.await { it.record != null }
             assertEquals(GPT, restored.selectedModel)
-            assertNull(restored.record?.confirmedLabel)
-            assertNull(restored.pending)
+            assertAllNull(restored.record?.confirmedLabel, restored.pending)
             m.openOverview()
             val cached = m.await { it.options != null }
             assertEquals(GPT, cached.selected?.id)
@@ -418,7 +411,7 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
         val reads = AtomicInteger()
         api.onCommand { req, prev ->
             if (req.requestUrl?.encodedPath == MODELS_PATH && reads.incrementAndGet() == 1)
-                jsonResponse("{}").setResponseCode(503)
+                "{}".toJsonResponse(503)
             else prev(req)
         }
         val m = model(api) { assertEquals(503, (it as ApiFailure.Http).status) }
@@ -492,8 +485,7 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
         m.select(CLAUDE)
         m.select(null)
         assertNull(m.ui.selected)
-        releaseFirst.complete(Unit)
-        last.await()
+        releaseFirst.signalAndAwait { last.await() }
         assertEquals(GPT, m.ui.record?.confirmed?.selectedModel)
         assertNull(m.ui.selected)
         assertFalse(m.ui.fast)
@@ -578,23 +570,18 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
         runStep { m.fast(true) }
         assertTrue(m.ui.fast)
         advanceTimeBy(1_000)
-        advanceAndRun(1_000)
-        assertEquals(listOf(0L), writes)
-        advanceAndRun(1_000)
-        assertEquals(listOf(0L, 3_000L), writes)
+        expectAfter(1_000) { assertEquals(listOf(0L), writes) }
+        expectAfter(1_000) { assertEquals(listOf(0L, 3_000L), writes) }
         advanceTimeBy(2_999)
         assertTrue(notices.isEmpty())
-        advanceAndRun(1)
-        assertEquals(listOf(0L, 3_000L, 6_000L), writes)
+        expectAfter(1) { assertEquals(listOf(0L, 3_000L, 6_000L), writes) }
         assertEquals(listOf(0L), reads)
         assertEquals(listOf(Notice.SaveRolledBack), notices)
         m.assertStandardCleared(store, api.identity)
-        advanceAndRun(30_000)
-        assertEquals(listOf(0L, 3_000L, 6_000L), writes)
+        expectAfter(30_000) { assertEquals(listOf(0L, 3_000L, 6_000L), writes) }
         assertEquals(listOf(Notice.SaveRolledBack), notices)
         m.showSettings(null)
-        advanceAndRun(600_000 - currentTime)
-        assertEquals(600_000L, reads.last())
+        expectAfter(600_000 - currentTime) { assertEquals(600_000L, reads.last()) }
         m.assertStandardCleared(store, api.identity)
         m.showSettings(Dest.Overview)
         advanceTimeBy(599_000)
@@ -603,12 +590,10 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
         val attemptTimes = listOf(0L, 3_000L, 6_000L, 1_199_000L)
         assertEquals(attemptTimes, writes)
         m.showSettings(null)
-        advanceAndRun(1_000)
-        assertEquals(600_000L, reads.last())
+        expectAfter(1_000) { assertEquals(600_000L, reads.last()) }
         assertTrue(m.ui.fast)
         assertEquals(attemptTimes, writes)
-        advanceAndRun(5_000)
-        assertEquals(1_205_000L, reads.last())
+        expectAfter(5_000) { assertEquals(1_205_000L, reads.last()) }
         assertFalse(m.ui.fast)
         assertNull(store.load(api.identity).confirmed.serviceTier)
         advanceTimeBy(20_000)
@@ -649,11 +634,9 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
             m.showSettings(Dest.ModelAccounts)
             fixture.gptUltraAvailable = true
             m.showSettings(Dest.Overview)
-            assertTrue(
-                Effort.ULTRA in
-                    checkNotNull(m.await { it.effort == Effort.ULTRA }.selected).efforts,
-            )
-            assertTrue(fixture.writes.isEmpty())
+            val hasUltra =
+                Effort.ULTRA in checkNotNull(m.await { it.effort == Effort.ULTRA }.selected).efforts
+            assertAllTrue(hasUltra, fixture.writes.isEmpty())
         }
 
     @Test
@@ -661,23 +644,21 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
         ChatListApiFixture().use { api ->
             api.onCommand { req, prev ->
                 if (req.requestUrl?.encodedPath == MODELS_PATH) {
-                    jsonResponse(
-                        """{"preference":{"selectedModel":"auto","serviceTier":null,"modelSettings":{},"selectedImageModel":null,"updatedAt":null},"models":[{"id":"auto","name":"Okou","shortName":"Okou","provider":"built-in"},{"id":"okou-pro","name":"Okou Pro","shortName":"Okou Pro","provider":"built-in"},{"id":"gpt-5","name":"GPT 5","shortName":"GPT 5","provider":"codex"},{"id":"claude-sonnet","name":"Claude Sonnet","shortName":"Claude Sonnet","provider":"claude"},{"id":"gemini-3","name":"Gemini 3","shortName":"Gemini 3","provider":"antigravity"}]}""",
-                    )
+                    """{"preference":{"selectedModel":"auto","serviceTier":null,"modelSettings":{},"selectedImageModel":null,"updatedAt":null},"models":[{"id":"auto","name":"Okou","shortName":"Okou","provider":"built-in"},{"id":"okou-pro","name":"Okou Pro","shortName":"Okou Pro","provider":"built-in"},{"id":"gpt-5","name":"GPT 5","shortName":"GPT 5","provider":"codex"},{"id":"claude-sonnet","name":"Claude Sonnet","shortName":"Claude Sonnet","provider":"claude"},{"id":"gemini-3","name":"Gemini 3","shortName":"Gemini 3","provider":"antigravity"}]}"""
+                        .toJsonResponse()
                 } else prev(req)
             }
             val m = model(api)
             m.openOverview()
             val choices = checkNotNull(m.await { it.options != null }.options).choices
-            assertEquals(
+            val expected =
                 mapOf(
                     "okou-pro" to Provider.BUILT_IN,
                     "gpt-5" to Provider.CODEX,
                     "claude-sonnet" to Provider.CLAUDE,
                     "gemini-3" to Provider.ANTIGRAVITY,
-                ),
-                choices.associate { it.id to it.provider },
-            )
+                )
+            assertEquals(expected, choices.associate { it.id to it.provider })
         }
     }
 }
@@ -691,10 +672,7 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
         val restoreGate = SuspendGate()
         val delayed =
             object : DataStore<Preferences> by prefs {
-                override val data =
-                    prefs.data.onEach {
-                        restoreGate.hold()
-                    }
+                override val data = prefs.data.onEach { restoreGate.hold() }
             }
         var reads = 0
         val service =
@@ -713,13 +691,10 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
         assertTrue(m.ui.catalogUnavailable)
 
         restoreGate.release.complete(Unit)
-        advanceAndRun(599_999)
-        assertNull(m.ui.record)
-        assertNull(m.ui.options)
+        expectAfter(599_999) { assertAllNull(m.ui.record, m.ui.options) }
         assertEquals(1, reads)
 
-        advanceAndRun(1)
-        assertEquals(2, reads)
+        expectAfter(1) { assertEquals(2, reads) }
         assertEquals(GPT, m.ui.selectedModel)
     }
 
@@ -813,8 +788,7 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
         m.foreground(true)
         assertEquals(GPT, m.await { it.record?.lastRefreshMillis != null }.selectedModel)
         m.showSettings(Dest.Overview)
-        advanceAndRun(6_000)
-        assertEquals(4, reads)
+        expectAfter(6_000) { assertEquals(4, reads) }
         repeat(3) { m.invalidateRealtime() }
         runStep { release.complete(Unit) }
         assertEquals(5, reads)
@@ -875,8 +849,7 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
                 assertTrue(checkNotNull(m.ui.options).choices.isEmpty())
                 assertEquals("auto", store.load(api.identity).confirmed.selectedModel)
             }
-            runCurrent()
-            assertEquals("auto", m.ui.selectedModel)
+            expectCurrent { assertEquals("auto", m.ui.selectedModel) }
             assertTrue(checkNotNull(m.ui.options).choices.isEmpty())
             assertEquals("auto", store.load(api.identity).confirmed.selectedModel)
             assertTrue(fixture.writes.isEmpty())
@@ -909,20 +882,16 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
             assertEquals(CLAUDE, m.await { it.options != null }.selected?.id)
             assertTrue(checkNotNull(m.ui.options).choices.any { it.id == GPT })
             m.showConversation(true)
-            advanceAndRun(599_000)
-            assertEquals(1, reads)
+            expectAfter(599_000) { assertEquals(1, reads) }
 
             m.showComposerOptions(true)
-            advanceAndRun(1_000)
-            assertEquals(2, reads)
+            expectAfter(1_000) { assertEquals(2, reads) }
             runStep { release.complete(Unit) }
             assertEquals(CLAUDE, m.ui.selected?.id)
             assertEquals(listOf(CLAUDE), checkNotNull(m.ui.options).choices.map { it.id })
             assertEquals(CLAUDE, store.load(api.identity).confirmed.selectedModel)
-            advanceAndRun(599_999)
-            assertEquals(2, reads)
-            advanceAndRun(1)
-            assertEquals(3, reads)
+            expectAfter(599_999) { assertEquals(2, reads) }
+            expectAfter(1) { assertEquals(3, reads) }
         }
 
     @Test
@@ -949,9 +918,7 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
         assertEquals(CLAUDE, m.awaitSettled().selectedModel)
         requestGate.release.complete(Unit)
         val refreshed = m.await {
-            it.options?.choices?.any { choice ->
-                choice.id == GPT && choice.fastMultiplier == null
-            } == true
+            it.options?.choices?.any { it.id == GPT && it.fastMultiplier == null } == true
         }
         assertEquals(CLAUDE, refreshed.selectedModel)
         assertEquals(CLAUDE, store.load(api.identity).confirmed.selectedModel)
@@ -1004,9 +971,7 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
                 assertEquals(GPT, m.ui.selectedModel)
                 saveGate.release.complete(Unit)
             }
-            runCurrent()
-            assertNull(m.ui.pending)
-            assertNull(m.ui.saveFeedback)
+            expectCurrent { assertAllNull(m.ui.pending, m.ui.saveFeedback) }
             assertTrue(checkNotNull(m.ui.options).choices.isEmpty())
             assertEquals("auto", m.ui.selectedModel)
             assertEquals("auto", store.load(api.identity).confirmed.selectedModel)
@@ -1046,8 +1011,7 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
         assertEquals("auto", m.ui.record?.confirmed?.selectedModel)
         assertTrue(m.ui.options?.choices?.isEmpty() == true)
 
-        advanceAndRun(3_000)
-        assertEquals(Notice.SaveRolledBack, m.ui.saveFeedback?.value)
+        expectAfter(3_000) { assertEquals(Notice.SaveRolledBack, m.ui.saveFeedback?.value) }
         assertEquals("auto", m.ui.selectedModel)
         assertEquals("auto", store.load(api.identity).confirmed.selectedModel)
     }
@@ -1107,11 +1071,8 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
         m.foreground(true)
         val evicted = m.await { it.catalogUnavailable && it.record == null }
         runStep { release.complete(Unit) }
-        assertNull(evicted.options)
-        assertNull(evicted.settingsCatalogRefreshFailure)
-        assertNull(m.ui.pending)
-        assertNull(m.ui.record)
-        assertNull(m.ui.settingsCatalogRefreshFailure)
+        assertAllNull(evicted.options, evicted.settingsCatalogRefreshFailure, m.ui.pending)
+        assertAllNull(m.ui.record, m.ui.settingsCatalogRefreshFailure)
         assertNull(store.load(api.identity).confirmed.selectedModel)
     }
 }

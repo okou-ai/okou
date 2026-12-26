@@ -5,6 +5,7 @@ import ai.okou.android.api.generated.workflows.*
 import ai.okou.android.api.generated.workflows.WorkflowAccessOrganizationRole as OrgRole
 import ai.okou.android.api.generated.workflows.WorkflowDetailFileContentsItem as FileContents
 import ai.okou.android.api.generated.workflows.WorkflowDetailFilesItem as FileItem
+import ai.okou.android.api.httpError
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.state.WorkflowTab
 import android.content.ClipboardManager
@@ -16,6 +17,7 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.lifecycle.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.*
 import java.time.LocalDate
 import kotlin.time.Clock
@@ -261,20 +263,16 @@ class WorkflowHostUiTest {
         connectionError.assertIsDisplayed()
     }
 
-    private fun withModel(test: (WorkflowModel) -> Unit) {
+    private fun withModel(
+        service: WorkflowModelTestFixture.Service = WorkflowModelTestFixture.Service(),
+        test: (WorkflowModel) -> Unit,
+    ) {
         val store = ViewModelStore()
         try {
-            val model =
-                ViewModelProvider(
-                    store,
-                    viewModelFactory {
-                        initializer {
-                            val service = WorkflowService(WorkflowModelTestFixture.Service())
-                            WorkflowModel(service, { true }, {})
-                        }
-                    },
-                )[WorkflowModel::class.java]
-            test(model)
+            val factory = viewModelFactory {
+                initializer { WorkflowModel(WorkflowService(service), { true }, {}) }
+            }
+            test(ViewModelProvider(store, factory)[WorkflowModel::class.java])
         } finally {
             store.clear()
         }
@@ -324,6 +322,201 @@ class WorkflowHostUiTest {
         compose.runOnIdle { state.value = initial }
         compose.onNodeWithText("Only me").assertIsSelected()
         save.assertIsNotEnabled()
+    }
+
+    @Test
+    fun sharingSequencesFollowCleanUpdatesKeepDifferentDraftAndRetryFailedSave() {
+        val service = WorkflowModelTestFixture.Service()
+        val viewers =
+            WorkflowAccess(WorkflowAccessVisibility.ORGANIZATION, OrgRole.VIEWER, true, true)
+        val editors = viewers.copy(organizationRole = OrgRole.EDITOR)
+        val privateAccess =
+            WorkflowAccess(WorkflowAccessVisibility.PRIVATE, OrgRole.VIEWER, true, true)
+        var currentDetail = service.detail.copy(visibility = WorkflowDetailVisibility.PUBLIC)
+        var currentSummary = service.summary.copy(visibility = WorkflowSummaryVisibility.PUBLIC)
+        var currentAccess = viewers
+        val shareWrites = mutableListOf<UpdateWorkflowAccessRequest>()
+        var failNextShare = false
+        service.catalogRead = { listOf(currentSummary) }
+        service.detailRead = { currentDetail }
+        service.access = { currentAccess }
+        service.share = { request ->
+            shareWrites += request
+            if (failNextShare) {
+                failNextShare = false
+                throw httpError(503)
+            }
+            currentDetail = currentDetail.copy(visibility = WorkflowDetailVisibility.PRIVATE)
+            currentSummary = currentSummary.copy(visibility = WorkflowSummaryVisibility.PRIVATE)
+            currentAccess = privateAccess
+            privateAccess
+        }
+
+        withModel(service) { model ->
+            fun deliverSharing(
+                detailVisibility: WorkflowDetailVisibility,
+                summaryVisibility: WorkflowSummaryVisibility,
+                access: WorkflowAccess,
+                expected: WorkflowSharing,
+            ) {
+                currentDetail = currentDetail.copy(visibility = detailVisibility)
+                currentSummary = currentSummary.copy(visibility = summaryVisibility)
+                currentAccess = access
+                compose.runOnIdle { model.realtimeChanged(resync = true) }
+                compose.waitUntil(5_000) {
+                    compose.runOnIdle { model.state.value.sharing == expected }
+                }
+            }
+
+            compose.setContent {
+                OkouTheme {
+                    val ui by model.state.collectAsStateWithLifecycle()
+                    ui.detail?.let { detail ->
+                        WorkflowOwnerActions(model, ui, detail, enabled = !ui.writing)
+                    }
+                }
+            }
+            compose.runOnIdle {
+                model.foregroundChanged(true)
+                model.visibilityChanged(true)
+                model.select(service.detail.id)
+            }
+            compose.waitUntil(5_000) {
+                compose.runOnIdle { model.state.value.sharing == WorkflowSharing.Shared(viewers) }
+            }
+
+            compose.onNodeWithContentDescription("Actions for Release review").performClick()
+            compose.onNodeWithText("Sharing").performClick()
+
+            val onlyMe = compose.onNodeWithText("Only me")
+            val canView = compose.onNodeWithText("Workspace members can view")
+            val canEdit = compose.onNodeWithText("Workspace members can edit")
+            val save = compose.onNodeWithText("Save")
+            val revokeNote =
+                compose.onNodeWithText("Other members will lose access to this workflow.")
+            val sharingNote =
+                compose.onNodeWithText(
+                    "Viewers can use the workflow. Editors can also change its instructions and files.",
+                )
+
+            canView.assertIsSelected()
+            sharingNote.assertIsDisplayed()
+            revokeNote.assertDoesNotExist()
+            save.assertIsNotEnabled()
+
+            // Sequence 1: select Only me, return to Viewers, then follow remote Editors.
+            onlyMe.performClick()
+            onlyMe.assertIsSelected()
+            revokeNote.assertIsDisplayed()
+            save.assertIsEnabled()
+            canView.performClick()
+            canView.assertIsSelected()
+            sharingNote.assertIsDisplayed()
+            revokeNote.assertDoesNotExist()
+            save.assertIsNotEnabled()
+            deliverSharing(
+                WorkflowDetailVisibility.PUBLIC,
+                WorkflowSummaryVisibility.PUBLIC,
+                editors,
+                WorkflowSharing.Shared(editors),
+            )
+            canEdit.assertIsSelected()
+            canView.assertIsNotSelected()
+            sharingNote.assertIsDisplayed()
+            revokeNote.assertDoesNotExist()
+            save.assertIsNotEnabled()
+            assertTrue(shareWrites.isEmpty())
+
+            // Sequence 2: from Viewers, select Only me, receive Private, then receive Editors.
+            deliverSharing(
+                WorkflowDetailVisibility.PUBLIC,
+                WorkflowSummaryVisibility.PUBLIC,
+                viewers,
+                WorkflowSharing.Shared(viewers),
+            )
+            canView.assertIsSelected()
+            onlyMe.performClick()
+            onlyMe.assertIsSelected()
+            revokeNote.assertIsDisplayed()
+            save.assertIsEnabled()
+            deliverSharing(
+                WorkflowDetailVisibility.PRIVATE,
+                WorkflowSummaryVisibility.PRIVATE,
+                privateAccess,
+                WorkflowSharing.Private,
+            )
+            onlyMe.assertIsSelected()
+            sharingNote.assertIsDisplayed()
+            revokeNote.assertDoesNotExist()
+            save.assertIsNotEnabled()
+            deliverSharing(
+                WorkflowDetailVisibility.PUBLIC,
+                WorkflowSummaryVisibility.PUBLIC,
+                editors,
+                WorkflowSharing.Shared(editors),
+            )
+            canEdit.assertIsSelected()
+            onlyMe.assertIsNotSelected()
+            sharingNote.assertIsDisplayed()
+            revokeNote.assertDoesNotExist()
+            save.assertIsNotEnabled()
+            assertTrue(shareWrites.isEmpty())
+
+            // Sequence 3: from Viewers, select Only me, receive Editors directly, keep draft.
+            deliverSharing(
+                WorkflowDetailVisibility.PUBLIC,
+                WorkflowSummaryVisibility.PUBLIC,
+                viewers,
+                WorkflowSharing.Shared(viewers),
+            )
+            canView.assertIsSelected()
+            onlyMe.performClick()
+            onlyMe.assertIsSelected()
+            revokeNote.assertIsDisplayed()
+            save.assertIsEnabled()
+            deliverSharing(
+                WorkflowDetailVisibility.PUBLIC,
+                WorkflowSummaryVisibility.PUBLIC,
+                editors,
+                WorkflowSharing.Shared(editors),
+            )
+            onlyMe.assertIsSelected()
+            canEdit.assertIsNotSelected()
+            revokeNote.assertIsDisplayed()
+            save.assertIsEnabled()
+            assertTrue(shareWrites.isEmpty())
+
+            // Failed save keeps the draft across readback and retry submits Only me.
+            failNextShare = true
+            save.performClick()
+            compose.waitUntil(5_000) {
+                compose.runOnIdle {
+                    val ui = model.state.value
+                    !ui.writing && ui.issue != null && ui.sharing == WorkflowSharing.Shared(editors)
+                }
+            }
+            compose
+                .onNodeWithText("Couldn’t complete this action. Check the result before retrying.")
+                .assertIsDisplayed()
+            onlyMe.assertIsSelected()
+            revokeNote.assertIsDisplayed()
+            save.assertIsEnabled()
+
+            save.performClick()
+            compose.waitUntil(5_000) {
+                compose.runOnIdle {
+                    val ui = model.state.value
+                    !ui.writing && ui.sharing == WorkflowSharing.Private
+                }
+            }
+            save.assertDoesNotExist()
+            val expectedRequest =
+                UpdateWorkflowAccessRequest(
+                    UpdateWorkflowAccessRequestVisibility.PRIVATE,
+                    UpdateWorkflowAccessRequestOrganizationRole.VIEWER,
+                )
+            assertEquals(listOf(expectedRequest, expectedRequest), shareWrites)
+        }
     }
 
     private fun mountEditor(
@@ -418,17 +611,14 @@ class WorkflowHostUiTest {
         var now = deadline - 2.seconds
         val fields = ScheduleFields("UTC", RuleFrequency.Once, date = LocalDate.of(2099, 4, 1))
         val editing = WorkflowEditSession.Rule(WorkflowEdit.Rule(null, RuleFields(fields)))
-        val detail = testWorkflowDetail()
-        mountEditor(detail, editing, model, now = { now }) { WorkflowState() }
+        mountEditor(testWorkflowDetail(), editing, model, now = { now }) { WorkflowState() }
         val save = compose.onNodeWithTag("workflow_save")
         save.assertIsEnabled()
         now = deadline
         compose.mainClock.advanceTimeBy(2_100L)
         save.assertIsNotEnabled()
         compose.onNodeWithText("Choose a valid future date and time.").assertExists()
-        compose.runOnIdle {
-            editing.editSchedule { it.copy(time = "09:01") }
-        }
+        compose.runOnIdle { editing.editSchedule { it.copy(time = "09:01") } }
         save.assertIsEnabled()
         compose.onNodeWithText("Choose a valid future date and time.").assertDoesNotExist()
     }

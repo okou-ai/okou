@@ -10,8 +10,7 @@ import ai.okou.android.chat.BrowserUserActionState as ActionState
 import android.os.Looper
 import android.provider.Settings
 import android.view.WindowManager
-import androidx.activity.ComponentActivity
-import androidx.activity.ComponentDialog
+import androidx.activity.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.ColorScheme
@@ -46,6 +45,8 @@ import org.robolectric.shadows.ShadowDialog
     qualifiers = "en-rUS-w412dp-h892dp",
 )
 class BrowserUserActionCardTest {
+    private val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val dark = mutableStateOf(false)
     private val validationError = "Enter a value that matches the website requirements."
@@ -65,9 +66,7 @@ class BrowserUserActionCardTest {
                 ),
             )
         val visible = mutableStateOf(true)
-        render(api) { model ->
-            if (visible.value) BrowserUserActionCard(browserInputRequest, model)
-        }
+        render(api) { if (visible.value) BrowserUserActionCard(browserInputRequest, it) }
         openSheet("Site password (required)")
         compose.runOnIdle {
             val dialog = checkNotNull(ShadowDialog.getLatestDialog())
@@ -94,9 +93,7 @@ class BrowserUserActionCardTest {
     fun applyRevealsInvalidFieldsAndSubmitsOnlyAfterCorrection() = withApi { api ->
         api.response =
             browserInputResponse(
-                browserInputField("name", label = "Display name") {
-                    it.copy(minLength = 3)
-                },
+                browserInputField("name", label = "Display name") { it.copy(minLength = 3) },
                 *optionalNotes(0 until 7, "extra"),
                 checkboxField("agreement", "I agree"),
             )
@@ -220,8 +217,7 @@ class BrowserUserActionCardTest {
                     ),
                 )
             api.apply = {
-                applyEntered.countDown()
-                assertTrue(releaseApply.await(5, TimeUnit.SECONDS))
+                applyEntered.signalAndAwait { assertTrue(releaseApply.await(5, TimeUnit.SECONDS)) }
                 api.jsonState(ActionState.SUCCEEDED)
             }
             releaseLatches(releaseApply) {
@@ -235,8 +231,7 @@ class BrowserUserActionCardTest {
                 text("Fill & return").assertIsEnabled().performClick()
                 assertTrue(applyEntered.await(5, TimeUnit.SECONDS))
                 waitMatcher(hasText("Filling form…") and inSheet)
-                releaseApply.countDown()
-                waitCardText("Follow-up sent")
+                releaseApply.signalAndAwait { waitCardText("Follow-up sent") }
                 val applyBody =
                     api.requests
                         .last { it.path.orEmpty().endsWith("/apply") }
@@ -264,8 +259,7 @@ class BrowserUserActionCardTest {
         val sending = CountDownLatch(1)
         val reply = CompletableDeferred<Unit>()
         api.continuation.onSend = {
-            sending.countDown()
-            reply.await()
+            sending.signalAndAwait { reply.await() }
             api.continuation.recorded(it.threadId, it.actionId) ?: FollowupDelivery.Sent
         }
         val settled = CountDownLatch(1)
@@ -328,7 +322,6 @@ class BrowserUserActionCardTest {
 
     @Test
     fun ordinaryReadFailureHasNoManualRetryAndRetainsActionsWhenKnown() {
-        val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
         withApi { api ->
             api.readFailure = MockResponse().setResponseCode(422)
             renderCard(api, changes)
@@ -370,7 +363,6 @@ class BrowserUserActionCardTest {
 
     @Test
     fun inputStatusColorsDistinguishRejectionFromReadFailureAndExpiry() {
-        val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
         withApi { api ->
             api.readFailure = MockResponse().setResponseCode(422)
             renderCard(api, changes)
@@ -446,7 +438,6 @@ class BrowserUserActionCardTest {
 
     @Test
     fun settledAndFollowupStatusesTakePrecedenceOverReadFailed() {
-        val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
         withApi { api ->
             api.response = browserInputResponse(state = ActionState.SUCCEEDED)
             api.continuation.onSend = { throw ApiFailure.Network(IOException("Follow-up failed")) }
@@ -519,8 +510,7 @@ class BrowserUserActionCardTest {
                 assertTrue(checkEntered.await(5, TimeUnit.SECONDS))
                 assertDisabledFocused("Checking…")
                 api.response = browserInputResponse(state = ActionState.SUCCEEDED)
-                releaseCheck.countDown()
-                waitEnabledText("Continue")
+                releaseCheck.signalAndAwait { waitEnabledText("Continue") }
                 text("Continue").assertIsFocused()
             }
         }
@@ -545,9 +535,7 @@ class BrowserUserActionCardTest {
     }
 
     private fun <T : Closeable> T.useForCard(block: CardScope.(T) -> Unit): Unit = use { api ->
-        CardScope().use { owner ->
-            compose.activityRule.scenario.use { owner.block(api) }
-        }
+        CardScope().use { owner -> compose.activityRule.scenario.use { owner.block(api) } }
     }
 
     private fun withApi(block: CardScope.(BrowserUserActionTestFixture) -> Unit) =
@@ -563,10 +551,7 @@ class BrowserUserActionCardTest {
         api: BrowserUserActionTestFixture,
         changes: Flow<ChatChanges> = emptyFlow(),
         showOverlay: () -> Boolean = { true },
-    ) =
-        render(api, changes, showOverlay) { model ->
-            BrowserUserActionCard(browserInputRequest, model)
-        }
+    ) = render(api, changes, showOverlay) { BrowserUserActionCard(browserInputRequest, it) }
 
     private fun openSheet(readyText: String) {
         openCard()
@@ -732,15 +717,12 @@ class BrowserUserActionCardTest {
         val approvals = AtomicInteger()
         val approved = AtomicBoolean()
         val attempts = AtomicInteger()
-        val continuation =
-            FakeBrowserContinuation(
-                onSend = {
-                    if (attempts.incrementAndGet() == 1) {
-                        throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0)
-                    }
-                    FollowupDelivery.Sent
-                },
-            )
+        val continuation = FakeBrowserContinuation {
+            if (attempts.incrementAndGet() == 1) {
+                throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0)
+            }
+            FollowupDelivery.Sent
+        }
         withAuthCard(
             continuation = continuation,
             respond = { request ->
@@ -751,7 +733,7 @@ class BrowserUserActionCardTest {
                         assertEquals("{}", request.body.readUtf8())
                         approvals.incrementAndGet()
                         approved.set(true)
-                        jsonResponse("""{"ok":true,"cloudBrowserEnabled":true}""")
+                        """{"ok":true,"cloudBrowserEnabled":true}""".toJsonResponse()
                     }
                     else -> null
                 }
@@ -810,7 +792,6 @@ class BrowserUserActionCardTest {
         val reads = AtomicInteger()
         val writes = AtomicInteger()
         val approved = AtomicBoolean()
-        val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
         withAuthCard(
             targets = listOf(authTarget(prompt = null)),
             invalidations = changes,
@@ -859,7 +840,6 @@ class BrowserUserActionCardTest {
         val readable = AtomicBoolean()
         val approved = AtomicBoolean()
         val writes = AtomicInteger()
-        val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
         withAuthCard(
             invalidations = changes,
             respond = { request ->
@@ -944,9 +924,8 @@ class BrowserUserActionCardTest {
 
     private fun browserRequest(chatId: String, approved: Boolean): MockResponse {
         val completion = if (approved) "\"2026-12-08T00:00:00Z\"" else "null"
-        return jsonResponse(
-            """{"id":"$authorizationId","chatThreadId":"$chatId","expiresAt":"2026-12-08T01:00:00Z","completedAt":$completion,"cloudBrowserEnabled":$approved}""",
-        )
+        return """{"id":"$authorizationId","chatThreadId":"$chatId","expiresAt":"2026-12-08T01:00:00Z","completedAt":$completion,"cloudBrowserEnabled":$approved}"""
+            .toJsonResponse()
     }
 
     @Test
@@ -1014,8 +993,7 @@ class BrowserUserActionCardTest {
                         waitLatch(cancelEntered)
                         waitCardText("Canceling request…")
                         compose.onNodeWithTag(sheetTag).assertDoesNotExist()
-                        releaseCancel.countDown()
-                        waitLatch(firstSendEntered)
+                        releaseCancel.signalAndAwait { waitLatch(firstSendEntered) }
                         waitCardText("Sending…")
                         releaseFirstSend.complete(Unit)
                         waitCardText("Couldn’t send the follow-up.")
@@ -1024,8 +1002,7 @@ class BrowserUserActionCardTest {
                         waitLatch(secondSendEntered)
                         assertDisabledFocused("Sending…")
                         failSend.set(false)
-                        releaseSecondSend.complete(Unit)
-                        waitText("Follow-up sent")
+                        releaseSecondSend.signalAndAwait { waitText("Follow-up sent") }
                     }
                 }
             }

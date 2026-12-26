@@ -1,6 +1,7 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.*
+import ai.okou.android.connectors.ConnectorPermissionSave as PermissionSave
 import androidx.compose.runtime.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
@@ -36,10 +37,9 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
             compose.waitText("Calendar")
             val topBarBounds = tag("connector-permissions-top-bar").bounds()
             val searchBounds = desc("Search permissions").bounds()
-            assertTrue(
-                "Expected 12dp top padding above permissions search bar, got ${searchBounds.top - topBarBounds.bottom}",
-                searchBounds.top - topBarBounds.bottom in 11.5.dp..12.5.dp,
-            )
+            val message =
+                "Expected 12dp top padding above permissions search bar, got ${searchBounds.top - topBarBounds.bottom}"
+            assertTrue(message, searchBounds.top - topBarBounds.bottom in 11.5.dp..12.5.dp)
             assertMissing(CAL_READ)
             desc("Change policies for Calendar").performClick()
             click("Allow for 1 hour")
@@ -82,8 +82,7 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
                     val left = page.bounds().left
                     assertTrue(left > initial.left && left < initial.right)
                     unmergedText(choice).assertExists()
-                    compose
-                        .onNode(
+                    node(
                             hasClickAction() and hasAnyDescendant(hasText("Apply")),
                             useUnmergedTree = true,
                         )
@@ -129,10 +128,9 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
                 it.firewallCatalogNamesForSlug = {
                     listOf("calendars:read", "calendars:write", "events:read")
                 }
-                it.firewallPermissionCategories =
-                    parseJsonObject(
-                        """{"categories":{"calendars:read":"Calendar","calendars:write":"Calendar","events:read":"Events"},"displayOrder":["Calendar","Events"]}""",
-                    )
+                val json =
+                    """{"categories":{"calendars:read":"Calendar","calendars:write":"Calendar","events:read":"Events"},"displayOrder":["Calendar","Events"]}"""
+                it.firewallPermissionCategories = parseJsonObject(json)
             },
         ) { _, _ ->
             awaitClick("Calendar")
@@ -170,19 +168,9 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
         }
 
     @Test
-    fun transientAccountReadFailureShowsLoadFailureWithoutRetryButton() =
-        withEditor(
-            categorized = false,
-            configure = {
-                it.failAccountReads = true
-                it.accountRetryAfterSeconds = 0
-                it.failChatOverview = true
-            },
-        ) { _, _ ->
-            compose.waitText("Couldn’t load")
-            assertMissing(CONNECT_PROMPT, "Retry", "Apply")
-            desc("Back").assertIsEnabled()
-        }
+    fun transientAccountReadFailureShowsLoadFailureWithoutRetryButton() = checkAccountFailure {
+        it.failChatOverview = true
+    }
 
     @Test
     fun deniedAccountReadsShowPermissionFailureInsteadOfConnectPrompt() =
@@ -207,16 +195,21 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
 
     @Test
     fun overviewDenialWithTransientAccountFailureShowsLoadFailureInsteadOfPermissionDenial() =
+        checkAccountFailure {
+            it.rejectOverviewStatus = 403
+        }
+
+    private fun checkAccountFailure(overview: (ConnectorApiFixture) -> Unit) =
         withEditor(
             categorized = false,
             configure = {
-                it.rejectOverviewStatus = 403
                 it.failAccountReads = true
                 it.accountRetryAfterSeconds = 0
+                overview(it)
             },
         ) { _, _ ->
             compose.waitText("Couldn’t load")
-            assertMissing("Couldn’t load permissions.", CONNECT_PROMPT, "Apply")
+            assertMissing("Couldn’t load permissions.", CONNECT_PROMPT, "Retry", "Apply")
             desc("Back").assertIsEnabled()
         }
 
@@ -263,12 +256,8 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
             val initialCancel = cancel.bounds()
             val listDuringTransition = compose.runWithManualClockResult {
                 apply.performClick()
-                waitMainIdle {
-                    model.uiState.value.permissionSave == ConnectorPermissionSave.Failed
-                }
-                repeat(5) {
-                    nextFrameAndSettle()
-                }
+                waitMainIdle { model.uiState.value.permissionSave == PermissionSave.Failed }
+                repeat(5) { nextFrameAndSettle() }
                 assertEquals(initialApply, apply.bounds())
                 assertEquals(initialCancel, cancel.bounds())
                 list.bounds()
@@ -314,9 +303,9 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
         text("Apply").assertEnabledAndClick()
         waitMainIdle("$mode save settled") {
             fixture.firewallWrites.size >= writeCount &&
-                model.uiState.value.permissionSave != ConnectorPermissionSave.Saving
+                model.uiState.value.permissionSave != PermissionSave.Saving
         }
-        assertEquals(ConnectorPermissionSave.Idle, model.uiState.value.permissionSave)
+        assertEquals(PermissionSave.Idle, model.uiState.value.permissionSave)
         assertEquals(writeCount, fixture.firewallWrites.size)
         assertEquals(JsonPrimitive(mode), fixture.firewallWrites.last()["mode"])
         text("Apply").assertIsNotEnabled()
@@ -336,10 +325,9 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
             dark = dark,
             configure = { fixture ->
                 if (categorized) {
-                    fixture.firewallPermissionCategories =
-                        parseJsonObject(
-                            """{"categories":{"$CAL_READ":"Calendar"},"displayOrder":["Calendar"]}""",
-                        )
+                    val json =
+                        """{"categories":{"$CAL_READ":"Calendar"},"displayOrder":["Calendar"]}"""
+                    fixture.firewallPermissionCategories = parseJsonObject(json)
                 }
                 configure(fixture)
             },

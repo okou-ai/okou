@@ -56,11 +56,12 @@ data class BuiltInToolsState(
 ) {
     val displayedImage: String?
         get() {
-            val model = pendingImage?.id ?: confirmedImage
-            val option = imageToolOptions.firstOrNull { it.id == model }
+            val pending = pendingImage?.id
+            if (pending != null) return pending
+            val option = imageToolOptions.firstOrNull { it.id == confirmedImage }
             return if (paidImageModelsAvailable == false && option?.requiresPaidPlan == true)
                 defaultImageToolModel
-            else model
+            else confirmedImage
         }
 
     internal fun canChooseImage(option: ImageToolOption): Boolean =

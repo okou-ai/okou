@@ -23,6 +23,7 @@ internal class ForYouApiFixture : Closeable {
     val dismissals = CopyOnWriteArrayList<String>()
     val feedback = CopyOnWriteArrayList<JsonObject>()
     val consumes = CopyOnWriteArrayList<JsonObject>()
+    val sourceReads = CopyOnWriteArrayList<String>()
     @Volatile var beforeSummary: () -> Unit = {}
     @Volatile var beforeCards: () -> Unit = {}
     @Volatile var beforeDismiss: () -> Unit = {}
@@ -38,6 +39,7 @@ internal class ForYouApiFixture : Closeable {
     @Volatile var failConsume = false
     @Volatile var failDismiss = false
     @Volatile var missingSource = false
+    @Volatile var hiddenSource = false
     @Volatile var listVisits = 0
     @Volatile var empty = false
     @Volatile var creditReminderDays: Int? = null
@@ -56,9 +58,7 @@ internal class ForYouApiFixture : Closeable {
                             EXPIRING_CREDITS !in acknowledged
                     val unread =
                         available().count { it !in acknowledged } + if (creditUnread) 1 else 0
-                    jsonResponse(
-                        """{"unreadCount":$unread,"hasUnread":${unread > 0}}""",
-                    )
+                    """{"unreadCount":$unread,"hasUnread":${unread > 0}}""".toJsonResponse()
                 }
                 path == "/api/feed/items" -> {
                     listVisits++
@@ -88,7 +88,7 @@ internal class ForYouApiFixture : Closeable {
                                     ""","creditExpiryReminders":[{"position":${minOf(1, cards.size)},"item":{"id":"$EXPIRING_CREDITS","type":"event","content":{"eventType":"purchased-credit-expiry","daysBeforeExpiry":$days,"remainingCredits":1250,"creditExpiresAt":"2030-01-31T13:42:00.000Z"}}}]"""
                                 }
                                 .orEmpty()
-                        jsonResponse("""{"items":[${cards.joinToString(",")}]$reminder}""")
+                        """{"items":[${cards.joinToString(",")}]$reminder}""".toJsonResponse()
                     }
                 }
                 path.startsWith("/api/feed/items/") -> {
@@ -97,7 +97,7 @@ internal class ForYouApiFixture : Closeable {
                         path.endsWith("/read") -> {
                             reads += id
                             acknowledged += id
-                            jsonResponse("""{"readAt":"$CHAT_DATE"}""")
+                            """{"readAt":"$CHAT_DATE"}""".toJsonResponse()
                         }
                         path.endsWith("/feedback") -> {
                             beforeFeedback()
@@ -105,7 +105,7 @@ internal class ForYouApiFixture : Closeable {
                             if (failFeedback) MockResponse().setResponseCode(503)
                             else {
                                 handled += id
-                                jsonResponse("""{"restored":false}""")
+                                """{"restored":false}""".toJsonResponse()
                             }
                         }
                         path.endsWith("/consume") -> {
@@ -113,7 +113,7 @@ internal class ForYouApiFixture : Closeable {
                             if (failConsume) MockResponse().setResponseCode(503)
                             else {
                                 handled += id
-                                jsonResponse("{}")
+                                "{}".toJsonResponse()
                             }
                         }
                         path.endsWith("/dismiss") -> {
@@ -128,9 +128,15 @@ internal class ForYouApiFixture : Closeable {
                         else -> error("Unexpected feed path $path")
                     }
                 }
-                path.endsWith("/metadata") ->
+                path.endsWith("/metadata") -> {
+                    val id = url.pathSegments[2]
+                    sourceReads += id
+                    val title = if (id == CHAT_IN_PROJECT) "Project chat" else "Personal chat"
+                    val resolved = if (id == CHAT_IN_PROJECT) CHAT_IN_PROJECT else CHAT_PERSONAL
+                    val hidden = if (hiddenSource) ""","hidden":true""" else ""
                     if (missingSource) MockResponse().setResponseCode(404)
-                    else jsonResponse("""{"id":"$CHAT_PERSONAL","title":"Personal chat"}""")
+                    else """{"id":"$resolved","title":"$title"$hidden}""".toJsonResponse()
+                }
                 path == "/api/chat/events" && request.method == "POST" -> {
                     val response = previous(request)
                     if (!composer.disconnectSend && response?.status?.contains(" 201 ") == true) {

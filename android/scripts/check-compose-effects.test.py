@@ -55,17 +55,15 @@ class CheckComposeEffectsTest(unittest.TestCase):
             "fun Screen() { androidx.activity.compose.BackHandler {} }\n",
         )
         self.main_source("DestinationLifecycle.kt", "fun LegacyBoundary() { BackHandler {} }\n")
-        self.main_source("SettingsModal.kt", "fun LegacyModal() { BackHandler {} }\n")
-        self.assert_all_findings(4, "LiveDestinationBackHandler")
+        self.assert_all_findings(3, "LiveDestinationBackHandler")
 
     def test_allows_raw_back_handler_in_boundary_files_and_named_wrappers(self) -> None:
-        for file, name in (("DestinationLifecycle", "LiveDestinationBackHandler"), ("SettingsModal", "Modal")):
-            self.main_source(
-                f"{file}.kt",
-                "import androidx.activity.compose.BackHandler\n"
-                f"fun {name}() {{ BackHandler {{}} }}\n",
-                module="core/ui",
-            )
+        self.main_source(
+            "DestinationLifecycle.kt",
+            "import androidx.activity.compose.BackHandler\n"
+            "fun LiveDestinationBackHandler() { BackHandler {} }\n",
+            module="core/ui",
+        )
         self.main_source("Feature.kt", "fun Feature() { LiveDestinationBackHandler {} }\n")
         self.assert_findings(0)
 
@@ -747,11 +745,6 @@ class CheckComposeEffectsTest(unittest.TestCase):
         self.main_source(
             "foryou/ForYouDeck.kt",
             "fun Deck() { rememberInfiniteTransition(label = \"deck\") }\n",
-        )
-        self.main_source(
-            "designsystem/components/statusandfeedback/OkouLoadingMark.kt",
-            "fun Mark() { rememberInfiniteTransition(label = \"mark\") }\n",
-            module="core/ui",
         )
         self.main_source(
             "SafeAnimation.kt",

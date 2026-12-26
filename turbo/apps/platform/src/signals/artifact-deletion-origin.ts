@@ -112,7 +112,7 @@ export const confirmArtifactDeletion$ = command(
             return;
           }
           case "catalog-sidebar": {
-            set(closeArtifactCatalogPreview$);
+            set(closeArtifactCatalogPreview$, surfaceSignal);
             return;
           }
           case "thread-sidebar": {

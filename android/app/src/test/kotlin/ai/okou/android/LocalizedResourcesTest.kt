@@ -7,8 +7,7 @@ import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.feature.settings.R as SettingsR
 import android.content.Context
-import android.content.res.Configuration
-import android.content.res.Resources
+import android.content.res.*
 import android.os.LocaleList
 import androidx.appcompat.R as AppCompatR
 import androidx.test.core.app.ApplicationProvider
@@ -77,9 +76,10 @@ class LocalizedResourcesTest {
         assertEquals(simplifiedUp, resourcesFor("zh-Hans").getString(navigateUp))
         assertEquals(traditionalUp, resourcesFor("zh-Hant").getString(navigateUp))
         assertEquals(traditionalUp, resourcesFor("zh-HK").getString(navigateUp))
-        for (tag in listOf("zh-CN", "zh-Hans")) {
-            assertTrue(tag, resourcesFor(tag).getString(clerkSignUp) != englishClerkSignUp)
-        }
+        for (tag in listOf("zh-CN", "zh-Hans")) assertTrue(
+            tag,
+            resourcesFor(tag).getString(clerkSignUp) != englishClerkSignUp,
+        )
         for (tag in listOf("pt-BR", "id-ID", "zh-CN", "zh-TW", "zh-HK")) {
             val translated = resourcesFor(tag).getString(playEnable)
             assertTrue(tag, translated.isNotBlank() && translated != englishPlayEnable)
@@ -133,9 +133,10 @@ class LocalizedResourcesTest {
     @Test
     @Config(sdk = [28, 35])
     fun connectorPolicyDurationShowsDaysAndOmitsZeroParts() {
-        for (seconds in listOf(-5, 0, 1, 10)) {
-            assertEquals("1 minute", formatRemainingDuration(Locale.US, seconds.seconds))
-        }
+        for (seconds in listOf(-5, 0, 1, 10)) assertEquals(
+            "1 minute",
+            formatRemainingDuration(Locale.US, seconds.seconds),
+        )
         assertEquals("45 minutes", formatRemainingDuration(Locale.US, 45.minutes))
         assertEquals("7 days", formatRemainingDuration(Locale.US, 7.days - 1.milliseconds))
         assertEquals("1 hour", formatRemainingDuration(Locale.US, 1.hours))
@@ -148,10 +149,8 @@ class LocalizedResourcesTest {
         assertTrue(withMinutes.contains("1 hour") && withMinutes.contains("3 minutes"))
         val actual = resourcesFor("zh-Hans").getString(UiR.string.okou_access_timed, "7天")
         assertEquals("允许 · 剩余 7天", actual)
-        assertEquals(
-            "允許 · 剩餘 7天",
-            resourcesFor("zh-Hant").getString(UiR.string.okou_access_timed, "7天"),
-        )
+        val actualValue = resourcesFor("zh-Hant").getString(UiR.string.okou_access_timed, "7天")
+        assertEquals("允許 · 剩餘 7天", actualValue)
     }
 
     @Test
@@ -196,65 +195,41 @@ class LocalizedResourcesTest {
     }
 
     @Test
-    fun previewFindStringsAndPluralsResolveAcrossAllSupportedLocales() {
+    fun previewFindAndBrowserActionsResolveAcrossAllSupportedLocales() {
+        data class Labels(val tag: String, val find: String, val hint: String, val browser: String)
+
         val cases =
             listOf(
-                Triple("en-US", "Find", "Find in preview"),
-                Triple("zh-Hans", "查找", "在预览中查找"),
-                Triple("zh-Hant", "尋找", "在預覽中尋找"),
-                Triple("de-DE", "Suchen", "In Vorschau suchen"),
-                Triple("es-ES", "Buscar", "Buscar en la vista previa"),
-                Triple("fr-FR", "Rechercher", "Rechercher dans l’aperçu"),
-                Triple("hi-IN", "खोजें", "प्रीव्यू में खोजें"),
-                Triple("id-ID", "Cari", "Cari di pratinjau"),
-                Triple("it-IT", "Cerca", "Cerca nell’anteprima"),
-                Triple("ja-JP", "検索", "プレビュー内を検索"),
-                Triple("ko-KR", "찾기", "미리보기에서 찾기"),
-                Triple("pt-BR", "Buscar", "Buscar na visualização"),
+                Labels("en-US", "Find", "Find in preview", "Open browser"),
+                Labels("zh-Hans", "查找", "在预览中查找", "打开浏览器"),
+                Labels("zh-Hant", "尋找", "在預覽中尋找", "開啟瀏覽器"),
+                Labels("de-DE", "Suchen", "In Vorschau suchen", "Browser öffnen"),
+                Labels("es-ES", "Buscar", "Buscar en la vista previa", "Abrir navegador"),
+                Labels("fr-FR", "Rechercher", "Rechercher dans l’aperçu", "Ouvrir le navigateur"),
+                Labels("hi-IN", "खोजें", "प्रीव्यू में खोजें", "ब्राउज़र खोलें"),
+                Labels("id-ID", "Cari", "Cari di pratinjau", "Buka browser"),
+                Labels("it-IT", "Cerca", "Cerca nell’anteprima", "Apri il browser"),
+                Labels("ja-JP", "検索", "プレビュー内を検索", "ブラウザを開く"),
+                Labels("ko-KR", "찾기", "미리보기에서 찾기", "브라우저 열기"),
+                Labels("pt-BR", "Buscar", "Buscar na visualização", "Abrir navegador"),
             )
-        for ((tag, expectedFind, expectedHint) in cases) {
+        for ((tag, expectedFind, expectedHint, browser) in cases) {
             val resources = resourcesFor(tag)
             val find = resources.getString(MediaR.string.artifact_find)
             val hint = resources.getString(ArtifactsR.string.artifact_find_hint)
             assertEquals(tag, expectedFind, find)
             assertEquals(tag, expectedHint, hint)
+            assertEquals(tag, browser, resources.getString(R.string.conversation_open_browser))
             for (id in
                 listOf(
                     ArtifactsR.string.artifact_find_no_matching_files,
                     ArtifactsR.string.artifact_find_no_matching_rows,
-                )) {
-                assertTrue(tag, resources.getString(id).isNotBlank())
-            }
+                )) assertTrue(tag, resources.getString(id).isNotBlank())
             for (id in
                 listOf(
                     ArtifactsR.plurals.artifact_find_filtered_files,
                     ArtifactsR.plurals.artifact_find_filtered_rows,
-                )) {
-                assertTrue(tag, resources.getQuantityString(id, 3, 1, 3).isNotBlank())
-            }
-        }
-    }
-
-    @Test
-    fun conversationOpenBrowserResolvesAcrossAllSupportedLocales() {
-        val cases =
-            listOf(
-                "en-US" to "Open browser",
-                "zh-Hans" to "打开浏览器",
-                "zh-Hant" to "開啟瀏覽器",
-                "de-DE" to "Browser öffnen",
-                "es-ES" to "Abrir navegador",
-                "fr-FR" to "Ouvrir le navigateur",
-                "hi-IN" to "ब्राउज़र खोलें",
-                "id-ID" to "Buka browser",
-                "it-IT" to "Apri il browser",
-                "ja-JP" to "ブラウザを開く",
-                "ko-KR" to "브라우저 열기",
-                "pt-BR" to "Abrir navegador",
-            )
-        for ((tag, expected) in cases) {
-            val actual = resourcesFor(tag).getString(R.string.conversation_open_browser)
-            assertEquals(tag, expected, actual)
+                )) assertTrue(tag, resources.getQuantityString(id, 3, 1, 3).isNotBlank())
         }
     }
 }

@@ -204,7 +204,8 @@ internal fun ConversationReplyTimeline(content: @Composable ColumnScope.() -> Un
     )
 }
 
-internal val ConversationTaskEndSpace = 24.dp - ChatComposerTopInset
+// 24.dp task end spacing minus the 4.dp composer top inset.
+internal val ConversationTaskEndSpace = 20.dp
 internal val ConversationCompletionEndInset = 8.dp
 internal val ConversationActivityEndInset = 2.dp
 

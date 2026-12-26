@@ -2,17 +2,42 @@ package ai.okou.android.entry
 
 import ai.okou.android.MainActivity
 import ai.okou.android.R
+import ai.okou.android.TestChatComposerService
+import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.chat.ChatComposerModel
+import ai.okou.android.chat.ComposerJournalStore
+import ai.okou.android.chat.EmptyChatEvents
+import ai.okou.android.chat.EmptyIndicators
+import ai.okou.android.chat.FakeChatListService
+import ai.okou.android.chat.InMemoryChatListCache
 import ai.okou.android.chat.PendingComposerEntryKind as EntryKind
+import ai.okou.android.chat.TestJson
+import ai.okou.android.chat.composerSendActions
+import ai.okou.android.chat.listOnlyModel
+import ai.okou.android.chatEventWire
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.entry.AppEntryAction as Action
+import ai.okou.android.testModel
+import ai.okou.android.widget.InMemoryWidgetSnapshotStore
+import ai.okou.android.widget.StatusChatsWidgetPublisher
+import ai.okou.android.withTestMain
 import android.app.PendingIntent
-import android.content.ComponentName
-import android.content.Context
-import android.content.Intent
+import android.content.*
 import android.os.Build
 import android.service.quicksettings.Tile
+import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
+import java.nio.file.Files
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -51,9 +76,7 @@ class AppEntryActionTest {
     fun extractRejectsHistoryReplayMalformedIdsAndUnknownActions() {
         val validNewChat = buildAppEntryIntent(context, Action.NewChat)
         val intent = Intent(validNewChat).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
-        assertNull(
-            extractAppEntryRequest(intent),
-        )
+        assertNull(extractAppEntryRequest(intent))
         assertNull(extractAppEntryRequest(Intent(context, MainActivity::class.java)))
         assertNull(extractAppEntryRequest(Intent("ai.okou.android.action.UNKNOWN")))
 
@@ -140,7 +163,7 @@ class AppEntryActionTest {
         val store = AndroidDynamicShortcutStore(context)
         try {
             val entries = listOf(DynamicChatShortcut("user-a", "org-a", VALID_THREAD_ID, "Alpha"))
-            store.setDynamicShortcuts(entries)
+            assertTrue(store.setDynamicShortcuts(entries))
             assertEquals(1, ShortcutManagerCompat.getDynamicShortcuts(context).size)
 
             assertFalse(store.clearIfMismatch("user-a", "org-a"))
@@ -149,13 +172,221 @@ class AppEntryActionTest {
             assertTrue(store.clearIfMismatch("user-a", "org-b"))
             assertTrue(ShortcutManagerCompat.getDynamicShortcuts(context).isEmpty())
 
-            store.setDynamicShortcuts(
-                listOf(DynamicChatShortcut("user-a", "org-a", VALID_THREAD_ID, "Alpha")),
-            )
+            val dynamicChatShortcuts =
+                listOf(DynamicChatShortcut("user-a", "org-a", VALID_THREAD_ID, "Alpha"))
+            assertTrue(store.setDynamicShortcuts(dynamicChatShortcuts))
             assertTrue(store.clearIfMismatch("user-b", "org-a"))
             assertTrue(ShortcutManagerCompat.getDynamicShortcuts(context).isEmpty())
         } finally {
             store.clear()
+        }
+    }
+
+    @Test
+    fun androidDynamicShortcutStoreReportsRateLimitedAndRuntimeFailuresAsFalse() {
+        val entries = listOf(DynamicChatShortcut("user-a", "org-a", VALID_THREAD_ID, "Alpha"))
+        var captured: List<ShortcutInfoCompat> = emptyList()
+        val capturing =
+            AndroidDynamicShortcutStore(
+                context,
+                applyShortcuts = {
+                    captured = it
+                    true
+                },
+            )
+        assertTrue(capturing.setDynamicShortcuts(entries))
+        assertEquals(1, captured.size)
+
+        val rateLimited = AndroidDynamicShortcutStore(context, applyShortcuts = { false })
+        assertFalse(rateLimited.setDynamicShortcuts(entries))
+
+        val throwingSet =
+            AndroidDynamicShortcutStore(
+                context,
+                applyShortcuts = { throw IllegalStateException("locked") },
+            )
+        assertFalse(throwingSet.setDynamicShortcuts(entries))
+
+        val throwingClear =
+            AndroidDynamicShortcutStore(
+                context,
+                removeAllShortcuts = { throw IllegalStateException("locked") },
+                readShortcuts = { captured },
+            )
+        assertFalse(throwingClear.clear())
+        assertFalse(throwingClear.clearIfMismatch("user-a", "org-b"))
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun homeScreenSyncRetriesRateLimitedShortcutsOnLaterConfirmationAndForeground() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val identity = WorkspaceIdentity("https://api.okou.test", "user-a", "session-a", "org-a")
+        val viewModelStore = ViewModelStore()
+        val journalDir = Files.createTempDirectory("entry-shortcut-sync").toFile()
+        val syncScope = CoroutineScope(SupervisorJob() + dispatcher)
+        var wallClock = 1_000L
+        var maxSeq = 1L
+        val allEvents =
+            listOf(
+                chatEventWire("a0000000-0000-4000-8000-000000000001", 1L, THREAD_A, title = "A"),
+                chatEventWire("a0000000-0000-4000-8000-000000000002", 2L, THREAD_B, title = "B"),
+                chatEventWire("a0000000-0000-4000-8000-000000000003", 3L, THREAD_C, title = "C"),
+            )
+        val listService = FakeChatListService()
+        listService.statusRead = { EmptyIndicators }
+        listService.eventsRead = { since ->
+            val floor = since ?: 0L
+            val slice = allEvents.filterIndexed { index, _ ->
+                val seq = (index + 1).toLong()
+                seq > floor && seq <= maxSeq
+            }
+            if (slice.isEmpty()) {
+                EmptyChatEvents
+            } else {
+                val payload = """{"events":[${slice.joinToString(",")}],"hasMore":false}"""
+                TestJson.decodeFromString(payload)
+            }
+        }
+        val shortcutStore =
+            object : DynamicShortcutStore {
+                val calls = CopyOnWriteArrayList<List<DynamicChatShortcut>>()
+                var persisted: List<DynamicChatShortcut> = emptyList()
+                var acceptSet: Boolean = true
+
+                override fun setDynamicShortcuts(entries: List<DynamicChatShortcut>): Boolean {
+                    calls += entries
+                    if (!acceptSet) return false
+                    persisted = entries
+                    return true
+                }
+
+                override fun clear(): Boolean {
+                    persisted = emptyList()
+                    return true
+                }
+
+                override fun clearIfMismatch(userId: String, workspaceId: String): Boolean = false
+            }
+        val publisher = OkouDynamicShortcutPublisher(shortcutStore, dispatcher) { "New chat" }
+        val widgetStore = InMemoryWidgetSnapshotStore()
+        val widgetPublisher =
+            StatusChatsWidgetPublisher(
+                store = widgetStore,
+                untitledLabel = { "New chat" },
+                onChanged = {},
+                clock = { wallClock },
+                ioDispatcher = dispatcher,
+            )
+        val sync =
+            HomeScreenSync(
+                scope = syncScope,
+                dynamicShortcuts = { publisher },
+                widgetSnapshot = { widgetPublisher },
+                projectionDispatcher = dispatcher,
+            )
+        val owner = Any()
+        val staleOwner = Any()
+        withTestMain(dispatcher) {
+            try {
+                val cache = InMemoryChatListCache()
+                val chats = viewModelStore.testModel {
+                    listOnlyModel(
+                        service = listService,
+                        cache = cache,
+                        projectCache = cache,
+                        identity = identity,
+                        dispatcher = dispatcher,
+                        readDetail = { error("Unexpected thread detail") },
+                        monotonicMillis = { testScheduler.currentTime },
+                        wallMillis = { wallClock },
+                        onFailure = { throw it },
+                    )
+                }
+                val journalStore = ComposerJournalStore(context, journalDir, dispatcher)
+                val composer = viewModelStore.testModel {
+                    ChatComposerModel(
+                        service = TestChatComposerService(),
+                        store = journalStore,
+                        identity = identity,
+                        authorized = { true },
+                        onFailure = { throw it },
+                        accepted = {},
+                        sendActions = chats.composerSendActions(),
+                    )
+                }
+
+                sync.update(owner, HomeScreenSource.Active(identity, chats, composer))
+                chats.refresh()
+                advanceUntilIdle()
+                assertEquals(1, shortcutStore.calls.size)
+                assertEquals(listOf(THREAD_A), shortcutStore.persisted.map { it.threadId })
+                assertEquals(1, widgetStore.writeCount)
+
+                // Rate-limit the update introducing B.
+                shortcutStore.acceptSet = false
+                maxSeq = 2L
+                wallClock = 2_000L
+                chats.refreshList()
+                advanceUntilIdle()
+                assertEquals(2, shortcutStore.calls.size)
+                assertEquals(listOf(THREAD_A), shortcutStore.persisted.map { it.threadId })
+                assertEquals(2, widgetStore.writeCount)
+
+                // Later confirmation with unchanged top chats installs B without widget rewrite.
+                shortcutStore.acceptSet = true
+                wallClock = 3_000L
+                chats.refreshList()
+                advanceUntilIdle()
+                assertEquals(3, shortcutStore.calls.size)
+                assertEquals(
+                    listOf(THREAD_B, THREAD_A),
+                    shortcutStore.persisted.map { it.threadId },
+                )
+                assertEquals(2, widgetStore.writeCount)
+
+                // Another confirmation with the same installed entries is deduplicated.
+                wallClock = 4_000L
+                chats.refreshList()
+                advanceUntilIdle()
+                assertEquals(3, shortcutStore.calls.size)
+
+                // Rate-limit a second update introducing C, then retry via foreground return only.
+                shortcutStore.acceptSet = false
+                maxSeq = 3L
+                wallClock = 5_000L
+                chats.refreshList()
+                advanceUntilIdle()
+                assertEquals(4, shortcutStore.calls.size)
+                assertEquals(
+                    listOf(THREAD_B, THREAD_A),
+                    shortcutStore.persisted.map { it.threadId },
+                )
+                assertEquals(3, widgetStore.writeCount)
+
+                shortcutStore.acceptSet = true
+                sync.onForeground(staleOwner)
+                advanceUntilIdle()
+                assertEquals(4, shortcutStore.calls.size)
+
+                sync.onForeground(owner)
+                advanceUntilIdle()
+                assertEquals(5, shortcutStore.calls.size)
+                assertEquals(
+                    listOf(THREAD_C, THREAD_B),
+                    shortcutStore.persisted.map { it.threadId },
+                )
+                assertEquals(3, widgetStore.writeCount)
+
+                sync.onForeground(owner)
+                advanceUntilIdle()
+                assertEquals(5, shortcutStore.calls.size)
+            } finally {
+                sync.close()
+                syncScope.cancel()
+                viewModelStore.clear()
+                journalDir.deleteRecursively()
+            }
         }
     }
 
@@ -181,9 +412,8 @@ class AppEntryActionTest {
             val tile = checkNotNull(service.qsTile)
             assertEquals(Tile.STATE_INACTIVE, tile.state)
             assertEquals(service.getString(labelRes), tile.label)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
                 assertEquals(service.getString(subtitleRes), tile.subtitle)
-            }
             service.onStopListening()
         }
     }
@@ -207,11 +437,9 @@ class AppEntryActionTest {
             service.onClick()
 
             val intent =
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
                     shadowOf(checkNotNull(launchedPending)).savedIntent
-                } else {
-                    launchedLegacy
-                }
+                else launchedLegacy
             assertEquals(expectedAction, intent?.action)
             assertEquals(ComponentName(service, MainActivity::class.java), intent?.component)
         }
@@ -236,5 +464,8 @@ class AppEntryActionTest {
 
     private companion object {
         const val VALID_THREAD_ID = "11111111-1111-4111-8111-111111111111"
+        const val THREAD_A = "33333333-3333-4333-8333-333333333333"
+        const val THREAD_B = "22222222-2222-4222-8222-222222222222"
+        const val THREAD_C = "11111111-1111-4111-8111-111111111111"
     }
 }

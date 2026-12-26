@@ -89,7 +89,7 @@ internal fun WorkspaceForYouEditor(
             chat?.let {
                 ComposerDestination(
                     it.title?.takeIf(String::isNotBlank)
-                        ?: stringResource(R.string.inline_reference_chat),
+                        ?: stringResource(UiR.string.inline_reference_chat),
                     UiR.drawable.okou_ic_chat_bubble,
                 )
             },

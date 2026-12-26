@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.chat.*
+import ai.okou.android.feature.composer.R as ComposerR
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import java.util.concurrent.CountDownLatch
@@ -74,8 +75,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
         back.commit()
         node(actions).assertIsDisplayed()
         node(fork).assertDisplayedAndClick()
-        text("Fork from here").performClick()
-        assertDisplayed("Forked from Personal chat")
+        text("Fork from here").clickAndExpect { assertDisplayed("Forked from Personal chat") }
     }
 
     /** A clip that failed to upload offers to try again instead of playing. */
@@ -88,9 +88,9 @@ internal class ReplyForkRootTest : MainActivityFixture() {
         chats.commandResponse = { request ->
             when (request.path) {
                 "/api/uploads/prepare" ->
-                    jsonResponse("""{$meta,"uploadUrl":"$upload","uploadHeaders":{}}""")
-                "/put/voice" -> jsonResponse("")
-                "/api/uploads/complete" -> jsonResponse("{$meta}")
+                    """{$meta,"uploadUrl":"$upload","uploadHeaders":{}}""".toJsonResponse()
+                "/put/voice" -> "".toJsonResponse()
+                "/api/uploads/complete" -> "{$meta}".toJsonResponse()
                 else -> respond(request)
             }
         }
@@ -124,8 +124,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
         node(fork).assertDoesNotExist()
         val editor = hasTestTag("message_input") and hasSetTextAction()
         node(editor).performTextInput("Keep my notes")
-        app.readDrafts.countDown()
-        waitExists(fork)
+        app.readDrafts.signalAndAwait { waitExists(fork) }
         val card = hasTestTag("chat_input_card")
         val sourceBounds = node(card).bounds()
         clickThrough(node(fork), text("Fork from here"))
@@ -135,7 +134,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
         assertEquals(sourceBounds.left, forkBounds.left)
         assertEquals(sourceBounds.right, forkBounds.right)
         assertTrue(app.fixture.created.isEmpty())
-        node(hasContentDescription(str(R.string.voice_record)) and sheet and isEnabled())
+        node(hasContentDescription(str(ComposerR.string.voice_record)) and sheet and isEnabled())
             .assertIsDisplayed()
         node(editor and sheet).performTextInput("Try another approach")
         val model = hasTestTag("composer-model") and sheet and isEnabled()
@@ -143,11 +142,10 @@ internal class ReplyForkRootTest : MainActivityFixture() {
         val picker = hasTestTag("model-picker")
         awaitMatch(hasTestTag("chat-model-list") and isEnabled()).performClick()
         awaitMatch(hasText("Claude Sonnet 5") and hasAnyAncestor(picker)).performClick()
-        node(
-                SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and
-                    hasAnyAncestor(hasAnyDescendant(picker)),
-            )
-            .performSemanticsAction(SemanticsActions.Dismiss)
+        val matcher =
+            SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and
+                hasAnyAncestor(hasAnyDescendant(picker))
+        node(matcher).performSemanticsAction(SemanticsActions.Dismiss)
         waitGone(picker)
         recreate()
         waitExists(editor and sheet and hasText("Try another approach"))
@@ -155,8 +153,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
         app.fixture.beforeListReturn = { if (it) releaseList.await() }
         val send = hasContentDescription("Send")
         releaseLatches(releaseList) {
-            node(send and sheet).performClick()
-            waitExists(hasText("New chat created"))
+            node(send and sheet).clickAndExpect { waitExists(hasText("New chat created")) }
             val wire = app.fixture.created.single()
             assertEquals(JsonPrimitive(HISTORY_RUN), wire["sourceRunId"])
             assertEquals(JsonPrimitive("output"), wire["sourceEventId"])
@@ -164,9 +161,8 @@ internal class ReplyForkRootTest : MainActivityFixture() {
             assertEquals(JsonPrimitive("claude-test"), wire["model"])
             node(editor).assertTextContains("Keep my notes")
             assertDisplayed("Native history reply")
-            text("Open").performClick()
-            waitExists(hasText("Try another approach"))
-            val mic = hasContentDescription(str(R.string.voice_record)) and isEnabled()
+            text("Open").clickAndExpect { waitExists(hasText("Try another approach")) }
+            val mic = hasContentDescription(str(ComposerR.string.voice_record)) and isEnabled()
             node(mic).assertIsDisplayed()
             node(editor).performTextInput("Follow up")
             node(send).assertIsNotEnabled()
@@ -209,8 +205,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
         waitExists(popup)
 
         // Tapping the sheet header outside the composer card dismisses the suggestion popup.
-        node(hasText("Forked from Personal chat") and sheet).performClick()
-        waitGone(popup)
+        node(hasText("Forked from Personal chat") and sheet).clickAndExpect { waitGone(popup) }
         assertDisplayed("Fork chat")
         node(editor).assertTextContains("@")
     }

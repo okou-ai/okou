@@ -791,7 +791,10 @@ test.each([
       await findControl("link", "Manage device", eventItem(row)),
     );
     const phone = await screen.findByRole("dialog", { name: displayName });
-    expect(phone).toHaveTextContent("Work Pixel · Android phone");
+    expect(
+      within(phone).getByRole("textbox", { name: "Device name" }),
+    ).toHaveValue(displayName);
+    expect(phone).toHaveTextContent("Android phone");
     click(getControl("button", "Close", phone));
     await waitFor(() => {
       expect(location.search).toBe("?scope=remote-control");
@@ -972,6 +975,25 @@ test("shows effective account and service permissions independently of the histo
             { service: "forward", action: "ask", expiresAt: null },
           ],
         },
+        {
+          id: crypto.randomUUID(),
+          displayName: "Work Pixel",
+          connections: [
+            {
+              id: crypto.randomUUID(),
+              displayName: "Work Pixel",
+              kind: "android",
+              lastSeenAt: null,
+            },
+          ],
+          accessAllowed: true,
+          accessExpiresAt: null,
+          services: [
+            { service: "exec", action: "ask", expiresAt: null },
+            { service: "fs", action: "allow", expiresAt: null },
+            { service: "forward", action: "ask", expiresAt: null },
+          ],
+        },
       ],
     });
   });
@@ -1048,6 +1070,8 @@ test("shows effective account and service permissions independently of the histo
   ).not.toBeInTheDocument();
   const mac = await findControl("button", /^Studio Mac/u, dialog);
   expect(mac).toHaveTextContent(/Studio MacAccess files$/u);
+  const pixel = await findControl("button", /^Work Pixel/u, dialog);
+  expect(pixel).toHaveTextContent(/Work PixelAccess files$/u);
   click(github);
   await within(dialog).findByText("Update repository data");
   expect(dialog).not.toHaveTextContent("Read repository data");

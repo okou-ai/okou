@@ -3,8 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.artifacts.InlineArtifactImages
-import ai.okou.android.remotedevices.RemoteDeviceDuration
-import ai.okou.android.remotedevices.RemoteDeviceHostLiveState
+import ai.okou.android.remotedevices.*
 import ai.okou.android.settings.*
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.*
@@ -16,9 +15,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.AndroidComposeTestRule
-import androidx.compose.ui.test.junit4.ComposeContentTestRule
-import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.junit4.*
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.*
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -114,6 +111,7 @@ internal fun ActionCardMarkdown(
     artifactTurnKey: String = messageId,
     links: ConversationLinkActions? = null,
     requireUrlTerminator: Boolean = false,
+    externalActions: ConversationExternalActions? = WorkspaceExternalActions(),
 ) =
     HistoryMarkdown(
         source,
@@ -124,6 +122,7 @@ internal fun ActionCardMarkdown(
         actionContext = actionContext,
         links = links,
         requireUrlTerminator = requireUrlTerminator,
+        externalActions = externalActions,
     )
 
 internal fun ComposeContentTestRule.renderMarkdownActionCard(
@@ -142,22 +141,19 @@ internal fun ComposeContentTestRule.renderMarkdownActionCard(
     val body: @Composable () -> Unit = {
         OkouTheme(dark = dark) {
             if (includeOverlayHost) ConversationCardOverlayHost(cards)
-            if (showCard()) {
+            if (showCard())
                 Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
                     ActionCardMarkdown(markdown, ConversationActionContext(threadId))
                 }
-            }
         }
     }
-    if (fontScale != null) {
+    if (fontScale != null)
         CompositionLocalProvider(
-            LocalConversationActionCards provides cards,
+            *conversationActionCardLocals(cards),
             LocalDensity provides Density(1f, fontScale),
             content = body,
         )
-    } else {
-        CompositionLocalProvider(LocalConversationActionCards provides cards, content = body)
-    }
+    else CompositionLocalProvider(*conversationActionCardLocals(cards), content = body)
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -194,9 +190,7 @@ internal fun runActionCardModelTest(
 
 internal fun testRemoteDeviceService(
     directory: suspend () -> RemoteDeviceDirectorySnapshot = { error("Unexpected directory") },
-    presence: suspend (String) -> RemoteDeviceHostLiveState = {
-        error("Unexpected host $it")
-    },
+    presence: suspend (String) -> RemoteDeviceHostLiveState = { error("Unexpected host $it") },
     approveConnection: suspend (String, String) -> ApprovedRemoteDevice = { _, _ ->
         error("Unexpected connection approval")
     },
@@ -295,9 +289,7 @@ internal fun <M> runComposerActionCardModel(
         build = { scope -> buildStores(api, history, { accepted += it }, failureHandler, scope) },
     ) { cards ->
         val model = checkNotNull(selectModel(cards))
-        block(
-            ActionCardModelEnv(this, api, model, history, accepted, sessionFailures),
-        )
+        block(ActionCardModelEnv(this, api, model, history, accepted, sessionFailures))
     }
 }
 
@@ -331,33 +323,24 @@ internal fun ComposeContentTestRule.setRemoteDeviceCardContent(
         ConversationActionCards.forTesting(
             changes.map { ChatChanges(remoteDevices = true) },
         ) { scope ->
-            ConversationActionCardStores(
-                remoteDeviceActions =
-                    RemoteDeviceActionModel(
-                        service,
-                        ChatActionContinuation(composer, history),
-                        scope,
-                        {},
-                        {},
-                    ),
-            )
+            val chatActionContinuation = ChatActionContinuation(composer, history)
+            val remoteDeviceActionModel =
+                RemoteDeviceActionModel(service, chatActionContinuation, scope, {}, {})
+            ConversationActionCardStores(remoteDeviceActions = remoteDeviceActionModel)
         }
     }
     onCards(cards)
     val providers =
         listOfNotNull(
-            LocalConversationActionCards provides cards,
+            *conversationActionCardLocals(cards),
             density?.let { LocalDensity provides it },
         )
     CompositionLocalProvider(*providers.toTypedArray()) {
         OkouTheme(dark = dark) {
             if (width != null) {
                 val modifier =
-                    if (scrollable) {
-                        Modifier.width(width).verticalScroll(rememberScrollState())
-                    } else {
-                        Modifier.width(width)
-                    }
+                    if (scrollable) Modifier.width(width).verticalScroll(rememberScrollState())
+                    else Modifier.width(width)
                 Box(modifier) { content() }
             } else {
                 content()

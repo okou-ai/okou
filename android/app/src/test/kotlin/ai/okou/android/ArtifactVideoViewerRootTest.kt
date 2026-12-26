@@ -114,8 +114,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
                 else -> base(request)
             }
         }
-        app.responseGate.countDown()
-        awaitText(fixture.sourceTitle)
+        app.responseGate.signalAndAwait { awaitText(fixture.sourceTitle) }
         openArtifactsHub()
         clickAfter(fixture.summary.title)
         awaitPosterlessVideos(1)
@@ -126,8 +125,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         swipePager(left = true)
         waitExists(hasContentDescription("second-doc.mp4"))
         assertNoPlayer(players)
-        desc("Back to artifact preview").performClick()
-        waitExists(hasText("Launch notes"))
+        desc("Back to artifact preview").clickAndExpect { waitExists(hasText("Launch notes")) }
         assertEquals(0, players.activeCount)
     }
 
@@ -274,13 +272,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         val filename = "Voice brief.mp3"
         val prompt =
             """{"userMessage":{"version":1,"parts":[{"type":"file","fileId":"launch-audio-403","filenameSnapshot":"$filename","contentType":"audio/mpeg"}]}}"""
-        val input =
-            historyEventWire(
-                "77777777-7777-4777-8777-777777777771",
-                17,
-                type = "input.prompt",
-                payload = prompt,
-            )
+        val input = promptPayloadWire("77777777-7777-4777-8777-777777777771", 17, prompt)
         api.setChatHistory(input, completedEventWire())
         val grants = AtomicInteger(0)
         interceptCommands { request, respond ->
@@ -291,9 +283,8 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
                             "/artifact-bytes/brief.mp3?X-Amz-Signature=${grants.incrementAndGet()}",
                         )
                         .toString()
-                jsonResponse(
-                    """{"url":"$url","downloadUrl":"$url","expiresAt":"2099-01-01T00:00:00.000Z","publicUrl":null}""",
-                )
+                """{"url":"$url","downloadUrl":"$url","expiresAt":"2099-01-01T00:00:00.000Z","publicUrl":null}"""
+                    .toJsonResponse()
             } else respond(request)
         }
         app.responseGate.countDown()
@@ -362,8 +353,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         val fixture = ArtifactApiFixture(app.fixture).apply { install() }
         app.fixture.historyReply = reply
         interceptCommands { request, base -> extraHandler(request) ?: base(request) }
-        app.responseGate.countDown()
-        awaitText(fixture.sourceTitle)
+        app.responseGate.signalAndAwait { awaitText(fixture.sourceTitle) }
         text("Review release copy and assets").performClick()
     }
 
@@ -385,7 +375,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
                 "/api/artifacts/catalog/${fixture.video.id}" -> {
                     val body = JSONObject(checkNotNull(respond(request)?.getBody()).readUtf8())
                     body.getJSONObject("file").put("url", "/artifacts/$ref")
-                    jsonResponse(body.toString())
+                    body.toString().toJsonResponse()
                 }
                 "/api/artifact-references/$ref" -> onReference(server, fixture.video.id)
                 else -> respond(request)
@@ -399,16 +389,13 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
     fun previewOnlyVideoKeepsCanvasClearAndReportsPreviewOnlyInDetails() {
         playCatalogVideoRef { server, id ->
             val videoUrl = server.signedVideoUrl(1)
-            jsonResponse(
-                """{"artifactId":"$id","url":"$videoUrl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$videoUrl","filename":"walkthrough.mp4","contentType":"video/mp4","downloadAllowed":false,"target":{"kind":"file","id":"$id"}}""",
-            )
+            """{"artifactId":"$id","url":"$videoUrl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$videoUrl","filename":"walkthrough.mp4","contentType":"video/mp4","downloadAllowed":false,"target":{"kind":"file","id":"$id"}}"""
+                .toJsonResponse()
         }
         assertMissing(text("Preview only"), desc("Share file"))
-        desc("More actions").performClick()
-        awaitText("Details")
+        desc("More actions").clickAndExpect { awaitText("Details") }
         assertMissing("Open with", "Save file")
-        text("Details").performClick()
-        awaitText("Access")
+        text("Details").clickAndExpect { awaitText("Access") }
         awaitText("Preview only")
         compose.runOnIdle {
             val sheet = checkNotNull(ShadowDialog.getLatestDialog())
@@ -447,7 +434,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
                         .put("url", audioUrl)
                         .put("filename", "walkthrough.mp3")
                         .put("contentType", "audio/mpeg")
-                    jsonResponse(body.toString())
+                    body.toString().toJsonResponse()
                 } else respond(request)
             }
         }
@@ -463,8 +450,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         }
         listOf("Expand preview" to "Collapse preview", "Collapse preview" to "Expand preview")
             .forEach { (action, next) ->
-                desc(action).performClick()
-                waitExists(hasContentDescription(next))
+                desc(action).clickAndExpect { waitExists(hasContentDescription(next)) }
                 waitIdle("player ready after $action") { players.current != null }
                 assertEquals(
                     "position after $action",
@@ -499,8 +485,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
                 hasContentDescription("Demo clip.mp4") and inTag("chat-message-attachments")
             waitExists(videoTile)
             assertDisplayed(node(videoTile), text("Voice memo.mp3"))
-            compose.waitForIdle()
-            assertEquals(0, pendingApp.remoteMediaRequests.get())
+            compose.expectAfterIdle { assertEquals(0, pendingApp.remoteMediaRequests.get()) }
             node(videoTile).performClick()
             val videoPlayer = assertLocalPlayer(expectedVideo = true, pendingApp.videoFile)
             swipePager(left = true)
@@ -533,12 +518,7 @@ abstract class PendingChatAttachmentApplication(private val tempPrefix: String) 
 
     protected open fun buildAcceptedHistory(event: String, message: JsonElement): List<String> =
         listOf(
-            historyEventWire(
-                event,
-                40,
-                type = "input.prompt",
-                payload = """{"userMessage":$message}""",
-            ),
+            promptPayloadWire(event, 40, """{"userMessage":$message}"""),
             completedEventWire(),
         )
 
@@ -564,8 +544,7 @@ abstract class PendingChatAttachmentApplication(private val tempPrefix: String) 
                     pending.countDown()
                     check(accept.await(10, TimeUnit.SECONDS))
                     fixture.setHistoryEvents(CHAT_PERSONAL, buildAcceptedHistory(event, message))
-                    jsonResponse("""{"threadId":"$CHAT_PERSONAL","createdAt":"$CHAT_DATE"}""")
-                        .setResponseCode(201)
+                    """{"threadId":"$CHAT_PERSONAL","createdAt":"$CHAT_DATE"}""".toJsonResponse(201)
                 } else {
                     previous(request)
                 }
@@ -631,11 +610,9 @@ class ChatPendingMediaApplication : PendingChatAttachmentApplication("pending-me
     }
 
     override fun handleExtraCommand(request: RecordedRequest): MockResponse? =
-        if (request.requestUrl?.encodedPath == "/api/web/file-url") {
+        if (request.requestUrl?.encodedPath == "/api/web/file-url")
             MockResponse().setResponseCode(503).also { remoteMediaRequests.incrementAndGet() }
-        } else {
-            null
-        }
+        else null
 
     override fun deleteStagedFiles() {
         videoFile.delete()
@@ -692,8 +669,7 @@ private fun ArtifactCatalogRootTestFixture.openCatalogVideo(
     fixture: ArtifactApiFixture,
     awaitPlay: Boolean = true,
 ) {
-    app.responseGate.countDown()
-    awaitText(fixture.sourceTitle)
+    app.responseGate.signalAndAwait { awaitText(fixture.sourceTitle) }
     openArtifactsHub()
     selectArtifactFilter("Files")
     clickAfter(fixture.video.title)

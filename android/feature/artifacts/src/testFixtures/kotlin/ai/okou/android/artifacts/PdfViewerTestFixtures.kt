@@ -1,10 +1,8 @@
 package ai.okou.android.artifacts
 
 import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
-import android.graphics.Bitmap
-import android.graphics.Rect
+import android.content.*
+import android.graphics.*
 import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.util.Size
@@ -12,8 +10,7 @@ import android.util.SparseArray
 import android.view.Display
 import androidx.core.graphics.createBitmap
 import androidx.core.net.toUri
-import androidx.pdf.PdfDocument
-import androidx.pdf.RenderParams
+import androidx.pdf.*
 import androidx.pdf.content.PageMatchBounds
 import java.lang.reflect.Proxy
 import java.util.concurrent.CopyOnWriteArrayList
@@ -115,9 +112,7 @@ fun attachRobolectricDisplay(activity: Activity) {
         checkNotNull(activity.getSystemService(DisplayManager::class.java))
             .getDisplay(Display.DEFAULT_DISPLAY)
     var current: Context? = activity
-    while (current is ContextWrapper) {
-        current = current.baseContext
-    }
+    while (current is ContextWrapper) current = current.baseContext
     val contextImpl = current ?: return
     val displayField = contextImpl.javaClass.getDeclaredField("mDisplay")
     displayField.isAccessible = true

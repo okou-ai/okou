@@ -67,7 +67,7 @@ function mockResourceDirectory() {
   });
 }
 
-function mockResourceDevice(direct = false) {
+function mockResourceDevice(direct = false, endResources?: () => boolean) {
   mockResourceDirectory();
   const sample = {
     host: "office",
@@ -85,15 +85,43 @@ function mockResourceDevice(direct = false) {
     nodeCpu: 1,
     nodeMemory: 1000,
   };
-  mockTunnelNode(context, {
+  return mockTunnelNode(context, {
     nodeId: deviceId,
     direct,
+    endResources,
     resources: [{ ...sample, cpuIdle: 83, tx: 100, rx: 5 }],
     fs: () => {
       throw new Error("Unexpected filesystem request");
     },
   });
 }
+
+test("reconnects after resource EOF and releases the computer on disconnect", async () => {
+  let subscriptions = 0;
+  const node = mockResourceDevice(false, () => {
+    subscriptions++;
+    return subscriptions === 1;
+  });
+  const disconnect = mockResourceHost();
+  await setupPage({ context, path: "/connectors?scope=remote-control" });
+  click(await findFastControl("link", /Build Mac.*Online/));
+  const details = within(
+    await screen.findByRole("region", { name: "Build Mac" }),
+  );
+  await expect(
+    details.findByRole("meter", { name: "CPU" }),
+  ).resolves.toHaveAttribute("aria-valuenow", "17");
+  expect(subscriptions).toBe(2);
+  expect(node.activeConnections()).toBe(1);
+
+  click(await findFastControl("button", "Disconnect"));
+  disconnect();
+  await screen.findByText("Offline");
+  expect(screen.queryByTitle("macOS · office")).not.toBeInTheDocument();
+  await waitFor(() => {
+    expect(node.activeConnections()).toBe(0);
+  });
+});
 
 test("owners can inspect live resources with all agent permissions denied", async () => {
   const user = userEvent.setup();
@@ -380,15 +408,14 @@ test.each(["desktop", "standalone"])(
 );
 
 test.each(["desktop", "android"])(
-  "closing a phone's %s link returns directly to the directory",
+  "closing a phone's %s link returns to its settings",
   async (kind) => {
     const detail = await openConnectionDetails("android", kind);
     expect(detail).toHaveTextContent("Pixel · Android phone");
     click(await findFastControl("button", "Close", detail));
-    await waitFor(() => {
-      expect(location.search).toBe("?scope=remote-control");
-      expect(detail).not.toBeInTheDocument();
-    });
+    await expect(
+      screen.findByRole("textbox", { name: "Device name" }),
+    ).resolves.toHaveValue("Pixel");
   },
 );
 
@@ -668,13 +695,8 @@ async function openComputerChat() {
     context,
     path: "/computers",
   });
-  const row = (await screen.findByText("Build Mac")).closest(
-    "a",
-  )?.parentElement;
-  if (!row) {
-    throw new Error("Missing computer row");
-  }
-  const newChat = await findFastControl("button", "New chat", row);
+  await screen.findByText("Build Mac");
+  const newChat = await findFastControl("button", "New chat");
   expect(newChat).toHaveTextContent(/^$/);
   click(newChat);
   const dialog = await screen.findByRole("dialog", { name: "New chat" });
@@ -943,4 +965,77 @@ test("a saved computer reference reopens as a chip and plain text stays literal"
   await waitFor(() => {
     expect(editor).toHaveTextContent(/^compare with @Build Mac$/);
   });
+});
+
+test("an Android phone participates in the Computers panel and inline mentions without opening a browser dashboard", async () => {
+  const changes: unknown[] = [];
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id: deviceId,
+          displayName: "Pixel",
+          accessAllowed: false,
+          accessExpiresAt: null,
+          supportsTunnelV3: true,
+          serviceSessions: true,
+          services: [
+            { service: "exec", action: "ask", expiresAt: null },
+            { service: "fs", action: "ask", expiresAt: null },
+            { service: "forward", action: "ask", expiresAt: null },
+          ],
+          connections: [
+            {
+              id: deviceId,
+              displayName: "Pixel",
+              kind: "android",
+              lastSeenAt: null,
+            },
+          ],
+        },
+      ],
+    });
+  });
+  context.mocks.api(
+    remoteDevicesContract.setServiceAccess,
+    ({ body, respond }) => {
+      changes.push(body);
+      return respond(204);
+    },
+  );
+  mockResourceHost();
+  installMessageExperienceChat({
+    threadId: context.resourceId,
+    chatEvents: [],
+  });
+  await setupPage({ context, path: `/chats/${context.resourceId}` });
+
+  // Chat Computers panel includes Pixel with permission controls and no dashboard button.
+  click(await findFastControl("button", "Remote devices"));
+  await screen.findByText("Pixel");
+  expect(queryFastControl("button", /Pixel.*Online/)).toBeNull();
+  expect(queryFastControl("button", "Terminal")).toBeNull();
+  expect(queryFastControl("button", "Desktop")).toBeNull();
+  const user = userEvent.setup({ delay: null });
+  await user.click(screen.getByLabelText("Manage Pixel permissions"));
+  await user.click(await findFastControl("menuitem", "Allow for 1 hour"));
+  await waitFor(() => {
+    expect(changes).toStrictEqual([
+      { service: "control", action: "allow", expiresIn: "1h" },
+    ]);
+  });
+
+  // Mentioning @Pixel inserts an inline chip whose menu omits dashboard and Chrome profiles.
+  const editor = await screen.findByRole("textbox", { name: "Message" });
+  await user.click(editor);
+  await user.type(editor, "@Pix");
+  const suggestions = await screen.findByTestId("chat-thread-suggestion-menu");
+  click(await within(suggestions).findByText("Pixel"));
+  click(await findFastControl("button", "Pixel", editor));
+  const dialog = await screen.findByRole("dialog");
+  const menu = within(dialog);
+  expect(menu.getByText("Agent access")).toBeInTheDocument();
+  expect(menu.getByText("Remove reference")).toBeInTheDocument();
+  expect(queryFastControl("button", /Pixel/, dialog)).toBeNull();
+  expect(menu.queryByText("Chrome profiles")).toBeNull();
 });

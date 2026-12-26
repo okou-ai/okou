@@ -10,7 +10,6 @@ import {
   type CandidateResult,
   type ProjectArtifactCandidateEntry,
 } from "../projects/project-artifact-candidates.ts";
-import { rootSignal$ } from "../root-signal.ts";
 import { debounceCommand, resetSignal } from "../utils.ts";
 import {
   SUGGESTIONS_PER_SOURCE,
@@ -74,11 +73,10 @@ function createArtifactQueryChange(
         set(selection$, null);
         return;
       }
-      const retained = set(
-        retainProjectArtifactCandidates$,
-        { projectId, threadId: anchor },
-        get(rootSignal$),
-      );
+      const retained = set(retainProjectArtifactCandidates$, {
+        projectId,
+        threadId: anchor,
+      });
       const entry = retained.entry;
       const account = get(authenticatedSessionKey$);
       const current = get(selection$);

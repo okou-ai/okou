@@ -39,8 +39,66 @@ spacing):
 
 A linked Android host uses the `smartphone` glyph in the directory and detail
 header. It counts toward the owner's device limit. Show presence, last seen,
-rename, and delete; keep desktop/terminal sessions, New chat, computer updates,
-sharing, and general computer access controls off the phone entry.
+rename, and delete. Show the owner's [agent access policy](#agent-access-policy)
+when provided and offer **Stop network access** while forwarding is active.
+Keep desktop and terminal sessions, computer updates, and sharing
+off the phone entry.
+
+### This phone on Android
+
+Show **This phone** in the unfiltered `All` and `My computers` lists in every
+Android build. It uses no slot until registration. When an owned Android host matches
+the saved ID for this installation and workspace, show its existing card in
+the usual order, with a local label. A matching name or a shared row never
+gets local controls. The active workspace is implicit.
+
+- The grouped detail header uses the phone glyph, device name, local status
+  and actions. Only a ready host is online. A connecting host can be
+  cancelled. A reconnecting host stays stoppable. Keep the filled **Go
+  offline** and outlined **Pause** actions together, stacked for narrow
+  layouts and large text. Pausing retains the original deadline.
+- Confirm the first slot use in a sheet. Duration defaults to one hour, with
+  30 minutes and four hours as alternatives. If a refreshed directory confirms
+  another client removed this phone, ask again before using a new slot. Keep
+  the open detail on this phone when its ID changes. Once removal is confirmed,
+  stop any session or pending start for the removed device, dismiss any open
+  unlink confirmation and hide both **Unlink** actions and the slot note.
+  Later refreshes without the old device must let a newly confirmed start
+  proceed. A failed or superseded directory read preserves the last confirmed
+  link state. The connection group shows the
+  local cutoff time and live connection count. Choosing another duration
+  resets the cutoff from now. Going online grants no access. Keep revocation
+  available while identifying this phone and afterwards. Offer new access
+  durations once this phone's link state is known and healthy. Explain that file
+  and LAN access are unavailable on this phone. Omit the local Android version
+  row.
+- Ask for notification permission on activation. Background sessions show
+  status, cutoff and **Go offline** in a private notification. Explain that
+  dismissing it takes this phone offline immediately. While starting, show
+  **Cancel** and explain that dismissal cancels the start. Dismissal on
+  supported systems and blocking notifications for Okou or **This phone**
+  end the session. If the notification cannot be shown, offer an explicit in-app
+  session that ends when the last window leaves the foreground. If this
+  choice needs a slot confirmation, the sheet explains that leaving the
+  app or locking the screen takes the phone offline.
+- Only when online with a background session and Android explicitly reports
+  a background restriction, replace the usual background note below the
+  controls with **Background activity restricted**. Explain the risk of
+  disconnection. **Open settings** opens Okou's app info. **Not now** folds
+  the warning into **Background activity · Restricted** in **Connection** for
+  this session, including pauses and reconnects. That row opens a sheet
+  recommending **Optimized** first. Mention **Unrestricted** and its battery
+  cost only for recurring disconnects. Leave device-wide Battery Saver alone.
+  Recheck on return. Keep the previous presentation if still restricted and
+  remove both entry points otherwise. Never restart or extend a session or
+  change access as a result of visiting settings.
+- Going offline needs no confirmation. It retains the link and slot. The
+  inline **Unlink** action in the offline slot note opens the same destructive
+  confirmation as the overflow menu. Keep a failed removal retryable. Remove
+  the entry only after confirmed deletion. If the phone then fails to clear
+  its saved link, keep the detail open and retry only local cleanup.
+  Switching workspaces, signing out and expiry end the session. Opening the
+  page never restarts it.
 
 ### Platform differences (Catalog)
 
@@ -394,11 +452,23 @@ iOS, outdated computers surface the Help card message
   sorting within each section, owned host live
   presence probing (never probing shared hosts), isolated per-host degradation,
   the `20`-radius computer card (including the Mac mini vs. standard Mac
-  illustrations), Android host (`smartphone` glyph, hidden
-  session/access/sharing controls), `Connect a computer` baseline checking with
+  illustrations), Android host (`smartphone` glyph, owner access policy and
+  network revocation where applicable, no desktop, terminal, or sharing
+  controls), `Connect a computer` baseline checking with
   `No new computer found. Check the workspace and try again.`, two-step
   `Allow agent access?` duration confirmation (reverification on grants only),
   and strict `Shared with me` read-only gating on both Android and iOS.
+- On Android, open a cached phone before its local identity resolves. Verify
+  revocation stays available and grant durations appear only if the phone
+  turns out to be another device.
+- Verify the notification explains dismissal while starting, online and
+  reconnecting. Check the restriction warning, **Not now**, the settings
+  sheet and return with and without a restriction. Check that the warning
+  and row are absent while paused, reconnecting, in-app only or offline.
+- On Android, remove this phone from another client with the unlink dialog open.
+  Verify that a failed refresh keeps **Go online** available without the old
+  management actions. Reconnect on the same page and check that revocation,
+  rename, and unlink affect the replacement device.
 - On Android: verify `Computers` catalog entry, `All` / `My computers` /
   `Shared with me` scope filter, Okou Cloud Computers KPIs/bar/busy callout/
   `My active chats`, and independent partial failure without blocking linked

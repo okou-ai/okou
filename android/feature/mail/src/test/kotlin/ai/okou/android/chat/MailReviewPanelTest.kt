@@ -122,8 +122,7 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
             }
         withMailFixture(moreDrafts = moreDrafts, keyboard = true) {
             openBatch()
-            val row = batchRow and hasText("Additional email 6")
-            val selected = awaitNode(row)
+            val selected = awaitNode(batchRow and hasText("Additional email 6"))
             selected.performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(72.dp)
             selected.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
             val before = selected.getUnclippedBoundsInRoot().top
@@ -154,8 +153,7 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
                 val batchCard = mailCard and hasText("Release campaign") and hasClickAction()
                 awaitNode(batchCard).performClick()
                 assertPanelVisible()
-                val draftRow = batchRow and hasText("Quarterly follow-up")
-                val row = awaitNode(draftRow)
+                val row = awaitNode(batchRow and hasText("Quarterly follow-up"))
                 row.performScrollTo().assertIsDisplayed()
                 row.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
                 val rowBounds = row.getUnclippedBoundsInRoot()
@@ -465,9 +463,7 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
             }
         }
         waitText("Refreshed body")
-        onIdle {
-            assertTrue(fixture.batchReads.size > 1)
-        }
+        onIdle { assertTrue(fixture.batchReads.size > 1) }
     }
 
     @Test

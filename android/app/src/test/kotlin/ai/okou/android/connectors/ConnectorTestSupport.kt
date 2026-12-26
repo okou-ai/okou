@@ -37,15 +37,9 @@ internal fun <A : ComponentActivity> AndroidComposeTestRule<ActivityScenarioRule
         val store = ViewModelStore()
         val model = runOnUiThread {
             store.testModel {
-                ConnectorModel(
-                    fixture.service,
-                    { true },
-                    clock = clock,
-                    snapshotClock = snapshotClock,
-                ) { error ->
-                    if (!allowSessionFailures) {
+                ConnectorModel(fixture.service, { true }, clock, snapshotClock) { error ->
+                    if (!allowSessionFailures)
                         throw AssertionError("Unexpected session failure", error)
-                    }
                 }
             }
         }
@@ -55,10 +49,9 @@ internal fun <A : ComponentActivity> AndroidComposeTestRule<ActivityScenarioRule
                 val body: @Composable () -> Unit = { OkouTheme(dark = dark) { content(model) } }
                 if (fontScale != null) {
                     val baseDensity = LocalDensity.current
-                    CompositionLocalProvider(
-                        LocalDensity provides Density(baseDensity.density, fontScale = fontScale),
-                        content = body,
-                    )
+                    val densityOverride =
+                        LocalDensity provides Density(baseDensity.density, fontScale = fontScale)
+                    CompositionLocalProvider(densityOverride, content = body)
                 } else {
                     body()
                 }
@@ -84,11 +77,11 @@ internal fun <A : ComponentActivity> AndroidComposeTestRule<ActivityScenarioRule
 
 internal fun <A : ComponentActivity> AndroidComposeTestRule<ActivityScenarioRule<A>, A>
     .withConnectorHub(
+    configure: (ConnectorApiFixture) -> Unit = {},
     listWidth: Int? = null,
     dark: Boolean = false,
     fontScale: Float? = null,
     restoration: StateRestorationTester? = null,
-    configure: (ConnectorApiFixture) -> Unit = {},
     onPickCustomIcon: (((Uri?) -> Unit) -> Unit)? = null,
     normalizeCustomIcon: (suspend (Uri) -> CustomConnectorIconResult)? = null,
     container: @Composable (@Composable () -> Unit) -> Unit = { it() },
@@ -139,8 +132,8 @@ internal fun ComposeTestRule.waitTag(tag: String, timeoutMillis: Long = 10_000) 
     waitUntilAtLeastOneExists(hasTestTag(tag), timeoutMillis)
 
 @OptIn(ExperimentalTestApi::class)
-internal fun ComposeTestRule.waitGoneTag(tag: String, timeoutMillis: Long = 10_000) =
-    waitUntilDoesNotExist(hasTestTag(tag), timeoutMillis)
+internal fun ComposeTestRule.waitGoneTag(tag: String) =
+    waitUntilDoesNotExist(hasTestTag(tag), 10_000)
 
 internal fun ComposeTestRule.popupItem(label: String): SemanticsNodeInteraction =
     onNode(hasText(label) and hasAnyAncestor(isPopup()))

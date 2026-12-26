@@ -1947,6 +1947,7 @@ class SessionModel(
                 workspaceModel {
                     RemoteDeviceDirectoryModel(
                         service = service,
+                        phone = owner.thisPhone,
                         authorized = { current(ticket, snapshot) },
                         realtimeInvalidations =
                             realtime.changes.mapNotNull { changes ->
@@ -2202,6 +2203,7 @@ class SessionModel(
         if (active && signOutJob == null) {
             pushRegistrar?.onForeground()
             notificationReconciler?.requestReconcile(0L)
+            if (returning) homeScreenSync?.onForeground(this)
         }
         val state = mutable.value
         val snapshot = observed

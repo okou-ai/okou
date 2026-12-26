@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import java.io.IOException
 import kotlin.math.abs
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.flow
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.*
@@ -115,11 +116,48 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
         val extraIds = (1..20).map { i -> "00000000-0000-4000-8000-%012d".format(i) }
         val extraDrafts =
             extraIds.mapIndexed { index, id -> id to mailDraft("Extra draft ${index + 1}") }.toMap()
-        withBatch(moreDrafts = extraDrafts, waitFor = hasText("Page 1 of 2")) { fixture ->
-            waitNode(checkboxTag(firstMailId))
+        val page2DraftId = extraIds[18]
+        lateinit var releasePage2: CompletableDeferred<Unit>
+        withBatch(
+            moreDrafts = extraDrafts,
+            waitFor = hasText("Page 1 of 2"),
+            configure = { fixture ->
+                releasePage2 = fixture.gate()
+                fixture.reviewStreamHandler = {
+                    flow {
+                        emit(MailReviewItem(firstMailId.uppercase(), mailDraft().toReviewDraft()))
+                        emit(
+                            MailReviewItem(
+                                secondMailId,
+                                mailDraft("Quarterly follow-up").toReviewDraft(),
+                            ),
+                        )
+                        for (id in extraIds.take(18)) {
+                            emit(MailReviewItem(id, extraDrafts.getValue(id).toReviewDraft()))
+                        }
+                        releasePage2.await()
+                        // Deliver page-2 rows out of order with mixed-case IDs and a duplicate.
+                        emit(
+                            MailReviewItem(
+                                extraIds[19].uppercase(),
+                                extraDrafts.getValue(extraIds[19]).toReviewDraft(),
+                            ),
+                        )
+                        emit(
+                            MailReviewItem(
+                                page2DraftId.uppercase(),
+                                extraDrafts.getValue(page2DraftId).toReviewDraft(),
+                            ),
+                        )
+                        emit(MailReviewItem(firstMailId, mailDraft().toReviewDraft()))
+                        emit(MailReviewItem(unavailableMailId, draft = null))
+                    }
+                }
+            },
+        ) { fixture ->
+            waitNode(checkboxTag(firstMailId) and isEnabled())
             assertTextNotShown("Extra draft 19")
-            // Streaming review populates headers across all pages without eager per-draft GETs.
-            val page2DraftId = extraIds[18]
+            // Streaming review populates page-1 headers progressively without eager per-draft GETs.
             onIdle {
                 assertEquals(listOf(mailBatchId), fixture.batchReviewStreams)
                 assertEquals(listOf(firstMailId), fixture.reads)
@@ -128,10 +166,13 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             selectAll().assertToggle(ToggleableState.Indeterminate)
             panelText("1 selected").assertIsDisplayed()
             panelText("Send 1").assertIsEnabled()
+
+            // Release page-2 items while page-1 selection is active.
+            releasePage2.complete(Unit)
             // Navigate to page 2: page 1 selection stays verified and selected without extra reads.
             panelText("Next").performClick()
             waitText("Page 2 of 2")
-            waitNode(checkboxTag(page2DraftId))
+            waitNode(checkboxTag(page2DraftId) and isEnabled())
             assertTextNotShown("Extra draft 18")
             onIdle { assertEquals(listOf(firstMailId), fixture.reads) }
             panelText("Send 1").assertIsEnabled()
@@ -154,6 +195,27 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             selectAll().performClick().assertToggle(ToggleableState.On)
             selectAll().performClick().assertToggle(ToggleableState.Off)
             panelText("Send").assertIsNotEnabled()
+
+            // Closing and reopening the panel keeps both pages' rows and actions available without
+            // eager per-draft GETs.
+            clickBack()
+            assertPanelClosed()
+            openBatch()
+            waitText("Page 1 of 2")
+            waitNode(checkboxTag(firstMailId) and isEnabled())
+            checkbox(firstMailId).performClick()
+            panelText("Send 1").assertIsEnabled()
+            panelText("Next").performClick()
+            waitText("Page 2 of 2")
+            waitNode(checkboxTag(page2DraftId) and isEnabled())
+            node(batchRow("Extra draft 19")).performScrollTo().assertIsDisplayed()
+            checkbox(page2DraftId).performClick()
+            panelText("2 selected").assertIsDisplayed()
+            panelText("Send 2").assertIsEnabled()
+            onIdle {
+                assertEquals(listOf(mailBatchId, mailBatchId), fixture.batchReviewStreams)
+                assertEquals(listOf(firstMailId, page2DraftId), fixture.reads)
+            }
         }
     }
 
@@ -242,8 +304,7 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             waitFor = hasText("Fourth note"),
         ) { fixture ->
             onIdle {
-                assertTrue(secondMailId !in fixture.reads)
-                assertTrue(thirdId !in fixture.reads)
+                assertAllTrue(secondMailId !in fixture.reads, thirdId !in fixture.reads)
             }
             // 1 selected draft shows To/Cc lines.
             checkbox(firstMailId).performClick()
@@ -318,16 +379,13 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             // A destructive verb keeps the outline with a red label, never amber.
             val diagnostic = "Pre-confirmation batch Discard should use the Error color"
             assertTrue(diagnostic, containsColor(footerPixels, colors.error))
-            assertFalse(
-                "Pre-confirmation batch Discard should not use the amber primary action color",
-                containsColor(footerPixels, okouColors(dark = false).primaryAction),
-            )
+            val reason =
+                "Pre-confirmation batch Discard should not use the amber primary action color"
+            assertFalse(reason, containsColor(footerPixels, okouColors(dark = false).primaryAction))
             footerDiscard.performClick()
             val confirmDiscard = dialogAction("Discard").assertIsDisplayed()
-            assertTrue(
-                "Confirmation dialog Discard should render in Error color",
-                containsColor(confirmDiscard.captureToImage().toPixelMap(), colors.error),
-            )
+            val actual = containsColor(confirmDiscard.captureToImage().toPixelMap(), colors.error)
+            assertTrue("Confirmation dialog Discard should render in Error color", actual)
         }
 
     @Test
@@ -403,10 +461,9 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             val footerSend = panelText("Send 2").assertIsDisplayed().assertIsEnabled()
             val panelBounds = compose.onNodeWithTag("mail-review-panel").getUnclippedBoundsInRoot()
             val sendBounds = footerSend.getUnclippedBoundsInRoot()
-            assertTrue(
-                "Expected footer action (${sendBounds.bottom}) within panel (${panelBounds.bottom})",
-                sendBounds.bottom <= panelBounds.bottom,
-            )
+            val message =
+                "Expected footer action (${sendBounds.bottom}) within panel (${panelBounds.bottom})"
+            assertTrue(message, sendBounds.bottom <= panelBounds.bottom)
         }
 
     @Test
@@ -433,21 +490,19 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             val rowCheckboxBounds = checkbox(firstMailId).getUnclippedBoundsInRoot()
             val rowCheckboxCenterX = (rowCheckboxBounds.left + rowCheckboxBounds.right) / 2f
             val selectAllCheckboxCenterX = selectAllBounds.left + 24.dp
-            assertTrue(
+            val message =
                 "Expected select-all checkbox center ($selectAllCheckboxCenterX) to align " +
-                    "with batch checkbox center ($rowCheckboxCenterX)",
-                abs((selectAllCheckboxCenterX - rowCheckboxCenterX).value) <= 1f,
-            )
+                    "with batch checkbox center ($rowCheckboxCenterX)"
+            assertTrue(message, abs((selectAllCheckboxCenterX - rowCheckboxCenterX).value) <= 1f)
             val selectAllTitleBounds = titleNode.getUnclippedBoundsInRoot()
             val batchTitleBounds =
                 compose
                     .onNode(inPanel and hasText("Release review"), useUnmergedTree = true)
                     .getUnclippedBoundsInRoot()
-            assertTrue(
+            val reason =
                 "Expected select-all label (${selectAllTitleBounds.left}) to align " +
-                    "with batch row title (${batchTitleBounds.left})",
-                abs((selectAllTitleBounds.left - batchTitleBounds.left).value) <= 1f,
-            )
+                    "with batch row title (${batchTitleBounds.left})"
+            assertTrue(reason, abs((selectAllTitleBounds.left - batchTitleBounds.left).value) <= 1f)
             checkbox(firstMailId).performClick()
             checkbox(secondMailId).performClick()
             compose
@@ -534,14 +589,7 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
     private fun containsColor(pixels: PixelMap, target: Color): Boolean {
         for (y in 0 until pixels.height) {
             for (x in 0 until pixels.width) {
-                val pixel = pixels[x, y]
-                if (
-                    abs(pixel.red - target.red) <= 0.05f &&
-                        abs(pixel.green - target.green) <= 0.05f &&
-                        abs(pixel.blue - target.blue) <= 0.05f
-                ) {
-                    return true
-                }
+                if (isRgbClose(pixels[x, y], target, 0.05f)) return true
             }
         }
         return false

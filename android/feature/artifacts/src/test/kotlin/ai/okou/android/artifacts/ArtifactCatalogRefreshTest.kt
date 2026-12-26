@@ -39,9 +39,7 @@ class ArtifactCatalogRefreshTest {
                 catalog
                     .map { it.refreshFailure?.order }
                     .distinctUntilChanged()
-                    .collect { order ->
-                        if (order != null) failures.add(order)
-                    }
+                    .collect { if (it != null) failures.add(it) }
             }
 
             val attempts = AtomicInteger()
@@ -59,7 +57,7 @@ class ArtifactCatalogRefreshTest {
                     following.complete(Unit)
                     check(releaseFollowUp.await(8, TimeUnit.SECONDS))
                 }
-                if (recover && attempt == 4) jsonResponse(singleArtifactCatalogJson("new"))
+                if (recover && attempt == 4) singleArtifactCatalogJson("new").toJsonResponse()
                 else MockResponse().setResponseCode(503)
             }
             releaseLatches(releaseFirst, releaseFollowUp) {
@@ -67,13 +65,11 @@ class ArtifactCatalogRefreshTest {
                 started.await()
                 repeat(3) { changes.emit(change) }
                 runCurrent()
-                releaseFirst.countDown()
-                following.await()
+                releaseFirst.signalAndAwait { following.await() }
                 assertTrue(api.cancelledRequests.tryReceive().isFailure)
                 assertEquals(ArtifactCatalogRead.Refreshing, catalog.value.reading)
                 assertEquals("confirmed", catalog.value.page?.items?.single()?.id)
-                assertNull(catalog.value.failedRead)
-                assertNull(catalog.value.refreshFailure)
+                assertAllNull(catalog.value.failedRead, catalog.value.refreshFailure)
                 assertTrue(failures.isEmpty())
 
                 releaseFollowUp.countDown()
@@ -108,8 +104,8 @@ class ArtifactCatalogRefreshTest {
                     requests.incrementAndGet()
                     started.complete(Unit)
                     check(release.await(8, TimeUnit.SECONDS))
-                    jsonResponse(singleArtifactCatalogJson("obsolete"))
-                } else jsonResponse(singleArtifactCatalogJson("other"))
+                    singleArtifactCatalogJson("obsolete").toJsonResponse()
+                } else singleArtifactCatalogJson("other").toJsonResponse()
             }
             releaseLatches(release) {
                 changes.emit(change)
@@ -128,8 +124,7 @@ class ArtifactCatalogRefreshTest {
                 runCurrent()
                 val previous = model.observeCatalog(chat).value
                 assertEquals("confirmed", previous.page?.items?.single()?.id)
-                assertNull(previous.reading)
-                assertNull(previous.refreshFailure)
+                assertAllNull(previous.reading, previous.refreshFailure)
                 assertEquals(1, requests.get())
                 assertTrue(api.cancelledRequests.tryReceive().isFailure)
             }
@@ -170,9 +165,7 @@ class ArtifactCatalogRefreshTest {
                 release.countDown()
                 val denied = catalog.first { it.failedRead == ArtifactCatalogFailure.Denied }
                 runCurrent()
-                assertNull(denied.page)
-                assertNull(denied.refreshFailure)
-                assertNull(catalog.value.reading)
+                assertAllNull(denied.page, denied.refreshFailure, catalog.value.reading)
                 assertEquals(1, requests.get())
                 assertTrue(api.cancelledRequests.tryReceive().isFailure)
                 if (status == 401) {
@@ -211,8 +204,7 @@ class ArtifactCatalogRefreshTest {
     fun aNewWorkspaceCursorRetiresTheFailedPage() =
         refreshAfterFailedAppend(ArtifactQuery(), firstPage("changed")) { state ->
             assertEquals("changed", state.page?.nextCursor)
-            assertNull(state.failedRead)
-            assertNull(state.refreshFailure)
+            assertAllNull(state.failedRead, state.refreshFailure)
         }
 
     @Test
@@ -265,10 +257,9 @@ class ArtifactCatalogRefreshTest {
         }
 
     private fun firstPage(cursor: String) =
-        jsonResponse(
-            singleArtifactCatalogJson("confirmed")
-                .replace(""""nextCursor":null""", """"nextCursor":"$cursor""""),
-        )
+        singleArtifactCatalogJson("confirmed")
+            .replace(""""nextCursor":null""", """"nextCursor":"$cursor"""")
+            .toJsonResponse()
 
     private fun withConfirmedCatalog(
         query: ArtifactQuery,

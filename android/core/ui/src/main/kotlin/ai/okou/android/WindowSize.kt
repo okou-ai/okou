@@ -4,6 +4,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+
+val ChatPaneBottomInset = 16.dp
 
 fun isShortWindowHeight(heightDp: Int): Boolean = heightDp < 480
 

@@ -165,6 +165,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.ImagePreviewMode]: {
+    maintainer: "ming@okou.ai",
+    description:
+      "Open chat images in a dialog or the sidebar and remember the last view.",
+    enabled: false,
+    enabledUserHashes: ["3723789b"],
+  },
   [FeatureSwitchKey.ChatRunActivity]: {
     maintainer: "ethan@okou.ai",
     description:
@@ -196,6 +203,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "bingjie@okou.ai",
     description: "Send committed template usage to PostHog.",
     enabled: true,
+  },
+  [FeatureSwitchKey.DesktopOnboarding]: {
+    maintainer: "lancy@okou.ai",
+    description:
+      "Connect a subscription and open a local project during Mac setup.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.DesktopComputers]: {
     maintainer: "lancy@okou.ai",
