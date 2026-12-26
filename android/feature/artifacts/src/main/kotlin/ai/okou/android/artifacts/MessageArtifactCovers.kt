@@ -95,8 +95,10 @@ internal constructor(
         val artifactId: String?,
     )
 
+    private class ActiveRead(val job: Job, var artifactId: String? = null)
+
     private val slots = linkedMapOf<MessageCoverRequest, MutableStateFlow<Entry?>>()
-    private val reads = mutableMapOf<MessageCoverRequest, Job>()
+    private val reads = mutableMapOf<MessageCoverRequest, ActiveRead>()
     private val revoked = MutableStateFlow<Map<String, MessageCoverStatus>>(emptyMap())
     private val entryChanges = MutableStateFlow(0L)
 
@@ -143,7 +145,7 @@ internal constructor(
                         if (
                             slot.value == null &&
                                 slot.subscriptionCount.value == 0 &&
-                                reads[request]?.isActive != true
+                                reads[request]?.job?.isActive != true
                         ) {
                             slots.remove(request, slot)
                         }
@@ -166,11 +168,11 @@ internal constructor(
     }
 
     internal fun revokeArtifact(artifactId: String, problem: ArtifactProblem?) {
-        val matched = slots.entries.filter { it.value.value?.artifactId == artifactId }
+        val matched = requestsForArtifacts(setOf(artifactId))
         if (matched.isEmpty()) return
         val status = problem.toCoverRevokeStatus()
-        val sources = matched.mapTo(mutableSetOf()) { canonicalSource(it.key.link) }
-        val inlineSources = matched.mapNotNullTo(mutableSetOf()) { inlineRevokeSource(it.key.link) }
+        val sources = matched.mapTo(mutableSetOf()) { canonicalSource(it.link) }
+        val inlineSources = matched.mapNotNullTo(mutableSetOf()) { inlineRevokeSource(it.link) }
         sources.forEach { revokeCanonical(it, status) }
         inlineSources.forEach(onRevoked)
     }
@@ -185,11 +187,9 @@ internal constructor(
         canonicalLinks: Set<String> = emptySet(),
     ) {
         if (artifactIds.isEmpty() && canonicalLinks.isEmpty()) return
-        val links = canonicalLinks.mapTo(mutableSetOf(), ::canonicalSource)
-        val sources =
-            slots.entries
-                .filter { it.value.value?.artifactId in artifactIds }
-                .mapTo(mutableSetOf()) { canonicalSource(it.key.link) } + links
+        val sources = mutableSetOf<String>()
+        canonicalLinks.mapTo(sources, ::canonicalSource)
+        requestsForArtifacts(artifactIds).mapTo(sources) { canonicalSource(it.link) }
         if (sources.isEmpty()) return
         val matching = (slots.keys + reads.keys).filter { canonicalSource(it.link) in sources }
         if (revoked.value.isNotEmpty()) {
@@ -200,6 +200,18 @@ internal constructor(
             }
         }
         refresh(matching, discard = true, discardInactive = true)
+    }
+
+    private fun requestsForArtifacts(artifactIds: Set<String>): Set<MessageCoverRequest> {
+        if (artifactIds.isEmpty()) return emptySet()
+        return buildSet {
+            for ((request, slot) in slots) {
+                if (slot.value?.artifactId in artifactIds) add(request)
+            }
+            for ((request, read) in reads) {
+                if (read.artifactId in artifactIds) add(request)
+            }
+        }
     }
 
     /** Reads visible cards again; [discard] first drops what they show, as after losing access. */
@@ -258,7 +270,7 @@ internal constructor(
         if (requests.isEmpty()) return
         var changed = false
         for (request in requests) {
-            reads.remove(request)?.cancel()
+            reads.remove(request)?.job?.cancel()
             val slot = slots[request] ?: continue
             val revokedStatus = revoked.value[canonicalSource(request.link)]
             if (discard) {
@@ -303,26 +315,26 @@ internal constructor(
     }
 
     private fun start(request: MessageCoverRequest) {
-        if (reads[request]?.isActive == true) return
+        if (reads[request]?.job?.isActive == true) return
         val source = canonicalSource(request.link)
+        lateinit var read: ActiveRead
         val job =
             scope.launch(start = CoroutineStart.LAZY) {
-                val current = currentCoroutineContext()[Job]
                 try {
                     val previous = slots[request]?.value
                     val authorized =
                         try {
-                            authorize(request)
+                            authorize(request, read)
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (error: Exception) {
                             currentCoroutineContext().ensureActive()
-                            if (reads[request] !== current) return@launch
+                            if (reads[request] !== read) return@launch
                             handleOriginalFailure(request, source, error, previous)
                             return@launch
                         }
                     currentCoroutineContext().ensureActive()
-                    if (reads[request] !== current) return@launch
+                    if (reads[request] !== read) return@launch
                     reconcileAuthorized(request, source)
                     inlineRevokeSource(request.link)?.let(onAuthorized)
                     val entry =
@@ -345,7 +357,7 @@ internal constructor(
                                 throw cancelled
                             } catch (error: Exception) {
                                 currentCoroutineContext().ensureActive()
-                                if (reads[request] !== current) return@launch
+                                if (reads[request] !== read) return@launch
                                 handleThumbnailFailure(
                                     request,
                                     source,
@@ -358,18 +370,21 @@ internal constructor(
                             Entry(authorized.known, artifactId = authorized.artifactId)
                         }
                     currentCoroutineContext().ensureActive()
-                    if (reads[request] !== current) return@launch
+                    if (reads[request] !== read) return@launch
                     put(request, entry)
                 } finally {
-                    if (reads[request] === current) reads.remove(request)
+                    if (reads[request] === read) reads.remove(request)
                 }
             }
-        reads[request] = job
+        read = ActiveRead(job)
+        reads[request] = read
         job.start()
     }
 
-    private suspend fun authorize(request: MessageCoverRequest): AuthorizedCover {
+    private suspend fun authorize(request: MessageCoverRequest, read: ActiveRead): AuthorizedCover {
         val info = service.info(request.link)
+        currentCoroutineContext().ensureActive()
+        if (reads[request] === read) read.artifactId = info.artifactId
         val file = info.resource as? ArtifactResource.File
         val known =
             MessageArtifactCover(
@@ -472,7 +487,7 @@ internal constructor(
         val revokedEntry = Entry(MessageArtifactCover(status))
         reads.keys
             .filter { canonicalSource(it.link) == source }
-            .forEach { reads.remove(it)?.cancel() }
+            .forEach { reads.remove(it)?.job?.cancel() }
         for ((request, slot) in slots) {
             if (canonicalSource(request.link) == source) slot.value = revokedEntry
         }
@@ -542,10 +557,12 @@ internal constructor(
     }
 
     private fun trim() {
-        val iterator = slots.values.iterator()
+        val iterator = slots.entries.iterator()
         while (slots.size > MaxRecentCovers && iterator.hasNext()) {
-            val slot = iterator.next()
-            if (slot.subscriptionCount.value == 0) iterator.remove()
+            val (request, slot) = iterator.next()
+            if (slot.subscriptionCount.value == 0 && reads[request]?.job?.isActive != true) {
+                iterator.remove()
+            }
         }
     }
 
