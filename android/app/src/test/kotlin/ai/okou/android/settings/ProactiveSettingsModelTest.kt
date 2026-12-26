@@ -612,6 +612,61 @@ class ForYouSourceSettingsTest {
         }
     }
 
+    @Test
+    fun aForbiddenSaveDropsTheRefreshQueuedDuringTheWrite() =
+        withProactive({ sourceWriteStatus = 403 }) { api, fixture ->
+            val offers = coroutineScope {
+                val model = proactiveModel(api, scope = this)
+                val row = model[Setting.Offers]
+                row.show()
+                row.awaitConfirmed(true)
+                withGate(
+                    attach = { gate -> fixture.beforeSourceWriteResponse = { gate.block() } },
+                ) { gate ->
+                    row.choose(false)
+                    gate.awaitStarted()
+                    model.refresh()
+                }
+                row
+            }
+            assertNull(offers.state.value.confirmed)
+            assertFalse(offers.state.value.canChoose)
+            assertEquals(listOf(Setting.Offers to false), fixture.writes)
+            assertEquals(listOf("feed-sources"), fixture.reads)
+        }
+
+    @Test
+    fun aDeniedSaveKeepsOnlyTheRefreshStillNeededByAnotherRow() {
+        for (shared in listOf(false, true)) {
+            withProactive({ sourceWriteStatus = 404 }) { api, fixture ->
+                val model = coroutineScope {
+                    val model = proactiveModel(api, scope = this)
+                    val offers = model[Setting.Offers]
+                    offers.show()
+                    offers.awaitConfirmed(true)
+                    if (shared) {
+                        model[Setting.WhatsNew].show()
+                        model[Setting.WhatsNew].awaitConfirmed(true)
+                    }
+                    withGate(
+                        attach = { gate -> fixture.beforeSourcesReadResponse = gate::block },
+                    ) { gate ->
+                        model.refresh()
+                        gate.awaitStarted()
+                        fixture.whatsNew = false
+                        model.refresh()
+                        offers.choose(false)
+                        val _ = offers.state.first { it.choice == null }
+                    }
+                    model
+                }
+                assertNull(model[Setting.Offers].state.value.confirmed)
+                if (shared) assertEquals(false, model[Setting.WhatsNew].state.value.enabled)
+                assertEquals(if (shared) 3 else 2, fixture.reads.count { it == "feed-sources" })
+            }
+        }
+    }
+
     private fun withRateLimitedSources(
         exercise:
             suspend TestScope.(ChatListApiFixture, ProactiveSettingsModel) -> ProactiveSettingOwner,

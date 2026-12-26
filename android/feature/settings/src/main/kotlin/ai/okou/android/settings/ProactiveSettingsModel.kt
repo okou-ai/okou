@@ -7,7 +7,6 @@ import ai.okou.android.api.CoalescedWriteAttempt
 import ai.okou.android.api.attemptCoalescedWrite
 import ai.okou.android.api.definitivelyRejectedWrite
 import ai.okou.android.api.generated.settings.ForYouSources
-import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.isAuthorizationLostOrNotFound
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.auth.WorkspaceIdentity
@@ -76,10 +75,14 @@ class ProactiveSettingsModel(
                 scope,
                 readPreference = { service.read(setting) { feedSources.read(setting) } },
                 writePreference = { enabled ->
+                    var denied = false
                     try {
                         service.update(setting, enabled)
+                    } catch (error: ApiFailure) {
+                        denied = error.isAuthorizationLostOrNotFound()
+                        throw error
                     } finally {
-                        if (setting.writesFeedSources) feedSources.invalidate(setting)
+                        if (setting.writesFeedSources) feedSources.invalidate(setting, denied)
                     }
                 },
                 identity,
@@ -163,10 +166,11 @@ private class ProactiveFeedSourcesRead(
         if (!reader.pending) current?.result?.complete(sources)
     }
 
-    fun invalidate(setting: ProactiveSetting) {
+    fun invalidate(setting: ProactiveSetting, denied: Boolean) {
         val snapshot = current ?: return
         snapshot.invalidated = true
         snapshot.consumers.remove(setting)
+        if (denied && snapshot.consumers.isEmpty()) cancel()
     }
 
     fun covers(setting: ProactiveSetting) =
@@ -368,13 +372,13 @@ class ProactiveSettingOwner(
             CoalescedWriteAttempt.Superseded -> WriteOutcome.NotApplied
             is CoalescedWriteAttempt.Rejected -> {
                 val http = attempt.error as? ApiFailure.Http
-                if (attempt.error.isAccessDeniedFailure()) {
+                if (attempt.error.isAuthorizationLostOrNotFound()) {
+                    refreshAfterWrite = false
                     discardConfirmation()
-                }
-                resolve(sent, mutable.value.confirmed, rejected = true)
-                if (http?.code == "MORNING_BRIEF_MISSING_TIMEZONE") {
+                } else if (http?.code == "MORNING_BRIEF_MISSING_TIMEZONE") {
                     refreshAfterWrite = true
                 }
+                resolve(sent, mutable.value.confirmed, rejected = true)
                 WriteOutcome.NotApplied
             }
             is CoalescedWriteAttempt.Unresolved -> {
