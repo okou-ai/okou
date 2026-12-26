@@ -655,7 +655,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             read4Gate.started.await()
             assertEquals(4, accountReads)
 
-            m.reset(Acct.primaryAccount)
+            m.reset(m.accts.value.orEmpty().single { it.id == Acct.primaryAccount })
             resetGate.started.await()
             assertEquals(setOf(Acct.primaryAccount), m.ui.resetting)
             assertEquals(4, accountReads)
@@ -684,6 +684,59 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
     ): WorkspaceSession =
         object : WorkspaceSession by service {
             override suspend fun recoverySubscriptions() = read()
+        }
+
+    @Test
+    fun resetRejectsStaleClicksAfterAccountRefreshAndAcceptsMatchingUnnamedAccount() =
+        withSettingsApi({ resetCreditsByAccount[Acct.primaryAccount] = 2L }) { api, fixture ->
+            val original =
+                api.service.recoverySubscriptions().subscriptions.single {
+                    it.id == Acct.primaryAccount
+                }
+            val unnamed = original.copy(accountEmail = null)
+            val workspace = unnamed.copy(workspaceName = "Personal")
+            var accounts = listOf(original)
+            val service = api.withAccountReads { ModelAccountSubscriptions(accounts) }
+            val model = realtimeSettings(api, service, invalidations)
+            showAndRun(model, Dest.ModelAccounts)
+
+            suspend fun refresh(next: ModelAccountSubscription?) {
+                accounts = listOfNotNull(next)
+                invalidate(invalidations, billing)
+                assertEquals(accounts, model.accts.value)
+            }
+
+            suspend fun rejectStaleClickAfter(next: ModelAccountSubscription?) {
+                val reviewed = model.accts.value.orEmpty().single()
+                refresh(next)
+                // The model has published the refresh before the old dialog handles the click.
+                runStep { model.reset(reviewed) }
+                assertTrue(model.ui.resetting.isEmpty())
+            }
+
+            rejectStaleClickAfter(original.copy(accountEmail = "changed@example.test"))
+            rejectStaleClickAfter(unnamed)
+            rejectStaleClickAfter(workspace)
+            val renamed = workspace.copy(workspaceName = "Work")
+            rejectStaleClickAfter(renamed)
+            rejectStaleClickAfter(renamed.copy(id = Acct.alternateAccount))
+            rejectStaleClickAfter(null)
+            refresh(original)
+            rejectStaleClickAfter(original.copy(needsReconnect = true))
+            assertTrue(fixture.resetRequests.isEmpty())
+
+            refresh(unnamed)
+            val reviewed = model.accts.value.orEmpty().single()
+            fixture.resetCreditsByAccount[original.id] = 1L
+            refresh(unnamed.copy(subscriptionResetCredits = 1L))
+            model.reset(reviewed)
+            // Leave before readback so the model's local debit must use the refreshed balance.
+            model.visible(null)
+            val settled = model.await { it.resetting.isEmpty() }
+            assertTrue(settled.actionFailures.isEmpty())
+            assertEquals(0L, settled.accounts.value.orEmpty().single().subscriptionResetCredits)
+            assertEquals(listOf(original.id), fixture.resetRequests.map { it.first })
+            assertEquals(0L, fixture.resetCreditsByAccount[original.id])
         }
 
     private suspend fun TestScope.assertCached(

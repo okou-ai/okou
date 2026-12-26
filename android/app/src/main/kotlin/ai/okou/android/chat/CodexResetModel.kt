@@ -285,9 +285,6 @@ internal fun SubscriptionItem.canReset(): Boolean = isCodex && availableResetCre
 internal val SubscriptionItem.isCodex: Boolean
     get() = type == ModelAccountType.CODEX_OAUTH_TOKEN
 
-internal fun SubscriptionItem.matchesReviewedAccount(other: SubscriptionItem): Boolean =
-    id == other.id && visibleName == other.visibleName
-
 private fun ApiFailure.isConfirmedRemoval(): Boolean =
     this is ApiFailure.Http && (status == 404 || status == 410)
 

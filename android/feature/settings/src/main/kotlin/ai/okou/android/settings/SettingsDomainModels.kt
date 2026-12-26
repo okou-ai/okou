@@ -201,6 +201,9 @@ data class ModelAccountSubscription(
     val visibleName: String?
         get() =
             accountEmail?.takeIf(String::isNotBlank) ?: workspaceName?.takeIf(String::isNotBlank)
+
+    fun matchesReviewedAccount(reviewed: ModelAccountSubscription): Boolean =
+        id == reviewed.id && visibleName == reviewed.visibleName
 }
 
 data class ModelAccountSubscriptions(val subscriptions: List<ModelAccountSubscription>)

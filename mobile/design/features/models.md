@@ -182,7 +182,12 @@ provider mark (`OpenAI`, `Anthropic`, `Google`).
     a `TextButton` `Reset usage` row (usable on both active and standby accounts
     without switching; disabled `Resetting…` in the measured slot; no redundant
     success Snackbar; moves focus to the account row if consuming the last
-    credit collapses the block).
+    credit collapses the block). Bind confirmation to the account ID and
+    displayed name, including the absence of a name. Dismiss the dialog and
+    require fresh confirmation if either changes or the account becomes
+    unavailable or ineligible. Recheck both identity and eligibility on submit.
+    A change in the number of remaining credits alone updates the count while
+    the account stays eligible.
 - **iOS:**
   - **Provider headings & cards:** Uses `ChatGPT / Codex`, `Claude Code`, and
     `Google AI` headers, showing the provider header only on the first card of
@@ -261,8 +266,9 @@ row, and focus `Subscriptions`). iOS Settings does not currently ship this page.
   `Usage unavailable`, last observation time, authorization expiry/restart flows,
   disconnect confirmation, and idempotent Codex usage reset confirmation.
 - On Android: verify Subscriptions switching spinner, hidden-identity TalkBack
-  labels, 10-account limit state, Google AI redirect-URL flow, reset expiry
-  `Error` highlight at `<= 24h`, and Model usage chart scrubbing/keyboard
+  labels, 10-account limit state, Google AI redirect-URL flow, fresh reset
+  confirmation after an account name change, reset expiry `Error` highlight
+  at `<= 24h`, and Model usage chart scrubbing/keyboard
   selection, `By model` highlight toggle, pause/return Snackbar clearing, empty
   states, and `320dp` / `200%` layout.
 - On iOS: verify composer model-mark icon and attention badge, half-to-full

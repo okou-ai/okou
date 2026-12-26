@@ -79,7 +79,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -733,25 +732,23 @@ fun ModelAccounts(
     disconnectAccount: (String) -> Unit = {},
     actionsEnabled: Boolean = true,
     waitingForWorkspace: Boolean = false,
-    resetAccount: (String) -> Unit = {},
+    resetAccount: (ModelAccountSubscription) -> Unit = {},
     nowMillis: () -> Long = System::currentTimeMillis,
 ) {
     val accounts = state.accounts.value
     val accountActionsEnabled =
         actionsEnabled && state.switching.isEmpty() && state.resetting.isEmpty()
-    var confirmResetAccountId by remember { mutableStateOf<String?>(null) }
+    var resetTarget by remember { mutableStateOf<ModelAccountSubscription?>(null) }
     var pendingResetFocusAccountId by remember { mutableStateOf<String?>(null) }
-    val confirmResetAccount = accounts?.find { it.id == confirmResetAccountId }
-    val confirmResetCredits = confirmResetAccount?.availableResetCredits()
-    LaunchedEffect(confirmResetAccountId, confirmResetCredits != null) {
-        if (confirmResetAccountId != null && confirmResetCredits == null) {
-            confirmResetAccountId = null
-        }
+    val reviewedReset = resetTarget
+    val confirmResetAccount = reviewedReset?.let { reviewed ->
+        accounts?.find { it.matchesReviewedAccount(reviewed) }
     }
-    if (confirmResetAccount != null && confirmResetCredits != null) {
+    val confirmResetCredits = confirmResetAccount?.availableResetCredits()
+    if (reviewedReset != null && confirmResetAccount != null && confirmResetCredits != null) {
         val provider = confirmResetAccount.provider
         val accountName =
-            confirmResetAccount.visibleName
+            reviewedReset.visibleName
                 ?: provider?.let { stringResource(it.title) }
                 ?: stringResource(R.string.settings_model_accounts)
         val locale = LocalLocale.current.platformLocale
@@ -764,16 +761,17 @@ fun ModelAccounts(
         OkouConfirmationDialog(
             title = stringResource(R.string.settings_account_reset_title),
             confirm = stringResource(R.string.settings_account_reset_action),
-            onDismiss = { confirmResetAccountId = null },
+            onDismiss = { resetTarget = null },
             onConfirm = {
-                val id = confirmResetAccount.id
-                confirmResetAccountId = null
-                resetAccount(id)
+                resetTarget = null
+                resetAccount(reviewedReset)
             },
             confirmEnabled = !resetBusy,
         ) {
             Text(stringResource(R.string.settings_account_reset_confirm, accountName, remaining))
         }
+    } else if (reviewedReset != null) {
+        SideEffect { resetTarget = null }
     }
     if (accounts?.isEmpty() == true) {
         ContentEmpty(
@@ -842,7 +840,7 @@ fun ModelAccounts(
                                             switch == account.id,
                                             switch != null,
                                             account.id in state.resetting,
-                                            confirmResetAccountId == account.id &&
+                                            confirmResetAccount?.id == account.id &&
                                                 confirmResetCredits != null,
                                             pendingResetFocusAccountId == account.id,
                                             actionsEnabled,
@@ -851,7 +849,7 @@ fun ModelAccounts(
                                             { connectAccount(provider, account.id) },
                                             { disconnectAccount(account.id) },
                                             { restoreFocus ->
-                                                confirmResetAccountId = account.id
+                                                resetTarget = account
                                                 pendingResetFocusAccountId =
                                                     account.id.takeIf { restoreFocus }
                                             },
