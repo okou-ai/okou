@@ -39,16 +39,19 @@ fun ProjectCreationHost(
     val editor = names?.projectCreation
     val keyboard = LocalSoftwareKeyboardController.current
     if (editor != null) {
+        val source = if (editor.needsComputers) computers() else null
         CreateProjectDialog(
             editor,
             creation?.takeIf { it.fromThreadId == editor.fromThreadId }?.phase,
             canSubmit = workspaceReady && chats != null,
-            computers = if (editor.needsComputers) computers() else null,
+            computers = source,
             sourceTitle =
                 editor.fromThreadId?.let { id ->
                     listState.value.threads.firstOrNull { it.id == id }?.title
                 },
-            create = { name -> chats?.createProject(name, editor.fromThreadId, editor.folder) },
+            create = { name ->
+                chats?.createProject(name, editor.fromThreadId, editor.folder, source?.retry)
+            },
             dismiss = { names.dismissProjectCreation(editor, chats) },
         )
     }

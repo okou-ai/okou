@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue as IndicatorValue
+import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -591,6 +592,75 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
                 "Field notes" to ProjectFolder("studio", "/home/Atlas", "/home", "Studio"),
                 selected,
             )
+        }
+    }
+
+    @Test
+    fun aShareRevokedDuringCreationHidesThePathAndKeepsTheName() {
+        val store = ViewModelStore()
+        try {
+            val service =
+                FakeChatListService().apply {
+                    createProjectWrite = { throw httpError(404) }
+                }
+            val chats = store.testModel {
+                listOnlyModel(
+                    service = service,
+                    cache = InMemoryChatListCache(),
+                    identity =
+                        WorkspaceIdentity(
+                            "https://api.okou.ai/",
+                            "user-a",
+                            "session-a",
+                            "org-a",
+                            "member",
+                        ),
+                    dispatcher = Dispatchers.Unconfined,
+                    readDetail = { null },
+                )
+            }
+            val names = store.testModel { WorkspaceNamePresentation() }
+            names.openProjectCreation(restoreFocus = false)
+            val computer =
+                ProjectComputer(
+                    "host",
+                    "Studio",
+                    true,
+                    false,
+                    ai.okou.android.core.ui.R.drawable.okou_ic_computer,
+                )
+            var devices by mutableStateOf(listOf(computer))
+            compose.setOkouContent {
+                ProjectCreationHost(
+                    chats,
+                    names,
+                    null,
+                    chats.uiState.collectAsState(),
+                    workspaceReady = true,
+                ) {
+                    ProjectComputers(
+                        devices,
+                        failed = false,
+                        denied = false,
+                        retry = { devices = emptyList() },
+                    ) { _, _ ->
+                        FolderRead.Listing("/home/Atlas", "/home", "/home", emptyList(), false)
+                    }
+                }
+            }
+            desc("Project name").performTextReplacement("Field notes")
+            text("Computer folder").performClick()
+            text("Studio").performClick()
+            text("Select “Atlas”").performClick()
+            text("~/Atlas").assertIsDisplayed()
+            text("Create").performClick()
+            text("~/Atlas").assertDoesNotExist()
+            text("Create").assertIsNotEnabled()
+            desc("Clear folder").performClick()
+            desc("Project name").assertTextContains("Field notes")
+            text("Create").assertIsEnabled()
+        } finally {
+            store.clear()
         }
     }
 

@@ -1877,8 +1877,12 @@ class ChatListModel(
             mutable.value.filter == ChatListFilter.Inbox &&
             projectOwner.move(id, up)
 
-    fun createProject(name: String, fromThreadId: String? = null, folder: ProjectFolder? = null) =
-        projectOwner.createProject(name, fromThreadId, folder)
+    fun createProject(
+        name: String,
+        fromThreadId: String? = null,
+        folder: ProjectFolder? = null,
+        refreshComputers: (() -> Unit)? = null,
+    ) = projectOwner.createProject(name, fromThreadId, folder, refreshComputers)
 
     fun dismissProjectCreation() = projectOwner.dismissProjectCreation()
 

@@ -410,7 +410,12 @@ internal class ProjectListOwner(
             candidate
         }
 
-    fun createProject(input: String, fromThreadId: String?, folder: ProjectFolder?) {
+    fun createProject(
+        input: String,
+        fromThreadId: String?,
+        folder: ProjectFolder?,
+        refreshComputers: (() -> Unit)?,
+    ) {
         if (!current()) return
         val phase = state.creation?.phase
         val name = input.trim()
@@ -440,7 +445,7 @@ internal class ProjectListOwner(
                         path = folder?.path,
                     )
                 }
-        submitCreation(request, checking = retry != null)
+        submitCreation(request, retry != null, refreshComputers)
     }
 
     fun dismissProjectCreation() {
@@ -449,7 +454,11 @@ internal class ProjectListOwner(
         state = state.copy(creation = null)
     }
 
-    private fun submitCreation(request: CreateProjectRequest, checking: Boolean) {
+    private fun submitCreation(
+        request: CreateProjectRequest,
+        checking: Boolean,
+        refreshComputers: (() -> Unit)?,
+    ) {
         createRequest = request
         val phase = if (checking) ProjectCreatePhase.Checking else ProjectCreatePhase.Creating
         state =
@@ -509,7 +518,10 @@ internal class ProjectListOwner(
                         if (createRequest !== request) return@launch
                         continue
                     }
-                    if (error !is ApiFailure.Http || error.status != 404) onFailure(error)
+                    if (error is ApiFailure.Http && error.status == 404) {
+                        // A missing source chat and a revoked share both return 404.
+                        if (request.connectionId != null) refreshComputers?.invoke()
+                    } else onFailure(error)
                     requireCurrent()
                     val observed = if (uncertain) observeCreationAfterFailure(request.id) else null
                     if (createRequest !== request) return@launch

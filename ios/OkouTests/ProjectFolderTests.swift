@@ -59,6 +59,39 @@ final class ProjectFolderTests: XCTestCase {
     XCTAssertThrowsError(try ComputerFileSearch.listing(from: Data(response.utf8.dropLast())))
   }
 
+  func testMissingBoundProjectTargetRefreshesTheSelectedComputer() async throws {
+    let host = UUID()
+    let shared = Mutex(true)
+    let fixture = workspaceStoreFixture { request in
+      if matchesChatRequest(request, method: "GET", path: "/api/remote-devices/directory") {
+        guard shared.withLock({ $0 }) else { return .init(body: #"{"devices":[]}"#) }
+        return .init(
+          body: """
+            {"devices":[{"id":"\(host)","displayName":"Studio","sharedWithMe":true,
+            "connections":[{"id":"\(host)","kind":"standalone","displayName":"Studio"}]}]}
+            """)
+      }
+      guard matchesChatRequest(request, method: "POST", path: "/api/projects") else {
+        throw URLError(.unsupportedURL)
+      }
+      shared.withLock { $0 = false }
+      return .init(
+        status: 404, body: #"{"error":{"code":"NOT_FOUND","message":"Project not found"}}"#)
+    }
+    let workspace = fixture.workspace()
+    defer { workspace.close() }
+    let resources = workspace.settingsResources
+    let computers = resources.remoteDevices.computers
+    let before = try await resources.store.get(computers).value
+    XCTAssertEqual(before.shared.first?.computer.connection?.id, host)
+    let folder = try XCTUnwrap(ChatProjectFolder(connectionID: host, path: "/home/Atlas"))
+    let created = await workspace.projects.create(
+      name: "Field notes", fromThreadID: storeThreadID, folder: folder)
+    XCTAssertNil(created)
+    let after = try await resources.store.get(computers).value
+    XCTAssertTrue(after.shared.isEmpty)
+  }
+
   func testAnExplicitRetryUsesTheSameIDOnlyForTheSameConnectionAndPath() async throws {
     let ids = ProjectAttempts()
     let fixture = workspaceStoreFixture { request in

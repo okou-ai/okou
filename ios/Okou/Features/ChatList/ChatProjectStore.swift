@@ -371,7 +371,12 @@ final class ChatProjectStore {
       } catch {
         guard !closed, !Task.isCancelled else { return }
         updateActions { $0.error = error.localizedDescription }
-        blocked = (error as? APIClientError)?.statusCode == 426
+        let status = (error as? APIClientError)?.statusCode
+        blocked = status == 426
+        // A missing source chat and a revoked share both return 404.
+        if status == 404, case .create(_, _, .some) = payload {
+          resources.remoteDevices.refresh()
+        }
         didFail(error)
       }
     }
