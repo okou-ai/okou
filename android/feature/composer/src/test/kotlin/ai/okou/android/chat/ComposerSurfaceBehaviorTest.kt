@@ -143,8 +143,11 @@ internal class ComposerSurfaceBehaviorTest : ActivityFileFixture() {
         val open = cardHeight()
         compose.runWithManualClock {
             onIdle { motion.takeOff(plainText = false, opensConversation = false) }
-            compose.mainClock.advanceTimeUntil(500) { motion.flight == null }
-            nextFrameAndSettle()
+            // Settle each frame so the overlay can start and we stop on the landing itself.
+            repeat(30) {
+                if (motion.flight != null) nextFrameAndSettle()
+            }
+            assertNull(motion.flight)
             assertEquals(48.dp, cardHeight())
             advanceAndSettle(80)
             val midway = cardHeight()
