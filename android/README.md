@@ -214,8 +214,13 @@ and batches, and synchronizes a snapshot with its event pages. Its reader
 only needs the snapshot descriptor, archive and event pages. Core groups events
 by run and derives queue state, read boundaries and follow-up keys from confirmed
 history. Run controls use the same event identities to check interrupt and skip
-requests without building a transcript. The app owns authenticated requests,
-retries, cache commits, read receipts and message presentation.
+requests without building a transcript.
+
+`:feature:conversation` renders messages and uses the read boundary of the
+displayed history to decide when to mark the chat as read. It schedules the
+request and any retries. `:app` connects the conversation to `:feature:chat-list`,
+which submits the write and reconciles the receipt with unread indicators.
+
 The workspace retains the confirmed checkpoint and projected timeline for the
 active conversation and up to three recent inactive conversations. A revisit
 can display that timeline before Room or network work. If a background sync
@@ -1004,20 +1009,26 @@ and any UI hierarchy and emulator diagnostics captured during the run.
 
 ## Components and Authority
 
-- `app`: native Activity, Home/Settings routes, retained presentation owners,
-  confirmed chat-list storage, member preferences and the shared native theme.
-  Plain business logic can stay free of Android UI types without needing a
-  separate Gradle module.
-- `core:chat`: shared Kotlin/JVM logic for chat and project list synchronization
-  and replay. Cache hydration and live refresh use the same validated checkpoints.
-  The in-memory chat list projection reconciles local edits, acknowledged writes
-  and outgoing sends with replayed rows. The history timeline derives chat origin
-  and workflow IDs from confirmed events in server order before grouping by run
-  for display. The app owns navigation, the workspace session, authorization,
-  storage, write requests, retries and UI state.
-- `checks`: test source policies. The embedded Kotlin compiler stays on this
-  module's test classpath.
-- `scripts`: SDK setup, verification, shared-token synchronization and CI selection.
+- `:app` owns the Activity, navigation, workspace session and authorization.
+  It connects feature models, provides authenticated services and stores
+  confirmed chat lists and history in the Room database defined by `:core:database`.
+- `:core:chat` synchronizes and replays chat lists, projects and conversation
+  history on the JVM. Cache hydration and live refresh share validated checkpoints.
+  The list projection reconciles local edits, acknowledged writes and outgoing
+  sends with replayed rows. The timeline derives chat origin and workflow IDs
+  from confirmed events in server order before grouping events by run for display.
+- `:feature:conversation` renders the timeline and schedules automatic mark-read
+  requests.
+- `:feature:chat-list` manages chat and project lists and reconciles read receipts
+  with unread indicators.
+- `:core:ui` defines the shared native theme, `OkouTheme`.
+- `:feature:settings` holds member preference state in `MemberPreferencesModel`.
+- `:checks` enforces test source policies. The embedded Kotlin compiler stays on
+  this module's test classpath.
+- `scripts/` covers SDK setup, verification, shared-token sync and CI selection.
+
+Add modules and shared helpers for actual application boundaries. Plain business
+logic can stay free of Android UI types without needing a separate Gradle module.
 
 [CCState principles on Android](../docs/android/android-ccstate.md) covers
 single sources of truth, derivation, semantic actions and async ownership using
@@ -1033,7 +1044,6 @@ MemberPreferencesModelTest covers shared display mode, confirmed and pending
 selections, failed saves, retry, readback and retired work. PaletteColorsTest resolves all sixteen
 mode/palette combinations from the generated Material 3 scheme. MainActivityTest also
 exercises pre-Android13 app-language changes through the real Activity.
-Add modules and shared helpers for actual application boundaries.
 SessionModelTest holds workspace responses to exercise preference restoration,
 confirmed persistence and account and workspace isolation. PendingWorkspaceRootTest
 holds access, workspace metadata and chat sync to verify the first display with
