@@ -98,6 +98,8 @@ import java.text.NumberFormat
 const val PreviewAspectRatio = 16f / 9f
 
 internal val LocalReadingScroll = compositionLocalOf<ScrollState?> { null }
+internal val ReadingTopPadding = 16.dp
+internal val ReadingBottomPadding = 24.dp
 
 @Composable
 fun ArtifactReadingPreviewFrame(
@@ -109,6 +111,7 @@ fun ArtifactReadingPreviewFrame(
     opening: Boolean = false,
     scrollState: ScrollState = rememberScrollState(),
     scrollEnabled: Boolean = true,
+    archiveDirectory: Boolean = false,
     htmlViewport: ConversationHtmlViewport? = null,
     structured: ArtifactStructuredText? = null,
     active: Boolean = true,
@@ -137,18 +140,23 @@ fun ArtifactReadingPreviewFrame(
                 active,
                 scrollState,
             ) { reading ->
+                val frame = reading.widthIn(max = 768.dp).fillMaxWidth()
+                // Archive rows own the vertical viewport and scroll their insets with the list.
                 Column(
-                    reading
-                        .widthIn(max = 768.dp)
-                        .fillMaxWidth()
-                        .then(if (scrollEnabled) Modifier.verticalScroll(scrollState) else Modifier)
-                        .pageBottomInset()
-                        .padding(
-                            start = horizontalInset,
-                            end = horizontalInset,
-                            top = 16.dp,
-                            bottom = 24.dp + LocalViewerCountHeight.current,
-                        ),
+                    if (archiveDirectory) frame.padding(horizontal = horizontalInset)
+                    else
+                        frame
+                            .then(
+                                if (scrollEnabled) Modifier.verticalScroll(scrollState)
+                                else Modifier,
+                            )
+                            .pageBottomInset()
+                            .padding(
+                                start = horizontalInset,
+                                end = horizontalInset,
+                                top = ReadingTopPadding,
+                                bottom = ReadingBottomPadding + LocalViewerCountHeight.current,
+                            ),
                     verticalArrangement = Arrangement.spacedBy(OkouSpace.sm),
                     content = content,
                 )
@@ -194,6 +202,7 @@ fun ArtifactPreview(
     // Keep a saved offset until the page has a reading range again.
     val atTop by remember(position) { derivedStateOf { position.value == 0 } }
     val scrollEnabled = preview?.content != null || preview?.problem != null || atTop
+    val archiveDirectory = preview?.content is ArtifactContent.Zip
     val htmlPreviewHost = LocalMarkdownHtmlPreview.current
     val latestPaging = rememberUpdatedState(paging)
     val hasHtmlPreviews =
@@ -223,6 +232,7 @@ fun ArtifactPreview(
                 .focusGroup(),
         scrollState = position,
         scrollEnabled = scrollEnabled,
+        archiveDirectory = archiveDirectory,
         structured = (preview?.content as? ArtifactContent.Text)?.structured,
         active = active,
         htmlViewport = htmlViewport,
@@ -246,14 +256,14 @@ fun ArtifactPreview(
             find = find,
             textSelectionModifier = textSelectionModifier,
         )
-        if (preview?.hasReadableContent == true) {
+        if (!archiveDirectory && preview?.hasReadableContent == true) {
             preview.problem?.let { PreviewFeedback(it.previewLabel()) }
         }
     }
 }
 
 @Composable
-private fun PreviewFeedback(@StringRes label: Int, modifier: Modifier = Modifier) {
+internal fun PreviewFeedback(@StringRes label: Int, modifier: Modifier = Modifier) {
     Text(
         stringResource(label),
         modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -350,6 +360,7 @@ private fun PreviewContent(
                 content = content,
                 active = active,
                 modifier = surface,
+                archiveProblem = problem,
                 onOpenEntry = { archive, index ->
                     onOpenZipEntry?.invoke(archiveName, archive.index, index)
                 },
@@ -467,6 +478,7 @@ fun FilePreviewBody(
     openWithEnabled: Boolean,
     modifier: Modifier = Modifier,
     @StringRes unsafeLabel: Int = R.string.artifact_zip_invalid,
+    archiveProblem: ArtifactProblem? = null,
 ) {
     val settled = LocalPagerSettled.current
     val status =
@@ -474,6 +486,7 @@ fun FilePreviewBody(
             is ArtifactContent.Zip -> {
                 ArtifactZipArchiveBody(
                     index = content.index,
+                    problem = archiveProblem,
                     active = active,
                     onOpenEntry = { if (settled) onOpenEntry(content, it) },
                     modifier = modifier,

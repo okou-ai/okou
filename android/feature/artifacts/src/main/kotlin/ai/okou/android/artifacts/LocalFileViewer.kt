@@ -746,6 +746,7 @@ private fun LocalInspectedFilePage(
         opening = chrome.opening,
         shareSnackbar = chrome.shareSnackbar,
         modifier = modifier,
+        archiveDirectory = inspection is ArtifactContent.Zip,
     ) {
         val surface = Modifier.fillMaxWidth().testTag("artifact_preview_surface")
         when {

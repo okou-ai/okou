@@ -401,6 +401,7 @@ private fun ZipEntryReadingPage(
         opening = opening,
         shareSnackbar = shareSnackbar,
         scrollState = scrollState,
+        archiveDirectory = inspection is ArtifactContent.Zip,
         modifier = modifier,
     ) {
         val surface = Modifier.fillMaxWidth().testTag("artifact_preview_surface")

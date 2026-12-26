@@ -252,7 +252,10 @@ entry search.
     (`16dp` `folder` glyph in `QuietMark` + relative path section heading in
     `15sp` medium `OnSurface` + segmented file group). Archive rows show a muted
     `20dp` kind glyph in the `28dp` leading slot, the `17sp` name (two lines)
-    over a muted `13sp` size, and a muted `16dp` chevron.
+    over a muted `13sp` size, and a muted `16dp` chevron. The summary, notices,
+    headings, and files scroll together. Opening a directory or filtering it
+    renders only the viewport and nearby rows. Find and entry paging still
+    cover the complete archive.
   - **Recursive entry browsing:** Tapping any settled entry opens a nested
     continuous viewer sequence (the bar names the entry, reusing standard
     viewers and wide-pane expand/collapse). Entry overflow offers `Find` and
