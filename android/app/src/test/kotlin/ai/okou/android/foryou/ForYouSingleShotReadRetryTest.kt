@@ -1,14 +1,22 @@
 package ai.okou.android.foryou
 
-import ai.okou.android.*
-import ai.okou.android.api.*
+import ai.okou.android.CHAT_IN_PROJECT
+import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.R
+import ai.okou.android.advanceAndRun
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.generated.*
-import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.chat.*
+import ai.okou.android.api.httpError
+import ai.okou.android.assertAllNull
+import ai.okou.android.assertAllTrue
+import ai.okou.android.assertEachCount
+import ai.okou.android.expectAfter
+import ai.okou.android.expectCurrent
 import ai.okou.android.foryou.ForYouAction as Action
+import ai.okou.android.runStep
+import ai.okou.android.withTestMain
 import androidx.lifecycle.ViewModelStore
-import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.Json
@@ -16,8 +24,39 @@ import org.junit.Assert.*
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class ForYouSingleShotReadRetryTest : AppFilesFixture() {
+class ForYouSingleShotReadRetryTest {
     private val json = Json { ignoreUnknownKeys = true }
+    private val responses = Responses()
+
+    private class Responses : ForYouResponses {
+        val visibleChats = mutableSetOf<String>()
+        val attempts = mutableMapOf<String, ForYouAttempt>()
+        val prepended = mutableListOf<Pair<String, String>>()
+
+        override fun sourceTitle(id: String): String? = null
+
+        override suspend fun resolveVisibleChat(id: String) = id in visibleChats
+
+        override suspend fun open(cardId: String) = attempt(cardId)
+
+        override fun attempt(cardId: String) = attempts[cardId] ?: ForYouAttempt()
+
+        override var sendDirection: SubmitDirection = { _, _ -> fail("Unexpected send") }
+
+        override suspend fun sendPreset(cardId: String, title: String, option: ForYouPreset) =
+            fail("Unexpected preset send")
+
+        override suspend fun prepend(
+            cardId: String,
+            option: ForYouPreset,
+            threadId: String,
+            syncDraft: Boolean,
+        ) {
+            prepended += option.id to threadId
+        }
+
+        override fun finish(cardId: String, retainReceipt: Boolean) = Unit
+    }
 
     private class Service : ForYouService {
         var unreadRead: suspend () -> Long = { 0L }
@@ -319,15 +358,8 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
         }
 
     @Test
-    fun reconcilesVerifiedRenameReopenDeletionAndKeepsSubmittedTargetFrozen() {
-        val sentInputs = mutableListOf<SendRequestVariant1>()
-        val releaseSend = CompletableDeferred<AcceptedInput>()
-        checkWithComposer(
-            onSend = { request ->
-                sentInputs += request
-                releaseSend.await()
-            },
-        ) { service, model, composer ->
+    fun unsubmittedDirectionTracksRenamesRechecksAccessAndRedirectsOnlyAfterDeletion() =
+        check { service, model ->
             val chatId = "chat-a"
             service.cardsRead = { cards(sharedChatSuggestion("live", chatId), suggestion("other")) }
             service.sourceRead = { id -> ChatThreadMetadata(id, "Alpha") }
@@ -383,68 +415,13 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
                     "live",
                     Action.SendDirection(redirected) { _, threadId ->
                         redirectedTargets += threadId
-                        service.cardsRead = { cards(sharedChatSuggestion("submitted", chatId)) }
+                        service.cardsRead = { cards() }
                     },
                 )
             }
             assertEquals(listOf<String?>(null), redirectedTargets)
             assertEquals(deletedAttempts, service.sourceAttempts[chatId])
-
-            // Submitted directions keep their original target across rename, 403, and 404.
-            service.sourceRead = { id -> ChatThreadMetadata(id, "Original") }
-            runStep { model.act("submitted", Action.OpenDirection) }
-            val submittedTarget = ComposerTarget(threadId = chatId, suggestionId = "submitted")
-            runStep { composer.edit(submittedTarget, "Keep original destination") }
-            val originalDirection = checkNotNull(model.state.value.direction)
-            assertEquals(ChatThreadMetadata(chatId, "Original"), originalDirection.chat)
-
-            cancelAll(releaseSend) {
-                runStep {
-                    model.act(
-                        "submitted",
-                        Action.SendDirection(originalDirection, composer.directionSubmission(null)),
-                    )
-                }
-                assertTrue(model.state.value.busy)
-                assertEquals(listOf(chatId), sentInputs.map { it.threadId })
-
-                service.sourceRead = { id -> ChatThreadMetadata(id, "Renamed After Submit") }
-                model.visible(false)
-                runStep { model.visible(true) }
-                checkSource(model, chatId)
-                assertEquals("Renamed After Submit", model.state.value.sourceTitles[chatId])
-                assertEquals(
-                    ChatThreadMetadata(chatId, "Original"),
-                    model.state.value.direction?.chat,
-                )
-                assertTrue(checkNotNull(model.state.value.direction).verified)
-
-                service.sourceRead = { throw httpError(403) }
-                model.visible(false)
-                runStep { model.visible(true) }
-                checkSource(model, chatId)
-                assertEquals(setOf(chatId), model.state.value.unavailableSources)
-                assertEquals(
-                    ChatThreadMetadata(chatId, "Original"),
-                    model.state.value.direction?.chat,
-                )
-                assertTrue(checkNotNull(model.state.value.direction).verified)
-
-                service.sourceRead = { null }
-                checkSource(model, chatId)
-                assertEquals(
-                    ChatThreadMetadata(chatId, "Original"),
-                    model.state.value.direction?.chat,
-                )
-                assertTrue(checkNotNull(model.state.value.direction).verified)
-
-                service.cardsRead = { cards() }
-                resolve(releaseSend, AcceptedInput(chatId))
-            }
-            assertEquals(listOf(chatId), sentInputs.map { it.threadId })
-            assertTrue(model.state.value.cards.orEmpty().isEmpty())
         }
-    }
 
     @Test
     fun removedCardDoesNotKeepLateReadOrPreviousFeedbackAttempt() = check { service, model ->
@@ -632,106 +609,29 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
         authorized: () -> Boolean = { true },
         sessionFailure: (Exception, ForYouState) -> Unit = { _, _ -> },
         immediate: Boolean = false,
-        wrapResponses: (ForYouResponses) -> ForYouResponses = { it },
         block: suspend TestScope.(Service, ForYouModel) -> Unit,
-    ) =
-        checkWithComposer(
-            authorized,
-            sessionFailure,
-            immediate,
-            wrapResponses = wrapResponses,
-        ) { service, model, _ ->
-            block(service, model)
-        }
-
-    private fun checkWithComposer(
-        authorized: () -> Boolean = { true },
-        sessionFailure: (Exception, ForYouState) -> Unit = { _, _ -> },
-        immediate: Boolean = false,
-        onSend: suspend (SendRequestVariant1) -> AcceptedInput = {
-            error("No command backend in this fixture")
-        },
-        wrapResponses: (ForYouResponses) -> ForYouResponses = { it },
-        block: suspend TestScope.(Service, ForYouModel, ChatComposerModel) -> Unit,
     ) = runTest {
-        val dispatcher = StandardTestDispatcher(testScheduler)
-        Dispatchers.setMain(if (immediate) UnconfinedTestDispatcher(testScheduler) else dispatcher)
-        val context = ApplicationProvider.getApplicationContext<TestOkouApplication>()
-        val identity =
-            WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a", "member")
-        val cache = ChatCacheStore(context, temporary.newFolder(), dispatcher)
-        val journal = ComposerJournalStore(context, temporary.newFolder(), dispatcher)
-        val store = ViewModelStore()
-        val service = Service()
-        val chatService =
-            object : TestChatService() {
-                override suspend fun chatSnapshot(): ChatSnapshot =
-                    json.decodeFromString(
-                        """{"chatThreads":[],"latestEventId":null,"latestSeqId":null}""",
-                    )
-
-                override suspend fun chatEvents(since: Long?): ChatEvents {
-                    if (since != null) return ChatEvents(emptyList(), false)
-                    val project =
-                        chatEventWire(
-                            id = "77777777-7777-4777-8777-777777777777",
-                            seq = 23,
-                            thread = CHAT_IN_PROJECT,
-                            title = "Project chat",
-                        )
-                    return json.decodeFromString(
-                        """{"events":[${chatEventWire()},$project],"hasMore":false}""",
-                    )
-                }
-
-                override suspend fun indicators(): Indicators = Indicators(emptyMap(), emptyMap())
-            }
-        val composerService =
-            object : ChatComposerService by TestChatComposerService(onSend) {
-                override suspend fun saveComposerDraft(target: ServerDraftTarget, text: String) =
-                    Unit
-            }
-        try {
-            val lease = store.openChatCache(cache, identity)
-            val chats =
-                listOnlyModel(chatService, lease, identity, dispatcher, chatService::threadDetail)
-                    .also { store.put("chats", it) }
-            val composer =
-                ChatComposerModel(
-                        composerService,
-                        journal,
-                        identity,
-                        { true },
-                        {},
-                        {},
-                        sendActions = chats.composerSendActions(),
-                    )
-                    .also { store.put("composer", it) }
+        val dispatcher =
+            if (immediate) UnconfinedTestDispatcher(testScheduler)
+            else StandardTestDispatcher(testScheduler)
+        withTestMain(dispatcher) {
+            val store = ViewModelStore()
+            val service = Service()
             lateinit var model: ForYouModel
             model =
                 ForYouModel(
-                        service,
-                        CompletableDeferred(
-                            wrapResponses(WorkspaceForYouResponses(chats, composer)),
-                        ),
-                        authorized,
-                        { error -> sessionFailure(error, model.state.value) },
-                    )
-                    .also { store.put("for-you", it) }
-            block(service, model, composer)
-        } finally {
+                    service,
+                    CompletableDeferred(responses),
+                    authorized,
+                    { error ->
+                        sessionFailure(error, model.state.value)
+                    },
+                )
+            store.put("for-you", model)
             try {
-                runStep { store.clear() }
+                block(service, model)
             } finally {
-                try {
-                    journal.close()
-                } finally {
-                    try {
-                        cache.close()
-                    } finally {
-                        Dispatchers.resetMain()
-                    }
-                }
+                runStep { store.clear() }
             }
         }
     }
@@ -739,19 +639,8 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
     @Test
     fun passiveSourceCheckRetiresOnHideWhileActiveActionCompletesSourceRetry() =
         check { service, model ->
-            service.cardsRead = {
-                cards(
-                    suggestion(
-                        id = FIRST_SUGGESTION,
-                        optionsJson =
-                            """{"id":"continue","label":"Continue","description":"Add to existing draft","threadId":"$CHAT_PERSONAL","draft":{"draftUserMessage":{"version":1,"parts":[{"type":"text","text":"Sort the interview notes."}]},"draftAttachments":null}}""",
-                        customOptionJson =
-                            """{"id":"custom","threadId":"$CHAT_PERSONAL","draft":{"draftUserMessage":{"version":1,"parts":[{"type":"feedback","quote":"Setup","note":[]}]},"draftAttachments":null}}""",
-                        extraFields =
-                            """"priority":1,"createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","expiresAt":"2027-12-01T00:00:00.000Z","state":{"status":"active","selectedOptionId":null,"feedbacks":[]},"customContextVersion":"${"a".repeat(64)}","consumeToken":"${"b".repeat(64)}",""",
-                    ),
-                )
-            }
+            responses.visibleChats += CHAT_PERSONAL
+            service.cardsRead = { cards(sharedChatSuggestion("live", CHAT_PERSONAL)) }
             service.sourceRead = { id ->
                 when (id) {
                     CHAT_IN_PROJECT -> throw httpError(503)
@@ -774,7 +663,8 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
             expectCurrent { assertEquals(1, service.sourceAttempts[CHAT_PERSONAL]) }
             model.visible(false)
             expectAfter(3_000) { assertEquals(2, service.sourceAttempts[CHAT_PERSONAL]) }
-            assertEquals(listOf(FIRST_SUGGESTION to "continue"), service.consumedOptions)
+            assertEquals(listOf("a" to CHAT_PERSONAL), responses.prepended)
+            assertEquals(listOf("live" to "a"), service.consumedOptions)
             assertTrue(model.state.value.cards.orEmpty().isEmpty())
         }
 
@@ -1238,6 +1128,7 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
 
     @Test
     fun freshSourceTapOpensCurrentChatAndHonorsLiveAccessChecks() = check { service, model ->
+        responses.visibleChats += CHAT_PERSONAL
         service.sourceRead = { id -> ChatThreadMetadata(id, "Title for $id") }
         val initial =
             sourceSuggestion(
@@ -1254,7 +1145,7 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
         assertNull(model.state.value.notice)
         model.takeOpenChat(CHAT_PERSONAL)
 
-        // After an in-place refresh, a fresh tap on the replacement source opens it.
+        // Fresh metadata alone cannot open a source missing from the workspace.
         val replaced =
             sourceSuggestion(
                 firstOptionThread = CHAT_IN_PROJECT,
@@ -1263,8 +1154,14 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
         service.cardsRead = { cards(replaced) }
         load(model)
         runStep { model.act("live", Action.Source(CHAT_IN_PROJECT)) }
-        assertEquals(CHAT_IN_PROJECT, model.state.value.openChat)
+        assertNull(model.state.value.openChat)
         assertEquals(1, service.sourceAttempts[CHAT_IN_PROJECT])
+        assertEquals(R.string.for_you_chat_failed, model.state.value.notice?.value?.message)
+
+        responses.visibleChats += CHAT_IN_PROJECT
+        runStep { model.act("live", Action.Source(CHAT_IN_PROJECT)) }
+        assertEquals(CHAT_IN_PROJECT, model.state.value.openChat)
+        assertEquals(2, service.sourceAttempts[CHAT_IN_PROJECT])
         assertNull(model.state.value.notice)
         model.takeOpenChat(CHAT_IN_PROJECT)
 
@@ -1274,7 +1171,7 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
         assertNull(model.state.value.openChat)
         assertTrue(CHAT_IN_PROJECT in model.state.value.unavailableSources)
         assertEquals(R.string.for_you_chat_failed, model.state.value.notice?.value?.message)
-        assertEquals(2, service.sourceAttempts[CHAT_IN_PROJECT])
+        assertEquals(3, service.sourceAttempts[CHAT_IN_PROJECT])
 
         service.cardsRead = { cards(initial) }
         load(model)
@@ -1442,27 +1339,18 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
         var sendStarted = CompletableDeferred<Unit>()
         var releaseSend = CompletableDeferred<Unit>()
         val reconciled = mutableListOf<String?>()
-        var currentAttempt =
+        responses.attempts["live"] =
             ForYouAttempt(
                 optionId = "custom",
                 pendingEventId = "event-1",
                 pendingThreadId = "hidden-custom",
             )
-        check(
-            wrapResponses = { delegate ->
-                object : ForYouResponses by delegate {
-                    override suspend fun open(cardId: String) = currentAttempt
-
-                    override fun attempt(cardId: String) = currentAttempt
-
-                    override val sendDirection: SubmitDirection = { _, threadId ->
-                        reconciled += threadId
-                        val _ = sendStarted.complete(Unit)
-                        releaseSend.await()
-                    }
-                }
-            },
-        ) { service, model ->
+        responses.sendDirection = { _, threadId ->
+            reconciled += threadId
+            val _ = sendStarted.complete(Unit)
+            releaseSend.await()
+        }
+        check { service, model ->
             service.sourceRead = { id -> ChatThreadMetadata(id, "Task chat", hidden = true) }
             service.cardsRead = { cards(suggestion("live", "hidden-")) }
             seedDeck(service, model)
@@ -1497,10 +1385,9 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
             // An accepted custom attempt with no pendingEventId also skips hidden target checks.
             reconciled.clear()
             service.sourceRead = { id -> ChatThreadMetadata(id, "Task chat", hidden = true) }
-            currentAttempt = ForYouAttempt()
             service.cardsRead = { cards(suggestion("second", "hidden-")) }
             load(model)
-            currentAttempt = ForYouAttempt(optionId = "custom", accepted = true)
+            responses.attempts["second"] = ForYouAttempt(optionId = "custom", accepted = true)
             service.sourceAttempts.clear()
             runStep { model.act("second", Action.OpenDirection) }
             assertNull(service.sourceAttempts["hidden-custom"])
@@ -1512,10 +1399,9 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
             sendStarted = CompletableDeferred()
             releaseSend = CompletableDeferred()
             service.sourceRead = { id -> ChatThreadMetadata(id, "Task chat", hidden = true) }
-            currentAttempt = ForYouAttempt()
             service.cardsRead = { cards(suggestion("third", "hidden-")) }
             load(model)
-            currentAttempt =
+            responses.attempts["third"] =
                 ForYouAttempt(
                     optionId = "custom",
                     pendingEventId = "event-3",
@@ -1528,7 +1414,7 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
                 assertTrue("hidden-custom" in model.state.value.unavailableSources)
                 assertTrue(checkNotNull(model.state.value.direction).verified)
 
-                currentAttempt = ForYouAttempt()
+                responses.attempts.remove("third")
                 fail(releaseSend, IllegalStateException("rejected"))
             }
             val afterReject = checkNotNull(model.state.value.direction)

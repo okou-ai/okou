@@ -12,7 +12,6 @@ import ai.okou.android.chat.ComposerWorkflowOverlay
 import ai.okou.android.chat.composerDestinationHeadroom
 import ai.okou.android.chat.rememberWorkspaceComposerAttachmentPreviews
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.foryou.ForYouAction
 import ai.okou.android.foryou.ForYouDirection
 import ai.okou.android.foryou.ForYouModel
 import androidx.compose.foundation.layout.padding
@@ -77,13 +76,8 @@ internal fun WorkspaceForYouEditor(
         inputLabel = R.string.for_you_note,
         focusOnOpen = open,
         editAvailable = open && !busy,
-        sendContextVersion = direction.card.contextVersion,
-        submitInPlace = {
-            model.act(
-                direction.cardId,
-                ForYouAction.SendDirection(direction, composer.directionSubmission(it)),
-            )
-        },
+        sendContextVersion = direction.contextVersion,
+        submitInPlace = { model.submitDirection(direction, composer.directionSubmission(it)) },
         compactForIme = compact,
         sendDestination =
             chat?.let {

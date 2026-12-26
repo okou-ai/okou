@@ -1,5 +1,9 @@
 package ai.okou.android.foryou
 
+import ai.okou.android.api.generated.ComposerDraft
+import ai.okou.android.chat.ChatAttachmentReference
+import kotlinx.serialization.json.JsonObject
+
 internal data class ForYouAttempt(
     val optionId: String? = null,
     val draftThreadId: String? = null,
@@ -11,7 +15,23 @@ internal data class ForYouAttempt(
         get() = pendingEventId != null || accepted
 }
 
-internal typealias SubmitDirection = suspend (ForYouCard.Suggestion, String?) -> Unit
+internal interface ForYouPreset {
+    val id: String
+    val draft: ComposerDraft
+}
+
+internal interface ForYouCustomReply {
+    val id: String
+    val title: String
+
+    /** Build parts only when the composer needs a new input. */
+    fun customMessage(
+        note: List<JsonObject>,
+        extraFiles: List<ChatAttachmentReference>,
+    ): List<JsonObject>
+}
+
+internal typealias SubmitDirection = suspend (ForYouCustomReply, String?) -> Unit
 
 /** Available after workspace verification, including when the inbox opened from cache. */
 internal interface ForYouResponses {
@@ -25,9 +45,9 @@ internal interface ForYouResponses {
 
     val sendDirection: SubmitDirection
 
-    suspend fun sendPreset(card: ForYouCard.Suggestion, option: ForYouOption)
+    suspend fun sendPreset(cardId: String, title: String, option: ForYouPreset)
 
-    suspend fun prepend(cardId: String, option: ForYouOption, threadId: String, syncDraft: Boolean)
+    suspend fun prepend(cardId: String, option: ForYouPreset, threadId: String, syncDraft: Boolean)
 
     fun finish(cardId: String, retainReceipt: Boolean = false)
 }
