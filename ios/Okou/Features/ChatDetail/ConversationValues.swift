@@ -9,6 +9,7 @@ extension ConversationStore {
     let createdAt: Date
     let attachments: [ChatAttachment]
     var document: ChatDraftDocument?
+    /// Older pending messages need their original fields when a thread retry rebuilds the POST.
     var computerAccess: ChatComputerAccess?
     var needsRetry = false
 

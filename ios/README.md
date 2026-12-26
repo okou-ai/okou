@@ -97,9 +97,8 @@ saved before the first message. A failed initialization retains the draft
 for ordinary retry. An uncertain settings write requires fresh readback
 before another message can be sent.
 
-In a new chat, the composer keeps the Cloud Browser choice for the first
-message. In an existing chat, Connectors shows whether the workspace supports
-Cloud Browser. Users approve browser requests on the message card.
+In new and existing chats, Add → Connectors shows whether the workspace
+supports Cloud Browser. Users approve browser requests on the message card.
 
 ## Local setup
 

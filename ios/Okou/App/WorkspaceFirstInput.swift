@@ -22,7 +22,7 @@ extension WorkspaceStore {
     await performFirstInput(from: composer) {
       let request = try await self.commands.prepareFirstInput(
         text: message.text, attachments: message.attachments, document: message.document,
-        clientEventID: message.id, computerAccess: message.computerAccess,
+        clientEventID: message.id,
         modelSelection: model, reasoningEffort: effort)
       try Task.checkCancellation()
       guard !self.isClosed else { return nil }
@@ -123,7 +123,6 @@ extension WorkspaceStore {
     if selectedThreadID == thread.id, newChatSubmission?.message.id == message.id {
       newChatSubmission?.isReadyForConversation = true
     }
-    newModelSelection.connectors.consumeDraftComputerAccess()
     // A hydrated workspace or a newer edit can coexist with the original submission.
     let matches = composer.value.draftUserMessage?.trimmingWhitespace() == message.document
     if matches { composer.clear() }

@@ -10,7 +10,7 @@ Only computers advertising Tunnel v3 and service sessions can open a viewer. The
 
 ## Device acceptance
 
-In a new chat, open Add → Connectors. Change the Cloud Browser toggle in a workspace with browser access and reopen the sheet to check that the draft keeps the choice. In an existing chat, check that the same row shows workspace availability as read-only text. Verify that an in-message browser request still requires approval.
+Open Add → Connectors in a new chat and an existing chat. Verify that Cloud Browser shows read-only workspace availability in both. Check workspaces with and without browser capacity. VoiceOver should read the name and availability together without offering a switch. Check the same row in a new project chat, a fork and a For You custom direction. Verify that a browser request still requires approval on its message card.
 
 In both chats, type `@` and select a computer to add it to the draft. Open the leading Add button. Computers appears directly below Connectors, before Clear draft. Open it, confirm the same directory as in Settings → Connections, and close it to return to the unchanged draft. Starting Picture in Picture from this entry should also return to chat.
 
