@@ -273,7 +273,11 @@ struct ChatSidebarView: View {
       threadFilter: threadFilter,
       hasUnreadChats: hasUnreadForMarkAll == true, markingAllRead: listStatus.markingAllRead,
       updatingChats: !mutations.updatingThreads.isEmpty, needsUpgrade: actionStatus.needsUpgrade,
-      newProject: { creatingProject = true })
+      newProject: showNewProject)
+  }
+
+  private func showNewProject() {
+    creatingProject = true
   }
 
   /// For you is always the list's first row, whatever the chats below it are doing.

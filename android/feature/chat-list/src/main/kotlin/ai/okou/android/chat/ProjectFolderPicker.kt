@@ -1,5 +1,7 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouOutlinedTextField
 import ai.okou.android.SettingsIcon
@@ -14,19 +16,29 @@ import ai.okou.android.designsystem.components.statusandfeedback.OkouLoadErrorRo
 import ai.okou.android.designsystem.components.statusandfeedback.OkouLoadingRow
 import ai.okou.android.feature.chatlist.R
 import androidx.annotation.StringRes
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.clearText
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -145,7 +157,7 @@ internal fun directoryPage(
     LaunchedEffect(page, pending, missing, ready) {
         if (missing) {
             page.revoke()
-        } else if (pending != null && ready && source != null) {
+        } else if (pending != null && ready) {
             val result = source.list(page.connectionId, pending.path)
             ensureActive()
             page.complete(pending, result)
@@ -199,7 +211,7 @@ internal fun directoryPage(
                 confirmEnabled = if (editing) canOpen else canSelect,
                 confirm = {
                     if (editing) open()
-                    else if (canSelect && listing != null)
+                    else if (canSelect)
                         editor.selectFolder(
                             ProjectFolder(page.connectionId, listing.path, listing.home, name),
                         )
@@ -222,15 +234,7 @@ internal fun directoryPage(
                             )
                         } else if (error != FolderRead.Failure.Access) {
                             OkouGroupedItem(0, 1) {
-                                SettingsRow(
-                                    title =
-                                        listing?.path
-                                            ?: stringResource(R.string.project_folder_path),
-                                    leading = { SettingsIcon(UiR.drawable.okou_ic_folder_open) },
-                                    enabled = enabled,
-                                    onClick = page::edit,
-                                    trailingIcon = UiR.drawable.okou_ic_pencil,
-                                )
+                                FolderAddress(listing, enabled, page::edit) { page.open(it) }
                             }
                         }
                         if (error != null) {
@@ -288,6 +292,56 @@ internal fun directoryPage(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun FolderAddress(
+    listing: FolderRead.Listing?,
+    enabled: Boolean,
+    edit: () -> Unit,
+    open: (String) -> Unit,
+) {
+    val path = listing?.path ?: "~"
+    val home = listing?.home
+    val components =
+        remember(path, home) {
+            generateSequence(path) { current ->
+                    if (current == home || current == "/" || current == "~") null
+                    else current.substringBeforeLast('/').ifEmpty { "/" }
+                }
+                .toList()
+                .asReversed()
+        }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier.weight(1f).horizontalScroll(rememberScrollState(), reverseScrolling = true),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            components.forEachIndexed { index, component ->
+                if (index > 0) SettingsIcon(UiR.drawable.okou_ic_chevron_right)
+                val label =
+                    if (component == home) "~"
+                    else component.substringAfterLast('/').ifEmpty { "/" }
+                if (component == path) Text(label, Modifier.padding(horizontal = 8.dp))
+                else
+                    OkouActionButton(
+                        label,
+                        { open(component) },
+                        enabled = enabled,
+                        treatment = OkouActionTreatment.Text,
+                    )
+            }
+        }
+        IconButton(onClick = edit, enabled = enabled) {
+            Icon(
+                painterResource(UiR.drawable.okou_ic_pencil),
+                stringResource(R.string.project_folder_path),
+            )
         }
     }
 }

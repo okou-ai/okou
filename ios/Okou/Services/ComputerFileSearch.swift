@@ -14,7 +14,7 @@ struct ComputerFolderListing: Decodable, Sendable {
   let truncated: Bool
 }
 
-enum FolderReadError: Error { case denied, missing }
+enum FolderReadError: Error { case denied, missing, access }
 
 /// Bounded reads over the computer's non-interactive file service.
 enum ComputerFileSearch {
@@ -119,8 +119,8 @@ enum ComputerFileSearch {
 
   private static func entries(from response: Data) throws -> [Entry] {
     struct Page: Decodable { let items: [Entry] }
-    return try JSONDecoder().decode(Page.self, from: responseBody(response)).items.prefix(8).filter
-    {
+    let page = try JSONDecoder().decode(Page.self, from: responseBody(response))
+    return page.items.prefix(8).filter {
       !$0.path.isEmpty && $0.path.utf16.count <= 4096 && !$0.path.hasPrefix("/")
         && !$0.path.split(separator: "/").contains("..")
     }

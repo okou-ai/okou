@@ -91,6 +91,8 @@ fun SettingsModal(
     forceDark: Boolean = false,
     pageOwnsGround: Boolean = false,
     containerColor: Color = OkouSheetDefaults.containerColor,
+    // A subpage that retains the parent's draft may navigate without discarding it.
+    confirmBack: (() -> Boolean)? = confirmDismiss,
     content: @Composable (centered: Boolean) -> Unit,
 ) {
     if (!LocalDestinationInteractive.current || !rememberDestinationActivated()) return
@@ -100,6 +102,7 @@ fun SettingsModal(
             dismissible,
             fullScreen,
             confirmDismiss,
+            if (onBack == null) confirmDismiss else confirmBack,
             snackbar,
             onBack,
             secure,
@@ -118,6 +121,7 @@ private fun SettingsModalPresentation(
     dismissible: Boolean,
     fullScreen: Boolean,
     confirmDismiss: (() -> Boolean)?,
+    confirmBack: (() -> Boolean)?,
     snackbar: (@Composable (width: Dp, above: Boolean) -> Unit)?,
     onBack: (() -> Unit)?,
     secure: Boolean,
@@ -141,7 +145,7 @@ private fun SettingsModalPresentation(
                     securePolicy = securePolicy,
                 ),
         ) {
-            SettingsModalBackHandler(onBack, dismissible, confirmDismiss = null)
+            SettingsModalBackHandler(onBack, dismissible, confirmBack)
             val window = (LocalView.current.parent as DialogWindowProvider).window
             SideEffect {
                 // Match ModalBottomSheet by clearing platform dialog window animations, avoiding
@@ -253,8 +257,7 @@ private fun SettingsModalPresentation(
             SettingsModalBackHandler(
                 onBack ?: onDismiss.takeIf { confirmDismiss != null },
                 dismissible,
-                // Navigating inside the sheet keeps the draft. Only dismissal needs confirmation.
-                if (onBack == null) confirmDismiss else null,
+                confirmBack,
             )
             CompositionLocalProvider(
                 LocalSettingsSheetExpanded provides

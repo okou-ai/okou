@@ -36,10 +36,11 @@ final class ProjectFolderTests: XCTestCase {
   func testBrowseRequestsHomeAndEncodesOnePath() throws {
     let initial = try ComputerFileSearch.directoryRequest(nil)
     XCTAssertTrue(
-      String(decoding: initial, as: UTF8.self).hasPrefix("GET /v1/fs/list HTTP/1.1\r\n"))
+      try XCTUnwrap(String(data: initial, encoding: .utf8)).hasPrefix(
+        "GET /v1/fs/list HTTP/1.1\r\n"))
     let request = try ComputerFileSearch.directoryRequest("/a b+c&d/中")
     XCTAssertTrue(
-      String(decoding: request, as: UTF8.self).hasPrefix(
+      try XCTUnwrap(String(data: request, encoding: .utf8)).hasPrefix(
         "GET /v1/fs/list?path=/a%20b%2Bc%26d/%E4%B8%AD HTTP/1.1\r\n"))
   }
 

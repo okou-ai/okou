@@ -8,6 +8,7 @@ import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSheetScroll
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.chatlist.R
+import ai.okou.android.okouFormFooterAllowance
 import ai.okou.android.settingsRowClickable
 import ai.okou.android.state.rememberSavedKey
 import androidx.annotation.StringRes
@@ -46,6 +47,7 @@ internal class EditorPage(
     val dismissible: Boolean = true,
     val depth: Int? = null,
     val feedback: SettingsSheetFeedback? = null,
+    val hasFormStatus: Boolean = false,
     val actions: (@Composable () -> Unit)? = null,
     val content: @Composable () -> Unit,
 )
@@ -74,12 +76,14 @@ internal fun EditorPanel(
         title = stringResource(page.title),
         onDismiss = dismiss,
         confirmDismiss = confirmDismiss,
+        confirmBack = null,
         onBack = back,
         dismissible = page.dismissible,
         animateSize = true,
         pinActions = true,
         actionSpacing = OkouFormLayout.GroupGap,
         feedback = page.feedback,
+        actionStatusHeight = if (page.hasFormStatus) okouFormFooterAllowance() else 0.dp,
         actions = page.actions,
     ) {
         it.content()

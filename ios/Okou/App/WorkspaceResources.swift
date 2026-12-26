@@ -317,17 +317,19 @@ final class RemoteDeviceResources {
 
   func folders(on connectionID: UUID, path: String?) async throws -> ComputerFolderListing {
     guard !closed else { throw CancellationError() }
-    let list = try await graph.get(computers).value
+    let source = try graph.get(computers)
+    let list = try await source.value
     try Task.checkCancellation()
-    guard !closed,
+    guard !closed, try graph.get(computers) == source else { throw CancellationError() }
+    guard
       list.directory.computers.contains(where: {
         !$0.isAndroid && $0.connection?.id == connectionID
       })
-    else { throw ComputerConnectionFailure.denied }
+    else { throw FolderReadError.access }
     let result = try await ComputerFileSearch.folders(
       on: connectionID, path: path, devices: service)
     try Task.checkCancellation()
-    guard !closed else { throw CancellationError() }
+    guard !closed, try graph.get(computers) == source else { throw CancellationError() }
     return result
   }
 

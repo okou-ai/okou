@@ -88,13 +88,8 @@ struct ChatProjectSheet: View {
             case .folder(let target):
               ProjectDirectoryPicker(
                 resources: resources, target: target,
-                revoked: {
-                  draft.revoke(target.connectionID)
-                }
-              ) { choice, home in
-                draft.select(choice, on: target.name, home: home)
-                path = thread == nil ? [] : [.create]
-              }
+                revoked: { draft.revoke(target.connectionID) },
+                choose: { choice, home in select(choice, on: target, home: home) })
             }
           }
           .toolbar { OkouCloseToolbarItem(action: close) }
@@ -209,6 +204,11 @@ struct ChatProjectSheet: View {
       OkouIcon("chevron-right", size: OkouIconSize.standard).foregroundStyle(
         OkouColor.mutedForeground)
     }
+  }
+
+  private func select(_ choice: ChatProjectFolder, on target: ProjectFolderTarget, home: String) {
+    draft.select(choice, on: target.name, home: home)
+    path = thread == nil ? [] : [.create]
   }
 
   private func browse() {

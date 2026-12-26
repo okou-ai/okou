@@ -111,8 +111,9 @@ struct ProjectComputerPicker: View {
 }
 
 private func accessLost(_ error: Error) -> Bool {
+  if let error = error as? FolderReadError { return error == .access }
   guard let status = (error as? APIClientError)?.statusCode else { return false }
-  return status == 403 || status == 404
+  return status == 401 || status == 403 || status == 404
 }
 
 struct ProjectDirectoryPicker: View {
@@ -217,20 +218,51 @@ struct ProjectDirectoryPicker: View {
         if listing == nil { open(target.path) }
       }
     } else {
-      Button {
-        address = listing?.path ?? target.path ?? "~"
-        failure = nil
-        editing = true
-      } label: {
-        HStack {
-          Text(verbatim: listing?.path ?? target.path ?? "~")
-          Spacer()
-          OkouIcon("pencil", size: OkouIconSize.standard)
+      HStack {
+        ScrollView(.horizontal) {
+          HStack(spacing: OkouSpace.xs) {
+            ForEach(components, id: \.self) { path in
+              let label =
+                path == listing?.homePath ? "~" : String(path.split(separator: "/").last ?? "/")
+              if path == listing?.path || listing == nil {
+                Text(verbatim: label)
+              } else {
+                Button {
+                  open(path)
+                } label: {
+                  Text(verbatim: label).frame(minWidth: 44, minHeight: 44)
+                }
+                OkouIcon("chevron-right", size: OkouIconSize.accessory)
+              }
+            }
+          }
         }
+        .scrollIndicators(.hidden)
+        .defaultScrollAnchor(.trailing, for: .initialOffset)
+        Button {
+          address = listing?.path ?? target.path ?? "~"
+          failure = nil
+          editing = true
+        } label: {
+          OkouIcon("pencil", size: OkouIconSize.standard).frame(minWidth: 44, minHeight: 44)
+        }
+        .accessibilityLabel(computerText("Folder path"))
       }
+      .buttonStyle(.plain)
       .disabled(request != nil)
-      .accessibilityHint(computerText("Folder path"))
     }
+  }
+
+  private var components: [String] {
+    guard let listing else { return ["~"] }
+    var path = listing.path
+    var paths = [path]
+    while path != listing.homePath && path != "/" {
+      guard let slash = path.lastIndex(of: "/") else { break }
+      path = slash == path.startIndex ? "/" : String(path[..<slash])
+      paths.append(path)
+    }
+    return paths.reversed()
   }
 
   @ViewBuilder private func children(_ current: ComputerFolderListing) -> some View {
@@ -323,6 +355,9 @@ struct ProjectDirectoryPicker: View {
       switch issue {
       case .denied: return computerText("You don’t have permission to open this folder.")
       case .missing: return computerText("Folder not found. Check the path.")
+      case .access:
+        return computerText(
+          "You no longer have access to this computer. Choose another or clear the folder.")
       }
     }
     let api = error as? APIClientError

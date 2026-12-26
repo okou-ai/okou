@@ -949,6 +949,7 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
                     onDismiss = modal.onDismiss,
                     onBack = modal.onBack(),
                     confirmDismiss = { allowDismiss.value },
+                    confirmBack = null,
                 ) { centered ->
                     check(centered)
                     CaptureDialogWindow { window = it }

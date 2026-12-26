@@ -175,7 +175,7 @@ internal class CanonicalComputerSessionAccess(
         context: Context,
         host: String,
         checkOwner: suspend () -> Unit,
-        request: suspend (ComputerStream) -> T,
+        request: suspend (QuicStream) -> T,
     ): T =
         withControl(
             host = host,

@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFormActions
+import ai.okou.android.OkouFormFooter
 import ai.okou.android.OkouFormLayout
 import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsRow
@@ -13,9 +14,12 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,6 +31,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -134,22 +141,52 @@ private fun projectForm(
         title = R.string.chat_project_create,
         depth = 0,
         dismissible = !busy,
+        hasFormStatus = true,
         actions = {
-            OkouFormActions(
-                cancelLabel = stringResource(UiR.string.settings_cancel),
-                confirmLabel =
-                    when {
-                        phase == ProjectCreatePhase.Checking -> checking
-                        busy -> creating
-                        else -> idle
-                    },
-                cancel = dismiss,
-                confirm = submit,
-                confirmEnabled = confirmEnabled,
-                cancelEnabled = !busy,
-                confirmLayoutLabels = listOf(idle, creating, checking),
-                confirmPending = busy,
-            )
+            OkouFormFooter(
+                statusLabels =
+                    listOf(
+                        R.string.chat_project_create_failed,
+                        UiR.string.chat_project_create_checking_status,
+                    ),
+                status = {
+                    val status =
+                        when {
+                            failed -> R.string.chat_project_create_failed
+                            phase == ProjectCreatePhase.Checking ->
+                                UiR.string.chat_project_create_checking_status
+                            else -> null
+                        }
+                    if (status != null) {
+                        Text(
+                            stringResource(status),
+                            Modifier.padding(top = 8.dp).semantics {
+                                liveRegion = LiveRegionMode.Polite
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color =
+                                if (failed) MaterialTheme.colorScheme.error
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
+            ) {
+                OkouFormActions(
+                    cancelLabel = stringResource(UiR.string.settings_cancel),
+                    confirmLabel =
+                        when {
+                            phase == ProjectCreatePhase.Checking -> checking
+                            busy -> creating
+                            else -> idle
+                        },
+                    cancel = dismiss,
+                    confirm = submit,
+                    confirmEnabled = confirmEnabled,
+                    cancelEnabled = !busy,
+                    confirmLayoutLabels = listOf(idle, creating, checking),
+                    confirmPending = busy,
+                )
+            }
         },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(OkouFormLayout.GroupGap)) {
@@ -160,14 +197,8 @@ private fun projectForm(
                 readOnly = busy,
                 validation = projectNameError(field),
                 projectName = true,
-                notice =
-                    when {
-                        failed -> R.string.chat_project_create_failed
-                        phase == ProjectCreatePhase.Checking ->
-                            R.string.chat_project_create_checking_status
-                        else -> null
-                    },
-                noticeIsError = failed,
+                notice = null,
+                noticeIsError = false,
                 submit = submit,
                 showLabel = true,
             )

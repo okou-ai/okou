@@ -526,7 +526,7 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
                 path ->
                 assertEquals("host", host)
                 reads += path
-                if (path == null)
+                if (path == null || path == "/home")
                     FolderRead.Listing("/home", "/", "/home", listOf("/home/Atlas"), false)
                 else FolderRead.Listing(path, "/home", "/home", emptyList(), false)
             }
@@ -536,6 +536,9 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
         text("Computer folder").performClick()
         text("Studio").performClick()
         text("Atlas").performClick()
+        text("No subfolders").assertIsDisplayed()
+        text("~").performClick()
+        text("Atlas").performClick()
         text("Select “Atlas”").performClick()
         desc("Project name").assertTextContains("Atlas")
         text("~/Atlas").assertIsDisplayed()
@@ -543,8 +546,33 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
         desc("Project name").assertTextContains("Atlas")
         onIdle {
             assertNull(editor.folder)
-            assertEquals(listOf(null, "/home/Atlas"), reads)
+            assertEquals(listOf(null, "/home/Atlas", "/home", "/home/Atlas"), reads)
         }
+    }
+
+    @Test
+    fun revokedFolderCannotBeSubmittedOrSilentlyDropped() {
+        val editor = ProjectCreationEditor(restoreFocus = false, initialName = "Field notes")
+        editor.selectFolder(ProjectFolder("host", "/private", "/home", "Studio"))
+        val computers =
+            ProjectComputers(emptyList(), failed = false, denied = false, retry = {}) { _, _ ->
+                error("Revoked computer cannot be opened")
+            }
+        var submitted: String? = null
+        compose.setOkouContent {
+            CreateProjectDialog(
+                editor,
+                null,
+                computers = computers,
+                create = { submitted = it },
+                dismiss = {},
+            )
+        }
+        text("/private").assertDoesNotExist()
+        text("Create").assertIsNotEnabled()
+        desc("Clear folder").performClick()
+        text("Create").assertIsEnabled().performClick()
+        onIdle { assertEquals("Field notes", submitted) }
     }
 
     @Test

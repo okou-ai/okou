@@ -461,8 +461,9 @@ silent while preserving in-memory state.
   - Open the folder row to search accessible personal and shared computers.
     Show offline computers disabled. Use the computer's file service without
     enabling Agent access. Start at its home directory (`~`) or reopen the
-    selected folder. Show the current path, parent, subfolders, an empty state
-    and a notice when the list is truncated. A typed path must open successfully
+    selected folder. Make ancestors in the current path tappable and include
+    a parent row, subfolders, an empty state and a notice when the list is
+    truncated. A typed path must open successfully
     before it can be selected.
   - Entering a folder only browses. Select the current folder explicitly to
     return to the form. Back inside the picker preserves the previous choice.
