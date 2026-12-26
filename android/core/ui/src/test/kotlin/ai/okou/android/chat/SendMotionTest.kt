@@ -82,7 +82,9 @@ internal class SendMotionTest : CoreUiContentFixture() {
                 LocalDensity provides Density(1f),
                 LocalLayoutDirection provides direction,
             ) {
-                Box(Modifier.size(320.dp, 120.dp).background(Color.White).testTag("stage")) {
+                Box(
+                    Modifier.requiredSize(320.dp, 120.dp).background(Color.White).testTag("stage"),
+                ) {
                     if (motion.flight?.messageId != null) {
                         Box(Modifier.size(188.dp, 88.dp).sendDestination(motion, "sent"))
                     }
@@ -108,29 +110,31 @@ internal class SendMotionTest : CoreUiContentFixture() {
                 }
             }
         }
-        fun checkVisibleWord() {
+        fun inkBounds(): IntRange {
             val pixels = compose.onNodeWithTag("stage").captureToImage().toPixelMap()
-            val ink =
-                (0 until pixels.width).filter { x ->
-                    (0 until pixels.height).any { y -> pixels[x, y] != Color.White }
-                }
-            assertTrue(
-                "Only the end of the line should be visible: $ink",
-                ink.isNotEmpty() && ink.all { it in 160 until 210 },
-            )
+            val center = pixels.width / 2
+            fun hasInk(x: Int) = (0 until pixels.height).any { y -> pixels[x, y] != Color.White }
+            val columns = 0 until pixels.width
+            val first = columns.firstOrNull(::hasInk) ?: return IntRange.EMPTY
+            return (first - center)..(columns.last(::hasInk) - center)
         }
-        checkVisibleWord()
+        val before = inkBounds()
+        // Only the suffix is visible in the right half of the centered 100 px editor.
+        assertTrue(
+            "Expected the suffix: $before",
+            !before.isEmpty() && before.first >= 0 && before.last < 50,
+        )
         compose.withManualClock {
             compose.runOnIdle { motion.takeOff(plainText = true, opensConversation = false) }
             compose.drawFrame()
             assertTrue(checkNotNull(motion.flight).hasDeparture)
-            checkVisibleWord()
+            assertEquals("before the bubble appears", before, inkBounds())
             // The bubble is wider than the viewport but narrower than the full paragraph.
             compose.runOnIdle { assertTrue(motion.claim("sent")) }
             compose.drawFrame()
             compose.drawFrame()
             assertNotNull(motion.flight?.bubble)
-            checkVisibleWord()
+            assertEquals("after the bubble appears", before, inkBounds())
         }
     }
 
