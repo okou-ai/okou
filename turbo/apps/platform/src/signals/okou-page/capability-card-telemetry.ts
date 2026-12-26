@@ -11,13 +11,14 @@ import { onRef } from "../utils.ts";
 
 // On narrow screens the grid stacks. A mounted card can still be below the
 // scrollport, which itself extends behind the composer.
-function inView(element: HTMLElement, viewport: HTMLElement): boolean {
+function inView(
+  element: HTMLElement,
+  viewport: HTMLElement,
+  footer: Element,
+): boolean {
   const rect = element.getBoundingClientRect();
   const bounds = viewport.getBoundingClientRect();
-  const footer = viewport.parentElement?.querySelector(
-    ":scope > [data-chat-composer]",
-  );
-  const bottom = footer?.getBoundingClientRect().top ?? bounds.bottom;
+  const bottom = footer.getBoundingClientRect().top;
   return (
     rect.width > 0 &&
     rect.height > 0 &&
@@ -43,8 +44,11 @@ function createCard(surface: CapabilitySurface, card: CapabilityCard) {
   const ref$ = onRef(
     command(async ({ get, set }, element: HTMLElement, signal: AbortSignal) => {
       const viewport = element.closest("main");
-      if (!viewport) {
-        return;
+      const footer = viewport?.parentElement?.querySelector(
+        ":scope > [data-chat-composer]",
+      );
+      if (!viewport || !footer) {
+        throw new Error("Capability cards require a scrollport and composer");
       }
       signal.addEventListener(
         "abort",
@@ -62,7 +66,7 @@ function createCard(surface: CapabilitySurface, card: CapabilityCard) {
         if (
           !document.hidden &&
           !get(impression$) &&
-          inView(element, viewport)
+          inView(element, viewport, footer)
         ) {
           set(show$);
         }

@@ -33,8 +33,7 @@ async function openCard(name: string, button?: string) {
   return findFastControl("button", "All capabilities");
 }
 
-test("the first visible frame reports all four cards without a click or scroll", async () => {
-  const events = captureCards();
+function mockCardLayout(cardRect: (card: HTMLElement) => DOMRect) {
   const rect = HTMLElement.prototype.getBoundingClientRect;
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
     function (this: HTMLElement) {
@@ -45,11 +44,18 @@ test("the first visible frame reports all four cards without a click or scroll",
         return new DOMRect(0, 570, 900, 120);
       }
       if (this.matches("section[aria-label]")) {
-        return new DOMRect(0, 100, 420, 180);
+        return cardRect(this);
       }
       return rect.call(this);
     },
   );
+}
+
+test("the first visible frame reports all four cards without a click or scroll", async () => {
+  const events = captureCards();
+  mockCardLayout(() => {
+    return new DOMRect(0, 100, 420, 180);
+  });
   await setupPage({ context, path: "/", host: "app.okou.ai" });
   await screen.findByRole("region", { name: "Create" });
   await waitFor(() => {
@@ -69,25 +75,21 @@ test("the first visible frame reports all four cards without a click or scroll",
 test("a foreground card records one impression until the user leaves the grid", async () => {
   const events = captureCards();
   const visibility = context.mocks.browser.visibilityState("hidden");
+  let top = 50;
+  mockCardLayout((card) => {
+    return card.getAttribute("aria-label") === "Research"
+      ? new DOMRect(0, top, 420, 180)
+      : new DOMRect();
+  });
   await setupPage({ context, path: "/", host: "app.okou.ai" });
   const research = await screen.findByRole("region", { name: "Research" });
   const main = research.closest("main")!;
-  vi.spyOn(main, "getBoundingClientRect").mockReturnValue(
-    new DOMRect(0, 0, 360, 420),
-  );
-  vi.spyOn(
-    document.querySelector("[data-chat-composer]")!,
-    "getBoundingClientRect",
-  ).mockReturnValue(new DOMRect(0, 390, 360, 100));
-  const position = vi
-    .spyOn(research, "getBoundingClientRect")
-    .mockReturnValue(new DOMRect(0, 50, 360, 180));
   fireEvent.scroll(main);
   expect(events("shown")).toStrictEqual([]);
-  position.mockReturnValue(new DOMRect(0, 400, 360, 180));
+  top = 580;
   visibility.changeTo("visible");
   expect(events("shown")).toStrictEqual([]);
-  position.mockReturnValue(new DOMRect(0, 190, 360, 180));
+  top = 190;
   fireEvent.scroll(main);
   fireEvent.scroll(main);
   visibility.changeTo("hidden");
@@ -99,6 +101,9 @@ test("a foreground card records one impression until the user leaves the grid", 
   const back = await openCard("Research", "Explore");
   expect(events("clicked")).toStrictEqual([{ ...shown, action: "explore" }]);
   click(back);
+  await waitFor(() => {
+    expect(events("shown")).toHaveLength(2);
+  });
   await openCard("Research");
   const impressions = events("shown");
   expect(impressions).toHaveLength(2);
