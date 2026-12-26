@@ -228,10 +228,11 @@ updates send only selected fields through the existing preferences API. Local
 appearance stays in DataStore. A missing palette displays Default without a
 write; a saved locale outside `supportedLocales` displays English as on Web.
 Native app-locales APIs project the current workspace's language and return to
-system language without a workspace. AppCompat supports Android 24–32 and the
-platform handles Android 33+. Locale recreation retains the session, editing and
-navigation owners. Server bootstrap restores canonical preferences on a new owner;
-no separate member-preference cache or durable draft store is introduced.
+system language without a workspace. AppCompat manages the app's locales on
+APIs 28–32 and delegates to the platform on API 33+. Locale recreation retains
+the session, editing and navigation owners. Server bootstrap restores canonical
+preferences on a new owner. No separate member-preference cache or durable
+draft store is introduced.
 
 Preferences refresh on foreground without replacing those owners. Automatic
 refresh preserves unconfirmed selections after failed saves, including a resume
