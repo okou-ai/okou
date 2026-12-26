@@ -284,18 +284,13 @@ class ForYouModel(
                     service.cards()
                 }
             requireCurrent()
-            val snapshots = page.items.toMutableList()
-            for (reminder in page.creditExpiryReminders.orEmpty()) {
-                if (reminder.position !in 0L..snapshots.size.toLong())
-                    throw ApiFailure.IncompatibleResponse()
-                snapshots.add(reminder.position.toInt(), reminder.item)
-            }
             // A lagging feed read can still offer an input we already confirmed.
-            val cards = snapshots.mapNotNull { snapshot ->
-                val card = snapshot.toForYouCard() ?: return@mapNotNull null
-                val attempt = responses.attempt(card.id)
-                card.takeUnless { attempt.optionId == "custom" && attempt.accepted }
-            }
+            val cards =
+                page.items.mapNotNull { snapshot ->
+                    val card = snapshot.toForYouCard() ?: return@mapNotNull null
+                    val attempt = responses.attempt(card.id)
+                    card.takeUnless { attempt.optionId == "custom" && attempt.accepted }
+                }
             acknowledgeSettledDirections(responses, page.receipts.orEmpty())
             val next = pruneForDeck(cards)
             mutable.value =

@@ -12,12 +12,8 @@ import ai.okou.android.api.generated.CreateThreadRequest
 import ai.okou.android.api.generated.DeleteProjectRequest
 import ai.okou.android.api.generated.DraftReceipt
 import ai.okou.android.api.generated.FollowupSuggestionRequest
-import ai.okou.android.api.generated.ForYouCardsQuery
-import ai.okou.android.api.generated.ForYouCardsQueryCreditExpiry
 import ai.okou.android.api.generated.ForYouConsumeRequest
 import ai.okou.android.api.generated.ForYouFeedbackRequest
-import ai.okou.android.api.generated.ForYouSummaryQuery
-import ai.okou.android.api.generated.ForYouSummaryQueryCreditExpiry
 import ai.okou.android.api.generated.HistoryCatchUpRequestItem
 import ai.okou.android.api.generated.HistoryRowsQueryVariant1
 import ai.okou.android.api.generated.HistoryRowsQueryVariant2
@@ -42,8 +38,6 @@ import ai.okou.android.api.generated.SaveWorkspaceDraft
 import ai.okou.android.api.generated.SendRequest
 import ai.okou.android.api.generated.SetThreadModelRequest
 import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
-import ai.okou.android.api.generated.forYouCards
-import ai.okou.android.api.generated.forYouSummary
 import ai.okou.android.api.generated.historyRows
 import ai.okou.android.api.generated.orgMembers
 import ai.okou.android.chat.HistoryCursor
@@ -96,14 +90,9 @@ private constructor(val transport: ApiTransport, private val ownsTransport: Bool
 
     suspend fun runsQueue(): RunsQueue = read { runsQueue(it) }
 
-    suspend fun forYouUnreadCount() = read {
-        forYouSummary(it, ForYouSummaryQuery(creditExpiry = ForYouSummaryQueryCreditExpiry.VALUE_1))
-    }
-        .unreadCount
+    suspend fun forYouUnreadCount() = read { forYouSummary(it) }.unreadCount
 
-    suspend fun forYouCards() = read {
-        forYouCards(it, ForYouCardsQuery(creditExpiry = ForYouCardsQueryCreditExpiry.VALUE_1))
-    }
+    suspend fun forYouCards() = read { forYouCards(it) }
 
     suspend fun markForYouRead(id: String) = write { markForYouRead(it, id) }
 

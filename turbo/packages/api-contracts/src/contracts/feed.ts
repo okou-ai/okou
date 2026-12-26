@@ -359,7 +359,7 @@ export const feedContract = c.router({
         unreadCount: number().int().nonnegative(),
         hasUnread: boolean(),
         firstItem: activeFeedCardSchema.nullable().optional(),
-        // Older APIs and the installed iOS projection send the reminder separately.
+        // Installed iOS readers receive the first reminder separately (#60107).
         firstCreditExpiryReminder: purchasedCreditExpiryEventSchema.optional(),
       }),
       ...errors,
@@ -405,7 +405,6 @@ export const feedContract = c.router({
     responses: {
       200: object({
         items: array(activeFeedCardSchema).max(FEED_PAGE_SIZE),
-        // Keep split reads until older APIs leave the rollback window (#60106).
         // Installed iOS readers receive these positions via a transform (#60107).
         creditExpiryReminders: array(
           object({

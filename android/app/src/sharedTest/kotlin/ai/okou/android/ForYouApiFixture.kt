@@ -53,11 +53,7 @@ internal class ForYouApiFixture : Closeable {
             when {
                 path == "/api/feed/summary" -> {
                     beforeSummary()
-                    val creditUnread =
-                        includedCreditReminderDays(url.queryParameter("creditExpiry")) != null &&
-                            EXPIRING_CREDITS !in acknowledged
-                    val unread =
-                        available().count { it !in acknowledged } + if (creditUnread) 1 else 0
+                    val unread = available().count { it !in acknowledged }
                     """{"unreadCount":$unread,"hasUnread":${unread > 0}}""".toJsonResponse()
                 }
                 path == "/api/feed/items" -> {
@@ -66,8 +62,9 @@ internal class ForYouApiFixture : Closeable {
                     val failure = cardsFailureStatus
                     if (failure != null) MockResponse().setResponseCode(failure)
                     else {
+                        val days = creditReminderDays
                         val cards =
-                            available().map { id ->
+                            available(days).map { id ->
                                 when (id) {
                                     FIRST_SUGGESTION ->
                                         suggestion(
@@ -79,16 +76,11 @@ internal class ForYouApiFixture : Closeable {
                                             revisedDirectionQuote,
                                         )
                                     NEXT_SUGGESTION -> suggestion(id, nextSuggestionTitle, null)
+                                    EXPIRING_CREDITS -> creditReminder(checkNotNull(days))
                                     else -> automation()
                                 }
                             }
-                        val reminder =
-                            includedCreditReminderDays(url.queryParameter("creditExpiry"))
-                                ?.let { days ->
-                                    ""","creditExpiryReminders":[{"position":${minOf(1, cards.size)},"item":{"id":"$EXPIRING_CREDITS","type":"event","content":{"eventType":"purchased-credit-expiry","daysBeforeExpiry":$days,"remainingCredits":1250,"creditExpiresAt":"2030-01-31T13:42:00.000Z"}}}]"""
-                                }
-                                .orEmpty()
-                        """{"items":[${cards.joinToString(",")}]$reminder}""".toJsonResponse()
+                        """{"items":[${cards.joinToString(",")}]}""".toJsonResponse()
                     }
                 }
                 path.startsWith("/api/feed/items/") -> {
@@ -164,10 +156,9 @@ internal class ForYouApiFixture : Closeable {
         }
     }
 
-    private fun available() = if (empty) emptyList() else ids.filterNot { it in handled }
-
-    private fun includedCreditReminderDays(optIn: String?) = creditReminderDays.takeIf {
-        optIn == "1" && EXPIRING_CREDITS !in handled
+    private fun available(days: Int? = creditReminderDays) = buildList {
+        if (!empty) ids.filterNotTo(this) { it in handled }
+        if (days != null && EXPIRING_CREDITS !in handled) add(minOf(1, size), EXPIRING_CREDITS)
     }
 
     override fun close() = composer.close()
@@ -198,6 +189,18 @@ private fun suggestion(
         ],
         "customOption":{"id":"custom","threadId":${thread?.let(::JsonPrimitive)},"draft":{"draftUserMessage":{"version":1,"parts":[{"type":"feedback","quote":${JsonPrimitive(revisedQuote ?: "Several interviews mentioned first-time setup.")},"note":[]}]},"draftAttachments":null}}
       }
+    }
+    """
+        .trimIndent()
+
+private fun creditReminder(days: Int): String =
+    """
+    {
+      "id":"$EXPIRING_CREDITS","type":"event","sourceType":"platform-event","priority":1,
+      "createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","expiresAt":"2030-01-31T13:42:00.000Z",
+      "state":{"status":"active"},
+      "content":{"eventType":"purchased-credit-expiry","daysBeforeExpiry":$days,
+      "remainingCredits":1250,"creditExpiresAt":"2030-01-31T13:42:00.000Z"}
     }
     """
         .trimIndent()

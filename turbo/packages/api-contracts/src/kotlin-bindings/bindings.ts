@@ -1121,9 +1121,15 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
   {
     name: "forYouSummary",
     response: "ForYouSummary",
+    querySchema: object({}),
     route: feedContract.summary,
   },
-  { name: "forYouCards", response: "ForYouCards", route: feedContract.list },
+  {
+    name: "forYouCards",
+    response: "ForYouCards",
+    querySchema: object({}),
+    route: feedContract.list,
+  },
   {
     name: "markForYouRead",
     response: "ForYouRead",
@@ -3014,14 +3020,6 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
-    name: "ForYouCreditExpirySnapshot",
-    schema:
-      feedContract.list.responses[200].shape.creditExpiryReminders.unwrap()
-        .element.shape.item,
-    representation: "raw-object",
-    direction: "output",
-  },
-  {
     name: "ForYouReceiptSnapshot",
     schema: feedContract.list.responses[200].shape.receipts.unwrap().element,
     representation: "raw-object",
@@ -3032,7 +3030,6 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     schema: feedContract.list.responses[200],
     readSchema: feedContract.list.responses[200].pick({
       items: true,
-      creditExpiryReminders: true,
       receipts: true,
     }),
     direction: "output",

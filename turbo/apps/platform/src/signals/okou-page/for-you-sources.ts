@@ -2,7 +2,6 @@ import type { SuggestionImpression } from "../../lib/posthog.ts";
 import { command, computed, state, type Command } from "ccstate";
 import { feedContract } from "@okouai/api-contracts/client/feed";
 import type { FeedSources } from "@okouai/api-contracts/contracts/feed";
-import { discardApiBootstrapResponse } from "../api-client-base.ts";
 import { accept } from "../../lib/accept.ts";
 import { setAblyInvalidationLoop$ } from "../realtime.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
@@ -48,15 +47,12 @@ export const forYouSources$ = computed(async (get) => {
 
 async function readSummary(client: ApiClientFactory) {
   const result = await accept(
-    client(feedContract).summary({ query: { creditExpiry: "1" } }),
+    client(feedContract).summary(),
     [200],
     undefined,
     { showErrorToast: false },
   );
-  return {
-    ...result.body,
-    firstItem: result.body.firstCreditExpiryReminder ?? result.body.firstItem,
-  };
+  return result.body;
 }
 
 // Only a completed sidebar response can populate the first frame. Keep its
@@ -112,11 +108,6 @@ export const forYouFeedVersion$ = computed((get) => {
 });
 
 export const reloadForYouSources$ = command(({ get, set }) => {
-  // A feed change can arrive before the chat list reads its Worker summary.
-  discardApiBootstrapResponse(
-    feedContract.summary.method,
-    `${feedContract.summary.path}?creditExpiry=1`,
-  );
   set(get(sourceState$).invalidateFeed$);
   if (get(forYouPageSummary$)) {
     set(captureForYouSummary$);
