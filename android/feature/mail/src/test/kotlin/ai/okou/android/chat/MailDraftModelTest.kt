@@ -696,6 +696,67 @@ class MailDraftApprovalTest {
         assertEquals(Status.QUEUED, batchDrafts().last().status)
         assertTrue(fixture.reads.isEmpty())
     }
+
+    @Test
+    fun aCardConfirmsOnlyResolvedSendsWhenTheResponseIsLost() = mailTest {
+        fixture[thirdMailId] = outlookDraft()
+        idle { model.activateBatch(mailBatchId, reviewing = true) }
+        val response = SuspendGate()
+        completeOnExit(response.release) {
+            fixture.onSendBatch = {
+                response.hold()
+                throw lostResponse()
+            }
+            step { model.sendBatch(mailBatchId, listOf(firstMailId, secondMailId, thirdMailId)) }
+            response.started.await()
+            fixture[firstMailId] = fixture[firstMailId].copy(status = Status.SENT)
+            fixture[secondMailId] = fixture[secondMailId].copy(status = Status.QUEUED)
+            fixture[thirdMailId] = fixture[thirdMailId].copy(status = Status.SENDING)
+            idle { model.activateBatch(otherBatch) }
+            idle { response.release.complete(Unit) }
+        }
+        batchResult().assertFields(sent = 1, queued = 1, awaitingConfirmation = 1)
+        val rows = model.batchMemberReviews.value.getValue(mailBatchId)
+        assertEquals(Status.SENT, rows.getValue(firstMailId).summary?.status)
+        assertEquals(Status.QUEUED, rows.getValue(secondMailId).summary?.status)
+        assertEquals(MailError.SendUnconfirmed, rows.getValue(thirdMailId).error)
+        assertTrue(fixture.reads.isEmpty())
+    }
+
+    @Test
+    fun aSentCardSupersedesAnEarlierQueueReceiptWithoutAReviewStream() = mailTest {
+        idle { model.activateBatch(mailBatchId, reviewing = true) }
+        val response = holdSendBatch(sendResult(secondMailId, Outcome.QUEUED))
+        completeOnExit(response) {
+            step { model.sendBatch(mailBatchId, listOf(secondMailId)) }
+            fixture[secondMailId] = fixture[secondMailId].copy(status = Status.SENT)
+            idle { fixture.emitDraftChange(secondMailId) }
+            assertEquals(Status.SENT, batchDrafts().last().status)
+            idle { response.complete(Unit) }
+        }
+        batchResult().assertFields(sent = 1, queued = 0)
+        assertEquals(Status.SENT, batchDrafts().last().status)
+        assertTrue(fixture.reads.isEmpty())
+    }
+
+    @Test
+    fun aCardConfirmsAGmailDiscardWhenTheResponseIsLost() = mailTest {
+        idle { model.activateBatch(mailBatchId, reviewing = true) }
+        val response = SuspendGate()
+        completeOnExit(response.release) {
+            fixture.beforeDelete = { response.hold() }
+            fixture.deleteFailure = { lostResponse() }
+            step { model.discardBatch(mailBatchId, listOf(secondMailId)) }
+            response.started.await()
+            fixture[secondMailId] =
+                fixture[secondMailId].copy(status = Status.DELETED, detailAvailable = false)
+            idle { model.activateBatch(otherBatch) }
+            idle { response.release.complete(Unit) }
+        }
+        batchResult().assertFields(discarded = 1, awaitingConfirmation = 0)
+        assertEquals(Status.DELETED, batchDrafts().last().status)
+        assertTrue(fixture.reads.isEmpty())
+    }
 }
 
 class MailDraftReadbackTest {

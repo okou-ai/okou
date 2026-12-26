@@ -266,16 +266,16 @@ that stops being ready.
     `couldn’t be confirmed`, `not sent`, `skipped`, rate-limit guidance),
     keeping failed/rate-limited/not-started drafts selected for retry while
     deselecting resolved or unconfirmed ones without triggering reload storms.
-    When detail or a batch refresh confirms a send, the row and batch counts
-    keep that result even if the response is lost or still shows the send in
-    progress. A confirmed send supersedes an earlier queue receipt.
+    When a detail, batch card or review stream confirms a send, the row and
+    batch counts keep that result even if the response is lost or still shows
+    the send in progress. A confirmed send supersedes an earlier queue receipt.
   - **Bulk Discard:** Confirms destructively (`Discard N drafts?` / `Move to
     Trash` noting sent emails are unaffected), deletes selected drafts
     sequentially with live progress (`Discarding X of Y…`, preserving Outlook
     post-delete verification), and stops early on provider rate limits or
-    auth/session failures. Queued drafts still open on demand. A Gmail deletion confirmed by
-    a read survives a lost response. Outlook can roll back a deletion, so a
-    read during the request cannot confirm it. After acknowledgment, a fresh
+    auth/session failures. Queued drafts still open on demand. Keep confirmed
+    Gmail deletions even if the response is lost. Outlook can roll back a
+    deletion, so a read during the request cannot confirm it. After acknowledgment, a fresh
     check that finds the draft still exists allows retry in detail and all
     available rows unless Outlook requires reconnection. If the response is
     lost, seeing the draft still present does not enable retry. A row reported

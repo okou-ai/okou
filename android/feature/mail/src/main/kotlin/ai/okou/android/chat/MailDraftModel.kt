@@ -1349,21 +1349,16 @@ class MailDraftModel(
                 unavailableBatchMember(member.mailDraftId, id, fromSummary = true)
                 continue
             }
-            // A card can report a send before either the detail or the review stream arrives.
+            // A card can confirm a write without opening a detail or starting a review stream.
+            // A stored DRAFT alone cannot verify an Outlook deletion or a reviewed revision.
+            val draft = mutable.value[member.mailDraftId]?.draft
             val status = member.status
-            if (
-                status != null &&
-                    status != MailDraftStatus.DRAFT &&
-                    retireApproval(member.mailDraftId) &&
-                    !hasDispatchedWrite(member.mailDraftId)
-            ) {
-                applyBatchMemberStatus(member.mailDraftId, status)
+            if (status != null && status != MailDraftStatus.DRAFT) {
+                reconcileBatchWrite(id, member.mailDraftId, status)
             }
-            val draft = mutable.value[member.mailDraftId]?.draft ?: continue
-            if (
-                draft.status != member.status ||
-                    member.bounced == true && draft.bounces.isNullOrEmpty()
-            ) {
+            // Compare against the loaded detail before publishing the card's status.
+            if (draft == null) continue
+            if (draft.status != status || member.bounced == true && draft.bounces.isNullOrEmpty()) {
                 refresh(member.mailDraftId)
             }
         }
@@ -1492,6 +1487,23 @@ class MailDraftModel(
         return resolved
     }
 
+    // A refresh can settle a dispatched write or retire an earlier confirmation. Intermediate
+    // states must not replace the row once a request has been submitted.
+    private fun reconcileBatchWrite(
+        batchId: String,
+        id: String,
+        status: MailDraftStatus,
+        summary: MailReviewDraft? = null,
+        canVerifyOutlookDelete: Boolean = false,
+    ): Boolean {
+        val resolved = resolvePendingWrite(id, status, canVerifyOutlookDelete)
+        val retired = retireApproval(id, summary)
+        if (!resolved && (!retired || hasDispatchedWrite(id))) return false
+        if (summary == null) publishBatchMemberStatus(id, status, error = null)
+        else publishReview(id, summary, resolvedWrite = resolved, sourceBatchId = batchId)
+        return true
+    }
+
     private inline fun MailReviewDraft.retainedError(
         previous: Error?,
         unchanged: () -> Boolean,
@@ -1570,19 +1582,16 @@ class MailDraftModel(
             } else {
                 incoming
             }
-        val resolved =
-            resolvePendingWrite(
+        if (
+            reconcileBatchWrite(
+                batchId,
                 memberId,
                 summary.status,
+                summary,
                 canVerifyOutlookDelete = !predatesWrite && memberId !in activeWrites,
             )
-        // A refreshed row can confirm an active write or invalidate a queued review.
-        // An intermediate snapshot cannot replace the row once the write is in flight.
-        val approvalRetired = retireApproval(memberId, summary)
-        if (resolved || approvalRetired && !hasDispatchedWrite(memberId)) {
-            publishReview(memberId, summary, resolvedWrite = resolved, sourceBatchId = batchId)
+        )
             return
-        }
         if (existing?.busy == true) return
         putBatchMemberReview(
             batchId,
@@ -2018,6 +2027,10 @@ class MailDraftModel(
         error: Error? = null,
     ) {
         resolvePendingWrite(id, status)
+        publishBatchMemberStatus(id, status, error)
+    }
+
+    private fun publishBatchMemberStatus(id: String, status: MailDraftStatus, error: Error?) {
         if (status.isInFlight) markWriteForActiveStreams(id)
         updateAllBatchMemberReviews(id) { existing ->
             val updatedSummary =
