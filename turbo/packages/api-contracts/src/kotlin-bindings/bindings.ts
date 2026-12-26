@@ -997,6 +997,12 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: chatThreadDraftContract.sync,
   },
   {
+    name: "resetThreadDraft",
+    request: "ResetThreadDraft",
+    response: "DraftReceipt",
+    route: chatThreadDraftContract.syncComposer,
+  },
+  {
     domain: "settings",
     name: "userModels",
     response: "UserModels",
@@ -2058,6 +2064,8 @@ const favoriteDetailBase = fileDetail
   })
   .extend({ isOwner: boolean() });
 
+const threadDraftFields = chatThreadByIdContract.patch.body.shape;
+
 export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   ...accountAuthTypes,
   ...customConnectorTypeBindings,
@@ -2825,9 +2833,39 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     schema: composerDraftContract.patch.body,
     direction: "input",
   },
+  // The composer PUT and the existing draft routes share all nested input models.
+  {
+    name: "SaveThreadDraftSuggestionPreset",
+    schema: threadDraftFields.suggestionPreset.unwrap(),
+    direction: "input",
+    reusableInput: true,
+  },
+  {
+    name: "SaveThreadDraftSync",
+    schema: threadDraftFields.sync.unwrap(),
+    direction: "input",
+    reusableInput: true,
+  },
+  {
+    name: "SaveThreadDraftDraftUserMessage",
+    schema: threadDraftFields.draftUserMessage.unwrap(),
+    direction: "input",
+    reusableInput: true,
+  },
+  {
+    name: "SaveThreadDraftDraftAttachmentsItem",
+    schema: threadDraftFields.draftAttachments.unwrap().unwrap().element,
+    direction: "input",
+    reusableInput: true,
+  },
   {
     name: "SaveThreadDraft",
     schema: chatThreadByIdContract.patch.body,
+    direction: "input",
+  },
+  {
+    name: "ResetThreadDraft",
+    schema: chatThreadDraftContract.syncComposer.body,
     direction: "input",
   },
   {

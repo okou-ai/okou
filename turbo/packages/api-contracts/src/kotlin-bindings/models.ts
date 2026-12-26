@@ -962,22 +962,32 @@ object ${name}Serializer : KSerializer<${name}> {
         jsonEncoder: true,
         jsonPrimitive: true,
       });
-      imports.add("kotlinx.serialization.json.doubleOrNull");
-      imports.add("kotlinx.serialization.json.booleanOrNull");
-      imports.add("kotlinx.serialization.json.double");
-      imports.add("kotlinx.serialization.json.boolean");
       const variants = schemas.map((variant, index) => {
         const type = render(variant, `${name}Variant${index + 1}`);
-        if (!["String", "Long", "Boolean"].includes(type))
+        if (type === "Long") {
+          imports.add("kotlinx.serialization.json.doubleOrNull");
+          imports.add("kotlinx.serialization.json.double");
+        }
+        if (type === "Boolean") {
+          imports.add("kotlinx.serialization.json.booleanOrNull");
+          imports.add("kotlinx.serialization.json.boolean");
+        }
+        const accessor = {
+          String: "content",
+          Long: "double.toLong()",
+          Boolean: "boolean",
+        }[type];
+        if (!accessor && !stringValues(variant))
           throw new Error(`${name}: unsupported scalar union variant`);
         return {
           name: `Variant${index + 1}`,
           type,
-          accessor: {
-            String: "content",
-            Long: "double.toLong()",
-            Boolean: "boolean",
-          }[type],
+          decode: accessor
+            ? `value.${accessor}`
+            : `input.json.decodeFromJsonElement(${type}.serializer(), value)`,
+          encode: accessor
+            ? "JsonPrimitive(value.value)"
+            : `output.json.encodeToJsonElement(${type}.serializer(), value.value)`,
           predicate: scalarPredicate(variant, "value"),
         };
       });
@@ -998,7 +1008,7 @@ override fun deserialize(decoder: Decoder): ${name} {
     return when {
 ${variants
   .map((variant) => {
-    return `            ${variant.predicate} -> ${name}.${variant.name}(value.${variant.accessor})`;
+    return `            ${variant.predicate} -> ${name}.${variant.name}(${variant.decode})`;
   })
   .join("\n")}
         else -> throw SerializationException("Unknown ${name} variant")
@@ -1009,7 +1019,7 @@ override fun serialize(encoder: Encoder, value: ${name}) {
     output.encodeJsonElement(when (value) {
 ${variants
   .map((variant) => {
-    return `            is ${name}.${variant.name} -> JsonPrimitive(value.value)`;
+    return `            is ${name}.${variant.name} -> ${variant.encode}`;
   })
   .join("\n")}
     })

@@ -1823,11 +1823,29 @@ See [Draft persistence](../mobile/design/features/composer.md#draft-persistence)
 
 Android preserves unsynced local edits during reads. Sending frees the editor
 without recording a deletion. Only acceptance queues a reset of the submitted
-draft. A signed reset precedes saving any follow-up against the returned
-snapshot. A pending or failed attachment delays only the follow-up save.
-Retrying the same input can still clear the original signed version after a
-refresh, but a local edit or a different remote version detaches it. Without
-a signed version, Android compares the message parts and uploaded files with
+draft. A successful signed reset supplies the snapshot for any follow-up save.
+A pending or failed attachment delays only the follow-up save.
+
+For an existing chat with realtime drafts, the in-memory submission owns the
+signed version. The blank editor starts without a merge base. An autosave
+already in flight can advance the submitted version by one revision. A larger
+jump triggers a reread, even if identical edits merged without requesting a
+refresh. Only acceptance records the version to clear in the journal. The
+private composer endpoint checks it at commit time with `sent: "ifUnchanged"`.
+
+After rejection, Android reads the draft before saving independent input.
+If the submitted version is unchanged, the new input replaces it. A retry
+can still clear the original version until the next draft takes ownership.
+If another device saved a replacement, even with identical text, Android
+shows that draft first, appends the new input after a blank line and saves
+both against the replacement's snapshot. Edits to a loaded draft keep their
+own merge base. Sending before a replacement loads sends only the local input.
+
+After process death, an unconfirmed send is never replayed. The first signed
+read combines independent input with the saved draft, even if the saved draft
+is still the original message. A later manual send includes the visible text.
+
+Without a signed version, Android compares the message parts and uploaded files with
 the last successful read or PATCH in memory. A changed document cancels
 the old clear. A PATCH that saves a follow-up also replaces the previous
 message's draft. Its receipt completes that earlier clear, even if the

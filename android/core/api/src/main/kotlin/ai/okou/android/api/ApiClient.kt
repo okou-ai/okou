@@ -34,6 +34,7 @@ import ai.okou.android.api.generated.RenameProjectRequest
 import ai.okou.android.api.generated.RenameThreadRequest
 import ai.okou.android.api.generated.ReorderPinnedThreadRequest
 import ai.okou.android.api.generated.ReorderProjectRequest
+import ai.okou.android.api.generated.ResetThreadDraft
 import ai.okou.android.api.generated.RunActivityRequest
 import ai.okou.android.api.generated.RunsQueue
 import ai.okou.android.api.generated.SaveThreadDraft
@@ -52,6 +53,7 @@ import kotlin.time.Duration
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
 import okhttp3.HttpUrl
 import okhttp3.MultipartBody
@@ -166,17 +168,29 @@ private constructor(val transport: ApiTransport, private val ownsTransport: Bool
     suspend fun commitDraft(target: ServerDraftTarget, body: JsonObject): DraftReceipt =
         transport
             .sendWrite(service, 200, renewOnUnauthorized = false) {
-                if (target.threadId != null)
-                    syncThreadDraft(
-                        it,
-                        target.threadId,
-                        OkouJson.decodeFromJsonElement<SaveThreadDraft>(body),
-                    )
-                else
-                    syncWorkspaceDraft(
-                        it,
-                        OkouJson.decodeFromJsonElement<SaveWorkspaceDraft>(body),
-                    )
+                val threadId = target.threadId
+                when {
+                    threadId == null ->
+                        syncWorkspaceDraft(
+                            it,
+                            OkouJson.decodeFromJsonElement<SaveWorkspaceDraft>(body),
+                        )
+                    body["sent"] == JsonPrimitive(true) -> {
+                        // A Boolean receipt would also clear unseen edits in the same epoch.
+                        val receipt = JsonObject(body + ("sent" to JsonPrimitive("ifUnchanged")))
+                        resetThreadDraft(
+                            it,
+                            threadId,
+                            OkouJson.decodeFromJsonElement<ResetThreadDraft>(receipt),
+                        )
+                    }
+                    else ->
+                        syncThreadDraft(
+                            it,
+                            threadId,
+                            OkouJson.decodeFromJsonElement<SaveThreadDraft>(body),
+                        )
+                }
             }
             .body() ?: throw ApiFailure.IncompatibleResponse()
 

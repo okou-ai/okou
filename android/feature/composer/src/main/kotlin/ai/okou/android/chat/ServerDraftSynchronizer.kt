@@ -74,8 +74,8 @@ internal class ServerDraftSynchronizer(
     fun session(key: String) =
         sessions.getOrPut(key) {
             // A pending first send can move to a new workspace owner within the same process.
-            val resumed = if (key == "new:") state.value.journal?.followUp?.sync else null
-            resumed ?: DraftSyncSession()
+            if (key == "new:") state.value.journal?.followUp?.sync ?: DraftSyncSession()
+            else DraftSyncSession(isThread = true)
         }
 
     // Resolve ownership here, while the pending event and its draft session are in sync.
@@ -274,12 +274,11 @@ internal class ServerDraftSynchronizer(
             if (updated == latest) null
             else journal.copy(drafts = journal.drafts + (target.key to updated))
         val marker =
-            if (receipt?.refresh == true) {
+            if (receipt != null && (receipt.refresh || !session.readable)) {
                 refresh = true
                 // A superseded signed write drops its base. Retire the old marker, but let
                 // a list read started during the write describe the next draft immediately.
-                if (reset || updated.sync == null)
-                    SavedDraftMarker(hasContent = false, order = started)
+                if (!session.readable) SavedDraftMarker(hasContent = false, order = started)
                 else null
             } else SavedDraftMarker(!reset && draft.hasContent)
         target.publishDraft(changed, marker)
@@ -321,7 +320,16 @@ internal class ServerDraftSynchronizer(
                         val journal = state.value.journal ?: return@launch
                         val draft = journal.drafts[target.key] ?: break
                         val write =
-                            session.write(draft, journal.pendingFor(target) != null) ?: break
+                            when (
+                                val step = session.next(draft, journal.pendingFor(target) != null)
+                            ) {
+                                null -> break
+                                DraftSyncSession.Read -> {
+                                    if (!work.read()) return@launch
+                                    continue
+                                }
+                                is DraftSyncSession.Write -> step
+                            }
                         // A signed reset has no files. These belong to the follow-up.
                         val files =
                             if (write == DraftSyncSession.Write.Reset) emptyList()

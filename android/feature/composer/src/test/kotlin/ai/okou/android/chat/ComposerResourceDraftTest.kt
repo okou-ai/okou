@@ -251,7 +251,7 @@ internal class ComposerResourceDraftTest {
         val rejected = document("$artifact,$quote,$directory").restore()
         val block = rejected.feedbackBlocks.single()
         val (plain, _) = checkNotNull(rejected.withRemovedFeedback(block.id, block.id))
-        val recovered = plain.mergeRejectedWith(document("$skill,$deck").restore())
+        val recovered = plain.appendFollowUp(document("$skill,$deck").restore())
         val expected =
             document(
                 """$artifact,{"type":"text","text":"\n"},$directory,{"type":"text","text":"\n\n"},$skill,$deck""",

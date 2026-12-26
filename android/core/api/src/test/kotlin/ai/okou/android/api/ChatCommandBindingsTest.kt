@@ -18,6 +18,17 @@ class ChatCommandBindingsTest {
         get() = fixture.json
 
     @Test
+    fun threadDraftReceiptsKeepConditionalAndBooleanValuesDistinct() {
+        for (sent in
+            listOf(JsonPrimitive("ifUnchanged"), JsonPrimitive(true), JsonPrimitive(false))) {
+            val body = JsonObject(mapOf("sent" to sent, "draftUserMessage" to JsonNull))
+            val receipt = json.decodeFromJsonElement<ResetThreadDraft>(body)
+            assertEquals(body, json.encodeToJsonElement(receipt))
+        }
+        fixture.assertDecodeFails<ResetThreadDraftSent>(JsonPrimitive("true"))
+    }
+
+    @Test
     fun creationKeepsOmittedNullAndExplicitSelectionsDistinct() {
         for (name in listOf("createDefaults", "createAuto", "createPinned")) {
             val value = json.decodeFromJsonElement<CreateThreadRequest>(fixture.wire(name))
