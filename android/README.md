@@ -2151,9 +2151,20 @@ R2 publication and the GitHub copy; a floor raise remains a reviewed source-poli
 change after the compatible build is available through discovery. Ordinary
 business API requests compare the source floor without querying release storage.
 
-API requests do not follow redirects or automatically retry connection/status
-failures, including `503 Retry-After: 0`. A lost response is not remote rollback;
-operation owners decide retry/readback. `SignedTransferClient` owns a separate
+The canonical API client disables OkHttp redirects and automatic retries for
+connection failures and HTTP errors, including HTTP 503 with `Retry-After: 0`.
+
+On HTTP 401, `ApiTransport` can request
+[credential renewal](AUTHENTICATION.md#ownership-and-canonical-bootstrap).
+It replays the request at most once, and only if the workspace token provider
+returns a nonblank token different from the rejected token. Authenticated reads
+enable renewal by default. Ordinary writes skip it. Push registration opts in
+by passing `renewOnUnauthorized = true` to `sendWrite`.
+
+If a write response is lost, the server may already have applied the change.
+The operation owner decides whether to read back the result or retry.
+
+`SignedTransferClient` owns a separate
 HTTP client without the token provider, cookies or API/client headers, with
 explicit transfer timeouts (`20 s` connect, `60 s` read/write), a `60 s` idle
 connection pool, and connection-failure recovery that never replays HTTP
