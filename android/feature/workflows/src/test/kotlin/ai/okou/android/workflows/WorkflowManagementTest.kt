@@ -891,7 +891,9 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
             service.workflowUpdates.single().files?.associate { it.path to it.content },
         )
     }
+}
 
+internal class WorkflowFileValidationTest {
     @Test
     fun renamingAnUploadReusesValidationUntilTheBodyChanges() {
         val text = "a".repeat(64 * 1024)
@@ -966,7 +968,7 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
                 )
         val state = WorkflowState().copy(detail = detail)
         val editing = WorkflowEditSession.File(WorkflowEdit.File(existing.path, "文"))
-        fun status() = WorkflowEditStatus(state, detail, editing.draft)
+        fun status() = WorkflowEditStatus(state, editing.draft)
 
         assertTrue(status().canSave)
         assertEquals(existing, status().replacement)
