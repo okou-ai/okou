@@ -12,23 +12,29 @@ import { v7 } from "uuid";
 
 import { setupApp } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
+import { env } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadDraftGetRoutes } from "../chat-threads-draft-get";
 import { chatThreadPatchRoutes } from "../chat-threads-patch";
 import { composerDraftRoutes } from "../composer-draft";
 import { projectRoutes } from "../projects";
-import { captureAblyPublications } from "./helpers/ably-publications";
+import {
+  captureAblyPublications,
+  serveBackgroundMember,
+} from "./helpers/ably-publications";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
-import { createChatEventsFixture } from "./helpers/chat-events-fixture";
+import {
+  createChatEventsFixture,
+  requireOrgId,
+} from "./helpers/chat-events-fixture";
 import { publicChatActor } from "./helpers/public-chat-actor";
-import { publishedChannelMessages } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
+import { captureWebPush } from "./helpers/web-push";
 
 const context = testContext();
 const bdd = createBddApi(context);
-const { chat, chatCallbacks, completeChatRunOk } =
-  createChatEventsFixture(context);
+const { chat, completeChatRunOk } = createChatEventsFixture(context);
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
 
 /** Project operation identities are fresh UUIDv7 values. */
@@ -397,10 +403,11 @@ describe("private Projects", () => {
   it.each(["shared", "separate"] as const)(
     "projects-013 delivers both concurrent replies and restores each Project once (%s)",
     async (placement) => {
-      const owner = await publicChatActor(context);
+      const owner = await publicChatActor(context, { stripeTransport: "http" });
       const { actor } = owner;
-      chatCallbacks.enableVapid();
-      await chatCallbacks.registerPushSubscription(actor);
+      const readPushUrls = await captureWebPush(context, actor);
+      const publications = captureAblyPublications(context);
+      serveBackgroundMember(actor.userId, requireOrgId(actor));
       const launch = await createProject(actor, "Launch");
       const notes =
         placement === "shared" ? launch : await createProject(actor, "Notes");
@@ -414,6 +421,7 @@ describe("private Projects", () => {
         notes.id,
         "Check the release notes",
       );
+      expect(second.threadId).not.toBe(first.threadId);
       const archived = [await archiveProject(actor, launch.id)];
       if (notes.id !== launch.id) {
         archived.push(await archiveProject(actor, notes.id));
@@ -422,24 +430,19 @@ describe("private Projects", () => {
       await Promise.all([first.finish(), second.finish()]);
 
       const channel = `user-org:${actor.userId}:${actor.orgId}`;
-      const finished = publishedChannelMessages(
-        context.mocks,
-        "chatRunFinished",
-      );
-      const pushes = context.mocks.webpush.sendNotification.mock.calls.map(
-        (call) => {
-          return JSON.parse(String(call[1])) as unknown;
-        },
-      );
+      const finished = publications.filter((message) => {
+        return message.name === "chatRunFinished";
+      });
+      const pushes = readPushUrls();
       expect(finished).toHaveLength(2);
       expect(pushes).toHaveLength(2);
       for (const { threadId } of [first, second]) {
-        expect(finished).toContainEqual({ channel, payload: { threadId } });
-        expect(pushes).toContainEqual(
-          expect.objectContaining({
-            url: expect.stringContaining(`/chats/${threadId}`),
-          }),
-        );
+        expect(finished).toContainEqual({
+          channel,
+          name: "chatRunFinished",
+          data: { threadId },
+        });
+        expect(pushes).toContain(`${env("APP_URL")}/chats/${threadId}`);
       }
       const events = await accept(
         as(actor).events({ headers, query: {} }),
@@ -465,7 +468,7 @@ describe("private Projects", () => {
   it.each(["muted", "older than the archive"] as const)(
     "projects-014 keeps a Project archived when the reply is %s",
     async (reason) => {
-      const owner = await publicChatActor(context);
+      const owner = await publicChatActor(context, { stripeTransport: "http" });
       const { actor } = owner;
       const { id } = await createProject(actor, "Launch");
       const reply = await startReply(owner, id, "Check the launch date");
