@@ -1,9 +1,6 @@
 import { readChromeProfiles } from "@okouai/core/node-tunnel/chrome";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import {
-  featureSwitches$,
-  localCodingAgents$,
-} from "./external/feature-switch.ts";
+import { featureSwitches$ } from "./external/feature-switch.ts";
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
 import type { WorkspaceDirectoryListing } from "@okouai/api-contracts/contracts/chat-threads";
 import { workspaceDirectoryListingSchema } from "@okouai/api-contracts/contracts/desktop-directories-schemas";
@@ -113,7 +110,6 @@ export class ControlRefused extends NodeTunnelError {
 
 async function acquireControlV3(params: {
   readonly chromeProfiles?: boolean;
-  readonly localCodingAgents?: boolean;
   readonly api: InitClientReturn<typeof nodeTunnelContract, InitClientArgs>;
   readonly connectionId: string;
   readonly started: number;
@@ -131,9 +127,7 @@ async function acquireControlV3(params: {
         ...(loopback ? { bridge: loopback.proof } : {}),
         services: params.chromeProfiles
           ? ["svc:chrome-profiles"]
-          : params.localCodingAgents
-            ? ["svc:meta", "svc:fs", "svc:resources", "svc:local-agent"]
-            : ["svc:meta", "svc:fs", "svc:resources"],
+          : ["svc:meta", "svc:fs", "svc:resources"],
       },
       query: {
         service: "control",
@@ -211,7 +205,6 @@ function createControlAcquisition(dedicated: boolean) {
     signal.throwIfAborted();
     const api = get(apiClient$)(nodeTunnelContract);
     const pureBrowserDialer = get(pureBrowserIrohDialer$);
-    const localCodingAgents = get(localCodingAgents$);
 
     const pool = dedicated ? createControlPool(now) : get(controlPool$);
     const lease = await pool.acquire(
@@ -225,7 +218,6 @@ function createControlAcquisition(dedicated: boolean) {
           owner,
           existing,
           pureBrowserDialer,
-          localCodingAgents,
         });
       },
     );
@@ -239,7 +231,6 @@ function createControlAttempt(dedicated: boolean) {
     signal.throwIfAborted();
     const api = get(apiClient$)(nodeTunnelContract);
     const pureBrowserDialer = get(pureBrowserIrohDialer$);
-    const localCodingAgents = get(localCodingAgents$);
 
     const pool = dedicated ? createControlPool(now) : get(controlPool$);
     const result = await pool.tryAcquire(
@@ -253,7 +244,6 @@ function createControlAttempt(dedicated: boolean) {
           owner,
           existing,
           pureBrowserDialer,
-          localCodingAgents,
         });
       },
     );
@@ -314,22 +304,6 @@ export async function fetchNodeJson(
   const response = await nodeTunnelFetch(session, "svc:fs", {
     method: "GET",
     path,
-    signal,
-  });
-  return { status: response.status, body: await response.json() };
-}
-
-export async function postNodeLocalAgentJson(
-  session: NodeTunnelSession,
-  path: string,
-  body: unknown,
-  signal: AbortSignal,
-) {
-  const response = await nodeTunnelFetch(session, "svc:local-agent", {
-    method: "POST",
-    path,
-    headers: { "Content-Type": "application/json" },
-    body: new TextEncoder().encode(JSON.stringify(body)),
     signal,
   });
   return { status: response.status, body: await response.json() };

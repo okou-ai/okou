@@ -54,7 +54,6 @@ public struct DesktopSessionState: Sendable {
   public var chromeAvailable: Bool { enabledFeatures.contains("okouChromeExtension") }
   public var onboardingAvailable: Bool { enabledFeatures.contains("desktopOnboarding") }
   public var computersAvailable: Bool { enabledFeatures.contains("desktopComputers") }
-  public var localCodingAgentsAvailable: Bool { enabledFeatures.contains("localCodingAgents") }
   public var error: String?
   public var updateRequired = false
   public var minimumSupportedVersion: String?

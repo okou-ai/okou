@@ -10,14 +10,12 @@ import { artifactCatalogSidebar } from "../artifacts-page/artifact-catalog-insta
 import { setupBrowserPanel$ } from "./browser-panel.ts";
 import { command, computed, state } from "ccstate";
 import { authenticatedSessionKey$ } from "../auth.ts";
-import { localCodingAgents$ } from "../external/feature-switch.ts";
 import { setupToolPanel$, toolPanel$ } from "./tool-panel.ts";
 import { setAblyLoop$ } from "../realtime.ts";
 import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
 import { panelSearchParams$ } from "../route.ts";
 import { projects$ } from "../projects/projects.ts";
 import {
-  explicitLocalTab$,
   gitProjectId$,
   setupGitPanel$,
   folderKey,
@@ -89,7 +87,6 @@ const currentPanel$ = computed((get) => {
       return params.get("pnl_" + name);
     }),
     folder && folderKey(folder),
-    id === "local" ? get(localCodingAgents$) : null,
   ]);
   return { id, kind, key, folder, threadId };
 });
@@ -191,7 +188,7 @@ export const syncPanel$ = command(({ get, set }, parent: AbortSignal) => {
     id === "image"
       ? get(imageLocation$)?.imageId
       : id === "local"
-        ? [get(explicitLocalTab$), get(gitSelection$)]
+        ? get(gitSelection$)
         : get(threadMailLocation$),
   );
   if (previous?.key === key && previous.selection === selection) {

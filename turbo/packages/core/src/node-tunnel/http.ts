@@ -222,7 +222,7 @@ async function writeBody(
 /** Sends one HTTP request to a `svc:*` target and returns the response. */
 export async function nodeTunnelFetch(
   session: NodeTunnelSession,
-  target: "svc:meta" | "svc:fs" | "svc:resources" | "svc:local-agent",
+  target: "svc:meta" | "svc:fs" | "svc:resources",
   request: NodeTunnelRequest,
 ): Promise<NodeTunnelResponse> {
   const stream: NodeTunnelStream = await session.openStream(target, {

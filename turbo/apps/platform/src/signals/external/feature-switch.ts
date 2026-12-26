@@ -63,9 +63,6 @@ export const imagePanelThumbnails$ = computed((get) => {
 export const imagePreviewModeEnabled$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ImagePreviewMode];
 });
-export const localCodingAgents$ = computed((get) => {
-  return get(loadedFeatureSwitches$)[FeatureSwitchKey.LocalCodingAgents];
-});
 
 export const loadFeatureSwitches$ = command(
   async ({ get, set }, signal: AbortSignal) => {

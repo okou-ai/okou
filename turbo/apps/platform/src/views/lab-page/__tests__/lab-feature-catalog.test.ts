@@ -100,7 +100,6 @@ test.each([
   [FeatureSwitchKey.ForYouReflection, "Beta"],
   [FeatureSwitchKey.WorkspacePanelShortcut, "Released"],
   [FeatureSwitchKey.ProjectGitStatus, "Released"],
-  [FeatureSwitchKey.LocalCodingAgents, "Beta"],
   [FeatureSwitchKey.CollapseLongUserMessages, "Beta"],
   [FeatureSwitchKey.KeepPanelOnNavigation, "Beta"],
 ] as const)("Staff see %s enabled by default in %s", async (key, stage) => {

@@ -109,7 +109,6 @@ type NodeAccess =
       readonly maxTtlSeconds: number | undefined;
       readonly accessDeadline: number | undefined;
       readonly serviceSessions: boolean;
-      readonly supportsLocalAgent: boolean;
       readonly ownerSession?: boolean;
       /** The calling run, for agent tokens. */
       readonly runId: string | null;
@@ -201,7 +200,6 @@ const resolveNodeAccess$ = command(
       accessDeadline:
         "accessDeadline" in access ? access.accessDeadline : undefined,
       serviceSessions: access.serviceSessions,
-      supportsLocalAgent: access.supportsLocalAgent,
       ownerSession: "ownerSession" in access ? access.ownerSession : undefined,
       runId,
     };
@@ -245,20 +243,16 @@ function hasDisallowedBrowserServices(
   );
 }
 
-// Rollout fallback (surface: new App/API -> older installed okou-node).
-// Pre-node.local-agent.v1 nodes reject unknown operations in Control tickets,
-// so strip svc:local-agent from mixed browser requests until the node minimum
-// supported version floor requires node.local-agent.v1.
-// Follow-up: agency-deployment-compatibility-cleanup once the floor advances.
-function filterSupportedServices(
+// Older CLI and App builds include svc:local-agent in shared Control requests.
+// Remove this filter and the request enum value together once old sandboxes
+// have drained and the App version floor excludes all builds that send it.
+// Follow-up: agency-deployment-compatibility-cleanup.
+function stripRetiredServices(
   services: readonly NodeTunnelService[],
-  supportsLocalAgent: boolean,
 ): readonly NodeTunnelService[] {
-  return supportsLocalAgent
-    ? services
-    : services.filter((target) => {
-        return target !== "svc:local-agent";
-      });
+  return services.filter((target) => {
+    return target !== "svc:local-agent";
+  });
 }
 
 function matchesService(
@@ -460,10 +454,7 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (access.status === "denied") {
     return access.response;
   }
-  const grantedServices = filterSupportedServices(
-    body.data.services,
-    access.supportsLocalAgent,
-  );
+  const grantedServices = stripRetiredServices(body.data.services);
   if (!access.serviceSessions || grantedServices.length === 0) {
     return hostUnsupported;
   }

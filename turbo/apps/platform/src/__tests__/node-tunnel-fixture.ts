@@ -43,23 +43,6 @@ interface NodeFsResponse {
   readonly body: unknown;
 }
 
-interface LocalAgentMock {
-  readonly rejectSession?: () => "reset" | "refused";
-  readonly summary?: (
-    send: (snapshot: unknown) => void,
-    close: () => void,
-  ) => void;
-  readonly sessions?: (
-    path: string,
-    send: (snapshot: unknown) => void,
-    close: () => void,
-  ) => void;
-  readonly approve?: (
-    approvalId: string,
-    body: unknown,
-  ) => NodeFsResponse | Promise<NodeFsResponse>;
-}
-
 interface NodeOptions {
   readonly nodeId: string;
   readonly threadRun?: () => string;
@@ -70,7 +53,6 @@ interface NodeOptions {
   ) => void;
   readonly resources?: readonly unknown[];
   readonly endResources?: () => boolean;
-  readonly localAgent?: LocalAgentMock;
   readonly chromeProfiles?: () => readonly {
     profileId: string;
     name: string;
@@ -152,83 +134,6 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
         });
       },
     );
-  }
-
-  async function serveLocalAgentStream(
-    stream: Parameters<
-      NonNullable<ConstructorParameters<typeof TestNode>[0]["open"]>
-    >[0],
-    localAgent: LocalAgentMock,
-  ) {
-    const requestText = await new Response(stream.body().readable).text();
-    const [headPart = "", bodyPart = ""] = requestText.split(HEAD_END);
-    const firstLine = headPart.split("\r\n")[0] ?? "";
-    const match = /^(GET|POST) (\S+) HTTP\/1\.1$/u.exec(firstLine);
-    if (!match) {
-      throw new Error(`Invalid svc:local-agent request "${firstLine}"`);
-    }
-    const method = match[1];
-    const url = new URL(match[2] ?? "/", "http://okou-node");
-    // The HTTP request is pipelined, so a node can refuse the sessions
-    // stream without interrupting the sidebar summary on the same tunnel.
-    if (
-      url.pathname === "/v1/local-agent/sessions" &&
-      localAgent.rejectSession
-    ) {
-      if (localAgent.rejectSession() === "reset") {
-        stream.reset();
-      } else {
-        await stream.sendHeader({
-          type: "error",
-          code: "refused",
-          message: "Unknown service",
-        });
-      }
-      return;
-    }
-    await stream.accept();
-    if (
-      method === "GET" &&
-      (url.pathname === "/v1/local-agent/summary" ||
-        url.pathname === "/v1/local-agent/sessions")
-    ) {
-      stream.send(
-        encoder.encode(
-          "HTTP/1.0 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store" +
-            HEAD_END,
-        ),
-      );
-      const send = (snapshot: unknown) => {
-        stream.send(encoder.encode(`data: ${JSON.stringify(snapshot)}\n\n`));
-      };
-      const close = () => {
-        stream.end();
-      };
-      if (url.pathname === "/v1/local-agent/summary") {
-        localAgent.summary?.(send, close);
-      } else {
-        localAgent.sessions?.(url.searchParams.get("path") ?? "", send, close);
-      }
-      return;
-    }
-    if (
-      method === "POST" &&
-      url.pathname.startsWith("/v1/local-agent/approvals/")
-    ) {
-      const id = decodeURIComponent(
-        url.pathname.slice("/v1/local-agent/approvals/".length),
-      );
-      const parsed = bodyPart ? (JSON.parse(bodyPart) as unknown) : {};
-      const response = localAgent.approve
-        ? await localAgent.approve(id, parsed)
-        : { status: 404, body: { error: { code: "not_found" } } };
-      await answer(response).pipeTo(stream.body().writable);
-      return;
-    }
-    await answer({
-      status: 404,
-      body: { error: { code: "not_found" } },
-    }).pipeTo(stream.body().writable);
   }
 
   function createNode() {
@@ -362,10 +267,6 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
                   .join("\n\ndata: ") + "\n\n",
               ),
             );
-            return;
-          }
-          if (target === "svc:local-agent" && options.localAgent) {
-            await serveLocalAgentStream(stream, options.localAgent);
             return;
           }
           if (target !== "svc:fs") {

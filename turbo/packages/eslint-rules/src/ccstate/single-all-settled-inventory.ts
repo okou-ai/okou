@@ -68,10 +68,6 @@ const inventory: Readonly<Record<string, Readonly<Record<string, number>>>> = {
     // Preserve the original patch text if the diff parser rejects it.
     "Promise.allSettled([parsePatch(patch)])": 1,
   },
-  "src/signals/projects/project-local-agent.ts": {
-    // A node without this service stops retrying. A lost stream reconnects.
-    'Promise.allSettled([\n    nodeTunnelFetch(session, "svc:local-agent", {\n      method: "GET",\n      path,\n      headers: { Accept: "text/event-stream" },\n      signal,\n    }),\n  ])': 1,
-  },
   "src/signals/realtime.ts": {
     // Report Ably listener cleanup errors even when teardown starts on abort.
     "Promise.allSettled([\n      Promise.resolve(channel.unsubscribe(topic, callback)),\n    ])": 1,

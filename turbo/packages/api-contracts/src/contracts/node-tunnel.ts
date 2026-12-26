@@ -88,7 +88,6 @@ export const NODE_SCREEN_CAPABILITY = "node.screen.v2";
 export const NODE_TERMINAL_CAPABILITY = "node.terminal.v1";
 
 export const NODE_RESOURCES_CAPABILITY = "node.resources.v1";
-export const NODE_LOCAL_AGENT_CAPABILITY = "node.local-agent.v1";
 
 /** Advertised only by the bundled node supervised by Okou Desktop on macOS. */
 export const NODE_CHROME_CAPABILITY = "node.chrome.v2";
@@ -97,6 +96,9 @@ const nodeTunnelServiceSchema = zEnum([
   "svc:resources",
   "svc:meta",
   "svc:fs",
+  // Accept older mixed Control requests until old CLI sandboxes drain and
+  // the App version floor excludes builds that still send this service.
+  // Remove with stripRetiredServices in agency-deployment-compatibility-cleanup.
   "svc:local-agent",
   "svc:exec",
   "svc:chrome",
