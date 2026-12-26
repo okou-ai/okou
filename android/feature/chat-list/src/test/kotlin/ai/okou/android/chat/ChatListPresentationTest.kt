@@ -236,6 +236,43 @@ internal class ChatListPresentationTest : ChatListTestFixture() {
     }
 
     @Test
+    fun activeChatIdsAndEmptyCollapsedActivitySkipChildScans() {
+        val unreadOnly = mapOf(CHAT_PERSONAL to IndicatorsThreadsValue.UNREAD)
+        assertSame(emptySet<String>(), emptyMap<String, IndicatorsThreadsValue>().activeChatIds())
+        assertSame(emptySet<String>(), unreadOnly.activeChatIds())
+        val mixed =
+            mapOf(
+                CHAT_PERSONAL to IndicatorsThreadsValue.ACTIVE,
+                CHAT_IN_PROJECT to IndicatorsThreadsValue.UNREAD,
+            )
+        assertEquals(setOf(CHAT_PERSONAL), mixed.activeChatIds())
+
+        val rows =
+            listOf(
+                testConfirmedChat(id = CHAT_PERSONAL, projectId = CHAT_PROJECT),
+                testConfirmedChat(id = CHAT_IN_PROJECT, projectId = CHAT_PROJECT, muted = true),
+            )
+        var reads = 0
+        val counting =
+            object : AbstractList<ConfirmedChat>() {
+                override val size = rows.size
+
+                override fun get(index: Int): ConfirmedChat {
+                    reads++
+                    return rows[index]
+                }
+            }
+        val empty = collapsedProjectActivity(counting, emptySet(), emptySet())
+        assertSame(EmptyProjectActivity, empty)
+        assertEquals(0, reads)
+
+        val running = collapsedProjectActivity(counting, setOf(CHAT_PERSONAL), setOf(CHAT_PERSONAL))
+        assertEquals(ProjectActivity(unread = 0, running = 1), running)
+        assertEquals(ChatRowStatus.Running, running.status)
+        assertEquals(rows.size, reads)
+    }
+
+    @Test
     fun waveCountsIdleRowsAndProjectHeadersButSkipsDividersAndFoldedChildren() {
         val member = ",\"projectId\":\"$CHAT_PROJECT\""
         val threads =

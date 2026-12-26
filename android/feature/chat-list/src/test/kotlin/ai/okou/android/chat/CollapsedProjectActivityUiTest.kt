@@ -1,0 +1,574 @@
+package ai.okou.android.chat
+
+import ai.okou.android.*
+import ai.okou.android.api.generated.Indicators
+import ai.okou.android.api.generated.IndicatorsThreadsValue as IndicatorValue
+import ai.okou.android.auth.WorkspaceIdentity
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.lifecycle.ViewModelStore
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp-mdpi")
+internal class CollapsedProjectActivityUiTest : ComposeRuleFixture {
+    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private class CountingThreads(private val rows: List<ConfirmedChat>) :
+        AbstractList<ConfirmedChat>() {
+        var reads = 0
+            private set
+
+        override val size: Int
+            get() = rows.size
+
+        override fun get(index: Int): ConfirmedChat {
+            reads++
+            return rows[index]
+        }
+
+        fun reset() {
+            reads = 0
+        }
+    }
+
+    private class InMemoryPreferences : DataStore<Preferences> {
+        private val current = MutableStateFlow(emptyPreferences())
+        override val data = current
+
+        override suspend fun updateData(
+            transform: suspend (t: Preferences) -> Preferences,
+        ): Preferences {
+            val next = transform(current.value)
+            current.value = next
+            return next
+        }
+    }
+
+    private fun projectId(index: Int) = "project-${index.toString().padStart(2, '0')}"
+
+    private fun projectName(index: Int) = "Project ${index.toString().padStart(2, '0')}"
+
+    private fun chatId(projectIndex: Int, chatIndex: Int) =
+        "chat-${projectIndex.toString().padStart(2, '0')}-${chatIndex.toString().padStart(2, '0')}"
+
+    private fun stateDesc(value: String) =
+        SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, value)
+
+    private val noStateDesc = SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription)
+
+    @Composable
+    private fun TestChatListScreen(
+        state: ChatListUiState,
+        projectExpansion: ProjectExpansionModel,
+    ) {
+        ChatListScreen(
+            state = state,
+            draftIds = remember { mutableStateOf(emptySet()) },
+            open = {},
+            provisionalChats = emptyList(),
+            openProvisional = {},
+            performRowAction = { _, _ -> false },
+            moveFocus = null,
+            onMoveFocusFinished = {},
+            manageChat = { _, _ -> },
+            renameProject = { _, _ -> },
+            setProjectArchived = { _, _ -> false },
+            stepProject = { _, _ -> false },
+            renameFocus = null,
+            onRenameFocusFinished = {},
+            requestDeleteProject = {},
+            confirmingProjectDelete = null,
+            projectExpansion = projectExpansion,
+            listState = rememberLazyListState(),
+            undoReturnFocus = remember { DirectoryReturnFocus() },
+            newChat = {},
+            selectFilter = {},
+            selectedChatId = null,
+            wide = false,
+            newChatEnabled = true,
+            chatActionsEnabled = true,
+            cachedRowsOpen = false,
+            startupPending = false,
+            startupRecovery = null,
+            ground = { Color.White },
+            forYou = null,
+            feedback = {},
+        )
+    }
+
+    @Test
+    fun lazyCollapsedHeadersSkipOffscreenProjectsOnIndicatorUpdatesAndCacheAcrossDraws() {
+        val projectCount = 40
+        val chatsPerProject = 20
+        val projects = List(projectCount) { p -> confirmedProject(projectName(p), projectId(p)) }
+        val rowsByProject =
+            List(projectCount) { p ->
+                List(chatsPerProject) { c ->
+                    val ordinal = p * chatsPerProject + c
+                    testConfirmedChat(
+                        id = chatId(p, c),
+                        title = "Chat $p-$c",
+                        projectId = projectId(p),
+                        muted = ordinal % 15 == 14,
+                    )
+                }
+            }
+        val countingByProject = rowsByProject.map(::CountingThreads)
+        val fixedUnread = (0 until projectCount).mapTo(hashSetOf()) { chatId(it, 1) }
+        var indicators by
+            mutableStateOf<Map<String, IndicatorValue>>(
+                mapOf(chatId(0, 0) to IndicatorValue.ACTIVE),
+            )
+        var unreadIds by mutableStateOf(fixedUnread)
+        var expandedIds by mutableStateOf(emptySet<String>())
+        val drawTick = mutableIntStateOf(0)
+        val unrelatedTick = mutableIntStateOf(0)
+        var targetDrawPasses = 0
+
+        compose.setContent {
+            val activeIds = remember(indicators) { indicators.activeChatIds() }
+            val unrelated = unrelatedTick.intValue
+            val listState = rememberLazyListState()
+            LazyColumn(
+                Modifier.size(width = 360.dp, height = 240.dp).testTag("collapsed_list"),
+                state = listState,
+            ) {
+                items(projectCount, key = { projects[it].id }) { index ->
+                    val project = projects[index]
+                    val collapsed = project.id !in expandedIds
+                    val activity =
+                        rememberCollapsedProjectActivity(
+                            collapsed,
+                            countingByProject[index],
+                            activeIds,
+                            unreadIds,
+                        )
+                    val label =
+                        "${project.name}:${activity?.unread}:${activity?.running}:$unrelated"
+                    Text(
+                        label,
+                        Modifier.height(48.dp).drawWithContent {
+                            drawTick.intValue
+                            if (index == 35) targetDrawPasses++
+                            drawContent()
+                        },
+                    )
+                }
+            }
+        }
+
+        val offscreenRange = 20 until projectCount
+        compose.runOnIdle {
+            for (index in offscreenRange) {
+                assertEquals(
+                    "Offscreen project $index should not be scanned on initial composition",
+                    0,
+                    countingByProject[index].reads,
+                )
+            }
+            countingByProject.forEach(CountingThreads::reset)
+        }
+
+        // Ten single-indicator updates must not scan offscreen collapsed projects.
+        for (step in 0 until 10) {
+            val activeProject = 20 + step
+            updateAndSettle {
+                indicators = mapOf(chatId(activeProject, 0) to IndicatorValue.ACTIVE)
+            }
+        }
+        compose.runOnIdle {
+            for (index in offscreenRange) {
+                assertEquals(
+                    "Offscreen project $index should stay unscanned across indicator updates",
+                    0,
+                    countingByProject[index].reads,
+                )
+            }
+            val eagerReads = projectCount * chatsPerProject * 10
+            val totalReads = countingByProject.sumOf { it.reads }
+            assertTrue(
+                "Expected lazy reads ($totalReads) to stay below eager ($eagerReads)",
+                totalReads < eagerReads,
+            )
+            countingByProject.forEach(CountingThreads::reset)
+        }
+
+        // Non-active indicator churn that leaves activeChatIds and unreadIds equal skips scans.
+        updateAndSettle { indicators = indicators + (chatId(39, 2) to IndicatorValue.UNREAD) }
+        compose.runOnIdle { assertEquals(0, countingByProject.sumOf { it.reads }) }
+
+        // Unrelated recomposition and redraws reuse cached summaries without rescanning.
+        updateAndSettle { unrelatedTick.intValue++ }
+        updateAndSettle { drawTick.intValue++ }
+        compose.runOnIdle { assertEquals(0, countingByProject.sumOf { it.reads }) }
+
+        // Point active activity at an offscreen project, then scroll it into view.
+        updateAndSettle { indicators = mapOf(chatId(35, 0) to IndicatorValue.ACTIVE) }
+        compose.runOnIdle { assertEquals(0, countingByProject[35].reads) }
+
+        tag("collapsed_list").performScrollToIndex(35)
+        compose.waitForIdle()
+        val expected35 = collapsedProjectActivity(rowsByProject[35], indicators, unreadIds)
+        text("${projectName(35)}:${expected35.unread}:${expected35.running}:1").assertIsDisplayed()
+        val readsAfterScroll = compose.runOnIdle {
+            val reads = countingByProject[35].reads
+            assertEquals(chatsPerProject, reads)
+            reads
+        }
+        val drawsBefore = compose.runOnIdle { targetDrawPasses }
+        updateAndSettle { drawTick.intValue++ }
+        updateAndSettle { unrelatedTick.intValue++ }
+        compose.runOnIdle {
+            assertTrue(targetDrawPasses > drawsBefore)
+            assertEquals(readsAfterScroll, countingByProject[35].reads)
+        }
+
+        // Unfolding drops summary calculation; indicator updates while expanded stay unscanned.
+        updateAndSettle { expandedIds = setOf(projectId(35)) }
+        text("${projectName(35)}:null:null:2").assertIsDisplayed()
+        updateAndSettle { indicators = mapOf(chatId(35, 2) to IndicatorValue.ACTIVE) }
+        compose.runOnIdle { assertEquals(readsAfterScroll, countingByProject[35].reads) }
+
+        // Re-folding computes current counts once; clearing both sets takes the O(1) empty path.
+        updateAndSettle { expandedIds = emptySet() }
+        text("${projectName(35)}:1:1:2").assertIsDisplayed()
+        val readsAfterRefold = compose.runOnIdle {
+            assertEquals(readsAfterScroll + chatsPerProject, countingByProject[35].reads)
+            countingByProject[35].reads
+        }
+        updateAndSettle {
+            indicators = emptyMap()
+            unreadIds = emptySet()
+        }
+        text("${projectName(35)}:0:0:2").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(readsAfterRefold, countingByProject[35].reads) }
+    }
+
+    @Test
+    fun chatListScreenPreservesGroupingAndUpdatesScrolledCollapsedHeadersAcrossMutations() {
+        val projectCount = 30
+        val projects = List(projectCount) { p -> confirmedProject(projectName(p), projectId(p)) }
+        val activeAndUnread =
+            testConfirmedChat(id = chatId(25, 0), title = "P25 Active", projectId = projectId(25))
+        val unreadOnly =
+            testConfirmedChat(id = chatId(25, 1), title = "P25 Unread", projectId = projectId(25))
+        val mutedActive =
+            testConfirmedChat(
+                id = chatId(25, 2),
+                title = "P25 Muted",
+                projectId = projectId(25),
+                muted = true,
+            )
+        val initialRows = buildList {
+            for (p in 0 until projectCount) {
+                if (p == 25) {
+                    add(activeAndUnread)
+                    add(unreadOnly)
+                    add(mutedActive)
+                } else {
+                    add(
+                        testConfirmedChat(
+                            id = chatId(p, 0),
+                            title = "P$p Chat",
+                            projectId = projectId(p),
+                        ),
+                    )
+                }
+            }
+        }
+        val countingThreads = CountingThreads(initialRows)
+        val identity =
+            WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a", "member")
+        val store = ViewModelStore()
+        try {
+            val expansion = store.testModel {
+                ProjectExpansionModel(ProjectExpansionStore(InMemoryPreferences()), identity)
+            }
+            val uiState =
+                mutableStateOf(
+                    ChatListUiState(
+                        threads = countingThreads,
+                        listPhase = ChatReadPhase.Ready,
+                        confirmedAt = 100L,
+                        source = ChatListSource.Network,
+                        projectList =
+                            ProjectListUiState(
+                                rows = projects,
+                                phase = ChatReadPhase.Ready,
+                                source = ChatListSource.Network,
+                            ),
+                        indicators = EmptyIndicators,
+                    ),
+                )
+            compose.setOkouContent {
+                Box(Modifier.size(width = 400.dp, height = 480.dp)) {
+                    TestChatListScreen(uiState.value, expansion)
+                }
+            }
+            compose.waitUntil(5_000) { expansion.state.value.expandedIds != null }
+            compose.runOnIdle { countingThreads.reset() }
+
+            // Indicator updates keep normal Inbox grouping cached without rescanning state.threads.
+            for (step in 20..24) {
+                val active = Indicators(mapOf(chatId(step, 0) to IndicatorValue.ACTIVE), emptyMap())
+                updateAndSettle { uiState.value = uiState.value.copy(indicators = active) }
+            }
+            val targetIndicators =
+                Indicators(
+                    threads =
+                        mapOf(
+                            activeAndUnread.id to IndicatorValue.ACTIVE,
+                            unreadOnly.id to IndicatorValue.UNREAD,
+                            mutedActive.id to IndicatorValue.ACTIVE,
+                        ),
+                    unreadAt =
+                        mapOf(
+                            activeAndUnread.id to CHAT_DATE,
+                            unreadOnly.id to CHAT_DATE,
+                            mutedActive.id to CHAT_DATE,
+                        ),
+                )
+            updateAndSettle { uiState.value = uiState.value.copy(indicators = targetIndicators) }
+            compose.runOnIdle { assertEquals(0, countingThreads.reads) }
+
+            // Scroll offscreen Project 25 into view and check precedence, muted exclusion, badge.
+            tag("chat_list").performScrollToNode(hasText(projectName(25)))
+            val project25 = text(projectName(25))
+            val unreadBadge = tag("project_unread_badge", useUnmergedTree = true)
+            project25.assertIsDisplayed().assert(stateDesc("Unread 1, Active 1"))
+            unreadBadge.assertIsDisplayed()
+
+            // Optimistic manual and automatic reads update the scrolled header immediately.
+            val markRead = mapOf(unreadOnly.id to ChatReadIntent(ChatRowAction.MarkRead, CHAT_DATE))
+            updateAndSettle { uiState.value = uiState.value.copy(readIntents = markRead) }
+            project25.assert(stateDesc("Active 1"))
+            unreadBadge.assertDoesNotExist()
+
+            updateAndSettle {
+                uiState.value =
+                    uiState.value.copy(readIntents = emptyMap(), automaticReadIntents = markRead)
+            }
+            project25.assert(stateDesc("Active 1"))
+            unreadBadge.assertDoesNotExist()
+
+            updateAndSettle {
+                uiState.value = uiState.value.copy(automaticReadIntents = emptyMap())
+            }
+            project25.assert(stateDesc("Unread 1, Active 1"))
+            unreadBadge.assertIsDisplayed()
+
+            // Project archive cutoffs and archiving-in-progress hide suppressed unread counts.
+            val cutoffProjects =
+                projects.mapIndexed { index, project ->
+                    if (index == 25) project.copy(lastArchivedAt = CHAT_DATE) else project
+                }
+            updateAndSettle {
+                uiState.value =
+                    uiState.value.copy(
+                        projectList = uiState.value.projectList.copy(rows = cutoffProjects),
+                    )
+            }
+            project25.assert(stateDesc("Active 1"))
+            unreadBadge.assertDoesNotExist()
+
+            val newerUnreadAt = "2026-11-14T00:00:00Z"
+            val newerUnreadMap = targetIndicators.unreadAt + (unreadOnly.id to newerUnreadAt)
+            val newerIndicators = targetIndicators.copy(unreadAt = newerUnreadMap)
+            updateAndSettle { uiState.value = uiState.value.copy(indicators = newerIndicators) }
+            project25.assert(stateDesc("Unread 1, Active 1"))
+            unreadBadge.assertIsDisplayed()
+
+            updateAndSettle {
+                val archiving = uiState.value.projectList.copy(archivingProjectId = projectId(25))
+                uiState.value = uiState.value.copy(projectList = archiving)
+            }
+            project25.assert(stateDesc("Active 1"))
+            unreadBadge.assertDoesNotExist()
+
+            updateAndSettle {
+                val cleared = uiState.value.projectList.copy(archivingProjectId = null)
+                uiState.value = uiState.value.copy(projectList = cleared)
+            }
+            project25.assert(stateDesc("Unread 1, Active 1"))
+
+            // Archiving and moving chats while scrolled update affected headers accurately.
+            val archivedUnreadRows =
+                initialRows.map { row ->
+                    if (row.id == unreadOnly.id) row.copy(archived = true) else row
+                }
+            updateAndSettle { uiState.value = uiState.value.copy(threads = archivedUnreadRows) }
+            project25.assert(stateDesc("Active 1"))
+            unreadBadge.assertDoesNotExist()
+
+            val movedActiveRows =
+                archivedUnreadRows.map { row ->
+                    if (row.id == activeAndUnread.id) row.copy(projectId = projectId(24)) else row
+                }
+            updateAndSettle { uiState.value = uiState.value.copy(threads = movedActiveRows) }
+            project25.assert(noStateDesc)
+            tag("chat_list").performScrollToNode(hasText(projectName(24)))
+            text(projectName(24)).assertIsDisplayed().assert(stateDesc("Active 1"))
+
+            // Filter changes preserve archived unread, muted exclusion, unread filter, and inbox.
+            updateAndSettle { uiState.value = uiState.value.copy(filter = ChatListFilter.Archived) }
+            tag("chat_list").performScrollToNode(hasText(projectName(25)))
+            project25.assertIsDisplayed().assert(stateDesc("Unread 1"))
+            unreadBadge.assertIsDisplayed()
+
+            updateAndSettle { uiState.value = uiState.value.copy(filter = ChatListFilter.Muted) }
+            tag("chat_list").performScrollToNode(hasText(projectName(25)))
+            project25.assertIsDisplayed().assert(noStateDesc)
+            unreadBadge.assertDoesNotExist()
+
+            updateAndSettle { uiState.value = uiState.value.copy(filter = ChatListFilter.Unread) }
+            tag("chat_list").performScrollToNode(hasText(projectName(25)))
+            project25.assertIsDisplayed().assert(stateDesc("Unread 1"))
+            unreadBadge.assertIsDisplayed()
+
+            updateAndSettle { uiState.value = uiState.value.copy(filter = ChatListFilter.Inbox) }
+            tag("chat_list").performScrollToNode(hasText(projectName(24)))
+            text(projectName(24)).assertIsDisplayed().assert(stateDesc("Active 1"))
+        } finally {
+            store.clear()
+        }
+    }
+
+    @Test
+    @Config(
+        qualifiers = "en-rUS-w400dp-h800dp-mdpi",
+        instrumentedPackages = ["androidx.vectordrawable.graphics.drawable"],
+    )
+    fun chatListScreenPreservesFolderBadgeMotionAndReducedMotionAcrossFoldAndUnfold() {
+        val project = confirmedProject("Research", CHAT_PROJECT)
+        val child =
+            testConfirmedChat(
+                id = CHAT_IN_PROJECT,
+                title = "Project chat",
+                projectId = CHAT_PROJECT,
+            )
+        val unread =
+            Indicators(mapOf(child.id to IndicatorValue.UNREAD), mapOf(child.id to CHAT_DATE))
+        val running = Indicators(mapOf(child.id to IndicatorValue.ACTIVE), emptyMap())
+        val animationScale = mutableFloatStateOf(1f)
+        val identity =
+            WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a", "member")
+        val store = ViewModelStore()
+        try {
+            val expansion = store.testModel {
+                ProjectExpansionModel(ProjectExpansionStore(InMemoryPreferences()), identity)
+            }
+            val uiState =
+                mutableStateOf(
+                    ChatListUiState(
+                        threads = listOf(child),
+                        listPhase = ChatReadPhase.Ready,
+                        confirmedAt = 100L,
+                        source = ChatListSource.Network,
+                        projectList =
+                            ProjectListUiState(
+                                rows = listOf(project),
+                                phase = ChatReadPhase.Ready,
+                                source = ChatListSource.Network,
+                            ),
+                        indicators = unread,
+                    ),
+                )
+            compose.setOkouContent {
+                CompositionLocalProvider(LocalPlatformAnimationScale provides animationScale) {
+                    TestChatListScreen(uiState.value, expansion)
+                }
+            }
+            compose.waitUntil(5_000) { expansion.state.value.expandedIds != null }
+
+            val header = text("Research")
+            val unreadBadge = tag("project_unread_badge", useUnmergedTree = true)
+            header.assertIsDisplayed().assert(stateDesc("Unread 1"))
+            unreadBadge.assertIsDisplayed()
+            assertMissing("Project chat")
+
+            fun toggle(expand: Boolean) {
+                val action = if (expand) SemanticsActions.Expand else SemanticsActions.Collapse
+                val next = if (expand) SemanticsActions.Collapse else SemanticsActions.Expand
+                header.performSemanticsAction(action)
+                compose.mainClock.advanceTimeUntil(128) {
+                    next in header.fetchSemanticsNode().config
+                }
+            }
+
+            compose.runWithManualClock {
+                // Collapsed status transition from unread to running settles cleanly with motion.
+                compose.runOnUiThread { uiState.value = uiState.value.copy(indicators = running) }
+                compose.mainClock.advanceTimeBy(64)
+                compose.mainClock.advanceTimeBy(200)
+                header.assert(stateDesc("Active 1"))
+                unreadBadge.assertDoesNotExist()
+
+                // Expand and collapse with motion; clearing activity while expanded stays clean.
+                compose.runOnUiThread { uiState.value = uiState.value.copy(indicators = unread) }
+                compose.mainClock.advanceTimeBy(200)
+                unreadBadge.assertIsDisplayed()
+                toggle(expand = true)
+                compose.mainClock.advanceTimeBy(32)
+                compose.mainClock.advanceTimeBy(1_000)
+                unreadBadge.assertDoesNotExist()
+                header.assert(noStateDesc)
+                text("Project chat").assertIsDisplayed()
+
+                compose.runOnUiThread {
+                    uiState.value = uiState.value.copy(indicators = EmptyIndicators)
+                }
+                compose.mainClock.advanceTimeByFrame()
+                compose.mainClock.advanceTimeByFrame()
+                toggle(expand = false)
+                compose.mainClock.advanceTimeBy(160)
+                compose.mainClock.advanceTimeBy(1_000)
+                unreadBadge.assertDoesNotExist()
+                header.assert(noStateDesc)
+                assertMissing("Project chat")
+
+                // Reduced motion settles status and fold transitions immediately.
+                compose.runOnUiThread {
+                    animationScale.floatValue = 0f
+                    uiState.value = uiState.value.copy(indicators = unread)
+                }
+                compose.mainClock.advanceTimeByFrame()
+                unreadBadge.assertIsDisplayed()
+                header.assert(stateDesc("Unread 1"))
+                toggle(expand = true)
+                unreadBadge.assertDoesNotExist()
+                text("Project chat").assertIsDisplayed()
+                toggle(expand = false)
+                unreadBadge.assertIsDisplayed()
+                header.assert(stateDesc("Unread 1"))
+                assertMissing("Project chat")
+            }
+        } finally {
+            store.clear()
+        }
+    }
+}

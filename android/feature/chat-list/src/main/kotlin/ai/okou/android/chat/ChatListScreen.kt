@@ -310,6 +310,7 @@ fun ChatListScreen(
             }
         }
     val indicators = state.indicators?.threads.orEmpty()
+    val activeChatIds = remember(indicators) { indicators.activeChatIds() }
     val unreadChatIds =
         remember(unreadAt, indicators, state.readIntents, state.automaticReadIntents) {
             state.unreadChatIds()
@@ -558,24 +559,6 @@ fun ChatListScreen(
         }
     val projectsDividerLeaves = sections.projectsDividerLeaves(state.filter, exiting)
     val projectsDividerMotion = if (reducedMotion) snap<Float>() else ProjectsDividerMotion
-    val collapsedActivity =
-        remember(sections, indicators, projectUnreadChatIds) {
-            buildMap {
-                for (section in sections) {
-                    if (section.collapsed) {
-                        val group = section.group
-                        put(
-                            checkNotNull(group.project).id,
-                            collapsedProjectActivity(
-                                group.threads,
-                                indicators,
-                                projectUnreadChatIds,
-                            ),
-                        )
-                    }
-                }
-            }
-        }
     val moveFocusSection = moveFocus?.let { request ->
         // A conversation can stay open even when the list filter excludes its chat.
         sections.firstOrNull { section ->
@@ -902,7 +885,13 @@ fun ChatListScreen(
                         item(key = key) {
                             val header =
                                 Modifier.animateItem(rowFadeSpec, placement, rowFadeOutSpec)
-                            val activity = collapsedActivity[project.id]
+                            val activity =
+                                rememberCollapsedProjectActivity(
+                                    section.collapsed,
+                                    group.threads,
+                                    activeChatIds,
+                                    projectUnreadChatIds,
+                                )
                             if (closingChildren != null) {
                                 // The header leaving with its last chats, drawn as the row it
                                 // was, without its actions.
@@ -1619,6 +1608,19 @@ internal fun rememberChatListGroups(
         chatListGroups(threads, projects, filter, unreadMembership, provisionalProjectIds)
     }
 }
+
+@Composable
+internal fun rememberCollapsedProjectActivity(
+    collapsed: Boolean,
+    threads: List<ConfirmedChat>,
+    activeChatIds: Set<String>,
+    unreadChatIds: Set<String>,
+): ProjectActivity? =
+    if (!collapsed) null
+    else
+        remember(threads, activeChatIds, unreadChatIds) {
+            collapsedProjectActivity(threads, activeChatIds, unreadChatIds)
+        }
 
 @Composable
 private fun KeepChatListProjectAnchor(

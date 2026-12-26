@@ -37,20 +37,41 @@ internal data class ProjectActivity(val unread: Int, val running: Int) {
             }
 }
 
+internal val EmptyProjectActivity = ProjectActivity(unread = 0, running = 0)
+
+internal fun Map<String, IndicatorsThreadsValue>.activeChatIds(): Set<String> {
+    if (isEmpty()) return emptySet()
+    var active: MutableSet<String>? = null
+    for ((id, value) in this) {
+        if (value != IndicatorsThreadsValue.ACTIVE) continue
+        val ids = active ?: hashSetOf<String>().also { active = it }
+        ids.add(id)
+    }
+    return active ?: emptySet()
+}
+
 internal fun collapsedProjectActivity(
     threads: List<ConfirmedChat>,
-    indicators: Map<String, IndicatorsThreadsValue>,
+    activeChatIds: Set<String>,
     unreadChatIds: Set<String>,
 ): ProjectActivity {
+    if (activeChatIds.isEmpty() && unreadChatIds.isEmpty()) return EmptyProjectActivity
     var unread = 0
     var running = 0
     for (thread in threads) {
         if (thread.muted == true) continue
-        if (indicators[thread.id] == IndicatorsThreadsValue.ACTIVE) running++
+        if (thread.id in activeChatIds) running++
         else if (thread.id in unreadChatIds) unread++
     }
-    return ProjectActivity(unread, running)
+    return if (unread == 0 && running == 0) EmptyProjectActivity
+    else ProjectActivity(unread, running)
 }
+
+internal fun collapsedProjectActivity(
+    threads: List<ConfirmedChat>,
+    indicators: Map<String, IndicatorsThreadsValue>,
+    unreadChatIds: Set<String>,
+): ProjectActivity = collapsedProjectActivity(threads, indicators.activeChatIds(), unreadChatIds)
 
 /** Replay already orders the pins first. Render a boundary only within the visible scope. */
 internal fun ChatListGroup.pinnedTailIndex(hasProvisional: Boolean = false): Int {
