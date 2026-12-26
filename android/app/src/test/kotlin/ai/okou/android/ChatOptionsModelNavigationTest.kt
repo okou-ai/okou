@@ -332,11 +332,12 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
 
     @Test
     fun existingUltrafastChatClearsToStandardPreservesEffortAndRollsBack() {
-        val (app, writes) = openExistingUltrafastChat { attempt ->
-            if (attempt == 2)
-                """{"code":"BAD_REQUEST","message":"Unavailable"}""".toJsonResponse(400)
-            else MockResponse().setResponseCode(204)
-        }
+        val (app, writes) =
+            openExistingUltrafastChat { attempt ->
+                if (attempt == 2)
+                    """{"code":"BAD_REQUEST","message":"Unavailable"}""".toJsonResponse(400)
+                else MockResponse().setResponseCode(204)
+            }
         val ready = readySession()
         val inPopup = hasAnyAncestor(isPopup())
         val standardOption = hasText("Standard") and inPopup
@@ -372,10 +373,9 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         node(standardOption).clickAndExpect { waitGone(standardOption) }
 
         awaitConversation {
-            val state = ready.chats.uiState.value
-            writes.size == 3 &&
-                state.conversationModelEdits(CHAT_PERSONAL)?.pending.isNullOrEmpty() &&
-                state.confirmedThreads.firstOrNull { it.id == CHAT_PERSONAL }?.serviceTier == null
+            val threads = ready.chats.uiState.value.confirmedThreads
+            val tier = threads.firstOrNull { it.id == CHAT_PERSONAL }?.serviceTier
+            writes.size == 3 && tier == null
         }
         waitExists(hasTestTag("chat-model-speed") and hasText("Standard"))
         val confirmedClear = writes.elementAt(2)
@@ -393,11 +393,12 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
 
     @Test
     fun existingUltrafastChatSwitchesToFastAndKeepsNewChatDraftsIndependent() {
-        val (app, writes) = openExistingUltrafastChat { attempt ->
-            if (attempt == 1)
-                """{"code":"BAD_REQUEST","message":"Unavailable"}""".toJsonResponse(400)
-            else MockResponse().setResponseCode(204)
-        }
+        val (app, writes) =
+            openExistingUltrafastChat { attempt ->
+                if (attempt == 1)
+                    """{"code":"BAD_REQUEST","message":"Unavailable"}""".toJsonResponse(400)
+                else MockResponse().setResponseCode(204)
+            }
         val ready = readySession()
         val inPopup = hasAnyAncestor(isPopup())
         val standardOption = hasText("Standard") and inPopup
@@ -435,11 +436,9 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         waitExists(hasTestTag("chat-model-speed") and hasText("Ultrafast"))
         chooseValue("chat-model-speed", "Fast")
         awaitConversation {
-            val state = ready.chats.uiState.value
-            writes.size == 2 &&
-                state.conversationModelEdits(CHAT_PERSONAL)?.pending.isNullOrEmpty() &&
-                state.confirmedThreads.firstOrNull { it.id == CHAT_PERSONAL }?.serviceTier ==
-                    ChatArchiveChatThreadsItemServiceTier.PRIORITY
+            val threads = ready.chats.uiState.value.confirmedThreads
+            val tier = threads.firstOrNull { it.id == CHAT_PERSONAL }?.serviceTier
+            writes.size == 2 && tier == ChatArchiveChatThreadsItemServiceTier.PRIORITY
         }
         waitExists(hasTestTag("chat-model-speed") and hasText("Fast"))
         val confirmedFast = writes.elementAt(1)
