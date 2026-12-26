@@ -3,6 +3,7 @@ import SwiftUI
 
 /// Each quoted passage owns its native note editor. Text gaps keep the canonical order.
 struct ChatFeedbackComposer: View {
+  @Environment(\.composerFitsAvailableHeight) private var fitsAvailableHeight
   let state: ComposerDraftStore
   /// The composer's graph value for this render; editor callbacks read the owner directly.
   let presentation: ComposerDraftPresentation
@@ -21,6 +22,8 @@ struct ChatFeedbackComposer: View {
   var body: some View {
     let generation = presentation.draft.generation
     let blocks = presentation.editorBlocks
+    let height = min(contentHeight, 280)
+    let minimumHeight = fitsAvailableHeight ? min(height, OkouControl.minimumTarget) : height
     let appendID = blocks.last(where: { $0.isFeedback || $0.hasParagraph })?.id ?? blocks.last?.id
     ScrollViewReader { scroll in
       ScrollView {
@@ -107,7 +110,9 @@ struct ChatFeedbackComposer: View {
           contentHeight = $0
         }
       }
-      .frame(height: min(contentHeight, 280))
+      // The note follows its quote. Keep the editor visible when the keyboard shortens the sheet.
+      .defaultScrollAnchor(fitsAvailableHeight ? .bottom : nil)
+      .frame(minHeight: minimumHeight, idealHeight: height, maxHeight: height)
       .onChange(of: presentation.draft.focusRequest) { _, id in
         guard let request = id else { return }
         let id = request.blockID

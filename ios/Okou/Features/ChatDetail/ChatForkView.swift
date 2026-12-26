@@ -47,6 +47,7 @@ struct ChatForkView: View {
   private var fittedHeight: CGFloat {
     contentHeight > 0 && navigationInset > 0 ? contentHeight + navigationInset : 0
   }
+  private var usesForm: Bool { UIDevice.current.userInterfaceIdiom == .pad }
   /// UIKit lifts a fitted sheet above the keyboard. Repeating that inset in SwiftUI moved
   /// the draft against its title during every keyboard transition. A taller draft can reach
   /// the largest detent, so it keeps SwiftUI's inset and its controls stay reachable.
@@ -93,8 +94,9 @@ struct ChatForkView: View {
         // under the same idempotency key. The error banner owns the explicit retry.
         .disabled(attempt.hasPendingAttempt || needsUpgrade)
       }
-      .fixedSize(horizontal: false, vertical: true)
-      // Measure intrinsic content separately from the native navigation container.
+      .environment(\.composerFitsAvailableHeight, usesForm)
+      .fixedSize(horizontal: false, vertical: !usesForm)
+      // Measure the composer separately from the native navigation container.
       .onGeometryChange(for: CGFloat.self) { geometry in
         ceil(geometry.size.height)
       } action: { height in
@@ -140,7 +142,7 @@ struct ChatForkView: View {
       guard !Task.isCancelled else { return }
       presentation.appear()
     }
-    .modifier(ForkSheetSizing(height: fittedHeight))
+    .modifier(ForkSheetSizing(usesForm: usesForm, height: fittedHeight))
     .presentationContentInteraction(.scrolls)
     .presentationDragIndicator(.visible)
     .okouSheetBackground(OkouColor.background)
@@ -149,10 +151,11 @@ struct ChatForkView: View {
 }
 
 private struct ForkSheetSizing: ViewModifier {
+  let usesForm: Bool
   let height: CGFloat
 
   func body(content: Content) -> some View {
-    if UIDevice.current.userInterfaceIdiom == .pad {
+    if usesForm {
       // A floating sheet can fit its content directly. Replacing its detent during
       // keyboard layout feeds each intermediate measurement back into presentation.
       content

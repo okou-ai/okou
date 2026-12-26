@@ -1,7 +1,13 @@
 import SwiftUI
 
+extension EnvironmentValues {
+  /// In a constrained sheet the editor can scroll to keep the toolbar above the keyboard.
+  @Entry var composerFitsAvailableHeight = false
+}
+
 /// Composer notices, native input and spacing stay identical in each host.
 struct ChatComposerLayout<Notices: View, Input: View>: View {
+  @Environment(\.composerFitsAvailableHeight) private var fitsAvailableHeight
   let isExpanded: Bool
   var isInset = true
   @ViewBuilder let notices: () -> Notices
@@ -15,6 +21,6 @@ struct ChatComposerLayout<Notices: View, Input: View>: View {
     .padding(.horizontal, isInset ? OkouControl.pageInset : 0)
     .padding(.top, OkouSpace.sm)
     .padding(.bottom, isExpanded ? OkouSpace.sm : OkouSpace.six)
-    .fixedSize(horizontal: false, vertical: true)
+    .fixedSize(horizontal: false, vertical: !fitsAvailableHeight)
   }
 }
