@@ -204,6 +204,7 @@ class RemoteDeviceDirectoryModel(
     val uiState = mutableState.asStateFlow()
     internal var editor by mutableStateOf<ComputerEditor?>(null)
         private set
+
     internal val viewer = ComputerViewerState()
 
     private var open = false

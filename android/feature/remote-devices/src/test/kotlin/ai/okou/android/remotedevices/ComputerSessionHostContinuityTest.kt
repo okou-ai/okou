@@ -2,6 +2,7 @@ package ai.okou.android.remotedevices
 
 import ai.okou.android.OkouTheme
 import android.content.Context
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -27,6 +28,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -109,7 +111,11 @@ internal class ComputerSessionHostContinuityTest {
         try {
             compose.setContent { OkouTheme(dark = dark.value) { ComputerSessionHost(model) } }
             compose.runOnIdle { model.setOpen(open = true, catalogOpen = true) }
-            compose.waitUntil(5_000) { model.uiState.value.deviceById(device.id) != null }
+            compose.waitUntil(5_000) {
+                val state = model.uiState.value
+                val ready = state.deviceById(device.id)
+                ready != null && state.sessionHost(ready, ComputerMode.Desktop) != null
+            }
             compose.runOnIdle {
                 model.openSession(device.id, ComputerMode.Desktop, ComputerSessionOrigin.Catalog)
             }
@@ -136,6 +142,7 @@ internal class ComputerSessionHostContinuityTest {
             // Genuine ON_PAUSE immediately disconnects active sessions to explicit Recovery.
             compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
             compose.runOnUiThread {
+                shadowOf(Looper.getMainLooper()).idle()
                 assertEquals(1, access.cancellations)
                 val recovery = model.viewer.page.value as ComputerViewerState.Recovery
                 assertEquals(ViewerFailure.Disconnected, recovery.reason)

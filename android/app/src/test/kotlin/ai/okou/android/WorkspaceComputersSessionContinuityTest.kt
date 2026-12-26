@@ -14,7 +14,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -23,7 +22,6 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -31,26 +29,24 @@ import org.robolectric.annotation.Config
 internal class WorkspaceComputersSessionContinuityTest : WorkspaceComputersScreenFixture() {
     private class HeldConnectDispatcher : Dispatcher() {
         private val calls = AtomicInteger(0)
-        private val arrivals = ConcurrentHashMap<Int, CountDownLatch>()
         private val release = CountDownLatch(1)
 
+        val callCount: Int
+            get() = calls.get()
+
         override fun dispatch(request: RecordedRequest): MockResponse {
-            val number = calls.incrementAndGet()
-            arrivals.computeIfAbsent(number) { CountDownLatch(1) }.countDown()
+            calls.incrementAndGet()
             release.await(10, TimeUnit.SECONDS)
             return errorResponse("UNAVAILABLE", "Temporary disconnect", 503)
-        }
-
-        fun awaitCall(number: Int) {
-            assertTrue(
-                "Expected connect request #$number within 5 seconds",
-                arrivals.computeIfAbsent(number) { CountDownLatch(1) }.await(5, TimeUnit.SECONDS),
-            )
         }
 
         fun releaseAll() {
             release.countDown()
         }
+    }
+
+    private fun awaitConnect(dispatcher: HeldConnectDispatcher, number: Int) {
+        waitMainIdle("connect request #$number", 5_000) { dispatcher.callCount >= number }
     }
 
     private fun interactiveDevice(
@@ -123,7 +119,7 @@ internal class WorkspaceComputersSessionContinuityTest : WorkspaceComputersScree
                 scrollDirectory(hasText("Desktop"))
 
                 text("Desktop").assertDisplayedAndEnabled().performClick()
-                dispatcher.awaitCall(1)
+                awaitConnect(dispatcher, 1)
                 waitMainIdle("active catalog session dialog", 5_000) {
                     hasAny(hasText("Mac Target") and hasAnyAncestor(isDialog()))
                 }
@@ -181,7 +177,7 @@ internal class WorkspaceComputersSessionContinuityTest : WorkspaceComputersScree
                 tag("computer-detail").assertIsDisplayed()
 
                 text("Terminal").assertDisplayedAndEnabled().performClick()
-                dispatcher.awaitCall(1)
+                awaitConnect(dispatcher, 1)
                 waitMainIdle("active detail session dialog", 5_000) {
                     hasAny(hasText("Mac Target") and hasAnyAncestor(isDialog()))
                 }
@@ -239,7 +235,7 @@ internal class WorkspaceComputersSessionContinuityTest : WorkspaceComputersScree
                     initialComputerId = target.id,
                 )
                 text("Desktop").assertDisplayedAndEnabled().performClick()
-                dispatcher.awaitCall(1)
+                awaitConnect(dispatcher, 1)
                 waitMainIdle("active session before pause", 5_000) {
                     hasAny(hasText("Connecting…") and hasAnyAncestor(isDialog()))
                 }
@@ -253,7 +249,7 @@ internal class WorkspaceComputersSessionContinuityTest : WorkspaceComputersScree
                 assertDisplayed(dialogText("Disconnected"), dialogText("Reconnect"))
 
                 dialogText("Reconnect").performClick()
-                dispatcher.awaitCall(2)
+                awaitConnect(dispatcher, 2)
                 assertEquals(2, service.reverifyCalls)
                 assertEquals(2, server.requestCount)
             } finally {
@@ -285,7 +281,7 @@ internal class WorkspaceComputersSessionContinuityTest : WorkspaceComputersScree
                 node(hasText("Desktop") and inTag("computer-detail"))
                     .assertDisplayedAndEnabled()
                     .performClick()
-                dispatcher.awaitCall(1)
+                awaitConnect(dispatcher, 1)
                 waitMainIdle("active detail viewer", 5_000) {
                     hasAny(hasText("Mac Target") and hasAnyAncestor(isDialog()))
                 }
@@ -301,7 +297,7 @@ internal class WorkspaceComputersSessionContinuityTest : WorkspaceComputersScree
 
                 // Leaving Computers retires a hoisted viewer even while sitting in Recovery.
                 text("Terminal").assertDisplayedAndEnabled().performClick()
-                dispatcher.awaitCall(2)
+                awaitConnect(dispatcher, 2)
                 waitMainIdle("active catalog viewer", 5_000) {
                     hasAny(hasText("Mac Target") and hasAnyAncestor(isDialog()))
                 }
