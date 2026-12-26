@@ -35,6 +35,36 @@ public struct SetupSignIn: Sendable {
   let expires: ContinuousClock.Instant
   let interval: Duration?
   fileprivate let token: String
+
+  /// Match the web dialog: never submit unrelated clipboard contents or another sign-in's URL.
+  func googleCallbackError(_ address: String) -> String? {
+    let invalid = String(
+      localized:
+        "Copy the full localhost URL after approving access in Google, including everything after the question mark."
+    )
+    guard address.utf16.count <= 4096, address.hasPrefix("http://localhost:51121/oauth-callback?"),
+      let items = URLComponents(string: address)?.queryItems
+    else { return invalid }
+    let states = items.filter { $0.name == "state" }
+    guard
+      let state = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
+        .first(where: { $0.name == "state" })?.value, !state.isEmpty,
+      states.count == 1, states.first?.value == state
+    else {
+      return String(
+        localized:
+          "This URL belongs to another sign-in. Open Google again from this window and copy the new URL."
+      )
+    }
+    if items.contains(where: { $0.name == "error" }) {
+      return String(localized: "Access wasn’t approved. Open Google again and allow access.")
+    }
+    let codes = items.filter { $0.name == "code" }
+    guard codes.count == 1,
+      let code = codes.first?.value, !code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    else { return invalid }
+    return nil
+  }
 }
 
 struct DesktopOnboardingClient: Sendable {
@@ -91,13 +121,19 @@ struct DesktopOnboardingClient: Sendable {
       interval: interval, token: token)
   }
 
-  func complete(_ signIn: SetupSignIn, code: String? = nil) async throws -> Bool {
+  enum Completion {
+    case pending(String?)
+    case complete
+  }
+
+  func complete(_ signIn: SetupSignIn, code: String? = nil) async throws -> Completion {
     var body: JSONValue = .object(["sessionToken": .string(signIn.token)])
     if let code { body["authorizationCode"] = .string(code) }
     let response = try await request(signIn.provider.routes.complete, body)
     switch response.body["status"].string {
-    case "pending" where signIn.provider == .codex: return false
-    case "complete": return true
+    case "pending" where signIn.provider == .codex:
+      return .pending(response.body["errorMessage"].string)
+    case "complete": return .complete
     default:
       throw DesktopFailure(
         "unexpected_status", String(localized: "Couldn’t confirm the subscription."))

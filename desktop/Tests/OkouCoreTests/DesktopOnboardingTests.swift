@@ -132,7 +132,7 @@ final class DesktopOnboardingTests: XCTestCase {
     XCTAssertEqual(opened.first?.path, "/projects/\(existing)")
   }
 
-  func testCodexOpensOfficialSignInAndWaitsForAnActiveAccount() async throws {
+  func testCodexShowsCodeBeforeExplicitApprovalAndWaitsForAnActiveAccount() async throws {
     let (api, session) = syncTestAPI()
     defer { session.invalidateAndCancel() }
     let boundary = SyncURLProtocol.boundary
@@ -171,14 +171,78 @@ final class DesktopOnboardingTests: XCTestCase {
     guide.refreshSubscriptions()
     try await waitFor { !guide.busy }
     guide.connect(.codex)
+    XCTAssertEqual(guide.signInProvider, .codex)
+    XCTAssertFalse(guide.openApprovalPage())
     try await waitFor { guide.signIn != nil }
-    XCTAssertEqual(opened.map(\.absoluteString), ["https://auth.openai.com/codex/device"])
     XCTAssertEqual(guide.signIn?.verificationCode, "ABCD")
+    XCTAssertTrue(opened.isEmpty)
+    guide.openApprovalPage()
+    XCTAssertEqual(opened.map(\.absoluteString), ["https://auth.openai.com/codex/device"])
     try await waitFor { !guide.busy }
     XCTAssertEqual(guide.status(.codex), .connected)
+    XCTAssertNil(guide.signInProvider)
     XCTAssertEqual(
       boundary.capturedBodies[1], .object(["scope": .string("personal"), "mode": .string("add")]))
     XCTAssertEqual(boundary.capturedBodies[2], .object(["sessionToken": .string("codex-test")]))
+  }
+
+  func testCodexCanBeClosedWhileWaitingWithoutOpeningAnApprovalPage() async throws {
+    let (api, session) = syncTestAPI()
+    defer { session.invalidateAndCancel() }
+    let boundary = SyncURLProtocol.boundary
+    boundary.set { request in
+      switch request.request.url!.path {
+      case "/api/me/3rd-party-subscriptions":
+        request.reply(.object(["subscriptions": .array([])]))
+      case "/api/model-providers/codex/device-auth/sessions":
+        request.reply(
+          .object([
+            "browserUrl": .string("https://auth.openai.com/codex/device"),
+            "verificationCode": .string("ABCD"), "sessionToken": .string("codex-pending"),
+            "interval": .number(1), "expiresIn": .number(60),
+          ]))
+      case "/api/model-providers/codex/device-auth/sessions/complete":
+        request.reply(
+          .object(["status": .string("pending"), "errorMessage": .string("Try again")]))
+      case "/api/model-providers/codex/device-auth/sessions/cancel":
+        XCTAssertEqual(boundary.capturedBodies.last?["sessionToken"].string, "codex-pending")
+        request.reply(.object(["status": .string("cancelled")]))
+      default: XCTFail("Unexpected request")
+      }
+    }
+    let guide = try XCTUnwrap(setup(api))
+    guide.refreshSubscriptions()
+    try await waitFor { !guide.busy }
+    guide.connect(.codex)
+    try await waitFor { guide.error == "Try again" }
+    XCTAssertEqual(guide.signIn?.verificationCode, "ABCD")
+    guide.cancelSignIn()
+    try await waitFor { !guide.busy }
+    XCTAssertTrue(boundary.capturedRequests.contains { $0.url?.path.hasSuffix("/cancel") == true })
+    XCTAssertNil(guide.signInProvider)
+    XCTAssertNil(guide.signIn)
+    XCTAssertFalse(guide.openApprovalPage())
+    XCTAssertTrue(opened.isEmpty)
+  }
+
+  func testClosingDuringPreparationDoesNotReopenTheSheet() async throws {
+    let (api, session) = syncTestAPI()
+    defer { session.invalidateAndCancel() }
+    SyncURLProtocol.boundary.set { request in
+      XCTAssertEqual(request.request.url?.path, "/api/me/3rd-party-subscriptions")
+      request.reply(.object(["subscriptions": .array([])]))
+    }
+    let guide = try XCTUnwrap(setup(api))
+    guide.refreshSubscriptions()
+    try await waitFor { !guide.busy }
+    guide.connect(.codex)
+    XCTAssertEqual(guide.signInProvider, .codex)
+    guide.cancelSignIn()
+    try await waitFor { !guide.busy }
+    XCTAssertNil(guide.signInProvider)
+    XCTAssertNil(guide.signIn)
+    XCTAssertNil(guide.error)
+    XCTAssertTrue(opened.isEmpty)
   }
 
   func testClaudeReconnectSubmitsCodeAndRequiresAccountConfirmation() async throws {
@@ -214,7 +278,14 @@ final class DesktopOnboardingTests: XCTestCase {
     try await waitFor { !guide.busy }
     guide.connect(.claude)
     try await waitFor { !guide.busy }
-    XCTAssertEqual(opened.first?.host, "claude.com")
+    XCTAssertTrue(opened.isEmpty)
+    browserAvailable = false
+    XCTAssertFalse(guide.openApprovalPage())
+    XCTAssertNotNil(guide.error)
+    browserAvailable = true
+    XCTAssertTrue(guide.openApprovalPage())
+    XCTAssertNil(guide.error)
+    XCTAssertEqual(opened.map(\.host), ["claude.com", "claude.com"])
     XCTAssertEqual(
       boundary.capturedBodies.last,
       .object([
@@ -232,6 +303,56 @@ final class DesktopOnboardingTests: XCTestCase {
     XCTAssertNotNil(guide.error)
   }
 
+  func testGoogleOnlySubmitsTheFullCallbackForThisSignIn() async throws {
+    let (api, session) = syncTestAPI()
+    defer { session.invalidateAndCancel() }
+    let callback = "http://localhost:51121/oauth-callback?"
+    let valid = callback + "state=ours&code=approved"
+    let boundary = SyncURLProtocol.boundary
+    boundary.set { request in
+      switch request.request.url!.path {
+      case "/api/me/3rd-party-subscriptions":
+        let complete = boundary.capturedRequests.contains {
+          $0.url?.path.hasSuffix("/complete") == true
+        }
+        let account: JSONValue = .object([
+          "id": .string(UUID().uuidString), "type": .string("antigravity"),
+          "needsReconnect": .bool(false),
+        ])
+        request.reply(.object(["subscriptions": .array(complete ? [account] : [])]))
+      case "/api/model-providers/antigravity/device-auth/sessions":
+        request.reply(
+          .object([
+            "browserUrl": .string("https://accounts.google.com/o/oauth2/v2/auth?state=ours"),
+            "sessionToken": .string("google-test"), "expiresIn": .number(60),
+          ]))
+      case "/api/model-providers/antigravity/device-auth/sessions/complete":
+        XCTAssertEqual(boundary.capturedBodies.last?["authorizationCode"].string, valid)
+        request.reply(.object(["status": .string("complete")]))
+      default: XCTFail("Unexpected request")
+      }
+    }
+    let guide = try XCTUnwrap(setup(api, google: true))
+    guide.refreshSubscriptions()
+    try await waitFor { !guide.busy }
+    guide.connect(.google)
+    try await waitFor { !guide.busy }
+    for text in [
+      "unrelated clipboard contents", callback + "state=other&code=approved",
+      valid + "&state=ours", valid + "&code=another", callback + "state=ours&error=denied",
+    ] {
+      guide.submit(text)
+      XCTAssertNotNil(guide.error)
+      XCTAssertFalse(guide.busy)
+    }
+    XCTAssertEqual(boundary.capturedRequests.count, 2)
+    guide.submit(valid)
+    try await waitFor { !guide.busy }
+    XCTAssertEqual(guide.status(.google), .connected)
+    XCTAssertNil(guide.signInProvider)
+    XCTAssertTrue(opened.isEmpty)
+  }
+
   func testGoogleSignInCanBeCancelledBeforeContinuingWithoutAProject() async throws {
     let (api, session) = syncTestAPI()
     defer {
@@ -246,9 +367,17 @@ final class DesktopOnboardingTests: XCTestCase {
       case "/api/model-providers/antigravity/device-auth/sessions":
         request.reply(
           .object([
-            "browserUrl": .string("https://accounts.google.com/o/oauth2/v2/auth"),
+            "browserUrl": .string("https://accounts.google.com/o/oauth2/v2/auth?state=ours"),
             "sessionToken": .string("google-test"), "expiresIn": .number(60),
           ]))
+      case "/api/model-providers/antigravity/device-auth/sessions/complete":
+        request.reply(
+          .object([
+            "error": .object([
+              "code": .string("ANTIGRAVITY_DEVICE_AUTH_SESSION_ENDED"),
+              "message": .string("Session ended"),
+            ])
+          ]), status: 400)
       case "/api/model-providers/antigravity/device-auth/sessions/cancel":
         request.reply(.object(["status": .string("cancelled")]))
       default: XCTFail("Unexpected request")
@@ -259,8 +388,20 @@ final class DesktopOnboardingTests: XCTestCase {
     try await waitFor { !guide.busy }
     guide.connect(.google)
     try await waitFor { !guide.busy }
-    XCTAssertEqual(opened.first?.host, "accounts.google.com")
+    XCTAssertTrue(opened.isEmpty)
+    guide.openApprovalPage()
+    XCTAssertEqual(opened.map(\.host), ["accounts.google.com"])
     XCTAssertEqual(boundary.capturedBodies.last, .object(["mode": .string("add")]))
+    guide.submit("http://localhost:51121/oauth-callback?state=ours&code=expired")
+    try await waitFor { !guide.busy }
+    XCTAssertEqual(guide.signInProvider, .google)
+    XCTAssertNil(guide.signIn)
+    XCTAssertNotNil(guide.error)
+    guide.connect(.google)
+    try await waitFor { !guide.busy }
+    XCTAssertNotNil(guide.signIn)
+    XCTAssertNil(guide.error)
+    XCTAssertEqual(opened.count, 1)
     guide.cancelSignIn()
     try await waitFor { !guide.busy }
     XCTAssertTrue(
@@ -294,7 +435,10 @@ final class DesktopOnboardingTests: XCTestCase {
     guide.connect(.claude)
     try await waitFor { !guide.busy }
     XCTAssertNotNil(guide.error)
+    XCTAssertFalse(guide.openApprovalPage())
     XCTAssertTrue(opened.isEmpty)
+    guide.cancelSignIn()
+    try await waitFor { !guide.busy }
     guide.openOkou()
     XCTAssertEqual(opened, [platform])
   }
