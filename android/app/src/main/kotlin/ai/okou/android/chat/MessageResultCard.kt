@@ -132,7 +132,11 @@ private fun CardResult(
     val reading = rememberDestinationResumed() && visible
     val cover =
         remember(covers, request, reading) {
-                if (covers != null && reading) covers.observe(request) else emptyFlow()
+                when {
+                    covers == null -> emptyFlow()
+                    reading -> covers.observe(request)
+                    else -> covers.observeCached(request)
+                }
             }
             .collectAsStateWithLifecycle(initialValue = covers?.get(request))
             .value

@@ -353,6 +353,8 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             previewObservers.sync(key)
         }
         forgetEvictedMedia(removed.values)
+        val evictedLinks = removed.values.mapNotNullTo(mutableSetOf()) { it.identity.canonicalLink }
+        inlineImages.covers.evictArtifacts(artifactIds, evictedLinks)
         invalidateDocuments(ids)
         overlays.clear(ids)
     }
@@ -1113,10 +1115,13 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                 updatePreview(id) {
                     if (isFullScreenMedia || uploadedVisual) forgetImage(this)
                     else previews.remove(id)
+                    val inlineSource = target.inlineRevokeSource
                     if (uploadedVisual) {
-                        inlineImages.revoke(target.inlineRevokeSource ?: id)
-                    } else {
-                        target.inlineRevokeSource?.let(inlineImages::revoke)
+                        inlineImages.revoke(inlineSource ?: id, errorType)
+                    } else if (inlineSource != null) {
+                        inlineImages.revoke(inlineSource, errorType)
+                    } else if (target is PreviewTarget.Artifact) {
+                        revokeCatalogArtifact(target.rawId, info, errorType)
                     }
                     copy(
                         info = info.takeUnless { stage == ReadStage.Unverified },
@@ -1444,7 +1449,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             if (candidate != null) forgetImage(candidate) else previews.remove(id)
             val revokeSource =
                 parsePreviewTarget(id, service::parseArtifact).inlineRevokeSource ?: id
-            inlineImages.revoke(revokeSource)
+            inlineImages.revoke(revokeSource, lostAccess)
             previewJobs.remove(id)?.cancel()
             activePreviews[id]?.let { record ->
                 activePreviews[id] =
@@ -1537,14 +1542,24 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                     stage = ReadStage.Unverified
                     val info = resolvePreviewInfo(id) ?: return@retryArtifactOperation
                     if (!catalog.isAuthorized()) return@retryArtifactOperation
-                    if (verifiedDetail) stage = ReadStage.Detail
+                    if (verifiedDetail) {
+                        stage = ReadStage.Detail
+                        target.inlineRevokeSource?.let(inlineImages::clearRevocation)
+                    }
                     applyResolvedInfo(id, info)
                     val content =
                         loadPreviewContent(
                             id = id,
                             info = info,
                             remainingRetries = remainingRetries,
-                            onFileAccess = { if (!unverifiedTarget) stage = ReadStage.FileAccess },
+                            onFileAccess = {
+                                if (!unverifiedTarget) {
+                                    stage = ReadStage.FileAccess
+                                    if (target is PreviewTarget.Artifact) {
+                                        clearCatalogFileRevocation(info.resource)
+                                    }
+                                }
+                            },
                         )
                     if (!catalog.isAuthorized()) return@retryArtifactOperation
                     updatePreview(id) {
@@ -1976,9 +1991,21 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             if (revoked) {
                 if (failClosedFile || uploadedVisual) forgetImage(this) else previews.remove(id)
                 if (uploadedVisual) {
-                    inlineImages.revoke(target.inlineRevokeSource ?: id)
+                    inlineImages.revoke(target.inlineRevokeSource ?: id, errorType)
                 } else if (stage == ReadStage.Unverified) {
-                    target.inlineRevokeSource?.let(inlineImages::revoke)
+                    val inlineSource = target.inlineRevokeSource
+                    val site =
+                        (target as? PreviewTarget.MessageLink)?.artifact
+                            as? MessageArtifact.HostedSite
+                    if (inlineSource != null) {
+                        inlineImages.revoke(inlineSource, errorType)
+                    } else if (site != null) {
+                        inlineImages.covers.revoke(site.canonicalLink, errorType)
+                    } else if (target is PreviewTarget.Artifact) {
+                        revokeCatalogArtifact(target.rawId, info, errorType)
+                    }
+                } else if (stage == ReadStage.Detail && target is PreviewTarget.Artifact) {
+                    revokeCatalogArtifact(target.rawId, info, errorType)
                 }
             } else if (discardContent) {
                 previews.remove(id)
@@ -2049,6 +2076,22 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         }
         activePreviews[id] = record.copy(state = next)
         previewObservers.sync(id)
+        if (next.content !== preview.content && next.problem == null) {
+            if (next.content is ArtifactContent.HostedWeb) {
+                (next.info?.resource as? ArtifactResource.Site)?.let { site ->
+                    inlineImages.covers.clearRevocation(site.url.toString())
+                }
+            } else if (next.hasReadableContent && isSelected(id)) {
+                val target = parsePreviewTarget(id, service::parseArtifact)
+                if (
+                    target is PreviewTarget.ExternalMedia ||
+                        (target as? PreviewTarget.MessageLink)?.artifact is
+                            MessageArtifact.PublishedFile
+                ) {
+                    target.inlineRevokeSource?.let(inlineImages::clearRevocation)
+                }
+            }
+        }
         // Animated drawables and SVGs can open without retaining a decoded bitmap.
         if (
             next.content !== preview.content &&
@@ -2058,6 +2101,29 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                 isSelected(id)
         ) {
             inlineImages.retryFailedThumbnails(id)
+        }
+    }
+
+    private fun clearCatalogFileRevocation(resource: ArtifactResource) {
+        val url = (resource as? ArtifactResource.File)?.url ?: return
+        val source = parsePreviewTarget(url, service::parseArtifact).inlineRevokeSource ?: return
+        inlineImages.clearRevocation(source)
+    }
+
+    private fun revokeCatalogArtifact(
+        artifactId: String,
+        info: ArtifactInfo?,
+        problem: ArtifactProblem,
+    ) {
+        inlineImages.covers.revokeArtifact(artifactId, problem)
+        when (val resource = info?.resource) {
+            is ArtifactResource.Site -> inlineImages.covers.revoke(resource.url.toString(), problem)
+            is ArtifactResource.File -> {
+                val source =
+                    parsePreviewTarget(resource.url, service::parseArtifact).inlineRevokeSource
+                if (source != null) inlineImages.revoke(source, problem)
+            }
+            else -> Unit
         }
     }
 
