@@ -1,6 +1,6 @@
 import { mailContract } from "@okouai/api-contracts/contracts/mail";
 import { sessionOutputChannelName } from "@okouai/api-contracts/validators/realtime";
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 
 import {
@@ -772,15 +772,24 @@ test("Ably mailDraftChanged reloads a batch card only when the changed draft bel
   expect(mailbox.batchReads).toStrictEqual([batchId, batchId]);
 });
 
-test("Disposing the app cancels a pending batch preview while the document stays open", async () => {
+test("A late batch preview from a disposed app cannot replace the next session's card", async () => {
+  const member = batchMailId(1);
+  const url = batchMailUrl(context, [member]);
   const app = createTestRuntime(context);
-  const started = app.mocks.deferred<AbortSignal>();
-  app.mocks.api(mailContract.getBatch, ({ request, never }) => {
-    started.resolve(request.signal);
-    return never();
+  const started = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  const delivered = context.mocks.deferred<void>();
+  context.mocks.api(mailContract.getBatch, async ({ respond }) => {
+    started.resolve();
+    await release.promise;
+    delivered.resolve();
+    return respond(200, {
+      title: "Previous account",
+      drafts: [{ mailDraftId: member, provider: "gmail", status: "draft" }],
+    });
   });
   createChatCapabilityHelpers(app).installCapabilityChat({
-    events: completedConversation(batchMailUrl(app, [batchMailId(1)])),
+    events: completedConversation(url),
   });
   await setupPage({
     context: app,
@@ -788,18 +797,35 @@ test("Disposing the app cancels a pending batch preview while the document stays
     host: "app.okou.ai",
     ...batchMailPageFixture(),
   });
-  const request = await started.promise;
+  await started.promise;
   await expect(findMailButton("Review batch emails")).resolves.toHaveAttribute(
     "aria-busy",
     "true",
   );
-  expect(request.aborted).toBeFalsy();
   app.dispose();
-  expect(window._okou?.rootSignal.aborted).toBeFalsy();
-  expect(request.aborted).toBeTruthy();
+  cleanup();
+  context.mocks.api(mailContract.getBatch, ({ respond }) => {
+    return respond(200, {
+      title: "Current account",
+      drafts: [{ mailDraftId: member, provider: "gmail", status: "sent" }],
+    });
+  });
+  installCapabilityChat({ events: completedConversation(url) });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    ...batchMailPageFixture(),
+  });
+  const current = await screen.findByText("Current account");
+  release.resolve();
+  await delivered.promise;
+  await within(await findMailButton("Review batch emails")).findByText("Sent");
+  expect(current).toBeInTheDocument();
+  expect(screen.queryByText("Previous account")).toBeNull();
 });
 
-test("Switching batches cancels the previous panel read while the chat stays open", async () => {
+test("Switching batches ignores the previous panel read while the chat stays open", async () => {
   const first = batchMailId(1);
   const second = batchMailId(2);
   const firstUrl = batchMailUrl(context, [first], "First review");
@@ -819,28 +845,34 @@ test("Switching batches cancels the previous panel read while the chat stays ope
   });
   const firstCard = await screen.findByText("First review");
   const secondCard = await screen.findByText("Second review");
-  const started = context.mocks.deferred<AbortSignal>();
+  const started = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  const returned = context.mocks.deferred<void>();
   const firstBatch = new URL(firstUrl).searchParams.get("batch");
-  context.mocks.api(
-    mailContract.getBatch,
-    ({ params, request, never, respond }) => {
-      if (params.batchId === firstBatch) {
-        started.resolve(request.signal);
-        return never();
-      }
+  context.mocks.api(mailContract.getBatch, async ({ params, respond }) => {
+    if (params.batchId === firstBatch) {
+      started.resolve();
+      await release.promise;
+      returned.resolve();
       return respond(200, {
-        title: "Second review",
-        drafts: [{ mailDraftId: second, provider: "gmail", status: "draft" }],
+        title: "First review",
+        drafts: [{ mailDraftId: first, provider: "gmail", status: "draft" }],
       });
-    },
-  );
+    }
+    return respond(200, {
+      title: "Second review",
+      drafts: [{ mailDraftId: second, provider: "gmail", status: "draft" }],
+    });
+  });
   click(firstCard);
-  const request = await started.promise;
-  expect(request.aborted).toBeFalsy();
+  await started.promise;
   click(secondCard);
   const panel = await screen.findByTestId("mail-draft-batch-panel");
   await within(panel).findByRole("checkbox", { name: "Select Proposal 2" });
-  expect(request.aborted).toBeTruthy();
+  release.resolve();
+  await returned.promise;
+  await within(panel).findByRole("checkbox", { name: "Select Proposal 2" });
+  expect(panel).toHaveAccessibleName("Second review");
 });
 
 test("Restoring a batch follows a draft notice that overtakes the initial read", async () => {
@@ -888,6 +920,11 @@ test("Restoring a batch follows a draft notice that overtakes the initial read",
     );
     notifyDraftChanged(context, id);
     await within(card).findByText("Sent");
+    await findBatchStatus(
+      await screen.findByTestId("mail-draft-batch-panel"),
+      id,
+      "Sent",
+    );
   } finally {
     release.resolve();
   }

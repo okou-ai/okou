@@ -7,23 +7,12 @@ import type {
 } from "@okouai/api-contracts/contracts/browser";
 
 import { browserSessionChangedPayloadSchema } from "@okouai/api-contracts/validators/realtime";
-import {
-  command,
-  computed,
-  state,
-  type Command,
-  type Computed,
-  type State,
-} from "ccstate";
+import { command, computed, state, type Command, type Computed } from "ccstate";
 
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { ApiError } from "../../lib/api-error.ts";
-import {
-  apiClient$,
-  type ApiClientFactory,
-  type ContractClient,
-} from "../api-client.ts";
+import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import {
   createBrowserSignals,
   type BrowserConnection,
@@ -186,8 +175,6 @@ export function parseBrowserSessionUrl({
   };
 }
 
-type BrowserClient = ContractClient<typeof browserContract>;
-
 async function requestBrowserSessionLease(
   createClient: ApiClientFactory,
   threadId: string,
@@ -315,7 +302,6 @@ function createCloseBrowserSignals({
 function createBrowserSessionSubscriptionSignals(
   { descriptor, lifetime$, reload$ }: BrowserSessionContext,
   session$: BrowserSessionSignals["session$"],
-  browserClient$: State<BrowserClient | null>,
   startLease$: Command<void, [AbortSignal]>,
 ): Pick<BrowserSessionSignals, "subscribe$"> {
   const reloadBrowserSession$ = command(
@@ -346,20 +332,9 @@ function createBrowserSessionSubscriptionSignals(
     },
   );
   const subscribe$ = command(({ get, set }, signal: AbortSignal): void => {
-    const subscription = get(apiClient$)(browserContract, undefined, signal);
-    set(browserClient$, subscription);
     if (get(lifetime$).scope.mode === "viewer") {
       set(startLease$, signal);
     }
-    signal.addEventListener(
-      "abort",
-      () => {
-        if (get(browserClient$) === subscription) {
-          set(browserClient$, null);
-        }
-      },
-      { once: true },
-    );
     set(
       setAblyPayloadLoop$,
       {
@@ -477,7 +452,6 @@ function createBrowserLease(
 function createBrowserSessionAcquisitionSignals(
   threadId: string,
   viewerRequested$: Computed<boolean>,
-  browserClient$: State<BrowserClient | null>,
 ) {
   const reloadRequest$ = state<BrowserAcquisitionRequest | undefined>(
     undefined,
@@ -524,10 +498,7 @@ function createBrowserSessionAcquisitionSignals(
       if (override !== undefined) {
         return override;
       }
-      const client = get(browserClient$);
-      if (!client) {
-        return null;
-      }
+      const client = get(apiClient$)(browserContract);
       const response = await accept(
         client.get({
           params: { threadId },
@@ -563,7 +534,6 @@ function createBrowserSessionAcquisitionSignals(
 function createBrowserSessionReadSignals(
   threadId: string,
   viewerRequested$: Computed<boolean>,
-  browserClient$: State<BrowserClient | null>,
 ) {
   const {
     replaceLifetime$,
@@ -571,11 +541,7 @@ function createBrowserSessionReadSignals(
     lifetime$,
     lifecycleAcquisition$,
     lifecycleSession$,
-  } = createBrowserSessionAcquisitionSignals(
-    threadId,
-    viewerRequested$,
-    browserClient$,
-  );
+  } = createBrowserSessionAcquisitionSignals(threadId, viewerRequested$);
   const session$ = computed(async (get): Promise<BrowserSessionResult> => {
     const lifetime = get(lifetime$);
     const session = await get(lifecycleSession$);
@@ -679,7 +645,7 @@ export function createBrowserSessionSignals(
 ): BrowserSessionSignals {
   const descriptor = { threadId, href: `/browsers/${threadId}` };
   const screenshotImageLoad = createImageLoadSignals();
-  const browserClient$ = state<BrowserClient | null>(null);
+
   const {
     replaceLifetime$,
     authorizationScope$,
@@ -692,11 +658,7 @@ export function createBrowserSessionSignals(
     panelWindowId$,
     viewerConnection$,
     browserConnection$,
-  } = createBrowserSessionReadSignals(
-    threadId,
-    viewerRequested$,
-    browserClient$,
-  );
+  } = createBrowserSessionReadSignals(threadId, viewerRequested$);
   const replaceAcquisition$ = command(
     (
       { set },
@@ -735,7 +697,6 @@ export function createBrowserSessionSignals(
   const subscriptionSignals = createBrowserSessionSubscriptionSignals(
     sessionContext,
     session$,
-    browserClient$,
     startLease$,
   );
 

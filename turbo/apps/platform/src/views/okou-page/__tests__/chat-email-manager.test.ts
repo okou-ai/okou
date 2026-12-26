@@ -372,34 +372,31 @@ test("a dismissed Gmail review in Manage emails can be reopened without another 
   ]);
 });
 
-test("an unfinished mail list read belongs to the panel across page navigation and ends on close", async () => {
+test("an unfinished mail list read belongs to the panel across page navigation and cannot reopen it", async () => {
   await mount({ keepPanel: true });
-  const started = context.mocks.deferred<AbortSignal>();
+  const started = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
   let reads = 0;
-  context.mocks.api(
-    mailContract.listThreadMail,
-    async ({ request, respond }) => {
-      reads++;
-      if (!started.settled()) {
-        started.resolve(request.signal);
-      }
-      await release.promise;
-      return respond(200, { mails: [] });
-    },
-  );
+  context.mocks.api(mailContract.listThreadMail, async ({ respond }) => {
+    reads++;
+    if (!started.settled()) {
+      started.resolve();
+    }
+    await release.promise;
+    return respond(200, { mails: [] });
+  });
   try {
     await manage();
-    const signal = await started.promise;
+    await started.promise;
     const emails = list();
     click(await findFastControl("link", "Workflows"));
     await screen.findByRole("heading", { name: "Workflows" });
     expect(emails).toBeInTheDocument();
     expect(reads).toBe(1);
-    expect(signal.aborted).toBeFalsy();
+
     click(await findFastControl("button", "Close emails", emails));
     await waitFor(() => {
-      expect(signal.aborted).toBeTruthy();
+      expect(emails).not.toBeInTheDocument();
     });
     expect(location.pathname).toBe("/workflows");
     expect(location.search).toBe("");
@@ -411,21 +408,18 @@ test("an unfinished mail list read belongs to the panel across page navigation a
 test("changing workspace retires a pending panel read before the new document loads", async () => {
   const sdk = context.mocks.clerk();
   await mount();
-  const started = context.mocks.deferred<AbortSignal>();
+  const started = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
-  context.mocks.api(
-    mailContract.listThreadMail,
-    async ({ request, respond }) => {
-      if (!started.settled()) {
-        started.resolve(request.signal);
-      }
-      await release.promise;
-      return respond(200, { mails: [] });
-    },
-  );
+  context.mocks.api(mailContract.listThreadMail, async ({ respond }) => {
+    if (!started.settled()) {
+      started.resolve();
+    }
+    await release.promise;
+    return respond(200, { mails: [] });
+  });
   try {
     await manage();
-    const signal = await started.promise;
+    await started.promise;
     const emails = list();
     sdk.organization({
       activeOrg: { id: "org_next", name: "Next" },
@@ -433,7 +427,6 @@ test("changing workspace retires a pending panel read before the new document lo
     });
     sdk.stateChanged();
     await waitFor(() => {
-      expect(signal.aborted).toBeTruthy();
       expect(emails).not.toBeInTheDocument();
     });
   } finally {

@@ -173,7 +173,7 @@ test("One batch card opens the existing sidebar, expands without sending, and se
 });
 
 test.each(["collapse", "close"] as const)(
-  "An expanded batch row releases its pending MIME download on %s",
+  "An expanded batch row drops its late MIME preview on %s",
   async (action) => {
     const id = batchMailId(1);
     const draft = batchGmailDraft(1, {
@@ -187,13 +187,15 @@ test.each(["collapse", "close"] as const)(
       ],
     });
     installBatchMailApi(context, [[id, draft]]);
-    const started = context.mocks.deferred<AbortSignal>();
+    const started = context.mocks.deferred<void>();
     const release = context.mocks.deferred<void>();
     context.mocks.http.get(
       /\/api\/mail\/drafts\/[^/]+\/attachments\/[^/]+$/u,
-      async ({ request }) => {
-        started.resolve(request.signal);
-        await release.promise;
+      async () => {
+        if (!started.settled()) {
+          started.resolve();
+          await release.promise;
+        }
         return new HttpResponse(new Blob(["%PDF-1.4"]));
       },
     );
@@ -215,8 +217,7 @@ test.each(["collapse", "close"] as const)(
     click(await findMailButton("Expand all", panel));
     try {
       await within(panel).findByText("plan.pdf");
-      const request = await started.promise;
-      expect(request.aborted).toBeFalsy();
+      await started.promise;
       if (action === "collapse") {
         click(await findMailButton("Collapse all", panel));
       } else {
@@ -225,7 +226,10 @@ test.each(["collapse", "close"] as const)(
       await waitFor(() => {
         expect(screen.queryByText("plan.pdf")).toBeNull();
       });
-      expect(request.aborted).toBeTruthy();
+      if (action === "collapse") {
+        click(await findMailButton("Expand all", panel));
+        await findMailButton("Open pdf preview for plan.pdf", panel);
+      }
     } finally {
       release.resolve();
     }

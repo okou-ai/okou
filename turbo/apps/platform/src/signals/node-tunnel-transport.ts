@@ -292,7 +292,7 @@ export interface NodeFsTunnel {
   readonly ensureFresh?: () => Promise<void>;
 }
 
-export const readNodeFs$ = command(
+const readNodeFs$ = command(
   async (
     _context,
     session: NodeFsTunnel,
@@ -307,28 +307,28 @@ export const readNodeFs$ = command(
       throwIfAbort(fetched.reason);
       return { kind: "transport-error" };
     }
-    const { status, body } = fetched.value;
-    return status === 200
-      ? { kind: "ok", value: body }
-      : { kind: "node-error", status, code: errorCode(body) };
+    return fetched.value;
   },
 );
 
-async function fetchNodeJson(
+export async function fetchNodeJson(
   tunnel: NodeFsTunnel,
   path: string,
-  signal: AbortSignal,
-) {
+  signal?: AbortSignal,
+): Promise<NodeTunnelOutcome<unknown>> {
   if (tunnel.ensureFresh) {
     await tunnel.ensureFresh();
-    signal.throwIfAborted();
+    signal?.throwIfAborted();
   }
   const response = await nodeTunnelFetch(tunnel.session, "svc:fs", {
     method: "GET",
     path,
     signal,
   });
-  return { status: response.status, body: await response.json() };
+  const body: unknown = await response.json();
+  return response.status === 200
+    ? { kind: "ok", value: body }
+    : { kind: "node-error", status: response.status, code: errorCode(body) };
 }
 
 export function errorCode(body: unknown): string | undefined {

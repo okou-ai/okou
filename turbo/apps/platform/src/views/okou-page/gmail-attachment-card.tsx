@@ -19,7 +19,7 @@ function useAttachmentApproval(signals: GmailAttachmentSignals) {
   const [operation, approve] = useLoadableSet(signals.approve$);
   const access = useLoadable(signals.access$);
   const account = access.state === "hasData" ? access.data : undefined;
-  const busy = status === "busy" || operation.state === "loading";
+  const busy = operation.state === "loading";
   const submitted =
     status === "submitted" ||
     (status === "ready" && account?.kind === "submitted");

@@ -25,7 +25,7 @@ import { command, computed, state } from "ccstate";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { modelsV2Contract } from "@okouai/api-contracts/client/models";
-import { apiClient$, appApiClient$ } from "../api-client.ts";
+import { apiClient$ } from "../api-client.ts";
 import { authenticatedIdentity$, authenticatedSessionKey$ } from "../auth.ts";
 import { setAblyLoop$, setAblyPayloadLoop$ } from "../realtime.ts";
 
@@ -56,10 +56,7 @@ const confirmedImageModel$ = state<{
 // cached until the session or the requested model revision actually changes.
 const requestedUserModels$ = computed(async (get) => {
   get(internalReloadUserModels$);
-  const result = await accept(
-    get(appApiClient$)(modelsV2Contract).list(),
-    [200],
-  );
+  const result = await accept(get(apiClient$)(modelsV2Contract).list(), [200]);
   return result.body;
 });
 

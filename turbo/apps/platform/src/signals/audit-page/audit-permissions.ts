@@ -13,10 +13,7 @@ import { accept } from "../../lib/accept.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
 import { setAblyInvalidationLoop$ } from "../realtime.ts";
-import {
-  invalidateRemoteDeviceDirectory$,
-  subscribeRemoteDevicesChanged$,
-} from "../remote-devices.ts";
+import { invalidateRemoteDeviceDirectory$ } from "../remote-devices.ts";
 import { onRef } from "../utils.ts";
 
 async function permissionDefaults(
@@ -198,7 +195,6 @@ export const mountAuditPermissions$ = onRef(
       { once: true },
     );
     set(invalidateRemoteDeviceDirectory$);
-    set(subscribeRemoteDevicesChanged$, signal);
     for (const topic of [
       "connector:changed",
       "connectorAccountAccessChanged",

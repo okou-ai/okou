@@ -32,10 +32,7 @@ import {
 } from "../../signals/projects/project-path.ts";
 import { openProjectEditor$ } from "../../signals/projects/project-ui.ts";
 import { projects$ } from "../../signals/projects/projects.ts";
-import {
-  mountRemoteDeviceDirectory$,
-  remoteDeviceDirectory$,
-} from "../../signals/remote-devices.ts";
+import { remoteDeviceDirectory$ } from "../../signals/remote-devices.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 
 // Both labels share one line when the preferred text fits. It takes all
@@ -100,12 +97,11 @@ function BoundLocation({
 }) {
   const devices = useLastResolved(remoteDeviceDirectory$);
   const homes = useLastResolved(projectHomes$);
-  const mount = useSet(mountRemoteDeviceDirectory$);
   const device = projectDevice(devices, connectionId);
   const displayPath = formatDisplayPath(path, homes?.[connectionId]);
   const label = device ? `${device.displayName} · ${displayPath}` : displayPath;
   return (
-    <span className="flex shrink-0" ref={mount}>
+    <span className="flex shrink-0">
       {device ? (
         <FolderDeviceMenu
           signals={signals.folderAccess}
@@ -138,7 +134,6 @@ function ProjectOptions({ picker }: { picker: ComposerProjectSignals }) {
   const projects = useGet(projects$);
   const homes = useLastResolved(projectHomes$);
   const devices = useLastResolved(remoteDeviceDirectory$);
-  const mount = useSet(mountRemoteDeviceDirectory$);
   const search = useGet(picker.search$);
   const setSearch = useSet(picker.setSearch$);
   const select = useSet(picker.select$);
@@ -161,7 +156,7 @@ function ProjectOptions({ picker }: { picker: ComposerProjectSignals }) {
       : [];
   });
   return (
-    <div ref={mount} className="flex min-h-0 flex-col">
+    <div className="flex min-h-0 flex-col">
       <div className="shrink-0 border-b border-divider px-2.5 py-2">
         <div className="relative">
           <Search

@@ -201,7 +201,7 @@ function DeviceList({
   readonly search: string;
 }) {
   const { t } = useTranslation();
-  const { mount, devices, load, expiry, time } = useComposerDevices();
+  const { devices, load, expiry, time } = useComposerDevices();
   const panel = thread.panel.computers;
   const id = useGet(panel.deviceId$);
   const toggle = useSet(panel.toggleDevice$);
@@ -232,7 +232,7 @@ function DeviceList({
     );
   };
   return (
-    <section ref={mount}>
+    <section>
       {expiry}
       {load.state === "hasError" && <RemoteDeviceLoadError />}
       {load.state === "loading" && !devices && (

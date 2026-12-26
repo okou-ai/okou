@@ -1,6 +1,6 @@
 import { panelSearchParams$, replacePanelParams$ } from "../route.ts";
 
-import { readNodeFs$, type NodeFsTunnel } from "../node-tunnel-transport.ts";
+import { fetchNodeJson, type NodeFsTunnel } from "../node-tunnel-transport.ts";
 import type { GitStatus } from "./project-git.ts";
 import { command, computed } from "ccstate";
 import { createCodeBlockTree } from "../../lib/markdown/pipeline.ts";
@@ -49,37 +49,31 @@ export const selectGitFile$ = command(
   },
 );
 
-export const loadGitDetail$ = command(
-  async (
-    { set },
-    tunnel: NodeFsTunnel,
-    folder: string,
-    choice: FileChoice,
-    signal: AbortSignal,
-  ) => {
-    const query = new URLSearchParams({
-      path: folder,
-      file: choice.file,
-      kind: choice.kind,
-    });
-    const path =
-      "/v1/fs/git/" + (choice.raw ? "file" : "diff") + "?" + query.toString();
-    const response = await set(readNodeFs$, tunnel, path, signal);
-    signal.throwIfAborted();
-    if (response.kind !== "ok") {
-      return null;
-    }
-    const parsed = textSchema.safeParse(response.value);
-    if (!parsed.success) {
-      return null;
-    }
-    const { text } = parsed.data;
-    if (!choice.raw) {
-      const patch = await preparePatchPreview(text, { panel: true });
-      signal.throwIfAborted();
-      return { diff: text, patch };
-    }
-    const language = /\.([a-z0-9_+-]+)$/iu.exec(choice.file)?.[1];
-    return { tree: text ? createCodeBlockTree(text, language) : null };
-  },
-);
+export async function loadGitDetail(
+  tunnel: NodeFsTunnel,
+  folder: string,
+  choice: FileChoice,
+) {
+  const query = new URLSearchParams({
+    path: folder,
+    file: choice.file,
+    kind: choice.kind,
+  });
+  const path =
+    "/v1/fs/git/" + (choice.raw ? "file" : "diff") + "?" + query.toString();
+  const response = await fetchNodeJson(tunnel, path);
+  if (response.kind !== "ok") {
+    return null;
+  }
+  const parsed = textSchema.safeParse(response.value);
+  if (!parsed.success) {
+    return null;
+  }
+  const { text } = parsed.data;
+  if (!choice.raw) {
+    const patch = await preparePatchPreview(text, { panel: true });
+    return { diff: text, patch };
+  }
+  const language = /\.([a-z0-9_+-]+)$/iu.exec(choice.file)?.[1];
+  return { tree: text ? createCodeBlockTree(text, language) : null };
+}

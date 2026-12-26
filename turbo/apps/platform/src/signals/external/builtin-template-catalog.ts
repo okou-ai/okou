@@ -7,7 +7,7 @@ import type {
   BuiltinWebsiteTemplateItem,
   BuiltinWorkflowTemplateItem,
 } from "@okouai/api-contracts/contracts/builtin-templates";
-import { appApiClient$ } from "../api-client.ts";
+import { apiClient$ } from "../api-client.ts";
 import { accept } from "../../lib/accept.ts";
 import { builtinTemplatesContract } from "@okouai/api-contracts/client/builtin-templates";
 
@@ -94,7 +94,7 @@ export const refreshBuiltinTemplateCatalog$ = command(({ set }) => {
 export const builtinTemplateCatalog$ = computed(async (get) => {
   get(revision$);
   const result = await accept(
-    get(appApiClient$)(builtinTemplatesContract).get(),
+    get(apiClient$)(builtinTemplatesContract).get(),
     [200],
   );
   return createBuiltinTemplateCatalog(result.body);

@@ -28,7 +28,6 @@ import {
   queryAllByRoleFast,
   setupPage,
 } from "../../../__tests__/page-helper.ts";
-import { createDeferredPromise } from "../../../signals/utils.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   completedConversation,
@@ -399,15 +398,15 @@ const attachmentUrl = `${RUN_PATH}#gmail-attachment?connectionId=0bc97d7a-816c-4
 
 const attachmentRequest = `Review the invoice.\n\n[Review attachments](${attachmentUrl})`;
 
-test("leaving a Gmail card cancels its metadata lookup", async () => {
+test("leaving a Gmail card does not reopen it on a late metadata response", async () => {
   installCapabilityChat({ events: completedConversation(attachmentRequest) });
-  const started = createDeferredPromise<AbortSignal>(context.signal);
-  const release = createDeferredPromise<void>(context.signal);
+  const started = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
   context.mocks.api(
     webFilesContract.gmailAttachmentAccess,
-    async ({ request, respond }) => {
+    async ({ respond }) => {
       if (!started.settled()) {
-        started.resolve(request.signal);
+        started.resolve();
       }
       await release.promise;
       return respond(200, { kind: "ready" });
@@ -421,28 +420,41 @@ test("leaving a Gmail card cancels its metadata lookup", async () => {
   });
   await readyChat();
   await screen.findByText("invoice #1.pdf");
-  const request = await started.promise;
-  expect(request.aborted).toBeFalsy();
+  await started.promise;
   click(screen.getByText("New chat", { selector: "a span" }));
   await waitFor(() => {
-    expect(request.aborted).toBeTruthy();
+    expect(screen.queryByText("invoice #1.pdf")).toBeNull();
   });
   release.resolve();
+  await waitFor(() => {
+    expect(location.pathname).not.toBe(RUN_PATH);
+  });
+  expect(screen.queryByText("Allow once and continue")).toBeNull();
 });
 
 test("a Gmail account change replaces a pending lookup without leaving the card", async () => {
   installCapabilityChat({ events: completedConversation(attachmentRequest) });
-  const started = context.mocks.deferred<AbortSignal>();
+  const started = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
+  const delivered = context.mocks.deferred<void>();
+  let approvals = 0;
   context.mocks.api(
     webFilesContract.gmailAttachmentAccess,
-    async ({ request, respond }) => {
+    async ({ respond }) => {
       if (started.settled()) {
         return respond(200, { kind: "ready" });
       }
-      started.resolve(request.signal);
+      started.resolve();
       await release.promise;
+      delivered.resolve();
       return respond(200, { kind: "submitted" });
+    },
+  );
+  context.mocks.api(
+    webFilesContract.continueWithGmailAttachments,
+    ({ respond }) => {
+      approvals++;
+      return respond(201, { threadId: RUN_THREAD_ID });
     },
   );
   await setupPage({
@@ -452,16 +464,20 @@ test("a Gmail account change replaces a pending lookup without leaving the card"
     featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
   });
   await readyChat();
-  const first = await started.promise;
+  await started.promise;
   const approve = await findButton("Allow once and continue");
   try {
     expect(approve).toBeDisabled();
     context.mocks.ably.trigger("connector:changed", { connectorSlug: "gmail" });
     await waitForEnabled(approve);
-    expect(first.aborted).toBeTruthy();
   } finally {
     release.resolve();
   }
+  await delivered.promise;
+  expect(approvals).toBe(0);
+  click(approve);
+  await screen.findByText("Files submitted for one run.");
+  expect(approvals).toBe(1);
 });
 
 test("a single inline Gmail approval continues without a dialog or upload", async () => {
@@ -970,7 +986,7 @@ async function sendForBounceCheck(
 
 const enableBounceChecks = "Enable bounce checks";
 
-test("leaving a sent card cancels its pending bounce lookup even when read approval hides recipients", async () => {
+test("leaving a sent card keeps a late bounce prompt out of the new chat even when read approval hides recipients", async () => {
   const id = crypto.randomUUID();
   const draft = gmailDraft({
     status: "sent",
@@ -988,18 +1004,15 @@ test("leaving a sent card cancels its pending bounce lookup even when read appro
     ],
   });
   mockMailDrafts(new Map([[id, draft]]));
-  const started = context.mocks.deferred<AbortSignal>();
+  const started = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
-  context.mocks.api(
-    mailContract.gmailBounceAccess,
-    async ({ request, respond }) => {
-      if (!started.settled()) {
-        started.resolve(request.signal);
-      }
-      await release.promise;
-      return respond(200, { kind: "ready" });
-    },
-  );
+  context.mocks.api(mailContract.gmailBounceAccess, async ({ respond }) => {
+    if (!started.settled()) {
+      started.resolve();
+    }
+    await release.promise;
+    return respond(200, { kind: "ready" });
+  });
   installCapabilityChat({ events: completedConversation(mailUrl(id)) });
   await setupPage({
     context,
@@ -1008,17 +1021,18 @@ test("leaving a sent card cancels its pending bounce lookup even when read appro
     featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
   });
   await readyChat();
-  const request = await started.promise;
+  await started.promise;
   try {
     expect(mailCard("Open sent email: " + draft.subject)).toBeDefined();
-    expect(request.aborted).toBeFalsy();
+
     click(screen.getByText("New chat", { selector: "a span" }));
     await waitFor(() => {
-      expect(request.aborted).toBeTruthy();
+      expect(location.pathname).not.toBe(RUN_PATH);
     });
   } finally {
     release.resolve();
   }
+  expect(screen.queryByText(enableBounceChecks)).toBeNull();
 });
 
 test.each(["off", "historical", "all bounced", "no sent ID"] as const)(

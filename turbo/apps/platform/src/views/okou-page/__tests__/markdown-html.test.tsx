@@ -403,19 +403,17 @@ test("Chat embeds authorized image bytes without disclosing the temporary URL", 
   expect(frame.srcdoc).not.toContain(url);
 });
 
-test("Leaving a chat cancels the pending image grant for its HTML preview", async () => {
+test("Leaving a chat cancels the iframe's image download", async () => {
   const started = context.mocks.deferred<AbortSignal>();
   const release = context.mocks.deferred<void>();
-  context.mocks.api(
-    artifactReferencesContract.resolve,
-    async ({ request, respond }) => {
-      if (!started.settled()) {
-        started.resolve(request.signal);
-      }
-      await release.promise;
-      return respond(200, imageGrant);
-    },
-  );
+  context.mocks.api(artifactReferencesContract.resolve, ({ respond }) => {
+    return respond(200, imageGrant);
+  });
+  context.mocks.http.get(imageGrant.url, async ({ request }) => {
+    started.resolve(request.signal);
+    await release.promise;
+    return HttpResponse.error();
+  });
   await setupPage({
     context,
     path: completedMarkdownReply(context, fence.replace(source, image)),

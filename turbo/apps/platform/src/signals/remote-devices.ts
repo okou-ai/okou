@@ -20,7 +20,6 @@ import { apiClient$ } from "./api-client.ts";
 import { authenticatedSessionKey$ } from "./auth.ts";
 import { setAblyInvalidationLoop$ } from "./realtime.ts";
 import { searchParams$, updateSearchParams$ } from "./route.ts";
-import { subscribeProjectSkillsRealtime$ } from "./projects/project-skills.ts";
 import { onRef, setLoop } from "./utils.ts";
 import { computerUseHostsContract } from "@okouai/api-contracts/client/computer-use";
 import type { ComputerUseHost } from "@okouai/api-contracts/contracts/computer-use";
@@ -193,7 +192,7 @@ export const closeDeviceDetails$ = command(({ get, set }) => {
   set(updateSearchParams$, params);
 });
 
-export const subscribeRemoteDevicesChanged$ = command(
+const subscribeRemoteDevicesChanged$ = command(
   ({ set }, signal: AbortSignal) => {
     set(
       setAblyInvalidationLoop$,
@@ -229,13 +228,6 @@ export const subscribeRemoteDeviceStatus$ = command(
       signal,
     );
   },
-);
-
-export const mountRemoteDeviceDirectory$ = onRef(
-  command(({ set }, _element: HTMLElement, signal: AbortSignal) => {
-    set(subscribeRemoteDeviceStatus$, signal);
-    set(subscribeProjectSkillsRealtime$, signal);
-  }),
 );
 
 // Use the unfiltered directory. Search results and computers shared with

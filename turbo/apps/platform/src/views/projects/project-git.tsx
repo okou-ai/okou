@@ -10,7 +10,12 @@ import {
   SegmentControlItem,
   Skeleton,
 } from "@okouai/ui";
-import { useGet, useSet } from "ccstate-react";
+import {
+  useGet,
+  useSet,
+  useLastLoadable,
+  useLoadableState,
+} from "ccstate-react";
 import {
   FileDiff,
   GitBranch,
@@ -455,11 +460,15 @@ function ReviewHeader({
 }
 
 function Review({ project }: { project: Project }) {
-  const panel = useGet(gitPanelStatus$);
-  if (!panel) {
-    return <LoadingChanges />;
-  }
-  const { status, loading } = panel;
+  const result = useLastLoadable(gitPanelStatus$);
+  const status =
+    result.state === "hasData"
+      ? result.data
+      : result.state === "hasError"
+        ? "offline"
+        : null;
+  const loading =
+    useLoadableState(gitPanelStatus$) === "loading" || status === null;
   const ready = typeof status === "object" ? status : null;
 
   return (
@@ -639,15 +648,15 @@ function FileDetail({ choice }: { choice: FileChoice }) {
 
 function FilePreview({ raw }: { raw: boolean }) {
   const { t } = useTranslation();
-  const result = useGet(gitDetail$);
+  const result = useLastLoadable(gitDetail$);
   return (
     <div
-      aria-busy={result === undefined}
+      aria-busy={result.state === "loading"}
       className="min-h-0 flex-1 overflow-auto text-xs"
     >
-      {result === undefined ? (
+      {result.state === "loading" ? (
         <LoadingChanges />
-      ) : !result ? (
+      ) : result.state === "hasError" || !result.data ? (
         <div className="px-4">
           <LoadErrorRow
             message={t(($) => {
@@ -655,15 +664,15 @@ function FilePreview({ raw }: { raw: boolean }) {
             })}
           />
         </div>
-      ) : result.patch ? (
-        <PatchPreview signals={result.patch} />
-      ) : result.diff ? (
+      ) : result.data.patch ? (
+        <PatchPreview signals={result.data.patch} />
+      ) : result.data.diff ? (
         <pre className="m-0! p-3 whitespace-pre-wrap! wrap-anywhere!">
-          {result.diff}
+          {result.data.diff}
         </pre>
-      ) : result.tree ? (
+      ) : result.data.tree ? (
         <MarkdownEventBody
-          tree={result.tree}
+          tree={result.data.tree}
           mediaPreview={false}
           className={cn(
             "[&_pre]:rounded-none! [&_pre]:border-0! [&_pre]:bg-transparent! [&_pre]:text-xs!",

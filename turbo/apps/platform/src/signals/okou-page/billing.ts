@@ -37,7 +37,7 @@ import { toast } from "@okouai/ui/components/ui/sonner";
 import { command, computed, state } from "ccstate";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
-import { apiClient$, appApiClient$ } from "../api-client.ts";
+import { apiClient$ } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
 import { capturePresentationCheckoutReturn$ } from "./presentation-checkout-return.ts";
 import { completePaidCheckout$ } from "../bootstrap/paid-checkout.ts";
@@ -376,7 +376,7 @@ export const invalidateBillingStatus$ = command(({ set }) => {
 export const billingStatusAsync$ = computed(async (get) => {
   get(billingStatusRevision$);
   const result = await accept(
-    get(appApiClient$)(billingStatusContract).get(),
+    get(apiClient$)(billingStatusContract).get(),
     [200],
   );
   return result.body;

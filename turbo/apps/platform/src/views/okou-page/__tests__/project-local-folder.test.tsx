@@ -1209,15 +1209,24 @@ test("a run finishing in an unopened chat refreshes the project panel and summar
   };
   const thread = chatListThread(906, "Edit docs", { projectId: local.id });
   const files = [{ path: "intro.md", xy: ".M" }];
+  const reading = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  const delivered = context.mocks.deferred<void>();
   mockTunnelNode(context, {
     nodeId: CONNECTION_ID,
-    fs({ path }) {
+    async fs({ path }) {
       const head = { branch: "dev", oid: null };
       if (path === "/v1/fs/git/summary") {
         return { status: 200, body: { ...head, count: files.length } };
       }
       if (path === "/v1/fs/git/status") {
-        return { status: 200, body: { ...head, files } };
+        const snapshot = files.slice();
+        if (snapshot.length === 2) {
+          reading.resolve();
+          await release.promise;
+          delivered.resolve();
+        }
+        return { status: 200, body: { ...head, files: snapshot } };
       }
       return { status: 404, body: { error: { code: "not_found" } } };
     },
@@ -1239,7 +1248,21 @@ test("a run finishing in an unopened chat refreshes the project panel and summar
 
   files.push({ path: "install.md", xy: "??" });
   context.mocks.ably.trigger("chatRunFinished", { threadId: thread.id });
+  await reading.promise;
   await within(summary).findByText("2");
+  files.push({ path: "deploy.md", xy: "??" });
+  context.mocks.ably.trigger("chatRunFinished", { threadId: thread.id });
+  try {
+    await within(summary).findByText("3");
+    await findFastControl("button", /deploy\.md/);
+  } finally {
+    release.resolve();
+  }
+  await delivered.promise;
+  click(await findFastControl("button", /deploy\.md/));
+  expect(new URLSearchParams(location.search).get("pnl_gitFile")).toBe(
+    "deploy.md",
+  );
   await expect(
     findFastControl("button", /install\.md/),
   ).resolves.toBeInTheDocument();

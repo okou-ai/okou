@@ -1,4 +1,6 @@
 import { routeSessionChanged$ } from "./route.ts";
+import { subscribeRemoteDeviceStatus$ } from "./remote-devices.ts";
+import { subscribeProjectSkillsRealtime$ } from "./projects/project-skills.ts";
 import { setupProjectGit$ } from "./projects/project-git-workspace.ts";
 import { command } from "ccstate";
 import { clerk$, clerkUser$, setupClerk$, type SessionChange } from "./auth.ts";
@@ -58,6 +60,8 @@ const runAppRealtimeDaemons$ = command(
     set(subscribeCustomTemplatesChanged$, signal);
     set(subscribeProjectArtifactCandidates$, signal);
     set(setupProjectGit$, signal);
+    set(subscribeRemoteDeviceStatus$, signal);
+    set(subscribeProjectSkillsRealtime$, signal);
   },
 );
 

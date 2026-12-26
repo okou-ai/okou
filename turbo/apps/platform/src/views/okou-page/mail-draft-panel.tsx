@@ -1300,25 +1300,6 @@ function GmailAttachmentPermission({
   );
 }
 
-function useGmailAttachmentOperation(
-  signals: MailDraftSignals["gmailAttachments"],
-) {
-  const attempt = useGet(signals.attempt$);
-  const operation = useLoadable(signals.operation$);
-  if (operation.state === "loading" && attempt) {
-    const { action } = attempt;
-    return "request" in action
-      ? { busy: true, prompt: action }
-      : { busy: true, selected: action };
-  }
-  const result = operation.state === "hasData" ? operation.data : undefined;
-  return {
-    busy: false,
-    prompt: result?.kind === "connect" ? result.prompt : null,
-    failed: operation.state === "hasError" || result?.kind === "failed",
-  };
-}
-
 function GmailPreviewAttachments({
   initialFiles,
   messageId,
@@ -1331,11 +1312,14 @@ function GmailPreviewAttachments({
   const { t } = useTranslation();
   const page = useViewSignal();
   const listed = useGet(signals.files$);
+  const selectedFile = useGet(signals.selectedFile$);
   const previews = useGet(signals.previews$);
-  const load = useSet(signals.load$);
-  const { busy, prompt, selected, failed } =
-    useGmailAttachmentOperation(signals);
-  const listing = selected !== undefined && !selected.file;
+  const [operation, load] = useLoadableSet(signals.load$);
+  const busy = operation.state === "loading";
+  const prompt = useGet(signals.prompt$);
+  const failed =
+    operation.state === "hasError" ||
+    (operation.state === "hasData" && operation.data === "failed");
   if (listed?.length === 0) {
     return (
       <div role="status" className="text-sm text-muted-foreground">
@@ -1371,7 +1355,7 @@ function GmailPreviewAttachments({
                   "border-primary bg-primary/5",
               )}
               disabled={busy}
-              pending={sameAttachment(file, selected?.file)}
+              pending={busy && !prompt && sameAttachment(file, selectedFile)}
               onClick={() => {
                 detach(
                   load({ messageId, file: { filename, partId } }, page),
@@ -1384,13 +1368,13 @@ function GmailPreviewAttachments({
             </Button>
           );
         })}
-        {!listed && (!files || failed || listing) && !prompt && (
+        {!listed && (!files || failed) && !prompt && (
           <Button
             type="button"
             variant="outline"
             size="sm"
             disabled={busy}
-            pending={listing}
+            pending={busy}
             onClick={() => {
               detach(load({ messageId }, page), Reason.DomCallback);
             }}

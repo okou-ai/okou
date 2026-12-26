@@ -1,6 +1,6 @@
 import { workflowsCollectionContract } from "@okouai/api-contracts/client/workflows";
 import { sessionTokenExpired } from "../api-client-base.ts";
-import { appApiClient$ } from "../api-client.ts";
+import { apiClient$ } from "../api-client.ts";
 import { command, computed, state } from "ccstate";
 import { clerkResourceVersion$ } from "../auth.ts";
 import { setupRecentWorkflowSync$ } from "./recent-workflows.ts";
@@ -10,7 +10,7 @@ import { workflowReloadVersion$ } from "../workflows-page/workflow-reload.ts";
 export const composerWorkflows$ = computed(async (get) => {
   get(workflowReloadVersion$);
   const result = await accept(
-    get(appApiClient$)(workflowsCollectionContract).composer({ query: {} }),
+    get(apiClient$)(workflowsCollectionContract).composer({ query: {} }),
     [200],
     undefined,
     {

@@ -16,19 +16,13 @@ import type {
 import type { MailReviewDraft } from "@okouai/api-contracts/validators/mail";
 import { mailDraftBatchRefUrl } from "@okouai/core/mail-draft-batch";
 
+import { mailContract } from "@okouai/api-contracts/client/mail";
 import { accept } from "../../lib/accept.ts";
 import { mailReviewRecovery$ } from "../external/feature-switch.ts";
 import { apiClient$ } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
 import { rootVersion$ } from "../root-signal.ts";
-import {
-  createDeferredPromise,
-  detach,
-  onRef,
-  Reason,
-  resetSignal,
-  throwIfAbort,
-} from "../utils.ts";
+import { detach, onRef, Reason, resetSignal, throwIfAbort } from "../utils.ts";
 import { setAblyPayloadLoop$ } from "../realtime.ts";
 
 import {
@@ -40,7 +34,6 @@ import {
   isMailConnectorChange,
   isMailDraftReady,
   parseMailDraftChangedId,
-  type MailClient,
   type MailDraftCardSignalsRegistry,
   type MailDraftOutcome,
   reviewStatuses,
@@ -69,58 +62,11 @@ const MAX_RECENT_BATCH_PREVIEWS = 32;
 const recentBatchPreviews$ = computed((get) => {
   get(authenticatedSessionKey$);
   get(rootVersion$);
-  return new Map<string, { preview?: MailDraftBatchCardPreview }>();
+  return new Map<
+    string,
+    { preview?: MailDraftBatchCardPreview; memberIds?: ReadonlySet<string> }
+  >();
 });
-
-// Membership belongs to the batch being reviewed. It must survive eviction
-// of a presentation hint and must not change when a different panel reads.
-function createBatchCache(
-  batchId: string,
-  previews: ReturnType<typeof recentBatchPreviews$.read>,
-) {
-  let members: ReadonlyMap<string, MailDraftStatus | null> | undefined;
-  let revision = 0;
-  async function read(client: MailClient, recoverAccess: boolean) {
-    const current = ++revision;
-    const entry = { ...previews.get(batchId) };
-    previews.delete(batchId);
-    previews.set(batchId, entry);
-    if (previews.size > MAX_RECENT_BATCH_PREVIEWS) {
-      const oldest = previews.keys().next();
-      if (!oldest.done) {
-        previews.delete(oldest.value);
-      }
-    }
-    const response = await accept(
-      client.getBatch({ params: { batchId } }),
-      reviewStatuses(recoverAccess),
-    );
-    const batch = response.status === 200 ? response.body : null;
-    const preview = batch
-      ? mailDraftBatchCardPreview(batch.title, batch.drafts)
-      : null;
-    // A newer read replaces the entry, so a late response cannot overwrite it.
-    if (preview) {
-      entry.preview = preview;
-    } else {
-      delete entry.preview;
-    }
-    if (current === revision) {
-      members = new Map(
-        batch?.drafts.map((draft) => {
-          return [draft.mailDraftId.toLowerCase(), draft.status] as const;
-        }),
-      );
-    }
-    return { batch, preview };
-  }
-  return {
-    read,
-    get members() {
-      return members;
-    },
-  };
-}
 
 export interface MailDraftBatchCardPreview {
   readonly title: string;
@@ -430,76 +376,73 @@ function createBatchRowsRef() {
   );
 }
 
-function createBatchSummarySignals(
-  batchId: string,
-  client$: MailDraftCardSignalsRegistry["client$"],
-  standalone: boolean,
-) {
-  const batchReloadVersion$ = state(0);
-  const cache$ = computed((get) => {
-    return createBatchCache(batchId, get(recentBatchPreviews$));
-  });
-  const summary$ = computed((get) => {
-    get(batchReloadVersion$);
-    return get(cache$).read(
-      get(client$),
-      standalone && get(mailReviewRecovery$),
-    );
-  });
+function createBatchSummarySignals(batchId: string, standalone: boolean) {
+  const reload$ = state(0);
   const storedBatch$ = computed(async (get) => {
-    return (await get(summary$)).batch;
+    get(authenticatedSessionKey$);
+    get(rootVersion$);
+    get(reload$);
+    const response = await accept(
+      get(apiClient$)(mailContract).getBatch({ params: { batchId } }),
+      reviewStatuses(standalone && get(mailReviewRecovery$)),
+    );
+    return response.status === 200 ? response.body : null;
   });
   const cardSummary$ = computed(async (get) => {
-    return (await get(summary$)).preview;
+    const previews = get(recentBatchPreviews$);
+    const entry = { ...previews.get(batchId) };
+    previews.delete(batchId);
+    previews.set(batchId, entry);
+    if (previews.size > MAX_RECENT_BATCH_PREVIEWS) {
+      const oldest = previews.keys().next();
+      if (!oldest.done) {
+        previews.delete(oldest.value);
+      }
+    }
+    const batch = await get(storedBatch$);
+    if (!batch) {
+      delete entry.preview;
+      delete entry.memberIds;
+      return null;
+    }
+    entry.memberIds = new Set(
+      batch.drafts.map((draft) => {
+        return draft.mailDraftId.toLowerCase();
+      }),
+    );
+    entry.preview = mailDraftBatchCardPreview(batch.title, batch.drafts);
+    return entry.preview;
   });
   const cachedPreview$ = computed((get) => {
-    get(client$);
     return get(recentBatchPreviews$).get(batchId)?.preview;
   });
-
-  const invalidations = new Set<() => void>();
-  const readBatch$ = command(async ({ get }, signal: AbortSignal) => {
-    const owner = get(cache$);
-    // A notice can replace the read while restoring the sidebar from the URL.
-    // Follow the replacement in this session, including when the old read fails.
-    while (true) {
-      const request = get(storedBatch$);
-      const changed = createDeferredPromise<null>(signal);
-      const invalidate = () => {
-        if (!changed.settled()) {
-          changed.resolve(null);
-        }
-      };
-      invalidations.add(invalidate);
-      const batch = await Promise.race([request, changed.promise]).finally(
-        () => {
-          invalidations.delete(invalidate);
-          invalidate();
-        },
-      );
-      signal.throwIfAborted();
-      if (get(cache$) !== owner) {
-        return null;
-      }
-      if (get(storedBatch$) !== request) {
-        continue;
-      }
-      return batch;
-    }
-  });
-
   const reloadBatch$ = command(({ set }) => {
-    set(batchReloadVersion$, (version) => {
+    set(reload$, (version) => {
       return version + 1;
     });
-    for (const invalidate of invalidations) {
-      invalidate();
-    }
   });
 
+  // Cards only need the cached identifiers. A panel also compares each streamed
+  // review status against the batch snapshot that opened the review.
+  const initialStatuses$ = state<ReadonlyMap<
+    string,
+    MailDraftBatchMember["status"]
+  > | null>(null);
+  const openReview$ = command(({ set }, batch: StoredMailDraftBatch) => {
+    set(
+      initialStatuses$,
+      new Map(
+        batch.drafts.map((draft) => {
+          return [draft.mailDraftId.toLowerCase(), draft.status] as const;
+        }),
+      ),
+    );
+  });
   const reloadIfMember$ = command(({ get, set }, mailDraftId: string) => {
-    const knownMembers = get(cache$).members;
-    if (!knownMembers || knownMembers.has(mailDraftId.toLowerCase())) {
+    const members =
+      get(initialStatuses$) ??
+      get(recentBatchPreviews$).get(batchId)?.memberIds;
+    if (!members || members.has(mailDraftId.toLowerCase())) {
       set(reloadBatch$);
     }
   });
@@ -512,8 +455,10 @@ function createBatchSummarySignals(
       reloadBatch$,
       reloadIfMember$,
     },
-    readBatch$,
-    cache$,
+    openReview$,
+    initialStatuses$: computed((get) => {
+      return get(initialStatuses$);
+    }),
   };
 }
 
@@ -645,7 +590,7 @@ function createBatchReviewSignals(
           return;
         }
         completed += set(rememberRows$, items);
-        const stored = get(summary.cache$).members;
+        const stored = get(summary.initialStatuses$);
         set(reviewStatusesState$, (current) => {
           let next: Map<string, MailDraftStatus | null> | null = null;
           for (const item of items) {
@@ -709,19 +654,20 @@ function createBatchReviewSignals(
   });
 
   const preparePanel$ = command(async ({ get, set }, signal: AbortSignal) => {
-    const owner = get(summary.cache$);
-    const batch = await set(summary.readBatch$, signal);
+    const source = get(summary.card.storedBatch$);
+    const batch = await source;
     signal.throwIfAborted();
-    if (!batch) {
+    if (!batch || source !== get(summary.card.storedBatch$)) {
       return null;
     }
     if (get(memberDrafts$).length === 0) {
       await set(checkpoint.update$, { type: "open", batch }, signal);
       signal.throwIfAborted();
     }
-    if (get(summary.cache$) !== owner) {
+    if (source !== get(summary.card.storedBatch$)) {
       return null;
     }
+    set(summary.openReview$, batch);
     set(registerMembers$, batch);
     set(registry.subscribe$, signal);
     set(startReview$, signal);
@@ -949,11 +895,7 @@ export function createMailDraftBatchSignals(
   const href = `${url.pathname}${url.search}`;
   const checkpoint = gmailBatchSelection(batchId);
 
-  const summary = createBatchSummarySignals(
-    batchId,
-    registry.client$,
-    threadId === undefined,
-  );
+  const summary = createBatchSummarySignals(batchId, threadId === undefined);
   const { rememberRows$, ...review } = createBatchReviewSignals(
     batchId,
     registry,
@@ -1051,22 +993,31 @@ export function createMailDraftBatchSignals(
 export function createMailDraftBatchCardSignalsRegistry(
   threadId: string | undefined,
   registry: MailDraftCardSignalsRegistry,
+  resumePanel$?: Command<Promise<void>, [AbortSignal]>,
 ): MailDraftBatchCardSignalsRegistry {
-  const onDraftNotice$ = command(({ get, set }, notice: unknown): boolean => {
-    const mailDraftId = parseMailDraftChangedId(notice);
-    if (mailDraftId) {
-      for (const batch of get(batches.values$)) {
-        set(batch.reloadIfMember$, mailDraftId);
+  const onDraftNotice$ = command(
+    async ({ get, set }, notice: unknown, signal: AbortSignal) => {
+      const mailDraftId = parseMailDraftChangedId(notice);
+      if (mailDraftId) {
+        for (const batch of get(batches.values$)) {
+          set(batch.reloadIfMember$, mailDraftId);
+        }
+        if (resumePanel$) {
+          await set(resumePanel$, signal);
+        }
       }
-    }
-    return false;
-  });
+      return false;
+    },
+  );
 
   const onConnectorNotice$ = command(
-    ({ get, set }, payload: unknown): boolean => {
+    async ({ get, set }, payload: unknown, signal: AbortSignal) => {
       if (isMailConnectorChange(payload)) {
         for (const batch of get(batches.values$)) {
           set(batch.reloadBatch$);
+        }
+        if (resumePanel$) {
+          await set(resumePanel$, signal);
         }
       }
       return false;

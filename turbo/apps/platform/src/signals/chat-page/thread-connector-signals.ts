@@ -1,4 +1,4 @@
-import { command, computed, state, type Command, type State } from "ccstate";
+import { command, computed, state, type State } from "ccstate";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/client/chat-connector-access";
 import { connectorAccountsContract } from "@okouai/api-contracts/client/connector-accounts";
 import type { ConnectorAccountTarget } from "@okouai/api-contracts/contracts/connector-accounts";
@@ -97,6 +97,9 @@ function createTargetSignals(
     return signals;
   }
   return {
+    reload$: computed((get) => {
+      return get(reloadVersion$);
+    }),
     invalidate$,
     definition$,
     catalogItem$,
@@ -106,9 +109,7 @@ function createTargetSignals(
 
 // Only card registration creates entries. Notifications never create readers
 // for connectors that this thread has not used.
-export function createThreadConnectorSignals(
-  refreshGmailAttachments$?: Command<void, [AbortSignal]>,
-) {
+export function createThreadConnectorSignals() {
   const targets = new Map<string, ReturnType<typeof createTargetSignals>>();
   const accessReload$ = state(0);
   function target(value: ConnectorAccountTarget) {
@@ -120,19 +121,12 @@ export function createThreadConnectorSignals(
     }
     return signals;
   }
-  const changed$ = command(({ set }, payload: unknown, signal: AbortSignal) => {
+  const changed$ = command(({ set }, payload: unknown) => {
     const value = connectorChangeTarget(payload);
     const signals =
       value && targets.get(connectorAccountTargetKey(value).toLowerCase());
     if (signals) {
       set(signals.invalidate$);
-      if (
-        refreshGmailAttachments$ &&
-        value?.kind === "builtin" &&
-        value.connectorSlug === "gmail"
-      ) {
-        set(refreshGmailAttachments$, signal);
-      }
     }
     return false;
   });

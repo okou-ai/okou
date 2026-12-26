@@ -58,9 +58,10 @@ an existing marker to another function.
 
 ## Requests
 
-- Application API calls use `apiClient$`, an existing typed contract, `accept`,
-  and the owning signal. Multipart bodies are supported by the contract client;
-  they are not an exception. STT and Web Push both have contracts.
+- Application API calls use `apiClient$`, an existing typed contract and
+  `accept`. Commands pass their owner's signal to the operation. Pure computed
+  reads use the ordinary client directly. Multipart bodies, STT and Web Push
+  all have contracts.
 - Public assets use `fetchResource`; presigned object uploads use
   `uploadResource` from the same transport boundary for native byte progress.
   Neither injects application tokens, client headers, or preview bypass headers.
@@ -129,18 +130,37 @@ to the page. A cancel action may call `set(reset$)` without starting work.
 A parentless attempt needs an explicit owner that cancels the last attempt.
 Long-running loops always need a parent.
 
-Pass the signal as the last argument to a request or command. Keep signals,
-pending promises and custom request objects out of presentation state.
-For transcript cards, register the signals once per resource and let the
-view read the async computed. Use the existing notification or retry command
-to invalidate the read. Scrolling a card out of the render window does not
-end the thread or invalidate shared data.
+### Pure reads
 
-For lazy reads, use the contract client for the appropriate lifetime. A
-shared subscription list can outlive a settings page. A panel's requests
-end with the panel. Read the business inputs in a computed and return the
-request to the loadable. For example, the Models quota reads the shared
-list again on menu open, a model notification or a successful reset.
+Read business inputs and the reload version in an async `computed`. Use the
+ordinary client without an `AbortSignal`. Keep clients bound to a lifetime,
+pending promises and loading flags out of state. ccstate tracks the current
+computation, so a superseded response cannot replace the current result.
+
+```ts
+const reload$ = state(0);
+const batch$ = computed(async (get) => {
+  get(reload$);
+  const client = get(apiClient$)(mailContract);
+  const result = await accept(client.getBatch({ params: { batchId } }), [200]);
+  return result.body;
+});
+```
+
+An Ably event, a successful mutation or an explicit retry can increment
+`reload$`. The view reads the result with `useLoadable`. Use `useLastLoadable`
+or `useLastResolved` to keep the last value visible while refreshing the same
+resource. Key the view by resource when switching items must clear the old
+value. Register transcript card signals once per resource. Scrolling a card
+out of the render window does not invalidate shared data.
+
+### Effects
+
+A command owns writes, OAuth, live connections and DOM resources. Pass its
+signal explicitly. If a command awaits a computed before committing a side
+effect, check that the operation and selection still apply. A Git panel owns
+its Iroh connection. Incoming messages and completed runs invalidate the
+status and selected diff. Scrolling the transcript leaves both reads alone.
 
 Reserve refs for work that needs the DOM element, such as painting an iframe
 or measuring a viewport. Start background work in the command that opens

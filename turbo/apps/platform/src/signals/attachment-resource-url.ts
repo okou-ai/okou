@@ -21,7 +21,7 @@ import type { ArtifactShareTarget } from "@okouai/api-contracts/contracts/artifa
 import { accept } from "../lib/accept.ts";
 import { now } from "../lib/time.ts";
 import { authenticatedWebFile } from "../lib/message-url.ts";
-import { apiClient$, type ApiClientFactory } from "./api-client.ts";
+import { apiClient$ } from "./api-client.ts";
 import {
   currentHostedSiteUrl,
   hostedSiteUrlChanges$,
@@ -61,90 +61,65 @@ function withFragment(url: string, fragment: string): string {
   return parsed.href;
 }
 
-// A mounted HTML frame binds these requests to its current revision. A
-// shared preview instead keeps its grant for the life of the cached resource.
-function attachmentGrants(showErrorToast: boolean, signal?: AbortSignal) {
-  return {
-    async artifact(
-      createClient: ApiClientFactory,
-      reference: ArtifactReference,
-    ): Promise<AttachmentPresignedToken> {
-      const response = await accept(
-        createClient(artifactReferencesContract).resolve({
-          params: { reference: `${reference.hash}${reference.extension}` },
-          fetchOptions: { cache: "no-store", signal },
-        }),
-        [200],
-        signal,
-        { showErrorToast },
-      );
-      return {
-        token: withFragment(response.body.url, reference.fragment),
-        expiresAt: response.body.expiresAt,
-        contentType: response.body.contentType,
-        previewImageUrl: response.body.previewImageUrl,
-        artifactShareIdentity: {
-          ...(response.body.artifactId
-            ? { artifactId: response.body.artifactId }
-            : {}),
-          target: response.body.target,
-          ...(response.body.sharedThreadSnapshot
-            ? { sharedThreadSnapshot: true as const }
-            : {}),
-        },
-        publicUrl: null,
-      };
-    },
-    async file(
-      createClient: ApiClientFactory,
-      fileId: string,
-    ): Promise<AttachmentPresignedToken> {
-      const client = createClient(webFilesContract);
-      const response = await accept(
-        client.fileUrl({
-          query: { file_id: fileId },
-          fetchOptions: { cache: "no-store", signal },
-        }),
-        [200],
-        signal,
-        { showErrorToast },
-      );
-      return {
-        token: response.body.url,
-        expiresAt: response.body.expiresAt,
-        previewImageUrl: response.body.previewImageUrl,
-        publicUrl: response.body.publicUrl,
-      };
-    },
-    async site(
-      createClient: ApiClientFactory,
-      currentSourceUrl: string,
-    ): Promise<AttachmentPresignedToken> {
-      signal?.throwIfAborted();
-      const currentSource = new URL(currentSourceUrl);
-      const response = await accept(
-        createClient(hostContract).sitePreview({
-          params: { publicSlug: currentSource.hostname.split(".")[0]! },
-          query: { hostname: currentSource.hostname },
-          fetchOptions: { cache: "no-store", signal },
-        }),
-        [200],
-        signal,
-        { showErrorToast: false },
-      );
-      const resource = new URL(response.body.url);
-      resource.pathname = currentSource.pathname;
-      resource.search = currentSource.search;
-      resource.hash = currentSource.hash;
-      return {
-        token:
-          response.body.expiresAt === null ? currentSourceUrl : resource.href,
-        expiresAt: response.body.expiresAt,
-        previewImageUrl: response.body.previewImageUrl,
-        publicUrl: currentSourceUrl,
-      };
-    },
-  };
+function createArtifactReferencePresignedToken$(
+  reference: ArtifactReference,
+  refreshVersion$: State<number>,
+  showErrorToast: boolean,
+): Computed<Promise<AttachmentPresignedToken | null>> {
+  return computed(async (get) => {
+    get(refreshVersion$);
+    const response = await accept(
+      get(apiClient$)(artifactReferencesContract).resolve({
+        params: { reference: `${reference.hash}${reference.extension}` },
+        fetchOptions: { cache: "no-store" },
+      }),
+      [200],
+      undefined,
+      { showErrorToast },
+    );
+    return {
+      token: withFragment(response.body.url, reference.fragment),
+      expiresAt: response.body.expiresAt,
+      contentType: response.body.contentType,
+      previewImageUrl: response.body.previewImageUrl,
+      artifactShareIdentity: {
+        ...(response.body.artifactId
+          ? { artifactId: response.body.artifactId }
+          : {}),
+        target: response.body.target,
+        ...(response.body.sharedThreadSnapshot
+          ? { sharedThreadSnapshot: true as const }
+          : {}),
+      },
+      publicUrl: null,
+    };
+  });
+}
+
+function createWebFilePresignedToken$(
+  fileId: string,
+  refreshVersion$: State<number>,
+  showErrorToast: boolean,
+): Computed<Promise<AttachmentPresignedToken | null>> {
+  return computed(async (get) => {
+    get(refreshVersion$);
+    const client = get(apiClient$)(webFilesContract);
+    const response = await accept(
+      client.fileUrl({
+        query: { file_id: fileId },
+        fetchOptions: { cache: "no-store" },
+      }),
+      [200],
+      undefined,
+      { showErrorToast },
+    );
+    return {
+      token: response.body.url,
+      expiresAt: response.body.expiresAt,
+      previewImageUrl: response.body.previewImageUrl,
+      publicUrl: response.body.publicUrl,
+    };
+  });
 }
 
 function isEditableHostedSiteUrl(source: URL): boolean {
@@ -166,21 +141,23 @@ function createCurrentUrl$(url: string) {
 function createAttachmentPresignedToken$(
   url: string,
   refreshVersion$: State<number>,
-  grants: ReturnType<typeof attachmentGrants>,
+  showErrorToast: boolean,
 ): Computed<Promise<AttachmentPresignedToken | null>> {
   const reference = parseArtifactReference(url, location.origin);
   if (reference) {
-    return computed((get) => {
-      get(refreshVersion$);
-      return grants.artifact(get(apiClient$), reference);
-    });
+    return createArtifactReferencePresignedToken$(
+      reference,
+      refreshVersion$,
+      showErrorToast,
+    );
   }
   const file = authenticatedWebFile(url);
   if (file) {
-    return computed((get) => {
-      get(refreshVersion$);
-      return grants.file(get(apiClient$), file.id);
-    });
+    return createWebFilePresignedToken$(
+      file.id,
+      refreshVersion$,
+      showErrorToast,
+    );
   }
   if (URL.canParse(url)) {
     const source = new URL(url);
@@ -189,10 +166,31 @@ function createAttachmentPresignedToken$(
       return computed(async (get) => {
         get(refreshVersion$);
         const currentSourceUrl = get(currentSource$);
+        const currentSource = new URL(currentSourceUrl);
         if (!(await get(clerk$)).user) {
           return null;
         }
-        return grants.site(get(apiClient$), currentSourceUrl);
+        const response = await accept(
+          get(apiClient$)(hostContract).sitePreview({
+            params: { publicSlug: currentSource.hostname.split(".")[0]! },
+            query: { hostname: currentSource.hostname },
+            fetchOptions: { cache: "no-store" },
+          }),
+          [200],
+          undefined,
+          { showErrorToast: false },
+        );
+        const resource = new URL(response.body.url);
+        resource.pathname = currentSource.pathname;
+        resource.search = currentSource.search;
+        resource.hash = currentSource.hash;
+        return {
+          token:
+            response.body.expiresAt === null ? currentSourceUrl : resource.href,
+          expiresAt: response.body.expiresAt,
+          previewImageUrl: response.body.previewImageUrl,
+          publicUrl: currentSourceUrl,
+        };
       });
     }
   }
@@ -259,7 +257,6 @@ interface AttachmentPreviewOptions {
 export function createAttachmentPreviewSignals(
   inputUrl: string,
   options: AttachmentPreviewOptions = {},
-  signal?: AbortSignal,
 ) {
   const {
     contentType,
@@ -285,11 +282,7 @@ export function createAttachmentPreviewSignals(
     ? computed(() => {
         return Promise.resolve(resolvedToken);
       })
-    : createAttachmentPresignedToken$(
-        url,
-        refreshVersion$,
-        attachmentGrants(showErrorToast, signal),
-      );
+    : createAttachmentPresignedToken$(url, refreshVersion$, showErrorToast);
   // Failed reads stay visible for this visit. The next deliberate open can
   // invalidate just this version without discarding a newer or usable preview.
   const retryVersion$ = state<number | null>(null);
@@ -460,9 +453,6 @@ export function createAttachmentPreviewRegistry(): AttachmentPreviewRegistry {
   return { register$, refresh$ };
 }
 
-export function createAttachmentResourceUrl$(
-  url: string,
-  signal?: AbortSignal,
-) {
-  return createAttachmentPreviewSignals(url, {}, signal).resourceUrl$;
+export function createAttachmentResourceUrl$(url: string) {
+  return createAttachmentPreviewSignals(url).resourceUrl$;
 }

@@ -49,6 +49,7 @@ export function sessionTokenExpired(
 interface AuthedClientOptions {
   readonly baseUrl: string;
   readonly clientVersion: string;
+  readonly recoverableQueries: readonly ClientRoute[];
   readonly recoverableReads: readonly ClientRoute[];
   readonly getAuth: (
     canRecover: boolean,
@@ -127,7 +128,6 @@ function takeBootstrapResponse(
 export function createAuthedContractClient<T extends ClientRouter>(
   contract: T,
   options: AuthedClientOptions,
-  defaultSignal?: AbortSignal,
 ): InitClientReturn<T, InitClientArgs> {
   return initClient(contract, {
     baseUrl: options.baseUrl,
@@ -135,10 +135,11 @@ export function createAuthedContractClient<T extends ClientRouter>(
     // Validation is handled below so errors include the actual response body.
     validateResponse: false,
     api: async (args: ApiFetcherArgs) => {
-      const signal = args.fetchOptions?.signal ?? defaultSignal;
-      // A retry must belong to the same explicit lifetime as the initial read.
+      const signal = args.fetchOptions?.signal ?? undefined;
+      // Lazy reads can replay after an explicit token expiry in the same session.
       const canRecover =
-        !!signal && options.recoverableReads.includes(args.route);
+        options.recoverableQueries.includes(args.route) ||
+        (!!signal && options.recoverableReads.includes(args.route));
       const path = options.resolvePath
         ? await options.resolvePath(args.path, { method: args.route.method })
         : args.path;
@@ -147,6 +148,7 @@ export function createAuthedContractClient<T extends ClientRouter>(
       const requestWithToken = async (
         token: string | null,
         retryOf?: string,
+        requestSignal = signal,
       ) => {
         const headers = new Headers(args.headers);
         if (token) {
@@ -169,7 +171,7 @@ export function createAuthedContractClient<T extends ClientRouter>(
           ...args,
           fetchOptions: {
             ...args.fetchOptions,
-            signal,
+            signal: requestSignal,
             credentials: "include",
           },
           headers,
@@ -232,7 +234,14 @@ export function createAuthedContractClient<T extends ClientRouter>(
           const fresh = await recovery.refresh();
           validate();
           if (fresh && fresh !== token) {
-            response = (await requestWithToken(fresh, first.requestId)).result;
+            // Token recovery must stop when a forced upgrade terminates the app.
+            response = (
+              await requestWithToken(
+                fresh,
+                first.requestId,
+                signal ?? window._okou?.rootSignal,
+              )
+            ).result;
             validate();
           }
         }

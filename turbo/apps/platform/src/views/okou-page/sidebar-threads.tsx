@@ -1,6 +1,5 @@
 import { ProjectGitSummary } from "../projects/project-git.tsx";
 import { threadRowKey } from "../../signals/chat-page/chat-thread-list-rows.ts";
-import { mountRemoteDeviceDirectory$ } from "../../signals/remote-devices.ts";
 import {
   draggingProjectThread$,
   endProjectThreadDrag$,
@@ -537,7 +536,6 @@ function SidebarRowMenu({
   // replace the keyboard-focused popup as the feature resolves.
   return (
     <TooltipProvider delay={200}>
-      <ProjectPresence rows={rows} />
       <DropdownMenu
         onOpenChange={(open, { trigger }) => {
           const threadId = trigger?.closest<HTMLElement>(
@@ -1801,21 +1799,6 @@ function ChatThreadListRowGroup({
       {content}
     </div>
   );
-}
-
-// Keep one presence subscription for the visible local projects.
-function ProjectPresence({
-  rows,
-}: {
-  readonly rows: readonly SidebarChatThreadRow[];
-}) {
-  const directory = useSet(mountRemoteDeviceDirectory$);
-  const localProjects = rows.some((row) => {
-    return (
-      row.kind === "project" && row.project.connectionId && row.project.path
-    );
-  });
-  return localProjects ? <span hidden ref={directory} /> : null;
 }
 
 /**

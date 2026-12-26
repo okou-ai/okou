@@ -7,10 +7,7 @@ import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/mode
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { mockedClerk } from "../../../__tests__/mock-auth.ts";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
-import {
-  createTestRuntime,
-  testContext,
-} from "../../../signals/__tests__/test-helpers.ts";
+import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { mockNow } from "../../../lib/time.ts";
 import { action, billing, setBilling } from "./workspace-billing-fixtures.ts";
 const context = testContext();
@@ -70,8 +67,7 @@ async function preview(label: string) {
   return { rail, panel: await screen.findByRole("dialog", { name: ordinary }) };
 }
 
-test("Closing the account menu keeps the shared subscription request alive until the app exits", async () => {
-  const app = createTestRuntime(context);
+test("Closing the account menu keeps the shared subscription available to the sidebar", async () => {
   const started = context.mocks.deferred<AbortSignal>();
   const release = context.mocks.deferred<void>();
   context.mocks.api(
@@ -81,11 +77,15 @@ test("Closing the account menu keeps the shared subscription request alive until
         started.resolve(request.signal);
       }
       await release.promise;
-      return respond(200, { subscriptions: [] });
+      return respond(200, {
+        subscriptions: [
+          account("ChatGPT", { weekly: quota(82, 168), fiveHour: null }),
+        ],
+      });
     },
   );
   await setupPage({
-    context: app,
+    context,
     path: "/workflows",
     auth: {
       user: { id: "robin", fullName: "Robin", email: "robin@example.org" },
@@ -99,9 +99,10 @@ test("Closing the account menu keeps the shared subscription request alive until
     expect(menu).not.toBeInTheDocument();
   });
   expect(request.aborted).toBeFalsy();
-  app.dispose();
-  expect(request.aborted).toBeTruthy();
   release.resolve();
+  await expect(action(ordinary)).resolves.toHaveAccessibleDescription(
+    "ChatGPT: 82% left",
+  );
 });
 
 test("Opening the subscription usage popover refreshes usage on every click without a cooldown", async () => {

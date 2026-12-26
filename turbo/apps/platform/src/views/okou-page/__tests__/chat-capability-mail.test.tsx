@@ -255,7 +255,7 @@ test("closing the mail sidebar cancels a pending Gmail attachment connection", a
   expect(requests).toStrictEqual([{ messageId: "message-1" }]);
 });
 
-test("Switching drafts cancels a late attachment read and opens the new draft’s same-named file", async () => {
+test("Switching drafts ignores a late attachment read and opens the new draft’s same-named file", async () => {
   const first = crypto.randomUUID();
   const second = crypto.randomUUID();
   const file = { filename: "notes.txt", partId: "2" };
@@ -276,14 +276,14 @@ test("Switching drafts cancels a late attachment read and opens the new draft’
     );
   }
   mockMailDrafts(drafts);
-  const started = context.mocks.deferred<AbortSignal>();
+  const started = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
   context.mocks.http.post(
     /\/gmail-attachments\/content$/u,
     async ({ request }) => {
       const old = new URL(request.url).pathname.includes(first);
       if (old) {
-        started.resolve(request.signal);
+        started.resolve();
         await release.promise;
       }
       return new HttpResponse(
@@ -304,13 +304,15 @@ test("Switching drafts cancels a late attachment read and opens the new draft’
   await readyChat();
   const planning = await openMail("Open draft email: Planning");
   click(await within(planning).findByText(file.filename));
-  const request = await started.promise;
+  await started.promise;
   try {
-    expect(request.aborted).toBeFalsy();
+    expect(action(file.filename, planning)).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
     await openMail("Open draft email: Results");
     await screen.findByRole("heading", { name: "Results" });
     const results = screen.getByTestId("mail-draft-sidebar");
-    expect(request.aborted).toBeTruthy();
     click(await within(results).findByText(file.filename));
     click(await findPreview(results, "Open text preview for notes.txt"));
   } finally {
@@ -322,9 +324,10 @@ test("Switching drafts cancels a late attachment read and opens the new draft’
   await expect(
     within(dialog).findByText("Final results"),
   ).resolves.toBeInTheDocument();
+  expect(within(dialog).queryByText("Old project notes")).toBeNull();
 });
 
-test("Closing a mail detail cancels its MIME preview while the chat card remains", async () => {
+test("Closing a mail detail discards its late MIME preview while the chat card remains", async () => {
   const id = crypto.randomUUID();
   const draft = gmailDraft({
     subject: "Statement",
@@ -338,13 +341,15 @@ test("Closing a mail detail cancels its MIME preview while the chat card remains
     ],
   });
   mockMailDrafts(new Map([[id, draft]]));
-  const started = context.mocks.deferred<AbortSignal>();
+  const started = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
   context.mocks.http.get(
     /\/api\/mail\/drafts\/[^/]+\/attachments\/[^/]+$/u,
-    async ({ request }) => {
-      started.resolve(request.signal);
-      await release.promise;
+    async () => {
+      if (!started.settled()) {
+        started.resolve();
+        await release.promise;
+      }
       return new HttpResponse(new Blob(["%PDF-1.4"]));
     },
   );
@@ -353,11 +358,11 @@ test("Closing a mail detail cancels its MIME preview while the chat card remains
   await readyChat();
   const details = await openMail("Open draft email: Statement");
   try {
-    const request = await started.promise;
-    expect(request.aborted).toBeFalsy();
+    await started.promise;
     await closeMail(details);
     expect(mailCard("Open draft email: Statement")).toBeInTheDocument();
-    expect(request.aborted).toBeTruthy();
+    const reopened = await openMail("Open draft email: Statement");
+    await findPreview(reopened, "Open pdf preview for statement.pdf");
   } finally {
     release.resolve();
   }

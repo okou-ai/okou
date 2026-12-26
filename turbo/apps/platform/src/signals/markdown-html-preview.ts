@@ -26,24 +26,20 @@ import {
   currentLeftThread$,
   currentRightThread$,
 } from "./chat-page/chat-thread-pane-state.ts";
-import {
-  createDeferredPromise,
-  isNonArrayRecord,
-  onRef,
-  resetSignal,
-  onDomEventFn,
-} from "./utils.ts";
+import { isNonArrayRecord, onRef, resetSignal, onDomEventFn } from "./utils.ts";
 
 export interface MarkdownHtmlPreviewSignals {
   readonly block$: Computed<HtmlPreviewBlock>;
   readonly chatTheme$: Computed<"light" | "dark" | undefined>;
   readonly update$: Command<void, [HtmlPreviewBlock]>;
-  readonly ready$: Computed<Promise<boolean>>;
-  readonly painting$: Computed<Promise<void> | null>;
-  readonly frameRef$: Command<
-    (() => void) | undefined,
-    [HTMLIFrameElement | null]
+  readonly layout$: Computed<"waiting" | "ready" | "failed">;
+  readonly paint$: Command<
+    Promise<void>,
+    [MountedFrame, HtmlPreviewBlock, AbortSignal]
   >;
+  readonly frameRefFor: (
+    paint: Paint,
+  ) => Command<(() => void) | undefined, [HTMLIFrameElement | null]>;
 }
 
 declare module "hast" {
@@ -86,7 +82,7 @@ function createPreviewPreparation(
       for (const image of template.images) {
         const url = image.startsWith("data:")
           ? image
-          : await get(createAttachmentResourceUrl$(image, signal));
+          : await get(createAttachmentResourceUrl$(image));
         signal.throwIfAborted();
         if (!url) {
           throw new Error("HTML preview image is unavailable");
@@ -221,8 +217,12 @@ const restorePreviewScroll$ = command(
   },
 );
 
+type Paint = (
+  frame: MountedFrame,
+  block: HtmlPreviewBlock,
+  signal: AbortSignal,
+) => Promise<void>;
 interface MountedFrame {
-  readonly signal: AbortSignal;
   readonly send: ReturnType<typeof mountHtmlPreviewFrame>;
   nextPaint: number;
 }
@@ -236,19 +236,10 @@ function createMarkdownHtmlPreviewSignals(
     return get(block$).surface === "chat" ? get(theme$) : undefined;
   });
   const prepare$ = createPreviewPreparation(block$, chatTheme$, baseUrl);
-  const latestPaint$ = state<Promise<void> | null>(null);
-  const painting$ = computed((get) => {
-    return get(latestPaint$);
-  });
-  // The first height belongs to the frame. Paints have shorter lifetimes
-  // and can replace one another without hiding a previously laid-out frame.
-  const operation$ = state<Promise<void> | null>(null);
-  const ready$ = computed(async (get) => {
-    const operation = get(operation$);
-    await operation;
-    return operation !== null;
-  });
-  const mounted$ = state<MountedFrame | null>(null);
+  const layout$ = state<"waiting" | "ready" | "failed">("waiting");
+  const mounted$ = state<{ refresh: (block: HtmlPreviewBlock) => void } | null>(
+    null,
+  );
   const paint$ = command(
     async (
       { set },
@@ -274,87 +265,80 @@ function createMarkdownHtmlPreviewSignals(
     },
   );
   const nextRevision$ = resetSignal();
-  const refresh$ = command(({ get, set }, block: HtmlPreviewBlock) => {
-    const mount = get(mounted$);
-    if (!mount) {
-      return;
-    }
-    const revision = set(nextRevision$, mount.signal);
-    // The ref can attach before useLoadable subscribes. Observe even an
-    // immediate rejection and retain only the result for the error fallback.
-    const paint = createDeferredPromise<void>({ rejection: "owner" }, revision);
-    paint.resolve(set(paint$, mount, block, revision));
-    set(latestPaint$, paint.promise);
-  });
-  const update$ = command(({ set }, next: HtmlPreviewBlock) => {
+  const update$ = command(({ get, set }, next: HtmlPreviewBlock) => {
     set(block$, next);
-    set(refresh$, next);
+    get(mounted$)?.refresh(next);
   });
-  const frameRef$ = onRef(
-    command(({ get, set }, frame: HTMLIFrameElement, signal: AbortSignal) => {
-      const loaded = createDeferredPromise<void>(
-        { rejection: "owner" },
-        signal,
-      );
-      const fail = () => {
-        const error = new Error("HTML preview could not be laid out");
-        if (!loaded.settled()) {
-          loaded.reject(error);
-        } else {
-          const failed = createDeferredPromise<void>(
-            { rejection: "owner" },
-            signal,
-          );
-          set(operation$, failed.promise);
-          failed.reject(error);
-        }
-      };
-      const send = mountHtmlPreviewFrame(
-        frame,
-        signal,
-        onDomEventFn<number>(async (measured) => {
-          const block = get(block$);
-          const height = String(
-            block.streaming ? Math.min(360, Math.max(96, measured)) : measured,
-          );
-          if (!loaded.settled()) {
-            loaded.resolve();
-          }
-          if (frame.height === height) {
-            return;
-          }
-          frame.height = height;
-          if (block.surface !== "chat") {
-            return;
-          }
-          await set(restorePreviewScroll$, frame, signal);
-        }),
-        fail,
-      );
-      set(operation$, loaded.promise);
-      const mount = { signal, send, nextPaint: 0 };
-      set(mounted$, mount);
-      signal.addEventListener(
-        "abort",
-        () => {
-          if (get(mounted$) === mount) {
-            set(mounted$, null);
-          }
-        },
-        { once: true },
-      );
-      set(refresh$, get(block$));
-    }),
-  );
+  // Keep one ref per mounted view so paint progress cannot reattach its iframe.
+  const frameRefs = new WeakMap<
+    Paint,
+    ReturnType<MarkdownHtmlPreviewSignals["frameRefFor"]>
+  >();
+  function frameRefFor(paint: Paint) {
+    const existing = frameRefs.get(paint);
+    if (existing) {
+      return existing;
+    }
+    const ref = onRef(
+      command(({ get, set }, frame: HTMLIFrameElement, signal: AbortSignal) => {
+        set(layout$, "waiting");
+        const send = mountHtmlPreviewFrame(
+          frame,
+          signal,
+          onDomEventFn<number>(async (measured) => {
+            const block = get(block$);
+            const height = String(
+              block.streaming
+                ? Math.min(360, Math.max(96, measured))
+                : measured,
+            );
+            set(layout$, "ready");
+            if (frame.height === height) {
+              return;
+            }
+            frame.height = height;
+            if (block.surface !== "chat") {
+              return;
+            }
+            await set(restorePreviewScroll$, frame, signal);
+          }),
+          () => {
+            set(layout$, "failed");
+          },
+        );
+        const target = { send, nextPaint: 0 };
+        const mount = {
+          refresh: onDomEventFn((block: HtmlPreviewBlock) => {
+            return paint(target, block, set(nextRevision$, signal));
+          }),
+        };
+        set(mounted$, mount);
+        signal.addEventListener(
+          "abort",
+          () => {
+            if (get(mounted$) === mount) {
+              set(mounted$, null);
+            }
+          },
+          { once: true },
+        );
+        mount.refresh(get(block$));
+      }),
+    );
+    frameRefs.set(paint, ref);
+    return ref;
+  }
   return {
     block$: computed((get) => {
       return get(block$);
     }),
     chatTheme$,
     update$,
-    ready$,
-    painting$,
-    frameRef$,
+    layout$: computed((get) => {
+      return get(layout$);
+    }),
+    paint$,
+    frameRefFor,
   };
 }
 

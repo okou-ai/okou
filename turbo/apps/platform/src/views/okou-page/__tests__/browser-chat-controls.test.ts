@@ -389,25 +389,32 @@ test("collapsing and restoring a live browser preserves the viewer connection", 
   expect(requests).toStrictEqual({ viewer: 1, open: 0 });
 });
 
-test("leaving a chat cancels a pending browser card refresh", async () => {
+test("leaving a chat while its browser card refreshes keeps the new page active", async () => {
   const { open } = await openBrowserChat(context, "live");
   await waitFor(() => {
     expect(open).toHaveAttribute("data-browser-session-status", "active");
   });
-  const started = context.mocks.deferred<AbortSignal>();
-  context.mocks.api(browserContract.get, ({ request, never }) => {
-    started.resolve(request.signal);
-    return never();
+  const started = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(browserContract.get, async ({ respond }) => {
+    started.resolve();
+    await release.promise;
+    return respond(404, {
+      error: {
+        code: "BROWSER_NOT_FOUND",
+        message: "Managed browser not found",
+      },
+    });
   });
   context.mocks.ably.trigger("browserSessionChanged", {
     threadId: RUN_THREAD_ID,
   });
-  const request = await started.promise;
-  expect(request.aborted).toBeFalsy();
+  await started.promise;
 
   click(await findFastControl("link", "Workflows"));
   await screen.findByRole("heading", { name: "Workflows" });
-  expect(request.aborted).toBeTruthy();
+  release.resolve();
+  expect(open).not.toBeInTheDocument();
 });
 
 test("a direct Browser stays connected when the main page changes and history only restores the selected window", async () => {

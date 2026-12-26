@@ -34,7 +34,6 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
   closeRemoteDeviceApprovalLink$,
-  mountRemoteDeviceApprovalLink$,
   remoteDeviceApprovalLink$,
   remoteDeviceApprovalLinkSignals$,
   type ApprovalStep,
@@ -357,49 +356,46 @@ export function RemoteDeviceApprovalLinkDialog() {
   const { t } = useTranslation();
   const link = useGet(remoteDeviceApprovalLink$);
   const signals = useGet(remoteDeviceApprovalLinkSignals$);
-  const mount = useSet(mountRemoteDeviceApprovalLink$);
   const close = useSet(closeRemoteDeviceApprovalLink$);
   if (!link) {
     return null;
   }
   return (
-    <>
-      <span key={link.originalUrl} hidden ref={mount} />
-      <Dialog
-        open
-        onOpenChange={(open) => {
-          if (!open) {
-            close();
-          }
-        }}
-      >
-        <DialogContent maxWidth="md">
-          {"invalid" in link ? (
-            <DialogHeader>
-              <DialogTitle>
-                {t(($) => {
-                  return $.remoteDevices.approval;
-                })}
-              </DialogTitle>
-              <DialogDescription>
-                {t(($) => {
-                  return $.authorization.permissionBatch.invalid;
-                })}
-              </DialogDescription>
-            </DialogHeader>
-          ) : signals?.action.originalUrl === link.originalUrl ? (
-            <RemoteDeviceApprovalCard signals={signals} presentation="dialog" />
-          ) : (
-            <DialogHeader>
-              <DialogTitle>
-                {t(($) => {
-                  return $.remoteDevices.approval;
-                })}
-              </DialogTitle>
-            </DialogHeader>
-          )}
-        </DialogContent>
-      </Dialog>
-    </>
+    <Dialog
+      key={link.originalUrl}
+      open
+      onOpenChange={(open) => {
+        if (!open) {
+          close();
+        }
+      }}
+    >
+      <DialogContent maxWidth="md">
+        {"invalid" in link ? (
+          <DialogHeader>
+            <DialogTitle>
+              {t(($) => {
+                return $.remoteDevices.approval;
+              })}
+            </DialogTitle>
+            <DialogDescription>
+              {t(($) => {
+                return $.authorization.permissionBatch.invalid;
+              })}
+            </DialogDescription>
+          </DialogHeader>
+        ) : signals?.action.originalUrl === link.originalUrl ? (
+          <RemoteDeviceApprovalCard signals={signals} presentation="dialog" />
+        ) : (
+          <DialogHeader>
+            <DialogTitle>
+              {t(($) => {
+                return $.remoteDevices.approval;
+              })}
+            </DialogTitle>
+          </DialogHeader>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }

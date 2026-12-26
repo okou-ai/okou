@@ -189,10 +189,12 @@ test("Switching accounts in the same workspace ignores the former member's pendi
 });
 
 test("A replacement app cannot receive a late document catalog from the disposed app", async () => {
-  const { app, request, checkLateResponse } = await openPendingCatalog();
+  const { app, checkLateResponse } = await openPendingCatalog();
   app.dispose();
-  expect(request.aborted).toBeTruthy();
   cleanup();
+  expect(
+    screen.queryByRole("group", { name: "Document templates" }),
+  ).toBeNull();
   await setupPage({ context: createTestRuntime(context), path: "/" });
   await openDocuments();
   await checkLateResponse();
@@ -254,18 +256,20 @@ test("A failed built-in catalog can be retried in the same session without losin
   );
 });
 
-test("Christmas Studio keeps local designs available and cancels a pending retry on app disposal", async () => {
+test("Christmas Studio keeps local designs available while retrying the catalog", async () => {
   const app = createTestRuntime(context);
-  const pending = app.mocks.deferred<AbortSignal>();
+  const pending = app.mocks.deferred<void>();
+  const release = app.mocks.deferred<void>();
   let retrying = false;
-  app.mocks.api(builtinTemplatesContract.get, ({ request, respond, never }) => {
+  app.mocks.api(builtinTemplatesContract.get, async ({ respond }) => {
     if (!retrying) {
       return respond(500, {
         error: { code: "REQUEST_FAILED", message: "Catalog unavailable" },
       });
     }
-    pending.resolve(request.signal);
-    return never();
+    pending.resolve();
+    await release.promise;
+    return respond(200, buildBuiltinTemplatesResponse());
   });
   await setupPage({
     context: app,
@@ -287,9 +291,13 @@ test("Christmas Studio keeps local designs available and cancels a pending retry
   retrying = true;
   retry.focus();
   await userEvent.keyboard("{Enter}");
-  const request = await pending.promise;
+  await pending.promise;
   expect(studio).toHaveAttribute("aria-busy", "true");
-  expect(request.aborted).toBeFalsy();
-  app.dispose();
-  expect(request.aborted).toBeTruthy();
+  await expect(
+    findAction("button", "Starlit tree", studio),
+  ).resolves.toBeEnabled();
+  release.resolve();
+  await waitFor(() => {
+    expect(studio).not.toHaveAttribute("aria-busy", "true");
+  });
 });

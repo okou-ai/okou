@@ -22,17 +22,13 @@ import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { ApiError } from "../../lib/api-error.ts";
 import { mailReviewRecovery$ } from "../external/feature-switch.ts";
-import {
-  apiClient$,
-  appApiClient$,
-  type ContractClient,
-} from "../api-client.ts";
+import { resetSignal } from "../utils.ts";
+import { apiClient$ } from "../api-client.ts";
 import {
   createCardSignalsRegistry,
   type CardSignalsRegistry,
 } from "./card-signal-map.ts";
 import { createGmailBounceAccess } from "./gmail-bounce-access.ts";
-import { resetSignal } from "../utils.ts";
 import {
   createTextPreviewComputedFromBlob,
   type TextPreviewComputed,
@@ -197,18 +193,10 @@ export function reviewStatuses(recoverAccess = false): (200 | 403 | 404)[] {
   return recoverAccess ? [200, 403, 404] : [200, 404];
 }
 
-export type MailClient = ContractClient<typeof mailContract>;
-const sharedMailClient$ = computed((get) => {
-  return get(appApiClient$)(mailContract);
-});
-
 export type MailDraftCardSignalsRegistry = CardSignalsRegistry<
   MailDraftDescriptor,
   MailDraftSignals
-> & {
-  readonly client$: Computed<MailClient>;
-  readonly setupClient$: Command<void, [AbortSignal]>;
-};
+>;
 
 export const deleteStandaloneMailDraft$: Command<
   Promise<void>,
@@ -229,38 +217,45 @@ function createAttachmentPreviews(
   draft$: Computed<Promise<MailDraft | null>>,
   gmailAttachments: MailDraftSignals["gmailAttachments"],
 ) {
-  // A selection owns the URLs and transport. Only reading the details
-  // requests MIME parts, including after a draft reload.
-  const reset$ = resetSignal();
-  const client$ = state<MailClient | null>(null);
-  const urls = new Set<string>();
-  const releaseUrls$ = command(() => {
-    for (const url of urls) {
-      URL.revokeObjectURL(url);
+  // The selection owns object URLs. A late read must never allocate a URL
+  // after the selection has closed or the draft has changed.
+  const urls$ = state<Set<string> | null>(null);
+  const resetDetails$ = resetSignal();
+  const releaseUrls$ = command(({ get }) => {
+    const urls = get(urls$);
+    if (urls) {
+      for (const url of urls) {
+        URL.revokeObjectURL(url);
+      }
+      urls.clear();
     }
-    urls.clear();
   });
   const closeDetails$ = command(({ set }) => {
-    set(reset$);
+    set(releaseUrls$);
+    set(urls$, null);
+    set(resetDetails$);
+    set(gmailAttachments.release$);
   });
   const openDetails$ = command(({ get, set }, signal: AbortSignal) => {
     signal.throwIfAborted();
-    const selection = set(reset$, signal);
-    set(client$, get(apiClient$)(mailContract, undefined, selection));
-    selection.addEventListener(
+    set(releaseUrls$);
+    const urls = new Set<string>();
+    set(urls$, urls);
+    const lifetime = set(resetDetails$, signal);
+    lifetime.addEventListener(
       "abort",
       () => {
-        set(client$, null);
-        set(releaseUrls$);
-        set(gmailAttachments.release$);
+        if (get(urls$) === urls) {
+          set(closeDetails$);
+        }
       },
       { once: true },
     );
   });
   const attachmentPreviews$ = computed(
     async (get): Promise<MailAttachmentPreviews | null> => {
-      const client = get(client$);
-      if (!client) {
+      const urls = get(urls$);
+      if (!urls) {
         return null;
       }
       const request = get(draft$);
@@ -268,7 +263,7 @@ function createAttachmentPreviews(
       if (
         !draft ||
         draft.gmailReview ||
-        get(client$) !== client ||
+        get(urls$) !== urls ||
         get(draft$) !== request
       ) {
         return null;
@@ -287,6 +282,7 @@ function createAttachmentPreviews(
           ...attachmentPartIds,
         ]),
       );
+      const client = get(apiClient$)(mailContract);
       const responses = await Promise.all(
         partIds.map(async (partId) => {
           const response = await accept(
@@ -306,7 +302,7 @@ function createAttachmentPreviews(
           return { partId, response };
         }),
       );
-      if (get(client$) !== client || get(draft$) !== request) {
+      if (get(urls$) !== urls || get(draft$) !== request) {
         return null;
       }
       const urlByPartId = new Map<string, string | null>();
@@ -715,28 +711,45 @@ function createMailDraftMutations(context: MailDraftMutationContext) {
   };
 }
 
-async function readMailDraft(
-  client: MailClient,
+function createDraftSubscription(
   mailDraftId: string,
-  statuses: (200 | 403 | 404)[],
+  reloadDraft$: MailDraftSignals["reloadDraft$"],
 ) {
-  const response = await accept(
-    client.getDraft({ params: { mailDraftId } }),
-    statuses,
-    undefined,
-    {
-      expectedErrors: { 409: [GMAIL_DRAFT_READ_TIMEOUT_CODE] },
-      showExpectedErrorToast: false,
+  const reloadOnConnectorChange$ = command(
+    ({ set }, payload: unknown): boolean => {
+      if (isMailConnectorChange(payload)) {
+        set(reloadDraft$, "connector");
+      }
+      return false;
     },
   );
-  return response.status === 200 ? response.body.mailDraft : null;
+
+  return command(({ set }, signal: AbortSignal) => {
+    set(
+      setAblyInvalidationLoop$,
+      {
+        scope: "credential",
+        topic: mailDraftChangedEvent(mailDraftId),
+        invalidations: [reloadDraft$],
+      },
+      signal,
+    );
+    set(
+      setAblyPayloadLoop$,
+      {
+        scope: "member",
+        topic: "connector:changed",
+        loopCommand$: reloadOnConnectorChange$,
+      },
+      signal,
+    );
+  });
 }
 
 export function createMailDraftSignals(
   descriptor: MailDraftDescriptor,
   threadId?: string,
   limitReads: LimitFunction = pLimit(MAX_CONCURRENT_DRAFT_READS),
-  client$: MailDraftCardSignalsRegistry["client$"] = sharedMailClient$,
   writes = createMailWriteState(),
 ): MailDraftSignals {
   const draftReloadVersion$ = state(0);
@@ -754,12 +767,21 @@ export function createMailDraftSignals(
     if (approved) {
       return approved;
     }
-    const client = get(client$);
+    const client = get(apiClient$)(mailContract);
     // Only standalone reviews handle a denial like a missing resource.
     const statuses = reviewStatuses(!threadId && get(mailReviewRecovery$));
-    return await limitReads(() => {
-      return readMailDraft(client, descriptor.mailDraftId, statuses);
+    const response = await limitReads(() => {
+      return accept(
+        client.getDraft({ params: { mailDraftId: descriptor.mailDraftId } }),
+        statuses,
+        undefined,
+        {
+          expectedErrors: { 409: [GMAIL_DRAFT_READ_TIMEOUT_CODE] },
+          showExpectedErrorToast: false,
+        },
+      );
     });
+    return response.status === 200 ? response.body.mailDraft : null;
   });
 
   const reloadVersion$ = computed((get) => {
@@ -811,36 +833,6 @@ export function createMailDraftSignals(
     set(releaseUrls$);
   });
 
-  const reloadOnConnectorChange$ = command(
-    ({ set }, payload: unknown): boolean => {
-      if (isMailConnectorChange(payload)) {
-        set(reloadDraft$, "connector");
-      }
-      return false;
-    },
-  );
-
-  const subscribeChanges$ = command(({ set }, signal: AbortSignal) => {
-    set(
-      setAblyInvalidationLoop$,
-      {
-        scope: "credential",
-        topic: mailDraftChangedEvent(descriptor.mailDraftId),
-        invalidations: [reloadDraft$],
-      },
-      signal,
-    );
-    set(
-      setAblyPayloadLoop$,
-      {
-        scope: "member",
-        topic: "connector:changed",
-        loopCommand$: reloadOnConnectorChange$,
-      },
-      signal,
-    );
-  });
-
   const mutations = createMailDraftMutations({
     descriptor,
     draft$,
@@ -858,12 +850,14 @@ export function createMailDraftSignals(
       draft$,
       reloadVersion$,
       limitReads,
-      client$,
     ),
     gmailAttachments,
     reloadDraft$,
     reloadVersion$,
-    subscribeChanges$,
+    subscribeChanges$: createDraftSubscription(
+      descriptor.mailDraftId,
+      reloadDraft$,
+    ),
     approval$: reviewed.approval$,
     readGmail$,
     outcome$,
@@ -923,11 +917,7 @@ export function createMailDraftCardSignalsRegistry(
     );
   });
 
-  const scopedClient$ = state<MailClient | null>(null);
-  const client$ = computed((get) => {
-    return get(scopedClient$) ?? get(sharedMailClient$);
-  });
-  const registry = createCardSignalsRegistry(
+  return createCardSignalsRegistry(
     (descriptor: MailDraftDescriptor) => {
       return descriptor.mailDraftId.toLowerCase();
     },
@@ -936,7 +926,6 @@ export function createMailDraftCardSignalsRegistry(
         descriptor,
         threadId,
         limitReads,
-        client$,
         writes,
       );
       byId.set(signals.mailDraftId, signals);
@@ -944,11 +933,4 @@ export function createMailDraftCardSignalsRegistry(
     },
     subscribeAll$,
   );
-  return {
-    ...registry,
-    client$,
-    setupClient$: command(({ get, set }, signal: AbortSignal) => {
-      set(scopedClient$, get(apiClient$)(mailContract, undefined, signal));
-    }),
-  };
 }

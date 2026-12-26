@@ -44,7 +44,11 @@ const resources$ = computed((get) => {
   const drafts = createMailDraftCardSignalsRegistry(id || undefined, writes);
   return {
     drafts,
-    batches: createMailDraftBatchCardSignalsRegistry(id || undefined, drafts),
+    batches: createMailDraftBatchCardSignalsRegistry(
+      id || undefined,
+      drafts,
+      resumePendingPanel$,
+    ),
   };
 });
 
@@ -140,7 +144,6 @@ export const setupMailPanel$ = command(({ get, set }, signal: AbortSignal) => {
     );
     const list = get(mailListPanel$);
     if (list) {
-      set(list.mail.setupClient$, signal);
       signal.addEventListener(
         "abort",
         () => {
@@ -169,20 +172,31 @@ export const setupMailPanel$ = command(({ get, set }, signal: AbortSignal) => {
   }
 });
 
+// A notice can replace a pending URL restore. The panel owns the new
+// selection, so a late response cannot start a stream for the old batch.
+const resumePendingPanel$ = command(
+  async ({ get, set }, signal: AbortSignal): Promise<void> => {
+    if (!get(mailPanelTarget$)) {
+      await set(selectMailPanel$, false, signal);
+    }
+  },
+);
 const resetMailSelection$ = resetSignal();
 export const selectMailPanel$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
+  async ({ get, set }, switching: boolean, signal: AbortSignal) => {
     const location = get(threadMailLocation$);
     const resources = get(resources$);
     if (!resources || !location || location.view === "list") {
       return;
     }
     const selection = set(resetMailSelection$, signal);
-    set(resources.drafts.setupClient$, selection);
     const batchId =
       location.view === "batch" ? location.batchId : location.fromBatchId;
     if (batchId) {
       const batch = set(resources.batches.register$, batchId);
+      if (switching) {
+        set(batch.reloadBatch$);
+      }
       set(resources.batches.subscribe$, signal);
       // A pending confirmation belongs to this selection, even when the
       // draft registry survives to retain the outcome of a provider write.
@@ -200,6 +214,9 @@ export const selectMailPanel$ = command(
       selection.throwIfAborted();
       const target = get(mailPanelTarget$);
       if (target?.type === "email-draft") {
+        if (switching) {
+          set(target.signals.reloadDraft$);
+        }
         set(target.signals.openDetails$, selection);
       }
       return;
@@ -212,6 +229,9 @@ export const selectMailPanel$ = command(
         href,
         originalUrl: new URL(href, window.location.origin).href,
       });
+      if (switching) {
+        set(draft.reloadDraft$);
+      }
       set(resources.drafts.subscribe$, signal);
       set(draft.openDetails$, selection);
     }

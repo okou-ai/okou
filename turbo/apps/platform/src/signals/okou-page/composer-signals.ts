@@ -48,10 +48,7 @@ import { composerWorkflows$ } from "./composer-workflows.ts";
 import type { ComposerWorkflow } from "@okouai/api-contracts/contracts/workflows";
 import type { WorkspaceSkill } from "@okouai/api-contracts/contracts/workspaces";
 import { eventDrivenChatThreads$ } from "../chat-page/chat-thread-event-sourcing.ts";
-import {
-  projectSkills$,
-  subscribeProjectSkillsRealtime$,
-} from "../projects/project-skills.ts";
+import { projectSkills$ } from "../projects/project-skills.ts";
 import { projects$, unconfirmedProjectIds$ } from "../projects/projects.ts";
 import type { ChatThreadSuggestionRange } from "./chat-thread-suggestion-domain.ts";
 import type { ChatRunModelSelection } from "../chat-page/chat-event-state.ts";
@@ -710,9 +707,6 @@ export function createComposerSignals(
       set(create.restoreCheckout$, options.forwardComposer);
       set(voice.setup$, signal);
       set(taskChips.home.setupHolidayCards$, signal);
-      if (!options.forwardComposer) {
-        set(subscribeProjectSkillsRealtime$, signal);
-      }
     }),
     blockedPaidTools$: createBlockedPaidTools(create, workflowComposer),
     create,

@@ -4,7 +4,7 @@ import { command, computed, state } from "ccstate";
 
 import type { Indicators } from "@okouai/api-contracts/contracts/chat-threads";
 import { accept } from "../../lib/accept.ts";
-import { apiClient$, appApiClient$ } from "../api-client.ts";
+import { apiClient$ } from "../api-client.ts";
 import { clerkResourceVersion$ } from "../auth.ts";
 
 import { rootVersion$ } from "../root-signal.ts";
@@ -21,7 +21,7 @@ const CHAT_THREAD_INDICATORS_RELOAD_THROTTLE_MS = 1000;
 const initialIndicators$ = computed(async (get) => {
   get(rootVersion$);
   const result = await accept(
-    get(appApiClient$)(chatThreadsContract).indicators(),
+    get(apiClient$)(chatThreadsContract).indicators(),
     [200],
     undefined,
     {

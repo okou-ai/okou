@@ -47,10 +47,7 @@ import {
   type ProjectEditorFolder,
 } from "../../signals/projects/project-ui.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
-import {
-  mountRemoteDeviceDirectory$,
-  remoteDeviceDirectory$,
-} from "../../signals/remote-devices.ts";
+import { remoteDeviceDirectory$ } from "../../signals/remote-devices.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 
 interface DesktopDeviceOption {
@@ -795,11 +792,10 @@ function useDeviceOptions() {
 
 export function ProjectFolderPicker() {
   const options = useDeviceOptions();
-  const mountRemoteDirectory = useSet(mountRemoteDeviceDirectory$);
   const selectedId = useGet(projectEditorFolderBrowser.selectedConnectionId$);
   const confirmFolder = useSet(confirmProjectEditorFolder$);
   return (
-    <div ref={mountRemoteDirectory} className="grid min-w-0 grid-cols-1 gap-3">
+    <div className="grid min-w-0 grid-cols-1 gap-3">
       <ActiveFolderPickerStep
         options={options}
         selectedDeviceOption={options.find((item) => {
@@ -909,7 +905,6 @@ function ActiveFolderPickerStep({
 export function ProjectLocalFolderSection() {
   const { t } = useTranslation();
   const options = useDeviceOptions();
-  const mountRemoteDirectory = useSet(mountRemoteDeviceDirectory$);
   const folder = useGet(projectEditorFolder$);
   const setFolder = useSet(setProjectEditorFolder$);
   const setStep = useSet(projectEditorFolderBrowser.setStep$);
@@ -919,7 +914,7 @@ export function ProjectLocalFolderSection() {
     return item.connection.id === folder?.connectionId;
   });
   return (
-    <div ref={mountRemoteDirectory} className="flex min-w-0 flex-col gap-2">
+    <div className="flex min-w-0 flex-col gap-2">
       {folder ? (
         <SelectedLocalFolderCard
           folder={folder}

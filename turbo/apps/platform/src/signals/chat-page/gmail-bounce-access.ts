@@ -8,7 +8,6 @@ import { toast } from "@okouai/ui/components/ui/sonner";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
-import type { MailClient } from "./mail-draft.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { connectorCatalogItemBySlug } from "../external/connectors.ts";
 import {
@@ -78,7 +77,6 @@ export function createGmailBounceAccess(
   draft$: Computed<Promise<MailDraft | null>>,
   reloadVersion$: Computed<number>,
   limitReads: LimitFunction,
-  client$: Computed<MailClient>,
 ) {
   // A later mailbox change can revoke a grant during the check window.
   const confirmedVersion$ = state<number | null>(null);
@@ -86,7 +84,7 @@ export function createGmailBounceAccess(
     if (get(confirmedVersion$) === get(reloadVersion$)) {
       return null;
     }
-    const client = get(client$);
+    const client = get(apiClient$)(mailContract);
     const sentMessageId = pendingSentMessage(await get(draft$));
     if (!sentMessageId) {
       return null;

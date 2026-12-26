@@ -4,7 +4,7 @@
  * Replaces raw fetch$ usage with typed tRPC-backed clients that provide
  * compile-time type checking for request/response shapes.
  */
-import { command, computed, state } from "ccstate";
+import { computed } from "ccstate";
 import {
   chatThreadDraftContract,
   chatThreadEventsContract,
@@ -30,11 +30,6 @@ import {
 import { authenticatedSessionKey, clerk$ } from "./auth.ts";
 import { createSessionTokenRefresh, readClerkToken } from "./clerk-token.ts";
 
-export type ContractClient<T extends ClientRouter> = InitClientReturn<
-  T,
-  InitClientArgs
->;
-
 /**
  * Type alias for the factory function returned by `get(apiClient$)`.
  * Useful for shared helper functions that accept the client factory
@@ -57,8 +52,12 @@ export interface ApiClientOptions {
 
 // Match exact contract operations, including the cursor-only POST for event
 // catch-up. A new route (even a GET) must be reviewed before it can be replayed.
-const recoverableReads: readonly ClientRoute[] = Object.freeze([
+const recoverableQueries: readonly ClientRoute[] = Object.freeze([
   chatThreadsContract.indicators,
+  workflowsCollectionContract.composer,
+  modelsV2Contract.list,
+]);
+const recoverableReads: readonly ClientRoute[] = Object.freeze([
   chatThreadsContract.snapshot,
   chatThreadsContract.events,
   chatThreadEventsContract.rows,
@@ -66,11 +65,9 @@ const recoverableReads: readonly ClientRoute[] = Object.freeze([
   chatThreadEventsContract.catchUp,
   projectsContract.snapshot,
   projectsContract.events,
-  workflowsCollectionContract.composer,
   workflowsCollectionContract.recent,
   chatThreadDraftContract.get,
   composerDraftContract.get,
-  modelsV2Contract.list,
 ]);
 
 function createRequestAuth(
@@ -138,35 +135,6 @@ function createRequestAuth(
   };
 }
 
-function createApiClient(clerk: ReturnType<typeof clerk$.read>) {
-  const forceRefresh = createSessionTokenRefresh();
-  return <T extends ClientRouter>(
-    contract: T,
-    options?: ApiClientOptions,
-    signal?: AbortSignal,
-  ) => {
-    const apiBaseUrl = resolveApiBaseForTarget(options?.apiBase ?? "api");
-    return createAuthedContractClient(
-      contract,
-      {
-        recoverableReads,
-        getAuth: createRequestAuth(clerk, forceRefresh, options),
-        getTokenGuard: options?.getTokenGuard,
-        baseUrl: apiBaseUrl,
-        clientVersion: __OKOU_APP_VERSION__,
-        resolvePath: (path) => {
-          const url = new URL(path, apiBaseUrl);
-          return `${apiBaseUrl}${url.pathname}${url.search}${url.hash}`;
-        },
-        getVercelProtectionBypass: () => {
-          return getCapturedPreviewBypassForTarget(apiBaseUrl) ?? undefined;
-        },
-      },
-      signal,
-    );
-  };
-}
-
 /**
  * Factory signal for creating typed tRPC-backed clients.
  *
@@ -185,27 +153,24 @@ function createApiClient(clerk: ReturnType<typeof clerk$.read>) {
  * ```
  */
 export const apiClient$ = computed((get) => {
-  return createApiClient(get(clerk$));
-});
-
-// App-wide reads share the transport until the application exits. Panel and
-// action commands pass their own, shorter lifetime at the call site.
-const appClient$ = state<ApiClientFactory | null>(null);
-export const setupAppApiClient$ = command(
-  ({ get, set }, signal: AbortSignal) => {
-    const client = get(apiClient$);
-    const appClient: ApiClientFactory = (contract, options) => {
-      return client(contract, options, signal);
-    };
-    set(appClient$, () => {
-      return appClient;
+  const clerk = get(clerk$);
+  const forceRefresh = createSessionTokenRefresh();
+  return <T extends ClientRouter>(contract: T, options?: ApiClientOptions) => {
+    const apiBaseUrl = resolveApiBaseForTarget(options?.apiBase ?? "api");
+    return createAuthedContractClient(contract, {
+      recoverableReads,
+      recoverableQueries,
+      getAuth: createRequestAuth(clerk, forceRefresh, options),
+      getTokenGuard: options?.getTokenGuard,
+      baseUrl: apiBaseUrl,
+      clientVersion: __OKOU_APP_VERSION__,
+      resolvePath: (path) => {
+        const url = new URL(path, apiBaseUrl);
+        return `${apiBaseUrl}${url.pathname}${url.search}${url.hash}`;
+      },
+      getVercelProtectionBypass: () => {
+        return getCapturedPreviewBypassForTarget(apiBaseUrl) ?? undefined;
+      },
     });
-  },
-);
-export const appApiClient$ = computed((get) => {
-  const client = get(appClient$);
-  if (!client) {
-    throw new Error("App client requires application bootstrap");
-  }
-  return client;
+  };
 });
