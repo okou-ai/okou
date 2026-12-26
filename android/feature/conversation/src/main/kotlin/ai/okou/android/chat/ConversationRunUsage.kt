@@ -149,21 +149,24 @@ class ConversationRunUsageStore(
         request =
             scope.launch(start = CoroutineStart.LAZY) {
                 val job = coroutineContext.job
+                var attemptRevision = revision
                 fun current() = request === job && authorized()
+                fun canPublish() = current() && threadRevisions[thread] == attemptRevision
 
                 try {
-                    val result = readWithBoundedRetry(::current) { service.read(thread, batch) }
+                    val result =
+                        readWithBoundedRetry(::current) {
+                            // A retry covers changes received during backoff, up to dispatch.
+                            attemptRevision = threadRevisions.getValue(thread)
+                            service.read(thread, batch)
+                        }
                     ensureActive()
-                    if (current()) {
-                        val currentRevision = threadRevisions[thread]
+                    if (canPublish()) {
                         for (run in batch) {
-                            if (
-                                terminatedRuns?.contains(run) != true || currentRevision != revision
-                            )
-                                continue
+                            if (terminatedRuns?.contains(run) != true) continue
                             val key = RunKey(thread, run)
                             cache.remove(key)
-                            cache[key] = RunUsageResult(revision, result[run])
+                            cache[key] = RunUsageResult(attemptRevision, result[run])
                             failures.remove(run)
                         }
                         trimCache(thread)
@@ -180,14 +183,10 @@ class ConversationRunUsageStore(
                             onDenied(thread, error)
                         } else {
                             onFailure(error)
-                            if (current()) {
-                                val currentRevision = threadRevisions[thread]
-                                batch.forEach { run ->
-                                    if (
-                                        terminatedRuns?.contains(run) == true &&
-                                            currentRevision == revision
-                                    )
-                                        failures[run] = revision
+                            if (canPublish()) {
+                                for (run in batch) {
+                                    if (terminatedRuns?.contains(run) == true)
+                                        failures[run] = attemptRevision
                                 }
                                 publish()
                             }
