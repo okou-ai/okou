@@ -51,6 +51,7 @@ data class FailureClassification(
         kind == FailureKind.Capacity ||
             kind == FailureKind.Unavailable ||
             kind == FailureKind.Usage,
+    val limitModel: String? = null,
 ) {
     val canContinue
         get() =
@@ -227,19 +228,7 @@ fun classifyOutputFailure(
                 if (matches("\\busage limit for\\b")) RecoveryLimit.Model
                 else RecoveryLimit.Unknown,
             )
-        matches(
-            "you(?:'|’)ve hit your (?:session|weekly|5[- ]hour|opus(?:\\s+[\\w.-]+)?|sonnet(?:\\s+[\\w.-]+)?|haiku(?:\\s+[\\w.-]+)?) limit\\b|\\bclaude(?: code)? (?:rate|usage) limit reached\\b",
-        ) ->
-            FailureClassification(
-                FailureKind.Usage,
-                RecoveryFramework.Claude,
-                when {
-                    matches("\\bweekly\\b") -> RecoveryLimit.Weekly
-                    matches("\\b(?:session|5[- ]hour)\\b") -> RecoveryLimit.FiveHour
-                    matches("\\b(?:opus|sonnet|haiku)\\b") -> RecoveryLimit.Model
-                    else -> RecoveryLimit.Unknown
-                },
-            )
+        claudeUsageRegex.containsMatchIn(text) -> classifyClaudeUsageLimit(text)
         personal != null -> FailureClassification(FailureKind.Subscription, personal)
         text.contains("No model provider is available for this run", true) ->
             FailureClassification(FailureKind.Settings)
@@ -249,6 +238,78 @@ fun classifyOutputFailure(
             FailureClassification(FailureKind.NewChat)
         else -> FailureClassification(FailureKind.Unknown)
     }
+}
+
+private val claudeUsageRegex =
+    Regex(
+        "you(?:'|’)ve hit your (?:session|weekly|5[- ]hour|(?:opus|sonnet|haiku)(?:\\s+[\\w.-]+)?(?:\\s+weekly)?) limit\\b|\\bclaude(?: code)? (?:rate|usage) limit reached\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+private val claudeHitModelLimitRegex =
+    Regex(
+        "you(?:'|’)ve hit your (?:opus|sonnet|haiku)(?:\\s+[\\w.-]+)?(?:\\s+weekly)? limit\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+private val claudeModelWeeklyPhraseRegex =
+    Regex(
+        "\\b(?:opus|sonnet|haiku)(?:\\s+[\\w.-]+)?\\s+weekly\\s+limit\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+private val claudeHitWeeklyLimitRegex =
+    Regex("you(?:'|’)ve hit your weekly limit\\b", RegexOption.IGNORE_CASE)
+
+private val claudeHitFiveHourLimitRegex =
+    Regex("you(?:'|’)ve hit your (?:session|5[- ]hour) limit\\b", RegexOption.IGNORE_CASE)
+
+private val claudeWeeklyWordRegex = Regex("\\bweekly\\b", RegexOption.IGNORE_CASE)
+
+private val claudeFiveHourWordRegex = Regex("\\b(?:session|5[- ]hour)\\b", RegexOption.IGNORE_CASE)
+
+private val claudeModelFamilyRegex = Regex("\\b(opus|sonnet|haiku)\\b", RegexOption.IGNORE_CASE)
+
+private fun classifyClaudeUsageLimit(text: String): FailureClassification {
+    val families = claudeModelFamilyRegex.findAll(text).map { it.value.lowercase() }.toSet()
+    val hitModel = claudeHitModelLimitRegex.containsMatchIn(text)
+    val hitWeekly = claudeHitWeeklyLimitRegex.containsMatchIn(text)
+    val hitFiveHour = claudeHitFiveHourLimitRegex.containsMatchIn(text)
+    val hitGeneral = hitWeekly || hitFiveHour
+    if (hitModel || hitGeneral) {
+        val limit =
+            when {
+                hitModel -> RecoveryLimit.Model
+                hitWeekly -> RecoveryLimit.Weekly
+                else -> RecoveryLimit.FiveHour
+            }
+        val limitModel = if (hitModel && !hitGeneral) families.singleOrNull() else null
+        return FailureClassification(
+            FailureKind.Usage,
+            RecoveryFramework.Claude,
+            limit,
+            limitModel = limitModel,
+        )
+    }
+    val hasGeneralWeekly =
+        claudeWeeklyWordRegex.containsMatchIn(text.replace(claudeModelWeeklyPhraseRegex, " "))
+    val hasFiveHour = claudeFiveHourWordRegex.containsMatchIn(text)
+    val hasGeneralWord = hasGeneralWeekly || hasFiveHour
+    val limit =
+        when {
+            families.isNotEmpty() -> RecoveryLimit.Model
+            hasGeneralWeekly -> RecoveryLimit.Weekly
+            hasFiveHour -> RecoveryLimit.FiveHour
+            else -> RecoveryLimit.Unknown
+        }
+    val limitModel =
+        if (limit == RecoveryLimit.Model && !hasGeneralWord) families.singleOrNull() else null
+    return FailureClassification(
+        FailureKind.Usage,
+        RecoveryFramework.Claude,
+        limit,
+        limitModel = limitModel,
+    )
 }
 
 internal fun legacyFailureReason(error: String): KnownRunFailureReason? =
