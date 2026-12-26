@@ -69,11 +69,16 @@ private fun ChatListApiFixture.failWrites(
 }
 
 private fun DefaultModelApiFixture.setModelEffort(model: String, effort: String) {
-    preference =
-        JsonObject(
-            preference + ("modelSettings" to jsonObj(model to jsonObj("effort" to jp(effort)))),
-        )
+    val settings = preference.getValue("modelSettings").jsonObject
+    val updated = JsonObject(settings + (model to jsonObj("effort" to jp(effort))))
+    preference = JsonObject(preference + ("modelSettings" to updated))
 }
+
+private fun DefaultModelApiFixture.modelEffort(model: String): JsonElement? =
+    preference["modelSettings"]?.jsonObject?.get(model)?.jsonObject?.get("effort")
+
+private fun JsonObject.writtenEffort(): Pair<JsonElement?, JsonElement?> =
+    this["selectedModel"] to this["modelSettingsPatch"]?.jsonObject?.get("effort")
 
 private fun DefaultModelApiFixture.updatedAt(time: String) {
     preference = JsonObject(preference + ("updatedAt" to jp(time)))
@@ -661,6 +666,279 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
             assertEquals(expected, choices.associate { it.id to it.provider })
         }
     }
+
+    @Test
+    fun queuedEffortSurvivesModelRoundTripWhileEarlierSaveIsPending() =
+        withDefaultModel { api, fixture ->
+            fixture.setModelEffort(GPT, "medium")
+            val highGate = SuspendGate()
+            val mediumGate = SuspendGate()
+            val remote =
+                api.service.onUpdate { update ->
+                    when (update.modelSettingsPatch) {
+                        ModelSettingsPatch(GPT, Effort.HIGH) -> highGate.hold()
+                        ModelSettingsPatch(GPT, Effort.MEDIUM) -> mediumGate.hold()
+                        else -> Unit
+                    }
+                    api.service.updateDefaultModelPreference(update)
+                }
+            val store = temporary.modelStore(backgroundScope)
+            val m = model(api, store, service = remote)
+            val _ = m.openWithModels()
+            assertEquals(Effort.MEDIUM, m.ui.effort)
+
+            completeOnExit(highGate.release, mediumGate.release) {
+                m.effort(Effort.HIGH)
+                highGate.started.await()
+                m.effort(Effort.MEDIUM)
+                assertEquals(Effort.MEDIUM, m.ui.effort)
+
+                m.select(CLAUDE)
+                assertEquals(CLAUDE, m.ui.selected?.id)
+                assertEquals(Effort.HIGH, m.ui.effort)
+                assertNull(m.ui.pending?.modelSettingsPatch)
+
+                m.select(GPT)
+                assertEquals(GPT, m.ui.selected?.id)
+                assertEquals(Effort.MEDIUM, m.ui.effort)
+                assertEquals(
+                    ModelSettingsPatch(GPT, Effort.MEDIUM),
+                    m.ui.pending?.modelSettingsPatch,
+                )
+
+                highGate.release.signalAndAwait { mediumGate.started.await() }
+                assertEquals(Effort.HIGH, m.ui.record?.confirmed?.modelSettings?.get(GPT)?.effort)
+                assertEquals(Effort.MEDIUM, m.ui.effort)
+                assertEquals(
+                    ModelSettingsPatch(GPT, Effort.MEDIUM),
+                    m.ui.pending?.modelSettingsPatch,
+                )
+            }
+
+            val settled = m.awaitSettled()
+            assertEquals(GPT, settled.selected?.id)
+            assertEquals(Effort.MEDIUM, settled.effort)
+            assertAllNull(settled.pending, settled.saveFeedback)
+            assertEquals(
+                Effort.MEDIUM,
+                store.load(api.identity).confirmed.modelSettings[GPT]?.effort,
+            )
+            assertEquals(
+                Effort.HIGH,
+                store.load(api.identity).confirmed.modelSettings[CLAUDE]?.effort,
+            )
+            assertEquals(jp("medium"), fixture.modelEffort(GPT))
+            assertEquals(jp("high"), fixture.modelEffort(CLAUDE))
+            assertEquals(
+                listOf(jp(GPT) to jp("high"), jp(GPT) to jp("medium")),
+                fixture.writes.map { it.writtenEffort() },
+            )
+        }
+
+    @Test
+    fun settledEffortSurvivesModelRoundTripAfterBothSavesComplete() =
+        withDefaultModel { api, fixture ->
+            fixture.setModelEffort(GPT, "medium")
+            val highGate = SuspendGate()
+            val remote =
+                api.service.onUpdate { update ->
+                    if (update.modelSettingsPatch == ModelSettingsPatch(GPT, Effort.HIGH)) {
+                        highGate.hold()
+                    }
+                    api.service.updateDefaultModelPreference(update)
+                }
+            val store = temporary.modelStore(backgroundScope)
+            val m = model(api, store, service = remote)
+            val _ = m.openWithModels()
+
+            completeOnExit(highGate.release) {
+                m.effort(Effort.HIGH)
+                highGate.started.await()
+                m.effort(Effort.MEDIUM)
+            }
+            assertEquals(Effort.MEDIUM, m.awaitSettled().effort)
+
+            m.select(CLAUDE)
+            assertEquals(Effort.HIGH, m.awaitSettled().effort)
+            m.select(GPT)
+            val settled = m.awaitSettled()
+            assertEquals(GPT, settled.selected?.id)
+            assertEquals(Effort.MEDIUM, settled.effort)
+            assertAllNull(settled.pending, settled.saveFeedback)
+            assertEquals(
+                Effort.MEDIUM,
+                store.load(api.identity).confirmed.modelSettings[GPT]?.effort,
+            )
+            assertEquals(jp("medium"), fixture.modelEffort(GPT))
+            assertEquals(jp("high"), fixture.modelEffort(CLAUDE))
+            assertEquals(
+                listOf(
+                    jp(GPT) to jp("high"),
+                    jp(GPT) to jp("medium"),
+                    jp(CLAUDE) to null,
+                    jp(GPT) to null,
+                ),
+                fixture.writes.map { it.writtenEffort() },
+            )
+        }
+
+    @Test
+    fun queuedEffortSurvivesInFlightSwitchResetsFastAndPrunesUnsupportedEffort() =
+        withDefaultModel { api, fixture ->
+            fixture.setModelEffort(GPT, "medium")
+            val firstHighGate = SuspendGate()
+            val claudeGate = SuspendGate()
+            val secondHighGate = SuspendGate()
+            var holdSecondHigh = false
+            val remote =
+                api.service.onUpdate { update ->
+                    when {
+                        !holdSecondHigh &&
+                            update.modelSettingsPatch == ModelSettingsPatch(GPT, Effort.HIGH) ->
+                            firstHighGate.hold()
+                        !holdSecondHigh && update.selectedModel == CLAUDE -> claudeGate.hold()
+                        holdSecondHigh &&
+                            update.modelSettingsPatch == ModelSettingsPatch(GPT, Effort.HIGH) ->
+                            secondHighGate.hold()
+                    }
+                    api.service.updateDefaultModelPreference(update)
+                }
+            val store = temporary.modelStore(backgroundScope)
+            val m = model(api, store, service = remote)
+            val _ = m.openWithModels()
+            m.fast(true)
+            assertTrue(m.awaitSettled().fast)
+
+            completeOnExit(firstHighGate.release, claudeGate.release) {
+                m.effort(Effort.HIGH)
+                firstHighGate.started.await()
+                m.effort(Effort.MEDIUM)
+                m.select(CLAUDE)
+                assertFalse(m.ui.fast)
+                firstHighGate.release.signalAndAwait { claudeGate.started.await() }
+                assertEquals(CLAUDE, m.ui.selected?.id)
+                assertEquals(Effort.HIGH, m.ui.effort)
+                assertFalse(m.ui.fast)
+                assertNull(m.ui.pending?.modelSettingsPatch)
+                m.select(GPT)
+                assertEquals(GPT, m.ui.selected?.id)
+                assertEquals(Effort.MEDIUM, m.ui.effort)
+                assertFalse(m.ui.fast)
+            }
+
+            val settled = m.awaitSettled()
+            assertEquals(GPT, settled.selected?.id)
+            assertEquals(Effort.MEDIUM, settled.effort)
+            assertFalse(settled.fast)
+            assertAllNull(
+                settled.pending,
+                settled.saveFeedback,
+                settled.record?.confirmed?.serviceTier,
+            )
+            assertEquals(
+                Effort.MEDIUM,
+                store.load(api.identity).confirmed.modelSettings[GPT]?.effort,
+            )
+            assertNull(store.load(api.identity).confirmed.serviceTier)
+            assertEquals(
+                listOf(
+                    Triple(jp(GPT), jp("priority"), null),
+                    Triple(jp(GPT), jp("priority"), jp("high")),
+                    Triple(jp(CLAUDE), JsonNull, null),
+                    Triple(jp(GPT), JsonNull, jp("medium")),
+                ),
+                fixture.writes.map {
+                    Triple(
+                        it["selectedModel"],
+                        it["serviceTier"],
+                        it["modelSettingsPatch"]?.jsonObject?.get("effort"),
+                    )
+                },
+            )
+
+            fixture.gptUltraAvailable = true
+            m.foreground(false)
+            m.foreground(true)
+            val _ = m.await { Effort.ULTRA in checkNotNull(it.selected).efforts }
+            holdSecondHigh = true
+            completeOnExit(secondHighGate.release) {
+                m.effort(Effort.HIGH)
+                secondHighGate.started.await()
+                m.effort(Effort.ULTRA)
+                assertEquals(Effort.ULTRA, m.ui.effort)
+                m.select(CLAUDE)
+                fixture.gptUltraAvailable = false
+                m.foreground(false)
+                m.foreground(true)
+                val _ = m.await {
+                    val gpt = checkNotNull(it.options?.choices?.first { c -> c.id == GPT })
+                    Effort.ULTRA !in gpt.efforts
+                }
+                m.select(GPT)
+                assertNull(m.ui.pending?.modelSettingsPatch)
+            }
+            val pruned = m.awaitSettled()
+            assertEquals(GPT, pruned.selected?.id)
+            assertEquals(Effort.HIGH, pruned.effort)
+            assertNull(pruned.saveFeedback)
+            assertTrue(
+                fixture.writes.none {
+                    it["modelSettingsPatch"]?.jsonObject?.get("effort") == jp("ultra")
+                },
+            )
+        }
+
+    @Test
+    fun failedFollowUpEffortAfterRoundTripRollsBackWithoutPersistingUnconfirmed() =
+        withDefaultModel { api, fixture ->
+            fixture.setModelEffort(GPT, "medium")
+            val highGate = SuspendGate()
+            val remote =
+                api.service.onUpdate { update ->
+                    when (update.modelSettingsPatch) {
+                        ModelSettingsPatch(GPT, Effort.HIGH) -> highGate.hold()
+                        ModelSettingsPatch(GPT, Effort.MEDIUM) -> throw httpError(400)
+                        else -> Unit
+                    }
+                    api.service.updateDefaultModelPreference(update)
+                }
+            val store = temporary.modelStore(backgroundScope)
+            val m = model(api, store, service = remote, onFailure = {})
+            val _ = m.openWithModels()
+
+            completeOnExit(highGate.release) {
+                m.effort(Effort.HIGH)
+                highGate.started.await()
+                assertEquals(
+                    Effort.MEDIUM,
+                    store.load(api.identity).confirmed.modelSettings[GPT]?.effort,
+                )
+                m.effort(Effort.MEDIUM)
+                m.select(CLAUDE)
+                m.select(GPT)
+                assertEquals(Effort.MEDIUM, m.ui.effort)
+                assertEquals(
+                    Effort.MEDIUM,
+                    store.load(api.identity).confirmed.modelSettings[GPT]?.effort,
+                )
+            }
+
+            val rolledBack = m.awaitSettled()
+            assertEquals(Notice.SaveRolledBack, rolledBack.saveFeedback?.value)
+            assertEquals(GPT, rolledBack.selected?.id)
+            assertEquals(Effort.HIGH, rolledBack.effort)
+            assertEquals(
+                Effort.HIGH,
+                store.load(api.identity).confirmed.modelSettings[GPT]?.effort,
+            )
+
+            m.select(CLAUDE)
+            val _ = m.awaitSettled()
+            m.select(GPT)
+            val reopened = m.awaitSettled()
+            assertEquals(Effort.HIGH, reopened.effort)
+            assertNull(reopened.saveFeedback)
+        }
 }
 
 internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture() {

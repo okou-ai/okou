@@ -80,7 +80,40 @@ enum class DefaultModelNotice {
 }
 
 /** The current workspace owner keeps optimistic writes in memory until they are confirmed. */
-class DefaultModelSave(val request: DefaultModelPreferenceUpdate)
+class DefaultModelSave
+internal constructor(
+    val request: DefaultModelPreferenceUpdate,
+    internal val pendingEfforts: Map<String, ModelEffort>,
+) {
+    constructor(request: DefaultModelPreferenceUpdate) : this(request, pendingEfforts(request))
+
+    internal fun afterConfirmed(
+        confirmedPatch: ModelSettingsPatch?,
+        accepted: Boolean,
+    ): DefaultModelSave {
+        val remainingEfforts =
+            if (
+                accepted &&
+                    confirmedPatch != null &&
+                    pendingEfforts[confirmedPatch.model] == confirmedPatch.effort
+            ) {
+                pendingEfforts - confirmedPatch.model
+            } else {
+                pendingEfforts
+            }
+        val patch = request.modelSettingsPatch
+        val nextRequest =
+            if (patch != null && patch.model !in remainingEfforts) {
+                request.copy(modelSettingsPatch = null)
+            } else {
+                request
+            }
+        return DefaultModelSave(nextRequest, remainingEfforts)
+    }
+}
+
+private fun pendingEfforts(request: DefaultModelPreferenceUpdate): Map<String, ModelEffort> =
+    request.modelSettingsPatch?.let { mapOf(it.model to it.effort) }.orEmpty()
 
 data class DefaultModelState(
     val record: DefaultModelRecord? = null,
@@ -225,14 +258,19 @@ class DefaultModelSettings(
     ) {
         val current = mutable.value
         if (current.record == null || !authorized()) return
-        val patch = choice?.let { model ->
-            if (effort != null) {
-                ModelSettingsPatch(model.id, effort)
-            } else {
-                current.pending?.modelSettingsPatch?.takeIf {
-                    it.model == model.id && it.effort in model.efforts
+        val existingEfforts = current.save?.pendingEfforts.orEmpty()
+        val nextEfforts =
+            when {
+                choice == null -> existingEfforts
+                effort != null -> existingEfforts + (choice.id to effort)
+                else -> {
+                    val queued = existingEfforts[choice.id]
+                    if (queued != null && queued !in choice.efforts) existingEfforts - choice.id
+                    else existingEfforts
                 }
             }
+        val patch = choice?.let { model ->
+            nextEfforts[model.id]?.let { ModelSettingsPatch(model.id, it) }
         }
         val request =
             DefaultModelPreferenceUpdate(
@@ -242,7 +280,7 @@ class DefaultModelSettings(
             )
         mutable.value =
             current.copy(
-                save = DefaultModelSave(request),
+                save = DefaultModelSave(request, nextEfforts),
                 saveFeedback = null,
             )
         synchronizeSaves()
@@ -485,7 +523,11 @@ class DefaultModelSettings(
                         save.request.serviceTier != null && current.selected?.fastMultiplier == null
                     ) {
                         // Capability can change while a save waits for its turn or retries.
-                        save = DefaultModelSave(save.request.copy(serviceTier = null))
+                        save =
+                            DefaultModelSave(
+                                save.request.copy(serviceTier = null),
+                                save.pendingEfforts,
+                            )
                         mutable.value = current.copy(save = save)
                     }
                     val request = save.request
@@ -520,9 +562,11 @@ class DefaultModelSettings(
         val record = checkNotNull(current.record)
         val accepted = acceptPreference(response, saveSinceRead = false)
         if (accepted) confirmedSaves++
+        val nextSave =
+            if (fulfilled) null else latest.afterConfirmed(request.modelSettingsPatch, accepted)
         publishConfirmed(
             if (accepted) record.confirm(request, response) else record,
-            current.copy(save = if (fulfilled) null else DefaultModelSave(latest.request)),
+            current.copy(save = nextSave),
         )
     }
 
