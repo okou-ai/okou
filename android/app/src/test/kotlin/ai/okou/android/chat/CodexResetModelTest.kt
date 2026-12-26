@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.SuspendGate
+import ai.okou.android.advanceAndRun
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.httpError
@@ -11,10 +12,14 @@ import ai.okou.android.settings.ModelAccountSubscription
 import ai.okou.android.settings.SubscriptionResetOutcome
 import ai.okou.android.settings.SubscriptionResetResult
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -620,6 +625,835 @@ class CodexResetModelTest {
             }
         }
 
+    @Test
+    fun resyncBurstDuringRetryWaitCoalescesAndAfterRetryStartsRunsOneFollowUp() = runTest {
+        // Timing 1: three resyncs 1s into a 3s retry wait are covered by the scheduled retry
+        // (3 reads total including the initial snapshot).
+        val duringWait = ConversationWorkspaceRequest.Reset("timing-wait", "timing-wait-op")
+        val waitTimes = mutableListOf<Long>()
+        val waitRetryGate = SuspendGate()
+        val waitService =
+            fakeService(
+                onSubscription = { accountId ->
+                    waitTimes += testScheduler.currentTime
+                    when (waitTimes.size) {
+                        1 -> resettableCodexSubscription(accountId, "initial@example.test")
+                        2 -> throw ApiFailure.Network(IOException("offline"))
+                        3 -> {
+                            waitRetryGate.hold()
+                            resettableCodexSubscription(accountId, "recovered@example.test")
+                        }
+                        else -> error("Unexpected read #${waitTimes.size}")
+                    }
+                },
+            )
+        withModel(waitService) { model ->
+            runStep { model.activate(duringWait) }
+            assertEquals(listOf(0L), waitTimes)
+            assertEquals(Phase.Ready, model.state.value[duringWait]?.phase)
+            assertEquals(
+                "initial@example.test",
+                model.state.value[duringWait]?.account?.accountEmail,
+            )
+
+            runStep { model.onChatChanges(ChatChanges(resync = true)) }
+            assertEquals(listOf(0L, 0L), waitTimes)
+            assertEquals(Phase.Reading, model.state.value[duringWait]?.phase)
+            assertEquals(
+                "initial@example.test",
+                model.state.value[duringWait]?.account?.accountEmail,
+            )
+
+            advanceAndRun(1_000L)
+            runStep {
+                model.onChatChanges(ChatChanges(resync = true))
+                model.onChatChanges(ChatChanges(runModels = true))
+                model.onChatChanges(ChatChanges(resync = true))
+            }
+            assertEquals(listOf(0L, 0L), waitTimes)
+            assertEquals(Phase.Reading, model.state.value[duringWait]?.phase)
+
+            completeOnExit(waitRetryGate.release) {
+                advanceAndRun(1_999L)
+                assertEquals(listOf(0L, 0L), waitTimes)
+                advanceAndRun(1L)
+                assertTrue(waitRetryGate.started.isCompleted)
+                assertEquals(listOf(0L, 0L, 3_000L), waitTimes)
+                assertEquals(Phase.Reading, model.state.value[duringWait]?.phase)
+                assertEquals(
+                    "initial@example.test",
+                    model.state.value[duringWait]?.account?.accountEmail,
+                )
+                runStep { waitRetryGate.release.complete(Unit) }
+            }
+            advanceAndRun(10_000L)
+            assertEquals(listOf(0L, 0L, 3_000L), waitTimes)
+            assertEquals(Phase.Ready, model.state.value[duringWait]?.phase)
+            assertEquals(
+                "recovered@example.test",
+                model.state.value[duringWait]?.account?.accountEmail,
+            )
+        }
+
+        // Timing 2: three notifications arriving after the retry starts coalesce into one
+        // follow-up read (4 reads total including the initial snapshot).
+        val afterStart = ConversationWorkspaceRequest.Reset("timing-after", "timing-after-op")
+        val afterTimes = mutableListOf<Long>()
+        val inFlightRetryGate = SuspendGate()
+        val followUpGate = SuspendGate()
+        val afterService =
+            fakeService(
+                onSubscription = { accountId ->
+                    afterTimes += testScheduler.currentTime
+                    when (afterTimes.size) {
+                        1 -> resettableCodexSubscription(accountId, "initial@example.test")
+                        2 -> throw httpError(503)
+                        3 -> {
+                            inFlightRetryGate.hold()
+                            resettableCodexSubscription(accountId, "intermediate@example.test")
+                        }
+                        4 -> {
+                            followUpGate.hold()
+                            resettableCodexSubscription(accountId, "latest@example.test")
+                        }
+                        else -> error("Unexpected read #${afterTimes.size}")
+                    }
+                },
+            )
+        withModel(afterService) { model ->
+            val start = testScheduler.currentTime
+            runStep { model.activate(afterStart) }
+            assertEquals(listOf(start), afterTimes)
+
+            runStep { model.onChatChanges(ChatChanges(resync = true)) }
+            assertEquals(listOf(start, start), afterTimes)
+
+            completeOnExit(inFlightRetryGate.release, followUpGate.release) {
+                advanceAndRun(3_000L)
+                assertTrue(inFlightRetryGate.started.isCompleted)
+                assertEquals(listOf(start, start, start + 3_000L), afterTimes)
+
+                runStep {
+                    model.onChatChanges(ChatChanges(resync = true))
+                    model.onChatChanges(ChatChanges(runModels = true))
+                    model.onChatChanges(ChatChanges(resync = true))
+                }
+                assertEquals(listOf(start, start, start + 3_000L), afterTimes)
+
+                runStep { inFlightRetryGate.release.complete(Unit) }
+                assertTrue(followUpGate.started.isCompleted)
+                assertEquals(listOf(start, start, start + 3_000L, start + 3_000L), afterTimes)
+                assertEquals(Phase.Reading, model.state.value[afterStart]?.phase)
+                assertEquals(
+                    "intermediate@example.test",
+                    model.state.value[afterStart]?.account?.accountEmail,
+                )
+
+                runStep { followUpGate.release.complete(Unit) }
+            }
+            advanceAndRun(10_000L)
+            assertEquals(listOf(start, start, start + 3_000L, start + 3_000L), afterTimes)
+            assertEquals(Phase.Ready, model.state.value[afterStart]?.phase)
+            assertEquals(
+                "latest@example.test",
+                model.state.value[afterStart]?.account?.accountEmail,
+            )
+        }
+    }
+
+    @Test
+    fun exhaustedRetriesHonorBoundedBudgetRetryAfterAndSuppressTransientFailureWithFollowUp() =
+        runTest {
+            // Persistent network errors with a t=1s resync burst stop after 0, 3, 6s.
+            val netReq = ConversationWorkspaceRequest.Reset("exhaust-net", "exhaust-net-op")
+            val netTimes = mutableListOf<Long>()
+            val netService =
+                fakeService(
+                    onSubscription = { accountId ->
+                        netTimes += testScheduler.currentTime
+                        if (netTimes.size == 1) {
+                            resettableCodexSubscription(accountId, "keep@example.test")
+                        } else {
+                            throw ApiFailure.Network(IOException("offline"))
+                        }
+                    },
+                )
+            withModel(netService) { model ->
+                val start = testScheduler.currentTime
+                runStep { model.activate(netReq) }
+                runStep { model.onChatChanges(ChatChanges(resync = true)) }
+                assertEquals(listOf(start, start), netTimes)
+                assertEquals(Phase.Reading, model.state.value[netReq]?.phase)
+
+                advanceAndRun(1_000L)
+                runStep {
+                    model.onChatChanges(ChatChanges(resync = true))
+                    model.onChatChanges(ChatChanges(runModels = true))
+                }
+                assertEquals(listOf(start, start), netTimes)
+
+                advanceAndRun(2_000L)
+                assertEquals(listOf(start, start, start + 3_000L), netTimes)
+                assertEquals(Phase.Reading, model.state.value[netReq]?.phase)
+
+                advanceAndRun(3_000L)
+                assertEquals(listOf(start, start, start + 3_000L, start + 6_000L), netTimes)
+                assertEquals(Phase.ReadFailed, model.state.value[netReq]?.phase)
+                assertEquals("keep@example.test", model.state.value[netReq]?.account?.accountEmail)
+
+                advanceAndRun(30_000L)
+                assertEquals(listOf(start, start, start + 3_000L, start + 6_000L), netTimes)
+            }
+
+            // Persistent 429 Retry-After=9s with a t=1s resync stops after 0, 9, 18s.
+            val retryReq = ConversationWorkspaceRequest.Reset("exhaust-429", "exhaust-429-op")
+            val retryTimes = mutableListOf<Long>()
+            val retryService =
+                fakeService(
+                    onSubscription = { accountId ->
+                        retryTimes += testScheduler.currentTime
+                        if (retryTimes.size == 1) {
+                            resettableCodexSubscription(accountId, "keep@example.test")
+                        } else {
+                            throw httpError(429, retryAfter = 9)
+                        }
+                    },
+                )
+            withModel(retryService) { model ->
+                val start = testScheduler.currentTime
+                runStep { model.activate(retryReq) }
+                runStep { model.onChatChanges(ChatChanges(resync = true)) }
+                assertEquals(listOf(start, start), retryTimes)
+
+                advanceAndRun(1_000L)
+                runStep { model.onChatChanges(ChatChanges(resync = true)) }
+                assertEquals(listOf(start, start), retryTimes)
+
+                advanceAndRun(7_999L)
+                assertEquals(listOf(start, start), retryTimes)
+                advanceAndRun(1L)
+                assertEquals(listOf(start, start, start + 9_000L), retryTimes)
+                assertEquals(Phase.Reading, model.state.value[retryReq]?.phase)
+
+                advanceAndRun(8_999L)
+                assertEquals(listOf(start, start, start + 9_000L), retryTimes)
+                advanceAndRun(1L)
+                assertEquals(listOf(start, start, start + 9_000L, start + 18_000L), retryTimes)
+                assertEquals(Phase.ReadFailed, model.state.value[retryReq]?.phase)
+                assertEquals(
+                    "keep@example.test",
+                    model.state.value[retryReq]?.account?.accountEmail,
+                )
+
+                advanceAndRun(30_000L)
+                assertEquals(listOf(start, start, start + 9_000L, start + 18_000L), retryTimes)
+            }
+
+            // Exhausting retries with a late in-flight resync suppresses transient ReadFailed
+            // while running the queued follow-up.
+            val suppressReq = ConversationWorkspaceRequest.Reset("suppress", "suppress-op")
+            var suppressReads = 0
+            val finalAttemptGate = SuspendGate()
+            val recoveryGate = SuspendGate()
+            val suppressService =
+                fakeService(
+                    onSubscription = { accountId ->
+                        when (++suppressReads) {
+                            1 -> resettableCodexSubscription(accountId, "keep@example.test")
+                            2,
+                            3 -> throw httpError(503)
+                            4 -> {
+                                finalAttemptGate.hold()
+                                throw httpError(503)
+                            }
+                            5 -> {
+                                recoveryGate.hold()
+                                resettableCodexSubscription(accountId, "recovered@example.test")
+                            }
+                            else -> error("Unexpected read #$suppressReads")
+                        }
+                    },
+                )
+            withModel(suppressService) { model ->
+                val observedPhases = mutableListOf<Phase>()
+                val collector =
+                    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                        model.observe(suppressReq).collect { observedPhases += it.phase }
+                    }
+                try {
+                    runStep { model.activate(suppressReq) }
+                    observedPhases.clear()
+
+                    completeOnExit(finalAttemptGate.release, recoveryGate.release) {
+                        runStep { model.onChatChanges(ChatChanges(resync = true)) }
+                        advanceAndRun(3_000L)
+                        advanceAndRun(3_000L)
+                        assertTrue(finalAttemptGate.started.isCompleted)
+                        assertEquals(4, suppressReads)
+
+                        runStep { model.onChatChanges(ChatChanges(resync = true)) }
+                        runStep { finalAttemptGate.release.complete(Unit) }
+                        assertTrue(recoveryGate.started.isCompleted)
+                        assertEquals(5, suppressReads)
+                        assertEquals(Phase.Reading, model.state.value[suppressReq]?.phase)
+                        assertEquals(
+                            "keep@example.test",
+                            model.state.value[suppressReq]?.account?.accountEmail,
+                        )
+                        assertTrue(observedPhases.none { it == Phase.ReadFailed })
+
+                        runStep { recoveryGate.release.complete(Unit) }
+                    }
+                    assertEquals(Phase.Ready, model.state.value[suppressReq]?.phase)
+                    assertEquals(
+                        "recovered@example.test",
+                        model.state.value[suppressReq]?.account?.accountEmail,
+                    )
+                    assertTrue(observedPhases.none { it == Phase.ReadFailed })
+                } finally {
+                    collector.cancel()
+                }
+            }
+        }
+
+    @Test
+    fun duplicateVisibilityPreservesRetryWaitFinalUnmountCancelsAndRequestsStayIndependent() =
+        runTest {
+            // Duplicate mounts preserve Retry-After across one unmount; final unmount cancels
+            // active retry work.
+            val dupReq = ConversationWorkspaceRequest.Reset("dup-account", "dup-op")
+            val dupTimes = mutableListOf<Long>()
+            val dupRetryGate = SuspendGate()
+            var cancelled = false
+            val dupService =
+                fakeService(
+                    onSubscription = { accountId ->
+                        dupTimes += testScheduler.currentTime
+                        if (dupTimes.size == 1) {
+                            throw httpError(429, retryAfter = 7)
+                        } else {
+                            try {
+                                dupRetryGate.hold()
+                                resettableCodexSubscription(accountId, "late@example.test")
+                            } catch (error: CancellationException) {
+                                cancelled = true
+                                throw error
+                            }
+                        }
+                    },
+                )
+            withModel(dupService) { model ->
+                val start = testScheduler.currentTime
+                completeOnExit(dupRetryGate.release) {
+                    runStep {
+                        model.activate(dupReq)
+                        model.activate(dupReq)
+                    }
+                    assertEquals(listOf(start), dupTimes)
+
+                    runStep { model.deactivate(dupReq) }
+                    advanceAndRun(6_999L)
+                    assertEquals(listOf(start), dupTimes)
+                    advanceAndRun(1L)
+                    assertTrue(dupRetryGate.started.isCompleted)
+                    assertEquals(listOf(start, start + 7_000L), dupTimes)
+                    assertEquals(Phase.Reading, model.state.value[dupReq]?.phase)
+
+                    runStep { model.deactivate(dupReq) }
+                    assertTrue(cancelled)
+                    assertNull(model.state.value[dupReq])
+                }
+                advanceAndRun(30_000L)
+                assertEquals(listOf(start, start + 7_000L), dupTimes)
+            }
+
+            // Final unmount during retry backoff cancels the scheduled retry and restores Ready
+            // when a confirmed account exists.
+            val backoffReq = ConversationWorkspaceRequest.Reset("backoff-account", "backoff-op")
+            val backoffTimes = mutableListOf<Long>()
+            val backoffService =
+                fakeService(
+                    onSubscription = { accountId ->
+                        backoffTimes += testScheduler.currentTime
+                        if (backoffTimes.size == 1) {
+                            resettableCodexSubscription(accountId, "keep@example.test")
+                        } else {
+                            throw ApiFailure.Network(IOException("offline"))
+                        }
+                    },
+                )
+            withModel(backoffService) { model ->
+                val start = testScheduler.currentTime
+                runStep { model.activate(backoffReq) }
+                runStep { model.onChatChanges(ChatChanges(resync = true)) }
+                assertEquals(listOf(start, start), backoffTimes)
+                assertEquals(Phase.Reading, model.state.value[backoffReq]?.phase)
+
+                advanceAndRun(1_000L)
+                runStep { model.deactivate(backoffReq) }
+                assertEquals(Phase.Ready, model.state.value[backoffReq]?.phase)
+                assertEquals(
+                    "keep@example.test",
+                    model.state.value[backoffReq]?.account?.accountEmail,
+                )
+
+                advanceAndRun(30_000L)
+                assertEquals(listOf(start, start), backoffTimes)
+                assertEquals(Phase.Ready, model.state.value[backoffReq]?.phase)
+            }
+
+            // Unrelated ResetRequests coalesce, retry, and cancel independently.
+            val firstReq = ConversationWorkspaceRequest.Reset("first-account", "first-op")
+            val secondReq = ConversationWorkspaceRequest.Reset("second-account", "second-op")
+            val timesByAccount = mutableMapOf<String, MutableList<Long>>()
+            val independentService =
+                fakeService(
+                    onSubscription = { accountId ->
+                        val times = timesByAccount.getOrPut(accountId) { mutableListOf() }
+                        times += testScheduler.currentTime
+                        if (accountId == firstReq.accountId) {
+                            if (times.size == 1) throw httpError(429, retryAfter = 9)
+                            resettableCodexSubscription(accountId, "first@example.test")
+                        } else {
+                            resettableCodexSubscription(
+                                accountId,
+                                "second-${times.size}@example.test",
+                            )
+                        }
+                    },
+                )
+            withModel(independentService) { model ->
+                val start = testScheduler.currentTime
+                runStep { model.activate(firstReq) }
+                assertEquals(listOf(start), timesByAccount[firstReq.accountId])
+
+                runStep { model.activate(secondReq) }
+                assertEquals(Phase.Ready, model.state.value[secondReq]?.phase)
+                assertEquals(
+                    "second-1@example.test",
+                    model.state.value[secondReq]?.account?.accountEmail,
+                )
+
+                runStep { model.deactivate(secondReq) }
+                advanceAndRun(9_000L)
+                assertEquals(listOf(start, start + 9_000L), timesByAccount[firstReq.accountId])
+                assertEquals(Phase.Ready, model.state.value[firstReq]?.phase)
+                assertEquals(
+                    "first@example.test",
+                    model.state.value[firstReq]?.account?.accountEmail,
+                )
+                assertEquals(listOf(start), timesByAccount[secondReq.accountId])
+            }
+        }
+
+    @Test
+    fun retryAccessLossSessionFailureAndCompletedResetCoalescing() = runTest {
+        // Access loss (403) on retry clears account and stops a queued in-flight resync.
+        val deniedReq = ConversationWorkspaceRequest.Reset("retry-403", "retry-403-op")
+        val deniedTimes = mutableListOf<Long>()
+        val deniedRetryGate = SuspendGate()
+        val deniedService =
+            fakeService(
+                onSubscription = { accountId ->
+                    deniedTimes += testScheduler.currentTime
+                    when (deniedTimes.size) {
+                        1 -> resettableCodexSubscription(accountId, "initial@example.test")
+                        2 -> throw ApiFailure.Network(IOException("offline"))
+                        3 -> {
+                            deniedRetryGate.hold()
+                            throw httpError(403)
+                        }
+                        else -> error("Unexpected read #${deniedTimes.size}")
+                    }
+                },
+            )
+        withModel(deniedService) { model ->
+            val start = testScheduler.currentTime
+            runStep { model.activate(deniedReq) }
+            runStep { model.onChatChanges(ChatChanges(resync = true)) }
+            completeOnExit(deniedRetryGate.release) {
+                advanceAndRun(3_000L)
+                assertTrue(deniedRetryGate.started.isCompleted)
+                runStep { model.onChatChanges(ChatChanges(resync = true)) }
+                runStep { deniedRetryGate.release.complete(Unit) }
+            }
+            advanceUntilIdle()
+            val denied = requireNotNull(model.state.value[deniedReq])
+            assertEquals(Phase.Unavailable, denied.phase)
+            assertNull(denied.account)
+            assertFalse(denied.removed)
+            assertEquals(listOf(start, start, start + 3_000L), deniedTimes)
+        }
+
+        // Workspace session failures on retry clear cached account before notifying onFailure,
+        // whether or not the callback retires the scope, and stop queued refreshes.
+        val sessionErrors =
+            listOf(
+                httpError(401),
+                ApiFailure.Unauthenticated(),
+                ApiFailure.UpdateRequired(RequiredUpdate("0.4.0")),
+            )
+        for ((index, failure) in sessionErrors.withIndex()) {
+            for (retireOnFailure in listOf(false, true)) {
+                val req =
+                    ConversationWorkspaceRequest.Reset(
+                        "retry-session-$index-$retireOnFailure",
+                        "retry-session-op-$index-$retireOnFailure",
+                    )
+                var reads = 0
+                val gate = SuspendGate()
+                val reported = mutableListOf<ApiFailure>()
+                var entryDuringCallback: CodexResetModel.Entry? = null
+                lateinit var currentModel: CodexResetModel
+                val service =
+                    fakeService(
+                        onSubscription = { accountId ->
+                            when (++reads) {
+                                1 -> resettableCodexSubscription(accountId, "active@example.test")
+                                2 -> throw ApiFailure.Network(IOException("offline"))
+                                3 -> {
+                                    gate.hold()
+                                    throw failure
+                                }
+                                else -> error("Unexpected read #$reads")
+                            }
+                        },
+                    )
+                withModel(
+                    service = service,
+                    onFailure = { error ->
+                        reported += error
+                        entryDuringCallback = currentModel.state.value[req]
+                    },
+                    retireOnFailure = retireOnFailure,
+                ) { model ->
+                    currentModel = model
+                    runStep { model.activate(req) }
+                    runStep { model.onChatChanges(ChatChanges(resync = true)) }
+                    completeOnExit(gate.release) {
+                        advanceAndRun(3_000L)
+                        assertTrue(gate.started.isCompleted)
+                        runStep { model.onChatChanges(ChatChanges(resync = true)) }
+                        runStep { gate.release.complete(Unit) }
+                    }
+                    advanceUntilIdle()
+                    val during = requireNotNull(entryDuringCallback)
+                    assertEquals(Phase.Unavailable, during.phase)
+                    assertNull(during.account)
+                    val settled = requireNotNull(model.state.value[req])
+                    assertEquals(Phase.Unavailable, settled.phase)
+                    assertNull(settled.account)
+                    assertFalse(settled.removed)
+                    assertEquals(3, reads)
+                    assertEquals(listOf(failure), reported)
+                }
+            }
+        }
+
+        // Post-reset refresh in Phase.ResetDone also coalesces retry-wait resync bursts.
+        val doneReq = ConversationWorkspaceRequest.Reset("done-coalesce", "done-coalesce-op")
+        val doneTimes = mutableListOf<Long>()
+        val doneService =
+            fakeService(
+                onSubscription = { accountId ->
+                    doneTimes += testScheduler.currentTime
+                    when (doneTimes.size) {
+                        1 -> resettableCodexSubscription(accountId, "before@example.test")
+                        2 -> throw ApiFailure.Network(IOException("offline"))
+                        3 -> resettableCodexSubscription(accountId, "after-reset@example.test")
+                        else -> error("Unexpected read #${doneTimes.size}")
+                    }
+                },
+                onReset = { _, _ -> SubscriptionResetResult(SubscriptionResetOutcome.RESET) },
+            )
+        withModel(doneService) { model ->
+            val start = testScheduler.currentTime
+            runStep { model.activate(doneReq) }
+            val initial = requireNotNull(model.state.value[doneReq]?.account)
+            runStep { model.reset(doneReq, initial) }
+            assertEquals(Phase.ResetDone, model.state.value[doneReq]?.phase)
+            assertEquals(SubscriptionResetOutcome.RESET, model.state.value[doneReq]?.outcome)
+            assertEquals(listOf(start, start), doneTimes)
+
+            advanceAndRun(1_000L)
+            runStep {
+                model.onChatChanges(ChatChanges(resync = true))
+                model.onChatChanges(ChatChanges(runModels = true))
+                model.onChatChanges(ChatChanges(resync = true))
+            }
+            assertEquals(listOf(start, start), doneTimes)
+
+            advanceAndRun(2_000L)
+            advanceAndRun(10_000L)
+            assertEquals(listOf(start, start, start + 3_000L), doneTimes)
+            val settled = requireNotNull(model.state.value[doneReq])
+            assertEquals(Phase.ResetDone, settled.phase)
+            assertEquals(SubscriptionResetOutcome.RESET, settled.outcome)
+            assertEquals("after-reset@example.test", settled.account?.accountEmail)
+        }
+    }
+
+    @Test
+    fun resyncDuringHeldWriteDefersUntilSettleAndPreservesWriteOutcomes() = runTest {
+        // 1. Held write succeeding: zero reads while held, duplicate reset ignored, exactly one
+        // immediate post-reset refresh after settle.
+        val okReq = ConversationWorkspaceRequest.Reset("held-ok", "held-ok-op")
+        var okReads = 0
+        var okResets = 0
+        val okWriteGate = SuspendGate()
+        val okPostReadGate = SuspendGate()
+        val okService =
+            fakeService(
+                onSubscription = { accountId ->
+                    when (++okReads) {
+                        1 -> resettableCodexSubscription(accountId, "before@example.test")
+                        2 -> {
+                            okPostReadGate.hold()
+                            resettableCodexSubscription(accountId, "after@example.test")
+                        }
+                        else -> error("Unexpected read #$okReads")
+                    }
+                },
+                onReset = { _, _ ->
+                    okResets++
+                    okWriteGate.hold()
+                    SubscriptionResetResult(SubscriptionResetOutcome.RESET)
+                },
+            )
+        withModel(okService) { model ->
+            runStep { model.activate(okReq) }
+            val account = requireNotNull(model.state.value[okReq]?.account)
+            completeOnExit(okWriteGate.release, okPostReadGate.release) {
+                runStep { model.reset(okReq, account) }
+                assertTrue(okWriteGate.started.isCompleted)
+                assertEquals(Phase.Applying, model.state.value[okReq]?.phase)
+                assertEquals(1, okReads)
+                assertEquals(1, okResets)
+
+                runStep {
+                    model.onChatChanges(ChatChanges(resync = true))
+                    model.onChatChanges(ChatChanges(runModels = true))
+                    model.onChatChanges(ChatChanges(resync = true))
+                    model.reset(okReq, account)
+                }
+                assertEquals(Phase.Applying, model.state.value[okReq]?.phase)
+                assertEquals(1, okReads)
+                assertEquals(1, okResets)
+
+                runStep { okWriteGate.release.complete(Unit) }
+                assertTrue(okPostReadGate.started.isCompleted)
+                assertEquals(Phase.ResetDone, model.state.value[okReq]?.phase)
+                assertEquals(SubscriptionResetOutcome.RESET, model.state.value[okReq]?.outcome)
+                assertEquals(2, okReads)
+                assertEquals(1, okResets)
+
+                runStep { okPostReadGate.release.complete(Unit) }
+            }
+            advanceUntilIdle()
+            assertEquals(2, okReads)
+            assertEquals(1, okResets)
+            assertEquals(Phase.ResetDone, model.state.value[okReq]?.phase)
+            assertEquals(SubscriptionResetOutcome.RESET, model.state.value[okReq]?.outcome)
+            assertEquals("after@example.test", model.state.value[okReq]?.account?.accountEmail)
+        }
+
+        // 2. Held write rejected (403) with a queued resync: zero reads while held, then one
+        // authoritative refresh after settle.
+        val rejectedReq = ConversationWorkspaceRequest.Reset("held-reject", "held-reject-op")
+        var rejectedReads = 0
+        var rejectedResets = 0
+        val rejectedWriteGate = SuspendGate()
+        val reconcileGate = SuspendGate()
+        val rejectedService =
+            fakeService(
+                onSubscription = { accountId ->
+                    when (++rejectedReads) {
+                        1 -> resettableCodexSubscription(accountId, "readable@example.test")
+                        2 -> {
+                            reconcileGate.hold()
+                            throw httpError(403)
+                        }
+                        else -> error("Unexpected read #$rejectedReads")
+                    }
+                },
+                onReset = { _, _ ->
+                    rejectedResets++
+                    rejectedWriteGate.hold()
+                    throw httpError(403)
+                },
+            )
+        withModel(rejectedService) { model ->
+            runStep { model.activate(rejectedReq) }
+            val account = requireNotNull(model.state.value[rejectedReq]?.account)
+            completeOnExit(rejectedWriteGate.release, reconcileGate.release) {
+                runStep { model.reset(rejectedReq, account) }
+                assertTrue(rejectedWriteGate.started.isCompleted)
+                runStep {
+                    model.onChatChanges(ChatChanges(resync = true))
+                    model.onChatChanges(ChatChanges(runModels = true))
+                }
+                assertEquals(Phase.Applying, model.state.value[rejectedReq]?.phase)
+                assertEquals(1, rejectedReads)
+                assertEquals(1, rejectedResets)
+
+                runStep { rejectedWriteGate.release.complete(Unit) }
+                assertTrue(reconcileGate.started.isCompleted)
+                assertEquals(Phase.Reading, model.state.value[rejectedReq]?.phase)
+                assertEquals(2, rejectedReads)
+                assertEquals(1, rejectedResets)
+
+                runStep { reconcileGate.release.complete(Unit) }
+            }
+            advanceUntilIdle()
+            assertEquals(Phase.Unavailable, model.state.value[rejectedReq]?.phase)
+            assertNull(model.state.value[rejectedReq]?.account)
+            assertEquals(2, rejectedReads)
+            assertEquals(1, rejectedResets)
+        }
+
+        // 3. Held write uncertain (503) with a queued resync: stays RetryApply, never reads or
+        // submits a reset, and retryReset checks the original idempotency key.
+        val uncertainReq = ConversationWorkspaceRequest.Reset("held-uncertain", "uncertain-key")
+        var uncertainReads = 0
+        val resetKeys = mutableListOf<String>()
+        val uncertainWriteGate = SuspendGate()
+        val uncertainService =
+            fakeService(
+                onSubscription = { accountId ->
+                    uncertainReads++
+                    resettableCodexSubscription(accountId, "original@example.test")
+                },
+                onReset = { _, key ->
+                    resetKeys += key
+                    if (resetKeys.size == 1) {
+                        uncertainWriteGate.hold()
+                        throw httpError(503)
+                    } else {
+                        SubscriptionResetResult(SubscriptionResetOutcome.ALREADYREDEEMED)
+                    }
+                },
+            )
+        withModel(uncertainService) { model ->
+            runStep { model.activate(uncertainReq) }
+            val account = requireNotNull(model.state.value[uncertainReq]?.account)
+            completeOnExit(uncertainWriteGate.release) {
+                runStep { model.reset(uncertainReq, account) }
+                assertTrue(uncertainWriteGate.started.isCompleted)
+                runStep {
+                    model.onChatChanges(ChatChanges(resync = true))
+                    model.onChatChanges(ChatChanges(runModels = true))
+                }
+                assertEquals(Phase.Applying, model.state.value[uncertainReq]?.phase)
+                assertEquals(1, uncertainReads)
+                assertEquals(listOf("uncertain-key"), resetKeys)
+
+                runStep { uncertainWriteGate.release.complete(Unit) }
+            }
+            advanceUntilIdle()
+            assertEquals(Phase.RetryApply, model.state.value[uncertainReq]?.phase)
+            assertEquals(
+                "original@example.test",
+                model.state.value[uncertainReq]?.account?.accountEmail,
+            )
+            assertEquals(1, uncertainReads)
+            assertEquals(listOf("uncertain-key"), resetKeys)
+
+            runStep { model.retryReset(uncertainReq) }
+            assertEquals(Phase.ResetDone, model.state.value[uncertainReq]?.phase)
+            assertEquals(
+                SubscriptionResetOutcome.ALREADYREDEEMED,
+                model.state.value[uncertainReq]?.outcome,
+            )
+            assertEquals(listOf("uncertain-key", "uncertain-key"), resetKeys)
+            assertEquals(2, uncertainReads)
+        }
+
+        // 4. Held write deactivated offscreen still completes without offscreen reads and
+        // refreshes on next activate.
+        val offscreenReq = ConversationWorkspaceRequest.Reset("held-offscreen", "held-offscreen-op")
+        var offscreenReads = 0
+        val offscreenWriteGate = SuspendGate()
+        val offscreenService =
+            fakeService(
+                onSubscription = { accountId ->
+                    when (++offscreenReads) {
+                        1 -> resettableCodexSubscription(accountId, "initial@example.test")
+                        2 -> resettableCodexSubscription(accountId, "reentered@example.test")
+                        else -> error("Unexpected read #$offscreenReads")
+                    }
+                },
+                onReset = { _, _ ->
+                    offscreenWriteGate.hold()
+                    SubscriptionResetResult(SubscriptionResetOutcome.RESET)
+                },
+            )
+        withModel(offscreenService) { model ->
+            runStep { model.activate(offscreenReq) }
+            val account = requireNotNull(model.state.value[offscreenReq]?.account)
+            completeOnExit(offscreenWriteGate.release) {
+                runStep { model.reset(offscreenReq, account) }
+                assertTrue(offscreenWriteGate.started.isCompleted)
+                runStep {
+                    model.onChatChanges(ChatChanges(resync = true))
+                    model.deactivate(offscreenReq)
+                }
+                assertEquals(Phase.Applying, model.state.value[offscreenReq]?.phase)
+                assertEquals(1, offscreenReads)
+
+                runStep { offscreenWriteGate.release.complete(Unit) }
+            }
+            advanceUntilIdle()
+            assertEquals(Phase.ResetDone, model.state.value[offscreenReq]?.phase)
+            assertEquals(SubscriptionResetOutcome.RESET, model.state.value[offscreenReq]?.outcome)
+            assertEquals(1, offscreenReads)
+
+            runStep { model.activate(offscreenReq) }
+            assertEquals(2, offscreenReads)
+            assertEquals(
+                "reentered@example.test",
+                model.state.value[offscreenReq]?.account?.accountEmail,
+            )
+        }
+    }
+
+    @Test
+    fun resetIgnoresTapWhileScheduledRefreshHasNotDispatched() = runTest {
+        val request = ConversationWorkspaceRequest.Reset("pre-dispatch", "pre-dispatch-op")
+        var reads = 0
+        var resets = 0
+        val service =
+            fakeService(
+                onSubscription = { accountId ->
+                    when (++reads) {
+                        1 -> resettableCodexSubscription(accountId, "initial@example.test")
+                        2 -> resettableCodexSubscription(accountId, "refreshed@example.test")
+                        else -> error("Unexpected read #$reads")
+                    }
+                },
+                onReset = { _, _ ->
+                    resets++
+                    SubscriptionResetResult(SubscriptionResetOutcome.RESET)
+                },
+            )
+        withModel(service) { model ->
+            runStep { model.activate(request) }
+            val initial = requireNotNull(model.state.value[request]?.account)
+            assertEquals(1, reads)
+
+            model.onChatChanges(ChatChanges(resync = true))
+            model.reset(request, initial)
+            runCurrent()
+
+            assertEquals(0, resets)
+            assertEquals(2, reads)
+            assertEquals(Phase.Ready, model.state.value[request]?.phase)
+            assertEquals(
+                "refreshed@example.test",
+                model.state.value[request]?.account?.accountEmail,
+            )
+        }
+    }
+
     private fun fakeService(
         onSubscription: suspend (String) -> ModelAccountSubscription,
         onReset: suspend (String, String) -> SubscriptionResetResult = { _, _ -> error("unused") },
@@ -634,12 +1468,20 @@ class CodexResetModelTest {
     private suspend fun TestScope.withModel(
         service: CodexResetService,
         onFailure: (ApiFailure) -> Unit = { throw it },
+        retireOnFailure: Boolean = false,
         block: suspend (CodexResetModel) -> Unit,
     ) =
         withActionCardModels(
             build = { scope ->
                 val codexResetModel =
-                    CodexResetModel(service = service, onFailure = onFailure, scope = scope)
+                    CodexResetModel(
+                        service = service,
+                        onFailure = { failure ->
+                            onFailure(failure)
+                            if (retireOnFailure) scope.cancel()
+                        },
+                        scope = scope,
+                    )
                 ConversationActionCardStores(codexResets = codexResetModel)
             },
         ) {
