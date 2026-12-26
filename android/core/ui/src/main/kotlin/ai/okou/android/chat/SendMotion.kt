@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.FloatState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -55,6 +56,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -70,7 +72,7 @@ val UserBubbleInset = 14.dp
  * One message on its way from the composer to its bubble, as iOS `ConversationSendTransition`.
  *
  * The flying text, the transcript moving up under it and the composer folding behind it all read
- * [fraction], so they leave and land together whatever a frame costs. The conversation page owns
+ * [fraction] until editing resumes and the composer opens independently. The conversation page owns
  * one instance; editors outside a conversation have none and send without a flight.
  */
 @Stable
@@ -80,8 +82,8 @@ class SendMotion {
         private set
 
     /** The one progress of a send, eased: 0 in the composer and 1 in the bubble. */
-    var fraction by mutableFloatStateOf(1f)
-        private set
+    val fraction: Float
+        get() = flight?.fraction ?: 1f
 
     /** Counts departures, so a new send restarts the clock and a landing does not. */
     var departures by mutableIntStateOf(0)
@@ -94,10 +96,20 @@ class SendMotion {
     private var activityAlpha by mutableFloatStateOf(1f)
     private var follow: ((Float) -> Unit)? = null
 
-    /** The editor's text as it is laid out and placed now, for [takeOff]. */
+    /** The unpadded text of a plain draft at [takeOff]. */
     internal var source: LayoutCoordinates? = null
-    internal var sourceText: () -> TextLayoutResult? = { null }
-    internal var sourceExpansion: () -> Float = { 0f }
+    internal var sourceText: (() -> TextLayoutResult?)? = null
+    private var sourceExpansion = 0f
+    private var sourceHeight = 0
+
+    /** Record what was placed, before clearing a multiline draft or replacing a quoted editor. */
+    fun placeComposer(expansion: Float, height: Int) {
+        sourceExpansion = expansion
+        sourceHeight = height
+    }
+
+    fun composerTransition(progress: FloatState) =
+        ComposerTransition(sourceExpansion, sourceHeight, progress)
 
     /** The newest local message the transcript shows; the next one to appear is the one sent. */
     var shownMessageId: String? = null
@@ -122,18 +134,18 @@ class SendMotion {
         flight =
             SendFlight(
                 if (plainText) departure() else null,
-                composerExpansion(false),
+                sourceExpansion,
+                sourceHeight,
                 opensConversation,
                 shownMessageId,
             )
-        fraction = 0f
         release()
         departures++
     }
 
     private fun departure(): Departure? {
         val editor = source?.takeIf { it.isAttached } ?: return null
-        val text = sourceText() ?: return null
+        val text = sourceText?.invoke() ?: return null
         val content = text.layoutInput.text
         if (content.isBlank() || content.length > LongestFlyingText) return null
         val left = (0 until text.lineCount).minOf(text::getLineLeft)
@@ -193,12 +205,6 @@ class SendMotion {
         remainingScroll = 0f
     }
 
-    /**
-     * How open the composer is: a send folds it with the text, and otherwise it moves by itself.
-     */
-    fun composerExpansion(open: Boolean): Float =
-        flight?.let { lerp(it.expansion, if (open) 1f else 0f, fraction) } ?: sourceExpansion()
-
     /** The empty editor's hint waits until the text has cleared it. */
     fun hintAlpha(): Float =
         if (flight?.departure == null) 1f else (fraction * 2f - 1f).coerceIn(0f, 1f)
@@ -218,13 +224,13 @@ class SendMotion {
                     animationSpec =
                         if (current.departure != null) OkouMotion.send() else OkouMotion.composer(),
                 ) { value, _ ->
-                    fraction = value
+                    current.fraction = value
                     follow?.invoke(value)
                 }
             } finally {
                 // A second send takes over the clock before the first has landed.
                 if (flight === current) {
-                    fraction = 1f
+                    current.fraction = 1f
                     flight = null
                     release()
                 }
@@ -268,12 +274,14 @@ internal class Departure(val text: TextLayoutResult, val bounds: Rect, val textO
 class SendFlight
 internal constructor(
     internal val departure: Departure?,
-    val expansion: Float,
+    expansion: Float,
+    height: Int,
     val opensConversation: Boolean,
     val previousMessageId: String?,
 ) {
-    val hasDeparture: Boolean
-        get() = departure != null
+    private val progress = mutableFloatStateOf(0f)
+    internal var fraction by progress
+    val composer = ComposerTransition(expansion, height, progress)
 
     var messageId: String? by mutableStateOf(null)
     internal var bubble: LayoutCoordinates? = null
@@ -282,24 +290,46 @@ internal constructor(
     internal val landed = CompletableDeferred<Unit>()
 }
 
+/** Interpolate from the placed card on either the send clock or the editor's own clock. */
+class ComposerTransition internal constructor(expansion: Float, height: Int, progress: FloatState) {
+    private val fraction by progress
+    private var startExpansion = expansion
+    private var startFraction = 0f
+    private var targetExpansion = 0f
+    private var startHeight = height.toFloat()
+    private var targetHeight = height
+
+    val expansion: Float
+        get() =
+            startExpansion + progressStep(targetExpansion - startExpansion, startFraction, fraction)
+
+    /**
+     * Clearing a draft or typing another line changes its measured height at the same expansion.
+     * Continue from the current position over the remaining progress.
+     */
+    fun measure(open: Boolean, targetPx: Int): Int {
+        val height = startHeight + progressStep(targetHeight - startHeight, startFraction, fraction)
+        val target = if (open) 1f else 0f
+        if (target != targetExpansion || targetPx != targetHeight) {
+            startExpansion = expansion
+            startHeight = height
+            startFraction = fraction
+            targetExpansion = target
+            targetHeight = targetPx
+        }
+        return height.roundToInt()
+    }
+}
+
 val LocalSendMotion = staticCompositionLocalOf<SendMotion?> { null }
 
-/**
- * Marks the editor's [text] itself, without its padding, as where a sent message starts, in a
- * composer whose own animation is at [expansion]. Once the text has left, the editor stops drawing
- * it before the draft is cleared.
- */
-fun Modifier.sendSource(
-    motion: SendMotion?,
-    expansion: () -> Float,
-    text: () -> TextLayoutResult?,
-): Modifier =
+/** Mark a plain editor's [text] without its padding and hide it once it takes off. */
+fun Modifier.sendSource(motion: SendMotion?, text: () -> TextLayoutResult?): Modifier =
     if (motion == null) this
     else
         onPlaced {
             motion.source = it
             motion.sourceText = text
-            motion.sourceExpansion = expansion
         }
             .graphicsLayer {
                 val left = motion.flight?.departure?.text?.layoutInput?.text

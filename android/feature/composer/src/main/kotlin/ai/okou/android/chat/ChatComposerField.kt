@@ -303,8 +303,7 @@ private class ComposerSurfaceMetrics(
     val horizontalInset: Dp,
     val canOpen: Boolean,
     val surfaceOpen: Boolean,
-    val surfaceExpansion: () -> Float,
-    val ownExpansion: () -> Float,
+    val surfaceMotion: ComposerSurfaceMotion,
     val textAlignment: Alignment,
     val textStyle: TextStyle,
     val lineHeight: Dp,
@@ -1129,18 +1128,8 @@ private fun rememberComposerSurfaceMetrics(
             (hasText ||
                 hasFeedback ||
                 tray == null && (anyEditorFocused || keepEditorOpen || hasSuggestionTarget))
-    val ownExpansion =
-        OkouComposerSurfaceDefaults.expansion(
-            surfaceOpen,
-            if (sendMotion?.flight?.hasDeparture == true) OkouMotion.send() else null,
-        )
-    // A send folds the surface on the same progress that carries its text.
-    val surfaceExpansion = {
-        if (sendMotion?.flight == null) ownExpansion.value
-        else sendMotion.composerExpansion(surfaceOpen)
-    }
-    val latestExpansion by rememberUpdatedState(surfaceExpansion)
-    val textAlignment = remember { composerTextAlignment { latestExpansion() } }
+    val surfaceMotion = OkouComposerSurfaceDefaults.motion(surfaceOpen, sendMotion)
+    val textAlignment = remember(surfaceMotion) { composerTextAlignment(surfaceMotion.expansion) }
     val reducedMotion = rememberReducedMotion()
     val trayTarget = if (tray != null) 1f else 0f
     val trayAnimated = animateFloatAsState(trayTarget, OkouMotion.composer(), label = "Voice tray")
@@ -1178,8 +1167,7 @@ private fun rememberComposerSurfaceMetrics(
         horizontalInset = horizontalInset,
         canOpen = canOpen,
         surfaceOpen = surfaceOpen,
-        surfaceExpansion = surfaceExpansion,
-        ownExpansion = { ownExpansion.value },
+        surfaceMotion = surfaceMotion,
         textAlignment = textAlignment,
         textStyle = textStyle,
         lineHeight = lineHeight,
@@ -1223,7 +1211,7 @@ private fun ComposerSurfaceBody(
                 end = metrics.horizontalInset,
             )
             .composerBottomGap(
-                metrics.surfaceExpansion,
+                metrics.surfaceMotion.expansion,
                 compact = metrics.bottomInset,
                 open = if (metrics.canOpen && !metrics.wide) OkouSpace.sm else metrics.bottomInset,
             )
@@ -1518,7 +1506,7 @@ private fun ComposerInputCard(
             .testTag("chat_input_card")
             // The iOS composer surface: a capsule at one line, 28 dp corners open.
             .okouComposerSurface(
-                expansion = metrics.surfaceExpansion,
+                expansion = metrics.surfaceMotion.expansion,
                 fill = okouColors.composerFill,
             ),
     ) {
@@ -1531,6 +1519,7 @@ private fun ComposerInputCard(
                 expansion = { 1f },
                 open = true,
                 modifier = Modifier.fillMaxWidth(),
+                motion = metrics.surfaceMotion,
                 openTop = 0.dp,
                 openBottom = FeedbackToolbarHeight,
                 contentInset = 0.dp,
@@ -1566,9 +1555,10 @@ private fun ComposerInputCard(
             }
         } else {
             OkouComposerSurfaceLayout(
-                expansion = metrics.surfaceExpansion,
+                expansion = metrics.surfaceMotion.expansion,
                 open = metrics.surfaceOpen,
                 modifier = Modifier.fillMaxWidth(),
+                motion = metrics.surfaceMotion,
                 // The editor pads its own text; the text keeps the iOS 17 / 62 dp.
                 openTop = OkouComposerSurfaceDefaults.OpenTop - metrics.textPadding,
                 openBottom = OkouComposerSurfaceDefaults.OpenBottom - metrics.textPadding,
@@ -1629,11 +1619,9 @@ private fun ComposerInputCard(
                         placeholderLines =
                             if (controls.suggestion != null && metrics.surfaceOpen) 2 else 1,
                         editorModifier =
-                            Modifier.sendSource(
-                                wiring.sendMotion,
-                                expansion = metrics.ownExpansion,
-                                text = { wiring.controller.textLayout() },
-                            ),
+                            Modifier.sendSource(wiring.sendMotion) {
+                                wiring.controller.textLayout()
+                            },
                     )
                     if (wiring.restoreFocusOnResize) {
                         LaunchedWhenInteractive(wiring.editorFocus) {

@@ -70,6 +70,254 @@ internal class ComposerSurfaceBehaviorTest : ActivityFileFixture() {
         test(model, target)
     }
 
+    private fun mountWithMotion(model: ChatComposerModel, target: ComposerTarget): SendMotion {
+        val motion = SendMotion()
+        compose.runOnUiThread { model.open(target) }
+        // Restore the draft before mounting so a quoted draft never places a plain field first.
+        waitMainIdle { model.uiState.value.journal != null }
+        compose.setSystemThemedContent {
+            CompositionLocalProvider(LocalSendMotion provides motion) {
+                ChatComposerField(model, target)
+            }
+            SendFlightOverlay(motion)
+        }
+        return motion
+    }
+
+    @Test
+    fun editingAndSendingAgainDuringTheFoldContinueFromTheVisibleHeight() =
+        withDraftComposer { model ->
+            val motion = mountWithMotion(model, ComposerTarget(CHAT_PERSONAL))
+            val closed = cardHeight()
+            editor.performClick().performTextInput("First")
+            keyboard(300)
+            compose.waitForIdle()
+            val open = cardHeight()
+            assertTrue(open > closed)
+
+            compose.runWithManualClock {
+                desc(compose.activity.getString(UiR.string.composer_send)).performClick()
+                keyboard(0)
+                repeat(3) { nextFrameAndSettle() }
+                // The cleared editor holds its height while waiting for the transcript.
+                assertEquals(open, cardHeight())
+                onIdle { assertTrue(motion.claim("first")) }
+                assertTrue(motion.holdsBubble("first"))
+                compose.mainClock.advanceTimeUntil(500) { motion.fraction in 0.25f..0.65f }
+                val folding = cardHeight()
+                assertTrue(folding > closed && folding < open)
+
+                editor.focus()
+                nextFrameAndSettle()
+                val turn = cardHeight()
+                assertTrue(turn > closed && turn <= folding)
+                editor.performTextInput("Next")
+                advanceAndSettle(64)
+                val reopening = cardHeight()
+                assertNotNull(motion.flight)
+                assertTrue(reopening > turn && reopening < open)
+
+                // A send without traveling text takes over before the first message lands.
+                onIdle { motion.takeOff(plainText = false, opensConversation = false) }
+                nextFrameAndSettle()
+                assertEquals(reopening, cardHeight())
+                advanceAndSettle(500)
+                assertNull(motion.flight)
+                assertEquals(open, cardHeight())
+                editor.assertTextContains("Next")
+            }
+        }
+
+    @Test
+    fun clearingAMultilineDraftWaitsForTheSendToFoldTheCard() = withDraftComposer { model ->
+        val motion = mountWithMotion(model, ComposerTarget(CHAT_PERSONAL))
+        val closed = cardHeight()
+        editor.performClick().performTextInput("One")
+        val singleLine = cardHeight()
+        editor.performTextInput("\nTwo\nThree\nFour\nFive\nSix")
+        val open = cardHeight()
+        assertTrue(open > singleLine)
+        compose.runWithManualClock {
+            desc(compose.activity.getString(UiR.string.composer_send)).performClick()
+            repeat(3) { nextFrameAndSettle() }
+            editor.assertTextEquals("")
+            assertEquals(open, cardHeight())
+            compose.mainClock.advanceTimeUntil(500) { motion.fraction in 0.25f..0.65f }
+            val folding = cardHeight()
+            assertTrue(folding > closed && folding < open)
+            advanceAndSettle(400)
+            assertEquals(closed, cardHeight())
+        }
+    }
+
+    @Test
+    fun editingDuringTheSendWaitKeepsThePlacedHeightWhenTheNewDraftGrows() =
+        withDraftComposer { model ->
+            val motion = mountWithMotion(model, ComposerTarget(CHAT_PERSONAL))
+            editor.performClick().performTextInput("One")
+            val single = cardHeight()
+            editor.performTextInput("\nTwo\nThree\nFour\nFive\nSix")
+            val tall = cardHeight()
+            assertTrue(tall > single)
+
+            compose.runWithManualClock {
+                desc(compose.activity.getString(UiR.string.composer_send)).performClick()
+                repeat(3) { nextFrameAndSettle() }
+                editor.assertTextEquals("")
+                editor.focus()
+                nextFrameAndSettle()
+                assertEquals(0f, motion.fraction, 0f)
+                assertEquals(tall, cardHeight())
+
+                // The editor is fully expanded, but the new draft needs less vertical space.
+                advanceAndSettle(96)
+                val midway = cardHeight()
+                assertTrue(midway > single && midway < tall)
+                editor.performTextInput("A\nB\nC\nD\nE\nF")
+                nextFrameAndSettle()
+                val resized = cardHeight()
+                val span = tall - single
+                assertTrue(resized > midway - span / 4 && resized < midway + span / 4)
+                advanceAndSettle(300)
+                assertNull(motion.flight)
+                assertEquals(tall, cardHeight())
+            }
+        }
+
+    @Test
+    fun aNewMultilineDraftFitsTheCapsuleWhileThePreviousMessageIsInFlight() =
+        withDraftComposer { model ->
+            val motion = mountWithMotion(model, ComposerTarget(CHAT_PERSONAL))
+            val closed = cardHeight()
+            editor.performClick().performTextInput("First")
+            keyboard(with(compose.density) { 500.dp.roundToPx() })
+            compose.waitForIdle()
+            assertEquals(closed, cardHeight())
+
+            compose.runWithManualClock {
+                desc(compose.activity.getString(UiR.string.composer_send)).performClick()
+                repeat(3) { nextFrameAndSettle() }
+                editor.assertTextEquals("")
+                editor.focus()
+                editor.performTextInput("One\nTwo\nThree\nFour\nFive\nSix")
+                nextFrameAndSettle()
+                assertNotNull(motion.flight)
+                val duringSend = cardHeight()
+                advanceAndSettle(400)
+                assertNull(motion.flight)
+                assertTrue(cardHeight() > closed)
+                assertEquals(cardHeight(), duringSend)
+            }
+        }
+
+    @Test
+    fun aTallerKeyboardDuringSendKeepsTheNewDraftAboveTheFoldingToolbar() =
+        withDraftComposer { model ->
+            val motion = mountWithMotion(model, ComposerTarget(CHAT_PERSONAL))
+            editor.performClick().performTextInput("First")
+            keyboard(300)
+            compose.waitForIdle()
+            assertTrue(cardHeight() >= 116.dp)
+
+            compose.runWithManualClock {
+                desc(compose.activity.getString(UiR.string.composer_send)).performClick()
+                keyboard(with(compose.density) { 500.dp.roundToPx() })
+                repeat(3) { nextFrameAndSettle() }
+                editor.assertTextEquals("")
+                editor.focus()
+                editor.performTextInput("One\nTwo\nThree\nFour\nFive\nSix")
+                nextFrameAndSettle()
+                assertEquals(0f, motion.fraction, 0f)
+                assertTrue(editor.bounds().bottom <= tag("chat-options-button").bounds().top)
+
+                repeat(24) {
+                    nextFrameAndSettle()
+                    assertTrue(editor.bounds().bottom <= card.bounds().bottom)
+                }
+                assertNull(motion.flight)
+                assertEquals(editor.bounds().height, cardHeight())
+            }
+        }
+
+    @Test
+    fun sendingARestoredQuoteFoldsFromTheOpenSurface() {
+        val draft =
+            EditableComposerDraft(
+                dirty = true,
+                feedbackBlocks = listOf(ComposerFeedbackBlock("q", "Quoted message")),
+                textGaps = listOf(ComposerTextGap("before"), ComposerTextGap("after")),
+            )
+        withDraftComposer(draft) { model ->
+            val motion = mountWithMotion(model, ComposerTarget())
+            text("Quoted message").assertIsDisplayed()
+            val open = cardHeight()
+            assertTrue(open >= 116.dp)
+            compose.runWithManualClock {
+                desc(compose.activity.getString(UiR.string.composer_send)).performClick()
+                repeat(3) { nextFrameAndSettle() }
+                editor.assertExists()
+                assertEquals(open, cardHeight())
+                compose.mainClock.advanceTimeUntil(1_000) { motion.fraction in 0.25f..0.65f }
+                val folding = cardHeight()
+                assertTrue(folding > 48.dp && folding < open)
+                advanceAndSettle(400)
+                assertEquals(48.dp, cardHeight())
+            }
+        }
+    }
+
+    @Test
+    fun openingInTheLastThreeFramesOrOnLandingGetsTheFullComposerAnimation() {
+        val motion = SendMotion()
+        var reopenAt by mutableFloatStateOf(1f)
+        compose.setSystemThemedContent {
+            val open by remember { derivedStateOf { motion.fraction >= reopenAt } }
+            val surface = SurfaceDefaults.motion(open, motion)
+            OkouComposerSurfaceLayout(
+                expansion = surface.expansion,
+                open = open,
+                modifier = Modifier.fillMaxWidth().testTag("chat_input_card"),
+                motion = surface,
+                leading = { Box(Modifier.size(48.dp)) },
+                trailing = { Box(Modifier.size(48.dp)) },
+            ) {
+                Box(Modifier.fillMaxWidth())
+            }
+            SendFlightOverlay(motion)
+        }
+        val open = cardHeight()
+        compose.runWithManualClock {
+            // The last three eased steps of a 220 ms send at 16 ms per frame, then landing.
+            for (threshold in listOf(0.90f, 0.96f, 0.99f, 1f)) {
+                onIdle {
+                    reopenAt = threshold
+                    motion.takeOff(plainText = false, opensConversation = false)
+                }
+                val heights = mutableListOf<Dp>()
+                repeat(30) {
+                    if (motion.flight != null) {
+                        nextFrameAndSettle()
+                        if (motion.fraction >= threshold) heights += cardHeight()
+                    }
+                }
+                assertNull(motion.flight)
+                if (threshold == 1f) assertEquals(48.dp, heights.single())
+                else assertTrue("Reopen before landing at $threshold", heights.size > 1)
+                val landing = heights.last()
+                assertTrue("Still opening at landing $heights", landing < (open + 48.dp) / 2)
+                repeat(16) {
+                    nextFrameAndSettle()
+                    heights += cardHeight()
+                }
+                assertEquals(open, heights.last())
+                assertTrue(
+                    "Reopening at $threshold must not jump $heights",
+                    heights.zipWithNext().all { (a, b) -> b >= a && b - a < (open - 48.dp) / 4 },
+                )
+            }
+        }
+    }
+
     @Test
     fun theSurfaceOpensOnOneProgressAndFoldsWhenTheKeyboardLeavesAnEmptyDraft() =
         withField { _, _ ->
