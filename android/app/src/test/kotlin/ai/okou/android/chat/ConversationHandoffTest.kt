@@ -14,98 +14,16 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.*
 import org.junit.Test
 
-@OptIn(ExperimentalCoroutinesApi::class)
-class ConversationHandoffTest {
-    private val thread = "10000000-0000-7000-8000-000000000001"
-    private val authorization = "10000000-0000-7000-8000-000000000002"
-    private val spend = "https://app.link.com/activity/approve/example?signature=a%2Bb_"
-    private val state = "a".repeat(43)
-    private val consent = "https://login.link.com/auth?scope=userinfo%3Aread&state=$state"
-    private val planUrl = "https://app.okou.ai/?settings=billing&billingView=plans"
-    private val spendReq = ConversationHandoff.Spend(spend, thread)
-    private val consentReq = ConversationHandoff.Consent(consent, thread, state)
-    private val planReq = ConversationHandoff.Plan(planUrl)
+private val thread = "10000000-0000-7000-8000-000000000001"
+private val spend = "https://app.link.com/activity/approve/example?signature=a%2Bb_"
+private val state = "a".repeat(43)
+private val consent = "https://login.link.com/auth?scope=userinfo%3Aread&state=$state"
+private val planUrl = "https://app.okou.ai/?settings=billing&billingView=plans"
+private val spendReq = ConversationHandoff.Spend(spend, thread)
+private val consentReq = ConversationHandoff.Consent(consent, thread, state)
+private val planReq = ConversationHandoff.Plan(planUrl)
 
-    private fun gate() = CompletableDeferred<Unit>()
-
-    private fun authorized(id: String = authorization) =
-        HandoffResult(HandoffStatus.Authorized, authorizationId = id)
-
-    private fun receipt(delivery: Delivery = Delivery.Sent) =
-        historyWithInput(thread, authorization, delivery)
-
-    private inner class Env(
-        val scope: TestScope,
-        val model: ConversationHandoffModel,
-        val history: MutableStateFlow<ConversationUiState>,
-        val sent: List<SendRequestVariant1>,
-    ) {
-        fun entry(r: ConversationHandoff) = model.state.value[r]
-
-        fun status(r: ConversationHandoff) = entry(r)?.result?.status
-
-        fun followup() = entry(consentReq)?.followup
-
-        suspend fun observed() = model.observe(consentReq).first()
-
-        fun activate(r: ConversationHandoff) = scope.runStep { model.activate(r) }
-
-        fun deactivate(r: ConversationHandoff) = scope.runStep { model.deactivate(r) }
-
-        fun refreshWallet() = scope.runStep { model.refreshWallet() }
-
-        fun cont(text: String = "Please continue", settle: Boolean = false) {
-            model.continueConsent(consentReq, text)
-            if (settle) scope.advanceUntilIdle() else scope.runCurrent()
-        }
-
-        fun release(g: CompletableDeferred<Unit>, settle: Boolean = false) {
-            g.complete(Unit)
-            if (settle) scope.advanceUntilIdle() else scope.runCurrent()
-        }
-    }
-
-    private fun handoffTest(
-        read: suspend TestScope.(ConversationHandoff) -> HandoffResult,
-        onSend: (suspend (SendRequestVariant1) -> Unit)? = null,
-        onAccepted: (String) -> Unit = {},
-        onPlanChanged: () -> Unit = {},
-        history: MutableStateFlow<ConversationUiState> = MutableStateFlow(ConversationUiState()),
-        block: suspend Env.() -> Unit,
-    ) {
-        val sent = mutableListOf<SendRequestVariant1>()
-        val composer = TestChatComposerService { request ->
-            sent += request
-            if (onSend == null) error("No command backend in this fixture")
-            onSend(request)
-            AcceptedInput(thread)
-        }
-        runActionCardModelTest(
-            key = "handoffs",
-            build = { scope ->
-                ConversationActionCardStores(
-                    financialCards =
-                        ApkFinancialCards(
-                            conversationHandoffs =
-                                ConversationHandoffModel(
-                                    { read(it) },
-                                    composer,
-                                    onAccepted,
-                                    { throw it },
-                                    onPlanChanged,
-                                    scope,
-                                    history,
-                                ),
-                        ),
-                )
-            },
-        ) { cards ->
-            Env(this, checkNotNull(cards.apkFinancialCards?.conversationHandoffs), history, sent)
-                .block()
-            if (onSend == null) assertTrue("Unexpected sendInput: $sent", sent.isEmpty())
-        }
-    }
-
+class ConversationHandoffRequestTest {
     @Test
     fun classifiesOnlyTheTrustedFamiliesAndPreservesSignedLinks() {
         val context = ConversationActionContext(thread)
@@ -184,6 +102,92 @@ class ConversationHandoffTest {
             }
         }
     }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ConversationHandoffTest {
+    private val authorization = "10000000-0000-7000-8000-000000000002"
+
+    private fun gate() = CompletableDeferred<Unit>()
+
+    private fun authorized(id: String = authorization) =
+        HandoffResult(HandoffStatus.Authorized, authorizationId = id)
+
+    private fun receipt(delivery: Delivery = Delivery.Sent) =
+        historyWithInput(thread, authorization, delivery)
+
+    private inner class Env(
+        val scope: TestScope,
+        val model: ConversationHandoffModel,
+        val history: MutableStateFlow<ConversationUiState>,
+        val sent: List<SendRequestVariant1>,
+    ) {
+        fun entry(r: ConversationHandoff) = model.state.value[r]
+
+        fun status(r: ConversationHandoff) = entry(r)?.result?.status
+
+        fun followup() = entry(consentReq)?.followup
+
+        suspend fun observed() = model.observe(consentReq).first()
+
+        fun activate(r: ConversationHandoff) = scope.runStep { model.activate(r) }
+
+        fun deactivate(r: ConversationHandoff) = scope.runStep { model.deactivate(r) }
+
+        fun refreshWallet() = scope.runStep { model.refreshWallet() }
+
+        fun cont(text: String = "Please continue", settle: Boolean = false) {
+            model.continueConsent(consentReq, text)
+            if (settle) scope.advanceUntilIdle() else scope.runCurrent()
+        }
+
+        fun release(g: CompletableDeferred<Unit>, settle: Boolean = false) {
+            g.complete(Unit)
+            if (settle) scope.advanceUntilIdle() else scope.runCurrent()
+        }
+    }
+
+    private fun handoffTest(
+        read: suspend TestScope.(ConversationHandoff) -> HandoffResult,
+        onSend: (suspend (SendRequestVariant1) -> Unit)? = null,
+        onAccepted: (String) -> Unit = {},
+        onPlanChanged: () -> Unit = {},
+        onSessionFailure: (ApiFailure) -> Unit = { throw it },
+        history: MutableStateFlow<ConversationUiState> = MutableStateFlow(ConversationUiState()),
+        block: suspend Env.() -> Unit,
+    ) {
+        val sent = mutableListOf<SendRequestVariant1>()
+        val composer = TestChatComposerService { request ->
+            sent += request
+            if (onSend == null) error("No command backend in this fixture")
+            onSend(request)
+            AcceptedInput(thread)
+        }
+        runActionCardModelTest(
+            key = "handoffs",
+            build = { scope ->
+                ConversationActionCardStores(
+                    financialCards =
+                        ApkFinancialCards(
+                            conversationHandoffs =
+                                ConversationHandoffModel(
+                                    { read(it) },
+                                    composer,
+                                    onAccepted,
+                                    onSessionFailure,
+                                    onPlanChanged,
+                                    scope,
+                                    history,
+                                ),
+                        ),
+                )
+            },
+        ) { cards ->
+            Env(this, checkNotNull(cards.apkFinancialCards?.conversationHandoffs), history, sent)
+                .block()
+            if (onSend == null) assertTrue("Unexpected sendInput: $sent", sent.isEmpty())
+        }
+    }
 
     @Test
     fun planReturnRefreshesModelEligibilityOnlyWhenBillingChanges() {
@@ -242,6 +246,127 @@ class ConversationHandoffTest {
             refreshWallet()
             assertEquals(HandoffStatus.Pending, status(spendReq))
             assertEquals(4, attempts.size)
+        }
+    }
+
+    @Test
+    fun retryAbsorbsEarlierResyncButRunsOnceMoreForLaterSignals() {
+        for (request in listOf(planReq, consentReq, spendReq)) {
+            for (late in listOf(false, true)) {
+                val retry = gate()
+                val attempts = mutableListOf<Long>()
+                handoffTest({
+                    attempts += testScheduler.currentTime
+                    if (attempts.size == 1) throw httpError(503)
+                    if (attempts.size == 2) retry.await()
+                    HandoffResult(HandoffStatus.Pending)
+                }) {
+                    activate(request)
+                    scope.advanceAndRun(1_000)
+                    model.onChatChanges(ChatChanges(resync = true))
+                    scope.advanceAndRun(2_500)
+                    if (late) repeat(2) { model.onChatChanges(ChatChanges(resync = true)) }
+                    release(retry, settle = true)
+                    val expected = if (late) listOf(0L, 3_000L, 3_500L) else listOf(0L, 3_000L)
+                    assertEquals(expected, attempts)
+                    assertEquals(false, entry(request)?.busy)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun trailingReadAfterExhaustionSettlesOrRestoresTheCachedConsent() {
+        for (leave in listOf(false, true)) {
+            val cached = authorized()
+            val lastRetry = gate()
+            var reads = 0
+            handoffTest({
+                when (++reads) {
+                    1 -> return@handoffTest cached
+                    4 -> lastRetry.await()
+                    5 -> if (leave) awaitCancellation()
+                }
+                throw httpError(503)
+            }) {
+                activate(consentReq)
+                refreshWallet()
+                // Queue a refresh while the last attempt of the first refresh is in flight.
+                scope.advanceAndRun(6_000)
+                assertEquals(4, reads)
+                refreshWallet()
+                release(lastRetry)
+                assertEquals(5, reads)
+                if (leave) deactivate(consentReq) else scope.advanceUntilIdle()
+                assertEquals(
+                    ConversationHandoffModel.Entry(result = cached, failed = !leave),
+                    entry(consentReq),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun resyncDuringRetryAfterDoesNotGrantAnotherBudget() {
+        for (request in listOf(planReq, consentReq, spendReq)) {
+            val attempts = mutableListOf<Long>()
+            handoffTest({
+                attempts += testScheduler.currentTime
+                throw httpError(429, retryAfter = 9)
+            }) {
+                activate(request)
+                scope.advanceAndRun(1_000)
+                scope.settleAfter { model.onChatChanges(ChatChanges(resync = true)) }
+                assertEquals(listOf(0L, 9_000L, 18_000L), attempts)
+                assertEquals(true, entry(request)?.failed)
+            }
+        }
+    }
+
+    @Test
+    fun lostAccessDropsPendingRefreshAndCachedPlanOrWalletDetails() {
+        val update = ApiFailure.UpdateRequired(RequiredUpdate("1.0.0"))
+        for (failure in listOf(httpError(401), httpError(403), httpError(404), update)) {
+            for (request in listOf(planReq, consentReq, spendReq)) {
+                val cached =
+                    when (request) {
+                        is ConversationHandoff.Plan ->
+                            HandoffResult(HandoffStatus.Open, tier = "pro", planKey = "pro-monthly")
+                        is ConversationHandoff.Consent -> authorized()
+                        else -> HandoffResult(HandoffStatus.Approved)
+                    }
+                val held = gate()
+                var reads = 0
+                val reported = mutableListOf<ApiFailure>()
+                handoffTest(
+                    {
+                        if (++reads == 1) cached
+                        else {
+                            held.await()
+                            throw failure
+                        }
+                    },
+                    onSessionFailure = { reported += it },
+                ) {
+                    activate(request)
+                    assertEquals(cached, entry(request)?.result)
+                    scope.runStep { model.onChatChanges(ChatChanges(resync = true)) }
+                    scope.advanceAndRun(1_000)
+                    model.onChatChanges(ChatChanges(resync = true))
+                    release(held, settle = true)
+                    assertEquals(2, reads)
+                    val cleared = checkNotNull(entry(request))
+                    assertFalse(cleared.busy)
+                    if (failure.isWorkspaceSessionFailure()) {
+                        assertNull(cleared.result)
+                        assertEquals(listOf(failure), reported)
+                    } else {
+                        assertEquals(HandoffResult(HandoffStatus.Unavailable), cleared.result)
+                        assertTrue(reported.isEmpty())
+                    }
+                    if (request == consentReq) cont()
+                }
+            }
         }
     }
 
@@ -368,8 +493,10 @@ class ConversationHandoffTest {
             history.value = receipt()
             release(holdSecondRead, settle = true)
             val settled = observed()
-            assertEquals(false, settled.failed)
-            assertAuthorizedSent(settled)
+            assertFalse(settled.failed)
+            assertFalse(settled.busy)
+            assertEquals(Sent, settled.followup)
+            assertEquals(HandoffResult(HandoffStatus.Unavailable), settled.result)
         }
     }
 
@@ -510,6 +637,33 @@ class ConversationHandoffTest {
                 release(planGate.release)
                 assertEquals("free", entry(planReq)?.result?.tier)
             }
+        }
+    }
+
+    @Test
+    fun sessionLossDuringConsentSendAlsoDropsTheQueuedStatusCheck() {
+        var reads = 0
+        val send = gate()
+        val failure = httpError(401)
+        val reported = mutableListOf<ApiFailure>()
+        handoffTest(
+            {
+                reads++
+                authorized()
+            },
+            onSend = {
+                send.await()
+                throw failure
+            },
+            onSessionFailure = { reported += it },
+        ) {
+            activate(consentReq)
+            cont()
+            refreshWallet()
+            release(send, settle = true)
+            assertEquals(1, reads)
+            assertNull(entry(consentReq)?.result)
+            assertEquals(listOf(failure), reported)
         }
     }
 

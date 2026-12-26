@@ -28,6 +28,9 @@ fun Throwable.isWorkspaceSessionFailure(): Boolean =
 fun Throwable.isAuthorizationLostFailure(): Boolean =
     isWorkspaceSessionFailure() || isAccessDeniedFailure()
 
+fun Throwable.isAuthorizationLostOrNotFound(): Boolean =
+    isAuthorizationLostFailure() || this is ApiFailure.Http && status == 404
+
 fun ApiFailure.targetUnavailable(): Boolean =
     this is ApiFailure.Http && status in setOf(403, 404, 410)
 
