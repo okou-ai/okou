@@ -120,7 +120,7 @@ internal class DocumentTree(
     }
 
     private fun childrenUri(parent: PhoneDocument): Uri {
-        if (!parent.directory) throw FileNotFoundException()
+        require(parent.directory)
         return DocumentsContract.buildChildDocumentsUriUsingTree(
             tree,
             DocumentsContract.getDocumentId(parent.uri),
@@ -137,7 +137,7 @@ internal class DocumentTree(
             val rows =
                 cursor.documents(limit + 1) { name, directory ->
                     if (directoriesOnly && !directory) skippedFiles = true
-                    !directoriesOnly || directory && validFileName(name) && !name.startsWith('.')
+                    !directoriesOnly || directory && validFileName(name)
                 }
             // A path component must identify one sibling, regardless of document type.
             val counts = rows.groupingBy { it.name }.eachCountTo(mutableMapOf())
@@ -202,7 +202,7 @@ internal class DocumentTree(
         }
 
     fun open(file: PhoneDocument): ParcelFileDescriptor {
-        if (file.directory) throw FileNotFoundException()
+        require(!file.directory)
         return resolver.openFileDescriptor(file.uri, "r", signal)
             ?: throw IOException("Cannot open document")
     }
@@ -249,16 +249,17 @@ internal class DocumentTree(
     private fun checkDestination(parent: PhoneDocument, target: File) {
         val existing = child(parent, target.name)
         if (target.exists() != (existing != null)) throw SecurityException()
+        require(existing?.directory != true)
         if (
             existing != null &&
-                (existing.directory ||
-                    existing.flags and Document.FLAG_SUPPORTS_WRITE == 0 ||
+                (existing.flags and Document.FLAG_SUPPORTS_WRITE == 0 ||
                     !OsConstants.S_ISREG(Os.lstat(target.path).st_mode))
         )
             throw SecurityException()
     }
 
     fun upload(parent: PhoneDocument, name: String): PhoneUpload {
+        require(parent.directory)
         if (!validFileName(name)) throw SecurityException()
         val descriptor = localDirectory(parent) ?: throw SecurityException()
         try {

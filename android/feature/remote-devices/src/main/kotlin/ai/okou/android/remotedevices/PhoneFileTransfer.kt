@@ -191,7 +191,7 @@ internal class PhoneFileTransfer(
     private fun treeFor(folder: PhoneFolder) = DocumentTree(owner.resolver, folder.uri, signal)
 
     private fun browseHome(op: String): ByteArray {
-        if (op != "list") throw SecurityException()
+        require(op == "list")
         val roots = readableRoots()
         homeMounts = roots.map { it.mount }.toSet()
         checkSelection(owner.state.value)

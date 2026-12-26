@@ -25,14 +25,19 @@ impl Operation for Documents {
     fn begin(&self, req: Value) -> io::Result<Opened> {
         let body = match req["op"].as_str() {
             Some("list") => Some(
-                json!({"path":"/","homePath":"/","parentPath":null,"directories":[{"name":"Reports","path":"/f1"}],"truncated":false}),
+                json!({"path":"/","homePath":"/","directories":[{"name":"Reports","path":"/f1"}],"truncated":false}),
             ),
+            Some("search") if req["path"] == "~" => Some(json!({
+                "revision":1,"truncated":false,"mounts":[{"name":"Reports","mount":"f1"}]
+            })),
             Some("search") => Some(json!({"revision":1,"truncated":false})),
             Some("directory") => {
                 *self.directory_reads.lock().unwrap() += 1;
-                Some(
-                    json!({"entries":[{"name":"note"},{"name":"n ote"}],"rules":[],"truncated":false}),
-                )
+                let mut entries = vec![json!({"name":"note"}), json!({"name":"n ote"})];
+                if *self.committed.lock().unwrap() {
+                    entries.push(json!({"name": "added.txt"}));
+                }
+                Some(json!({"entries":entries, "rules":[], "truncated":false}))
             }
             Some("checkSearch") if *self.deny_search.lock().unwrap() => {
                 return Ok(Opened {
@@ -100,9 +105,9 @@ async fn only_signed_file_routes_reach_the_provider() {
     let docs = Arc::new(Documents::default());
     for (request, deadline, status) in [
         ("GET /v1/fs/list?path=~", 0, "401"),
-        ("DELETE /v1/fs/write?path=/f1/note", u64::MAX, "400"),
-        ("POST /v1/exec", u64::MAX, "400"),
-        ("GET /v1/fs/git/summary?path=~", u64::MAX, "400"),
+        ("DELETE /v1/fs/write?path=/f1/note", u64::MAX, "405"),
+        ("POST /v1/exec", u64::MAX, "404"),
+        ("GET /v1/fs/git/summary?path=~", u64::MAX, "405"),
         ("GET /v1/fs/read?path=relative", u64::MAX, "400"),
         ("GET /v1/fs/read", u64::MAX, "400"),
     ] {
@@ -157,6 +162,34 @@ async fn changing_query_and_limit_reuses_the_walk_but_rechecks_access() {
     .await;
     assert!(result.starts_with("HTTP/1.1 403") && !result.contains("note"));
     assert_eq!(*docs.directory_reads.lock().unwrap(), 1);
+}
+
+#[tokio::test]
+async fn committed_upload_refreshes_both_virtual_home_and_mounted_search() {
+    let docs = Arc::new(Documents::default());
+    let queries = [("~", "f1/added.txt"), ("/f1", "added.txt")];
+    for committed in [false, true] {
+        if committed {
+            let reply = exchange(
+                &docs,
+                "PUT /v1/fs/write?path=/f1/added.txt HTTP/1.1\r\nContent-Length: 0\r\n\r\n",
+                u64::MAX,
+            )
+            .await;
+            assert!(reply.starts_with("HTTP/1.1 204"));
+        }
+        for (workspace, path) in queries {
+            let req = format!("GET /v1/fs/search?workspace={workspace}&q=added HTTP/1.1\r\n\r\n");
+            let reply = exchange(&docs, &req, u64::MAX).await;
+            let body: Value =
+                serde_json::from_str(reply.split_once("\r\n\r\n").unwrap().1).unwrap();
+            if committed {
+                assert_eq!(body["items"][0]["path"], path);
+            } else {
+                assert_eq!(body["items"], json!([]));
+            }
+        }
+    }
 }
 
 #[tokio::test]

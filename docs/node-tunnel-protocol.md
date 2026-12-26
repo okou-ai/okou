@@ -682,8 +682,21 @@ requested workspace. On Android, `~` and `/` refer to a virtual root of shared
 folders. The first component below that root is a mount ID. The phone resolves
 each path and enforces the current folder grant.
 
+For list, search, read and write, use `/`, `~`, `~/` or a path starting with
+`/` or `~/` followed by nonempty components. Names retain their whitespace.
+NUL, `.` and `..` components are invalid. Storage-specific name and depth
+constraints still apply. Invalid paths and wrong entry types return
+`400 bad_request`. Missing entries return `404 not_found`, denied access
+`403 permission_denied` and ambiguous names `409 conflict`. An unsupported
+file operation returns `405 bad_request`.
+
 - `GET /v1/fs/list?path=` → the directory listing shape of the legacy
-  `/directories` endpoint.
+  `/directories` endpoint. An omitted or empty path selects home. The picker
+  omits dot directories and keeps explicitly shared mounts by ID. It sorts
+  the scanned candidates by lowercased display name, exact name and path,
+  then returns at most 200 directories. `truncated` indicates omitted results
+  or an incomplete storage scan. Android examines up to 4,096 directory
+  candidates per folder.
 - `GET /v1/fs/search?workspace=&q=&limit=` → the result shape of the legacy
   `/files/search` endpoint. `workspace` is the workspace root path (absolute or
   `~` / `~/...`, expanded against the node's home directory; a chat thread
@@ -701,7 +714,8 @@ each path and enforces the current folder grant.
     incomplete if a listed rule file has an ambiguous name, cannot be read
     as UTF-8 or exceeds the shared 64 KiB budget. This also applies to rules
     in parent directories. Access denial stops the request. Desktop also
-    honors local Git exclusions.
+    honors local Git exclusions. Walker errors and unreadable or malformed
+    project rules mark a scan incomplete even when some files still match.
   - Snapshots stay in memory for up to five desktop workspaces or two per
     Android host. After 30 seconds desktop refreshes in the background and
     Android rebuilds on the requesting transfer. Android rechecks current
@@ -717,6 +731,9 @@ each path and enforces the current folder grant.
 - `PUT /v1/fs/write?path=` → streams the body to a temporary file in the target
   directory (absolute or `~` / `~/...`). Only a complete upload can be
   committed by atomic rename (`204`). Read-only folders reject writes.
+  Committing a write invalidates the host's search snapshots, including
+  aliases and Android home. The next search rebuilds its index. Older scans
+  cannot repopulate the cache after invalidation.
 
 Desktop nodes also expose read-only Git review under the same FS grant.
 `path` is the project's directory (absolute or `~` / `~/...`). File paths are

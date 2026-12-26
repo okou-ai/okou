@@ -1,9 +1,7 @@
 package ai.okou.android.remotedevices
 
 import java.io.IOException
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -25,21 +23,15 @@ internal fun directoryListing(
 ) = buildJsonObject {
     put("path", path)
     put("homePath", "/")
-    put(
-        "parentPath",
-        if (path == "/") JsonNull else JsonPrimitive(path.substringBeforeLast('/').ifEmpty { "/" }),
-    )
     putJsonArray("directories") {
-        children
-            .sortedBy { it.first.lowercase() }
-            .forEach { (name, child) ->
-                add(
-                    buildJsonObject {
-                        put("name", name)
-                        put("path", child)
-                    },
-                )
-            }
+        for ((name, child) in children) {
+            add(
+                buildJsonObject {
+                    put("name", name)
+                    put("path", child)
+                },
+            )
+        }
     }
     put("truncated", truncated)
 }

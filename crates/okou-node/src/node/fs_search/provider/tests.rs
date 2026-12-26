@@ -246,6 +246,44 @@ fn budget_exhaustion_below_requested_count_survives_a_cache_hit() {
 }
 
 #[test]
+fn a_scan_started_before_commit_cannot_replace_the_fresh_snapshot() {
+    let index = ProviderIndex::new(2);
+    index
+        .search(
+            "/m1",
+            "",
+            10,
+            workspace(1),
+            |_| {
+                index.invalidate();
+                let fresh = index.search(
+                    "/m1",
+                    "",
+                    10,
+                    workspace(1),
+                    |_| Ok(Some(listing(&["new"]))),
+                    || Ok(()),
+                )?;
+                assert_eq!(paths(&fresh), ["new"]);
+                Ok(Some(listing(&["old"])))
+            },
+            || Ok(()),
+        )
+        .unwrap();
+    let cached = index
+        .search(
+            "/m1",
+            "",
+            10,
+            workspace(1),
+            |_| panic!("warm index"),
+            || Ok(()),
+        )
+        .unwrap();
+    assert_eq!(paths(&cached), ["new"]);
+}
+
+#[test]
 fn late_scan_cannot_publish_after_revocation_or_a_newer_scan() {
     for revision in [1, 2] {
         let index = ProviderIndex::new(2);

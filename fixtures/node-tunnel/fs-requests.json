@@ -18,6 +18,48 @@
     ]
   },
   {
+    "request": "GET /v1/fs/list?path=relative HTTP/1.1\r\n\r\n",
+    "status": 400,
+    "contains": [
+      "\"bad_request\""
+    ]
+  },
+  {
+    "request": "GET /v1/fs/list?path={root}/%2E%2E HTTP/1.1\r\n\r\n",
+    "status": 400,
+    "contains": [
+      "\"bad_request\""
+    ]
+  },
+  {
+    "request": "GET /v1/fs/search?workspace={root}/./Reports HTTP/1.1\r\n\r\n",
+    "status": 400,
+    "contains": [
+      "\"bad_request\""
+    ]
+  },
+  {
+    "request": "GET /v1/fs/read?path={root}//note HTTP/1.1\r\n\r\n",
+    "status": 400,
+    "contains": [
+      "\"bad_request\""
+    ]
+  },
+  {
+    "request": "PUT /v1/fs/write?path={root}/bad%00name HTTP/1.1\r\n\r\n",
+    "status": 400,
+    "contains": [
+      "\"bad_request\""
+    ]
+  },
+  {
+    "request": "DELETE /v1/fs/write?path={root}/note HTTP/1.1\r\n\r\n",
+    "status": 405,
+    "contains": [
+      "\"bad_request\""
+    ]
+  },
+  {
     "request": "GET /v1/fs/search?q=x HTTP/1.1\r\n\r\n",
     "status": 400,
     "contains": [

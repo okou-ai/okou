@@ -1,29 +1,67 @@
-use std::fs;
-use std::io;
-use std::path::{Component, Path, PathBuf};
+use std::path::PathBuf;
+#[cfg(any(test, not(target_os = "android")))]
+use std::{fs, io, path::Path};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-const DEFAULT_MAX_DIRECTORIES: usize = 200;
+const MAX_DIRECTORIES: usize = 200;
 
-#[derive(Debug, Clone, Serialize)]
-pub struct DirectoryError {
-    pub code: String,
-    pub message: String,
+#[derive(Deserialize, Serialize)]
+struct Directory {
+    name: String,
+    path: String,
+}
+
+/// Storage supplies addressable directories within its scan budget. The picker
+/// applies the same visibility, ordering and response limit on every host.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DirectoryListing {
+    path: String,
+    home_path: String,
+    directories: Vec<Directory>,
+    truncated: bool,
+}
+
+impl DirectoryListing {
+    pub fn into_json(mut self) -> Value {
+        // A shared mount can have a dot-prefixed label. Its address is the mount ID.
+        self.directories.retain(|entry| {
+            entry
+                .path
+                .rsplit_once('/')
+                .is_some_and(|(_, id)| !id.starts_with('.'))
+        });
+        // A stable case-insensitive sort keeps exact names and IDs as tie breakers.
+        self.directories
+            .sort_unstable_by(|a, b| a.name.cmp(&b.name).then_with(|| a.path.cmp(&b.path)));
+        self.directories
+            .sort_by_cached_key(|entry| entry.name.to_lowercase());
+        let truncated = self.truncated || self.directories.len() > MAX_DIRECTORIES;
+        self.directories.truncate(MAX_DIRECTORIES);
+        let parent = match self.path.rsplit_once('/') {
+            Some(("", "")) | None => None,
+            Some(("", _)) => Some("/"),
+            Some((parent, _)) => Some(parent),
+        };
+        json!({
+            "path": self.path,
+            "parentPath": parent,
+            "homePath": self.home_path,
+            "directories": self.directories,
+            "truncated": truncated,
+        })
+    }
 }
 
 pub struct DirectoryBrowser {
     home: PathBuf,
-    max_directories: usize,
 }
 
 impl DirectoryBrowser {
     pub fn new(home: PathBuf) -> Self {
-        Self {
-            home,
-            max_directories: DEFAULT_MAX_DIRECTORIES,
-        }
+        Self { home }
     }
 
     pub fn resolve_path(&self, raw: &str) -> Option<PathBuf> {
@@ -47,133 +85,46 @@ impl DirectoryBrowser {
         resolved.is_absolute().then_some(resolved)
     }
 
-    pub fn list(&self, raw_path: Option<&str>) -> Result<Value, DirectoryError> {
-        let default_root = normalize_lexical(&self.home);
-        let home_str = default_root.to_string_lossy().to_string();
-        let trimmed = raw_path.map(str::trim).unwrap_or("");
-        if trimmed.contains('\0') {
-            return Err(DirectoryError {
-                code: "invalid_arguments".to_string(),
-                message: "Directory path is invalid".to_string(),
-            });
-        }
-
-        let expanded = if trimmed.is_empty() {
-            default_root.clone()
-        } else {
-            self.resolve_path(trimmed).ok_or_else(|| DirectoryError {
-                code: "invalid_arguments".to_string(),
-                message: "Directory path must be absolute or start with ~".to_string(),
-            })?
-        };
-
-        let resolved = normalize_lexical(&expanded);
-        let resolved_str = resolved.to_string_lossy().to_string();
-
-        let meta = match fs::metadata(&resolved) {
-            Ok(meta) => meta,
-            Err(err) => return Err(map_fs_error(&err, "Directory does not exist")),
-        };
-        if !meta.is_dir() {
-            return Err(DirectoryError {
-                code: "invalid_arguments".to_string(),
-                message: "Path is not a directory".to_string(),
-            });
-        }
-
-        let read_dir = match fs::read_dir(&resolved) {
-            Ok(entries) => entries,
-            Err(err) => return Err(map_fs_error(&err, "Unable to read directory")),
-        };
-
-        let mut entries: Vec<(String, String)> = Vec::new();
-        for entry in read_dir.flatten() {
-            let file_name = entry.file_name();
-            let Some(name) = file_name.to_str() else {
+    #[cfg(any(test, not(target_os = "android")))]
+    pub(crate) fn list(&self, path: &Path) -> io::Result<Value> {
+        let mut directories = Vec::new();
+        let mut truncated = false;
+        for entry in fs::read_dir(path)? {
+            let Ok(entry) = entry else {
+                truncated = true;
                 continue;
             };
-            if name.is_empty() || name.starts_with('.') {
-                continue;
-            }
-            let entry_path = entry.path();
-            // Follow symlinks so symlinked directories appear.
-            let Ok(target_meta) = fs::metadata(&entry_path) else {
+            // Only symlinked directories need a separate metadata lookup.
+            let kind = entry.file_type().and_then(|kind| {
+                if kind.is_symlink() {
+                    fs::metadata(entry.path()).map(|m| m.file_type())
+                } else {
+                    Ok(kind)
+                }
+            });
+            let Ok(kind) = kind else {
+                truncated = true;
                 continue;
             };
-            if !target_meta.is_dir() {
+            if !kind.is_dir() {
                 continue;
             }
-            let logical = normalize_lexical(&resolved.join(name));
-            entries.push((name.to_string(), logical.to_string_lossy().to_string()));
+            let Ok(name) = entry.file_name().into_string() else {
+                truncated = true;
+                continue;
+            };
+            directories.push(Directory {
+                name,
+                path: entry.path().to_string_lossy().into_owned(),
+            });
         }
-
-        entries.sort_by(|(a_name, _), (b_name, _)| {
-            a_name
-                .to_lowercase()
-                .cmp(&b_name.to_lowercase())
-                .then_with(|| a_name.cmp(b_name))
-        });
-
-        let truncated = entries.len() > self.max_directories;
-        let visible: Vec<Value> = entries
-            .into_iter()
-            .take(self.max_directories)
-            .map(|(name, path)| json!({ "name": name, "path": path }))
-            .collect();
-
-        let parent_path = if resolved_str == "/" {
-            Value::Null
-        } else {
-            resolved
-                .parent()
-                .map(|p| Value::String(p.to_string_lossy().to_string()))
-                .unwrap_or(Value::Null)
-        };
-
-        Ok(json!({
-            "path": resolved_str,
-            "parentPath": parent_path,
-            "homePath": home_str,
-            "directories": visible,
-            "truncated": truncated,
-        }))
-    }
-}
-
-fn map_fs_error(err: &io::Error, not_found_message: &str) -> DirectoryError {
-    match err.kind() {
-        io::ErrorKind::PermissionDenied => DirectoryError {
-            code: "permission_denied".to_string(),
-            message: "Permission denied reading directory".to_string(),
-        },
-        io::ErrorKind::NotFound => DirectoryError {
-            code: "invalid_arguments".to_string(),
-            message: not_found_message.to_string(),
-        },
-        _ => DirectoryError {
-            code: "invalid_arguments".to_string(),
-            message: err.to_string(),
-        },
-    }
-}
-
-fn normalize_lexical(path: &Path) -> PathBuf {
-    let mut normalized = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::Prefix(prefix) => normalized.push(prefix.as_os_str()),
-            Component::RootDir => normalized.push(component.as_os_str()),
-            Component::CurDir => {}
-            Component::ParentDir => {
-                normalized.pop();
-            }
-            Component::Normal(part) => normalized.push(part),
+        Ok(DirectoryListing {
+            path: path.to_string_lossy().into_owned(),
+            home_path: self.home.to_string_lossy().into_owned(),
+            directories,
+            truncated,
         }
-    }
-    if normalized.as_os_str().is_empty() {
-        PathBuf::from("/")
-    } else {
-        normalized
+        .into_json())
     }
 }
 
@@ -190,7 +141,7 @@ mod tests {
         fs::write(dir.path().join("file.txt"), b"hi").unwrap();
 
         let browser = DirectoryBrowser::new(dir.path().to_path_buf());
-        let result = browser.list(Some("~")).unwrap();
+        let result = browser.list(&browser.resolve_path("~").unwrap()).unwrap();
         let dirs = result.get("directories").and_then(Value::as_array).unwrap();
         let names: Vec<&str> = dirs
             .iter()
@@ -204,11 +155,35 @@ mod tests {
     }
 
     #[test]
-    fn rejects_relative_paths() {
-        let dir = tempfile::tempdir().unwrap();
-        let browser = DirectoryBrowser::new(dir.path().to_path_buf());
-        let err = browser.list(Some("relative/path")).unwrap_err();
-        assert_eq!(err.code, "invalid_arguments");
+    fn picker_sorts_before_limiting_and_keeps_mounts_distinct() {
+        let mut candidates: Vec<_> = (0..MAX_DIRECTORIES)
+            .map(|i| json!({"name": format!("Z{i}"), "path": format!("/z{i}")}))
+            .collect();
+        for (name, path) in [
+            ("alpha", "/m1"),
+            ("Alpha", "/m3"),
+            ("Alpha", "/m2"),
+            (".Shared", "/m4"),
+        ] {
+            candidates.push(json!({"name": name, "path": path}));
+        }
+        let listing: DirectoryListing = serde_json::from_value(json!({
+            "path": "/", "homePath": "/", "directories": candidates, "truncated": false,
+        }))
+        .unwrap();
+        let result = listing.into_json();
+        let entries = result["directories"].as_array().unwrap();
+        assert_eq!(entries.len(), MAX_DIRECTORIES);
+        assert_eq!(
+            entries
+                .iter()
+                .take(4)
+                .map(|entry| entry["path"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["/m4", "/m2", "/m3", "/m1"]
+        );
+        assert_eq!(result["truncated"], true);
+        assert!(result["parentPath"].is_null());
     }
 
     #[test]

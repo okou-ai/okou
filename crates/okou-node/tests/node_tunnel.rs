@@ -1248,6 +1248,46 @@ async fn fs_shared_request_contract_preserves_the_last_committed_file() {
 }
 
 #[tokio::test]
+async fn fs_picker_preserves_names_and_distinguishes_missing_from_wrong_kind() {
+    let node = start_node().await;
+    let mut client = Client::connect(&node).await;
+    client.hello(&ticket(&["svc:fs"]), "web").await;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().display();
+    let child = dir.path().join("Reports ");
+    std::fs::create_dir(&child).unwrap();
+    std::fs::write(child.join("note"), "body").unwrap();
+    for (request, expected) in [
+        ("list?path=Reports%20", "200"),
+        ("list?path=Reports", "404"),
+        ("list?path=Reports%20/note", "400"),
+        ("search?workspace=Reports%20/note", "400"),
+        ("read?path=Reports%20", "400"),
+    ] {
+        let (route, suffix) = request.split_once('=').unwrap();
+        let response = client
+            .http(
+                "svc:fs",
+                format!("GET /v1/fs/{route}={root}/{suffix} HTTP/1.1\r\n\r\n"),
+            )
+            .await;
+        assert!(
+            response.starts_with(&format!("HTTP/1.1 {expected}")),
+            "{request}: {response}"
+        );
+        let body: Value = serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
+        match expected {
+            "200" => {
+                assert_eq!(body["path"], child.to_str().unwrap());
+                assert_eq!(body["parentPath"], dir.path().to_str().unwrap());
+            }
+            "404" => assert_eq!(body["error"]["code"], "not_found"),
+            _ => assert_eq!(body["error"]["code"], "bad_request"),
+        }
+    }
+}
+
+#[tokio::test]
 async fn fs_write_then_ranged_read_round_trips() {
     let node = start_node().await;
     let dir = tempfile::tempdir().unwrap();
@@ -1983,6 +2023,19 @@ async fn fs_and_git_endpoints_expand_tilde_paths() {
         )
         .await;
     assert!(wrote.starts_with("HTTP/1.1 204"), "{wrote}");
+
+    let refreshed = decode(
+        client
+            .http(
+                "svc:fs",
+                format!(
+                    "GET /v1/fs/search?workspace={}&q=written HTTP/1.1\r\n\r\n",
+                    repo.display()
+                ),
+            )
+            .await,
+    );
+    assert_eq!(refreshed["items"][0]["path"], "written.txt");
 
     let read = client
         .http(

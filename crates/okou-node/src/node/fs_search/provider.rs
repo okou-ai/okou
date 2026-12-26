@@ -140,11 +140,7 @@ fn scan(
             }
         }
     }
-    Ok(Arc::new(Snapshot {
-        items: build_items(files),
-        truncated,
-        built_at: Instant::now(),
-    }))
+    Ok(Snapshot::from_files(files, truncated))
 }
 
 pub struct ProviderIndex {
@@ -162,6 +158,14 @@ impl ProviderIndex {
                 },
             )),
         }
+    }
+
+    pub fn invalidate(&self) {
+        self.state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .1
+            .invalidate();
     }
 
     /// Run on the provider's blocking worker. Never hold the index lock over
@@ -184,7 +188,7 @@ impl ProviderIndex {
                 return Err(Error::PermissionDenied);
             }
             if scope.revision != *revision {
-                cache.entries.clear();
+                cache.invalidate();
                 *revision = scope.revision;
             }
             cache.lookup(root, Instant::now(), None)

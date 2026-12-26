@@ -25,6 +25,11 @@ impl WorkspaceFileIndex {
         }
     }
 
+    /// Called on the blocking worker that commits the upload.
+    pub(crate) fn invalidate(&self) {
+        self.cache.blocking_lock().invalidate();
+    }
+
     pub async fn search(
         self: &Arc<Self>,
         workspace: &Path,
@@ -82,23 +87,48 @@ fn normalize(path: &Path) -> PathBuf {
 }
 
 async fn scan(root: &Path, max_files: usize) -> Arc<Snapshot> {
-    let (items, truncated) = scan_files(root, max_files).await;
-    Arc::new(Snapshot {
-        items,
-        truncated,
-        built_at: Instant::now(),
-    })
-}
-
-async fn scan_files(root: &Path, max_files: usize) -> (Vec<SearchItem>, bool) {
     let root = root.to_path_buf();
     tokio::task::spawn_blocking(move || scan_with_walker(&root, max_files))
         .await
-        .unwrap_or_default()
+        .unwrap_or_else(|_| Snapshot::from_files(Vec::new(), true))
 }
 
-fn scan_with_walker(root: &Path, max_files: usize) -> (Vec<SearchItem>, bool) {
+// WalkBuilder reports malformed globs but suppresses I/O errors when loading
+// project rules, including invalid UTF-8 lines. Check readability separately
+// without reimplementing its matching, precedence or Git exclusions.
+fn incomplete_rules(dir: &Path) -> bool {
+    use std::io::{BufRead, BufReader, ErrorKind};
+    use std::os::unix::fs::OpenOptionsExt;
+
+    [".ignore", ".gitignore"].iter().any(|name| {
+        let file = std::fs::File::options()
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(dir.join(name));
+        match file {
+            Ok(file) => {
+                if !file.metadata().is_ok_and(|meta| meta.is_file()) {
+                    return true;
+                }
+                let mut reader = BufReader::new(file);
+                let mut line = String::new();
+                loop {
+                    line.clear();
+                    match reader.read_line(&mut line) {
+                        Ok(0) => return false,
+                        Ok(_) => {}
+                        Err(_) => return true,
+                    }
+                }
+            }
+            Err(error) => error.kind() != ErrorKind::NotFound,
+        }
+    })
+}
+
+fn scan_with_walker(root: &Path, max_files: usize) -> Arc<Snapshot> {
     let mut files = Vec::new();
+    let mut truncated = root.ancestors().skip(1).any(incomplete_rules);
     let walker = ignore::WalkBuilder::new(root)
         .require_git(false)
         .filter_entry(|entry| {
@@ -107,17 +137,26 @@ fn scan_with_walker(root: &Path, max_files: usize) -> (Vec<SearchItem>, bool) {
                 || !skipped_directory(entry.file_name())
         })
         .build();
-    for entry in walker.flatten() {
+    for entry in walker {
+        let Ok(entry) = entry else {
+            truncated = true;
+            continue;
+        };
+        // Ignore-file diagnostics are attached to successful directory entries.
+        if !truncated && entry.file_type().is_some_and(|kind| kind.is_dir()) {
+            truncated = entry.error().is_some() || incomplete_rules(entry.path());
+        }
         if entry.file_type().is_some_and(|kind| kind.is_file())
             && let Ok(relative) = entry.path().strip_prefix(root)
         {
-            files.push(relative.to_string_lossy().into_owned());
-            if files.len() >= max_files {
-                return (build_items(files), true);
+            if files.len() == max_files {
+                truncated = true;
+                break;
             }
+            files.push(relative.to_string_lossy().into_owned());
         }
     }
-    (build_items(files), false)
+    Snapshot::from_files(files, truncated)
 }
 
 #[cfg(test)]
@@ -283,16 +322,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn incomplete_walk_survives_a_hit_but_a_full_page_can_be_complete() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(root.join("first"), "").unwrap();
+        assert!(!scan_with_walker(root, 1).truncated);
+        std::fs::write(root.join("second"), "").unwrap();
+        assert!(scan_with_walker(root, 1).truncated);
+
+        std::fs::write(root.join(".ignore"), b"\xff\nsecond\n").unwrap();
+        let index = Arc::new(WorkspaceFileIndex::default());
+        let result = index.search(root, "", 10).await;
+        assert_eq!(result.items, [item("first", "file")]);
+        assert!(result.truncated);
+        std::fs::remove_file(root.join(".ignore")).unwrap();
+        let cached = index.search(root, "second", 1).await;
+        assert!(cached.items.is_empty() && cached.truncated);
+    }
+
+    #[tokio::test]
     async fn walker_skips_ignored_directories() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("node_modules/x")).unwrap();
         std::fs::create_dir_all(dir.path().join("src")).unwrap();
         std::fs::write(dir.path().join("node_modules/x/i.js"), "").unwrap();
         std::fs::write(dir.path().join("src/main.rs"), "").unwrap();
-        let (items, truncated) = scan_with_walker(dir.path(), 10);
-        assert!(!truncated);
+        let scan = scan_with_walker(dir.path(), 10);
+        assert!(!scan.truncated);
         assert_eq!(
-            items,
+            scan.items,
             vec![item("src", "directory"), item("src/main.rs", "file")]
         );
     }
