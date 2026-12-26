@@ -819,7 +819,10 @@ jobs:
       fail-fast: false
       matrix:
         format: [apk, aab]
-        config: [baseline, smaller-heap, larger-code-cache]
+        code: [512m, 768m]
+        sample: [1, 2]
+        exclude:
+          - { code: 512m, sample: 2 }
     steps:
       - *android-checkout
       - *android-ci-version
@@ -871,14 +874,11 @@ jobs:
           SENTRY_DSN_ANDROID: ${{ vars.SENTRY_DSN_ANDROID }}
           POSTHOG_KEY: ${{ vars.POSTHOG_KEY }}
           FORMAT: ${{ matrix.format }}
-          CONFIG: ${{ matrix.config }}
+          CODE_CACHE: ${{ matrix.code }}
           GRADLE_OPTS: *r8-gradle-opts
         run: |
           set -euo pipefail
-          case "$CONFIG" in
-            smaller-heap) GRADLE_OPTS=${GRADLE_OPTS/-Xmx10g/-Xmx6g} ;;
-            larger-code-cache) GRADLE_OPTS=${GRADLE_OPTS/-Xmx10g/-Xmx10g -XX:ReservedCodeCacheSize=512m} ;;
-          esac
+          GRADLE_OPTS=${GRADLE_OPTS/-Xmx10g/-Xmx10g -XX:ReservedCodeCacheSize=$CODE_CACHE}
           export GRADLE_OPTS="$GRADLE_OPTS -Dorg.gradle.caching=false"
           exec bash android/scripts/test-release.sh --format "$FORMAT" --install-emulator
 
