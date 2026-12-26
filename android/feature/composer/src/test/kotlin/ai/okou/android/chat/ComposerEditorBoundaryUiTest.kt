@@ -13,7 +13,6 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.composer.R
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
@@ -91,12 +90,12 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun retypingTheSentTextDrawsInTheEditorBeforeLanding() {
         val motion = SendMotion()
-        val width = mutableStateOf(380.dp)
+        val inset = mutableStateOf(12.dp)
         withDraftComposer(EditableComposerDraft(text = "?", dirty = true)) { model ->
             openComposer(model) {
                 // Omit the overlay so only the editor can draw the glyphs and the flight waits.
                 CompositionLocalProvider(LocalSendMotion provides motion) {
-                    ChatComposerField(model, target, Modifier.width(width.value))
+                    ChatComposerField(model, target, horizontalInset = inset.value)
                 }
             }
             waitExists(hasTestTag("message_input") and hasText("?"))
@@ -118,22 +117,18 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
             }
 
             assertInk("?", visible = true)
-            compose.runWithManualClock {
-                onIdle { motion.takeOff(plainText = true, opensConversation = true) }
-                nextFrameAndSettle()
-                assertInk("?", visible = false)
-                val originalWidth = editor.bounds().width
-                onIdle { width.value = 320.dp }
-                nextFrameAndSettle()
-                assertTrue(editor.bounds().width < originalWidth)
-                assertInk("?", visible = false)
+            onIdle { motion.takeOff(plainText = true, opensConversation = true) }
+            assertInk("?", visible = false)
+            val originalWidth = editor.bounds().width
+            onIdle { inset.value = 36.dp }
+            val narrower = editor.bounds().width
+            assertTrue("Editor width $originalWidth to $narrower", narrower < originalWidth)
+            assertInk("?", visible = false)
 
-                onIdle { model.send(target) }
-                nextFrameAndSettle()
-                nextFrameAndSettle()
-                editor.assertTextContains("").focus()
-                nextFrameAndSettle()
-                val bounds = editor.bounds()
+            onIdle { model.send(target) }
+            editor.assertTextEquals("").focus()
+            val bounds = editor.assertIsFocused().bounds()
+            compose.runWithManualClock {
                 editor.performTextInput("?")
                 nextFrameAndSettle()
                 assertInk("?", visible = true)
