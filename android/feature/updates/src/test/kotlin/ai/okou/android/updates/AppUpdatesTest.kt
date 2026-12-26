@@ -480,6 +480,7 @@ class AppUpdatesTest {
             requireIdle(owner, null)
             store.assertSaves(3, completed = 1)
             assertTrue(store.record!!.blocked)
+            assertNull(owner.ui.problem)
 
             requireIdle(owner, null)
             store.assertSaves(3, completed = 1)
@@ -493,11 +494,39 @@ class AppUpdatesTest {
     }
 
     @Test
+    fun installationAndRecordSaveFailuresRecoverIndependently() = runTest {
+        val release = updateRelease()
+        val service = ControlledUpdates().apply { transfer.complete(File("verified.apk")) }
+        val store = MemoryUpdateStore()
+        withUpdates(service, store, now = { testScheduler.currentTime }) { owner ->
+            checkIdle(owner)
+            assertTrue(downloadNow(owner, release))
+            owner.installFailed(release)
+
+            store.fail = true
+            advanceClockBy(1_000)
+            checkIdle(owner)
+            assertEquals(UpdateProblem.Install, owner.ui.problem)
+            owner.clearInstallFailure(release)
+            assertEquals(UpdateProblem.Storage, owner.ui.problem)
+
+            owner.installFailed(release)
+            store.fail = false
+            checkIdle(owner)
+            assertEquals(1_000L, store.record?.checkedAt)
+            assertEquals(UpdateProblem.Install, owner.ui.problem)
+            assertTrue(owner.ui.canInstall)
+            owner.clearInstallFailure(release)
+            assertNull(owner.ui.problem)
+        }
+    }
+
+    @Test
     fun failedTargetSaveKeepsTheRequiredReleaseForManualRetry() = runTest {
         val release = updateRelease()
         val service = ControlledUpdates().apply { response = UpdateInfo(release.version, release) }
         val store = MemoryUpdateStore()
-        withUpdates(service, store) { owner ->
+        withUpdates(service, store, now = { testScheduler.currentTime }) { owner ->
             checkIdle(owner)
             store.assertSaves(1)
             store.fail = true
@@ -512,9 +541,18 @@ class AppUpdatesTest {
             assertTrue(service.downloadedReleases.isEmpty())
 
             store.fail = false
+            advanceClockBy(1_000)
+            checkIdle(owner)
+            store.assertSaves(3, completed = 2)
+            assertNull(store.record?.target)
+            assertEquals(UpdateTransfer.Failed, owner.ui.transfer)
+            assertEquals(UpdateProblem.Storage, owner.ui.problem)
+            assertTrue(owner.ui.canDownload)
+            assertTrue(service.downloadedReleases.isEmpty())
+
             service.transfer.complete(File("verified.apk"))
             assertTrue(downloadNow(owner, release))
-            store.assertSaves(3, completed = 2)
+            store.assertSaves(4, completed = 3)
             assertEquals(listOf(release), service.downloadedReleases)
             assertEquals(release, store.record?.target)
             assertEquals(UpdateTransfer.Ready(release), owner.ui.transfer)

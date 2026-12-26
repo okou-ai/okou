@@ -51,6 +51,35 @@ internal fun TestScope.release(gate: CompletableDeferred<Unit>) {
 
 class AppUpdateDiscoveryTest {
     @Test
+    fun unchangedReleaseClearsTheSaveErrorOnlyAfterTheRecordIsStored() = runTest {
+        val info = UpdateInfo(null, updateRelease(installedVersion))
+        val service = ControlledUpdates().apply { response = info }
+        val store = MemoryUpdateStore().apply { fail = true }
+        createOwner(service, store).use { owner ->
+            owner.check()
+            runCurrent()
+            assertEquals(UpdateCheck.Checked, owner.ui.check)
+            assertEquals(UpdateProblem.Storage, owner.ui.problem)
+            assertNull(store.record)
+
+            store.fail = false
+            val save = CompletableDeferred<Unit>()
+            store.heldSave = save
+            advanceClockBy(1_000)
+            owner.check()
+            runCurrent()
+            store.assertSaves(2, completed = 0)
+            assertEquals(UpdateProblem.Storage, owner.ui.problem)
+
+            release(save)
+            assertEquals(UpdateRecord(installedVersion, info, checkedAt = 1_001_000), store.record)
+            assertEquals(UpdateCheck.Checked, owner.ui.check)
+            assertEquals(UpdateTransfer.Idle, owner.ui.transfer)
+            assertNull(owner.ui.problem)
+        }
+    }
+
+    @Test
     fun restoredSuccessWaitsTheRemainingTimeAndVisibleChecksRepeatFromCompletion() = runTest {
         val store = MemoryUpdateStore()
         val original =
