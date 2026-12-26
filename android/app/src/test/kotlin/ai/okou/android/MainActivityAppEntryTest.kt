@@ -43,13 +43,14 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
         app.chatServicesByWorkspace = emptyMap()
     }
 
-    private fun entryIntent(action: AppEntryAction) = buildAppEntryIntent(app, action)
+    private fun forwardedEntry(action: AppEntryAction) =
+        checkNotNull(launchAppEntry(buildAppEntryIntent(app, action)))
 
-    private fun openChatIntent(
+    private fun forwardedOpenChat(
         threadId: String,
         workspaceId: String = "org-a",
         userId: String = "user-a",
-    ) = entryIntent(AppEntryAction.OpenChat(userId, workspaceId, threadId))
+    ) = forwardedEntry(AppEntryAction.OpenChat(userId, workspaceId, threadId))
 
     private fun withManualDestroyController(
         block: (ActivityController<MainActivity>, destroy: () -> Unit) -> Unit,
@@ -143,9 +144,10 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
     }
 
     @Test
-    fun coldStartNewChatOpensComposerStripsIntentAndRecreateDoesNotReplay() {
+    fun coldStartNewChatOpensComposerAndRecreateDoesNotReplay() {
         seedSingleWorkspace()
-        ActivityScenario.launch<MainActivity>(entryIntent(AppEntryAction.NewChat)).use { scenario ->
+        ActivityScenario.launch<MainActivity>(forwardedEntry(AppEntryAction.NewChat)).use { scenario
+            ->
             waitMainTag("message_input")
             waitMainIdle { app.appEntries.pending.value == null }
             scenario.onActivity { assertNull(extractAppEntryRequest(it.intent)) }
@@ -165,7 +167,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
             tag("message_input").performTextInput("Keep my draft")
             text("Keep my draft").assertIsDisplayed()
             clickBackAndExpect { waitMainText("Thread A") }
-            sendNewIntent(entryIntent(AppEntryAction.NewChat))
+            sendNewIntent(forwardedEntry(AppEntryAction.NewChat))
             waitMainTag("message_input")
             assertDisplayed("Keep my draft")
             assertNull(app.appEntries.pending.value)
@@ -179,7 +181,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
             waitMainNode(hasContentDescription("Settings"))
             compose.openChatListSettings()
             text("Appearance").scrollAndAssertDisplayed()
-            sendNewIntent(entryIntent(AppEntryAction.Search))
+            sendNewIntent(forwardedEntry(AppEntryAction.Search))
             waitMainTag("chat_search_query")
             assertMissing("Appearance")
             assertNull(app.appEntries.pending.value)
@@ -200,7 +202,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
             waitMainIdle { widgetStore.latest?.workspaceId == "org-a" }
             compose.openChatListSettings()
             text("Appearance").scrollAndAssertDisplayed()
-            sendNewIntent(openChatIntent(THREAD_B, workspaceId = "org-b"))
+            sendNewIntent(forwardedOpenChat(THREAD_B, workspaceId = "org-b"))
             waitMainIdle { sdkWorkspace.value == "org-b" }
             val previous = auth.state.value
             auth.state.value =
@@ -221,7 +223,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
     fun missingThreadOpenChatShowsUnavailableFeedbackOnList() {
         seedSingleWorkspace(listOf(defaultThreadA("Existing Thread", "Existing reply")))
         val missingMessage = app.getString(UiR.string.history_missing)
-        ActivityScenario.launch<MainActivity>(openChatIntent(THREAD_MISSING)).use {
+        ActivityScenario.launch<MainActivity>(forwardedOpenChat(THREAD_MISSING)).use {
             waitMainText(missingMessage, substring = true)
             assertDisplayed("New Message")
             assertNull(app.appEntries.pending.value)
@@ -233,7 +235,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
         seedSingleWorkspace()
         withMainController { activity, sendNewIntent ->
             waitMainIdle { activity.readyWorkspaceId() == "org-a" }
-            sendNewIntent(openChatIntent(THREAD_B, workspaceId = "org-b", userId = "user-other"))
+            sendNewIntent(forwardedOpenChat(THREAD_B, workspaceId = "org-b", userId = "user-other"))
             waitMainIdle { app.appEntries.pending.value == null }
             assertEquals("org-a", activity.readyWorkspaceId())
         }
@@ -617,7 +619,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
             withMainController { activity, sendNewIntent ->
                 waitMainIdle { activity.readyWorkspaceId() == "org-a" }
                 // Start a cross-workspace OpenChat switch and supersede it with an incoming share.
-                sendNewIntent(openChatIntent(THREAD_B, workspaceId = "org-b"))
+                sendNewIntent(forwardedOpenChat(THREAD_B, workspaceId = "org-b"))
                 waitMainIdle { switchGate.started.isCompleted }
                 app.incomingShares.submit(IncomingShare(text = "Share cancels switch"))
                 waitMainText("Share cancels switch")
@@ -627,7 +629,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
                 app.incomingShares.submit(IncomingShare(text = "Stale share before app entry"))
                 app.incomingShares.submit(IncomingShare(text = "Second stale share before entry"))
                 assertEquals(2, app.incomingShares.pending.value.size)
-                sendNewIntent(entryIntent(AppEntryAction.Search))
+                sendNewIntent(forwardedEntry(AppEntryAction.Search))
                 assertTrue(app.incomingShares.pending.value.isEmpty())
                 waitMainTag("chat_search_query")
                 app.incomingShares.submit(IncomingShare(text = "Stale share before notification"))
@@ -669,7 +671,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
             withMainController { activity, sendNewIntent ->
                 waitMainText("Thread A")
                 openChatSent.set(true)
-                sendNewIntent(openChatIntent(THREAD_B))
+                sendNewIntent(forwardedOpenChat(THREAD_B))
                 waitMainIdle { resolveGate.started.isCompleted }
                 // Open a non-route dialog (Rename chat) while resolveThread is suspended.
                 text("Thread A").performSemanticsAction(SemanticsActions.OnLongClick)

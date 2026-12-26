@@ -105,8 +105,11 @@ class StatusChatsWidgetProviderTest {
 
     private fun View.assertLabel(id: Int, label: Int) = assertEquals(str(label), textOf(id))
 
-    private fun View.assertNewChat(id: Int) =
-        assertEquals(ACTION_ENTRY_NEW_CHAT, clickAndTakeIntent(findViewById(id)).action)
+    private fun View.assertNewChat(id: Int) {
+        val intent = clickAndTakeIntent(findViewById(id))
+        assertEquals(ComponentName(app, AppEntryActivity::class.java), intent.component)
+        assertEquals(ACTION_ENTRY_NEW_CHAT, intent.action)
+    }
 
     private fun View.assertVisible(vararg ids: Int) = ids.forEach {
         assertEquals(View.VISIBLE, findViewById<View>(it).visibility)
@@ -153,6 +156,7 @@ class StatusChatsWidgetProviderTest {
         assertEquals("Launch readiness review", busyView.textOf(R.id.widget_sc_small_title))
         busyView.assertVisible(R.id.widget_sc_small_meta)
         val openLead = clickAndTakeIntent(busyView.findViewById(R.id.widget_sc_root))
+        assertEquals(ComponentName(app, AppEntryActivity::class.java), openLead.component)
         assertEquals(ACTION_ENTRY_OPEN_CHAT, openLead.action)
         assertEquals(THREAD_1, openLead.getStringExtra(EXTRA_ENTRY_THREAD_ID))
 
@@ -241,13 +245,23 @@ class StatusChatsWidgetProviderTest {
         assertTrue(row2.textOf(R.id.widget_sc_item_time).isNotBlank())
         row2.assertGone(R.id.widget_sc_item_draft)
 
-        val fillIn = widgetOpenChatFillInIntent("user-a", "org-a", THREAD_2)
-        assertEquals(ACTION_ENTRY_OPEN_CHAT, fillIn.action)
-        assertEquals("user-a", fillIn.getStringExtra(EXTRA_ENTRY_USER_ID))
-        assertEquals("org-a", fillIn.getStringExtra(EXTRA_ENTRY_WORKSPACE_ID))
-        assertEquals(THREAD_2, fillIn.getStringExtra(EXTRA_ENTRY_THREAD_ID))
         factory.onDestroy()
         assertEquals(0, factory.count)
+    }
+
+    @Test
+    @Config(sdk = [28, 35])
+    fun listTemplateOnlyAllowsOpeningTheChatFromRowExtras() {
+        val template = widgetOpenChatTemplatePendingIntent(app)
+        val row = widgetOpenChatFillInIntent("user-a", "org-a", THREAD_2)
+        row.action = ACTION_ENTRY_VOICE_INPUT
+        template.send(app, 0, row)
+        val intent = checkNotNull(shadowOf(app).nextStartedActivity)
+        assertEquals(ComponentName(app, AppEntryActivity::class.java), intent.component)
+        assertEquals(
+            AppEntryAction.OpenChat("user-a", "org-a", THREAD_2),
+            extractAppEntryRequest(intent)?.action,
+        )
     }
 
     @Test
@@ -443,7 +457,7 @@ class StatusChatsWidgetProviderTest {
                 val launched =
                     clickAndTakeIntent(button, "Expected launch intent for $size/$expectedAction")
                 assertEquals(expectedAction, launched.action)
-                assertEquals(ComponentName(app, MainActivity::class.java), launched.component)
+                assertEquals(ComponentName(app, AppEntryActivity::class.java), launched.component)
             }
         }
     }

@@ -383,6 +383,12 @@ authorization defect. Keep private activities, aliases, services, receivers and
 providers explicitly unexported. Review external Intent values, URI grants,
 deep links and sensitive actions at their actual authorization boundary.
 
+Route quick actions from app shortcuts, Quick Settings tiles and widgets through
+the unexported `AppEntryActivity`. Keep its task affinity empty because static
+shortcuts clear their target task. Pass validated requests through the process
+inbox and launch `MainActivity` without the action or its extras. Bind any mutable
+widget row template to the specific action it may invoke.
+
 The source-manifest audit in `.github/scripts/checks/android_launcher.py`
 recognizes only the app's reviewed `.MainActivity` (single MAIN/LAUNCHER
 filter), `.ConnectorAuthorizationCallbackActivity` (strictly

@@ -4,8 +4,6 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.SessionRoot
 import ai.okou.android.auth.SessionStage
 import ai.okou.android.auth.WorkspaceSessionFactory
-import ai.okou.android.entry.clearAppEntryExtras
-import ai.okou.android.entry.extractAppEntryRequest
 import ai.okou.android.preferences.applyApplicationLocale
 import ai.okou.android.preferences.resetApplicationLocale
 import ai.okou.android.preferences.toUiColorPalette
@@ -20,6 +18,7 @@ import ai.okou.android.state.SavedStatePolicy
 import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -125,10 +124,8 @@ class MainActivity : AppCompatActivity() {
         if (savedInstanceState == null) {
             openDesignSystemCatalogIfRequested(intent)
             ingestNotificationTap(intent)
-            ingestAppEntry(intent)
         } else {
             clearNotificationDestinationExtras(intent)
-            clearAppEntryExtras(intent)
         }
         val authentication = session
         (application as OkouApplication).observeUpdateChecks(lifecycle)
@@ -267,7 +264,6 @@ class MainActivity : AppCompatActivity() {
         if (ingestNotificationTap(intent)) {
             (application as OkouApplication).notificationReconciler.requestReconcile(0L)
         }
-        ingestAppEntry(intent)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -309,18 +305,6 @@ class MainActivity : AppCompatActivity() {
             appEntries.clear()
             incomingShares.clear()
             notificationTaps.submit(destination)
-            return true
-        }
-        return false
-    }
-
-    private fun ingestAppEntry(intent: Intent?): Boolean {
-        val request = extractAppEntryRequest(intent)
-        clearAppEntryExtras(intent)
-        if (request != null) {
-            notificationTaps.clear()
-            incomingShares.clear()
-            appEntries.submit(request)
             return true
         }
         return false
@@ -430,6 +414,14 @@ class MainActivity : AppCompatActivity() {
         )
     }
 }
+
+internal fun buildMainActivityIntent(context: Context): Intent =
+    Intent(context, MainActivity::class.java)
+        .addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP,
+        )
 
 private fun Activity.isDuplicateLauncherLaunch(): Boolean {
     val currentIntent = intent ?: return false
