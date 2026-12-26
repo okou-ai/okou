@@ -203,11 +203,12 @@ internal fun BrowserActionButtons(
     val focus = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
     var checkRequested by remember(request) { mutableStateOf(false) }
-    // A tap can finish in keyboard mode. Don't take focus from another control in the sheet.
-    val keepFocus = remember(showCheck) { focused || (checkRequested && !sheetFocused) }
+    // Capture the handoff before Check detaches. A queued refresh can keep Continue disabled.
+    val returnRequested = remember(showCheck) { focused || checkRequested }
+    val focusElsewhere = sheetFocused && !focused
     if (checkRequested && entry.operation == null) SideEffect { checkRequested = false }
     LaunchedWhenInteractive(showCheck, enabled = enabled) {
-        if (keepFocus) focus.restoreFocusIfKeyboard(input)
+        if (returnRequested && !focusElsewhere) focus.restoreFocusIfKeyboard(input)
     }
     ConversationApprovalActions {
         // Keep focus while checking, but give Continue its own focus target.

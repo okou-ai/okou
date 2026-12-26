@@ -33,6 +33,8 @@ class BrowserActionFocusTest {
     private var mode by mutableStateOf(InputMode.Touch)
     private val input = testInputModeManager({ mode })
     private var response by mutableStateOf(CompletableDeferred<BrowserUserAction>())
+    private val refresh = CompletableDeferred<BrowserUserAction>()
+    private lateinit var currentModel: BrowserUserActionModel
 
     @Test
     fun checkedActionReturnsToContinueUsingModeWhenTheResponseArrives() = withActions {
@@ -91,6 +93,39 @@ class BrowserActionFocusTest {
         compose.onNodeWithText("Continue").assertIsFocused()
     }
 
+    @Test
+    fun queuedRefreshReturnsToContinueWhenItBecomesEnabled() = withActions {
+        showContinueDuringRefresh()
+        finishRefresh()
+        compose.onNodeWithText("Continue").assertIsEnabled().assertIsFocused()
+    }
+
+    @Test
+    fun queuedRefreshRespectsNavigationToCloseWhileContinueIsDisabled() = withActions {
+        showContinueDuringRefresh()
+        compose.runOnIdle { mode = InputMode.Keyboard }
+        val close = compose.onNodeWithText("Close")
+        close.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        finishRefresh()
+        compose.onNodeWithText("Continue").assertIsEnabled().assertIsNotFocused()
+        close.assertIsFocused()
+    }
+
+    private fun showContinueDuringRefresh() {
+        compose.onNodeWithText("Check status").performClick()
+        compose.onNodeWithText("Checking…").assertIsNotEnabled()
+        compose.runOnIdle { currentModel.onChatChanges(ChatChanges(resync = true)) }
+        completeCheck(InputMode.Touch)
+        compose.onNodeWithText("Continue").assertIsNotEnabled().assertIsNotFocused()
+    }
+
+    private fun finishRefresh() {
+        compose.runOnIdle {
+            mode = InputMode.Keyboard
+            refresh.complete(browserInputResponse(state = ActionState.SUCCEEDED))
+        }
+    }
+
     private fun startKeyboardCheck() {
         compose.runOnIdle { mode = InputMode.Keyboard }
         compose
@@ -136,18 +171,20 @@ class BrowserActionFocusTest {
         val model = remember {
             val service =
                 object : BrowserUserActionService by api.service {
-                    var initial = true
+                    var reads = 0
 
                     override suspend fun read(
                         request: BrowserUserActionRequest,
-                    ): BrowserUserAction {
-                        if (!initial) return result.await()
-                        initial = false
-                        return browserInputResponse(state = ActionState.APPLYING)
-                    }
+                    ): BrowserUserAction =
+                        when (reads++) {
+                            0 -> browserInputResponse(state = ActionState.APPLYING)
+                            1 -> result.await()
+                            else -> refresh.await()
+                        }
                 }
             BrowserUserActionModel(service, api.continuation, {}, { throw it }, scope)
         }
+        SideEffect { currentModel = model }
         model.activeEntry(browserInputRequest)?.let { entry ->
             BrowserActionButtons(entry, model, sheetFocused, close = {})
         }
