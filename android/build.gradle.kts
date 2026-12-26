@@ -83,9 +83,22 @@ subprojects {
     }
 }
 
-// Share pure compilation, per-module lint analysis, and R8 optimization. Each CI job runs its own
-// reports, tests and packaging.
+// Share pure compilation, per-module lint analysis, R8 optimization, and stable Debug dex/desugar
+// intermediates. Each CI job runs its own reports, tests and packaging.
 if (providers.environmentVariable("OKOU_ANDROID_CI_BUILD_CACHE").isPresent) {
+    val ciCacheableDebugDexTasks =
+        setOf(
+            "mergeExtDexDebug",
+            "mergeExtDexDebugAndroidTest",
+            "mergeLibDexDebug",
+            "mergeLibDexDebugAndroidTest",
+            "dexBuilderDebug",
+            "dexBuilderDebugAndroidTest",
+            "desugarDebugFileDependencies",
+            "desugarDebugAndroidTestFileDependencies",
+            "generateDebugGlobalSynthetics",
+            "generateDebugAndroidTestGlobalSynthetics",
+        )
     allprojects {
         tasks.configureEach {
             if (
@@ -93,7 +106,8 @@ if (providers.environmentVariable("OKOU_ANDROID_CI_BUILD_CACHE").isPresent) {
                     this !is JavaCompile &&
                     !name.startsWith("ksp") &&
                     !name.startsWith("lintAnalyze") &&
-                    !(name.startsWith("minify") && name.endsWith("WithR8"))
+                    !(name.startsWith("minify") && name.endsWith("WithR8")) &&
+                    name !in ciCacheableDebugDexTasks
             ) {
                 outputs.doNotCacheIf("Run verification and packaging on each runner") { true }
             }

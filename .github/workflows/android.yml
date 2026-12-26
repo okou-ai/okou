@@ -42,6 +42,8 @@ jobs:
             steps.target.outputs.android == 'false' &&
             steps.changes.outputs.needed == 'true' &&
             (vars.CI_BYPASS_ANDROID_TEST == 'true' || vars.CI_BYPASS_ANDROID_TEST == '1') }}
+      node-r2-hit: ${{ steps.node-r2.outputs.r2-hit == 'true' }}
+      node-inputs: ${{ steps.node-r2.outputs.inputs }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -84,6 +86,57 @@ jobs:
           MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
           PUSH_BEFORE_SHA: ${{ github.event.before }}
         run: bash android/scripts/ci-changed.sh >> "$GITHUB_OUTPUT"
+      - name: Checkout native inputs for R2 probe
+        if: >-
+          steps.changes.outputs.needed == 'true' &&
+          !(github.event_name == 'merge_group' && steps.release.outputs.skip == 'false' &&
+            steps.target.outputs.android == 'false' &&
+            (vars.CI_BYPASS_ANDROID_TEST == 'true' || vars.CI_BYPASS_ANDROID_TEST == '1')) &&
+          github.actor != 'dependabot[bot]' &&
+          (github.event_name != 'pull_request' ||
+          (github.event.pull_request.user.login != 'dependabot[bot]' &&
+          github.event.pull_request.head.repo.full_name == github.repository))
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /rust-toolchain.toml
+            /.cargo/**
+            /.github/scripts/r2_cache_core.py
+            /android/ndk-version.txt
+            /android/scripts/build-node.py
+            /android/scripts/node-r2-cache.py
+            /crates/.cargo/**
+            /crates/Cargo.toml
+            /crates/Cargo.lock
+            /crates/**/Cargo.toml
+            /crates/okou-node-android/**
+            /crates/okou-node/src/**
+            /crates/okou-node/build.rs
+            /crates/okou-node/Cargo.toml
+            /crates/ably-subscriber/src/**
+            /crates/ably-subscriber/build.rs
+            /crates/ably-subscriber/Cargo.toml
+          persist-credentials: false
+      - name: Probe prebuilt native libraries in R2
+        id: node-r2
+        if: >-
+          steps.changes.outputs.needed == 'true' &&
+          !(github.event_name == 'merge_group' && steps.release.outputs.skip == 'false' &&
+            steps.target.outputs.android == 'false' &&
+            (vars.CI_BYPASS_ANDROID_TEST == 'true' || vars.CI_BYPASS_ANDROID_TEST == '1')) &&
+          github.actor != 'dependabot[bot]' &&
+          (github.event_name != 'pull_request' ||
+          (github.event.pull_request.user.login != 'dependabot[bot]' &&
+          github.event.pull_request.head.repo.full_name == github.repository))
+        env:
+          R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          # Keep this hashFiles(...) expression identical to .github/workflows/android-node.yml.
+          SOURCES: ${{ hashFiles('rust-toolchain.toml', '.cargo/**', 'crates/.cargo/**', 'crates/Cargo.toml', 'crates/okou-node-android/**', 'crates/okou-node/src/**', 'crates/okou-node/build.rs', 'crates/okou-node/Cargo.toml', 'crates/ably-subscriber/src/**', 'crates/ably-subscriber/Cargo.toml', 'crates/ably-subscriber/build.rs', 'android/ndk-version.txt', 'android/scripts/build-node.py') }}
+        run: python3 -I android/scripts/node-r2-cache.py probe
 
   app-jvm-tests:
     needs: detect
@@ -363,7 +416,10 @@ jobs:
 
   node:
     needs: detect
-    if: needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true'
+    if: >-
+      needs.detect.outputs.needed == 'true' &&
+      needs.detect.outputs.bypass-android-test != 'true' &&
+      needs.detect.outputs.node-r2-hit != 'true'
     uses: ./.github/workflows/android-node.yml
     with:
       source_sha: ${{ github.sha }}
@@ -373,7 +429,13 @@ jobs:
 
   instrumentation:
     needs: [detect, node]
-    if: needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true'
+    if: >-
+      !cancelled() &&
+      needs.detect.result == 'success' &&
+      needs.detect.outputs.needed == 'true' &&
+      needs.detect.outputs.bypass-android-test != 'true' &&
+      (needs.node.result == 'success' ||
+        (needs.node.result == 'skipped' && needs.detect.outputs.node-r2-hit == 'true'))
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     outputs:
@@ -429,11 +491,28 @@ jobs:
           test -r /dev/kvm && test -w /dev/kvm
       - &node-jni
         name: Fetch native libraries built for this run
+        if: needs.node.result == 'success'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: node-jni-*
           merge-multiple: true
           path: ${{ runner.temp }}/node-jni
+      - &node-jni-r2
+        name: Restore prebuilt native libraries from R2
+        if: >-
+          needs.node.result == 'skipped' &&
+          needs.detect.outputs.node-r2-hit == 'true' &&
+          github.actor != 'dependabot[bot]' &&
+          (github.event_name != 'pull_request' ||
+          (github.event.pull_request.user.login != 'dependabot[bot]' &&
+          github.event.pull_request.head.repo.full_name == github.repository))
+        env:
+          R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          NODE_INPUTS: ${{ needs.detect.outputs.node-inputs }}
+        run: python3 -I android/scripts/node-r2-cache.py restore "$RUNNER_TEMP/node-jni"
       - name: Run Debug device test shard
         id: device-test
         timeout-minutes: 20
@@ -489,7 +568,13 @@ jobs:
 
   release-smoke-apk:
     needs: [detect, node]
-    if: needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true'
+    if: >-
+      !cancelled() &&
+      needs.detect.result == 'success' &&
+      needs.detect.outputs.needed == 'true' &&
+      needs.detect.outputs.bypass-android-test != 'true' &&
+      (needs.node.result == 'success' ||
+        (needs.node.result == 'skipped' && needs.detect.outputs.node-r2-hit == 'true'))
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     outputs:
@@ -534,6 +619,7 @@ jobs:
           sudo chown "$(id -u):$(id -g)" /dev/kvm
           test -r /dev/kvm && test -w /dev/kvm
       - *node-jni
+      - *node-jni-r2
       - name: Smoke-test the optimized Release APK
         id: release-smoke
         timeout-minutes: 20
@@ -592,7 +678,13 @@ jobs:
 
   release-smoke-aab:
     needs: [detect, node]
-    if: needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true'
+    if: >-
+      !cancelled() &&
+      needs.detect.result == 'success' &&
+      needs.detect.outputs.needed == 'true' &&
+      needs.detect.outputs.bypass-android-test != 'true' &&
+      (needs.node.result == 'success' ||
+        (needs.node.result == 'skipped' && needs.detect.outputs.node-r2-hit == 'true'))
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     outputs:
@@ -609,6 +701,7 @@ jobs:
       - *android-sdk
       - *android-kvm
       - *node-jni
+      - *node-jni-r2
       - name: Smoke-test the optimized Play AAB
         id: release-smoke
         timeout-minutes: 20
@@ -850,6 +943,8 @@ jobs:
           ANDROID_RELEASE: ${{ needs.detect.outputs.android-release }}
           NEEDED: ${{ needs.detect.outputs.needed }}
           BYPASS_ANDROID_TEST: ${{ needs.detect.outputs.bypass-android-test }}
+          NODE_R2_HIT: ${{ needs.detect.outputs.node-r2-hit }}
+          NODE_INPUTS: ${{ needs.detect.outputs.node-inputs }}
           MODULE_TESTS: ${{ needs.module-tests.result }}
           FEATURE_TESTS: ${{ needs.feature-tests.result }}
           LINT: ${{ needs.lint.result }}
@@ -871,13 +966,17 @@ jobs:
             echo '::error::Missing or invalid Android queue target'
             exit 1
           fi
+          if [ "$NODE_R2_HIT" != true ] && [ "$NODE_R2_HIT" != false ]; then
+            echo "::error::Missing or invalid Android native R2 hit selection: $NODE_R2_HIT"
+            exit 1
+          fi
           if [ "$ANDROID_RELEASE" = true ]; then
             if [ "$EVENT_NAME:$NEEDED:$BYPASS_ANDROID_TEST" != merge_group:true:false ]; then
               echo '::error::An Android release requires all Android checks in the merge queue.'
               exit 1
             fi
           elif [ "$IS_RELEASE" = true ]; then
-            if [ -n "$NEEDED" ] || [ "$BYPASS_ANDROID_TEST" != false ]; then
+            if [ -n "$NEEDED" ] || [ "$BYPASS_ANDROID_TEST" != false ] || [ "$NODE_R2_HIT" != false ]; then
               echo '::error::Unexpected selection for a skipped release-please event.'
               exit 1
             fi
@@ -889,8 +988,8 @@ jobs:
             exit 1
           fi
           if [ "$BYPASS_ANDROID_TEST" = true ]; then
-            if [ "$EVENT_NAME" != merge_group ] || [ "$NEEDED" != true ]; then
-              echo "::error::Invalid Android test bypass: event=$EVENT_NAME, needed=$NEEDED"
+            if [ "$EVENT_NAME" != merge_group ] || [ "$NEEDED" != true ] || [ "$NODE_R2_HIT" != false ]; then
+              echo "::error::Invalid Android test bypass: event=$EVENT_NAME, needed=$NEEDED, node-r2-hit=$NODE_R2_HIT"
               exit 1
             fi
             case "$MODULE_TESTS:$FEATURE_TESTS:$LINT:$APP_JVM_TESTS:$NODE:$INSTRUMENTATION:$RELEASE_SMOKE_APK:$RELEASE_SMOKE_AAB" in
@@ -903,15 +1002,28 @@ jobs:
                 ;;
             esac
           else
-            case "$NEEDED:$MODULE_TESTS:$FEATURE_TESTS:$LINT:$APP_JVM_TESTS:$NODE:$INSTRUMENTATION:$RELEASE_SMOKE_APK:$RELEASE_SMOKE_AAB" in
-              true:success:success:success:success:success:success:success:success)
+            case "$NEEDED:$NODE_R2_HIT:$MODULE_TESTS:$FEATURE_TESTS:$LINT:$APP_JVM_TESTS:$NODE:$INSTRUMENTATION:$RELEASE_SMOKE_APK:$RELEASE_SMOKE_AAB" in
+              true:false:success:success:success:success:success:success:success:success)
                 echo 'All Android jobs succeeded.'
                 ;;
-              false:skipped:skipped:skipped:skipped:skipped:skipped:skipped:skipped)
+              true:true:success:success:success:success:skipped:success:success:success)
+                case "$NODE_INPUTS" in
+                  *[!0-9a-f]* | '')
+                    echo "::error::Missing or invalid Android native R2 inputs digest: $NODE_INPUTS"
+                    exit 1
+                    ;;
+                esac
+                if [ "${#NODE_INPUTS}" -ne 64 ]; then
+                  echo "::error::Invalid Android native R2 inputs digest length: ${#NODE_INPUTS}"
+                  exit 1
+                fi
+                echo 'All Android jobs succeeded (prebuilt native libraries restored directly from R2).'
+                ;;
+              false:false:skipped:skipped:skipped:skipped:skipped:skipped:skipped:skipped)
                 echo 'Android checks were not needed for these changes.'
                 ;;
               *)
-                echo "::error::Unexpected Android CI results: needed=$NEEDED, module-tests=$MODULE_TESTS, feature-tests=$FEATURE_TESTS, lint=$LINT, app-jvm-tests=$APP_JVM_TESTS, node=$NODE, instrumentation=$INSTRUMENTATION, release-smoke-apk=$RELEASE_SMOKE_APK, release-smoke-aab=$RELEASE_SMOKE_AAB"
+                echo "::error::Unexpected Android CI results: needed=$NEEDED, node-r2-hit=$NODE_R2_HIT, module-tests=$MODULE_TESTS, feature-tests=$FEATURE_TESTS, lint=$LINT, app-jvm-tests=$APP_JVM_TESTS, node=$NODE, instrumentation=$INSTRUMENTATION, release-smoke-apk=$RELEASE_SMOKE_APK, release-smoke-aab=$RELEASE_SMOKE_AAB"
                 exit 1
                 ;;
             esac
