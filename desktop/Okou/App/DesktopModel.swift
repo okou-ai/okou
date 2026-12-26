@@ -76,7 +76,6 @@ final class DesktopModel: ObservableObject {
       support: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0])
   }
   @Published var antigravityAvailable = false
-  @Published var localCodingAgentsAvailable = false
   @Published var subscriptionSyncing = false
   @Published var subscriptionSyncMessage: String?
   @Published var subscriptionSyncError: String?
@@ -243,7 +242,6 @@ final class DesktopModel: ObservableObject {
         self.organizationID = state.identity?.organizationId
         self.organization = state.organizationName
         self.antigravityAvailable = state.antigravityAvailable
-        self.localCodingAgentsAvailable = state.localCodingAgentsAvailable
         self.configureChrome(available: state.chromeAvailable && state.signedIn)
         self.error = state.error
         if identityChanged || !state.antigravityAvailable {

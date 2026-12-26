@@ -224,9 +224,6 @@ const inventory: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   "src/signals/patch-preview.ts": {
     "Promise.allSettled([parsePatch(patch)])": 1,
   },
-  "src/signals/projects/project-local-agent.ts": {
-    'Promise.allSettled([\n    nodeTunnelFetch(session, "svc:local-agent", {\n      method: "GET",\n      path,\n      headers: { Accept: "text/event-stream" },\n      signal,\n    }),\n  ])': 1,
-  },
   "src/signals/projects/projects.ts": {
     "Promise.allSettled(previous ? [previous] : [])": 1,
   },

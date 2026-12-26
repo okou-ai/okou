@@ -1178,7 +1178,6 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     XCTAssertEqual(
       registered["supportedCapabilities"],
       .strings([
-        "node.local-agent.v1",
         "node.resources.v1",
         "node.service.v1",
         "node.terminal.v1",

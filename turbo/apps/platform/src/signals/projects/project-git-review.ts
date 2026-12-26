@@ -1,11 +1,10 @@
 import { panelSearchParams$, replacePanelParams$ } from "../route.ts";
 
 import { fetchNodeJson } from "../node-tunnel-transport.ts";
-import type { PanelTunnel } from "./project-local-agent.ts";
 import {
-  explicitLocalTab$,
   gitPanelReader$,
   type GitStatus,
+  type PanelTunnel,
 } from "./project-git.ts";
 
 import { command, computed, state } from "ccstate";
@@ -39,10 +38,6 @@ export const gitSelection$ = computed((get): FileChoice | null => {
   return { file, kind, raw: params.get("pnl_gitView") === "file" };
 });
 
-export const hasGitSelection$ = computed((get) => {
-  return get(gitSelection$) !== null;
-});
-
 // The command owns cancellation. Only a rendered detail reads the file.
 const resetFile$ = resetSignal();
 const openFileReader$ = createDemandReader(
@@ -57,7 +52,6 @@ const readFile$ = state<ReturnType<typeof openFileReader$.write> | null>(null);
 export const syncGitDetail$ = command(({ get, set }, parent: AbortSignal) => {
   if (
     get(panelSearchParams$).get("pnl_type") !== "local" ||
-    get(explicitLocalTab$) === "agents" ||
     !get(gitSelection$)
   ) {
     set(resetFile$);

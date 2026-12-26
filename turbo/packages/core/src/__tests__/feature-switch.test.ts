@@ -18,7 +18,6 @@ describe("FeatureSwitchKey", () => {
     expect(FeatureSwitchKey.TestOauthConnector).toBe("_testOauthConnector");
     expect(FeatureSwitchKey.DesktopComputers).toBe("desktopComputers");
     expect(FeatureSwitchKey.OkouChromeExtension).toBe("okouChromeExtension");
-    expect(FeatureSwitchKey.LocalCodingAgents).toBe("localCodingAgents");
   });
 });
 
@@ -30,7 +29,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.GoogleOAuthRemediation,
     FeatureSwitchKey.AuditPermissionSearch,
     FeatureSwitchKey.ChatForms,
-    FeatureSwitchKey.LocalCodingAgents,
     FeatureSwitchKey.ChatMediaGallery,
     FeatureSwitchKey.ChatRunActivity,
     FeatureSwitchKey.UsageSubscriptionTokens,
@@ -298,9 +296,6 @@ describe("getFeatureSwitchMetadata", () => {
     );
     expect(metadata[FeatureSwitchKey.ProjectGitStatus].rolloutStage).toBe(
       "released",
-    );
-    expect(metadata[FeatureSwitchKey.LocalCodingAgents].rolloutStage).toBe(
-      "beta",
     );
     expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.SessionRestore].rolloutStage).toBe("beta");

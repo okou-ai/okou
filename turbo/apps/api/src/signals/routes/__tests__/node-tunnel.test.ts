@@ -1385,170 +1385,49 @@ describe("node tunnel routes", () => {
     ).toStrictEqual(entitledScopes);
   });
 
-  it("gates svc:local-agent on node.local-agent.v1 without breaking older nodes", async () => {
+  it("strips retired svc:local-agent from mixed control tickets and rejects standalone requests", async () => {
     setupOkouRelayEnv();
     const owner = member();
     await publicPlanLifecycle(context, owner).update("active");
     const hosts = createComputerUseBddApi(context);
-    const oldInstall = randomUUID();
-    const newInstall = randomUUID();
-    const oldHost = await hosts.startComputerUseHost(owner, {
-      installationId: oldInstall,
-      supportedCapabilities: serviceCapabilities(),
-      irohTransport: makeIrohTransport(oldInstall).transport,
-    });
-    const newHost = await hosts.startComputerUseHost(owner, {
-      installationId: newInstall,
-      supportedCapabilities: serviceCapabilities("node.local-agent.v1"),
-      irohTransport: makeIrohTransport(newInstall).transport,
-    });
-    context.mocks.ably.presenceGet.mockResolvedValue({
-      items: [{ clientId: owner.userId }],
-    });
-    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
-
-    const newTicket = await accept(
-      nodeTunnelApi.connectV3({
-        headers,
-        query: { service: "control" },
-        body: {
-          connectionId: newHost.hostId,
-          services: ["svc:meta", "svc:fs", "svc:resources", "svc:local-agent"],
-        },
-      }),
-      [200],
-    );
-    expect(decodeSegment(newTicket.body.ticket.split(".")[1])).toMatchObject({
-      operations: expect.arrayContaining(["fs", "local-agent"]),
-    });
-
-    // Older nodes omit local-agent from mixed browser tickets instead of rejecting the session.
-    const oldMixed = await accept(
-      nodeTunnelApi.connectV3({
-        headers,
-        query: { service: "control" },
-        body: {
-          connectionId: oldHost.hostId,
-          services: ["svc:meta", "svc:fs", "svc:resources", "svc:local-agent"],
-        },
-      }),
-      [200],
-    );
-    const oldPayload = decodeSegment(oldMixed.body.ticket.split(".")[1]) as {
-      operations: string[];
-    };
-    expect(oldPayload.operations).toContain("fs");
-    expect(oldPayload.operations).not.toContain("local-agent");
-
-    // Requesting svc:local-agent alone on an older node reports unsupported.
-    await accept(
-      nodeTunnelApi.connectV3({
-        headers,
-        query: { service: "control" },
-        body: {
-          connectionId: oldHost.hostId,
-          services: ["svc:local-agent"],
-        },
-      }),
-      [409],
-    );
-  });
-
-  it("requires exec permission (not fs) for agent tokens requesting svc:local-agent", async () => {
-    setupOkouRelayEnv();
-    const owner = member();
-    const chat = await publicChatActor(context, {
-      actor: owner,
-      tier: "team",
-      skipPersonalModel: true,
-    });
-    await chat.requestSendEvent(
-      owner,
-      {
-        prompt: "Check local agents",
-        model: null,
-        clientEventId: randomUUID(),
-      },
-      [201],
-    );
-    const execution = await createRunsApi(context).nextReceivedExecution(
-      chat.runnerGroup,
-    );
-    chat.rememberExecution(execution.runId, execution.sandboxToken);
-    const agentHeaders = {
-      authorization: "Bearer " + okouTokenFromExecution(execution),
-    };
-    const hosts = createComputerUseBddApi(context);
     const install = randomUUID();
     const host = await hosts.startComputerUseHost(owner, {
       installationId: install,
-      supportedCapabilities: serviceCapabilities("node.local-agent.v1"),
+      supportedCapabilities: serviceCapabilities(),
       irohTransport: makeIrohTransport(install).transport,
     });
     context.mocks.ably.presenceGet.mockResolvedValue({
       items: [{ clientId: owner.userId }],
     });
-
-    // Granting fs alone does not grant Control: svc:local-agent is denied.
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
-    await accept(
-      remoteDevicesApi.setServiceAccess({
-        headers,
-        params: { deviceId: host.hostId },
-        body: { service: "fs", action: "allow", expiresIn: "1h" },
-      }),
-      [204],
-    );
-    const fsOnlyDenied = await accept(
-      nodeTunnelApi.connectV3({
-        headers: agentHeaders,
-        query: { service: "control" },
-        body: { connectionId: host.hostId, services: ["svc:local-agent"] },
-      }),
-      [403],
-    );
-    expect(fsOnlyDenied.body.error.code).toBe("REMOTE_DEVICE_ACCESS_REQUIRED");
 
-    // Grant Control access: svc:local-agent is now authorized.
-    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
-    await accept(
-      remoteDevicesApi.setServiceAccess({
-        headers,
-        params: { deviceId: host.hostId },
-        body: { service: "control", action: "allow", expiresIn: "1h" },
-      }),
-      [204],
-    );
-    const execTicket = await accept(
+    const mixed = await accept(
       nodeTunnelApi.connectV3({
-        headers: agentHeaders,
+        headers,
         query: { service: "control" },
-        body: { connectionId: host.hostId, services: ["svc:local-agent"] },
+        body: {
+          connectionId: host.hostId,
+          services: ["svc:meta", "svc:fs", "svc:resources", "svc:local-agent"],
+        },
       }),
       [200],
     );
-    expect(decodeSegment(execTicket.body.ticket.split(".")[1])).toMatchObject({
-      operations: expect.arrayContaining(["local-agent"]),
-    });
+    const payload = decodeSegment(mixed.body.ticket.split(".")[1]) as {
+      operations: string[];
+    };
+    expect(payload.operations).toContain("fs");
+    expect(payload.operations).not.toContain("local-agent");
 
-    // Revoking exec immediately blocks svc:local-agent even while fs remains allowed.
-    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
     await accept(
-      remoteDevicesApi.setServiceAccess({
-        headers,
-        params: { deviceId: host.hostId },
-        body: { service: "exec", action: "deny" },
-      }),
-      [204],
-    );
-    const execRevoked = await accept(
       nodeTunnelApi.connectV3({
-        headers: agentHeaders,
+        headers,
         query: { service: "control" },
-        body: { connectionId: host.hostId, services: ["svc:local-agent"] },
+        body: {
+          connectionId: host.hostId,
+          services: ["svc:local-agent"],
+        },
       }),
-      [403],
+      [409],
     );
-    expect(execRevoked.body.error.code).toBe("REMOTE_DEVICE_ACCESS_REQUIRED");
   });
 });

@@ -1,13 +1,11 @@
-import {
-  panelSearchParams$,
-  replacePanelParams$,
-  syncRoutePanel$,
-} from "../route.ts";
+import { panelSearchParams$, syncRoutePanel$ } from "../route.ts";
 import { command, computed, state, type Computed } from "ccstate";
 import { animationFrame } from "signal-timers";
 import { array, number, object, string, type infer as Infer } from "zod";
 import type { Project } from "@okouai/api-contracts/validators/projects";
+import type { NodeTunnelSession } from "@okouai/core/node-tunnel/session";
 import {
+  ControlRefused,
   requestNodeFs$,
   tryAcquireDedicatedControl$,
   fetchNodeJson,
@@ -21,14 +19,19 @@ import {
   resetSignal,
   setLoop,
 } from "../utils.ts";
-import { localCodingAgents$ } from "../external/feature-switch.ts";
-import {
-  bindLocalAgentWorkspace$,
-  createLocalAgentPanel,
-  isHostUnsupported,
-  syncLocalAgentSummaryConnections$,
-  type PanelTunnel,
-} from "./project-local-agent.ts";
+
+export interface PanelTunnel {
+  readonly session: NodeTunnelSession;
+  readonly ensureFresh: () => Promise<void>;
+}
+
+function isHostUnsupported(error: unknown): boolean {
+  return (
+    error instanceof ControlRefused &&
+    error.response.status === 409 &&
+    error.response.body.error.code === "HOST_UNSUPPORTED"
+  );
+}
 
 const headSchema = object({
   branch: string().nullable(),
@@ -162,8 +165,8 @@ async function readPanelStatus(
 }
 
 // SignalsObject factory derived from panelFolder$ via computed: owns one
-// dedicated Control tunnel shared by Git status, file diffs, and svc:local-agent.
-function createLocalPanelSignals(folder: Folder, localAgentsEnabled: boolean) {
+// dedicated Control tunnel shared by Git status and file diffs.
+function createLocalPanelSignals(folder: Folder) {
   const { revision$, reload$ } = createRevision();
   const tunnelState$ = state<PanelTunnel | null>(null);
   const tunnelPhase$ = state<TunnelPhase>("connecting");
@@ -174,7 +177,6 @@ function createLocalPanelSignals(folder: Folder, localAgentsEnabled: boolean) {
   const tunnel$ = computed((get) => {
     return get(tunnelState$);
   });
-  const localAgent = createLocalAgentPanel(folder.path);
 
   const runTunnelRound$ = command(
     async ({ set }, signal: AbortSignal): Promise<boolean> => {
@@ -188,15 +190,9 @@ function createLocalPanelSignals(folder: Folder, localAgentsEnabled: boolean) {
         set(tunnelState$, null);
         if (isHostUnsupported(acquired.error)) {
           set(tunnelPhase$, "unsupported");
-          if (localAgentsEnabled) {
-            set(localAgent.markUnsupported$);
-          }
           return true;
         }
         set(tunnelPhase$, "offline");
-        if (localAgentsEnabled) {
-          set(localAgent.markOffline$);
-        }
         return false;
       }
       const { lease } = acquired;
@@ -208,18 +204,12 @@ function createLocalPanelSignals(folder: Folder, localAgentsEnabled: boolean) {
       };
       set(tunnelState$, tunnel);
       set(tunnelPhase$, "connected");
-      if (localAgentsEnabled) {
-        set(localAgent.streamOnTunnel$, tunnel, lease.signal);
-      }
       await waitForSignal(lease.signal, signal).finally(() => {
         lease.release();
       });
       signal.throwIfAborted();
       set(tunnelState$, null);
       set(tunnelPhase$, "offline");
-      if (localAgentsEnabled) {
-        set(localAgent.markOffline$);
-      }
       return false;
     },
   );
@@ -235,22 +225,8 @@ function createLocalPanelSignals(folder: Folder, localAgentsEnabled: boolean) {
     );
   });
 
-  const firstStatus$ = computed(
-    async (get): Promise<GitStatus | GitStatusError> => {
-      return await readPanelStatus(
-        get(tunnelPhase$),
-        get(tunnelState$),
-        get(statusReaderState$),
-        folder,
-      );
-    },
-  );
-
   const status$ = computed(async (get): Promise<GitStatus | GitStatusError> => {
-    const revision = get(revision$);
-    if (revision === 0) {
-      return await get(firstStatus$);
-    }
+    get(revision$);
     return await readPanelStatus(
       get(tunnelPhase$),
       get(tunnelState$),
@@ -259,31 +235,11 @@ function createLocalPanelSignals(folder: Folder, localAgentsEnabled: boolean) {
     );
   });
 
-  const initialTab$ = computed(async (get): Promise<LocalPanelTab> => {
-    if (!localAgentsEnabled) {
-      return "changes";
-    }
-    const status = await get(firstStatus$);
-    const clean =
-      status === "notRepository" ||
-      (typeof status === "object" && status.count === 0);
-    if (!clean) {
-      return "changes";
-    }
-    const hasAgents = get(localAgent.firstAgentHasSessions$);
-    if (hasAgents === null) {
-      return await NEVER_RESOLVED_PROMISE;
-    }
-    return hasAgents ? "agents" : "changes";
-  });
-
   return {
     folder,
     tunnel$,
     status$,
     reload$,
-    initialTab$,
-    localAgent,
     start$,
   };
 }
@@ -316,9 +272,7 @@ const scheduled$ = state(false);
 const panelFolder$ = state<Folder | null>(null);
 const panelSignals$ = computed((get) => {
   const folder = get(panelFolder$);
-  return folder
-    ? createLocalPanelSignals(folder, get(localCodingAgents$))
-    : null;
+  return folder ? createLocalPanelSignals(folder) : null;
 });
 export const gitPanelReader$ = computed((get): Reader | null => {
   return get(panelSignals$);
@@ -327,25 +281,12 @@ const hasGitConsumers$ = computed((get) => {
   return get(summaries$).size > 0 || !!get(panelFolder$);
 });
 
-export type LocalPanelTab = "changes" | "agents";
-
 export const gitProjectId$ = computed((get) => {
   const params = get(panelSearchParams$);
   if (params.get("pnl_type") !== "local") {
     return null;
   }
   return params.get("pnl_projectId");
-});
-
-export const explicitLocalTab$ = computed((get): LocalPanelTab | null => {
-  const value = get(panelSearchParams$).get("pnl_localTab");
-  return value === "changes" || value === "agents" ? value : null;
-});
-
-export const selectLocalTab$ = command(({ get, set }, tab: LocalPanelTab) => {
-  const params = new URLSearchParams(get(panelSearchParams$));
-  params.set("pnl_localTab", tab);
-  set(replacePanelParams$, params);
 });
 
 const readSummary$ = command(
@@ -378,7 +319,6 @@ export const bindGitWorkspace$ = command(
     set(summaries$, new Map());
     set(scheduled$, false);
     set(boundWorkspace$, binding);
-    set(bindLocalAgentWorkspace$, bindingSignal);
     bindingSignal.addEventListener(
       "abort",
       () => {
@@ -446,15 +386,6 @@ export const syncVisibleGitFolders$ = command(({ get, set }) => {
       if (reads.length || next.size !== previous.size) {
         set(summaries$, next);
       }
-      set(
-        syncLocalAgentSummaryConnections$,
-        get(localCodingAgents$)
-          ? [...wanted.values()].map((folder) => {
-              return folder.connectionId;
-            })
-          : [],
-        signal,
-      );
       await Promise.all(reads);
     }),
     { signal },

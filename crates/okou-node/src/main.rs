@@ -131,23 +131,6 @@ enum Command {
         #[arg(long)]
         fix: bool,
     },
-    /// Inspect, install, or remove local coding agent hooks
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    Hooks {
-        #[command(subcommand)]
-        action: HooksAction,
-    },
-    /// Internal hook relay invoked by local coding agents (Claude Code, Codex, Antigravity)
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    #[command(hide = true)]
-    HookRelay {
-        /// Coding agent harness name
-        #[arg(long)]
-        harness: String,
-        /// Optional hook event name override
-        #[arg(long)]
-        event: Option<String>,
-    },
     /// Show current login, configuration, and service status
     Status {
         /// Include identifiers, configuration and service paths
@@ -156,29 +139,6 @@ enum Command {
     },
     /// Revoke this host's credential on the server and clear local configuration
     Logout,
-}
-
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-#[derive(Debug, Subcommand)]
-enum HooksAction {
-    /// Inspect local coding agent hook installation status
-    Status {
-        /// Emit status as JSON
-        #[arg(long)]
-        json: bool,
-    },
-    /// Install or update global hooks for detected coding agents
-    Install {
-        /// Emit result as JSON
-        #[arg(long)]
-        json: bool,
-    },
-    /// Remove Okou hooks from local coding agent configurations
-    Uninstall {
-        /// Emit result as JSON
-        #[arg(long)]
-        json: bool,
-    },
 }
 
 fn main() -> ExitCode {
@@ -334,23 +294,6 @@ async fn dispatch(command: Command) -> Result<ExitCode, String> {
                     ExitCode::from(2)
                 }
             });
-        }
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        Command::Hooks { action } => {
-            return run_hooks_command(action);
-        }
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        Command::HookRelay { harness, event } => {
-            let parsed = match harness.as_str() {
-                "claude" => Some(okou_node::local_agent::Harness::Claude),
-                "codex" => Some(okou_node::local_agent::Harness::Codex),
-                "antigravity" | "agy" => Some(okou_node::local_agent::Harness::Antigravity),
-                _ => None,
-            };
-            if let Some(h) = parsed {
-                okou_node::local_agent::server::run_hook_relay(h, event).await;
-            }
-            return Ok(ExitCode::SUCCESS);
         }
         Command::Status { verbose } => run_status(if verbose || !std::io::stdout().is_terminal() {
             StatusOutput::Detailed
@@ -910,81 +853,4 @@ async fn run_logout() -> Result<(), String> {
     cfg.save(&path).map_err(|err| err.to_string())?;
     println!("Cleared saved credentials in {}", path.display());
     Ok(())
-}
-
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-fn print_hooks_health(health: &okou_node::local_agent::HooksHealth) {
-    use okou_node::local_agent::HookInstallStatus;
-    for (name, status) in [
-        ("Claude Code", health.claude),
-        ("Codex CLI", health.codex),
-        ("Antigravity", health.antigravity),
-    ] {
-        let label = match status {
-            HookInstallStatus::Ready => "ready",
-            HookInstallStatus::Missing => "missing",
-            HookInstallStatus::Outdated => "outdated",
-            HookInstallStatus::CliNotFound => "not installed",
-        };
-        println!("{name:14} {label}");
-    }
-}
-
-/// Desktop shows this error to the user, so one broken config must not look like
-/// success even when the other agents were updated.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-fn fail_on_hook_problems(report: &okou_node::local_agent::hooks::HookReport) -> Result<(), String> {
-    if report.problems.is_empty() {
-        return Ok(());
-    }
-    let problems: Vec<&str> = report.problems.iter().map(|(_, p)| p.as_str()).collect();
-    Err(problems.join("\n"))
-}
-
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-fn run_hooks_command(action: HooksAction) -> Result<ExitCode, String> {
-    use okou_node::local_agent::hooks;
-
-    let home = okou_node::config::home_dir().map_err(|err| err.to_string())?;
-    match action {
-        HooksAction::Status { json } => {
-            let report = hooks::inspect_hooks(&home);
-            if json {
-                let encoded =
-                    serde_json::to_string(&report.health).map_err(|err| err.to_string())?;
-                println!("{encoded}");
-            } else {
-                print_hooks_health(&report.health);
-                for (_, problem) in &report.problems {
-                    println!("{problem}");
-                }
-            }
-        }
-        HooksAction::Install { json } => {
-            let report = hooks::install_hooks(&home);
-            fail_on_hook_problems(&report)?;
-            if json {
-                let encoded =
-                    serde_json::to_string(&report.health).map_err(|err| err.to_string())?;
-                println!("{encoded}");
-            } else {
-                for (_, note) in &report.notes {
-                    println!("{note}");
-                }
-                print_hooks_health(&report.health);
-            }
-        }
-        HooksAction::Uninstall { json } => {
-            let report = hooks::uninstall_hooks(&home);
-            fail_on_hook_problems(&report)?;
-            if json {
-                let encoded =
-                    serde_json::to_string(&report.health).map_err(|err| err.to_string())?;
-                println!("{encoded}");
-            } else {
-                print_hooks_health(&report.health);
-            }
-        }
-    }
-    Ok(ExitCode::SUCCESS)
 }

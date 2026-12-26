@@ -288,7 +288,6 @@ pub(crate) fn embedded_path(home: &Path) -> std::path::PathBuf {
 }
 
 pub async fn run(fix: bool) -> io::Result<bool> {
-    let hooks_ok = check_local_agent_hooks(fix)?;
     #[cfg(target_os = "macos")]
     {
         let embedded = embedded_path(&home_dir()?);
@@ -296,60 +295,16 @@ pub async fn run(fix: bool) -> io::Result<bool> {
             match desktop(&embedded, fix, true).await {
                 Ok(ready) => {
                     if !config_path()?.exists() && instance::status(&config_path()?)?.is_none() {
-                        return Ok(ready && hooks_ok);
+                        return Ok(ready);
                     }
-                    return Ok(standalone(fix).await? && ready && hooks_ok);
+                    return Ok(standalone(fix).await? && ready);
                 }
                 Err(err) if err.kind() == io::ErrorKind::ConnectionRefused => (),
                 Err(err) => return Err(err),
             }
         }
     }
-    Ok(standalone(fix).await? && hooks_ok)
-}
-
-fn check_local_agent_hooks(fix: bool) -> io::Result<bool> {
-    use crate::local_agent::{Harness, HookInstallStatus, hooks};
-
-    let home = home_dir()?;
-    let mut report = Report::default();
-    let hooks = if fix {
-        hooks::install_hooks(&home)
-    } else {
-        hooks::inspect_hooks(&home)
-    };
-    for (harness, note) in &hooks.notes {
-        report.line("FIXED", harness.as_str(), note);
-    }
-
-    for (harness, label, status) in [
-        (Harness::Claude, "Claude hooks", hooks.health.claude),
-        (Harness::Codex, "Codex hooks", hooks.health.codex),
-        (
-            Harness::Antigravity,
-            "Antigravity hooks",
-            hooks.health.antigravity,
-        ),
-    ] {
-        if let Some((_, problem)) = hooks.problems.iter().find(|(known, _)| *known == harness) {
-            report.issue(label, problem);
-            continue;
-        }
-        match status {
-            HookInstallStatus::Ready => report.line("OK", label, "Installed"),
-            HookInstallStatus::CliNotFound => report.line("SKIP", label, "CLI not installed"),
-            HookInstallStatus::Missing => report.issue(
-                label,
-                "Not installed. Run okou-node doctor --fix to enable Local panel status.",
-            ),
-            HookInstallStatus::Outdated => report.issue(
-                label,
-                "Outdated command path. Run okou-node doctor --fix to update.",
-            ),
-        }
-    }
-    report.print();
-    Ok(report.issues == 0)
+    standalone(fix).await
 }
 
 async fn standalone(fix: bool) -> io::Result<bool> {
