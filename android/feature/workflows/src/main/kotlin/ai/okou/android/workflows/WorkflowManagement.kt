@@ -478,7 +478,8 @@ internal fun WorkflowEditor(
     onConnectionFocusRestored: () -> Unit,
     now: () -> kotlin.time.Instant = Clock.System::now,
 ) {
-    val editor = editing.draft
+    val status = WorkflowEditStatus(state, editing)
+    val editor = status.draft
     val horizontalPadding = workspaceDetailHorizontalInset(wide)
     val activeRule = editor as? WorkflowEdit.Rule
     val schedule = activeRule?.value?.takeIf { it.trigger == EditableTrigger.Schedule }?.schedule
@@ -492,7 +493,6 @@ internal fun WorkflowEditor(
             deadline <= rememberExpiryClock(listOf(deadline), now) -> R.string.workflow_future_time
             else -> null
         }
-    val status = WorkflowEditStatus(state, editor)
     val detail = status.detail
     val available = status.available
     val file = editor as? WorkflowEdit.File

@@ -70,13 +70,19 @@ internal fun workflowPathError(
     return null
 }
 
+internal fun workflowFileByteCount(text: String): Long? =
+    text.takeIf { it.isWorkflowText() }?.utf8Size()
+
 // Metadata records UTF-8 bytes. A replacement frees its previous slot and bytes.
-internal fun WorkflowEdit.File.fitsFileLimits(files: List<WorkflowDetailFilesItem>): Boolean {
+internal fun WorkflowEditSession.File.fitsFileLimits(
+    files: List<WorkflowDetailFilesItem>,
+): Boolean {
     val bytes = byteCount ?: return false
+    val destination = draft.path
     var count = 1
     var remaining = MAX_WORKFLOW_BYTES.toLong()
     for (file in files) {
-        if (file.path == path) continue
+        if (file.path == destination) continue
         count++
         remaining -= file.size.toLong()
     }

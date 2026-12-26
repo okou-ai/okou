@@ -72,7 +72,6 @@ import ai.okou.android.feature.workflows.R
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import java.util.Locale
-import okio.utf8Size
 
 internal enum class RuleSource(
     @StringRes val label: Int,
@@ -174,13 +173,14 @@ internal fun WorkflowState.canEdit(editor: WorkflowEdit): Boolean {
 }
 
 // Both the editor and the write boundary evaluate the draft against the current detail.
-internal class WorkflowEditStatus(state: WorkflowState, draft: WorkflowEdit) {
+internal class WorkflowEditStatus(state: WorkflowState, editing: WorkflowEditSession) {
+    val draft = editing.draft
     val detail = checkNotNull(state.detail)
     private val file = draft as? WorkflowEdit.File
     private val files = detail.files.orEmpty()
     val available = !state.writing && state.canEdit(draft)
     val pathError = file?.let { workflowPathError(it.path, files) }
-    val fitsLimits = file == null || file.fitsFileLimits(files)
+    val fitsLimits = editing !is WorkflowEditSession.File || editing.fitsFileLimits(files)
     val replacement = file?.replacementIn(detail)
     val connectionRequired =
         (draft as? WorkflowEdit.Rule)?.blockingConnection(detail, state.connections)
@@ -208,8 +208,6 @@ internal sealed interface WorkflowEdit {
 
         val path
             get() = target.path
-
-        val byteCount = text.takeIf { it.isWorkflowText() }?.utf8Size()
 
         override val changed
             get() =

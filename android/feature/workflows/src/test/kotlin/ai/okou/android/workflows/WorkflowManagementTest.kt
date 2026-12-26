@@ -9,6 +9,7 @@ import ai.okou.android.api.httpError
 import ai.okou.android.feature.workflows.R
 import ai.okou.android.state.WorkflowTab
 import ai.okou.android.workflows.WorkflowFileConflict as FileConflict
+import androidx.compose.ui.text.TextRange
 import java.nio.charset.CharacterCodingException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
@@ -686,7 +687,7 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
         val reads = service.detailReads
         for (input in listOf(" notes.txt", "notes.txt ", "notes.txt\n", "note\rs.txt")) {
             checkNotNull(editing.path).edit { replace(0, length, input) }
-            val status = WorkflowEditStatus(ui, editing.draft)
+            val status = WorkflowEditStatus(ui, editing)
             assertEquals(existing, status.replacement)
             assertTrue(status.canSave)
             saveAndRun(editing.draft)
@@ -753,7 +754,7 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
         model.edit(WorkflowEdit.File(existing.path, existing.content))
         val editing = ui.editing as WorkflowEditSession.File
         fun checkChanges(expected: Boolean) {
-            val status = WorkflowEditStatus(ui, editing.draft)
+            val status = WorkflowEditStatus(ui, editing)
             assertEquals(expected, status.canSave)
             assertEquals(expected, ui.hasUnsavedEdits)
         }
@@ -800,7 +801,7 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
             reforeground()
             assertEquals(WorkflowEdit.File(file, "unsaved"), ui.editor)
             assertEquals(editable, model.canEdit(editing))
-            assertEquals(editable, WorkflowEditStatus(ui, editing.draft).canSave)
+            assertEquals(editable, WorkflowEditStatus(ui, editing).canSave)
         }
 
         for (incomplete in
@@ -833,7 +834,7 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
         assertNull(session.path)
         assertNull(session.draft.replacementIn(deleted))
         val state = WorkflowState().copy(detail = deleted)
-        assertTrue(WorkflowEditStatus(state, session.draft).canSave)
+        assertTrue(WorkflowEditStatus(state, session).canSave)
         assertFalse(session.receiveConfirmed(deleted, contentEditable = false))
     }
 
@@ -847,10 +848,10 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
         openWorkflow()
         val initialReads = service.detailReads
         val draft = WorkflowEdit.File("notes/child", "two")
-        val status = WorkflowEditStatus(ui, draft)
+        model.edit(draft)
+        val status = WorkflowEditStatus(ui, checkNotNull(ui.editing))
         assertEquals(R.string.workflow_file_path_conflict, status.pathError)
         assertFalse(status.canSave)
-        model.edit(draft)
         saveAndRun(draft)
         assertEquals(draft, ui.editor)
         assertEquals(initialReads, service.detailReads)
@@ -888,17 +889,117 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
             service.workflowUpdates.single().files?.associate { it.path to it.content },
         )
     }
+}
+
+internal class WorkflowFileValidationTest {
+    private var scans = 0
+
+    private fun measure(text: String): Long? {
+        scans++
+        return workflowFileByteCount(text)
+    }
 
     @Test
-    fun fileLimitsUseUtf8BytesAndCreditOnlyThePathBeingReplaced() {
-        val files = listOf(FileItem("notes", 3.0), FileItem("other", MAX_WORKFLOW_BYTES - 3.0))
-        val upload = WorkflowEdit.File("notes", "文")
-        assertTrue(upload.fitsFileLimits(files))
-        assertFalse(upload.copy(text = "文a").fitsFileLimits(files))
-        assertFalse(WorkflowEdit.File("new", upload.text).fitsFileLimits(files))
+    fun renamingAnUploadAndMovingTheCaretReuseTheValidatedSize() {
+        val text = "a".repeat(64 * 1024)
+        val editing = WorkflowEditSession.File(WorkflowEdit.File("", text), ::measure)
+        val state = WorkflowState().copy(detail = testWorkflowDetail(emptyFiles = true))
+        val path = checkNotNull(editing.path)
+        assertEquals(text, editing.draft.text)
+        assertEquals(0, scans)
+        repeat(24) {
+            val name = "a".repeat(it + 1) + ".txt"
+            path.edit { replace(0, length, name) }
+            assertEquals(name, editing.draft.path)
+            assertTrue(WorkflowEditStatus(state, editing).canSave)
+            editing.content.edit { selection = TextRange(it + 1) }
+            assertTrue(WorkflowEditStatus(state, editing).canSave)
+        }
+        assertEquals(text.length.toLong(), editing.byteCount)
+        assertEquals(1, scans)
+
+        editing.content.edit { replace(0, 1, "文") }
+        assertTrue(WorkflowEditStatus(state, editing).canSave)
+        assertEquals(text.length + 2L, editing.byteCount)
+        assertEquals(2, scans)
+
+        editing.content.edit { replace(0, 1, "\uD800") }
+        repeat(24) { assertFalse(WorkflowEditStatus(state, editing).canSave) }
+        assertEquals(3, scans)
+    }
+
+    @Test
+    fun confirmingAnEditOnlyRescansWhenTheServerTextChanges() {
+        val original = WorkflowDetailFileContentsItem("notes", "old")
+        val editing = WorkflowEditSession.File(WorkflowEdit.File(original), ::measure)
+        fun refresh(text: String) {
+            val detail =
+                testWorkflowDetail()
+                    .copy(
+                        files = listOf(FileItem(original.path, text.toByteArray().size.toDouble())),
+                        fileContents = listOf(original.copy(content = text)),
+                    )
+            assertTrue(editing.receiveConfirmed(detail))
+            assertFalse(editing.draft.changed)
+            assertFalse(WorkflowEditStatus(WorkflowState().copy(detail = detail), editing).canSave)
+        }
+
+        editing.content.edit { replace(0, length, "文") }
+        val typed = editing.draft
+        assertTrue(typed.changed)
+        assertEquals(3L, editing.byteCount)
+        repeat(24) { refresh("文") }
+        assertEquals(1, scans)
+
+        refresh("😀")
+        assertEquals("😀", editing.draft.text)
+        assertEquals(4L, editing.byteCount)
+        assertEquals(2, scans)
+        assertEquals("文", typed.text)
+    }
+
+    @Test
+    fun fileSaveTracksUtf8EditsAndCreditsOnlyThePathBeingReplaced() {
+        val existing = WorkflowDetailFileContentsItem("notes", "old")
+        val sibling = WorkflowDetailFileContentsItem("other", "a".repeat(MAX_WORKFLOW_BYTES - 3))
+        val detail =
+            testWorkflowDetail()
+                .copy(
+                    files =
+                        listOf(
+                            FileItem(existing.path, 3.0),
+                            FileItem(sibling.path, MAX_WORKFLOW_BYTES - 3.0),
+                        ),
+                    fileContents = listOf(existing, sibling),
+                )
+        val state = WorkflowState().copy(detail = detail)
+        val editing = WorkflowEditSession.File(WorkflowEdit.File(existing.path, "文"))
+        fun status() = WorkflowEditStatus(state, editing)
+
+        assertTrue(status().canSave)
+        assertEquals(existing, status().replacement)
+        val path = checkNotNull(editing.path)
+        path.edit { replace(0, length, "new") }
+        assertFalse(status().canSave)
+        assertNull(status().replacement)
+        path.edit { replace(0, length, existing.path) }
+        assertTrue(status().canSave)
+
+        for (invalid in listOf("文a", "\u0000", "\uD800")) {
+            editing.content.edit { replace(0, length, invalid) }
+            assertFalse(status().canSave)
+        }
+        editing.content.edit { replace(0, length, "字") }
+        assertTrue(status().canSave)
+    }
+
+    @Test
+    fun onlyAReplacementFitsAtTheFileCountLimit() {
+        val editing = WorkflowEditSession.File(WorkflowEdit.File("notes", "文"))
         val full = List(MAX_WORKFLOW_FILES) { FileItem("file-$it", 0.0) }
-        assertFalse(upload.fitsFileLimits(full))
-        assertTrue(WorkflowEdit.File("file-0", upload.text).fitsFileLimits(full))
+        assertFalse(editing.fitsFileLimits(full))
+        checkNotNull(editing.path).edit { replace(0, length, "file-0") }
+        assertTrue(editing.fitsFileLimits(full))
     }
 
     @Test
