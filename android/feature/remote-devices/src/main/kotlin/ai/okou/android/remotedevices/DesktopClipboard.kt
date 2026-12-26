@@ -146,7 +146,7 @@ internal class ClipboardExchange(private val controls: () -> Boolean) {
     /** A single reader owns the header, including while an explicit transfer waits for a reply. */
     suspend fun serve(stream: ComputerStream, onAvailable: () -> Unit = {}): Unit = coroutineScope {
         // A Linux node can advertise clipboard even when its current seat cannot provide it.
-        val hello = ByteBuffer.wrap(stream.read(5))
+        val hello = ByteBuffer.wrap(handshake { stream.read(5) })
         val initialKind = hello.get().toInt()
         require(hello.int == 0)
         if (initialKind == 12) return@coroutineScope
