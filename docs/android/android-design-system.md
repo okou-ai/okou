@@ -144,7 +144,9 @@ roles and constructs the Material `ColorScheme`:
 - Use `onPrimaryAction` for glyphs on a filled action (3:1) and `primaryActionLabel` for
   text (4.5:1). Golden Hour in both modes and dark Berry Blush and Blue Horizon need black
   text on the Web fill. Light Golden Hour keeps its resting fill under the native press
-  ripple because the darker pressed fill loses text contrast.
+  ripple because the darker pressed fill loses text contrast. Tint the Send ripple with
+  `primaryActionLabel` so the white arrow stays legible on dark Blue Horizon. Draw the
+  share selection mark above its row ripple.
 
 ### Typography, layout and motion
 
@@ -276,7 +278,7 @@ cross-platform lookup for engineers maintaining mobile parity.
 | `OkouCloseButton`                                                                      | `Material 3 · IconButton`                                | `OkouCloseButton`, `OkouCloseToolbarItem`       | Trailing Lucide `x` in sheets and viewers                                 |
 | `OkouProviderButton`                                                                   | `Material 3 · FilledTonalButton`                         | `OkouProviderButtonStyle` / `OkouProviderLabel` | Full-width 52 dp tonal button (`tonalFill`, 14 dp corners)                |
 | `swipeNeutral`, `swipeReadState`, `swipeDestructive` (`ChatRowSwipe`, `app`)           | `Okou`                                                   | `OkouSwipeTint`                                 | Icon-only swipe capsules with white glyphs                                |
-| `ComposerPrimaryButton` (`ComposerActions.kt`, `app`)                                  | `Material 3 · FilledIconButton`                          | Composer primary action                         | Single 48 dp circle cycling Send (amber), Stop (`interrupt` + 16 dp white square), and borderless tonal Accept |
+| `ComposerPrimaryButton` (`ComposerActions.kt`, `:feature:composer`)                                  | `Material 3 · FilledIconButton`                          | Composer primary action                         | Single 48 dp circle cycling Send (`primaryAction`), Stop (`interrupt` + 16 dp white square), and borderless tonal Accept |
 
 #### Selection and input
 
@@ -284,7 +286,7 @@ cross-platform lookup for engineers maintaining mobile parity.
 | ------------------------------------------------------------------------------------ | ----------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------- |
 | `OkouOutlinedTextField`, `OkouOutlinedSecureTextField`, `OkouOutlinedSelectionField` | `Material 3 · OutlinedTextField`                      | `OkouTextFieldStyle`                        | 14 dp corners, `fieldFill` with no border at rest, 2 dp ink focus / error border      |
 | `OkouValuePicker`, `OkouValuePickerRow`; `SettingsPickerRow`                         | `Material 3 · ListItem` + `DropdownMenu`              | `okouValuePicker()`                         | Value + `chevron-down` in `trailingValue` opening anchored `WorkspaceMenu`            |
-| `OkouToggleRow`, `OkouSwitch`                                                        | `Material 3 · Switch`                                 | System `Toggle`                             | Row-owned toggle; amber `primaryAction` checked track, white thumb                    |
+| `OkouToggleRow`, `OkouSwitch`                                                        | `Material 3 · Switch`                                 | System `Toggle`                             | Row-owned toggle with a `primaryAction` checked track and white thumb                    |
 | `OkouCheckboxDefaults`, `OkouRadioButtonDefaults`, `OkouChoiceRow`, `OkouCheckmark`  | `Material 3 · Checkbox`, `RadioButton`                | Selection buttons                           | Ink selection controls; row-owned touch target                                        |
 | `OkouTimePickerDialog`                                                               | `Material 3 · TimePicker`                             | System `DatePicker` (time)                  | Ink dial, falling back to typed fields in compact/large-text layouts                  |
 | Model mark in `ComposerActions.kt` (`app`)                                           | `Okou`                                                | `OkouComposerModelMark`                     | Opens model settings; warning badge when attention is required                        |
@@ -410,9 +412,9 @@ SDK constraints:
   and grouped rows at least 56 dp.
 - **Ink `primary` and borderless tonal fills:** Material's `primary` is ink so text
   actions, focus rings, carets, tabs, progress, checkboxes, and radios keep >= 4.5:1
-  contrast; amber stays on filled primary commits (`primaryAction`) and checked `Switch`
-  tracks. Controls, cards, secondary buttons, chips, and resting fields separate by tonal
-  fill rather than hairlines (fields show borders on focus and error).
+  contrast. Filled primary actions and checked `Switch` tracks use the workspace's
+  `primaryAction` (amber by default). Controls, cards, secondary buttons, chips, and resting
+  fields use tonal fills. Fields show borders on focus and error.
 - **Opaque, flat surfaces (no blur or control shadows):** Floating controls, the composer,
   segments, the For You deck, and feedback cards are opaque and flat with zero elevation.
   Only floating layers (menus, sheets, dialogs) keep Material elevation.

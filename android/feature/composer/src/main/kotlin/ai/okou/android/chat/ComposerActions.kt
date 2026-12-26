@@ -130,7 +130,11 @@ fun ComposerPrimaryButton(
             role == ComposerPrimaryRole.Stop -> tokens.interruptForeground
             else -> MaterialTheme.colorScheme.onSurface
         }
-    WithButtonFocusOutline(focusEdge) {
+    WithButtonFocusOutline(
+        focusEdge,
+        rippleColor =
+            if (role == ComposerPrimaryRole.Send) okou.primaryActionLabel else Color.Unspecified,
+    ) {
         FilledIconButton(
             onClick = onClick,
             enabled = enabled,

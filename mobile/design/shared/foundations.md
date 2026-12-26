@@ -278,7 +278,9 @@ commitments.
   - For filled actions, use the Web foreground for glyphs. To keep text at
     `4.5:1`, use black labels on Golden Hour in both modes and on Berry Blush
     and Blue Horizon in dark mode. In light Golden Hour, use the press ripple
-    over the resting fill to preserve label contrast.
+    over the resting fill to preserve label contrast. Use the label color for
+    the Send ripple and draw share selection marks above the row ripple to
+    keep the Web glyphs at `3:1` during presses.
   - Snackbars use a flat `FloatingControl` card with `OnSurface` text and an
     `OnSurface` action (no inverse Material roles).
 - **iOS:**
