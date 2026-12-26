@@ -14,6 +14,18 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1367.0](https://github.com/okou-ai/okou/compare/app-v0.1366.0...app-v0.1367.0) (2026-12-26)
+
+
+### Features
+
+* enable uniform capability-driven android host support across clients ([#59855](https://github.com/okou-ai/okou/issues/59855)) ([8a5ea73](https://github.com/okou-ai/okou/commit/8a5ea73ea3656ddcc836e17a4b477f76ff900e38))
+
+
+### Bug Fixes
+
+* **app:** guide members through connecting a gemini plan ([#59854](https://github.com/okou-ai/okou/issues/59854)) ([4cb569c](https://github.com/okou-ai/okou/commit/4cb569c9119820424125b1203f2935d8aeb07e3b))
+
 ## [0.1366.0](https://github.com/okou-ai/okou/compare/app-v0.1365.1...app-v0.1366.0) (2026-12-25)
 
 

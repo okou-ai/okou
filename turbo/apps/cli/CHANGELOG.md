@@ -1,5 +1,17 @@
 # Changelog
 
+## [11.64.0](https://github.com/okou-ai/okou/compare/cli-v11.63.4...cli-v11.64.0) (2026-12-26)
+
+
+### Features
+
+* enable uniform capability-driven android host support across clients ([#59855](https://github.com/okou-ai/okou/issues/59855)) ([8a5ea73](https://github.com/okou-ai/okou/commit/8a5ea73ea3656ddcc836e17a4b477f76ff900e38))
+
+
+### Refactoring
+
+* **cli:** require project unread completeness from the api ([#59885](https://github.com/okou-ai/okou/issues/59885)) ([86814e5](https://github.com/okou-ai/okou/commit/86814e564897f54c13074f3810c4975f5a41a3a1))
+
 ## [11.63.4](https://github.com/okou-ai/okou/compare/cli-v11.63.3...cli-v11.63.4) (2026-12-25)
 
 
