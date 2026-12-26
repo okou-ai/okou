@@ -16,6 +16,14 @@ internal class InboxAndQueueReturnFocusTest : WorkspaceReturnFocusFixture() {
     private val chat = hasChatRow()
     private val filter = hasTestTag("chat_list_filter")
 
+    // In a keyboard-mode window Android can immediately refocus the filter or timeline after
+    // clearFocus(). Let LocalInputModeManager drive each mode change without that default focus.
+    private fun withPlatformTouchMode(block: () -> Unit) =
+        withTouchMode(true) {
+            compose.activityRule.scenario.recreate()
+            block()
+        }
+
     private fun openTrigger(target: SemanticsMatcher, row: Boolean) {
         val trigger = awaitMatch(target).assertIsDisplayed()
         if (mode == InputMode.Keyboard) {
@@ -44,7 +52,7 @@ internal class InboxAndQueueReturnFocusTest : WorkspaceReturnFocusFixture() {
         target: SemanticsMatcher,
         openPanel: () -> Unit = {},
         dismiss: (InputMode) -> Unit = { dismissMenu(it) },
-    ) = compose.withKeyboardInput {
+    ) = withPlatformTouchMode {
         ChatListApiFixture().use { api ->
             withWorkspaceApp(api, { mode }, includeManage = true) { focus ->
                 waitExists(project)
@@ -168,7 +176,7 @@ internal class InboxAndQueueReturnFocusTest : WorkspaceReturnFocusFixture() {
 
     @Test fun queueFromKeyboardToKeyboard() = checkQueue(InputMode.Keyboard, InputMode.Keyboard)
 
-    private fun checkQueue(openMode: InputMode, returnMode: InputMode) = compose.withKeyboardInput {
+    private fun checkQueue(openMode: InputMode, returnMode: InputMode) = withPlatformTouchMode {
         ChatListApiFixture().use { api ->
             val queued =
                 historyEventWire(
@@ -213,6 +221,7 @@ internal class InboxAndQueueReturnFocusTest : WorkspaceReturnFocusFixture() {
                     }
                     val content =
                         if (drain) hasText("No queued items") else hasTestTag("conversation_queue")
+                    node(timeline).assertIsNotFocused()
                     onIdle { mode = returnMode }
                     node(
                             hasContentDescription("Back") and
