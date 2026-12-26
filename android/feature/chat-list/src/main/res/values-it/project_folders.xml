@@ -19,7 +19,7 @@
     <string name="project_folder_select">Seleziona “%1$s”</string>
     <string name="project_folder_clear">Deseleziona cartella</string>
     <string name="project_folder_empty">Nessuna sottocartella</string>
-    <string name="project_folder_truncated">Sono visibili le prime 200 cartelle. Inserisci il percorso per aprirne un’altra.</string>
+    <string name="project_folder_truncated">Alcune cartelle potrebbero non essere visibili. Inserisci il percorso per aprirne un’altra.</string>
     <string name="project_folder_permanent">Dopo aver creato il progetto non potrai cambiare o rimuovere la cartella.</string>
     <string name="project_folder_discard">Il nome del progetto e la selezione della cartella verranno scartati.</string>
     <string name="project_folder_access">Accesso revocato. Scegli un altro computer o deseleziona la cartella.</string>

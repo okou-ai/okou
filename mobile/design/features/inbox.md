@@ -462,10 +462,12 @@ silent while preserving in-memory state.
     Show offline computers disabled. Use the computer's file service without
     enabling Agent access. Start at its home directory (`~`) or reopen the
     selected folder. Make ancestors in the current path tappable and include
-    a parent row, subfolders, an empty state and a notice when the list is
-    truncated. While a directory is loading or a read error is shown, disable
-    selection of the previous directory. Allow retrying or opening a different
-    folder. A typed path must open successfully before it can be selected.
+    a parent row and subfolders. If the list is truncated, show an incomplete
+    list notice even when there are no results. Show the empty state only for
+    a complete listing. While a directory is loading or a read error is shown,
+    disable selection of the previous directory. Allow retrying or opening a
+    different folder. Send a typed path as entered, preserving spaces. It must
+    open successfully before the returned path can be selected.
   - Entering a folder only browses. Select the current folder explicitly to
     return to the form without reopening the keyboard. Back inside the picker
     preserves the previous choice.

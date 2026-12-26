@@ -24,6 +24,7 @@ sealed interface ComputerFolderResult {
         Offline,
         Unsupported,
         Disconnected,
+        InvalidPath,
         Denied,
         Missing,
     }
@@ -46,6 +47,8 @@ internal suspend fun readDirectories(readChunk: suspend () -> ByteArray): Comput
             Json.decodeFromString<ComputerFolderResult.Listing>(response.body).also {
                 require(it.path.startsWith('/') && it.directories.size <= 200)
             }
+        400,
+        409 -> ComputerFolderResult.Failure.InvalidPath
         403 -> ComputerFolderResult.Failure.Denied
         404 -> ComputerFolderResult.Failure.Missing
         else -> ComputerFolderResult.Failure.Disconnected

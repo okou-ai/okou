@@ -19,7 +19,7 @@
     <string name="project_folder_select">“%1$s” चुनें</string>
     <string name="project_folder_clear">फ़ोल्डर का चयन हटाएँ</string>
     <string name="project_folder_empty">कोई सबफ़ोल्डर नहीं</string>
-    <string name="project_folder_truncated">पहले 200 फ़ोल्डर दिख रहे हैं। कोई और खोलने के लिए पथ डालें।</string>
+    <string name="project_folder_truncated">कुछ फ़ोल्डर शायद न दिखें। कोई और फ़ोल्डर खोलने के लिए पथ डालें।</string>
     <string name="project_folder_permanent">प्रोजेक्ट बनाने के बाद आप फ़ोल्डर बदल या हटा नहीं सकते।</string>
     <string name="project_folder_discard">प्रोजेक्ट का नाम और फ़ोल्डर का चयन हट जाएगा।</string>
     <string name="project_folder_access">अब इस कंप्यूटर की अनुमति नहीं है। दूसरा चुनें या फ़ोल्डर का चयन हटाएँ।</string>

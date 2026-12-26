@@ -205,19 +205,19 @@
         }
       }
     },
-    "Showing the first 200 folders. Enter a path to open another.": {
+    "Some folders may be missing. Enter a path to open another folder.": {
       "extractionState": "manual",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "仅显示前 200 个文件夹。可输入路径打开其他文件夹。"
+            "value": "部分文件夹可能未显示。可输入路径打开其他文件夹。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "只顯示前 200 個檔案夾。可輸入路徑打開其他檔案夾。"
+            "value": "部分檔案夾可能未顯示。可輸入路徑打開其他檔案夾。"
           }
         }
       }

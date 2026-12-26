@@ -60,6 +60,7 @@ internal fun WorkspaceState.projectComputers(
             ComputerFolderResult.Failure.Offline -> FolderRead.Failure.Offline
             ComputerFolderResult.Failure.Unsupported -> FolderRead.Failure.Unsupported
             ComputerFolderResult.Failure.Disconnected -> FolderRead.Failure.Disconnected
+            ComputerFolderResult.Failure.InvalidPath -> FolderRead.Failure.InvalidPath
             ComputerFolderResult.Failure.Denied -> FolderRead.Failure.Denied
             ComputerFolderResult.Failure.Missing -> FolderRead.Failure.Missing
         }

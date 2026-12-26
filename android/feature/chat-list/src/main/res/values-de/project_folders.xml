@@ -19,7 +19,7 @@
     <string name="project_folder_select">„%1$s“ auswählen</string>
     <string name="project_folder_clear">Ordnerauswahl aufheben</string>
     <string name="project_folder_empty">Keine Unterordner</string>
-    <string name="project_folder_truncated">Die ersten 200 Ordner werden angezeigt. Gib für weitere den Pfad ein.</string>
+    <string name="project_folder_truncated">Möglicherweise fehlen einige Ordner. Gib einen Pfad ein, um einen anderen Ordner zu öffnen.</string>
     <string name="project_folder_permanent">Nach dem Erstellen kannst du den Ordner nicht ändern oder entfernen.</string>
     <string name="project_folder_discard">Projektname und Ordnerauswahl werden verworfen.</string>
     <string name="project_folder_access">Kein Zugriff mehr. Wähle einen anderen Computer oder hebe die Ordnerauswahl auf.</string>

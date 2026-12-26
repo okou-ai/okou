@@ -19,7 +19,7 @@
     <string name="project_folder_select">Seleccionar «%1$s»</string>
     <string name="project_folder_clear">Quitar selección de carpeta</string>
     <string name="project_folder_empty">Sin subcarpetas</string>
-    <string name="project_folder_truncated">Se muestran las primeras 200 carpetas. Escribe una ruta para abrir otra.</string>
+    <string name="project_folder_truncated">Es posible que falten algunas carpetas. Escribe una ruta para abrir otra.</string>
     <string name="project_folder_permanent">No podrás cambiar ni quitar la carpeta una vez creado el proyecto.</string>
     <string name="project_folder_discard">Se descartarán el nombre y la selección de carpeta.</string>
     <string name="project_folder_access">Ya no tienes acceso. Elige otro ordenador o quita la selección.</string>

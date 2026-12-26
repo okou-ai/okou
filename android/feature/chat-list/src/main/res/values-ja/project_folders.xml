@@ -19,7 +19,7 @@
     <string name="project_folder_select">「%1$s」を選択</string>
     <string name="project_folder_clear">フォルダの選択を解除</string>
     <string name="project_folder_empty">サブフォルダはありません</string>
-    <string name="project_folder_truncated">最初の200個のみ表示しています。他のフォルダはパスを入力して開けます。</string>
+    <string name="project_folder_truncated">一部のフォルダが表示されていない可能性があります。他のフォルダはパスを入力して開けます。</string>
     <string name="project_folder_permanent">作成後にフォルダを変更または解除することはできません。</string>
     <string name="project_folder_discard">プロジェクト名とフォルダの選択が破棄されます。</string>
     <string name="project_folder_access">アクセス権がありません。他のパソコンを選ぶかフォルダの選択を解除してください。</string>

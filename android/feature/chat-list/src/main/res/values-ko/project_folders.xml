@@ -19,7 +19,7 @@
     <string name="project_folder_select">“%1$s” 선택</string>
     <string name="project_folder_clear">폴더 선택 해제</string>
     <string name="project_folder_empty">하위 폴더 없음</string>
-    <string name="project_folder_truncated">처음 200개 폴더만 표시됩니다. 다른 폴더는 경로를 입력해 여세요.</string>
+    <string name="project_folder_truncated">일부 폴더가 표시되지 않을 수 있습니다. 다른 폴더는 경로를 입력해 여세요.</string>
     <string name="project_folder_permanent">프로젝트를 만든 후에는 폴더를 변경하거나 해제할 수 없습니다.</string>
     <string name="project_folder_discard">프로젝트 이름 및 폴더 선택이 취소됩니다.</string>
     <string name="project_folder_access">컴퓨터에 접근할 수 없습니다. 다른 컴퓨터를 선택하거나 폴더 선택을 해제하세요.</string>

@@ -48,6 +48,7 @@ sealed interface FolderRead {
         Offline,
         Unsupported,
         Disconnected,
+        InvalidPath,
         Denied,
         Missing,
     }

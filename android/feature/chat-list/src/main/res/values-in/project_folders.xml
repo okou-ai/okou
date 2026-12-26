@@ -19,7 +19,7 @@
     <string name="project_folder_select">Pilih “%1$s”</string>
     <string name="project_folder_clear">Hapus pilihan folder</string>
     <string name="project_folder_empty">Tidak ada subfolder</string>
-    <string name="project_folder_truncated">Hanya 200 folder pertama. Masukkan jalur untuk membuka yang lain.</string>
+    <string name="project_folder_truncated">Beberapa folder mungkin tidak ditampilkan. Masukkan jalur untuk membuka folder lain.</string>
     <string name="project_folder_permanent">Folder tidak dapat diubah atau dilepas setelah proyek dibuat.</string>
     <string name="project_folder_discard">Nama proyek dan pilihan folder akan dibuang.</string>
     <string name="project_folder_access">Akses dicabut. Pilih komputer lain atau hapus pilihan folder.</string>

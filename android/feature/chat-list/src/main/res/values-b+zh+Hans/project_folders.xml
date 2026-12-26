@@ -19,7 +19,7 @@
     <string name="project_folder_select">选择“%1$s”</string>
     <string name="project_folder_clear">清除文件夹选择</string>
     <string name="project_folder_empty">没有子文件夹</string>
-    <string name="project_folder_truncated">仅显示前 200 个文件夹。可输入路径打开其他文件夹。</string>
+    <string name="project_folder_truncated">部分文件夹可能未显示。可输入路径打开其他文件夹。</string>
     <string name="project_folder_permanent">项目创建后无法更换或移除文件夹。</string>
     <string name="project_folder_discard">将放弃项目名称和文件夹选择。</string>
     <string name="project_folder_access">已无权访问这台电脑。请改选电脑或清除文件夹选择。</string>

@@ -184,7 +184,7 @@ internal fun directoryPage(
     val open: () -> Unit = {
         if (canOpen) {
             keyboard?.hide()
-            page.open(page.input.text.toString().trim())
+            page.open(page.input.text.toString())
         }
     }
     val name =
@@ -271,15 +271,15 @@ internal fun directoryPage(
                             )
                         }
                     }
-                    if (listing.children.isEmpty())
-                        item {
-                            SettingsSheetDescription(stringResource(R.string.project_folder_empty))
-                        }
                     if (listing.truncated)
                         item {
                             SettingsSheetDescription(
                                 stringResource(R.string.project_folder_truncated),
                             )
+                        }
+                    else if (listing.children.isEmpty())
+                        item {
+                            SettingsSheetDescription(stringResource(R.string.project_folder_empty))
                         }
                     itemsIndexed(listing.children) { index, child ->
                         OkouGroupedItem(
@@ -356,6 +356,7 @@ private fun FolderRead.Failure.message() =
     when (this) {
         FolderRead.Failure.Access -> R.string.project_folder_access
         FolderRead.Failure.Offline -> R.string.project_folder_offline
+        FolderRead.Failure.InvalidPath -> R.string.project_folder_invalid
         FolderRead.Failure.Denied -> R.string.project_folder_denied
         FolderRead.Failure.Missing -> R.string.project_folder_missing
         FolderRead.Failure.Disconnected -> R.string.project_folder_disconnected

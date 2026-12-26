@@ -562,6 +562,37 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
     }
 
     @Test
+    fun incompleteListingAllowsOpeningAnExactPathWithoutSelectingItsTrimmedSibling() {
+        val editor = ProjectCreationEditor(restoreFocus = false)
+        val computer =
+            ProjectComputer(
+                "host",
+                "Studio",
+                false,
+                false,
+                ai.okou.android.core.ui.R.drawable.okou_ic_computer,
+            )
+        val computers =
+            ProjectComputers(listOf(computer), false, false, {}) { _, path ->
+                if (path == null) FolderRead.Listing("/home", "/", "/home", emptyList(), true)
+                else FolderRead.Listing(path, "/home", "/home", emptyList(), false)
+            }
+        compose.setOkouContent {
+            CreateProjectDialog(editor, null, computers = computers, create = {}, dismiss = {})
+        }
+        text("Computer folder").performClick()
+        text("Studio").performClick()
+        text("Some folders may be missing. Enter a path to open another folder.")
+            .assertIsDisplayed()
+        text("No subfolders").assertDoesNotExist()
+        desc("Folder path").performClick()
+        desc("Folder path").performTextReplacement("/home/Atlas ")
+        text("Open folder").performClick()
+        text("Select “Atlas ”").assertIsNotEnabled()
+        text("This path can’t be used for a project. Choose another folder.").assertIsDisplayed()
+    }
+
+    @Test
     fun draftProjectConfirmsTheFolderWithoutChangingAnEnteredName() {
         val editor = ProjectCreationEditor(restoreFocus = false, initialName = "Field notes")
         val computer =

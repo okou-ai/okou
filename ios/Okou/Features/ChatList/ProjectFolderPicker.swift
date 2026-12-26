@@ -279,9 +279,10 @@ struct ProjectDirectoryPicker: View {
       .disabled(request != nil)
     }
     if current.truncated {
-      Text(computerText("Showing the first 200 folders. Enter a path to open another."))
+      Text(computerText("Some folders may be missing. Enter a path to open another folder."))
+    } else if current.directories.isEmpty {
+      Text(computerText("No subfolders"))
     }
-    if current.directories.isEmpty { Text(computerText("No subfolders")) }
     ForEach(current.directories, id: \.path) { folder in
       Button {
         open(folder.path)
@@ -301,7 +302,7 @@ struct ProjectDirectoryPicker: View {
     if editing {
       Button(computerText("Open folder"), action: openAddress)
         .buttonStyle(OkouButtonStyle(isPrimary: true, isCapsule: true))
-        .disabled(request != nil || address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        .disabled(!canOpenAddress)
         .padding(OkouSpace.lg)
     } else if let selection, let listing {
       let component = selection.path.split(separator: "/").last.map { String($0) } ?? "/"
@@ -312,9 +313,12 @@ struct ProjectDirectoryPicker: View {
     }
   }
 
+  private var canOpenAddress: Bool {
+    request == nil && !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+  }
+
   private func openAddress() {
-    let value = address.trimmingCharacters(in: .whitespacesAndNewlines)
-    if !value.isEmpty && request == nil { open(value) }
+    if canOpenAddress { open(address) }
   }
 
   private func open(_ path: String?) {
@@ -353,6 +357,8 @@ struct ProjectDirectoryPicker: View {
   private func message(for error: Error) -> String {
     if let issue = error as? FolderReadError {
       switch issue {
+      case .invalidPath:
+        return computerText("This path can’t be used for a project. Choose another folder.")
       case .denied: return computerText("You don’t have permission to open this folder.")
       case .missing: return computerText("Folder not found. Check the path.")
       case .access:

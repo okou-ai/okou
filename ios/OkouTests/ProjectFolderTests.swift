@@ -38,10 +38,10 @@ final class ProjectFolderTests: XCTestCase {
     XCTAssertTrue(
       try XCTUnwrap(String(data: initial, encoding: .utf8)).hasPrefix(
         "GET /v1/fs/list HTTP/1.1\r\n"))
-    let request = try ComputerFileSearch.directoryRequest("/a b+c&d/中")
+    let request = try ComputerFileSearch.directoryRequest("/a b+c&d/中 ")
     XCTAssertTrue(
       try XCTUnwrap(String(data: request, encoding: .utf8)).hasPrefix(
-        "GET /v1/fs/list?path=/a%20b%2Bc%26d/%E4%B8%AD HTTP/1.1\r\n"))
+        "GET /v1/fs/list?path=/a%20b%2Bc%26d/%E4%B8%AD%20 HTTP/1.1\r\n"))
   }
 
   func testDirectoryResponseRetainsParentAndTruncationAndReportsReadFailure() throws {
@@ -52,9 +52,14 @@ final class ProjectFolderTests: XCTestCase {
     XCTAssertEqual(result.directories.map(\.path), ["/home/Atlas"])
     XCTAssertEqual(result.parentPath, "/")
     XCTAssertTrue(result.truncated)
-    let denied = Data("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n".utf8)
-    XCTAssertThrowsError(try ComputerFileSearch.listing(from: denied)) { error in
-      XCTAssertEqual(error as? FolderReadError, .denied)
+    let failures: [(Int, FolderReadError)] = [
+      (400, .invalidPath), (403, .denied), (404, .missing), (409, .invalidPath)
+    ]
+    for (status, expected) in failures {
+      let failure = Data("HTTP/1.1 \(status) Error\r\nContent-Length: 0\r\n\r\n".utf8)
+      XCTAssertThrowsError(try ComputerFileSearch.listing(from: failure)) { error in
+        XCTAssertEqual(error as? FolderReadError, expected)
+      }
     }
     XCTAssertThrowsError(try ComputerFileSearch.listing(from: Data(response.utf8.dropLast())))
   }

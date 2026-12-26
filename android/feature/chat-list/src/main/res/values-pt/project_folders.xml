@@ -19,7 +19,7 @@
     <string name="project_folder_select">Selecionar “%1$s”</string>
     <string name="project_folder_clear">Limpar seleção de pasta</string>
     <string name="project_folder_empty">Sem subpastas</string>
-    <string name="project_folder_truncated">Mostrando as primeiras 200 pastas. Digite o caminho para abrir outra.</string>
+    <string name="project_folder_truncated">Algumas pastas podem não aparecer. Digite o caminho para abrir outra.</string>
     <string name="project_folder_permanent">Não será possível alterar ou remover a pasta depois de criar o projeto.</string>
     <string name="project_folder_discard">O nome do projeto e a seleção da pasta serão descartados.</string>
     <string name="project_folder_access">Acesso revogado. Escolha outro computador ou limpe a seleção.</string>

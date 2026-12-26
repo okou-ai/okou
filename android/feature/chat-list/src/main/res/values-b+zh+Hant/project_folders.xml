@@ -19,7 +19,7 @@
     <string name="project_folder_select">選擇「%1$s」</string>
     <string name="project_folder_clear">清除檔案夾選擇</string>
     <string name="project_folder_empty">沒有子檔案夾</string>
-    <string name="project_folder_truncated">只顯示前 200 個檔案夾。可輸入路徑打開其他檔案夾。</string>
+    <string name="project_folder_truncated">部分檔案夾可能未顯示。可輸入路徑打開其他檔案夾。</string>
     <string name="project_folder_permanent">專案建立後無法更換或移除檔案夾。</string>
     <string name="project_folder_discard">將捨棄專案名稱和檔案夾選擇。</string>
     <string name="project_folder_access">已無權存取這台電腦。請改選電腦或清除檔案夾選擇。</string>

@@ -19,7 +19,7 @@
     <string name="project_folder_select">Choisir « %1$s »</string>
     <string name="project_folder_clear">Effacer le choix du dossier</string>
     <string name="project_folder_empty">Aucun sous-dossier</string>
-    <string name="project_folder_truncated">Les 200 premiers dossiers sont affichés. Saisissez un chemin pour en ouvrir un autre.</string>
+    <string name="project_folder_truncated">Certains dossiers peuvent manquer. Saisissez un chemin pour en ouvrir un autre.</string>
     <string name="project_folder_permanent">Après la création du projet, vous ne pourrez plus changer ni retirer le dossier.</string>
     <string name="project_folder_discard">Le nom du projet et le choix du dossier seront perdus.</string>
     <string name="project_folder_access">Accès perdu. Choisissez un autre ordinateur ou effacez le choix du dossier.</string>

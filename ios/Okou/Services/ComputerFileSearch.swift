@@ -14,7 +14,7 @@ struct ComputerFolderListing: Decodable, Sendable {
   let truncated: Bool
 }
 
-enum FolderReadError: Error { case denied, missing, access }
+enum FolderReadError: Error { case invalidPath, denied, missing, access }
 
 /// Bounded reads over the computer's non-interactive file service.
 enum ComputerFileSearch {
@@ -103,6 +103,9 @@ enum ComputerFileSearch {
       Int(length.dropFirst("content-length:".count).trimmingCharacters(in: .whitespaces))
         == body.count
     else { throw ComputerConnectionFailure.disconnected }
+    if head.hasPrefix("HTTP/1.1 400 ") || head.hasPrefix("HTTP/1.1 409 ") {
+      throw FolderReadError.invalidPath
+    }
     if head.hasPrefix("HTTP/1.1 403 ") { throw FolderReadError.denied }
     if head.hasPrefix("HTTP/1.1 404 ") { throw FolderReadError.missing }
     guard head.hasPrefix("HTTP/1.1 200 ") else { throw ComputerConnectionFailure.disconnected }

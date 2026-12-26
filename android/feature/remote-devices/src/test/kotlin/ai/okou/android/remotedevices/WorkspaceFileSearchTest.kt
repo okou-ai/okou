@@ -24,7 +24,7 @@ internal class WorkspaceFileSearchTest {
             listDirectories(RuntimeEnvironment.getApplication(), host, null) {}
         }
         for ((path, expected) in
-            listOf(null to "", "/My 工作/a+b" to "?path=%2FMy+%E5%B7%A5%E4%BD%9C%2Fa%2Bb")) {
+            listOf(null to "", "/My 工作/a+b " to "?path=%2FMy+%E5%B7%A5%E4%BD%9C%2Fa%2Bb+")) {
             val reply = WireFixture()
             reply.writeFrame(json("""{"type":"opened"}"""))
             val stream = WireFixture(reply.sent)
@@ -59,8 +59,10 @@ internal class WorkspaceFileSearchTest {
             ),
             root,
         )
+        assertEquals(ComputerFolderResult.Failure.InvalidPath, listing(400))
         assertEquals(ComputerFolderResult.Failure.Denied, listing(403))
         assertEquals(ComputerFolderResult.Failure.Missing, listing(404))
+        assertEquals(ComputerFolderResult.Failure.InvalidPath, listing(409))
     }
 
     @Test
