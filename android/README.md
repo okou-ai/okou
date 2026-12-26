@@ -1831,7 +1831,8 @@ The server checks that version at commit time. A retry can clear the same
 version after a refresh. Local edits before retry detach the original send.
 If another device saved a replacement, even with identical text, Android
 rereads it without retrying the clear. A follow-up typed during the retry
-keeps its original merge base within the same epoch.
+or the reread keeps its original merge base within the same epoch. Sending
+that follow-up before the reread completes leaves the replacement alone.
 
 Without a signed version, Android compares the message parts and uploaded files with
 the last successful read or PATCH in memory. A changed document cancels

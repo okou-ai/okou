@@ -509,7 +509,7 @@ internal class ComposerDraftReadTest : ComposerJournalTestFixture() {
     }
 }
 
-internal class ComposerDraftDeliveryTest : ComposerJournalTestFixture() {
+internal class ComposerFollowUpPatchTest : ComposerJournalTestFixture() {
     private val path = "/api/chat-threads/$CHAT_PERSONAL/draft"
 
     private val artifact = ComposerMentionTarget.Artifact(CHAT_EVENT, "Plan")
@@ -609,6 +609,10 @@ internal class ComposerDraftDeliveryTest : ComposerJournalTestFixture() {
         f.reopen()
         assertEquals(listOf(changed), f.open().awaitSync().mentions(target))
     }
+}
+
+internal class ComposerDraftDeliveryTest : ComposerJournalTestFixture() {
+    private val path = "/api/chat-threads/$CHAT_PERSONAL/draft"
 
     @Test
     fun unversionedDraftIsClearedOnlyAfterRetrySucceeds() = check { f ->
@@ -811,16 +815,16 @@ internal class ComposerDraftDeliveryTest : ComposerJournalTestFixture() {
         f.retryWithUnseenDraft("Original")
     }
 
-    @Test
-    fun localEditDuringRetryKeepsItsOwnMergeBaseAfterAStaleReset() = check { f ->
-        val (model, eventId) = rejectOriginal(f)
-        f.replaceBeforeRetry("From Web")
-        val retrying = RequestBarrier(timeoutSeconds = 15)
-        f.api.beforeSendReturn = { retrying.hold() }
-        f.api.rejectSend = false
-        retrying.run {
+    private suspend fun Fixture.editDuringRetry(duringRefresh: Boolean) {
+        val (model, eventId) = rejectOriginal(this)
+        replaceBeforeRetry("From Web")
+        val blocked = RequestBarrier(timeoutSeconds = 15)
+        if (duringRefresh) api.beforeDraftRead = { blocked.hold() }
+        else api.beforeSendReturn = { blocked.hold() }
+        api.rejectSend = false
+        blocked.run {
             model.retryRejectedSend(CHAT_PERSONAL, eventId)
-            retrying.await()
+            blocked.await()
             model.editDurable("Local follow-up")
         }
         val state =
@@ -829,12 +833,51 @@ internal class ComposerDraftDeliveryTest : ComposerJournalTestFixture() {
                     it.draft(target)?.needsSave == false
             }
         assertEquals("Local follow-up", state.entry(target).text)
-        val writes = f.api.requests.filter { it.method == "PUT" }
+        val writes = api.requests.filter { it.method == "PUT" }
         assertEquals(listOf(resetPath, path), writes.map { it.requestUrl?.encodedPath })
         val followUp = writes.last().jsonBody()
         assertEquals(syncSnapshot(4), followUp["sync"])
         assertEquals(JsonPrimitive(false), followUp["sent"])
         assertEquals("Local follow-up", followUp.plainText())
+    }
+
+    @Test
+    fun localEditDuringRetryKeepsItsOwnMergeBaseAfterAStaleReset() = check { f ->
+        f.editDuringRetry(duringRefresh = false)
+    }
+
+    @Test
+    fun localEditWhileRereadingAReplacementKeepsItsOriginalMergeBase() = check { f ->
+        f.editDuringRetry(duringRefresh = true)
+    }
+
+    @Test
+    fun quickSendWhileRereadingAReplacementLeavesItsListMarkerAndDraftAlone() = check { f ->
+        val (model, eventId) = rejectOriginal(f)
+        f.replaceBeforeRetry("From Web")
+        val refreshing = RequestBarrier(timeoutSeconds = 15)
+        f.api.beforeDraftRead = { refreshing.hold() }
+        refreshing.run {
+            f.acceptRetry(model, eventId)
+            refreshing.await()
+            val listOrder = ChatDraftOrder.current()
+            model.edit(target, "Quick reply")
+            model.uiState.first { it.canSend(target) }
+            model.send(target)
+            val accepted =
+                model.uiState.first {
+                    val receipt = it.entry(target).receipt
+                    receipt != null && receipt.eventId != eventId
+                }
+            assertEquals(TextDisposition.Accepted, accepted.entry(target).receipt?.disposition)
+            val marked = setOf(CHAT_PERSONAL)
+            assertEquals(
+                marked,
+                draftThreadIdsFromFlags(marked, accepted.listDraftFlags(), listOrder),
+            )
+        }
+        assertEquals("From Web", model.awaitSync(durable = true).entry(target).text)
+        assertSignedDraftReset(f)
     }
 
     @Test

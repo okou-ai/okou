@@ -276,8 +276,8 @@ internal class ServerDraftSynchronizer(
         val marker =
             if (receipt?.refresh == true) {
                 refresh = true
-                // A superseded signed write drops its base. Retire the old marker, but let
-                // a list read started during the write describe the next draft immediately.
+                // Retire the old marker on a superseded write. A list read started
+                // during the write can already describe the replacement.
                 if (reset || updated.sync == null)
                     SavedDraftMarker(hasContent = false, order = started)
                 else null

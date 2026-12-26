@@ -12,12 +12,14 @@ class DraftSyncSession {
     private data class Submission(val eventId: String, val localRevision: Long)
 
     private var submission: Submission? = null
+    private var awaitingReplacement = false
     private var patchBase: ComposerDraft? = null
     private var unconfirmedPatch: Write.Patch? = null
     private var lastAcceptedEventId: String? = null
     var readable = false
 
     private fun loaded(document: ComposerDraft) {
+        awaitingReplacement = false
         pendingPatch(null)
         patchBase = document.takeUnless { it["sync"] is JsonObject }
     }
@@ -44,7 +46,8 @@ class DraftSyncSession {
 
     fun submit(draft: EditableComposerDraft, eventId: String): EditableComposerDraft {
         submission =
-            if (protocol(draft) == Protocol.Unread) null else Submission(eventId, draft.revision)
+            if (awaitingReplacement || protocol(draft) == Protocol.Unread) null
+            else Submission(eventId, draft.revision)
         return draft.cleared()
     }
 
@@ -193,17 +196,19 @@ class DraftSyncSession {
         // A stale reset returns the other writer's snapshot even in the same epoch.
         // A merged autosave instead returns our own branch for the next local edit.
         val newEpoch = snapshot["epoch"] != sent.sync?.get("epoch")
-        val superseded = confirmed.refresh && (write == Write.Reset || newEpoch)
-        if (superseded) submission = null
+        awaitingReplacement = confirmed.refresh && (write == Write.Reset || newEpoch)
+        if (awaitingReplacement) submission = null
         val edited = current.revision != sent.revision
         return current.copy(
             sync =
                 when {
-                    !superseded -> snapshot
-                    !newEpoch && current.dirty -> current.sync
+                    !awaitingReplacement -> snapshot
+                    // Edits can start while the reread is in flight. Keep their merge base
+                    // without letting another send claim the superseded draft.
+                    !newEpoch -> current.sync
                     else -> null
                 },
-            resetAfterSend = current.resetAfterSend && !sent.resetAfterSend && !superseded,
+            resetAfterSend = current.resetAfterSend && !sent.resetAfterSend && !awaitingReplacement,
             dirty = current.dirty && (edited || (sent.resetAfterSend && current.hasContent)),
         )
     }
