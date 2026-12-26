@@ -155,6 +155,8 @@ test("pf-309 keeps the first card and unread badge consistent across installed r
     hasUnread: true,
     unreadCount: 1,
   });
+  await expect(read(web, optIn)).resolves.toStrictEqual({ page, summary });
+  await expect(read(android, {})).resolves.toStrictEqual({ page, summary });
   await expect(read(android, optIn)).resolves.toStrictEqual({ page, summary });
 
   const ios = { "x-client-type": "iOS", "x-client-version": "0.105.0" };
