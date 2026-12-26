@@ -1207,32 +1207,25 @@ test.each([
   },
 );
 
-function prefetchReadSummary(firstItem: SuggestionCard | null) {
-  const bootstrap = document.createElement("script");
-  bootstrap.type = "application/json";
-  bootstrap.dataset.okouApiBootstrap = "";
-  bootstrap.dataset.method = feedContract.summary.method;
-  bootstrap.dataset.path = encodeURIComponent(feedContract.summary.path);
-  bootstrap.dataset.contentType = "application/json";
-  bootstrap.textContent = JSON.stringify({
-    unreadCount: 0,
-    hasUnread: false,
-    firstItem,
+test("After a live update clears the badge, an empty For you opens without a loading card", async () => {
+  const first = proposal("Check the harbor lights");
+  context.mocks.api(feedContract.summary, ({ respond }) => {
+    return respond(200, { firstItem: first, unreadCount: 1, hasUnread: true });
   });
-  document.head.append(bootstrap);
-  context.signal.addEventListener(
-    "abort",
-    () => {
-      bootstrap.remove();
-    },
-    { once: true },
-  );
-}
-
-test("A cached empty summary opens For you without mounting the loading card", async () => {
-  prefetchReadSummary(null);
   await openDeck("/");
   const row = await findFastControl("link", /For you/);
+  await within(row).findByText("Unread");
+  await waitFor(() => {
+    expect(
+      context.mocks.ably.hasSubscription("agentSuggestionsChanged"),
+    ).toBeTruthy();
+  });
+  summary(null);
+  context.mocks.ably.trigger("agentSuggestionsChanged");
+  await waitFor(() => {
+    expect(within(row).queryByText("Unread")).toBeNull();
+  });
+
   const loading = '[aria-label="Loading suggestions"]';
   let displayed = false;
   const observer = new MutationObserver((records) => {
@@ -1396,60 +1389,6 @@ test("A pending action stays hidden across a live update only for this visit", a
     }
     release.resolve();
   }
-});
-
-test("The For you entry shows a prefetched read card and follows live feed changes", async () => {
-  const first = proposal("Check the harbor lights");
-  prefetchReadSummary(first);
-  const current = proposal("Inspect the new ferry");
-  context.mocks.api(feedContract.summary, ({ respond }) => {
-    return respond(200, {
-      unreadCount: 1,
-      hasUnread: true,
-      firstItem: current,
-    });
-  });
-  await setupPage({
-    context,
-    path: "/",
-  });
-  const row = await findFastControl("link", /For you/);
-  expect(within(row).queryByText("Unread")).toBeNull();
-  await waitFor(() => {
-    expect(
-      context.mocks.ably.hasSubscription("agentSuggestionsChanged"),
-    ).toBeTruthy();
-  });
-  context.mocks.ably.trigger("agentSuggestionsChanged");
-
-  await expect(within(row).findByText("Unread")).resolves.toBeInTheDocument();
-});
-
-test("A delivery before the mobile chat list opens supersedes its unused Worker summary", async () => {
-  context.mocks.browser.matchMedia(() => {
-    return false;
-  });
-  createChatRunFixtures(context).installRunChat();
-  prefetchReadSummary(null);
-  const card = proposal("Review the ferry alert");
-  context.mocks.api(feedContract.summary, ({ respond }) => {
-    return respond(200, { unreadCount: 1, hasUnread: true, firstItem: card });
-  });
-  await setupPage({
-    context,
-    host: "app.okou.ai",
-    path: `/chats/${RUN_THREAD_ID}`,
-  });
-  const back = await findFastControl("link", "Back to chats");
-  await waitFor(() => {
-    expect(
-      context.mocks.ably.hasSubscription("agentSuggestionsChanged"),
-    ).toBeTruthy();
-  });
-  context.mocks.ably.trigger("agentSuggestionsChanged");
-  click(back);
-  const row = await findFastControl("link", /For you/);
-  await expect(within(row).findByText("Unread")).resolves.toBeInTheDocument();
 });
 
 test("Opening For you during a live summary refresh uses the fresh list even if the summary arrives later", async () => {
