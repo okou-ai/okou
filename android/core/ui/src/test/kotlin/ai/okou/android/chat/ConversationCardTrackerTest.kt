@@ -51,76 +51,25 @@ class ConversationCardTrackerTest {
         }
 
     @Test
-    fun launchCoalescedRunsOneTrailingPassForOverlappingTriggers() = trackerTest { tracker, _ ->
-        tracker.activate("a")
-        val firstGate = CompletableDeferred<Unit>()
-        var runs = 0
-
-        val started =
-            tracker.launchCoalesced("a") {
-                runs++
-                if (runs == 1) firstGate.await()
-            }
-        assertTrue(started)
-        runCurrent()
-        assertEquals(1, runs)
-        assertTrue(tracker.hasJob("a"))
-
-        // Multiple overlapping triggers coalesce into a single pending flag.
-        assertFalse(tracker.launchCoalesced("a") { runs++ })
-        assertFalse(tracker.launchCoalesced("a") { runs++ })
-        assertTrue(tracker.hasPending("a"))
-
-        firstGate.complete(Unit)
-        runCurrent()
-        assertEquals(2, runs)
-        assertFalse(tracker.hasJob("a"))
-        assertFalse(tracker.hasPending("a"))
-    }
-
-    @Test
-    fun launchCoalescedMarksPendingWhenBusyAndStopsWhenShouldContinueReturnsFalse() =
-        trackerTest { tracker, _ ->
-            tracker.activate("a")
-            var runs = 0
-
-            assertFalse(tracker.launchCoalesced("a", busy = true) { runs++ })
-            assertTrue(tracker.hasPending("a"))
-            assertEquals(0, runs)
-
-            val firstGate = CompletableDeferred<Unit>()
-            assertTrue(
-                tracker.launchCoalesced("a") {
-                    runs++
-                    if (runs == 1) firstGate.await()
-                },
-            )
-            runCurrent()
-            assertEquals(1, runs)
-            assertFalse(tracker.hasPending("a"))
-
-            // Queue a trailing pass, then deactivate before the first run completes.
-            assertFalse(tracker.launchCoalesced("a") { runs++ })
-            assertTrue(tracker.hasPending("a"))
-            tracker.deactivate("a")
-
-            firstGate.complete(Unit)
-            runCurrent()
-            assertEquals(1, runs)
-            assertTrue(tracker.hasPending("a"))
-        }
-
-    @Test
     fun cancelControlsWhetherPendingStateIsCleared() = trackerTest { tracker, _ ->
         tracker.activate("a")
         val gate = CompletableDeferred<Unit>()
 
-        assertTrue(tracker.launchCoalesced("a") { gate.await() })
+        assertTrue(tracker.launchExclusive("a") { gate.await() })
         runCurrent()
         tracker.requestPending("a")
         assertTrue(tracker.cancel("a", clearPending = false))
         assertTrue(tracker.hasPending("a"))
         assertFalse(tracker.hasJob("a"))
+        assertTrue(tracker.takePending("a"))
+        assertFalse(tracker.takePending("a"))
+        assertFalse(tracker.hasPending("a"))
+
+        tracker.requestPending("a")
+        tracker.clearPending("a")
+        assertFalse(tracker.hasPending("a"))
+
+        tracker.requestPending("a")
         assertFalse(tracker.cancel("a", clearPending = true))
         assertFalse(tracker.hasPending("a"))
     }
@@ -195,7 +144,6 @@ class ConversationCardTrackerTest {
             assertNull(tracker.keyToEvict("c", retain = true))
 
             scope.cancel()
-            assertFalse(tracker.launchCoalesced("a") {})
             assertFalse(tracker.launchExclusive("a") {})
         }
 
@@ -273,7 +221,7 @@ class ConversationCardTrackerTest {
                 fun runPass() {
                     for (key in tracker.visibleKeys) {
                         assertTrue(tracker.isVisible(key))
-                        assertTrue(tracker.launchCoalesced(key) { completed++ })
+                        assertTrue(tracker.launchExclusive(key) { completed++ })
                     }
                 }
                 val threadBean = ManagementFactory.getThreadMXBean() as? ThreadMXBean

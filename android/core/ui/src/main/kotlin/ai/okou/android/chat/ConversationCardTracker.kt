@@ -32,7 +32,7 @@ class VisibleConversationCards<K> {
     }
 }
 
-/** Tracks ref-counted card visibility, bounded off-screen retention, and coalesced per-key work. */
+/** Tracks ref-counted card visibility, bounded retention, pending flags, and exclusive jobs. */
 class ConversationCardTracker<K>(
     private val scope: CoroutineScope,
     private val maxRetained: Int = DEFAULT_MAX_RETAINED,
@@ -46,8 +46,6 @@ class ConversationCardTracker<K>(
     private val pending = mutableSetOf<K>()
 
     fun isVisible(key: K): Boolean = key in visible
-
-    private fun isRunning(key: K): Boolean = jobs[key]?.isActive == true
 
     fun hasJob(key: K): Boolean = key in jobs
 
@@ -86,43 +84,6 @@ class ConversationCardTracker<K>(
 
     fun clearPending(key: K) {
         pending.remove(key)
-    }
-
-    /**
-     * Runs at most one coalesced job per [key] on [scope]. If work is already running (or [busy] is
-     * true), marks [key] pending so one trailing run executes when the active operation finishes.
-     */
-    fun launchCoalesced(
-        key: K,
-        busy: Boolean = false,
-        shouldContinue: () -> Boolean = { isVisible(key) },
-        onFinally: () -> Unit = {},
-        work: suspend CoroutineScope.() -> Unit,
-    ): Boolean {
-        if (!scope.isActive) return false
-        if (isRunning(key) || busy) {
-            pending.add(key)
-            return false
-        }
-        pending.remove(key)
-        lateinit var job: Job
-        job =
-            scope.launch(start = CoroutineStart.LAZY) {
-                try {
-                    if (!shouldContinue()) return@launch
-                    do {
-                        work()
-                    } while (isActive && shouldContinue() && pending.remove(key))
-                } finally {
-                    if (jobs[key] === job) {
-                        jobs.remove(key)
-                        onFinally()
-                    }
-                }
-            }
-        jobs[key] = job
-        job.start()
-        return true
     }
 
     /** Runs one exclusive operation per [key] on [scope] with identity-guarded cleanup. */
