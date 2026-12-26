@@ -424,22 +424,28 @@ class SettingsMenuFocus internal constructor(internal val pendingReturn: Mutable
     internal val focused = mutableStateOf(false)
 }
 
+@Composable
+fun rememberSettingsMenuFocus(): SettingsMenuFocus {
+    val pendingReturn = rememberSavedBoolean()
+    return remember { SettingsMenuFocus(pendingReturn) }
+}
+
 /** Hoist above a conditional trigger to keep its focus return when the entire picker goes away. */
 @Composable
 fun rememberSettingsMenuFocus(
-    visible: Boolean = true,
-    onHidden: () -> Unit = {},
+    visible: Boolean,
+    target: FocusRequester,
+    fallback: FocusRequester,
 ): SettingsMenuFocus {
-    val pendingReturn = rememberSavedBoolean()
-    val state = remember { SettingsMenuFocus(pendingReturn) }
-    if (!visible) {
-        // Opening the menu clears row focus while its return is still pending.
-        val restore = remember { state.focused.value || pendingReturn.value }
-        LaunchedWhenInteractive(state, enabled = restore) {
-            state.focused.value = false
-            pendingReturn.value = false
-            onHidden()
-        }
+    val state = rememberSettingsMenuFocus()
+    val input = LocalInputModeManager.current
+    // Capture ownership before detachment. Opening the menu has already cleared row focus.
+    val restore =
+        remember(visible) { !visible && (state.focused.value || state.pendingReturn.value) }
+    LaunchedWhenInteractive(visible, enabled = restore) {
+        state.focused.value = false
+        state.pendingReturn.value = false
+        if (!target.restoreFocusIfKeyboard(input)) fallback.restoreFocusIfKeyboard(input)
     }
     return state
 }

@@ -348,13 +348,8 @@ private fun ModelForm(
     LaunchedWhenInteractive(placed) {
         if (placed) modelFocus.restoreFocusIfKeyboard(inputMode)
     }
-    fun returnToModel() {
-        if (!modelFocus.restoreFocusIfKeyboard(inputMode)) {
-            backFocus.restoreFocusIfKeyboard(inputMode)
-        }
-    }
-    val effortFocus = rememberSettingsMenuFocus(efforts.isNotEmpty(), ::returnToModel)
-    val speedFocus = rememberSettingsMenuFocus(fastMultiplier != null, ::returnToModel)
+    val effortFocus = rememberSettingsMenuFocus(efforts.isNotEmpty(), modelFocus, backFocus)
+    val speedFocus = rememberSettingsMenuFocus(fastMultiplier != null, modelFocus, backFocus)
     SettingsGroup {
         OkouValueRow(
             stringResource(R.string.settings_model_row),
