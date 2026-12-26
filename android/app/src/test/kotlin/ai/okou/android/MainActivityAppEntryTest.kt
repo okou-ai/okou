@@ -734,7 +734,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
             }
         Robolectric.buildActivity(ShareEntryActivity::class.java, shareIntent).create().destroy()
         assertAllNull(app.notificationTaps.pending.value, app.appEntries.pending.value)
-        assertEquals("From share sheet", app.incomingShares.pending.value?.text)
+        assertEquals("From share sheet", app.incomingShares.pending.value.single().text)
         app.incomingShares.clear()
 
         val switchGate = SuspendGate()
@@ -750,14 +750,16 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
                 waitMainText("Share cancels switch")
                 assertNull(app.appEntries.pending.value)
                 assertEquals("org-a", activity.readyWorkspaceId())
-                // Incoming notification tap or app entry clears any pending incoming share.
+                // Incoming notification tap or app entry clears any pending incoming shares.
                 app.incomingShares.submit(IncomingShare(text = "Stale share before app entry"))
-                assertNotNull(app.incomingShares.pending.value)
+                app.incomingShares.submit(IncomingShare(text = "Second stale share before entry"))
+                assertEquals(2, app.incomingShares.pending.value.size)
                 sendNewIntent(entryIntent(AppEntryAction.Search))
-                assertNull(app.incomingShares.pending.value)
+                assertTrue(app.incomingShares.pending.value.isEmpty())
                 waitMainTag("chat_search_query")
                 app.incomingShares.submit(IncomingShare(text = "Stale share before notification"))
-                assertNotNull(app.incomingShares.pending.value)
+                app.incomingShares.submit(IncomingShare(text = "Second stale share before notif"))
+                assertEquals(2, app.incomingShares.pending.value.size)
                 val notificationIntent =
                     Intent(app, MainActivity::class.java).apply {
                         putExtra(PushNotificationRenderer.EXTRA_USER_ID, "user-a")
@@ -767,7 +769,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
                         putExtra(PushNotificationRenderer.EXTRA_NOTIFICATION_ID, "notif-a")
                     }
                 sendNewIntent(notificationIntent)
-                assertNull(app.incomingShares.pending.value)
+                assertTrue(app.incomingShares.pending.value.isEmpty())
                 waitMainText("Answer A", substring = true)
             }
         }

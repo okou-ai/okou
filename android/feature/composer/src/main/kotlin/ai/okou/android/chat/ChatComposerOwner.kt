@@ -918,7 +918,7 @@ internal class ChatComposerOwner(
             if (!mutable.value.canReceiveShare) return
             beginNew(connection, null)
         }
-        val read = if (contentUris.isEmpty()) null else startReading(DraftInput(draftKey))
+        val read = startReading(DraftInput(draftKey).apply { bind(null, null) })
         val work =
             localScope.launch(start = CoroutineStart.LAZY) {
                 val self = checkNotNull(currentCoroutineContext()[Job])
@@ -931,7 +931,7 @@ internal class ChatComposerOwner(
                             store.readAttachmentMetadataSources(
                                 contentUris.map { IncomingAttachmentSource(it) },
                             )
-                    if (read != null) awaitSelectionTurn(read)
+                    awaitSelectionTurn(read)
                     val state = mutable.value
                     if (!state.canReceiveShare) return@launch
                     val journal = checkNotNull(state.journal).beginNew(draftKey)
@@ -966,7 +966,7 @@ internal class ChatComposerOwner(
                             )
                     }
                 } finally {
-                    if (read != null) finishReading(read)
+                    finishReading(read)
                     releaseLocalWork(self)
                 }
             }

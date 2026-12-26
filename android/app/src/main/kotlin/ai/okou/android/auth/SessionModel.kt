@@ -420,7 +420,7 @@ class SessionModel(
         if (incomingShares != null && (notificationTaps != null || appEntries != null)) {
             viewModelScope.launch {
                 incomingShares.pending.collect { pending ->
-                    if (pending != null) {
+                    if (pending.isNotEmpty()) {
                         cancelNotificationSwitch()
                         cancelAppEntrySwitch()
                         notificationTaps?.clear()

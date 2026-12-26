@@ -142,7 +142,7 @@ internal class MainActivityShareTest : EmptyComposeFixture() {
             }
             desc("screenshot.png").assertIsDisplayed()
             assertTrue(uploaded.isEmpty())
-            assertNull(app.incomingShares.pending.value)
+            assertTrue(app.incomingShares.pending.value.isEmpty())
             refreshGate.complete(Unit)
             waitMainIdle(5_000) { uploaded.contains("screenshot.png") }
             assertEquals(listOf("screenshot.png"), uploaded)
@@ -180,12 +180,65 @@ internal class MainActivityShareTest : EmptyComposeFixture() {
             val share = submitShare("Second shared question")
             compose.waitForIdle()
             shadowOf(Looper.getMainLooper()).idle()
-            assertEquals(share.id, app.incomingShares.pending.value?.id)
+            assertEquals(listOf(share.id), app.incomingShares.pending.value.map { it.id })
             app.sendGate.countDown()
             val sharedDraft = hasSetTextAction() and hasText(share.text)
             waitMainIdle(5_000) { nodeCount(sharedDraft) == 1 }
-            assertNull(app.incomingShares.pending.value)
+            assertTrue(app.incomingShares.pending.value.isEmpty())
             assertEquals(1, app.fixture.created.size)
+        }
+    }
+
+    @Test
+    fun consecutiveSharesDuringInFlightFirstSendPopulateFreshDraftInOrder() {
+        val uploaded = CopyOnWriteArrayList<String>()
+        app.enableAttachmentFixture(uploaded, extension = "png")
+        val uri = registerSharedUri("content://com.external.gallery/first.png", ByteArray(64))
+        // Hold the input before history can confirm it ahead of the send response.
+        app.fixture.beforeCreateReturn = { app.sendGate.await() }
+        withActivity(releaseSendGate = false) { scenario ->
+            waitMainText("New Message", timeoutMillis = 5_000)
+            text("New Message").performClick()
+            node(hasSetTextAction()).performTextInput("First question")
+            waitMainNode(hasContentDescription("Send") and isEnabled(), 5_000)
+            desc("Send").performClick()
+            waitMainIdle(5_000) {
+                scenario.readyComposer()?.uiState?.value?.entry(ComposerTarget())?.pending !=
+                    null &&
+                    app.fixture.requests.any { it.requestUrl?.encodedPath == "/api/chat/events" }
+            }
+            val firstShare = submitShare("First shared note", listOf(uri))
+            compose.waitForIdle()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(listOf(firstShare.id), app.incomingShares.pending.value.map { it.id })
+
+            val secondShare = submitShare("Second shared note")
+            compose.waitForIdle()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(
+                listOf(firstShare.id, secondShare.id),
+                app.incomingShares.pending.value.map { it.id },
+            )
+
+            app.sendGate.countDown()
+            val expectedText = "First shared note\n\nSecond shared note"
+            waitMainIdle(5_000) {
+                val composer = scenario.readyComposer()?.uiState?.value
+                val attachment = composer?.attachments(ComposerTarget())?.singleOrNull()
+                composer?.entry(ComposerTarget())?.text == expectedText &&
+                    attachment?.filename == "first.png" &&
+                    attachment.reference != null &&
+                    app.incomingShares.pending.value.isEmpty()
+            }
+            waitMainNode(hasSetTextAction() and hasText(expectedText), 5_000)
+            desc("first.png").assertIsDisplayed()
+            assertEquals(listOf("first.png"), uploaded.toList())
+            assertEquals(1, app.fixture.created.size)
+            assertEquals(1, app.fixture.inputs.size)
+            val createdThreadId = app.fixture.created.single().str("clientThreadId")
+            val createdDraft =
+                scenario.readyComposer()?.uiState?.value?.entry(ComposerTarget(createdThreadId))
+            assertEquals("", createdDraft?.text)
         }
     }
 
@@ -195,23 +248,64 @@ internal class MainActivityShareTest : EmptyComposeFixture() {
         val share = submitShare("Deferred until workspace selected")
         forwardShare(share) {
             waitMainText("Workspace B", timeoutMillis = 5_000)
-            assertEquals(share.id, app.incomingShares.pending.value?.id)
+            assertEquals(listOf(share.id), app.incomingShares.pending.value.map { it.id })
             text("Workspace B").performClick()
             waitMainNode(hasSetTextAction() and hasText("Deferred until workspace selected"), 5_000)
-            assertNull(app.incomingShares.pending.value)
+            assertTrue(app.incomingShares.pending.value.isEmpty())
+        }
+    }
+
+    @Test
+    fun consecutiveSharesDuringChooseWorkspaceApplyInOrderAfterSelection() {
+        val uploaded = CopyOnWriteArrayList<String>()
+        app.enableAttachmentFixture(uploaded, extension = "png")
+        val uri = registerSharedUri("content://com.external.gallery/chooser.png", ByteArray(64))
+        configureChooseWorkspace()
+        val firstShare = submitShare("First chooser share", listOf(uri))
+        forwardShare(firstShare) { scenario ->
+            waitMainText("Workspace B", timeoutMillis = 5_000)
+            assertEquals(listOf(firstShare.id), app.incomingShares.pending.value.map { it.id })
+
+            val secondShare = submitShare("Second chooser share")
+            compose.waitForIdle()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(
+                listOf(firstShare.id, secondShare.id),
+                app.incomingShares.pending.value.map { it.id },
+            )
+
+            text("Workspace B").performClick()
+            val expectedText = "First chooser share\n\nSecond chooser share"
+            waitMainIdle(5_000) {
+                val composer = scenario.readyComposer()?.uiState?.value
+                val attachment = composer?.attachments(ComposerTarget())?.singleOrNull()
+                composer?.entry(ComposerTarget())?.text == expectedText &&
+                    attachment?.filename == "chooser.png" &&
+                    attachment.reference != null &&
+                    app.incomingShares.pending.value.isEmpty()
+            }
+            waitMainNode(hasSetTextAction() and hasText(expectedText), 5_000)
+            desc("chooser.png").assertIsDisplayed()
+            assertEquals(listOf("chooser.png"), uploaded.toList())
+            assertTrue(app.fixture.created.isEmpty())
+            assertTrue(app.fixture.inputs.isEmpty())
         }
     }
 
     @Test
     fun signOutFromChooseWorkspaceClearsPendingShareWithoutConsumingIt() {
         configureChooseWorkspace()
-        val share = submitShare("Must be cleared on sign out")
-        forwardShare(share) { scenario ->
+        val firstShare = submitShare("Must be cleared on sign out")
+        val secondShare = submitShare("Second share also cleared on sign out")
+        forwardShare(firstShare) { scenario ->
             waitMainText("Workspace B", timeoutMillis = 5_000)
-            assertEquals(share.id, app.incomingShares.pending.value?.id)
+            assertEquals(
+                listOf(firstShare.id, secondShare.id),
+                app.incomingShares.pending.value.map { it.id },
+            )
             val sessionModel = scenario.sessionModel()
             scenario.onActivity { sessionModel.signOut(sessionModel.uiState.value.generation) }
-            waitMainIdle(5_000) { app.incomingShares.pending.value == null }
+            waitMainIdle(5_000) { app.incomingShares.pending.value.isEmpty() }
         }
     }
 

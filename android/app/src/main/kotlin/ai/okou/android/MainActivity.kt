@@ -146,7 +146,7 @@ class MainActivity : AppCompatActivity() {
                 authentication.notificationSwitchFailureId.collectAsStateWithLifecycle()
             val account by authentication.account.collectAsStateWithLifecycle(initialValue = null)
             val updateState by updates.state.collectAsStateWithLifecycle()
-            val pendingShare by incomingShares.pending.collectAsStateWithLifecycle()
+            val pendingShares by incomingShares.pending.collectAsStateWithLifecycle()
             val updateRequired =
                 updateState.required || sessionState.stage == SessionStage.UpdateRequired
             // Capture the rendered owner, rather than reading a newer State value on an old click.
@@ -235,7 +235,7 @@ class MainActivity : AppCompatActivity() {
                             },
                             updateAvailable = controls.updateAvailable,
                             incomingShare =
-                                pendingShare.takeUnless {
+                                pendingShares.firstOrNull().takeUnless {
                                     updateRequired || sessionState.signingOut
                                 },
                             consumeIncomingShare = incomingShares::consume,

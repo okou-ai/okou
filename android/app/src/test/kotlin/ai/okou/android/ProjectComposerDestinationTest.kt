@@ -590,9 +590,11 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         }
         val share = IncomingShare(text = "Shared question for a separate chat")
         onIdle { current.incomingShares.submit(share) }
-        onIdle { assertEquals(share.id, current.incomingShares.pending.value?.id) }
+        onIdle {
+            assertEquals(listOf(share.id), current.incomingShares.pending.value.map { it.id })
+        }
         current.sendGate.signalAndAwait { waitExists(hasSetTextAction() and hasText(share.text)) }
-        assertNull(current.incomingShares.pending.value)
+        assertTrue(current.incomingShares.pending.value.isEmpty())
         assertEquals(CHAT_PROJECT, current.fixture.created.single().str("projectId"))
     }
 

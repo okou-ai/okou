@@ -180,16 +180,16 @@ class IncomingShareTest {
             var publishedBeforeLaunch = false
             val observation =
                 CoroutineScope(Dispatchers.Unconfined).launch {
-                    app.incomingShares.pending.filterNotNull().first()
+                    app.incomingShares.pending.first { it.isNotEmpty() }
                     publishedBeforeLaunch = shadowOf(activity).peekNextStartedActivity() == null
                 }
             try {
                 controller.create()
                 assertAllTrue(activity.isFinishing, publishedBeforeLaunch)
 
-                val pending = app.incomingShares.pending.value
-                assertEquals("Review this spec", pending?.text)
-                assertEquals(listOf(granted, unreadable, crossUser), pending?.uris)
+                val pending = app.incomingShares.pending.value.single()
+                assertEquals("Review this spec", pending.text)
+                assertEquals(listOf(granted, unreadable, crossUser), pending.uris)
 
                 val forwarded = shadowOf(activity).nextStartedActivity
                 assertNotNull(forwarded)
@@ -220,7 +220,7 @@ class IncomingShareTest {
             var published: IncomingShare? = null
             val observation =
                 CoroutineScope(Dispatchers.Unconfined).launch {
-                    published = app.incomingShares.pending.filterNotNull().first()
+                    published = app.incomingShares.pending.first { it.isNotEmpty() }.single()
                 }
             try {
                 val failure = assertThrows(RuntimeException::class.java) { controller.create() }
@@ -229,11 +229,50 @@ class IncomingShareTest {
                         .any { it is ActivityNotFoundException },
                 )
                 assertEquals("Do not reopen this share after launch failure", published?.text)
-                assertNull(app.incomingShares.pending.value)
+                assertTrue(app.incomingShares.pending.value.isEmpty())
                 assertTrue(controller.get().isFinishing)
             } finally {
                 observation.cancel()
                 appShadow.checkActivities(false)
+            }
+        }
+    }
+
+    @Test
+    fun failedMainLaunchForSecondSharePreservesFirstPendingShare() {
+        val firstUri = Uri.parse("content://com.external.gallery/first.png")
+        val first =
+            IncomingShare(id = "share-1", text = "First pending share", uris = listOf(firstUri))
+        app.incomingShares.submit(first)
+        val appShadow = shadowOf(app)
+        shadowOf(app.packageManager).removeActivity(ComponentName(app, MainActivity::class.java))
+        appShadow.checkActivities(true)
+        val incoming = sendIntent {
+            putExtra(Intent.EXTRA_TEXT, "Second share fails to launch MainActivity")
+        }
+        withShareEntry(incoming) { controller ->
+            var observedDuringLaunch: List<IncomingShare> = emptyList()
+            val observation =
+                CoroutineScope(Dispatchers.Unconfined).launch {
+                    observedDuringLaunch = app.incomingShares.pending.first { it.size == 2 }
+                }
+            try {
+                val failure = assertThrows(RuntimeException::class.java) { controller.create() }
+                assertTrue(
+                    generateSequence<Throwable>(failure) { it.cause }
+                        .any { it is ActivityNotFoundException },
+                )
+                assertEquals(
+                    listOf("First pending share", "Second share fails to launch MainActivity"),
+                    observedDuringLaunch.map { it.text },
+                )
+                assertEquals(listOf(first), app.incomingShares.pending.value)
+                assertNull(app.incomingShares.consume(observedDuringLaunch.last().id))
+                assertTrue(controller.get().isFinishing)
+            } finally {
+                observation.cancel()
+                appShadow.checkActivities(false)
+                app.incomingShares.clear()
             }
         }
     }
@@ -273,23 +312,30 @@ class IncomingShareTest {
             if (savedState == null) controller.create() else controller.create(savedState)
             val activity = controller.get()
             assertTrue(activity.isFinishing)
-            assertNull(app.incomingShares.pending.value)
+            assertTrue(app.incomingShares.pending.value.isEmpty())
             assertNull(shadowOf(activity).nextStartedActivity)
         }
 
     @Test
-    fun inboxConsumeIsIdempotentAndClearsOnlyMatchingId() {
+    fun inboxQueuesInArrivalOrderConsumesIdempotentlyByIdAndClearsAll() {
         val inbox = IncomingShareInbox()
         val first = IncomingShare(id = "share-1", text = "first")
         val second = IncomingShare(id = "share-2", text = "second")
+        val third = IncomingShare(id = "share-3", text = "third")
         inbox.submit(first)
-        assertNull(inbox.consume("other"))
-        assertEquals(first, inbox.consume("share-1"))
-        assertNull(inbox.consume("share-1"))
         inbox.submit(second)
+        assertEquals(listOf(first, second), inbox.pending.value)
+        assertNull(inbox.consume("other"))
+        assertEquals(second, inbox.consume(second.id))
+        assertNull(inbox.consume(second.id))
+        assertEquals(listOf(first), inbox.pending.value)
+        inbox.submit(third)
+        assertEquals(listOf(first, third), inbox.pending.value)
+        assertEquals(first, inbox.consume(first.id))
         assertNull(inbox.consume(first.id))
-        assertEquals(second, inbox.pending.value)
+        assertEquals(listOf(third), inbox.pending.value)
+        inbox.submit(second)
         inbox.clear()
-        assertNull(inbox.pending.value)
+        assertTrue(inbox.pending.value.isEmpty())
     }
 }
