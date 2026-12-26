@@ -429,10 +429,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
 
                 override suspend fun enableAutomation(id: String) = Unit
             }
-        val automationContent =
-            AutomationContent("auto-1", "Daily digest", "Check morning updates", 2, false)
-        val card = ForYouCard.Automation("card-1", automationContent)
-        val state = mutableStateOf(ForYouState(cards = listOf(card), selectedId = card.id))
+        val state = mutableStateOf(automationCardState())
         withComposerModels { viewModels, journal ->
             val chats =
                 viewModels.own(

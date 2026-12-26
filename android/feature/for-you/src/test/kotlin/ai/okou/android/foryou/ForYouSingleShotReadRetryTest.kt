@@ -2,8 +2,6 @@ package ai.okou.android.foryou
 
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.R
-import ai.okou.android.advanceAndRun
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.generated.*
@@ -11,11 +9,8 @@ import ai.okou.android.api.httpError
 import ai.okou.android.assertAllNull
 import ai.okou.android.assertAllTrue
 import ai.okou.android.assertEachCount
-import ai.okou.android.expectAfter
-import ai.okou.android.expectCurrent
+import ai.okou.android.feature.foryou.R
 import ai.okou.android.foryou.ForYouAction as Action
-import ai.okou.android.runStep
-import ai.okou.android.withTestMain
 import androidx.lifecycle.ViewModelStore
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*

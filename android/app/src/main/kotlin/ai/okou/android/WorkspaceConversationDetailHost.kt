@@ -376,15 +376,10 @@ internal fun activeWorkspaceDraftPreview(
                 visit.targetKey == ComposerTarget(projectId = target.projectId).key
             WorkspaceTarget.List -> visit.targetKey == ComposerTarget().key
             WorkspaceTarget.ForYou ->
-                forYou
-                    ?.state
-                    ?.collectAsStateWithLifecycle()
-                    ?.value
-                    ?.let { state -> state.direction?.takeIf { it.cardId == state.current?.id } }
-                    ?.let {
-                        visit.targetKey ==
-                            ComposerTarget(threadId = it.chat?.id, suggestionId = it.cardId).key
-                    } == true
+                forYou?.state?.collectAsStateWithLifecycle()?.value?.currentDirection?.let {
+                    visit.targetKey ==
+                        ComposerTarget(threadId = it.chat?.id, suggestionId = it.cardId).key
+                } == true
         }
     val draftKey =
         composer.uiState.collectAsStateWithLifecycle().value.draftKey(visit.composerTarget)

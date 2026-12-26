@@ -1,10 +1,10 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.ForYouFeedbackRequestKind
 import ai.okou.android.chat.OkouComposerSurfaceDefaults
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.feature.composer.R as ComposerR
+import ai.okou.android.feature.foryou.R as ForYouR
 import ai.okou.android.foryou.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.*
@@ -50,19 +50,19 @@ internal class ForYouRetainedActionRootTest : ForYouRootFixture() {
         handleLater()
         awaitText(NEXT_SUGGESTION_TITLE)
         handleLater()
-        awaitText(str(R.string.for_you_automation_paused))
+        awaitText(str(ForYouR.string.for_you_automation_paused))
         val request = LatchGate()
         feed.failDismiss = true
         feed.beforeDismiss = { request.hold() }
-        val dismiss = text(str(R.string.for_you_dismiss))
-        val enable = text(str(R.string.for_you_enable))
+        val dismiss = text(str(ForYouR.string.for_you_dismiss))
+        val enable = text(str(ForYouR.string.for_you_enable))
         releaseLatches(request.release) {
             clickBeforeNextFrame(dismiss.performScrollTo(), enable)
             waitUntilMainIdle { request.started.count == 0L }
             dismiss.assertIsNotEnabled().assert(politeLiveRegion)
             enable.assertIsNotEnabled().assert(politeLiveRegion.not())
         }
-        awaitText(str(R.string.for_you_action_failed))
+        awaitText(str(ForYouR.string.for_you_action_failed))
         dismiss.assertIsEnabled().assert(politeLiveRegion.not())
         enable.assertIsEnabled()
         assertEquals(listOf(PAUSED_AUTOMATION), feed.dismissals)
@@ -94,17 +94,16 @@ internal class ForYouRetainedActionRootTest : ForYouRootFixture() {
     @Test
     fun hiddenCardActionsCannotReplaceOrDiscardTheDirectionDraft() {
         openFeed()
-        val card = compose.runOnIdle { forYouModel().state.value.current as ForYouCard.Suggestion }
-        val preset =
-            ForYouAction.Choose(card.content.options.single { it.threadId == CHAT_PERSONAL })
-        val later = ForYouAction.Respond(ForYouFeedbackRequestKind.LATER)
+        val card = compose.runOnIdle { forYouModel().state.value }
+        val preset = card.presetAction(CHAT_PERSONAL)
+        val later = card.laterAction()
         openDirectionEditor()
         input.performTextInput("Write a different note")
         // Deliver the actions after the editor has removed the original buttons.
         compose.runOnIdle {
             val model = forYouModel()
-            model.act(card.id, preset)
-            model.act(card.id, later)
+            model.preset()
+            model.later()
         }
         send.assertIsEnabled().clickAndExpect { awaitText(NEXT_SUGGESTION_TITLE) }
         assertAllTrue(feed.consumes.isEmpty(), feed.feedback.isEmpty())
@@ -120,9 +119,9 @@ internal class ForYouRetainedActionRootTest : ForYouRootFixture() {
         input.performTextInput("Keep my note")
         closeDirection()
         dockDismiss.performClick()
-        val done = text(str(R.string.for_you_feedback_done)).performScrollTo().clickAction()
+        val done = text(str(ForYouR.string.for_you_feedback_done)).performScrollTo().clickAction()
         compose.runOnIdle {
-            forYouModel().showFeedback(FIRST_SUGGESTION, false)
+            forYouModel().cancelFeedback(FIRST_SUGGESTION)
             assertTrue(done())
         }
         openDirectionEditor()
@@ -205,9 +204,11 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         // The menu opens at the button instead of covering the page.
         assertTrue(menu.displayedBounds().right <= anchor.right + 4.dp)
         releaseLatches(requestGate.release) {
-            text(label(R.string.for_you_feedback_dismiss)).performScrollTo().performTouchInput {
-                click()
-            }
+            text(label(ForYouR.string.for_you_feedback_dismiss))
+                .performScrollTo()
+                .performTouchInput {
+                    click()
+                }
             compose.waitUntil(10_000) { requestGate.started.count == 0L }
             menu.assertDoesNotExist()
             tag("for_you_card_title").assertTextContains(FIRST_SUGGESTION_TITLE)
@@ -250,14 +251,14 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         val restingDock = dockWrite.bounds()
         val input = tag("message_input")
         compose.runWithManualClock {
-            compose.runOnIdle { forYouModel().act(FIRST_SUGGESTION, ForYouAction.OpenDirection) }
+            compose.runOnIdle { forYouModel().openDirection(FIRST_SUGGESTION) }
             waitUntilMainIdle { forYouModel().state.value.direction != null }
             advanceFrame()
             advance(96)
             // Part way, the directions are still leaving while the input is already growing.
             assertExists(option, input)
             advanceAndExpect(1_000) { assertMissing(option, dockWrite) }
-            compose.runOnIdle { forYouModel().closeDirection(FIRST_SUGGESTION) }
+            compose.runOnIdle { forYouModel().cancelDirection(FIRST_SUGGESTION) }
             advanceFrame()
             advance(96)
             // And back the same way: the input is still folding while the directions return.
@@ -285,11 +286,11 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         await(inbox and SemanticsMatcher.expectValue(unread, "1 unread card"))
         val entry = tag("for_you_entry")
         entry.performClick()
-        val title = str(R.string.for_you_credit_expiry_week)
+        val title = str(ForYouR.string.for_you_credit_expiry_week)
         await(hasText(title))
         await(inbox and SemanticsMatcher.keyNotDefined(unread))
         assertEquals(listOf(EXPIRING_CREDITS), feed.reads)
-        val acknowledge = text(str(R.string.for_you_credit_expiry_acknowledge))
+        val acknowledge = text(str(ForYouR.string.for_you_credit_expiry_acknowledge))
         val bounds = acknowledge.bounds()
         val hit = acknowledge.fetchSemanticsNode().touchBoundsInRoot
         assertTrue(
@@ -308,14 +309,14 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
             SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and
                 SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)
         compose.waitUntil(10_000) { hasAny(snackbar, useUnmergedTree = true) }
-        assertDisplayed(str(R.string.for_you_credit_expiry_acknowledge_failed), title)
+        assertDisplayed(str(ForYouR.string.for_you_credit_expiry_acknowledge_failed), title)
         text(str(UiR.string.okou_retry)).assertDoesNotExist()
         acknowledge.assertDisplayedAndEnabled()
         assertEquals(bounds, acknowledge.bounds())
         entry.assert(SemanticsMatcher.keyNotDefined(unread))
         feed.failDismiss = false
         acknowledge.performTouchInput { click() }
-        await(hasText(str(R.string.for_you_empty)))
+        await(hasText(str(ForYouR.string.for_you_empty)))
         acknowledge.assertDoesNotExist()
         assertNoSnackbar()
         entry.assert(SemanticsMatcher.keyNotDefined(unread))
@@ -427,12 +428,9 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
                 val model = forYouModel()
                 val session = compose.activity.sessionModel()
                 val composer = checkNotNull(session.uiState.value.ready).composer
-                val sendDirection =
-                    ForYouAction.SendDirection(
-                        checkNotNull(model.state.value.direction),
-                        composer.directionSubmission(null),
-                    )
-                model.act(FIRST_SUGGESTION, sendDirection)
+                val direction = checkNotNull(model.state.value.direction)
+                assertEquals(FIRST_SUGGESTION, direction.cardId)
+                model.submitDirection(direction, composer.directionSubmission(null))
                 assertTrue(model.state.value.busy)
             }
             waitUntilMainIdle { submissionGate.started.count == 0L }
@@ -479,12 +477,12 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         openFeed()
         fun answer() {
             dockDismiss.performClick()
-            text(label(R.string.for_you_feedback_dismiss))
+            text(label(ForYouR.string.for_you_feedback_dismiss))
                 .scrollAndAssertDisplayed()
                 .performTouchInput { click() }
         }
         answer()
-        val failure = text(label(R.string.for_you_action_failed))
+        val failure = text(label(ForYouR.string.for_you_action_failed))
         compose.waitUntil(10_000) { failure.fetchSemanticsNodeOrNull() != null }
         failure.assertIsDisplayed()
         assertEquals(1, fixture.feedback.size)
@@ -617,7 +615,7 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         val directionLabel =
             label(
                 ComposerR.string.composer_project_destination,
-                label(R.string.for_you_note),
+                label(ForYouR.string.for_you_note),
                 "Personal chat",
             )
         waitExists(hasContentDescription(directionLabel))

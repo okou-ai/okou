@@ -1,7 +1,6 @@
 package ai.okou.android.foryou
 
 import ai.okou.android.OkouSkeletonBlock
-import ai.okou.android.R
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.api.generated.ForYouFeedbackRequestKind
@@ -14,6 +13,7 @@ import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
+import ai.okou.android.feature.foryou.R
 import ai.okou.android.rememberAnimationActive
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.updateFocusOutline

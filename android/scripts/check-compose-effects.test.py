@@ -746,6 +746,7 @@ class CheckComposeEffectsTest(unittest.TestCase):
         self.main_source(
             "foryou/ForYouDeck.kt",
             "fun Deck() { rememberInfiniteTransition(label = \"deck\") }\n",
+            module="feature/for-you",
         )
         self.main_source(
             "SafeAnimation.kt",

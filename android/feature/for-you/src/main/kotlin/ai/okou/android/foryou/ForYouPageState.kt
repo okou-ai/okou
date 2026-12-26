@@ -14,7 +14,8 @@ internal enum class ForYouFocusReturn {
 }
 
 @Stable
-internal class ForYouPageState(
+class ForYouPageState
+internal constructor(
     internal val cardPositions: RecentPageState,
     internal val editorState: RecentPageState,
 ) {
@@ -28,7 +29,7 @@ internal class ForYouPageState(
 }
 
 @Composable
-internal fun rememberForYouPageState(): ForYouPageState {
+fun rememberForYouPageState(): ForYouPageState {
     val cardPositions =
         rememberRecentPageState(SavedStatePolicy.FOR_YOU_CARD_STATES, saveOnlyOpened = true)
     val editorState = rememberRecentPageState(SavedStatePolicy.FOR_YOU_CARD_STATES)

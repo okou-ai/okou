@@ -1,6 +1,8 @@
 package ai.okou.android
 
 import ai.okou.android.feature.composer.R as ComposerR
+import ai.okou.android.feature.foryou.R as ForYouR
+import ai.okou.android.foryou.cardIds
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
@@ -77,12 +79,12 @@ internal class ForYouRestorationRootTest : ForYouRootFixture() {
         feed.creditReminderDays = 1
         openFeed()
         handleLater()
-        val reminderTitle = label(R.string.for_you_credit_expiry_last_day)
+        val reminderTitle = label(ForYouR.string.for_you_credit_expiry_last_day)
         awaitText(reminderTitle)
         // Wait until the refreshed deck puts NEXT_SUGGESTION first and EXPIRING_CREDITS second so
         // only saved lastCardId can restore EXPIRING_CREDITS when ForYouModel starts fresh.
         compose.waitUntil(10_000) {
-            compose.runOnIdle { forYouModel().state.value.cards?.map { it.id } } ==
+            compose.runOnIdle { forYouModel().state.value.cardIds } ==
                 listOf(NEXT_SUGGESTION, EXPIRING_CREDITS, PAUSED_AUTOMATION)
         }
 
