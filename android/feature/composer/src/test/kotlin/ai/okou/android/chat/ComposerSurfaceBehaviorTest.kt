@@ -211,6 +211,35 @@ internal class ComposerSurfaceBehaviorTest : ActivityFileFixture() {
         }
 
     @Test
+    fun aTallerKeyboardDuringSendKeepsTheNewDraftAboveTheFoldingToolbar() =
+        withDraftComposer { model ->
+            val motion = mountWithMotion(model, ComposerTarget(CHAT_PERSONAL))
+            editor.performClick().performTextInput("First")
+            keyboard(300)
+            compose.waitForIdle()
+            assertTrue(cardHeight() >= 116.dp)
+
+            compose.runWithManualClock {
+                desc(compose.activity.getString(UiR.string.composer_send)).performClick()
+                keyboard(with(compose.density) { 500.dp.roundToPx() })
+                repeat(3) { nextFrameAndSettle() }
+                editor.assertTextEquals("")
+                editor.focus()
+                editor.performTextInput("One\nTwo\nThree\nFour\nFive\nSix")
+                nextFrameAndSettle()
+                assertEquals(0f, motion.fraction, 0f)
+                assertTrue(editor.bounds().bottom <= tag("chat-options-button").bounds().top)
+
+                repeat(24) {
+                    nextFrameAndSettle()
+                    assertTrue(editor.bounds().bottom <= card.bounds().bottom)
+                }
+                assertNull(motion.flight)
+                assertEquals(editor.bounds().height, cardHeight())
+            }
+        }
+
+    @Test
     fun sendingARestoredQuoteFoldsFromTheOpenSurface() {
         val draft =
             EditableComposerDraft(
