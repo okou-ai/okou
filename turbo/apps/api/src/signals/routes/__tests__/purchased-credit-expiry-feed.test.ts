@@ -7,7 +7,7 @@ import {
   feedContract,
   isPurchasedCreditExpiryEvent,
 } from "@okouai/api-contracts/contracts/feed";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
@@ -22,9 +22,14 @@ import { billingUsagePackCreditsRoutes } from "../billing-usage-pack-credits";
 import { cronCleanupSuggestionsRoutes } from "../cron-cleanup-suggestions";
 import { feedRoutes } from "../feed";
 import { createBddApi } from "./helpers/api-bdd";
+import {
+  createChatEventsFixture,
+  okouTokenFromExecution,
+} from "./helpers/chat-events-fixture";
 import { chargePublicDataUsage } from "./helpers/public-data-charge";
 import { purchaseUsagePacks } from "./helpers/public-usage-pack-checkout";
 import { createRouteMocks } from "./helpers/route-test";
+import { buildSuggestion } from "./helpers/suggestion";
 
 const context = testContext();
 const app = setupApp({
@@ -194,6 +199,77 @@ test("pf-309 keeps the first card and unread badge consistent across installed r
       [200],
     ),
   ).resolves.toMatchObject({ body: { items: [] } });
+});
+
+test("pf-309 applies reminder eligibility before paging and counting unread cards", async () => {
+  const { owner } = await purchase(false);
+  mockNow(deadline - 7 * day);
+  const fixture = createChatEventsFixture(context);
+  const actor = fixture.bdd.user(owner);
+  fixture.bdd.acceptStorageWrites();
+  fixture.api.acceptStorageDownloads();
+  fixture.api.acceptTelemetryIngest();
+  await Promise.all([
+    fixture.api.configureRunnerGroup(),
+    fixture.bdd.completeOnboarding(actor),
+    deliver(),
+  ]);
+  const { runId } = await fixture.sendChatRun(actor, {
+    prompt: "Suggest next steps",
+  });
+  const { execution, sandboxHeaders } = await fixture.runExecution(runId);
+  onTestFinished(() => {
+    return fixture.completeChatRunOk(runId, sandboxHeaders);
+  });
+  const agent = {
+    authorization: `Bearer ${okouTokenFromExecution(execution)}`,
+  };
+  const suggestions = [5, 4, 3, 2, 1].map((priority) => {
+    return buildSuggestion({ priority });
+  });
+  await Promise.all(
+    suggestions.map((body) => {
+      return accept(feed.create({ headers: agent, body }), [200]);
+    }),
+  );
+
+  // The read suggestion is fifth without the reminder and sixth with it.
+  const session = headers(owner);
+  await accept(
+    feed.markRead({ headers: session, params: { id: suggestions[4]!.id } }),
+    [200],
+  );
+  const member = { headers: session, extraHeaders: web, query: {} };
+  const legacy = {
+    headers: session,
+    extraHeaders: { "x-client-type": "iOS", "x-client-version": "0.78.0" },
+    query: {},
+  };
+  const [page, summary, oldPage, oldSummary, agentPage] = await Promise.all([
+    accept(feed.list(member), [200]),
+    accept(feed.summary(member), [200]),
+    accept(feed.list(legacy), [200]),
+    accept(feed.summary(legacy), [200]),
+    accept(feed.list({ ...member, headers: agent }), [200]),
+  ]);
+  expect(oldPage.body.items).toMatchObject(suggestions);
+  expect(oldSummary.body).toStrictEqual({
+    firstItem: oldPage.body.items[0],
+    hasUnread: true,
+    unreadCount: 4,
+  });
+  expect(agentPage.body).toStrictEqual(oldPage.body);
+  expect(page.body.items[0]).toMatchObject({
+    content: { eventType: "purchased-credit-expiry" },
+  });
+  expect(page.body.items.slice(1)).toStrictEqual(
+    oldPage.body.items.slice(0, 4),
+  );
+  expect(summary.body).toStrictEqual({
+    firstItem: page.body.items[0],
+    hasUnread: true,
+    unreadCount: 5,
+  });
 });
 
 test("pf-309 counts only supported unread reminders and keeps changes scoped to the credit owner", async () => {
