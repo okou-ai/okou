@@ -711,19 +711,20 @@ process-shared Binder buffer. This is not a platform success guarantee or a
 document-size limit. Release performs no additional serialization; excess Debug
 state reports byte counts and never discards data.
 
-Presentation restoration retains the **32 most recently opened conversations'**
-native scroll states and the **64 most recently collapsed Projects**. Reopening
-a retained target refreshes its recency. Older scroll/expansion choices return
-to their native defaults; draft text, pending sends and confirmed history are
-independent and are not evicted by this policy.
+Activity saved state keeps native scroll positions for up to **32 recently
+opened conversations**. Reopening a conversation refreshes its recency.
+Evicting a scroll position leaves draft text, pending sends and confirmed
+history intact. `ProjectExpansionStore` saves expanded Project IDs separately
+in Preferences DataStore, keyed by API origin, account and workspace.
 
 Robolectric runs `SavedStateBudgetTest` on APIs 28 and 35 to verify that Jetpack
 collects and restores provider state. `ComposerSavedStateTest` covers delayed
 journal hydration and composer saved-state restoration. `ConversationSavedStateTest`
 covers conversation share/code/link/find saved-state restoration and caps.
-`SavedUiStateTest` covers recent/evicted scroll restoration and thousands of
-Project presentation choices. Long-text Activity recreation tests use the same
-Debug budget check. There is no separate 64-KiB assertion per feature.
+`SavedUiStateTest` checks that recent scroll positions survive restoration
+and that opening another conversation at the limit evicts the oldest position.
+Long-text Activity recreation tests use the same Debug budget check. There
+is no separate 64-KiB assertion per feature.
 
 ### Multi-module UI resources and localization
 
