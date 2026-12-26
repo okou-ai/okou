@@ -510,6 +510,24 @@ function visibleCredits(stored: StoredSubscription, nowMs: number) {
   };
 }
 
+function usageBeforeReset(
+  usage: ModelProviderResponse["subscriptionUsage"],
+  observedAt: string | null,
+  nowMs: number,
+) {
+  if (!usage || !observedAt) {
+    return;
+  }
+  const windows = [usage.fiveHour, usage.weekly, ...(usage.modelWindows ?? [])];
+  if (
+    windows.some((window) => {
+      return hasPercentage(window) && windowExpired(window, nowMs);
+    })
+  ) {
+    return { ...usage, observedAt };
+  }
+}
+
 export function subscriptionResponse(
   account: AccountRow,
   shared: UsageRow | null,
@@ -539,6 +557,7 @@ export function subscriptionResponse(
     hasPercentage,
   );
 
+  const observedAt = shared?.subscriptionUsageCachedAt?.toISOString() ?? null;
   return {
     ...accountResponse({
       ...account,
@@ -555,9 +574,8 @@ export function subscriptionResponse(
           ...(modelWindows.length > 0 ? { modelWindows } : {}),
         }
       : null,
-    subscriptionUsageCachedAt: hasVisibleUsage
-      ? (shared?.subscriptionUsageCachedAt?.toISOString() ?? null)
-      : null,
+    subscriptionUsageCachedAt: hasVisibleUsage ? observedAt : null,
+    subscriptionUsageBeforeReset: usageBeforeReset(usage, observedAt, nowMs),
     ...visibleCredits(stored, nowMs),
   };
 }
