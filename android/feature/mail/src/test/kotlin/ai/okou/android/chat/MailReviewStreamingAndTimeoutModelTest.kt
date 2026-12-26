@@ -136,6 +136,37 @@ class MailReviewStreamingAndTimeoutModelTest {
     }
 
     @Test
+    fun draftAccessLossIgnoresOnlyThatMemberOfAnOlderReviewStream() = mailTest {
+        val release = CompletableDeferred<Unit>()
+        val stale = reviewItem(firstMailId, firstMailId.uppercase())
+        streamFlow {
+            release.await()
+            emit(stale)
+            emit(reviewItem(secondMailId))
+        }
+        step { model.activateBatch(mailBatchId, reviewing = true) }
+        assertTrue(mailBatchId in model.batchReviewStreaming.value)
+
+        fixture.readFailure = httpError(404)
+        activateReviewing(firstMailId)
+        assertTrue(entryOf(firstMailId).unavailable)
+        deactivate(firstMailId)
+        idle { release.complete(Unit) }
+
+        val denied = checkNotNull(model.memberReview(firstMailId))
+        assertNull(denied.summary)
+        assertTrue(denied.unavailable)
+        assertFalse(denied.canSend)
+        assertTrue(checkNotNull(model.memberReview(secondMailId)).canSend)
+
+        fixture.readFailure = null
+        fixture[firstMailId] = mailDraft("Restored")
+        fixture.reviewStreamHandler = null
+        idle { fixture.emitDraftChange(firstMailId) }
+        assertEquals("Restored", model.memberReview(firstMailId)?.summary?.subject)
+    }
+
+    @Test
     fun truncatedAndErroredStreamsFailOnlyUndeliveredRowsAndCancelCleanlyOnPauseOrClose() =
         mailTest {
             // 1. Truncated stream (EOF after delivering firstMailId) fails only secondMailId.
@@ -347,13 +378,23 @@ class MailReviewStreamingAndTimeoutModelTest {
         idle { model.activateBatch(mailBatchId, reviewing = true) }
         assertEquals("Release review", model.memberReview(firstMailId)?.summary?.subject)
 
-        // 401 session failure clears cached summaries (including terminal rows) and reports.
-        streamFlow { throw httpError(401) }
+        // Session loss also clears a terminal row delivered before the failure and an old member.
+        fixture.drafts.remove(secondMailId)
+        streamFlow {
+            emit(reviewItem(firstMailId))
+            throw httpError(401)
+        }
         idle { fixture.changes.emit(ChatChanges(resync = true)) }
         assertEquals(1, fixture.sessionFailures.size)
+        assertFalse(model.isBatchUnavailable(mailBatchId))
+        assertNull(model.batches.value.getValue(mailBatchId).batch)
         assertNull(model.memberReview(firstMailId)?.summary)
         assertTrue(checkNotNull(model.memberReview(firstMailId)).failed)
-        assertNull(model.memberReview(secondMailId)?.summary)
+        assertNull(model.memberReview(secondMailId))
+
+        fixture.reviewStreamHandler = null
+        idle { fixture.changes.emit(ChatChanges(resync = true)) }
+        assertEquals("Release review", model.memberReview(firstMailId)?.summary?.subject)
 
         // 404 on stream marks batch unavailable and clears member reviews.
         streamFlow { throw httpError(404) }
@@ -508,8 +549,9 @@ class MailReviewStreamingAndTimeoutModelTest {
 
         // Delete confirmation hoists in model and clears on dismiss or delete.
         model.openDeleteConfirmation(firstMailId, draftWithAttachment)
-        assertEquals(draftWithAttachment, reviewOf(firstMailId)?.deleteConfirmation)
-        model.dismissDeleteConfirmation(firstMailId)
+        val dialog = checkNotNull(reviewOf(firstMailId)?.deleteConfirmation)
+        assertEquals(draftWithAttachment, dialog.draft)
+        model.answerDeleteConfirmation(firstMailId, dialog, confirmed = false)
         assertNull(reviewOf(firstMailId))
 
         // Attachment preview clears automatically when draft requires reconnect.
@@ -617,6 +659,8 @@ class MailReviewStreamingAndTimeoutModelTest {
                 emit(reviewItem(preSelectedKeptId, preSelectedKeptId.uppercase()))
                 // Duplicate identical delivery must keep the same summary cleanly.
                 emit(reviewItem(preSelectedKeptId, preSelectedKeptId))
+                emit(reviewItem(statusChangedBounceId))
+                emit(reviewItem(preSelectedPrunedId))
                 // Stale DRAFT summary for a terminal SENT row must preserve SENT.
                 emit(
                     MailReviewItem(
@@ -672,6 +716,10 @@ class MailReviewStreamingAndTimeoutModelTest {
             model.toggleBatchSelection(mailBatchId, statusChangedBounceId, checked = true)
             model.toggleBatchSelection(mailBatchId, preSelectedKeptId, checked = true)
             model.toggleBatchSelection(mailBatchId, preSelectedPrunedId, checked = true)
+            assertEquals(
+                setOf(statusChangedBounceId, preSelectedKeptId, preSelectedPrunedId),
+                model.batchReviews.value[mailBatchId]?.selectedIds,
+            )
 
             idle { releaseTail.complete(Unit) }
 
