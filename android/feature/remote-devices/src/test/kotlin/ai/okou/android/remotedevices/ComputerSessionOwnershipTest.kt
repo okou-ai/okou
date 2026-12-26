@@ -898,6 +898,8 @@ internal class ComputerSessionOwnershipTest : RemoteDeviceDirectoryFixture() {
             launchSession(h, target.id, ComputerMode.Desktop, ComputerSessionOrigin.Catalog)
         assertEquals("t-d2", (h.model.viewer.page.value as ComputerViewerState.Active).host)
         assertTrue(recoveredJob.isActive)
-        recoveredJob.cancel()
+        h.model.viewer.close()
+        runCurrent()
+        assertTrue(recoveredJob.isCancelled)
     }
 }
