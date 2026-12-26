@@ -42,6 +42,7 @@ import ai.okou.android.preferences.memberPreferenceSaveError
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberExpiryClock
+import ai.okou.android.rememberPendingInteraction
 import ai.okou.android.rememberSystemTimeFormatRevision
 import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.settingsRowRipple
@@ -94,8 +95,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -739,7 +742,13 @@ fun ModelAccounts(
     val accountActionsEnabled =
         actionsEnabled && state.switching.isEmpty() && state.resetting.isEmpty()
     var resetTarget by remember { mutableStateOf<ModelAccountSubscription?>(null) }
-    var pendingResetFocusAccountId by remember { mutableStateOf<String?>(null) }
+    var pendingResetFocusAccountId by rememberPendingInteraction<String>(Unit)
+    if (
+        pendingResetFocusAccountId != null &&
+            accounts.orEmpty().none { it.id == pendingResetFocusAccountId }
+    ) {
+        SideEffect { pendingResetFocusAccountId = null }
+    }
     val reviewedReset = resetTarget
     val confirmResetAccount = reviewedReset?.let { reviewed ->
         accounts?.find { it.matchesReviewedAccount(reviewed) }
@@ -848,10 +857,9 @@ fun ModelAccounts(
                                             accountActionsEnabled,
                                             { connectAccount(provider, account.id) },
                                             { disconnectAccount(account.id) },
-                                            { restoreFocus ->
+                                            {
                                                 resetTarget = account
-                                                pendingResetFocusAccountId =
-                                                    account.id.takeIf { restoreFocus }
+                                                pendingResetFocusAccountId = account.id
                                             },
                                             {
                                                 if (pendingResetFocusAccountId == account.id) {
@@ -903,7 +911,7 @@ private fun ModelAccountRow(
     accountActionsEnabled: Boolean,
     reconnect: () -> Unit,
     disconnect: () -> Unit,
-    requestReset: (restoreFocus: Boolean) -> Unit,
+    requestReset: () -> Unit,
     onResetFocusRestored: () -> Unit,
     nowMillis: () -> Long,
 ) {
@@ -919,32 +927,29 @@ private fun ModelAccountRow(
     val foreground = colors.onSurface
     val resetCredits = account.availableResetCredits()
     val showReset = resetCredits != null
+    val resetEnabled = actionsEnabled && !resetting && !switching
     val rowFocus = remember { FocusRequester() }
     val reconnectFocus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
     val inputMode = LocalInputModeManager.current
     val resetButtonFocus = remember { FocusRequester() }
     var resetFocused by remember { mutableStateOf(false) }
     // Capture focus before Compose detaches a hidden reset button.
     val restoreHiddenResetFocus = !showReset && resetFocused
-    LaunchedWhenInteractive(
-        resetDialogOpen,
-        resetting,
-        showReset,
-        account.needsReconnect,
-        restoreFocusAfterReset,
-        restoreHiddenResetFocus,
-    ) {
-        if (restoreFocusAfterReset) {
-            if (resetDialogOpen || resetting) return@LaunchedWhenInteractive
-            onResetFocusRestored()
-            if (showReset && resetButtonFocus.restoreFocusIfKeyboard(inputMode)) {
-                return@LaunchedWhenInteractive
+    if (restoreFocusAfterReset || restoreHiddenResetFocus) {
+        val target =
+            when {
+                resetDialogOpen || resetting -> null
+                showReset -> resetButtonFocus.takeIf { resetEnabled }
+                account.needsReconnect -> reconnectFocus.takeIf { accountActionsEnabled }
+                else -> rowFocus.takeIf { selectionEnabled }
             }
-        } else if (restoreHiddenResetFocus) {
-            resetFocused = false
-        } else return@LaunchedWhenInteractive
-        if (!rowFocus.restoreFocusIfKeyboard(inputMode) && account.needsReconnect) {
-            reconnectFocus.restoreFocusIfKeyboard(inputMode)
+        if (target != null && LocalWindowInfo.current.isWindowFocused) {
+            LaunchedWhenInteractive(target) {
+                if (restoreFocusAfterReset) onResetFocusRestored()
+                if (restoreHiddenResetFocus) resetFocused = false
+                target.restoreFocusIfKeyboard(inputMode)
+            }
         }
     }
     val okou = LocalOkouColors.current
@@ -1128,10 +1133,13 @@ private fun ModelAccountRow(
                     expiresAt = account.resetCreditExpiresAt(currentTime),
                     nowMillis = currentTime,
                     resetting = resetting,
-                    enabled = actionsEnabled && !resetting && !switching,
+                    enabled = resetEnabled,
                     resetButtonFocus = resetButtonFocus,
                     onResetFocusChanged = { resetFocused = it },
-                    onRequestReset = { requestReset(resetFocused) },
+                    onRequestReset = {
+                        if (resetFocused) focusManager.clearFocus()
+                        requestReset()
+                    },
                 )
             }
         }

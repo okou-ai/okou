@@ -179,10 +179,11 @@ provider mark (`OpenAI`, `Anthropic`, `Google`).
     `Resets available` with aligned count and tabular expiration time (`Error`
     Medium at `<= 24h`, `OnSurfaceVariant` beyond `24h` per
     [color exceptions](../shared/foundations.md#color-exceptions)), followed by
-    a `TextButton` `Reset usage` row (usable on both active and standby accounts
-    without switching; disabled `Resetting…` in the measured slot; no redundant
-    success Snackbar; moves focus to the account row if consuming the last
-    credit collapses the block). Bind confirmation to the account ID and
+    a `TextButton` `Reset usage` row. Both active and standby accounts can reset
+    without switching. Show disabled `Resetting…` in the measured slot and omit
+    a success Snackbar. After cancellation or completion, return keyboard focus
+    to `Reset usage`, the account row if credits ran out, or `Reconnect` if the
+    account needs a new sign-in. Bind confirmation to the account ID and
     displayed name, including the absence of a name. Dismiss the dialog and
     require fresh confirmation if either changes or the account becomes
     unavailable or ineligible. Recheck both identity and eligibility on submit.
@@ -265,6 +266,8 @@ row, and focus `Subscriptions`). iOS Settings does not currently ship this page.
   light and dark themes, live reset countdowns, weekly-limit propagation,
   `Usage unavailable`, last observation time, authorization expiry/restart flows,
   disconnect confirmation, and idempotent Codex usage reset confirmation.
+- On Android, switch input modes during reset confirmation and while the reset
+  is pending. Check the return target after cancellation and the last credit.
 - On Android: verify Subscriptions switching spinner, hidden-identity TalkBack
   labels, 10-account limit state, Google AI redirect-URL flow, fresh reset
   confirmation after an account name change, reset expiry `Error` highlight
