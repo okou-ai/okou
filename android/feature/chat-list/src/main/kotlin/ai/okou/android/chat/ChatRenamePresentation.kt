@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.RenameDraft
 import ai.okou.android.normalizedRenameName
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -111,6 +112,27 @@ class ProjectCreationEditor(
     initialSelection: TextRange = TextRange(initialName.length),
 ) {
     val field = WorkspaceNameField(initialName, initialSelection)
+    internal var folder by mutableStateOf<ProjectFolder?>(null)
+        private set
+
+    internal var browser by mutableStateOf<ProjectFolderBrowser?>(null)
+    internal var revoked by mutableStateOf(false)
+    val needsComputers: Boolean
+        get() = browser != null || folder != null
+
+    internal fun selectFolder(choice: ProjectFolder?) {
+        folder = choice
+        revoked = false
+        browser = null
+        if (choice != null && field.input.text.isBlank()) {
+            val name =
+                choice.path.substringAfterLast('/').take(ProjectNameLimit).dropLastWhile {
+                    it.isHighSurrogate()
+                }
+            field.input.setTextAndPlaceCursorAtEnd(name)
+            field.focusedSelection = field.input.selection
+        }
+    }
 }
 
 /** Retains workspace name forms and their focus destinations across Activity recreation. */
@@ -168,6 +190,8 @@ class WorkspaceNamePresentation : ViewModel() {
         val matches =
             editor != null &&
                 editor.fromThreadId == creation.fromThreadId &&
+                editor.folder?.connectionId == creation.connectionId &&
+                editor.folder?.path == creation.path &&
                 normalizedRenameName(editor.field.input.text) == creation.name
         val projectId =
             creation.id.takeIf { id ->

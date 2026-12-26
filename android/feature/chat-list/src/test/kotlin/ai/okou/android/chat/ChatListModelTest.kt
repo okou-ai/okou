@@ -1848,7 +1848,10 @@ internal class ChatListProjectMetadataModelTest : ChatListTestFixture() {
     fun temporaryCreateAndMoveFailuresUseTheSameOperationAndLookItUpBeforeRetrying() {
         val calls = mutableListOf<Pair<String, String>>()
         catchUpModelTest({
-            createProjectWrite = { projectId, name, fromThreadId ->
+            createProjectWrite = { request ->
+                val projectId = request.id
+                val name = request.name
+                val fromThreadId = request.fromThreadId
                 calls += "POST" to projectId
                 assertEquals("Research", name)
                 assertEquals(CHAT_PERSONAL, fromThreadId)
@@ -1878,11 +1881,51 @@ internal class ChatListProjectMetadataModelTest : ChatListTestFixture() {
     }
 
     @Test
+    fun aFolderIsPartOfTheCreateAndMoveReceiptIdentity() {
+        val writes = mutableListOf<CreateProjectRequest>()
+        catchUpModelTest({
+            createProjectWrite = {
+                writes += it
+                throw ApiFailure.IncompatibleResponse()
+            }
+            projectDetailRead = { throw httpError(404) }
+        }) { _, model ->
+            val folder = ProjectFolder("first", "/a", "/home", "Studio")
+            for (choice in
+                listOf(
+                    folder,
+                    folder.copy(computerName = "Renamed"),
+                    folder.copy(path = "/b"),
+                    folder.copy(path = "/b", connectionId = "second"),
+                    null,
+                )) {
+                settleAfter { model.createProject(" Notes ", CHAT_PERSONAL, choice) }
+                assertEquals(CreatePhase.Unconfirmed, model.state.projectList.creation?.phase)
+            }
+            assertEquals(5, writes.size)
+            assertEquals(writes[0], writes[1])
+            assertEquals(4, writes.distinctBy { it.id }.size)
+            assertTrue(
+                writes.all {
+                    it.eventId == it.id && it.name == "Notes" && it.fromThreadId == CHAT_PERSONAL
+                },
+            )
+            assertEquals(
+                listOf("first", "first", "first", "second", null),
+                writes.map { it.connectionId },
+            )
+            assertEquals(listOf("/a", "/a", "/b", "/b", null), writes.map { it.path })
+        }
+    }
+
+    @Test
     fun editingAnUnconfirmedCreationStartsAnotherOperation() {
         val writes = mutableListOf<Pair<String, String>>()
         val lookups = mutableListOf<String>()
         catchUpModelTest({
-            createProjectWrite = { projectId, name, _ ->
+            createProjectWrite = { request ->
+                val projectId = request.id
+                val name = request.name
                 writes += projectId to name
                 if (writes.size == 1) throw ApiFailure.IncompatibleResponse()
                 confirmedProject(name, projectId, "a0")
@@ -1908,7 +1951,7 @@ internal class ChatListProjectMetadataModelTest : ChatListTestFixture() {
         var attempts = 0
         var lookups = 0
         catchUpModelTest({
-            createProjectWrite = { _, _, _ ->
+            createProjectWrite = {
                 attempts++
                 throw httpError(429, retryAfter = 0L)
             }

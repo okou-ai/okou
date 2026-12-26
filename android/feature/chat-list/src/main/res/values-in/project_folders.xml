@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="project_folder">Folder komputer</string>
+    <string name="project_folder_optional">Opsional</string>
+    <string name="project_folder_choose_computer">Pilih komputer</string>
+    <string name="project_folder_choose">Pilih folder</string>
+    <string name="project_folder_my">Komputer saya</string>
+    <string name="project_folder_shared">Dibagikan kepada saya</string>
+    <string name="project_folder_search">Cari komputer</string>
+    <string name="project_folder_loading">Memuat…</string>
+    <string name="project_folder_offline">Offline</string>
+    <string name="project_folder_none">Tidak ada komputer. Anda tetap bisa membuat proyek tanpa folder.</string>
+    <string name="project_folder_load_computers">Gagal memuat komputer.</string>
+    <string name="project_folder_path">Jalur folder</string>
+    <string name="project_folder_open">Buka folder</string>
+    <string name="project_folder_up">Folder induk</string>
+    <string name="project_folder_select">Pilih “%1$s”</string>
+    <string name="project_folder_clear">Hapus pilihan folder</string>
+    <string name="project_folder_empty">Tidak ada subfolder</string>
+    <string name="project_folder_truncated">Hanya 200 folder pertama. Masukkan jalur untuk membuka yang lain.</string>
+    <string name="project_folder_permanent">Folder tidak dapat diubah atau dilepas setelah proyek dibuat.</string>
+    <string name="project_folder_discard">Nama proyek dan pilihan folder akan dibuang.</string>
+    <string name="project_folder_access">Akses dicabut. Pilih komputer lain atau hapus pilihan folder.</string>
+    <string name="project_folder_denied">Anda tidak memiliki izin untuk membuka folder ini.</string>
+    <string name="project_folder_missing">Folder tidak ditemukan. Periksa jalur.</string>
+    <string name="project_folder_disconnected">Tidak dapat membaca folder. Periksa koneksi dan coba lagi.</string>
+    <string name="project_folder_unsupported">Perbarui Okou di komputer untuk menelusuri folder.</string>
+    <string name="project_folder_invalid">Jalur tidak valid. Pilih folder lain.</string>
+</resources>

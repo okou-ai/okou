@@ -44,28 +44,36 @@ internal class EditorPage(
     @param:StringRes val title: Int,
     val scroll: SettingsSheetScroll = SettingsSheetScroll.Body,
     val dismissible: Boolean = true,
+    val depth: Int? = null,
     val feedback: SettingsSheetFeedback? = null,
     val actions: (@Composable () -> Unit)? = null,
     val content: @Composable () -> Unit,
 )
 
 @Composable
-internal fun EditorPanel(page: EditorPage, dismiss: () -> Unit, back: (() -> Unit)? = null) {
+internal fun EditorPanel(
+    page: EditorPage,
+    dismiss: () -> Unit,
+    back: (() -> Unit)? = null,
+    confirmDismiss: (() -> Boolean)? = null,
+) {
     val rootScroll = rememberScrollState()
     SettingsSheet(
         page = page,
         pageKey = { it.title },
         pageDepth = {
-            when {
-                back != null -> 1
-                it.title == UiR.string.chat_manage -> 0
-                else -> null
-            }
+            it.depth
+                ?: when {
+                    back != null -> 1
+                    it.title == UiR.string.chat_manage -> 0
+                    else -> null
+                }
         },
         pageScroll = { it.scroll },
         pageRetainedScroll = { if (it.title == UiR.string.chat_manage) rootScroll else null },
         title = stringResource(page.title),
         onDismiss = dismiss,
+        confirmDismiss = confirmDismiss,
         onBack = back,
         dismissible = page.dismissible,
         animateSize = true,

@@ -67,7 +67,14 @@ final class ChatProjectStore {
   private var readID = UUID()
   private var restoredSnapshot = false
   private var tasks: [String: (id: UUID, task: Task<Void, Never>)] = [:]
-  private var operations: [String: (payload: String, id: String)] = [:]
+  private enum Operation: Equatable {
+    case create(name: String, threadID: String?, folder: ChatProjectFolder?)
+    case rename(String)
+    case archive(Bool)
+    case delete
+  }
+
+  private var operations: [String: (payload: Operation, id: String)] = [:]
   private var revision = 0
   private var closed = false
   private var blocked = false
@@ -253,13 +260,16 @@ final class ChatProjectStore {
   }
 
   @discardableResult
-  func create(name: String, fromThreadID: String? = nil) async -> ChatProject? {
+  func create(name: String, fromThreadID: String? = nil, folder: ChatProjectFolder? = nil) async
+    -> ChatProject?
+  {
     let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !name.isEmpty, name.utf16.count <= 120 else { return nil }
     return await mutate(
-      key: "create", payload: "\(name):\(fromThreadID ?? "")",
+      key: "create", payload: .create(name: name, threadID: fromThreadID, folder: folder),
       body: { [service] eventID in
-        try await service.create(name: name, eventID: eventID, fromThreadID: fromThreadID)
+        try await service.create(
+          name: name, eventID: eventID, fromThreadID: fromThreadID, folder: folder)
       },
       confirm: { [self] project in
         if !projects.contains(where: { $0.id == project.id }) { projects.append(project) }
@@ -276,7 +286,7 @@ final class ChatProjectStore {
     let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !name.isEmpty, name.utf16.count <= 120 else { return false }
     let project = await mutate(
-      key: id, payload: "rename:\(name)",
+      key: id, payload: .rename(name),
       body: { [service] eventID in try await service.rename(id, name: name, eventID: eventID) },
       confirm: { [self] project in
         if let index = projects.firstIndex(where: { $0.id == id }) { projects[index] = project }
@@ -287,7 +297,7 @@ final class ChatProjectStore {
 
   func setArchived(_ id: String, archived: Bool) async {
     _ = await mutate(
-      key: id, payload: "archive:\(archived)",
+      key: id, payload: .archive(archived),
       body: { [service] eventID in
         try await service.setArchived(id, archived: archived, eventID: eventID)
       },
@@ -300,7 +310,7 @@ final class ChatProjectStore {
   @discardableResult
   func delete(_ id: String) async -> Bool {
     let result = await mutate(
-      key: id, payload: "delete",
+      key: id, payload: .delete,
       body: { [service] eventID in try await service.delete(id, eventID: eventID) },
       confirm: { [self] _ in
         projects.removeAll { $0.id == id }
@@ -317,7 +327,7 @@ final class ChatProjectStore {
 
   /// Failed explicit retries retain their operation identity; a changed intent gets a new one.
   private func mutate<Value: Sendable>(
-    key: String, payload: String,
+    key: String, payload: Operation,
     body: @escaping @MainActor (String) async throws -> Value,
     confirm: @escaping @MainActor (Value) async -> Void
   ) async -> Value? {

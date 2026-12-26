@@ -19,6 +19,51 @@ internal class WorkspaceFileSearchTest {
     }
 
     @Test
+    fun directoryRequestsStartAtHomeAndEncodeSelectedPaths() = runTest {
+        assertDeniedTicket("11111111-1111-4111-8111-111111111111", "svc:fs") { host ->
+            listDirectories(RuntimeEnvironment.getApplication(), host, null) {}
+        }
+        for ((path, expected) in
+            listOf(null to "", "/My 工作/a+b" to "?path=%2FMy+%E5%B7%A5%E4%BD%9C%2Fa%2Bb")) {
+            val reply = WireFixture()
+            reply.writeFrame(json("""{"type":"opened"}"""))
+            val stream = WireFixture(reply.sent)
+            stream.requestDirectories(path)
+            val request = WireFixture(stream.sent)
+            assertEquals(json("""{"target":"svc:control","operation":"fs"}"""), request.readFrame())
+            assertEquals(
+                "/v1/fs/list$expected",
+                stream.sent.decodeToString().substringAfter("GET ").substringBefore(' '),
+            )
+        }
+    }
+
+    @Test
+    fun directoryReadsKeepTheResolvedRootAndDistinguishAccessErrors() = runTest {
+        suspend fun listing(status: Int, body: String = ""): ComputerFolderResult {
+            val chunks = listOf("HTTP/1.1 $status Result\r\n", "\r\n$body", "").iterator()
+            return readDirectories { chunks.next().encodeToByteArray() }
+        }
+        val root =
+            listing(
+                200,
+                """{"path":"/","homePath":"/Users/you","parentPath":null,"directories":[{"name":"Users","path":"/Users"}],"truncated":true}""",
+            )
+        assertEquals(
+            ComputerFolderResult.Listing(
+                "/",
+                "/Users/you",
+                null,
+                listOf(ComputerFolderResult.Directory("Users", "/Users")),
+                true,
+            ),
+            root,
+        )
+        assertEquals(ComputerFolderResult.Failure.Denied, listing(403))
+        assertEquals(ComputerFolderResult.Failure.Missing, listing(404))
+    }
+
+    @Test
     fun opensOnlyFsAndEncodesBothRootAndQuery() = runTest {
         val reply = WireFixture()
         reply.writeFrame(json("""{"type":"opened"}"""))

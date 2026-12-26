@@ -4,6 +4,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.boundedApiRetryDelayMillis
 import ai.okou.android.api.canRetryUnexecutedWrite
 import ai.okou.android.api.definitivelyRejectedWrite
+import ai.okou.android.api.generated.CreateProjectRequest
 import ai.okou.android.api.generated.ReorderProjectRequest
 import ai.okou.android.api.generated.ReorderProjectRequestSide
 import ai.okou.android.markContentReadStart
@@ -40,6 +41,8 @@ internal data class ProjectCreation(
     val name: String,
     val phase: ProjectCreatePhase,
     val fromThreadId: String?,
+    val connectionId: String? = null,
+    val path: String? = null,
 )
 
 internal data class ProjectRenameRejection(val projectId: String, val eventId: String)
@@ -150,7 +153,7 @@ internal class ProjectListOwner(
 
     private var confirmedProjects: ConfirmedProjects? = null
     private var persistedCacheEpoch: Long? = null
-    private var createRequest: CreateRequest? = null
+    private var createRequest: CreateProjectRequest? = null
     private val createReceipts = mutableMapOf<String, ConfirmedProject>()
     private val renameReceipts = mutableMapOf<String, ProjectRenameReceipt>()
     private var projectRename: ProjectRename? = null
@@ -180,8 +183,6 @@ internal class ProjectListOwner(
         val rows: List<ConfirmedProject>,
         val hasArchiveMetadata: Boolean,
     )
-
-    private data class CreateRequest(val id: String, val name: String, val fromThreadId: String?)
 
     private data class ProjectRename(val id: String, val name: String, val eventId: String) {
         val submission: RenameSubmission
@@ -409,7 +410,7 @@ internal class ProjectListOwner(
             candidate
         }
 
-    fun createProject(input: String, fromThreadId: String?) {
+    fun createProject(input: String, fromThreadId: String?, folder: ProjectFolder?) {
         if (!current()) return
         val phase = state.creation?.phase
         val name = input.trim()
@@ -422,12 +423,24 @@ internal class ProjectListOwner(
         val retry = createRequest?.takeIf {
             phase == ProjectCreatePhase.Unconfirmed &&
                 it.name == name &&
-                it.fromThreadId == fromThreadId
+                it.fromThreadId == fromThreadId &&
+                it.connectionId == folder?.connectionId &&
+                it.path == folder?.path
         }
-        submitCreation(
-            retry ?: CreateRequest(newProjectOperationId(wallMillis()), name, fromThreadId),
-            checking = retry != null,
-        )
+        val request =
+            retry
+                ?: run {
+                    val id = newProjectOperationId(wallMillis())
+                    CreateProjectRequest(
+                        id = id,
+                        eventId = id,
+                        name = name,
+                        fromThreadId = fromThreadId,
+                        connectionId = folder?.connectionId,
+                        path = folder?.path,
+                    )
+                }
+        submitCreation(request, checking = retry != null)
     }
 
     fun dismissProjectCreation() {
@@ -436,12 +449,20 @@ internal class ProjectListOwner(
         state = state.copy(creation = null)
     }
 
-    private fun submitCreation(request: CreateRequest, checking: Boolean) {
+    private fun submitCreation(request: CreateProjectRequest, checking: Boolean) {
         createRequest = request
         val phase = if (checking) ProjectCreatePhase.Checking else ProjectCreatePhase.Creating
         state =
             state.copy(
-                creation = ProjectCreation(request.id, request.name, phase, request.fromThreadId),
+                creation =
+                    ProjectCreation(
+                        request.id,
+                        request.name,
+                        phase,
+                        request.fromThreadId,
+                        request.connectionId,
+                        request.path,
+                    ),
             )
         scope.launch {
             fun showPhase(phase: ProjectCreatePhase) {
@@ -460,11 +481,7 @@ internal class ProjectListOwner(
                         observed
                             ?: try {
                                 showPhase(ProjectCreatePhase.Creating)
-                                service.createProject(
-                                    request.id,
-                                    request.name,
-                                    request.fromThreadId,
-                                )
+                                service.createProject(request)
                             } catch (error: Exception) {
                                 if (error is CancellationException) throw error
                                 if (

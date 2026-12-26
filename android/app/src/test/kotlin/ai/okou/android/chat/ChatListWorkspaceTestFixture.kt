@@ -78,7 +78,7 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture(), ChatLi
         var muteWrite: (suspend (String, Boolean, String) -> Unit)? = null
         var projectSnapshotRead: (suspend () -> ProjectSnapshot)? = null
         var projectEventsRead: (suspend (Long) -> ProjectEvents)? = null
-        var createProjectWrite: (suspend (String, String, String?) -> ConfirmedProject)? = null
+        var createProjectWrite: (suspend (CreateProjectRequest) -> ConfirmedProject)? = null
         var projectDetailRead: (suspend (String) -> ConfirmedProject)? = null
         var deleteProjectWrite: (suspend (String, String) -> Unit)? = null
 
@@ -124,9 +124,8 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture(), ChatLi
         override suspend fun projectEvents(since: Long) =
             projectEventsRead?.invoke(since) ?: super.projectEvents(since)
 
-        override suspend fun createProject(projectId: String, name: String, fromThreadId: String?) =
-            createProjectWrite?.invoke(projectId, name, fromThreadId)
-                ?: super.createProject(projectId, name, fromThreadId)
+        override suspend fun createProject(request: CreateProjectRequest) =
+            createProjectWrite?.invoke(request) ?: super.createProject(request)
 
         override suspend fun projectDetail(projectId: String) =
             projectDetailRead?.invoke(projectId) ?: super.projectDetail(projectId)

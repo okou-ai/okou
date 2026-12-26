@@ -1,0 +1,304 @@
+package ai.okou.android.chat
+
+import ai.okou.android.OkouFormActions
+import ai.okou.android.OkouOutlinedTextField
+import ai.okou.android.SettingsIcon
+import ai.okou.android.SettingsRow
+import ai.okou.android.SettingsSheetDescription
+import ai.okou.android.SettingsSheetScroll
+import ai.okou.android.WorkspaceSearchInput
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.OkouGroupedItem
+import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
+import ai.okou.android.designsystem.components.statusandfeedback.OkouLoadErrorRow
+import ai.okou.android.designsystem.components.statusandfeedback.OkouLoadingRow
+import ai.okou.android.feature.chatlist.R
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.ensureActive
+
+@Composable
+internal fun FolderProblem(@StringRes message: Int, retry: (() -> Unit)? = null) {
+    OkouLoadErrorRow(
+        stringResource(message),
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        onRetry = retry,
+    )
+}
+
+@Composable
+internal fun computerPage(browser: ProjectFolderBrowser, source: ProjectComputers?): EditorPage {
+    val state = rememberLazyListState()
+    val keyboard = LocalSoftwareKeyboardController.current
+    return EditorPage(
+        R.string.project_folder_choose_computer,
+        scroll = SettingsSheetScroll.None,
+        depth = 1,
+    ) {
+        val devices = source?.devices
+        val query = browser.search.text.trim()
+        val matches = devices.orEmpty().filter { it.name.contains(query, ignoreCase = true) }
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            WorkspaceSearchInput(
+                browser.search,
+                stringResource(R.string.project_folder_search),
+                onClear = { browser.search.clearText() },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            LazyColumn(state = state) {
+                if (source?.failed == true) {
+                    item { FolderProblem(R.string.project_folder_load_computers, source.retry) }
+                }
+                when {
+                    source == null ->
+                        item {
+                            SettingsSheetDescription(stringResource(R.string.project_folder_none))
+                        }
+                    devices == null ->
+                        if (!source.failed)
+                            item { OkouLoadingRow(stringResource(R.string.project_folder_loading)) }
+                    devices.isEmpty() ->
+                        item {
+                            SettingsSheetDescription(stringResource(R.string.project_folder_none))
+                        }
+                    matches.isEmpty() ->
+                        item {
+                            SettingsSheetDescription(
+                                stringResource(UiR.string.chat_search_no_results),
+                            )
+                        }
+                    else ->
+                        for (shared in listOf(false, true)) {
+                            val group = matches.filter { it.shared == shared }
+                            if (group.isEmpty()) continue
+                            item {
+                                SettingsSheetDescription(
+                                    stringResource(
+                                        if (shared) R.string.project_folder_shared
+                                        else R.string.project_folder_my,
+                                    ),
+                                )
+                            }
+                            itemsIndexed(group, key = { _, it -> it.connectionId }) {
+                                index,
+                                computer ->
+                                OkouGroupedItem(
+                                    index,
+                                    group.size,
+                                    dividerInset = OkouListDefaults.DividerInsetWithLeading,
+                                ) {
+                                    SettingsRow(
+                                        title = computer.name,
+                                        leading = { ProjectComputerPicture(computer) },
+                                        enabled = !computer.offline,
+                                        value =
+                                            if (computer.offline)
+                                                stringResource(R.string.project_folder_offline)
+                                            else null,
+                                        onClick = {
+                                            keyboard?.hide()
+                                            browser.page =
+                                                ProjectFolderBrowser.Page(
+                                                    computer.connectionId,
+                                                    computer.name,
+                                                    null,
+                                                )
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun directoryPage(
+    editor: ProjectCreationEditor,
+    page: ProjectFolderBrowser.Page,
+    source: ProjectComputers?,
+    back: () -> Unit,
+): EditorPage {
+    val pending = page.pending
+    val missing = source == null || source.removed(page.connectionId)
+    val ready = source?.devices != null
+    LaunchedEffect(page, pending, missing, ready) {
+        if (missing) {
+            page.revoke()
+        } else if (pending != null && ready && source != null) {
+            val result = source.list(page.connectionId, pending.path)
+            ensureActive()
+            page.complete(pending, result)
+        }
+        if (
+            page.error == FolderRead.Failure.Access &&
+                editor.folder?.connectionId == page.connectionId
+        ) {
+            editor.revoked = true
+        }
+    }
+    val listing = page.listing.takeUnless { missing }
+    val error = if (missing) FolderRead.Failure.Access else page.error
+    val editing = page.editing && !missing
+    val enabled = pending == null && ready && error != FolderRead.Failure.Access
+    val canSelect = enabled && (listing?.path?.validProjectPath() == true)
+    val keyboard = LocalSoftwareKeyboardController.current
+    val canOpen = enabled && page.input.text.isNotBlank()
+    val open: () -> Unit = {
+        if (canOpen) {
+            keyboard?.hide()
+            page.open(page.input.text.toString().trim())
+        }
+    }
+    val name =
+        source?.devices?.firstOrNull { it.connectionId == page.connectionId }?.name ?: page.name
+    return EditorPage(
+        R.string.project_folder_choose,
+        depth = 2,
+        scroll = SettingsSheetScroll.None,
+        actions = {
+            OkouFormActions(
+                cancelLabel = stringResource(UiR.string.okou_back),
+                confirmLabel =
+                    when {
+                        editing -> stringResource(R.string.project_folder_open)
+                        listing != null ->
+                            stringResource(
+                                R.string.project_folder_select,
+                                listing.path
+                                    .substringAfterLast('/')
+                                    .ifEmpty { "/" }
+                                    .let {
+                                        if (it.length <= 48) it
+                                        else it.take(47).dropLastWhile(Char::isHighSurrogate) + "…"
+                                    },
+                            )
+                        else -> null
+                    },
+                cancel = back,
+                confirmEnabled = if (editing) canOpen else canSelect,
+                confirm = {
+                    if (editing) open()
+                    else if (canSelect && listing != null)
+                        editor.selectFolder(
+                            ProjectFolder(page.connectionId, listing.path, listing.home, name),
+                        )
+                },
+            )
+        },
+    ) {
+        key(listing?.path) {
+            LazyColumn {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SettingsSheetDescription(name)
+                        if (editing) {
+                            OkouOutlinedTextField(
+                                page.input,
+                                stringResource(R.string.project_folder_path),
+                                readOnly = !enabled,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                                onKeyboardAction = { open() },
+                            )
+                        } else if (error != FolderRead.Failure.Access) {
+                            OkouGroupedItem(0, 1) {
+                                SettingsRow(
+                                    title =
+                                        listing?.path
+                                            ?: stringResource(R.string.project_folder_path),
+                                    leading = { SettingsIcon(UiR.drawable.okou_ic_folder_open) },
+                                    enabled = enabled,
+                                    onClick = page::edit,
+                                    trailingIcon = UiR.drawable.okou_ic_pencil,
+                                )
+                            }
+                        }
+                        if (error != null) {
+                            FolderProblem(
+                                error.message(),
+                                if (error == FolderRead.Failure.Access || editing) null
+                                else ({ page.open() }),
+                            )
+                        } else if (source?.failed == true && !ready) {
+                            FolderProblem(R.string.project_folder_load_computers, source.retry)
+                        } else if (pending != null) {
+                            OkouLoadingRow(stringResource(R.string.project_folder_loading))
+                        } else if (
+                            !editing && listing != null && !listing.path.validProjectPath()
+                        ) {
+                            FolderProblem(R.string.project_folder_invalid)
+                        }
+                    }
+                }
+                if (!editing && listing != null) {
+                    listing.parent?.let { parent ->
+                        item {
+                            SettingsRow(
+                                title = stringResource(R.string.project_folder_up),
+                                leading = { SettingsIcon(UiR.drawable.okou_ic_arrow_upward) },
+                                enabled = enabled,
+                                onClick = { page.open(parent) },
+                                showChevron = false,
+                            )
+                        }
+                    }
+                    if (listing.children.isEmpty())
+                        item {
+                            SettingsSheetDescription(stringResource(R.string.project_folder_empty))
+                        }
+                    if (listing.truncated)
+                        item {
+                            SettingsSheetDescription(
+                                stringResource(R.string.project_folder_truncated),
+                            )
+                        }
+                    itemsIndexed(listing.children) { index, child ->
+                        OkouGroupedItem(
+                            index,
+                            listing.children.size,
+                            dividerInset = OkouListDefaults.DividerInsetWithLeading,
+                        ) {
+                            SettingsRow(
+                                title = child.substringAfterLast('/'),
+                                leading = { SettingsIcon(UiR.drawable.okou_ic_folder) },
+                                enabled = enabled,
+                                onClick = { page.open(child) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@StringRes
+private fun FolderRead.Failure.message() =
+    when (this) {
+        FolderRead.Failure.Access -> R.string.project_folder_access
+        FolderRead.Failure.Offline -> R.string.project_folder_offline
+        FolderRead.Failure.Denied -> R.string.project_folder_denied
+        FolderRead.Failure.Missing -> R.string.project_folder_missing
+        FolderRead.Failure.Disconnected -> R.string.project_folder_disconnected
+        FolderRead.Failure.Unsupported -> R.string.project_folder_unsupported
+    }

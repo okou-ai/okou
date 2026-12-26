@@ -1,0 +1,91 @@
+import ChatData
+import ChatDataTestSupport
+import Foundation
+import Synchronization
+import XCTest
+
+@testable import Okou
+
+@MainActor
+final class ProjectFolderTests: XCTestCase {
+  func testOnlyConfirmedAbsoluteFoldersCanBecomeBindings() throws {
+    let host = UUID()
+    for path in [
+      "", "relative", "~/Project", "/x\n", "/a\rb", "/a\0b",
+      "/" + String(repeating: "😀", count: 512)
+    ] {
+      XCTAssertNil(ChatProjectFolder(connectionID: host, path: path))
+    }
+    var draft = ProjectCreationDraft()
+    let folder = try XCTUnwrap(ChatProjectFolder(connectionID: host, path: "/Users/you/Atlas"))
+    draft.select(folder, on: "Mac", home: "/Users/you")
+    XCTAssertEqual(draft.displayPath, "~/Atlas")
+    XCTAssertEqual(draft.name, "Atlas")
+    draft.name = "Field notes"
+    let root = try XCTUnwrap(ChatProjectFolder(connectionID: host, path: "/"))
+    draft.select(root, on: "Mac", home: "/Users/you")
+    XCTAssertEqual(draft.name, "Field notes")
+    draft.revoke(host)
+    XCTAssertFalse(draft.canCreate)
+    draft.clearFolder()
+    XCTAssertTrue(draft.canCreate)
+    XCTAssertNil(draft.folder)
+    XCTAssertEqual(draft.name, "Field notes")
+  }
+
+  func testBrowseRequestsHomeAndEncodesOnePath() throws {
+    let initial = try ComputerFileSearch.directoryRequest(nil)
+    XCTAssertTrue(
+      String(decoding: initial, as: UTF8.self).hasPrefix("GET /v1/fs/list HTTP/1.1\r\n"))
+    let request = try ComputerFileSearch.directoryRequest("/a b+c&d/中")
+    XCTAssertTrue(
+      String(decoding: request, as: UTF8.self).hasPrefix(
+        "GET /v1/fs/list?path=/a%20b%2Bc%26d/%E4%B8%AD HTTP/1.1\r\n"))
+  }
+
+  func testDirectoryResponseRetainsParentAndTruncationAndReportsReadFailure() throws {
+    let body =
+      #"{"path":"/home","parentPath":"/","homePath":"/home","directories":[{"name":"Atlas","path":"/home/Atlas"}],"truncated":true}"#
+    let response = "HTTP/1.1 200 OK\r\nContent-Length: \(body.utf8.count)\r\n\r\n" + body
+    let result = try ComputerFileSearch.listing(from: Data(response.utf8))
+    XCTAssertEqual(result.directories.map(\.path), ["/home/Atlas"])
+    XCTAssertEqual(result.parentPath, "/")
+    XCTAssertTrue(result.truncated)
+    let denied = Data("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n".utf8)
+    XCTAssertThrowsError(try ComputerFileSearch.listing(from: denied)) { error in
+      XCTAssertEqual(error as? FolderReadError, .denied)
+    }
+    XCTAssertThrowsError(try ComputerFileSearch.listing(from: Data(response.utf8.dropLast())))
+  }
+
+  func testAnExplicitRetryUsesTheSameIDOnlyForTheSameConnectionAndPath() async throws {
+    let ids = ProjectAttempts()
+    let fixture = workspaceStoreFixture { request in
+      guard matchesChatRequest(request, method: "POST", path: "/api/projects") else {
+        throw URLError(.unsupportedURL)
+      }
+      let fields = try JSONDecoder().decode([String: String].self, from: chatRequestBody(request))
+      let id = try XCTUnwrap(fields["id"])
+      ids.value.withLock { $0.append(id) }
+      return .init(status: 400, body: #"{"error":{"message":"Rejected"}}"#)
+    }
+    let workspace = fixture.workspace()
+    defer { workspace.close() }
+    let host = UUID()
+    let first = try XCTUnwrap(ChatProjectFolder(connectionID: host, path: "/one"))
+    let other = try XCTUnwrap(ChatProjectFolder(connectionID: host, path: "/two"))
+    let switched = try XCTUnwrap(ChatProjectFolder(connectionID: UUID(), path: "/two"))
+    for folder in [first, first, other, switched] {
+      let result = await workspace.projects.create(name: "Design", folder: folder)
+      XCTAssertNil(result)
+    }
+    let writes = ids.value.withLock { $0 }
+    XCTAssertEqual(writes.count, 4)
+    XCTAssertEqual(writes.first, writes.dropFirst().first)
+    XCTAssertEqual(Set(writes).count, 3)
+  }
+}
+
+private final class ProjectAttempts: Sendable {
+  let value = Mutex<[String]>([])
+}

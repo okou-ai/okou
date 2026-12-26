@@ -509,6 +509,45 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
         }
 
     @Test
+    fun browseSelectAndClearProjectFolderKeepsTheInferredName() {
+        val editor = ProjectCreationEditor(restoreFocus = false)
+        val reads = mutableListOf<String?>()
+        val computer =
+            ProjectComputer(
+                "host",
+                "Studio",
+                true,
+                false,
+                ai.okou.android.core.ui.R.drawable.okou_ic_computer,
+            )
+        val computers =
+            ProjectComputers(listOf(computer), failed = false, denied = false, retry = {}) {
+                host,
+                path ->
+                assertEquals("host", host)
+                reads += path
+                if (path == null)
+                    FolderRead.Listing("/home", "/", "/home", listOf("/home/Atlas"), false)
+                else FolderRead.Listing(path, "/home", "/home", emptyList(), false)
+            }
+        compose.setOkouContent {
+            CreateProjectDialog(editor, null, computers = computers, create = {}, dismiss = {})
+        }
+        text("Computer folder").performClick()
+        text("Studio").performClick()
+        text("Atlas").performClick()
+        text("Select “Atlas”").performClick()
+        desc("Project name").assertTextContains("Atlas")
+        text("~/Atlas").assertIsDisplayed()
+        desc("Clear folder").performClick()
+        desc("Project name").assertTextContains("Atlas")
+        onIdle {
+            assertNull(editor.folder)
+            assertEquals(listOf(null, "/home/Atlas"), reads)
+        }
+    }
+
+    @Test
     fun projectDeleteDialogHostDisablesWhileBusyAndClosesWhenHidden() {
         val project = confirmedProject("Research", CHAT_PROJECT)
         val projectList = ProjectListUiState(listOf(project), source = ChatListSource.Network)

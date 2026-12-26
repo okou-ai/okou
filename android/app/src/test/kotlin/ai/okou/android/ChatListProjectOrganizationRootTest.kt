@@ -409,7 +409,8 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
         confirmCreate().performClick()
         waitExists(hasText("Couldn’t create the project. Your name is kept."))
         field.assertTextContains("Field notes").performTextReplacement("Revised")
-        text("Cancel").clickAndExpect { filter.assertIsFocused() }
+        text("Cancel").clickAndExpect { text("Discard").assertIsDisplayed() }
+        text("Discard").clickAndExpect { filter.assertIsFocused() }
     }
 
     @Test

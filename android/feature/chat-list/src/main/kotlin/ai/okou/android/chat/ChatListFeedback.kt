@@ -32,6 +32,7 @@ fun ProjectCreationHost(
     expansion: ProjectExpansionModel?,
     listState: State<ChatListUiState>,
     workspaceReady: Boolean,
+    computers: @Composable () -> ProjectComputers?,
 ) {
     val creation =
         remember(listState) { derivedStateOf { listState.value.projectList.creation } }.value
@@ -42,7 +43,12 @@ fun ProjectCreationHost(
             editor,
             creation?.takeIf { it.fromThreadId == editor.fromThreadId }?.phase,
             canSubmit = workspaceReady && chats != null,
-            create = { name -> chats?.createProject(name, editor.fromThreadId) },
+            computers = if (editor.needsComputers) computers() else null,
+            sourceTitle =
+                editor.fromThreadId?.let { id ->
+                    listState.value.threads.firstOrNull { it.id == id }?.title
+                },
+            create = { name -> chats?.createProject(name, editor.fromThreadId, editor.folder) },
             dismiss = { names.dismissProjectCreation(editor, chats) },
         )
     }

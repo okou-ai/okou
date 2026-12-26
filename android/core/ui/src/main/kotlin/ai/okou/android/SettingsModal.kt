@@ -141,7 +141,7 @@ private fun SettingsModalPresentation(
                     securePolicy = securePolicy,
                 ),
         ) {
-            SettingsModalBackHandler(onBack, dismissible, confirmDismiss)
+            SettingsModalBackHandler(onBack, dismissible, confirmDismiss = null)
             val window = (LocalView.current.parent as DialogWindowProvider).window
             SideEffect {
                 // Match ModalBottomSheet by clearing platform dialog window animations, avoiding
@@ -253,7 +253,8 @@ private fun SettingsModalPresentation(
             SettingsModalBackHandler(
                 onBack ?: onDismiss.takeIf { confirmDismiss != null },
                 dismissible,
-                confirmDismiss,
+                // Navigating inside the sheet keeps the draft. Only dismissal needs confirmation.
+                if (onBack == null) confirmDismiss else null,
             )
             CompositionLocalProvider(
                 LocalSettingsSheetExpanded provides

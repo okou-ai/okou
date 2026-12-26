@@ -526,6 +526,7 @@ internal fun WorkspaceHubVisibilityEffects(state: WorkspaceState) {
         hub.computersDirectoryVisible,
         hub.computersCatalogOpen,
         state.computersDirectory,
+        folderPicker = models.namePresentation?.projectCreation?.needsComputers == true,
     )
     WorkspaceSearchLifecycleEffect(
         models.workspaceSearch,
@@ -1511,12 +1512,19 @@ internal fun WorkspaceComputersLifecycle(
     catalogOpen: Boolean,
     catalogInScope: Boolean,
     directory: ComputersDirectoryState,
+    folderPicker: Boolean = false,
 ) {
-    ComputersVisibilityLifecycle(computers, open, directory)
-    LaunchedEffect(computers, open, catalogOpen, catalogInScope) {
-        computers?.setOpen(open, catalogOpen, catalogInScope)
+    val active = open || folderPicker
+    ComputersVisibilityLifecycle(computers, active, directory)
+    LaunchedEffect(computers, open, catalogOpen, catalogInScope, folderPicker) {
+        computers?.setOpen(
+            active,
+            catalogOpen,
+            catalogInScope,
+            folderPickerOnly = !open && folderPicker,
+        )
     }
-    if (open) {
+    if (active) {
         val activity = LocalActivity.current
         DisposableEffect(computers, activity) {
             onDispose {

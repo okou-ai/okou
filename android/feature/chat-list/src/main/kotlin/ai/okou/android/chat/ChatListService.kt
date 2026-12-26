@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.api.generated.CreateProjectRequest
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.ReorderProjectRequest
 import ai.okou.android.api.generated.SetThreadModelRequest
@@ -12,11 +13,7 @@ interface ChatListService : ChatMetadataReader, ProjectMetadataReader, ChatReadM
 
     suspend fun deleteThread(threadId: String, eventId: String)
 
-    suspend fun createProject(
-        projectId: String,
-        name: String,
-        fromThreadId: String?,
-    ): ConfirmedProject
+    suspend fun createProject(request: CreateProjectRequest): ConfirmedProject
 
     suspend fun projectDetail(projectId: String): ConfirmedProject
 

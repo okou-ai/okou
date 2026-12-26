@@ -134,13 +134,9 @@ extension ChatRemoteDevices {
     return try await openControl(session.connectionID)
   }
 
-  /// The project supplies the immutable host binding. File searches only use the
-  /// Control service ticket, never a Desktop or Terminal stream grant.
-  public func openProjectFiles(_ project: ChatProject) async throws -> Data {
-    guard let connectionID = project.connectionId, project.path?.isEmpty == false else {
-      throw APIClientError.invalidURL
-    }
-    return try await openControl(connectionID)
+  /// Both folder browsing and project file search use the signed-in user's file service.
+  public func openFiles(connectionID: UUID) async throws -> Data {
+    try await openControl(connectionID, services: ["svc:fs"])
   }
 
   /// A device overview is read-only. It never needs a grant for a desktop or a shell.

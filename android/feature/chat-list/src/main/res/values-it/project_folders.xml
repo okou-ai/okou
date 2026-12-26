@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="project_folder">Cartella del computer</string>
+    <string name="project_folder_optional">Facoltativo</string>
+    <string name="project_folder_choose_computer">Scegli computer</string>
+    <string name="project_folder_choose">Scegli cartella</string>
+    <string name="project_folder_my">I miei computer</string>
+    <string name="project_folder_shared">Condivisi con me</string>
+    <string name="project_folder_search">Cerca computer</string>
+    <string name="project_folder_loading">Caricamento…</string>
+    <string name="project_folder_offline">Non in linea</string>
+    <string name="project_folder_none">Nessun computer disponibile. Puoi creare un progetto senza cartella.</string>
+    <string name="project_folder_load_computers">Impossibile caricare i computer.</string>
+    <string name="project_folder_path">Percorso cartella</string>
+    <string name="project_folder_open">Apri cartella</string>
+    <string name="project_folder_up">Cartella superiore</string>
+    <string name="project_folder_select">Seleziona “%1$s”</string>
+    <string name="project_folder_clear">Deseleziona cartella</string>
+    <string name="project_folder_empty">Nessuna sottocartella</string>
+    <string name="project_folder_truncated">Sono visibili le prime 200 cartelle. Inserisci il percorso per aprirne un’altra.</string>
+    <string name="project_folder_permanent">Dopo aver creato il progetto non potrai cambiare o rimuovere la cartella.</string>
+    <string name="project_folder_discard">Il nome del progetto e la selezione della cartella verranno scartati.</string>
+    <string name="project_folder_access">Accesso revocato. Scegli un altro computer o deseleziona la cartella.</string>
+    <string name="project_folder_denied">Non hai accesso a questa cartella.</string>
+    <string name="project_folder_missing">Cartella non trovata. Verifica il percorso.</string>
+    <string name="project_folder_disconnected">Impossibile leggere le cartelle. Controlla la connessione e riprova.</string>
+    <string name="project_folder_unsupported">Aggiorna Okou sul computer per sfogliare le cartelle.</string>
+    <string name="project_folder_invalid">Percorso non valido. Scegli un’altra cartella.</string>
+</resources>
