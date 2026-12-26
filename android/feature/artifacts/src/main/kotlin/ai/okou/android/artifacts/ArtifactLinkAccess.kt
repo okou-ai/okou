@@ -431,7 +431,8 @@ internal constructor(
     private val access: ArtifactLinkAccess,
     private val scope: CoroutineScope,
     private val beginLinkLookup: (ArtifactLinkSource) -> (String) -> Unit,
-    private val onSitePolicyChanged: (ArtifactLinkEditor, ArtifactLink?) -> Unit,
+    private val onSitePolicyChanged:
+        (ArtifactLinkEditor, ArtifactLink, unconfirmed: Boolean) -> Unit,
     private val onSessionFailure: (Exception) -> Unit,
 ) {
     private val mutable = MutableStateFlow(ArtifactLinkState())
@@ -487,10 +488,10 @@ internal constructor(
     }
 
     fun cancelRead() {
-        val active = readJob
+        val active = readJob ?: return
         readJob = null
         generation++
-        active?.cancel()
+        active.cancel()
         val current = mutable.value
         if (current.phase == ArtifactLinkPhase.Loading) {
             mutable.value = current.copy(phase = ArtifactLinkPhase.Idle, refreshing = false)
@@ -504,7 +505,7 @@ internal constructor(
         readJob = null
         generation++
         active?.cancel()
-        if (!mutable.value.busy) mutable.value = ArtifactLinkState()
+        mutable.value = ArtifactLinkState()
     }
 
     fun resetDraft() {
@@ -553,14 +554,17 @@ internal constructor(
         if (!current.canSave) return
         readJob?.cancel()
         readJob = null
-        generation++
+        val requestGeneration = ++generation
         mutable.value = current.copy(phase = ArtifactLinkPhase.Saving, refreshing = false)
         scope.launch {
             try {
                 val saved =
                     access.update(source, confirmed, draft) {
-                        onSitePolicyChanged(this@ArtifactLinkEditor, null)
+                        onSitePolicyChanged(this@ArtifactLinkEditor, confirmed, true)
                     }
+                // The site policy outlives the preview that initiated the write.
+                if (saved.siteId != null) onSitePolicyChanged(this@ArtifactLinkEditor, saved, false)
+                if (generation != requestGeneration) return@launch
                 val phase =
                     if (
                         saved.audience != draft.audience ||
@@ -568,12 +572,12 @@ internal constructor(
                     )
                         ArtifactLinkPhase.AccessChanged
                     else ArtifactLinkPhase.Ready
-                if (saved.siteId != null) onSitePolicyChanged(this@ArtifactLinkEditor, saved)
                 mutable.value = ArtifactLinkState(phase, saved)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 onSessionFailure(error)
+                if (generation != requestGeneration) return@launch
                 // Another source may have saved a newer baseline while this write was queued.
                 val latest = mutable.value
                 mutable.value =
@@ -663,11 +667,13 @@ class ArtifactLinkCache(
         return created
     }
 
-    private fun sitePolicyChanged(editor: ArtifactLinkEditor, saved: ArtifactLink?) {
-        if (editor !in editors.values) return
-        val policy = saved ?: editor.state.value.confirmed ?: return
+    private fun sitePolicyChanged(
+        editor: ArtifactLinkEditor,
+        policy: ArtifactLink,
+        unconfirmed: Boolean,
+    ) {
         editors.values.forEach {
-            if (it !== editor) it.applySitePolicy(policy, unconfirmed = saved == null)
+            if (it !== editor) it.applySitePolicy(policy, unconfirmed)
         }
     }
 
