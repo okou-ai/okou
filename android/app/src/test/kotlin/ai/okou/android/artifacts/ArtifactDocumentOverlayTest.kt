@@ -50,14 +50,6 @@ import org.robolectric.annotation.Config
 private val DEFAULT_OVERLAY_MARKDOWN =
     "~~~kotlin\n${(1..16).joinToString("\n") { "val item$it = $it" }}\n~~~"
 
-internal fun ArtifactApi.Item.asItem(kind: ArtifactKind = ArtifactKind.File) =
-    ArtifactItem(id, title, kind, null)
-
-internal fun CatalogModel.pauseAndResume() {
-    pause()
-    resume()
-}
-
 private fun documentVisit(id: String, threadId: String? = null): ArtifactPreviewVisit =
     ArtifactPreviewVisit(
         threadId,

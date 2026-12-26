@@ -303,6 +303,7 @@ def make_full_jobs(*, include_shallow: bool = False, node_r2_hit: bool = False) 
             "conclusion": "success",
             "steps": [
                 make_step("Validate CI results"),
+                make_step("Verify complete Debug JVM coverage"),
                 make_step("Verify complete Debug device coverage"),
             ],
         },
@@ -370,6 +371,7 @@ def make_skipped_build_jobs() -> list[dict]:
         if job["name"] == "ci-gate-android":
             job["steps"] = [
                 make_step("Validate CI results"),
+                make_step("Verify complete Debug JVM coverage", conclusion="skipped"),
                 make_step("Verify complete Debug device coverage", conclusion="skipped"),
             ]
             continue
@@ -1177,6 +1179,15 @@ class CiReuseResolveTest(unittest.TestCase):
             if job["name"] == "release-smoke-aab":
                 job["steps"] = [make_step("Smoke-test the optimized Play AAB")]
 
+        missing_jvm_coverage_jobs = make_full_jobs()
+        for job in missing_jvm_coverage_jobs:
+            if job["name"] == "ci-gate-android":
+                job["steps"] = [
+                    make_step("Validate CI results"),
+                    make_step("Verify complete Debug JVM coverage", conclusion="skipped"),
+                    make_step("Verify complete Debug device coverage"),
+                ]
+
         missing_node_fetch_jobs = make_full_jobs(node_r2_hit=False)
         for job in missing_node_fetch_jobs:
             if job["name"] == "instrumentation (1)":
@@ -1206,6 +1217,7 @@ class CiReuseResolveTest(unittest.TestCase):
             ),
             ("bypass-or-reused-run", {"jobs": make_skipped_build_jobs()}, "false", None),
             ("missing-reuse-script-test-step", {"jobs": missing_reuse_test_jobs}, "false", None),
+            ("missing-jvm-coverage-step", {"jobs": missing_jvm_coverage_jobs}, "false", None),
             ("missing-node-r2-probe", {"jobs": missing_node_r2_probe_jobs}, "false", None),
             ("missing-node-r2-restore", {"jobs": missing_node_r2_restore_jobs}, "false", None),
             ("missing-node-fetch-step", {"jobs": missing_node_fetch_jobs}, "false", None),

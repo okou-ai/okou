@@ -28,61 +28,6 @@ import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-@Composable
-internal fun DraftAttachmentPreviewHost(
-    model: ChatComposerModel,
-    attachments: List<DraftChatAttachment>,
-    progress: Map<String, Int> = emptyMap(),
-    threadId: String = "",
-    openUploaded: ((ChatAttachmentReference) -> Unit)? = null,
-    previewTarget: ComposerTarget? = null,
-    wide: Boolean = false,
-    openLocalPreview: (ChatDraftPreviewTarget) -> Unit = { preview ->
-        if (previewTarget != null) {
-            val chatDraftPreviewVisit =
-                ChatDraftPreviewVisit(
-                    composerTarget = previewTarget,
-                    draftKey = ServerDraftTarget().key,
-                    target = preview,
-                    restoreKeyboard = false,
-                )
-            model.showDraftPreview(chatDraftPreviewVisit)
-        } else {
-            error("Unexpected local preview")
-        }
-    },
-) {
-    val previews =
-        rememberWorkspaceComposerAttachmentPreviews(
-            model = model,
-            target = previewTarget ?: ComposerTarget(),
-            threadId = threadId,
-            inlineImages = null,
-            openUploadedAttachment = openUploaded,
-        )
-    ChatDraftAttachments(
-        model = model,
-        attachments = attachments,
-        progress = progress,
-        reselect = {},
-        previews = previews,
-        openLocalPreview = openLocalPreview,
-        restoreImage = null,
-        onImageFocusRestored = {},
-    )
-    if (previewTarget != null)
-        model.draftPreviewVisit?.let { visit ->
-            ChatDraftPreviewViewer(
-                model = model,
-                target = previewTarget,
-                visit = visit,
-                attachments = attachments,
-                wide = wide,
-                onBack = { model.showDraftPreview(null) },
-            )
-        }
-}
-
 @OptIn(ExperimentalTestApi::class)
 @Config(qualifiers = "en-rUS-w412dp-h892dp-mdpi")
 internal class LocalFileViewerTest : ActivityFileFixture() {

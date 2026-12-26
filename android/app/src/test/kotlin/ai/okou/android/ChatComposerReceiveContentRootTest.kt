@@ -8,9 +8,6 @@ import ai.okou.android.chat.findAndroidComposeView
 import ai.okou.android.chat.focusedInputConnection
 import android.content.ClipData
 import android.content.ClipDescription
-import android.content.ContentResolver
-import android.content.Context
-import android.content.pm.ProviderInfo
 import android.net.Uri
 import android.view.InputDevice
 import android.view.KeyCharacterMap
@@ -19,25 +16,13 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import androidx.core.view.inputmethod.InputConnectionCompat
-import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowContentResolver
-
-open class ComposerReceiveContentApplication : ComposerRootApplication() {
-    val uploadedFilenames = CopyOnWriteArrayList<String>()
-
-    override fun onCreate() {
-        super.onCreate()
-        enableAttachmentFixture(uploadedFilenames, extension = null)
-    }
-}
 
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(application = ComposerReceiveContentApplication::class)
@@ -272,46 +257,4 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
             )
             .also { (uri, provider) -> providers[uri] = provider }
             .first
-}
-
-internal fun imageClip(uri: Uri): ClipData =
-    ClipData(ClipDescription("image", arrayOf("image/png")), ClipData.Item(uri))
-
-internal fun registerTestContentProvider(
-    context: Context,
-    authority: String,
-    path: String,
-    displayName: String?,
-    mimeType: String?,
-    bytes: ByteArray,
-    contentResolver: ContentResolver = context.contentResolver,
-): Uri =
-    registerCountingContentProvider(
-            context,
-            authority,
-            path,
-            displayName,
-            mimeType,
-            bytes,
-            contentResolver = contentResolver,
-        )
-        .first
-
-internal fun registerCountingContentProvider(
-    context: Context,
-    authority: String,
-    path: String,
-    displayName: String?,
-    mimeType: String?,
-    bytes: ByteArray,
-    streamTypes: Array<String>? = null,
-    contentResolver: ContentResolver = context.contentResolver,
-): Pair<Uri, AttachmentMetadataProvider> {
-    val uri = Uri.parse("content://$authority/$path")
-    val provider =
-        AttachmentMetadataProvider(mimeType, displayName, bytes.size.toLong(), streamTypes)
-    provider.attachInfo(context, ProviderInfo().apply { this.authority = authority })
-    ShadowContentResolver.registerProviderInternal(authority, provider)
-    shadowOf(contentResolver).registerInputStream(uri, bytes.inputStream())
-    return uri to provider
 }

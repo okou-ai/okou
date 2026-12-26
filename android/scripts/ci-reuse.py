@@ -101,6 +101,7 @@ REQUIRED_SINGLETON_JOBS = {
     "release-smoke-aab": ("Smoke-test the optimized Play AAB",),
     "ci-gate-android": (
         "Validate CI results",
+        "Verify complete Debug JVM coverage",
         "Verify complete Debug device coverage",
     ),
 }

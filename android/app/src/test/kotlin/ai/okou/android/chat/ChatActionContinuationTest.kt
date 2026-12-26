@@ -14,26 +14,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.*
 import org.junit.Test
 
-internal fun historyWithInput(
-    threadId: String,
-    eventId: String,
-    outcome: Delivery = Delivery.Sent,
-) =
-    ConversationUiState(
-        thread = testConfirmedChat(threadId),
-        transcript =
-            HistoryTranscript(
-                listOf(
-                    HistoryMessage(eventId, null, HistoryRole.User, emptyList(), sourceSeqId = 1),
-                ),
-                HistoryExecution.Idle,
-                0,
-                persistedIds = setOf(eventId),
-                pendingInputIds = if (outcome == Delivery.Sent) setOf(eventId) else emptySet(),
-                inputReceipts = mapOf(eventId to outcome),
-            ),
-    )
-
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatActionContinuationTest {
     // The same assistant events and wire IDs are exercised through the Web page tests.

@@ -1,25 +1,20 @@
 package ai.okou.android
 
-import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.auth.*
 import ai.okou.android.chat.*
 import ai.okou.android.chat.ComposerPersistence as Persistence
 import ai.okou.android.chat.ComposerTarget as Target
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.feature.composer.R as ComposerR
 import ai.okou.android.feature.conversation.R as ConversationR
-import ai.okou.android.preferences.MemberPreferences
 import android.app.Activity
 import android.content.Intent
-import android.os.Looper
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.unit.*
-import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ActivityScenario
 import java.util.UUID
 import java.util.concurrent.*
@@ -32,177 +27,6 @@ import org.junit.*
 import org.junit.Assert.*
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.*
-
-open class ComposerRootApplication : TestOkouApplication() {
-    lateinit var fixture: ComposerApiFixture
-    lateinit var cacheSnapshot: ChatCacheSnapshot
-    val contextGate = CountDownLatch(1)
-    val sendGate = CountDownLatch(1)
-    var preferencesResponse = CompletableDeferred(Unit)
-    val journalDirectory by lazy { noBackupFilesDir.resolve("composer-root-${UUID.randomUUID()}") }
-
-    override fun onCreate() {
-        fixture = ComposerApiFixture()
-        fixture.beforeContextReturn = { contextGate.await() }
-        fixture.beforeSendReturn = { sendGate.await() }
-        chatService = fixture.service
-        composerService = fixture.service
-        workflows = fixture.service.workflowService
-        controlService = fixture.service
-        journalStore = ComposerJournalStore(this, journalDirectory)
-        cacheSnapshot = ChatCacheSnapshot(noBackupFilesDir.resolve("chat-list"), chatCache)
-        super.onCreate()
-    }
-
-    override fun createWorkspaceSession(
-        identity: WorkspaceIdentity,
-        tokens: WorkspaceTokenProvider,
-    ): WorkspaceSession {
-        val service = super.createWorkspaceSession(identity, tokens)
-        return object : WorkspaceSession by service {
-            override suspend fun preferences(): MemberPreferences {
-                preferencesResponse.await()
-                return service.preferences()
-            }
-        }
-    }
-}
-
-open class DraftModelRootApplication : ComposerRootApplication() {
-    internal lateinit var modelFixture: DefaultModelApiFixture
-
-    override fun onCreate() {
-        super.onCreate()
-        modelFixture = DefaultModelApiFixture(fixture.chats)
-        recoveryService = fixture.service
-    }
-}
-
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS-w400dp-h800dp",
-    application = ComposerRootApplication::class,
-)
-internal abstract class ChatComposerRootTestFixture : MainActivityFixture() {
-    protected var editorJob: Job? = null
-        private set
-
-    protected var listJob: Job? = null
-        private set
-
-    protected var historyJob: Job? = null
-        private set
-
-    protected var editor: ChatComposerModel? = null
-        private set
-
-    protected var replacement: ActivityScenario<MainActivity>? = null
-    protected var cleanupApplication: ComposerRootApplication? = null
-
-    protected fun openPersonalChat(capture: Boolean = true) {
-        (compose.activity.application as ComposerRootApplication).contextGate.countDown()
-        awaitLabel("Personal chat").performClick()
-        if (capture) captureOwners()
-    }
-
-    protected fun messageText(eventId: String, text: String) =
-        unmergedNode(hasText(text) and inTag("message_$eventId"))
-
-    protected fun messageDelivery(eventId: String, status: String) =
-        unmergedNode(stateDesc(status) and inTag("message_$eventId"))
-
-    /** The sending mark waits until a send turns out to be slow. */
-    protected fun assertSlowSendShown(eventId: String) {
-        compose.mainClock.advanceTimeBy(OkouMotion.sendingIndicatorDelayMillis + 100L)
-        messageDelivery(eventId, "Sending…").assertIsDisplayed()
-    }
-
-    protected fun awaitConversation(condition: () -> Boolean) =
-        compose.waitUntil(10_000) {
-            // Drive composition and Main-looper HTTP completions before reading the fixture.
-            compose.onAllNodesWithTag("conversation").fetchSemanticsNodes()
-            condition()
-        }
-
-    protected fun captureOwners(activity: MainActivity = compose.activity): Unit = onIdle {
-        val state = activity.sessionModel().uiState.value
-        val opened = state.opening as? OpeningWorkspace.Authorized
-        val composer = checkNotNull(state.ready?.composer ?: opened?.composer)
-        val chats = checkNotNull(state.ready?.chats ?: opened?.chats)
-        editorJob = composer.viewModelScope.coroutineContext[Job]
-        editor = composer
-        listJob = chats.viewModelScope.coroutineContext[Job]
-        val history = checkNotNull(state.ready?.history ?: opened?.history)
-        historyJob = history.viewModelScope.coroutineContext[Job]
-    }
-
-    @After
-    fun close() {
-        val app = cleanupApplication ?: compose.activity.application as ComposerRootApplication
-        app.contextGate.countDown()
-        app.sendGate.countDown()
-        runAllCleanups(
-            { replacement?.close() },
-            { compose.activityRule.scenario.close() },
-            {
-                compose.waitUntil(10_000) {
-                    // Finish cancellation callbacks on Robolectric's paused Main looper.
-                    shadowOf(Looper.getMainLooper()).idle()
-                    editorJob?.isCompleted != false &&
-                        listJob?.isCompleted != false &&
-                        historyJob?.isCompleted != false
-                }
-            },
-            { runBlocking { checkNotNull(app.journalStore).close() } },
-            { app.fixture.close() },
-            { app.cacheSnapshot.restore() },
-        )
-    }
-}
-
-internal fun ChatComposerRootTestFixture.input() = tag("message_input")
-
-internal fun ChatComposerRootTestFixture.sendButton() = desc("Send")
-
-internal fun ChatComposerRootTestFixture.clickPickerBack() =
-    node(hasContentDescription("Back") and inTag("model-picker")).performClick()
-
-internal fun ChatComposerRootTestFixture.dismissSheet() =
-    node(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
-        .performSemanticsAction(SemanticsActions.Dismiss)
-
-internal fun ChatComposerRootTestFixture.readySession(activity: MainActivity = compose.activity) =
-    compose.runOnIdle {
-        checkNotNull(activity.sessionModel().uiState.value.ready)
-    }
-
-/** The open composer's model control, which names the chosen model in its state. */
-internal fun modelMark(label: String) =
-    hasTestTag("composer-model") and
-        SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, label)
-
-/** The open model sheet's row, which names the chosen model. */
-internal fun modelRow(label: String) = hasTestTag("chat-model-list") and hasText(label)
-
-/** Opens the model list and picks [label], which returns to the settings page. */
-internal fun ChatComposerRootTestFixture.chooseModel(label: String) {
-    val row = hasTestTag("chat-model-list") and isEnabled()
-    waitExists(row)
-    node(row).performClick()
-    val choice = hasText(label) and isSelectable() and inTag("model-picker")
-    waitExists(choice)
-    node(choice).scrollAndClick()
-    waitExists(modelRow(label))
-}
-
-/** Picks [option] in the value menu of the row with [tag]. */
-internal fun ChatComposerRootTestFixture.chooseValue(tag: String, option: String) {
-    waitExists(hasTestTag(tag))
-    tag(tag).performClick()
-    val item = hasText(option) and hasAnyAncestor(isPopup())
-    waitExists(item)
-    node(item).clickAndExpect { waitGone(item) }
-}
 
 private fun ChatComposerRootTestFixture.clickQueueBack(
     content: SemanticsMatcher = hasTestTag("conversation_queue"),

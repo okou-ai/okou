@@ -293,7 +293,7 @@ jobs:
         run: |
           set -euo pipefail
           ./gradlew :app:testDebugUnitTest --no-daemon \
-            -Pokou.debugUnitTestForks=2 \
+            -Pokou.debugUnitTestForks=3 \
             "-Pokou.debugUnitTestShardIndex=$SHARD_INDEX" \
             "-Pokou.debugUnitTestShardCount=$SHARD_COUNT"
       - name: Check JVM test class size
@@ -1111,8 +1111,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.validate.outcome == 'success' && needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true' && needs.detect.outputs.reused-ci != 'true'
         with:
-          sparse-checkout: android/scripts
+          sparse-checkout: |
+            android/scripts
+            android/app/src/test/kotlin
           persist-credentials: false
+      - name: Download Debug JVM shard results
+        id: download-jvm
+        if: steps.validate.outcome == 'success' && needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true' && needs.detect.outputs.reused-ci != 'true'
+        continue-on-error: ${{ needs.detect.result == 'success' && needs.detect.outputs.android-release != 'true' && (vars.CI_BYPASS_ANDROID_TEST == 'true' || vars.CI_BYPASS_ANDROID_TEST == '1') }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: android-jvm-results-${{ github.sha }}-shard-*
+          path: jvm-results
+      - name: Verify complete Debug JVM coverage
+        id: verify-jvm
+        if: steps.validate.outcome == 'success' && steps.download-jvm.outcome == 'success' && needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true' && needs.detect.outputs.reused-ci != 'true'
+        continue-on-error: ${{ needs.detect.result == 'success' && needs.detect.outputs.android-release != 'true' && (vars.CI_BYPASS_ANDROID_TEST == 'true' || vars.CI_BYPASS_ANDROID_TEST == '1') }}
+        run: |
+          set -euo pipefail
+          prefix="jvm-results/android-jvm-results-${GITHUB_SHA}-shard-"
+          python3 android/scripts/check-app-test-sharding.py --verify-junit \
+            "${prefix}0" "${prefix}1" "${prefix}2" "${prefix}3" "${prefix}4" "${prefix}5"
       - name: Download Debug device shard results
         id: download
         if: steps.validate.outcome == 'success' && needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true' && needs.detect.outputs.reused-ci != 'true'
@@ -1133,6 +1152,7 @@ jobs:
         id: receipt
         if: >-
           steps.validate.outcome == 'success' &&
+          steps.verify-jvm.outcome == 'success' &&
           steps.verify-native.outcome == 'success' &&
           needs.detect.outputs.needed == 'true' &&
           needs.detect.outputs.bypass-android-test != 'true' &&

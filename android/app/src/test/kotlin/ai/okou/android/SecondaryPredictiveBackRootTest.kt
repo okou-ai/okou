@@ -3,7 +3,6 @@ package ai.okou.android
 import android.view.View
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.SemanticsNodeInteraction as Node
-import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.unit.*
 import androidx.navigationevent.*
 import java.util.concurrent.CopyOnWriteArrayList
@@ -437,44 +436,4 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         clickAfter("View full code")
         return tag("conversation_full_code").assertIsDisplayed()
     }
-}
-
-internal class PredictiveBackGesture(private val compose: AndroidComposeTestRule<*, MainActivity>) {
-    private val input = DirectNavigationEventInput()
-
-    init {
-        compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(input) }
-    }
-
-    fun start(edge: Int = NavigationEvent.EDGE_LEFT, progress: Float = 0.8f): Unit =
-        compose.runOnIdle {
-            input.backStarted(NavigationEvent(swipeEdge = edge))
-            input.backProgressed(NavigationEvent(swipeEdge = edge, progress = progress))
-        }
-
-    fun assertSlides(page: Node, edge: Int = NavigationEvent.EDGE_LEFT, progress: Float = 0.8f) {
-        val initial = page.bounds()
-        start(edge, progress)
-        val dragged = page.bounds()
-        val moved =
-            when (edge) {
-                NavigationEvent.EDGE_RIGHT -> dragged.left < initial.left
-                else -> dragged.left > initial.left
-            }
-        val message = "Expected the current page to slide horizontally from $initial, saw $dragged"
-        assertTrue(message, moved)
-        assertEquals(initial.width.value, dragged.width.value, 0.5f)
-    }
-
-    fun assertContracts(page: Node, edge: Int = NavigationEvent.EDGE_LEFT) {
-        val initial = page.fetchSemanticsNode().boundsInRoot
-        start(edge)
-        val dragged = page.fetchSemanticsNode().boundsInRoot
-        val diagnostic = "Expected the search toolbar to contract from $initial, saw $dragged"
-        assertTrue(diagnostic, dragged.width < initial.width)
-    }
-
-    fun cancel() = compose.runOnIdle { input.backCancelled() }
-
-    fun commit() = compose.runOnIdle { input.backCompleted() }
 }

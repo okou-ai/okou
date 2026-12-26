@@ -244,3 +244,11 @@ internal fun withArtifactFileCatalog(
         seedCache(api.service.artifacts)
         block(model)
     }
+
+internal fun ArtifactApiFixture.Item.asItem(kind: ArtifactKind = ArtifactKind.File) =
+    ArtifactItem(id, title, kind, null)
+
+internal fun ArtifactCatalogModel.pauseAndResume() {
+    pause()
+    resume()
+}

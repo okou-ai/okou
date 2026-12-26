@@ -542,10 +542,3 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         return file to FileProvider.getUriForFile(activity, authority, file)
     }
 }
-
-internal fun assertReadOnlyGrant(view: Intent) =
-    assertEquals(
-        Intent.FLAG_GRANT_READ_URI_PERMISSION,
-        view.flags and
-            (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION),
-    )

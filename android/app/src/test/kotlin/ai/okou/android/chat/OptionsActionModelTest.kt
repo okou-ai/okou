@@ -12,16 +12,6 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.*
 import org.junit.Test
 
-internal fun optionsFixtureRequest(
-    payload: String = optionsFixturePayload(),
-): OptionsActionRequest =
-    (classifyConversationActionUrl(
-            optionsFixtureLink(payload),
-            ConversationActionContext(CHAT_PERSONAL),
-        )
-            as ConversationActionBlock.Options)
-        .request
-
 @OptIn(ExperimentalCoroutinesApi::class)
 class OptionsActionModelTest {
     private val request = optionsFixtureRequest()

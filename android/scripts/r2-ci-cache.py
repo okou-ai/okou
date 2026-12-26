@@ -144,9 +144,12 @@ def is_dependency_seed_writer() -> bool:
 
 def is_gradle_remote_cache_push_enabled() -> bool:
     shard = os.getenv("SHARD_INDEX", "").strip()
-    if os.getenv("GITHUB_JOB", "").strip() in GRADLE_DISJOINT_SHARDED_JOBS:
+    job = os.getenv("GITHUB_JOB", "").strip()
+    if job in GRADLE_DISJOINT_SHARDED_JOBS:
         return bool(SHARD_INDEX_PATTERN.fullmatch(shard))
-    return shard in ("", "0")
+    if shard in ("", "0"):
+        return True
+    return job == "app-jvm-tests" and bool(SHARD_INDEX_PATTERN.fullmatch(shard))
 
 
 def resolve_gradle_seed_family() -> str | None:

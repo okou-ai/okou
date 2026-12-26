@@ -24,7 +24,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.*
 import org.robolectric.shadow.api.Shadow
-import org.robolectric.shadows.ShadowClipboardManager
 
 @Config(qualifiers = "en-rUS-w1180dp-h840dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -628,16 +627,5 @@ class ChatPendingImageApplication : PendingChatAttachmentApplication("pending-ga
 
     override fun deleteStagedFiles() {
         stagedKeys.forEach { store.attachmentDirectory(identity).resolve(it).delete() }
-    }
-}
-
-@Implements(ClipboardManager::class)
-class ConversationClipboardShadow : ShadowClipboardManager() {
-    var rejection: RuntimeException? = null
-
-    @Implementation
-    public override fun setPrimaryClip(clip: ClipData) {
-        rejection?.let { throw it }
-        super.setPrimaryClip(clip)
     }
 }

@@ -1,57 +1,13 @@
 package ai.okou.android.chat
 
-import ai.okou.android.BuildConfig
 import ai.okou.android.chat.ConnectorConversationAction as CardAction
 import ai.okou.android.chat.ConversationActionBlock as ActionBlock
 import ai.okou.android.chat.ExternalConversationActionBlock as ExternalBlock
 import ai.okou.android.connectors.PermissionDuration
 import java.util.Locale
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.commonmark.node.*
 import org.junit.Assert.*
 import org.junit.Test
-
-internal abstract class ConversationLinkFixture {
-    protected val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
-    protected val otherThreadId = "01a24a49-3810-796a-a869-67ff8a19c3ff"
-    protected val deviceId = "11111111-1111-4111-8111-111111111111"
-    protected val actionId = "22222222-2222-4222-8222-222222222222"
-    protected val accountId = "33333333-3333-4333-8333-333333333333"
-    protected val requestId = "44444444-4444-4444-8444-444444444444"
-    protected val authorizeUrl =
-        "/connectors/github/connect?threadId=$threadId&callbackPrompt=Continue"
-    protected val customConnectUrl = "/connectors/_my-conn/connect?threadId=$threadId"
-    protected val reconnectUrl =
-        "/connectors/custom:$accountId/reconnect/$deviceId?threadId=$threadId"
-    protected val permissionsUrl =
-        "/connectors/permissions?ref=github&permission=read&orgId=org_1&userId=user_1&threadId=$threadId&callbackPrompt=Check+tax+%2B+fees&method=GET&path=%2Ffiles&reason=Review"
-    protected val actionContext =
-        ConversationActionContext(threadId, orgId = "org_1", userId = "user_1")
-
-    protected fun markdownNodes(source: String): List<Node> {
-        fun descend(parent: Node): Sequence<Node> =
-            sequenceOf(parent) + generateSequence(parent.firstChild) { it.next }.flatMap(::descend)
-        return descend(parseConversationMarkdownWithLinks(source)).toList()
-    }
-
-    protected fun bareLinks(source: String): List<BareConversationLink> =
-        markdownNodes(source).filterIsInstance<BareConversationLink>()
-
-    protected fun assertWebPath(path: String) {
-        val url = if (path.startsWith("/")) "${BuildConfig.WEB_ORIGIN}$path" else path
-        assertEquals(path, ConversationLink.Web(url.toHttpUrl()), conversationLink(path))
-    }
-
-    protected fun action(url: String) = classifyConversationActionUrl(url, actionContext)
-
-    protected fun assertRemoteRequest(url: String, request: RemoteDeviceRequest) =
-        assertEquals(url, ExternalBlock.RemoteDevice(url, request), action(url))
-
-    protected fun assertUnavailable(url: String) =
-        assertEquals(url, ActionBlock.Unavailable(url), action(url))
-
-    protected fun assertUnavailable(urls: List<String>) = urls.forEach(::assertUnavailable)
-}
 
 internal class ConversationUrlScannerTest : ConversationLinkFixture() {
 

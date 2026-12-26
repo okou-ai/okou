@@ -14,6 +14,7 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.*
 import androidx.test.ext.junit.rules.ActivityScenarioRule
+import java.util.concurrent.CountDownLatch
 import kotlin.time.TimeSource
 import kotlinx.coroutines.job
 import org.robolectric.Shadows.shadowOf
@@ -155,4 +156,15 @@ internal fun ComposeTestRule.selectPopupOption(
 internal fun ComposeTestRule.pauseAndResume(model: ConnectorModel): Unit = runOnIdle {
     model.pause()
     model.resume()
+}
+
+internal fun withAccountsGate(fixture: ConnectorApiFixture, block: () -> Unit) {
+    val gate = CountDownLatch(1)
+    fixture.accountsReplyGate = gate
+    try {
+        block()
+    } finally {
+        fixture.accountsReplyGate = null
+        gate.countDown()
+    }
 }

@@ -340,6 +340,19 @@ internal fun ComposeRuleFixture.waitMainIdle(
         condition()
     }
 
+internal fun ComposeRuleFixture.waitMainNode(
+    matcher: Matcher,
+    timeoutMillis: Long = 10_000,
+) = waitMainIdle(timeoutMillis) { hasAny(matcher) }
+
+internal fun ComposeRuleFixture.waitMainTag(name: String) = waitMainNode(hasTestTag(name))
+
+internal fun ComposeRuleFixture.waitMainText(
+    value: String,
+    substring: Boolean = false,
+    timeoutMillis: Long = 10_000,
+) = waitMainNode(hasText(value, substring = substring), timeoutMillis)
+
 internal interface MainActivityComposeFixture : ComposeRuleFixture {
     override val compose: AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActivity>
 }

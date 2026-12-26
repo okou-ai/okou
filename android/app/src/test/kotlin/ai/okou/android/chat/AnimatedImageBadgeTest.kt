@@ -37,12 +37,6 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.*
 
-internal fun testAnimatedGifBytes(): ByteArray =
-    Base64.decode(
-        "R0lGODlhAQABAIAAAP8AAAAA/yH5BAAKAAAALAAAAAABAAEAAAICRAEAIfkEAAoAAAAsAAAAAAEAAQAAAgJMAQA7",
-        Base64.DEFAULT,
-    )
-
 @Config(qualifiers = "en-rUS-w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class AnimatedImageBadgeTest : ActivityFileFixture() {

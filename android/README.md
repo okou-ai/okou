@@ -886,12 +886,17 @@ on `push` to `refs/heads/main` so main always executes uncached flake verificati
 publishing fresh Build Cache entries. The parallel `lint` job verifies the generated palette with pinned Node
 and pnpm, runs the parallel source checks with JDK 21 and the Android SDK, then runs Debug lint for
 the app and all Android libraries. All three jobs must pass when Android checks are selected.
-CI also runs six `app-jvm-tests` shards on separate runners with two test JVMs each.
-All six run the same command with different shard indices.
-Each shard retains its XML in `android-jvm-results-<revision>-shard-<index>`.
+CI also runs six `app-jvm-tests` shards on separate runners with three test JVMs each.
+All six run the same command with different shard indices; `:app:compileDebugUnitTestKotlin`
+compiles shared test support files plus only the `*Test.kt` files assigned to that shard via
+deterministic longest-processing-time (LPT) partitioning using
+`android/app/unit-test-shard-weights.properties`.
+Each shard retains its XML in `android-jvm-results-<revision>-shard-<index>`, and
+`ci-gate-android` runs `android/scripts/check-app-test-sharding.py --verify-junit` across all six
+shards to confirm every top-level `@Test` class passed once with zero omissions or duplicates.
 The local commands above run the full suites by default. See
 [test runtime and CI sharding](../docs/android/android-testing.md#test-runtime-and-ci-sharding)
-for case budgets and class boundaries.
+for case budgets, leaf `*Test.kt` isolation rules, and class boundaries.
 
 After running the full JVM suites, check the JVM class size limit from
 `android/` with
@@ -1137,7 +1142,8 @@ trusted run:
   Any 1-byte or file-mode change in a watched file changes the hash and runs full checks.
 - **Receipt publication**: After a real full, non-bypassed, non-reused, trusted
   (`okou-ai/okou`, same-repo, non-Dependabot, `main`-targeted `pull_request` or
-  `merge_group`) run passes both `Validate CI results` and
+  `merge_group`) run passes `Validate CI results`,
+  `Verify complete Debug JVM coverage`, and
   `Verify complete Debug device coverage`, `ci-gate-android` uploads a 7-day raw JSON
   receipt artifact (`android-ci-receipt-<inputTreeSha256>.json`, `archive: false`).
   Reused runs never emit receipts, preventing transitive reuse chains.
@@ -1298,10 +1304,10 @@ device).
 `start-gradle-proxy` runs a localhost-only (`127.0.0.1`) HTTP/1.1 SigV4 proxy
 in a dedicated step that holds the R2 credentials and exports
 `OKOU_GRADLE_REMOTE_CACHE_URL`, `OKOU_GRADLE_REMOTE_CACHE_PUSH` (`true` for
-single-instance jobs, every valid numeric `feature-tests` shard, and shard `0`
-of `app-jvm-tests`/`instrumentation`; `false` for non-zero shards of
-`app-jvm-tests`/`instrumentation` so they read shared cache entries without
-racing on duplicate `PutObject` writes), and
+single-instance jobs, every valid numeric `feature-tests` and `app-jvm-tests`
+shard, and shard `0` of `instrumentation`; `false` for non-zero shards of
+`instrumentation` so they read shared cache entries without racing on duplicate
+`PutObject` writes), and
 (except on `main` `instrumentation` shard 0, which publishes `dependencies-v2`
 with canonical `mavenCentral()` metadata) `OKOU_MAVEN_CENTRAL_MIRROR_URL` to
 subsequent steps so Gradle and test subprocesses never receive R2 credentials.

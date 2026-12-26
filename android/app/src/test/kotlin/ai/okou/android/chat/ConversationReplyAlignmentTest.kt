@@ -362,6 +362,3 @@ internal class ConversationReplyAlignmentTest : ActivityComposeFixture() {
         }
     }
 }
-
-internal fun assertApproxDp(expected: Dp, actual: Dp) =
-    assertEquals(expected.value, actual.value, 1f)

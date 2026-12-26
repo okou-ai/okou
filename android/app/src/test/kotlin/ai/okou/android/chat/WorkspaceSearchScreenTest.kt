@@ -32,26 +32,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.*
 
-private val inResults = inTag("chat_search_results")
-
-internal fun ComposeRuleFixture.assertSearchCount(
-    domain: String,
-    count: Int?,
-    hasMore: Boolean = false,
-) {
-    val heading = hasText(domain) and inResults
-    if (count == null) {
-        node(heading and SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription))
-            .assertDoesNotExist()
-        return
-    }
-    val announcement = if (hasMore) "At least $count results" else "Results: $count"
-    awaitMatch(heading and stateDesc(announcement)).assertIsDisplayed()
-    val label = if (hasMore) "$count+" else count.toString()
-    node(hasText(label) and inResults, useUnmergedTree = true).assertIsDisplayed()
-    node(hasText(label) and inResults).assertDoesNotExist()
-}
-
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
 internal abstract class WorkspaceSearchScreenTestFixture : ComposeRuleFixture {

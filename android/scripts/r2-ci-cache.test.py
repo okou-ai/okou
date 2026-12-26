@@ -936,6 +936,17 @@ class R2CiCacheTest(unittest.TestCase):
                 ("feature-tests", "", "false"),
                 ("feature-tests", "invalid", "false"),
                 ("feature-tests", "../0", "false"),
+                ("instrumentation", "0", "true"),
+                ("instrumentation", "1", "false"),
+                ("instrumentation", "2", "false"),
+                ("app-jvm-tests", "0", "true"),
+                ("app-jvm-tests", "1", "true"),
+                ("app-jvm-tests", "5", "true"),
+                ("app-jvm-tests", "invalid", "false"),
+                ("app-jvm-tests", "-1", "false"),
+                ("app-jvm-tests", "../0", "false"),
+                ("app-jvm-tests", "²", "false"),
+                ("app-jvm-tests", "1000", "false"),
             ):
                 with self.subTest(job=job, shard_index=shard_index):
                     gh_env.write_text("", encoding="utf-8")

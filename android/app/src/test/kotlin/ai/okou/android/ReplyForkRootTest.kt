@@ -6,30 +6,10 @@ import ai.okou.android.feature.conversation.R as ConversationR
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import java.util.concurrent.CountDownLatch
-import kotlin.coroutines.EmptyCoroutineContext
-import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.*
 import org.junit.Assert.*
 import org.robolectric.annotation.*
-
-class ReplyForkTestApplication : TestOkouApplication() {
-    internal val fixture = ComposerApiFixture(simulateHistory = false)
-
-    val readDrafts = CountDownLatch(1)
-
-    override fun onCreate() {
-        val disk = Dispatchers.IO.limitedParallelism(1)
-        disk.dispatch(EmptyCoroutineContext) { readDrafts.await() }
-        journalStore = ComposerJournalStore(this, dispatcher = disk)
-        DefaultModelApiFixture(fixture.chats)
-        SettingsApiFixture(fixture.chats)
-        chatService = fixture.service
-        recoveryService = fixture.service
-        composerService = fixture.service
-        super.onCreate()
-    }
-}
 
 @Config(
     sdk = [35],

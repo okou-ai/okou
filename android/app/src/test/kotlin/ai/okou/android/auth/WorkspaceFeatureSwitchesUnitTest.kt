@@ -191,9 +191,3 @@ private fun withSwitchStore(
         }
     }
 }
-
-internal suspend fun ViewModelStore.clearAndJoin() {
-    val jobs = keys().mapNotNull { key -> get(key)?.viewModelScope?.coroutineContext?.get(Job) }
-    clear()
-    jobs.forEach { it.join() }
-}

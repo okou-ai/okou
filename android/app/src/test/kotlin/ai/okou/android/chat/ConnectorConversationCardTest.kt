@@ -7,111 +7,22 @@ import ai.okou.android.chat.ExternalConversationActionBlock as Block
 import ai.okou.android.connectors.*
 import ai.okou.android.connectors.ConnectorAccountPolicyChoice as AccountPolicyChoice
 import ai.okou.android.politeLiveRegion
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.lifecycle.*
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.testing.TestLifecycleOwner
-import androidx.test.ext.junit.rules.ActivityScenarioRule
 import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
-
-internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, ComponentActivity>
-    .withConnectorApi(
-    includeGrantExamples: Boolean = false,
-    block: ConnectorConversationFixture.(ConnectorApiFixture) -> Unit,
-): Unit =
-    ConnectorApiFixture(includeGrantExamples = includeGrantExamples).use { api ->
-        withViewModels("connector conversation") { models ->
-            ConnectorConversationFixture(this, models, api.service).block(api)
-        }
-    }
-
-internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, ComponentActivity>
-    .withConnectorServer(dispatcher: Dispatcher, block: ConnectorConversationFixture.() -> Unit) {
-    withMockConnectorService({ it.dispatcher = dispatcher }) { _, service ->
-        withViewModels("connector conversation") { models ->
-            ConnectorConversationFixture(this, models, service).block()
-        }
-    }
-}
-
-internal fun calendarCard(threadId: String, connectionId: String? = null): Block.Connector {
-    val path = if (connectionId == null) "connect" else "reconnect/$connectionId"
-    val action = ConnectorConversationAction.Authorize(CONNECTOR_CALENDAR, connectionId)
-    val originalUrl = "/connectors/$CONNECTOR_CALENDAR/$path?threadId=$threadId"
-    return Block.Connector(originalUrl, ConnectorConversationRequest(threadId, null, action))
-}
-
-internal class ConnectorConversationFixture(
-    private val rule:
-        AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, ComponentActivity>,
-    private val models: ComposeTestModels,
-    private val service: ConnectorService,
-) {
-    fun renderConversation(
-        send: (SendRequestVariant1) -> AcceptedInput = { error("No callback") },
-        invalidations: Flow<ChatChanges> = emptyFlow(),
-        history: StateFlow<ConversationUiState>? = null,
-        dark: Boolean = false,
-        lifecycleOwner: LifecycleOwner = rule.activity,
-        content: @Composable () -> Unit,
-    ) {
-        val composer = TestChatComposerService(onSend = send)
-        val auth =
-            models.create("authorization") {
-                ConnectorModel(service, authorized = { true }, sessionFailure = { throw it })
-            }
-        val cards =
-            models.create("cards") {
-                val overlays = ConversationCardOverlaySlot()
-                val overlay = ConversationConnectorAuthorization(auth, overlays)
-                ConversationActionCards.forTesting(invalidations, overlays) { scope ->
-                    val continuation = ChatActionContinuation(composer, history)
-                    val connectorCardStores =
-                        ConnectorCardStores(service, continuation, overlay, {}, { throw it }, scope)
-                    ConversationActionCardStores(connectors = connectorCardStores)
-                }
-            }
-        rule.setContent {
-            CompositionLocalProvider(
-                LocalLifecycleOwner provides lifecycleOwner,
-                *conversationActionCardLocals(cards),
-            ) {
-                OkouTheme(dark = dark) {
-                    content()
-                    ConversationCardOverlayHost(cards)
-                }
-            }
-        }
-    }
-
-    fun renderCard(
-        block: Block.Connector,
-        invalidations: Flow<ChatChanges> = emptyFlow(),
-        history: StateFlow<ConversationUiState>? = null,
-        dark: Boolean = false,
-        send: (SendRequestVariant1) -> AcceptedInput = { error("No callback") },
-    ) {
-        renderConversation(send, invalidations, history, dark) {
-            ConnectorConversationCard(block, "assistant-message", Modifier)
-        }
-    }
-}
 
 @Config(qualifiers = "en-rUS-w412dp-h892dp")
 internal class ConnectorConversationCardTest : ActivityComposeFixture() {

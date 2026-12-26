@@ -24,17 +24,6 @@ import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.*
 
-internal fun withAccountsGate(fixture: ConnectorApiFixture, block: () -> Unit) {
-    val gate = CountDownLatch(1)
-    fixture.accountsReplyGate = gate
-    try {
-        block()
-    } finally {
-        fixture.accountsReplyGate = null
-        gate.countDown()
-    }
-}
-
 @Config(qualifiers = "en-rUS-w412dp-h892dp")
 internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
     private val sheetTag = "connector-sheet"
