@@ -196,7 +196,7 @@ internal class PhoneFileTransfer(
         homeMounts = roots.map { it.mount }.toSet()
         checkSelection(owner.state.value)
         checkSession()
-        return reply(200, directoryListing("/", roots.map { it.name to "/" + it.mount }, false))
+        return reply(200, directoryListing("/", roots.mountEntries(), false))
     }
 
     private fun startSearch(parts: List<String>): ByteArray {

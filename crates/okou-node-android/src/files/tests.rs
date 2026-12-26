@@ -24,9 +24,17 @@ impl Operation for Documents {
 
     fn begin(&self, req: Value) -> io::Result<Opened> {
         let body = match req["op"].as_str() {
-            Some("list") => Some(
-                json!({"path":"/","homePath":"/","directories":[{"name":"Reports","path":"/f1"}],"truncated":false}),
-            ),
+            Some("list") => {
+                let (path, directories) = match req["path"].as_str().unwrap() {
+                    "~" | "/" => ("/", json!([{"name":"Reports","mount":"f1"}])),
+                    "/f1" => ("/f1", json!([".hidden", "Reports"])),
+                    "/f1/Reports" => ("/f1/Reports", json!([])),
+                    path => panic!("Unexpected listing: {path}"),
+                };
+                Some(
+                    json!({"path":path,"homePath":"/","directories":directories,"truncated":false}),
+                )
+            }
             Some("search") if req["path"] == "~" => Some(json!({
                 "revision":1,"truncated":false,"mounts":[{"name":"Reports","mount":"f1"}]
             })),
@@ -118,7 +126,14 @@ async fn only_signed_file_routes_reach_the_provider() {
     for path in ["", "?path=", "?path=~"] {
         let request = format!("GET /v1/fs/list{path} HTTP/1.1\r\n\r\n");
         let listing = exchange(&docs, &request, u64::MAX).await;
-        assert!(listing.contains(r#""directories":[{"name":"Reports","path":"/f1"}]"#));
+        let (_, body) = listing.split_once("\r\n\r\n").unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(body).unwrap(),
+            json!({
+                "path": "/", "parentPath": null, "homePath": "/", "truncated": false,
+                "directories": [{"name": "Reports", "path": "/f1"}],
+            })
+        );
         assert_eq!(
             *docs.request.lock().unwrap(),
             Some(json!({"op":"list","path":"~"}))
@@ -317,31 +332,73 @@ async fn shared_request_contract_preserves_the_last_committed_document() {
     struct Case {
         request: String,
         status: u16,
+        json: Option<Value>,
+        error: Option<String>,
+        #[serde(default)]
         contains: Vec<String>,
     }
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../fixtures/node-tunnel/fs-requests.json"
     );
-    let cases: Vec<Case> = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let docs = Arc::new(Documents::default());
+    let home = exchange(&docs, "GET /v1/fs/list?path=~ HTTP/1.1\r\n\r\n", u64::MAX).await;
+    let listing: Value = serde_json::from_str(home.split_once("\r\n\r\n").unwrap().1).unwrap();
+    let root = listing["directories"][0]["path"].as_str().unwrap();
+    let fixture = std::fs::read_to_string(path)
+        .unwrap()
+        .replace("{home}", "/")
+        .replace("{root}", root);
+    let cases: Vec<Case> = serde_json::from_str(&fixture).unwrap();
     let mut saved = b"previous".to_vec();
+    let mut child = String::new();
+    let mut file = String::new();
     for case in cases {
         let docs = Arc::new(Documents {
             length: Some(saved.len() as u64),
             content: Mutex::new(Some(saved.clone())),
             ..Default::default()
         });
-        let request = case.request.replace("{root}", "/f1");
+        let request = case
+            .request
+            .replace("{child}", &child)
+            .replace("{file}", &file);
         let response = exchange(&docs, &request, u64::MAX).await;
         assert!(
             response.starts_with(&format!("HTTP/1.1 {}", case.status)),
             "{request}: {response}"
         );
+        let (_, body) = response.split_once("\r\n\r\n").unwrap();
+        if let Some(expected) = case.json {
+            let actual: Value = serde_json::from_str(body).unwrap();
+            assert_eq!(actual, expected, "{request}");
+            if let Some(path) = actual["directories"][0]["path"].as_str() {
+                child = path.to_owned();
+            }
+            if let Some(path) = actual["items"][0]["path"].as_str() {
+                file = format!("{child}/{path}");
+            }
+        }
+        if let Some(code) = case.error {
+            assert_eq!(
+                serde_json::from_str::<Value>(body).unwrap()["error"]["code"],
+                code,
+                "{request}"
+            );
+        }
         for expected in case.contains {
             assert!(
                 response.contains(&expected),
                 "{request}: expected {expected} in {response}"
             );
+        }
+        if let Some(op) = docs.request.lock().unwrap().as_ref() {
+            match op["op"].as_str().unwrap() {
+                "search" => assert_eq!(op["path"], "/f1/Reports"),
+                "read" | "write" => assert_eq!(op["path"], "/f1/Reports/note"),
+                "list" => {}
+                _ => panic!("Unexpected provider operation: {op}"),
+            }
         }
         if *docs.committed.lock().unwrap() {
             saved = docs.written.lock().unwrap().clone();

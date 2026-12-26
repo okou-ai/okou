@@ -1,7 +1,9 @@
 package ai.okou.android.remotedevices
 
 import java.io.IOException
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -16,25 +18,22 @@ private const val MaxRuleBytes = 64 * 1024
 // Still resolve the parent and probe for truncation at the last addressable level.
 private fun childLimit(depth: Int, budget: Int) = if (depth < MaxPhonePathDepth) budget else 0
 
-internal fun directoryListing(
-    path: String,
-    children: List<Pair<String, String>>,
-    truncated: Boolean,
-) = buildJsonObject {
-    put("path", path)
-    put("homePath", "/")
-    putJsonArray("directories") {
-        for ((name, child) in children) {
-            add(
-                buildJsonObject {
-                    put("name", name)
-                    put("path", child)
-                },
-            )
-        }
-    }
-    put("truncated", truncated)
+internal fun List<PhoneFolder>.mountEntries() = buildJsonArray {
+    for (folder in this@mountEntries) add(
+        buildJsonObject {
+            put("mount", folder.mount)
+            put("name", folder.name)
+        },
+    )
 }
+
+internal fun directoryListing(path: String, directories: JsonArray, truncated: Boolean) =
+    buildJsonObject {
+        put("path", path)
+        put("homePath", "/")
+        put("directories", directories)
+        put("truncated", truncated)
+    }
 
 internal fun DocumentTree.listFolders(
     path: String,
@@ -42,11 +41,8 @@ internal fun DocumentTree.listFolders(
 ): JsonObject {
     val limit = childLimit(1 + relative.size, MaxEntries)
     val directories = children(resolve(relative), limit, directoriesOnly = true)
-    return directoryListing(
-        path,
-        directories.entries.map { it.name to "$path/" + it.name },
-        directories.truncated,
-    )
+    val names = buildJsonArray { for (entry in directories.entries) add(entry.name) }
+    return directoryListing(path, names, directories.truncated)
 }
 
 // Directory handles stay local to one transfer. Only names, child handles and
@@ -78,15 +74,7 @@ internal class PhoneFileSearch(
     val scope = buildJsonObject {
         put("revision", revision)
         put("truncated", mounts.size < roots.size)
-        if (home)
-            putJsonArray("mounts") {
-                for (folder in mounts) add(
-                    buildJsonObject {
-                        put("mount", folder.mount)
-                        put("name", folder.name)
-                    },
-                )
-            }
+        if (home) put("mounts", mounts.mountEntries())
     }
 
     fun directory(id: Int): JsonObject? {

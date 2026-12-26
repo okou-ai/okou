@@ -2,126 +2,150 @@
   {
     "request": "GET /v1/fs/list?path={root} HTTP/1.1\r\n\r\n",
     "status": 200,
-    "contains": [
-      "\"directories\":[{\"name\":\"Reports\"",
-      "\"truncated\":false"
-    ]
-  },
-  {
-    "request": "GET /v1/fs/search?workspace={root}&q=n%6fte&limit=1 HTTP/1.1\r\n\r\n",
-    "status": 200,
-    "contains": [
-      "\"items\":[{",
-      "\"path\":\"note\"",
-      "\"kind\":\"file\"",
-      "\"truncated\":false"
-    ]
+    "json": {
+      "path": "{root}",
+      "parentPath": "{home}",
+      "homePath": "{home}",
+      "directories": [
+        {
+          "name": "Reports",
+          "path": "{root}/Reports"
+        }
+      ],
+      "truncated": false
+    }
   },
   {
     "request": "GET /v1/fs/list?path={root}/ HTTP/1.1\r\n\r\n",
     "status": 200,
-    "contains": [
-      "\"directories\":[{\"name\":\"Reports\""
-    ]
+    "json": {
+      "path": "{root}",
+      "parentPath": "{home}",
+      "homePath": "{home}",
+      "directories": [
+        {
+          "name": "Reports",
+          "path": "{root}/Reports"
+        }
+      ],
+      "truncated": false
+    }
   },
   {
-    "request": "GET /v1/fs/search?workspace={root}/&q=note HTTP/1.1\r\n\r\n",
+    "request": "GET /v1/fs/list?path={child} HTTP/1.1\r\n\r\n",
+    "status": 200,
+    "json": {
+      "path": "{root}/Reports",
+      "parentPath": "{root}",
+      "homePath": "{home}",
+      "directories": [],
+      "truncated": false
+    }
+  },
+  {
+    "request": "GET /v1/fs/search?workspace={child}&q=n%6fte&limit=1 HTTP/1.1\r\n\r\n",
+    "status": 200,
+    "json": {
+      "items": [
+        {
+          "kind": "file",
+          "path": "note"
+        }
+      ],
+      "truncated": false
+    }
+  },
+  {
+    "request": "GET /v1/fs/search?workspace={child}/&q=note HTTP/1.1\r\n\r\n",
+    "status": 200,
+    "json": {
+      "items": [
+        {
+          "kind": "file",
+          "path": "note"
+        },
+        {
+          "kind": "file",
+          "path": "n ote"
+        }
+      ],
+      "truncated": false
+    }
+  },
+  {
+    "request": "GET /v1/fs/read?path={file} HTTP/1.1\r\n\r\n",
     "status": 200,
     "contains": [
-      "\"path\":\"note\""
+      "Content-Length: 8",
+      "\r\n\r\nprevious"
     ]
   },
   {
-    "request": "PUT /v1/fs/write?path={root}/note/ HTTP/1.1\r\nContent-Length: 0\r\n\r\n",
+    "request": "PUT /v1/fs/write?path={file}/ HTTP/1.1\r\nContent-Length: 0\r\n\r\n",
     "status": 400,
-    "contains": [
-      "\"bad_request\""
-    ]
+    "error": "bad_request"
   },
   {
     "request": "GET /v1/fs/list?path=relative HTTP/1.1\r\n\r\n",
     "status": 400,
-    "contains": [
-      "\"bad_request\""
-    ]
+    "error": "bad_request"
   },
   {
     "request": "GET /v1/fs/list?path={root}/%2E%2E HTTP/1.1\r\n\r\n",
     "status": 400,
-    "contains": [
-      "\"bad_request\""
-    ]
+    "error": "bad_request"
   },
   {
     "request": "GET /v1/fs/search?workspace={root}/./Reports HTTP/1.1\r\n\r\n",
     "status": 400,
-    "contains": [
-      "\"bad_request\""
-    ]
+    "error": "bad_request"
   },
   {
     "request": "GET /v1/fs/read?path={root}//note HTTP/1.1\r\n\r\n",
     "status": 400,
-    "contains": [
-      "\"bad_request\""
-    ]
+    "error": "bad_request"
   },
   {
     "request": "PUT /v1/fs/write?path={root}/bad%00name HTTP/1.1\r\n\r\n",
     "status": 400,
-    "contains": [
-      "\"bad_request\""
-    ]
+    "error": "bad_request"
   },
   {
-    "request": "PUT /v1/fs/write?path={root}/note%FF HTTP/1.1\r\nContent-Length: 0\r\n\r\n",
+    "request": "PUT /v1/fs/write?path={file}%FF HTTP/1.1\r\nContent-Length: 0\r\n\r\n",
     "status": 400,
-    "contains": [
-      "\"bad_request\""
-    ]
+    "error": "bad_request"
   },
   {
     "request": "GET /v1/fs/search?workspace={root}/%FF HTTP/1.1\r\n\r\n",
     "status": 400,
-    "contains": [
-      "\"bad_request\""
-    ]
+    "error": "bad_request"
   },
   {
-    "request": "DELETE /v1/fs/write?path={root}/note HTTP/1.1\r\n\r\n",
+    "request": "DELETE /v1/fs/write?path={file} HTTP/1.1\r\n\r\n",
     "status": 405,
-    "contains": [
-      "\"bad_request\""
-    ]
+    "error": "bad_request"
   },
   {
     "request": "GET /v1/fs/search?q=x HTTP/1.1\r\n\r\n",
     "status": 400,
-    "contains": [
-      "\"bad_request\""
-    ]
+    "error": "bad_request"
   },
   {
     "request": "GET /v1/fs/read?path=relative HTTP/1.1\r\n\r\n",
     "status": 400,
-    "contains": [
-      "\"bad_request\""
-    ]
+    "error": "bad_request"
   },
   {
-    "request": "PUT /v1/fs/write?path={root}/note HTTP/1.1\r\nContent-Length: 5\r\n\r\nhello",
-    "status": 204,
-    "contains": []
+    "request": "PUT /v1/fs/write?path={file} HTTP/1.1\r\nContent-Length: 5\r\n\r\nhello",
+    "status": 204
   },
   {
-    "request": "PUT /v1/fs/write?path={root}/note HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nbad\r\nx\r\n",
+    "request": "PUT /v1/fs/write?path={file} HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nbad\r\nx\r\n",
     "status": 400,
-    "contains": [
-      "\"bad_request\""
-    ]
+    "error": "bad_request"
   },
   {
-    "request": "GET /v1/fs/read?path={root}/note HTTP/1.1\r\n\r\n",
+    "request": "GET /v1/fs/read?path={file} HTTP/1.1\r\n\r\n",
     "status": 200,
     "contains": [
       "Content-Length: 5",
@@ -130,7 +154,7 @@
     ]
   },
   {
-    "request": "GET /v1/fs/read?path={root}/note HTTP/1.1\r\nRange: bytes=1-3\r\n\r\n",
+    "request": "GET /v1/fs/read?path={file} HTTP/1.1\r\nRange: bytes=1-3\r\n\r\n",
     "status": 206,
     "contains": [
       "Content-Range: bytes 1-3/5",
@@ -139,7 +163,7 @@
     ]
   },
   {
-    "request": "GET /v1/fs/read?path={root}/note HTTP/1.1\r\nRange: bytes=-2\r\n\r\n",
+    "request": "GET /v1/fs/read?path={file} HTTP/1.1\r\nRange: bytes=-2\r\n\r\n",
     "status": 206,
     "contains": [
       "Content-Range: bytes 3-4/5",
@@ -147,22 +171,21 @@
     ]
   },
   {
-    "request": "GET /v1/fs/read?path={root}/note HTTP/1.1\r\nRange: bytes=5-\r\n\r\n",
+    "request": "GET /v1/fs/read?path={file} HTTP/1.1\r\nRange: bytes=5-\r\n\r\n",
     "status": 416,
     "contains": [
       "Content-Range: bytes */5"
     ]
   },
   {
-    "request": "GET /v1/fs/read?path={root}/note HTTP/1.1\r\nRange: bytes=0-1,3-4\r\n\r\n",
+    "request": "GET /v1/fs/read?path={file} HTTP/1.1\r\nRange: bytes=0-1,3-4\r\n\r\n",
     "status": 416,
     "contains": [
       "Content-Range: bytes */5"
     ]
   },
   {
-    "request": "GET /v1/fs/read?path={root}/note HTTP/1.1\r\nRange: bytes=0-1\r\nRange: bytes=2-3\r\n\r\n",
-    "status": 416,
-    "contains": []
+    "request": "GET /v1/fs/read?path={file} HTTP/1.1\r\nRange: bytes=0-1\r\nRange: bytes=2-3\r\n\r\n",
+    "status": 416
   }
 ]

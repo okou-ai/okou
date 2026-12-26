@@ -7,10 +7,27 @@ use serde_json::{Value, json};
 
 const MAX_DIRECTORIES: usize = 200;
 
-#[derive(Deserialize, Serialize)]
-struct Directory {
-    name: String,
-    path: String,
+// Only the Android virtual root has display names distinct from path segments.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Candidate {
+    Name(String),
+    Mount { name: String, mount: String },
+}
+
+impl Candidate {
+    fn name(&self) -> &str {
+        match self {
+            Self::Name(name) | Self::Mount { name, .. } => name,
+        }
+    }
+
+    fn segment(&self) -> &str {
+        match self {
+            Self::Name(name) => name,
+            Self::Mount { mount, .. } => mount,
+        }
+    }
 }
 
 /// Storage supplies addressable directories within its scan budget. The picker
@@ -20,26 +37,36 @@ struct Directory {
 pub struct DirectoryListing {
     path: String,
     home_path: String,
-    directories: Vec<Directory>,
+    directories: Vec<Candidate>,
     truncated: bool,
 }
 
 impl DirectoryListing {
     pub fn into_json(mut self) -> Value {
-        // A shared mount can have a dot-prefixed label. Its address is the mount ID.
-        self.directories.retain(|entry| {
-            entry
-                .path
-                .rsplit_once('/')
-                .is_some_and(|(_, id)| !id.starts_with('.'))
-        });
+        #[derive(Serialize)]
+        struct Directory<'a> {
+            name: &'a str,
+            path: String,
+        }
+
+        self.directories
+            .retain(|entry| !entry.segment().starts_with('.'));
         // A stable case-insensitive sort keeps exact names and IDs as tie breakers.
         self.directories
-            .sort_unstable_by(|a, b| a.name.cmp(&b.name).then_with(|| a.path.cmp(&b.path)));
+            .sort_unstable_by(|a, b| (a.name(), a.segment()).cmp(&(b.name(), b.segment())));
         self.directories
-            .sort_by_cached_key(|entry| entry.name.to_lowercase());
+            .sort_by_cached_key(|entry| entry.name().to_lowercase());
         let truncated = self.truncated || self.directories.len() > MAX_DIRECTORIES;
         self.directories.truncate(MAX_DIRECTORIES);
+        let prefix = self.path.trim_end_matches('/');
+        let directories: Vec<_> = self
+            .directories
+            .iter()
+            .map(|entry| Directory {
+                name: entry.name(),
+                path: format!("{prefix}/{}", entry.segment()),
+            })
+            .collect();
         let parent = match self.path.rsplit_once('/') {
             Some(("", "")) | None => None,
             Some(("", _)) => Some("/"),
@@ -49,7 +76,7 @@ impl DirectoryListing {
             "path": self.path,
             "parentPath": parent,
             "homePath": self.home_path,
-            "directories": self.directories,
+            "directories": directories,
             "truncated": truncated,
         })
     }
@@ -134,10 +161,7 @@ impl DirectoryBrowser {
                 truncated = true;
                 continue;
             };
-            directories.push(Directory {
-                name,
-                path: wire_path(entry.path())?,
-            });
+            directories.push(Candidate::Name(name));
         }
         Ok(DirectoryListing {
             path: wire_path(path)?,
@@ -199,17 +223,34 @@ mod tests {
     }
 
     #[test]
+    fn picker_preserves_exact_names_and_partial_scans_below_the_limit() {
+        let listing: DirectoryListing = serde_json::from_value(json!({
+            "path": "/f1/Reports", "homePath": "/", "directories": [".private", " A+B "],
+            "truncated": true,
+        }))
+        .unwrap();
+        assert_eq!(
+            listing.into_json(),
+            json!({
+                "path": "/f1/Reports", "parentPath": "/f1", "homePath": "/",
+                "directories": [{"name": " A+B ", "path": "/f1/Reports/ A+B "}],
+                "truncated": true,
+            })
+        );
+    }
+
+    #[test]
     fn picker_sorts_before_limiting_and_keeps_mounts_distinct() {
         let mut candidates: Vec<_> = (0..MAX_DIRECTORIES)
-            .map(|i| json!({"name": format!("Z{i}"), "path": format!("/z{i}")}))
+            .map(|i| json!({"name": format!("Z{i}"), "mount": format!("z{i}")}))
             .collect();
-        for (name, path) in [
-            ("alpha", "/m1"),
-            ("Alpha", "/m3"),
-            ("Alpha", "/m2"),
-            (".Shared", "/m4"),
+        for (name, mount) in [
+            ("alpha", "m1"),
+            ("Alpha", "m3"),
+            ("Alpha", "m2"),
+            (".Shared", "m4"),
         ] {
-            candidates.push(json!({"name": name, "path": path}));
+            candidates.push(json!({"name": name, "mount": mount}));
         }
         let listing: DirectoryListing = serde_json::from_value(json!({
             "path": "/", "homePath": "/", "directories": candidates, "truncated": false,

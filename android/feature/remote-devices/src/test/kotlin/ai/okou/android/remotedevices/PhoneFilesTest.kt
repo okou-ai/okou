@@ -254,6 +254,9 @@ internal class PhoneFilesTest {
                 it.jsonObject.getValue("name").jsonPrimitive.content
             }
 
+    private val JsonObject.directoryNames
+        get() = getValue("directories").jsonArray.map { it.jsonPrimitive.content }
+
     private fun JsonObject.handle(name: String) =
         getValue("entries")
             .jsonArray
@@ -446,10 +449,10 @@ internal class PhoneFilesTest {
         val session = checkNotNull(phone.session)
         val parent = "/${selection.entry.folder.mount}/" + names.take(30).joinToString("/")
         try {
-            val child = "$parent/folder31"
             val listed = session.transfer().open("list", parent).body
-            val only = listed.getValue("directories").jsonArray.single().jsonObject
-            assertEquals(child, only.getValue("path").jsonPrimitive.content)
+            assertEquals(parent, listed.getValue("path").jsonPrimitive.content)
+            val child = "$parent/${listed.directoryNames.single()}"
+            assertEquals("$parent/folder31", child)
             val atParent = session.search(parent).page().body
             assertTrue(atParent.names.isEmpty())
             assertTrue(atParent.getValue("truncated").jsonPrimitive.boolean)
@@ -628,8 +631,8 @@ internal class PhoneFilesTest {
             assertFalse("body" in search.page(page.handle("Archive")))
             val listing = session.transfer().open("list", path).body
             assertTrue(listing.getValue("truncated").jsonPrimitive.boolean)
-            val only = listing.getValue("directories").jsonArray.single().jsonObject
-            assertEquals("$path/Reports", only.getValue("path").jsonPrimitive.content)
+            assertEquals(path, listing.getValue("path").jsonPrimitive.content)
+            assertEquals(listOf("Reports"), listing.directoryNames)
             assertEquals(409, session.transfer().open("list", "$path/Archive").status)
         } finally {
             phone.deactivate()
@@ -654,15 +657,10 @@ internal class PhoneFilesTest {
         val path = "/${phone.addReadOnly(tree)}"
         phone.activate(Long.MAX_VALUE)
         val session = checkNotNull(phone.session)
-        fun paths(body: JsonObject, key: String): List<String> {
-            assertTrue(body.getValue("truncated").jsonPrimitive.boolean)
-            return body.getValue(key).jsonArray.map {
-                it.jsonObject.getValue("path").jsonPrimitive.content
-            }
-        }
         try {
             val listing = session.transfer().open("list", path).body
-            assertEquals(listOf("$path/Work"), paths(listing, "directories"))
+            assertTrue(listing.getValue("truncated").jsonPrimitive.boolean)
+            assertEquals(listOf("Work"), listing.directoryNames)
             val search = session.search(path)
             val page = search.page().body
             assertEquals(listOf("Work"), page.names)
@@ -709,8 +707,8 @@ internal class PhoneFilesTest {
         rootFiles = 4096
         val listing = session.transfer().open("list", "/$firstMount").body
         assertFalse(listing.getValue("truncated").jsonPrimitive.boolean)
-        val directory = listing.getValue("directories").jsonArray.single().jsonObject
-        assertEquals("/$firstMount/Reports", directory.getValue("path").jsonPrimitive.content)
+        assertEquals("/$firstMount", listing.getValue("path").jsonPrimitive.content)
+        assertEquals(listOf("Reports"), listing.directoryNames)
         val bounded = session.search("~")
         val page = bounded.page().body
         assertTrue(page.getValue("truncated").jsonPrimitive.boolean)
@@ -747,7 +745,7 @@ internal class PhoneFilesTest {
         val home = session.transfer().open("list", "~").body
         val remaining = home.getValue("directories").jsonArray.single().jsonObject
         assertEquals("Receipts", remaining.getValue("name").jsonPrimitive.content)
-        assertEquals("/$secondMount", remaining.getValue("path").jsonPrimitive.content)
+        assertEquals(secondMount, remaining.getValue("mount").jsonPrimitive.content)
         val remainingScope = session.transfer().open("search", "/").body
         assertEquals(listOf(secondMount), remainingScope.mounts)
         val active = session.search("/$secondMount")
@@ -822,7 +820,7 @@ internal class PhoneFilesTest {
         val session = checkNotNull(phone.session)
         val root = session.transfer().open("list", "~").body
         val only = root.getValue("directories").jsonArray.single().jsonObject
-        assertEquals("/$mount", only.getValue("path").jsonPrimitive.content)
+        assertEquals(mount, only.getValue("mount").jsonPrimitive.content)
         assertEquals("Projects", only.getValue("name").jsonPrimitive.content)
         assertFalse(root.toString().contains(authority))
         val search = session.search("/$mount")
