@@ -823,20 +823,27 @@ class CiReuseResolveTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as fresh_dir:
             fresh_checkout = self._make_sparse_checkout(Path(fresh_dir) / "checkout")
             self.assertFalse((fresh_checkout / "android/app/App.kt").exists())
-            before_main0 = subprocess.run(
-                [
-                    "git",
-                    "-C",
-                    str(fresh_checkout),
-                    "rev-list",
-                    "--max-count=1",
-                    "--missing=allow-promisor",
-                    self.main_0,
-                ],
-                capture_output=True,
-                check=False,
-            )
-            self.assertNotEqual(before_main0.returncode, 0)
+
+            def local_commit_stdout(sha: str) -> str:
+                # Git 2.43 exits 128 on missing tips while Git 2.44+ exits 0 with empty stdout;
+                # in both versions stdout prints the SHA iff the commit is locally present.
+                probe = subprocess.run(
+                    [
+                        "git",
+                        "-C",
+                        str(fresh_checkout),
+                        "rev-list",
+                        "--max-count=1",
+                        "--missing=allow-promisor",
+                        sha,
+                    ],
+                    text=True,
+                    capture_output=True,
+                    check=False,
+                )
+                return probe.stdout.strip()
+
+            self.assertEqual(local_commit_stdout(self.main_0), "")
             state: dict = {}
             # Newer candidate fetches other_pr_merge (making origin a promisor remote) before
             # failing tree verification; the second candidate must still fetch pr_merge with
@@ -872,20 +879,8 @@ class CiReuseResolveTest(unittest.TestCase):
                 text=True,
             ).strip()
             self.assertEqual(promisor, "true")
-            after_main0 = subprocess.run(
-                [
-                    "git",
-                    "-C",
-                    str(fresh_checkout),
-                    "rev-list",
-                    "--max-count=1",
-                    "--missing=allow-promisor",
-                    self.main_0,
-                ],
-                capture_output=True,
-                check=False,
-            )
-            self.assertNotEqual(after_main0.returncode, 0)
+            self.assertEqual(local_commit_stdout(self.pr_merge), self.pr_merge)
+            self.assertEqual(local_commit_stdout(self.main_0), "")
 
     def test_reuses_verified_merge_group_run_with_shallow_discovery(self):
         state: dict = {}
