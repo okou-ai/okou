@@ -357,7 +357,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         startDirectionDraft()
         val restore = overrideChatResponse { req ->
             if (req.path == "/api/chat-threads/$CHAT_PERSONAL/metadata") {
-                "{}".toJsonResponse(503)
+                "{}".toJsonResponse(503).setHeader("Retry-After", "0")
             } else null
         }
         sendAndFail()

@@ -519,9 +519,9 @@ availability and write responses through the actual native route.
 on API 35. Its synthetic HTTP content and private temporary journal do not use
 production credentials or establish physical/OEM keyboard coverage.
 
-`ApiTransportAndEndpointsTest` verifies that `GET /api/realtime/token` fetches a fresh JWT
-with a bearer token, Android client headers, and empty body (while `ApiClientTest` and
-`ApiTransportTest` cover shared 426 upgrade enforcement);
+`:core:api`'s `ApiClientTest` verifies that `GET /api/realtime/token` fetches a fresh JWT
+with a bearer token, Android client headers, and an empty body. It also covers shared
+426 upgrade enforcement alongside `:core:network`'s `ApiTransportTest`.
 `:core:realtime`'s `RealtimeTokenBridgeTest` verifies initial/renewal bridging and
 cancellable shutdown. `:core:realtime`'s `AblyRealtimeConnectionTest` starts/closes
 the real Android SDK with held or failed authentication. `RealtimeRoutingTest` keeps
@@ -1990,9 +1990,12 @@ the ordinary time budget. A deadline while consuming an incomplete error body
 preserves the already received HTTP status, including the blocking 426 state;
 the absent envelope metadata remains unknown.
 
-`ApiTransportAndEndpointsTest` exercises progressing history/archive responses past
-the control budget, stalled successful bodies, bounded progressing error bodies,
-and cancellation during streaming.
+`ApiTransport` inherits the HTTP client's socket read timeout unless `readTimeout`
+is set for canonical reads. `:core:chat`'s `HistoryTransportTest` uses a short idle
+timeout for stalled responses and separately verifies that progressing history
+and archive reads can outlive the control budget. `:core:api`'s `ApiClientTest`
+covers incomplete and progressing error bodies. `:core:network`'s `HttpTransportTest`
+covers cancellation during streaming.
 
 For requests with `X-Client-Type: Android`, the API returns HTTP 426 when a
 parseable `X-Client-Version` falls below the `minimumSupportedVersion` set in

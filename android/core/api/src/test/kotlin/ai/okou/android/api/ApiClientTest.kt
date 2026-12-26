@@ -3,6 +3,8 @@ package ai.okou.android.api
 import ai.okou.android.*
 import ai.okou.android.api.generated.OrganizationRole
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.runTest
@@ -22,8 +24,16 @@ class ApiClientTest {
     @After fun stop() = server.shutdown()
 
     private fun client(
+        callTimeout: Duration = DEFAULT_CALL_TIMEOUT,
         tokens: WorkspaceTokenProvider = WorkspaceTokenProvider { "workspace-token" },
-    ) = ApiClient(server.url("/"), tokens, version = "0.1.0", allowLoopbackCleartext = true)
+    ) =
+        ApiClient(
+            server.url("/"),
+            tokens,
+            version = "0.1.0",
+            callTimeout = callTimeout,
+            allowLoopbackCleartext = true,
+        )
 
     private fun response(body: String, code: Int = 200) =
         MockResponse().setResponseCode(code).setBody(body)
@@ -126,7 +136,7 @@ class ApiClientTest {
                     return nextRenewal
                 }
             }
-        client(provider).use { api ->
+        client(tokens = provider).use { api ->
             enqueue(status(401), status(401))
             assertEquals(401, expectFailure<ApiFailure.Http> { api.organization() }.status)
             assertEquals(2, server.requestCount)
@@ -169,31 +179,24 @@ class ApiClientTest {
                 .setHeader("Content-Length", "8")
                 .setHeader("Retry-After", "0")
         }
-        ApiClient(
-                server.url("/"),
-                WorkspaceTokenProvider { "workspace-token" },
-                version = "0.1.0",
-                callTimeout = 5.seconds,
-                allowLoopbackCleartext = true,
-            )
-            .use { api ->
-                SignedTransferClient(callTimeout = 5.seconds, allowLoopbackCleartext = true).use {
-                    transfers ->
-                    val update = async {
-                        expectFailure<ApiFailure.UpdateRequired> { api.organization() }
-                    }
-                    val transfer = async {
-                        expectFailure<SignedTransferHttpException> {
-                            transfers.download(server.url("/signed"), 32)
-                        }
-                    }
-                    assertNull(update.await().requirement.minimumSupportedVersion)
-                    assertEquals(RequiredUpdate(null), api.updateRequired.value)
-                    assertEquals(503, transfer.await().status)
-                    expectFailure<ApiFailure.UpdateRequired> { api.indicators() }
-                    assertEquals(2, server.requestCount)
+        client(callTimeout = 1.seconds).use { api ->
+            SignedTransferClient(callTimeout = 1.seconds, allowLoopbackCleartext = true).use {
+                transfers ->
+                val update = async {
+                    expectFailure<ApiFailure.UpdateRequired> { api.organization() }
                 }
+                val transfer = async {
+                    expectFailure<SignedTransferHttpException> {
+                        transfers.download(server.url("/signed"), 32)
+                    }
+                }
+                assertNull(update.await().requirement.minimumSupportedVersion)
+                assertEquals(RequiredUpdate(null), api.updateRequired.value)
+                assertEquals(503, transfer.await().status)
+                expectFailure<ApiFailure.UpdateRequired> { api.indicators() }
+                assertEquals(2, server.requestCount)
             }
+        }
     }
 
     @Test
@@ -320,6 +323,51 @@ class ApiClientTest {
         client().use { api ->
             val error = expectFailure<ApiFailure.IncompatibleResponse> { api.organization() }
             assertFalse(error.stackTraceToString().contains(privateValue))
+        }
+    }
+
+    @Test
+    fun realtimeTokenFetchesFreshJwtStringsThroughCanonicalGetAndIdentityHeaders() = runTest {
+        for (jwt in listOf("first-jwt", "renewed-jwt")) server.enqueueBody(
+            """{"token":"$jwt"}""",
+        )
+        client().use { api ->
+            assertEquals("first-jwt", api.realtimeToken())
+            assertEquals("renewed-jwt", api.realtimeToken())
+            repeat(2) {
+                val request = assertRequest("GET", "/api/realtime/token")
+                assertEquals(0L, request.bodySize)
+                assertEquals("Android", request.getHeader("X-Client-Type"))
+                assertEquals("0.1.0", request.getHeader("X-Client-Version"))
+            }
+        }
+    }
+
+    @Test
+    fun emptyRealtimeTokenResponseIsRejectedAsIncompatible() = runTest {
+        server.enqueueBody("""{"token":""}""")
+        client().use { api ->
+            expectFailure<ApiFailure.IncompatibleResponse> { api.realtimeToken() }
+        }
+    }
+
+    @Test
+    fun progressingErrorBodiesStillHaveABudgetAndRetainTheRequiredUpdate() = runTest {
+        // At four bytes per 50 ms the valid version arrives after the one-second deadline.
+        val body =
+            """{"error":{"code":"ANDROID_UPDATE_REQUIRED","message":"Update"},"minimumSupportedVersion":"0.2.0"}"""
+        val response =
+            MockResponse()
+                .setResponseCode(426)
+                .setChunkedBody(body, 32)
+                .throttleBody(4, 50, TimeUnit.MILLISECONDS)
+        server.enqueue(response)
+        client(callTimeout = 1.seconds).use { api ->
+            val error = expectFailure<ApiFailure.UpdateRequired> { api.organization() }
+            assertNull(error.requirement.minimumSupportedVersion)
+            assertEquals(error.requirement, api.updateRequired.value)
+            expectFailure<ApiFailure.UpdateRequired> { api.organization() }
+            assertEquals(1, server.requestCount)
         }
     }
 
