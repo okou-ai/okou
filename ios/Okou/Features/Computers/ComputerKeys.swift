@@ -177,7 +177,7 @@ struct ComputerKeys: View {
     .frame(height: OkouControl.largeHeight)
     .padding(.horizontal, OkouSpace.sm)
     .padding(.bottom, OkouSpace.sm)
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle()
     .onChange(of: keys.arrows) { _, show in showPanel(show) }
   }
 
@@ -205,6 +205,7 @@ struct ComputerKeys: View {
     return Group {
       if let desktop = keys as? ComputerKeyInput {
         cap.overlay { ModifierTouch(keys: desktop, key: key) }
+          .okouHoverEffect()
           .accessibilityElement(children: .ignore)
           .accessibilityAddTraits(.isButton)
           .accessibilityAction { keys.tap(key) }
@@ -322,7 +323,7 @@ private struct ComputerKeyPanel: View {
     }
     .font(.okou(.headline))
     .foregroundStyle(OkouColor.foreground)
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle()
     .padding(.horizontal, OkouSpace.xs)
     .lineLimit(1)
   }

@@ -203,7 +203,7 @@ struct OkouActionRow<Trailing: View>: View {
       .padding(.horizontal, OkouSpace.lg)
       .contentShape(Rectangle())
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle()
   }
 }
 

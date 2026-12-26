@@ -160,7 +160,7 @@ struct MessageRemainingArtifactsView: View, Equatable {
               .foregroundStyle(OkouColor.mutedForeground)
             Spacer(minLength: OkouSpace.sm)
             Button("View all") { showsAllSheet = true }
-              .buttonStyle(.plain)
+              .okouPlainButtonStyle()
               .font(.okou(.footnote).weight(.medium))
               .foregroundStyle(OkouColor.mutedForeground)
               .accessibilityIdentifier("remaining-artifacts-view-all")
@@ -227,7 +227,7 @@ struct MessageRemainingArtifactsView: View, Equatable {
       .frame(width: 220, alignment: .leading)
       .modifier(ChatCardSurface())
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle(.rect(cornerRadius: OkouRadius.chat))
     .accessibilityLabel("Preview \(entry.displayTitle)")
     .accessibilityHint(entry.detail)
   }
@@ -305,7 +305,7 @@ private struct MessageRemainingArtifactsSheet: View {
           .frame(minHeight: OkouControl.groupedRow)
           .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .okouPlainButtonStyle()
         .accessibilityLabel("Preview \(entry.displayTitle)")
         .accessibilityHint(entry.detail)
       }

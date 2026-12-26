@@ -283,7 +283,7 @@ private struct OkouCodeCopyButton: View {
         .frame(width: OkouControl.minimumTarget, height: OkouControl.codeHeaderHeight)
         .contentShape(Rectangle())
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle(.circle)
     .sensoryFeedback(.success, trigger: copyCount)
     .accessibilityLabel(copied ? "Copied" : "Copy code")
   }

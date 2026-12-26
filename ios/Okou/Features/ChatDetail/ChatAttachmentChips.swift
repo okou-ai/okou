@@ -78,7 +78,7 @@ struct ChatAttachmentChips: View {
           )
           .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .okouPlainButtonStyle()
         .disabled(!item.file.url.isFileURL)
         .accessibilityLabel("Preview \(item.file.filename)")
         .accessibilityValue(detail)
@@ -88,7 +88,7 @@ struct ChatAttachmentChips: View {
           OkouToolbarIcon("circle-x").foregroundStyle(OkouColor.mutedForeground)
             .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
         }
-        .buttonStyle(.plain)
+        .okouPlainButtonStyle(.circle)
         .disabled(isDisabled)
         .accessibilityLabel("Remove \(item.file.filename)")
       }
@@ -102,6 +102,7 @@ struct ChatAttachmentChips: View {
               .frame(maxWidth: .infinity, minHeight: OkouControl.minimumTarget, alignment: .leading)
               .contentShape(Rectangle())
           }
+          .okouHoverEffect()
           .disabled(isDisabled)
         }
       }

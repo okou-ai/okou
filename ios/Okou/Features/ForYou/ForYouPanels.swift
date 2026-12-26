@@ -16,7 +16,8 @@ struct ForYouHeader: View {
         Button(action: back) {
           OkouToolbarIcon("chevron-left").modifier(OkouGlassControl(shape: .circle))
         }
-        .buttonStyle(.plain).accessibilityLabel("Back").accessibilityIdentifier("for-you-back")
+        .okouPlainButtonStyle(.circle)
+        .accessibilityLabel("Back").accessibilityIdentifier("for-you-back")
         .disabled(isBusy)
       } else if !workspace.sidebarInteraction.hasListColumn {
         OpenSidebarButton(store: workspace)

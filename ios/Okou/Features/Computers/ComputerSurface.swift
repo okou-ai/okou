@@ -209,6 +209,7 @@ private final class ComputerTerminalContainer: UIView {
 
   private func configure(_ button: UIButton, title: String, action: @escaping () -> Void) {
     button.setTitle(title, for: .normal)
+    button.enableOkouPointerInteraction()
     button.tintColor = UIColor(OkouColor.foreground)
     button.titleLabel?.font = UIFontMetrics(forTextStyle: .subheadline).scaledFont(
       for: OkouTypography.font(ofSize: 15, weight: .medium))

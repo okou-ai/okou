@@ -30,7 +30,7 @@ struct ComposerVoiceInputButton: View {
       .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
       .contentShape(Circle())
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle(.circle)
     .accessibilityLabel("Voice input")
     .accessibilityIdentifier("voice-input")
     .disabled(phase != .idle)
@@ -95,7 +95,7 @@ struct ComposerVoiceInputTray: View {
           .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
           .contentShape(Rectangle())
       }
-      .buttonStyle(.plain)
+      .okouPlainButtonStyle(.circle)
       .accessibilityLabel("Discard recording")
       .disabled(state.phase == .processing)
 

@@ -47,6 +47,7 @@ struct ChatFeedbackComposer: View {
                       OkouToolbarIcon("x").frame(
                         width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
                     }
+                    .okouHoverEffect(.circle)
                     .accessibilityLabel("Remove feedback")
                     .accessibilityIdentifier("remove-feedback-\(block.id)")
                   }

@@ -97,7 +97,7 @@ private struct ChatModelPickerButtonContent: View {
     Button(action: action) {
       OkouComposerModelMark(mark: mark)
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle(.circle)
     .accessibilityIdentifier("chat-model-picker")
     .overlay(alignment: .topTrailing) {
       if hasError {
@@ -546,6 +546,7 @@ private struct ModelChoiceButtonStyle: ButtonStyle {
   func makeBody(configuration: Configuration) -> some View {
     // Keep the confirmed choices readable while conflicting mutations are disabled.
     configuration.label.opacity(configuration.isPressed ? 0.65 : 1)
+      .okouHoverEffect()
   }
 }
 

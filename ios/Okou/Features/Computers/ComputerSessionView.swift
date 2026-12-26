@@ -219,6 +219,7 @@ struct ComputerSessionView: View {
         OkouIcon("chevron-left", size: OkouIconSize.standard)
           .frame(minWidth: OkouControl.minimumTarget, minHeight: OkouControl.minimumTarget)
       }
+      .okouHoverEffect(.circle)
       .accessibilityLabel(computerText("Close"))
       VStack(alignment: .leading, spacing: OkouSpace.two) {
         Text(verbatim: computer.device.displayName)
@@ -241,6 +242,7 @@ struct ComputerSessionView: View {
           .font(.okou(.subheadline))
           .frame(minHeight: OkouControl.minimumTarget)
         }
+        .okouHoverEffect(.capsule)
       }
     }
     .padding(.horizontal, OkouSpace.md)
@@ -268,7 +270,7 @@ struct ComputerSessionView: View {
         .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
         .contentShape(Rectangle())
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle(.circle)
     .accessibilityLabel(
       stream.panning
         ? computerText("Stop panning")
@@ -294,6 +296,7 @@ struct ComputerSessionView: View {
           .foregroundStyle(OkouColor.foreground)
           .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
       }
+      .okouHoverEffect(.circle)
       .accessibilityLabel(computerText("Start Picture in Picture"))
       .accessibilityIdentifier("computer-picture-in-picture")
     }
@@ -331,6 +334,7 @@ struct ComputerSessionView: View {
         ProgressView().tint(OkouMediaColor.foreground)
       } else if mode == .terminal && sessionState.current.isEmpty {
         Button(computerText("Terminal sessions")) { sessions = true }
+          .okouHoverEffect()
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -383,6 +387,7 @@ struct ComputerSessionView: View {
       }
     )
     .accessibilityElement(children: .ignore)
+    .okouHoverEffect()
     .accessibilityAddTraits(.isButton)
     .accessibilityLabel(computerText("Keyboard"))
     .accessibilityHint(computerText("Touch and hold for shortcuts"))
@@ -450,6 +455,7 @@ struct ComputerSessionView: View {
       OkouIcon(symbol, size: OkouIconSize.standard)
         .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
     }
+    .okouHoverEffect(.circle)
     .accessibilityLabel(title)
   }
 
@@ -462,7 +468,7 @@ struct ComputerSessionView: View {
       .frame(maxWidth: .infinity, minHeight: OkouControl.minimumTarget)
       .contentShape(Rectangle())
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle()
   }
 
   private func hideKeyboard() { keyboard = false }

@@ -50,7 +50,6 @@ struct ChatSidebarFooter: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .modifier(OkouGlassControl(shape: .capsule))
       }
-      .buttonStyle(.plain)
       .accessibilityLabel("New Message")
       .accessibilityIdentifier("new-chat")
       Button {
@@ -62,7 +61,7 @@ struct ChatSidebarFooter: View {
       .accessibilityLabel("Search chats")
       .accessibilityIdentifier("search-chats")
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle(.capsule)
     .frame(height: OkouControl.minimumTarget + OkouSpace.md)
     .padding(.horizontal, rowInset)
     .padding(.top, OkouSpace.sm)

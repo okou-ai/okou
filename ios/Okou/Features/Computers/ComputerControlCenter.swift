@@ -59,7 +59,7 @@ struct ComputerControlCenter: View {
       .scrollBounceBehavior(.basedOnSize)
     }
     .font(.okou(.subheadline))
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle()
     .padding(.horizontal, OkouSpace.md)
     .padding(.bottom, OkouSpace.md)
     .padding(.top, OkouSpace.xs)

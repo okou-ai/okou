@@ -88,7 +88,7 @@ struct ComputerAuthorizationCardContent: View {
           status: summaryStatus(status)
         )
       }
-      .buttonStyle(.plain)
+      .okouPlainButtonStyle(.rect(cornerRadius: OkouRadius.chat))
       .sheet(isPresented: $showsDetails) {
         OkouApprovalSheet(title: title) {
           if let error {

@@ -126,7 +126,7 @@ struct ElicitationField: View {
       .frame(maxWidth: .infinity, minHeight: OkouControl.minimumTarget, alignment: .leading)
       .contentShape(Rectangle())
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle()
     .accessibilityAddTraits(selected ? .isSelected : [])
   }
 }

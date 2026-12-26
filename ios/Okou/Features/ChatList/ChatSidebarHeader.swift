@@ -54,7 +54,7 @@ struct ChatSidebarHeader: View {
                 .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .okouPlainButtonStyle(.capsule)
             .modifier(OkouGlassControl(shape: .capsule))
             .glassEffectUnion(id: "list-actions", namespace: controls)
             .accessibilityLabel("Hide sidebar")
@@ -109,7 +109,7 @@ struct ChatSidebarHeader: View {
       )
       .accessibilityHidden(true)
     }
-    .buttonStyle(.plain)
+    .okouPlainButtonStyle(.circle)
     .disabled(authentication.isSwitchingWorkspace || (memberships ?? []).isEmpty)
     .accessibilityLabel("Workspace: \(workspaceName)")
   }
