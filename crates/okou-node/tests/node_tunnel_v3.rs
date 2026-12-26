@@ -1646,7 +1646,6 @@ async fn builtin_relay_verifies_https_with_system_ca_and_rejects_untrusted_cert(
             json!({ "keys": [{ "kid": "k-mitm", "publicKey": pub_b64 }] }).to_string(),
         )
         .unwrap();
-        let identity_path = temp.path().join("server.key");
         let probe_file = temp.path().join("mitm-probe.bin");
         let probe_bytes = b"sandbox-mitm-tls-system-ca-verified-payload".to_vec();
         let expected_sha = hex::encode(digest(&SHA256, &probe_bytes).as_ref());
@@ -1660,8 +1659,6 @@ async fn builtin_relay_verifies_https_with_system_ca_and_rejects_untrusted_cert(
                 "node-mitm-test",
                 "--ticket-keys",
                 keys_path.to_str().unwrap(),
-                "--identity",
-                identity_path.to_str().unwrap(),
                 "--home",
                 temp.path().to_str().unwrap(),
                 "--relay",
@@ -3277,28 +3274,87 @@ async fn host_recovers_relay_after_token_expiry_and_disconnect() {
 }
 
 #[tokio::test]
-async fn desktop_reports_an_unreadable_iroh_identity_without_overwriting_it() {
+async fn desktop_uses_ephemeral_identity_and_cleans_legacy_key_file() {
     let home = tempfile::tempdir().unwrap();
     let config = home.path().join(".okou");
     std::fs::create_dir(&config).unwrap();
     let key = config.join("iroh-identity.key");
-    std::fs::write(&key, b"invalid").unwrap();
-    let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_okou-node"))
-        .args([
-            "desktop",
-            "--app-version",
-            "1.0.0-test",
-            "--dev-ticket-keys",
-        ])
-        .arg(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../fixtures/node-tunnel/tickets.json"),
-        )
-        .env("HOME", home.path())
-        .stdin(std::process::Stdio::null())
-        .output()
-        .await
-        .unwrap();
-    assert!(!output.status.success());
-    assert_eq!(std::fs::read(&key).unwrap(), b"invalid");
+    std::fs::write(&key, b"legacy-plaintext-key").unwrap();
+
+    let keys = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/node-tunnel/tickets.json");
+    let spawn_desktop = || {
+        tokio::process::Command::new(env!("CARGO_BIN_EXE_okou-node"))
+            .args([
+                "desktop",
+                "--app-version",
+                "1.0.0-test",
+                "--dev-ticket-keys",
+            ])
+            .arg(&keys)
+            .env("HOME", home.path())
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap()
+    };
+
+    let mut first = spawn_desktop();
+    let mut first_lines = tokio::io::BufReader::new(first.stdout.take().unwrap()).lines();
+    let ready1: Value = serde_json::from_str(
+        &tokio::time::timeout(Duration::from_secs(10), first_lines.next_line())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(ready1["type"], "ready");
+    let eid1 = ready1["endpointId"].as_str().unwrap().to_string();
+    assert_eq!(eid1.len(), 64);
+    assert!(!key.exists(), "legacy plaintext key file must be removed");
+    let _ = first.kill().await;
+    let _ = first.wait().await;
+
+    #[cfg(unix)]
+    let symlink_target = {
+        let target = home.path().join("keep-target.txt");
+        std::fs::write(&target, b"keep-me").unwrap();
+        std::os::unix::fs::symlink(&target, &key).unwrap();
+        target
+    };
+
+    let mut second = spawn_desktop();
+    let mut second_lines = tokio::io::BufReader::new(second.stdout.take().unwrap()).lines();
+    let ready2: Value = serde_json::from_str(
+        &tokio::time::timeout(Duration::from_secs(10), second_lines.next_line())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(ready2["type"], "ready");
+    let eid2 = ready2["endpointId"].as_str().unwrap().to_string();
+    assert_eq!(eid2.len(), 64);
+    assert_ne!(
+        eid1, eid2,
+        "desktop restart must generate a fresh ephemeral endpointId"
+    );
+    #[cfg(unix)]
+    {
+        assert!(
+            std::fs::symlink_metadata(&key)
+                .unwrap()
+                .file_type()
+                .is_symlink(),
+            "legacy cleanup must not delete symlinks"
+        );
+        assert_eq!(std::fs::read(&symlink_target).unwrap(), b"keep-me");
+    }
+    #[cfg(not(unix))]
+    assert!(!key.exists());
+    let _ = second.kill().await;
+    let _ = second.wait().await;
 }

@@ -50,9 +50,6 @@ pub enum IrohCommand {
         /// Path to `{"keys":[{"kid","publicKey"}]}` JSON file for ticket verification.
         #[arg(long)]
         ticket_keys: PathBuf,
-        /// Optional path to persist or load the Ed25519 identity key (ephemeral if omitted).
-        #[arg(long)]
-        identity: Option<PathBuf>,
         /// Root directory served by `svc:fs` (defaults to current working directory).
         #[arg(long)]
         home: Option<PathBuf>,
@@ -71,9 +68,6 @@ pub enum IrohCommand {
     },
     /// Dial a target node over native `iroh` QUIC and optionally run meta/exec/throughput checks.
     Dial {
-        /// Optional path to load or create the client Ed25519 identity key (ephemeral if omitted).
-        #[arg(long)]
-        identity: Option<PathBuf>,
         /// Target 64-hex `EndpointId`.
         #[arg(long)]
         endpoint_id: String,
@@ -108,9 +102,6 @@ pub enum IrohCommand {
     /// Dial a target node over native `iroh` QUIC and expose each QUIC bidi stream on a private Unix socket.
     #[cfg(unix)]
     Mux {
-        /// Optional path to load or create the client Ed25519 identity key (ephemeral if omitted).
-        #[arg(long)]
-        identity: Option<PathBuf>,
         /// Target 64-hex `EndpointId`.
         #[arg(long)]
         endpoint_id: String,
@@ -139,7 +130,6 @@ pub async fn run(command: IrohCommand) -> Result<(), String> {
         IrohCommand::Serve {
             node_id,
             ticket_keys,
-            identity,
             home,
             relay_urls,
             relay_token,
@@ -149,7 +139,6 @@ pub async fn run(command: IrohCommand) -> Result<(), String> {
             run_serve(
                 node_id,
                 ticket_keys,
-                identity,
                 home,
                 relay_urls,
                 relay_token,
@@ -159,7 +148,6 @@ pub async fn run(command: IrohCommand) -> Result<(), String> {
             .await
         }
         IrohCommand::Dial {
-            identity,
             endpoint_id,
             ticket,
             direct_addrs,
@@ -172,7 +160,6 @@ pub async fn run(command: IrohCommand) -> Result<(), String> {
             read_file,
         } => {
             run_dial(
-                identity,
                 endpoint_id,
                 ticket,
                 direct_addrs,
@@ -188,7 +175,6 @@ pub async fn run(command: IrohCommand) -> Result<(), String> {
         }
         #[cfg(unix)]
         IrohCommand::Mux {
-            identity,
             endpoint_id,
             direct_addrs,
             relay_urls,
@@ -197,7 +183,6 @@ pub async fn run(command: IrohCommand) -> Result<(), String> {
             watch_network,
         } => {
             run_mux(
-                identity,
                 endpoint_id,
                 direct_addrs,
                 relay_urls,
@@ -238,17 +223,13 @@ async fn run_relay(listen: SocketAddr, tap_marker: Option<String>) -> Result<(),
 async fn run_serve(
     node_id: String,
     ticket_keys: PathBuf,
-    identity_path: Option<PathBuf>,
     home: Option<PathBuf>,
     relay_urls: Vec<String>,
     relay_token: Option<String>,
     relay_only: bool,
     bind_addr: Option<SocketAddr>,
 ) -> Result<(), String> {
-    let identity = match identity_path {
-        Some(path) => IrohIdentity::load_or_create(&path)?,
-        None => IrohIdentity::ephemeral(),
-    };
+    let identity = IrohIdentity::ephemeral();
     let keys = TicketKeys::from_file(&ticket_keys)?;
     let root = match home {
         Some(dir) => dir,
@@ -313,16 +294,8 @@ fn resolve_relay_token(explicit: Option<String>) -> Option<String> {
         })
 }
 
-fn load_client_identity(identity_path: Option<PathBuf>) -> Result<IrohIdentity, String> {
-    if let Some(path) = identity_path {
-        return IrohIdentity::load_or_create(&path);
-    }
-    Ok(IrohIdentity::ephemeral())
-}
-
 #[allow(clippy::too_many_arguments)]
 async fn run_dial(
-    identity_path: Option<PathBuf>,
     endpoint_id_hex: String,
     ticket: String,
     direct_addrs: Vec<String>,
@@ -336,7 +309,7 @@ async fn run_dial(
 ) -> Result<(), String> {
     let target_id = EndpointId::from_str(&endpoint_id_hex)
         .map_err(|err| format!("Invalid target endpoint ID '{endpoint_id_hex}': {err}"))?;
-    let identity = load_client_identity(identity_path)?;
+    let identity = IrohIdentity::ephemeral();
     let relay_token = resolve_relay_token(relay_token);
     let endpoint = build_endpoint(
         &identity,
@@ -447,7 +420,6 @@ async fn download_digest(
 
 #[cfg(unix)]
 async fn run_mux(
-    identity_path: Option<PathBuf>,
     endpoint_id_hex: String,
     direct_addrs: Vec<String>,
     relay_urls: Vec<String>,
@@ -457,7 +429,7 @@ async fn run_mux(
 ) -> Result<(), String> {
     let target_id = EndpointId::from_str(&endpoint_id_hex)
         .map_err(|err| format!("Invalid target endpoint ID '{endpoint_id_hex}': {err}"))?;
-    let identity = load_client_identity(identity_path)?;
+    let identity = IrohIdentity::ephemeral();
     let relay_token = resolve_relay_token(relay_token);
     let endpoint = build_endpoint(
         &identity,
