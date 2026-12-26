@@ -719,16 +719,20 @@ process-shared Binder buffer. This is not a platform success guarantee or a
 document-size limit. Release performs no additional serialization; excess Debug
 state reports byte counts and never discards data.
 
-Presentation restoration retains the **32 most recently opened conversations'**
-native scroll states and the **64 most recently collapsed Projects**. Reopening
-a retained target refreshes its recency. Older scroll/expansion choices return
-to their native defaults; draft text, pending sends and confirmed history are
-independent and are not evicted by this policy.
+Activity saved state keeps native scroll positions for up to **32 recently
+opened conversations**. Reopening a conversation refreshes its recency.
+Evicting a scroll position leaves draft text, pending sends and confirmed
+history intact. `ProjectExpansionStore` saves expanded Project IDs separately
+in Preferences DataStore, keyed by API origin, account and workspace.
 
-`SavedStateBudgetTest` covers provider collection/restoration on host APIs 24 and 35. `ComposerSavedStateTest` covers delayed journal hydration and composer saved-state restoration, `ConversationSavedStateTest` covers conversation share/code/link/find saved-state restoration and caps, and `SavedUiStateTest` covers recent/evicted scroll
-restoration and thousands of Project presentation choices. Existing long-text
-Activity recreation cases run the same Debug budget check; there is no separate
-64-KiB assertion per feature.
+Robolectric runs `SavedStateBudgetTest` on APIs 28 and 35 to verify that Jetpack
+collects and restores provider state. `ComposerSavedStateTest` covers delayed
+journal hydration and composer saved-state restoration. `ConversationSavedStateTest`
+covers conversation share/code/link/find saved-state restoration and caps.
+`SavedUiStateTest` checks that recent scroll positions survive restoration
+and that opening another conversation at the limit evicts the oldest position.
+Long-text Activity recreation tests use the same Debug budget check. There
+is no separate 64-KiB assertion per feature.
 
 ### Multi-module UI resources and localization
 
@@ -1040,9 +1044,9 @@ ordinary ViewModel actions and collectAsStateWithLifecycle rather than a custom
 Store, dependency graph, command visitor or cancellation signal.
 OkouAppTest and MainActivityTest
 exercise real routes, chat filters, back/configuration retention,
-appearance and adaptive navigation. LocalizedResourcesTest verifies native
-locale/script matching on APIs 24 and 35. These are local tests; they do not
-establish physical-device IME/rendering or startup budgets.
+appearance and adaptive navigation. Robolectric runs the native locale and script
+matching test in `LocalizedResourcesTest` on APIs 28 and 35. These local tests
+do not establish physical-device IME/rendering or startup budgets.
 MemberPreferencesModelTest covers shared display mode, confirmed and pending
 selections, failed saves, retry, readback and retired work. PaletteColorsTest resolves all sixteen
 mode/palette combinations from the generated Material 3 scheme. MainActivityTest also
@@ -1990,9 +1994,11 @@ A failed canonical token request closes that observation. The foreground owner
 reopens it after backoff for a retryable failure. Authentication and required
 updates follow the session flow. A connected SDK requests canonical catch-up.
 
-The pinned `io.ably.pubsub:device` artifact supports the API24/JDK17 baseline and
-keeps its transitive `firebase-messaging` dependency excluded so Ably owns
-foreground realtime only. Background run completion/failure notifications use
+For the app's minimum API level, build JDK and JVM target, see
+[Prerequisites and Setup](#prerequisites-and-setup). `:core:realtime` excludes
+the pinned `io.ably.pubsub:device` artifact's transitive `firebase-messaging`
+dependency so Ably handles only foreground realtime.
+Background run completion/failure notifications use
 `:core:push`'s direct `com.google.firebase:firebase-messaging` dependency with
 `FirebaseInitProvider` removed, lazy off-Main `FirebaseApp` initialization on
 Play Services devices, session-bound `/api/android-push-registrations`
