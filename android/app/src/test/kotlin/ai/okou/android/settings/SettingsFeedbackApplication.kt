@@ -2,7 +2,6 @@ package ai.okou.android.settings
 
 import ai.okou.android.SettingsTestApplication
 import ai.okou.android.errorResponse
-import ai.okou.android.testAccountProfile
 import java.util.concurrent.atomic.AtomicBoolean
 
 class SettingsFeedbackApplication : SettingsTestApplication() {
