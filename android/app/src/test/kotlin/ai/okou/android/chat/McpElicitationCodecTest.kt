@@ -383,28 +383,94 @@ class McpElicitationCodecTest {
 
     @Test
     fun validatesFileUriAuthoritiesLocaleIndependently() {
-        val schema =
-            elicitationFixtureRequest(""""reference":{"type":"string","format":"uri"}""")
-                .payload
-                .schema
+        val request =
+            elicitationFixtureRequest(
+                """"reference":{"type":"string","format":"uri"}""",
+                """"reference"""",
+            )
+        val schema = request.payload.schema
         val previous = Locale.getDefault()
         try {
             Locale.setDefault(Locale.forLanguageTag("tr-TR"))
-            for (valid in listOf("file://", "file:///tmp/report", "file://[::1]/tmp/report")) {
+            val validCases =
+                listOf(
+                    "file://",
+                    "file:///tmp/report",
+                    "file://[::1]/tmp/report",
+                    "file://C:/work/plan.pdf",
+                    "file:///C:/work/plan.pdf",
+                    "file://C|/work/plan.pdf",
+                    "file://C:\\work\\plan.pdf",
+                    "file:\\\\C:/work/plan.pdf",
+                    "\u00A0https://example.org\u00A0",
+                    "https://example.org:0/",
+                    "https://example.org:000/",
+                    "https://example.org:/",
+                    "https://example.org:65535/",
+                    "https://[::1]:0/",
+                    "wss://example.org:0/socket",
+                    "custom://example.org:0/path",
+                )
+            for (valid in validCases) {
                 val result =
                     validateElicitationDraft(schema, mapOf("reference" to JsonPrimitive(valid)))
                 assertTrue(valid, result.issues.isEmpty())
+                assertEquals(valid, JsonPrimitive(valid), result.content["reference"])
             }
-            for (invalid in
+            val receiptCases =
+                listOf(
+                    "file://C:/work/plan.pdf",
+                    "\u00A0https://example.org\u00A0",
+                    "https://example.org:000/",
+                )
+            for (answer in receiptCases) {
+                val validated =
+                    validateElicitationDraft(schema, mapOf("reference" to JsonPrimitive(answer)))
+                val response = Response.Accept(validated.content)
+                val document = checkNotNull(buildChatQuestionAnswerDocument(request, response))
+                val additional =
+                    document.parts[0] as SendRequestVariant1UserMessagePartsItemVariant7
+                val text = document.parts[1] as SendRequestVariant1UserMessagePartsItemVariant1
+                val envelope = json(additional.text.removePrefix(QuestionAnswerContextPrefix))
+                assertEquals(
+                    answer,
+                    JsonPrimitive(answer),
+                    envelope["content"]?.jsonObject?.get("reference"),
+                )
+                val contextPart = part("additional_info", additional.text)
+                val decoded = checkNotNull(readChatQuestionAnswer(contextPart, text.text))
+                assertEquals(answer, listOf(answer), decoded.items.single().answers)
+            }
+            val invalidCases =
                 listOf(
                     "FILE://user:pass@host/path",
+                    "file://@host/path",
                     "file://host:80/path",
+                    "file://host:/path",
+                    "file://C:80/work/plan.pdf",
                     "file://[::1]:80/path",
+                    "file:\\\\host:80/path",
                     "file://example.123/path",
-                )) {
+                    "https://example.org:65536/",
+                    "https://example.org:00065536/",
+                    "https://[::1]:65536/",
+                    "https://example.org:80a/",
+                    "https://example<>.org/",
+                    "custom://example.org:65536/path",
+                    "custom://:0/path",
+                    "custom://user@/path",
+                    "custom://host\\path",
+                    "\u0000\u00A0https://example.org\u00A0\u0000",
+                )
+            for (invalid in invalidCases) {
                 val result =
                     validateElicitationDraft(schema, mapOf("reference" to JsonPrimitive(invalid)))
                 assertEquals(invalid, IssueCode.InvalidFormat, result.issues["reference"]?.code)
+                assertEquals(
+                    invalid,
+                    ElicitationStringFormat.Uri,
+                    result.issues["reference"]?.format,
+                )
             }
         } finally {
             Locale.setDefault(previous)
