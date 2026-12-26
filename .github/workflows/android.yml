@@ -305,7 +305,14 @@ jobs:
       - *android-sdk
       - name: Run Spotless and module tests
         working-directory: android
-        run: bash scripts/check.sh --ci-module-tests --no-daemon --stacktrace
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=(--ci-module-tests)
+          if [[ "${GITHUB_EVENT_NAME:-}" == push && "${GITHUB_REF:-}" == refs/heads/main ]]; then
+            args+=(--rerun-tests)
+          fi
+          bash scripts/check.sh "${args[@]}" --no-daemon --stacktrace -Pokou.moduleUnitTestForks=2
       - name: Check core JVM test class size
         run: >-
           python3 android/scripts/check-jvm-test-counts.py
@@ -347,6 +354,12 @@ jobs:
     if: needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1]
+    env:
+      SHARD_INDEX: ${{ matrix.shard }}
     steps:
       - *android-checkout
       - *android-ci-version
@@ -357,23 +370,25 @@ jobs:
       - *android-sdk
       - name: Run feature module tests
         working-directory: android
-        run: bash scripts/check.sh --ci-feature-tests --no-daemon --stacktrace
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=(--ci-feature-tests --shard "$SHARD_INDEX")
+          if [[ "${GITHUB_EVENT_NAME:-}" == push && "${GITHUB_REF:-}" == refs/heads/main ]]; then
+            args+=(--rerun-tests)
+          fi
+          bash scripts/check.sh "${args[@]}" --no-daemon --stacktrace -Pokou.moduleUnitTestForks=2
       - name: Check feature JVM test class size
-        run: >-
-          python3 android/scripts/check-jvm-test-counts.py
-          android/feature/artifacts/build/test-results/testDebugUnitTest
-          android/feature/banking/build/test-results/testDebugUnitTest
-          android/feature/browser/build/test-results/testDebugUnitTest
-          android/feature/chat-list/build/test-results/testDebugUnitTest
-          android/feature/composer/build/test-results/testDebugUnitTest
-          android/feature/connectors/build/test-results/testDebugUnitTest
-          android/feature/conversation/build/test-results/testDebugUnitTest
-          android/feature/mail/build/test-results/testDebugUnitTest
-          android/feature/play-updates/build/test-results/testDebugUnitTest
-          android/feature/remote-devices/build/test-results/testDebugUnitTest
-          android/feature/settings/build/test-results/testDebugUnitTest
-          android/feature/updates/build/test-results/testDebugUnitTest
-          android/feature/workflows/build/test-results/testDebugUnitTest
+        working-directory: android
+        shell: bash
+        run: |
+          set -euo pipefail
+          result_dirs_raw=$(bash scripts/check.sh --ci-feature-test-result-dirs "$SHARD_INDEX")
+          result_dirs=()
+          while IFS= read -r dir; do
+            [[ -n "$dir" ]] && result_dirs+=("$dir")
+          done <<< "$result_dirs_raw"
+          python3 scripts/check-jvm-test-counts.py "${result_dirs[@]}"
       - name: Refresh Android Robolectric SDKs in R2
         id: publish-gradle-test
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

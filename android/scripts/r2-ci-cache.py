@@ -57,6 +57,7 @@ _CORE = _load_r2_cache_core()
 TOKEN_PATTERN = _CORE.TOKEN_PATTERN
 GRADLE_KEY_PATTERN = re.compile(r"[a-f0-9]{32,64}")
 MAVEN_SEGMENT_PATTERN = re.compile(r"[A-Za-z0-9._+-]{1,255}")
+SHARD_INDEX_PATTERN = re.compile(r"[0-9]{1,3}")
 
 GRADLE_PREFIX = "android-gradle-dependencies/gradle-cache-v1"
 GRADLE_SEED_PREFIX = "android-gradle-dependencies/gradle-cache-seed-v1"
@@ -76,6 +77,11 @@ GRADLE_SEED_SHARDED_JOBS = frozenset(
     {
         "app-jvm-tests",
         "instrumentation",
+    }
+)
+GRADLE_DISJOINT_SHARDED_JOBS = frozenset(
+    {
+        "feature-tests",
     }
 )
 GRADLE_SEED_READER_ALIASES = {
@@ -137,11 +143,19 @@ def is_dependency_seed_writer() -> bool:
 
 
 def is_gradle_remote_cache_push_enabled() -> bool:
-    return os.getenv("SHARD_INDEX", "").strip() in ("", "0")
+    shard = os.getenv("SHARD_INDEX", "").strip()
+    if os.getenv("GITHUB_JOB", "").strip() in GRADLE_DISJOINT_SHARDED_JOBS:
+        return bool(SHARD_INDEX_PATTERN.fullmatch(shard))
+    return shard in ("", "0")
 
 
 def resolve_gradle_seed_family() -> str | None:
     job = os.getenv("GITHUB_JOB", "").strip()
+    if job in GRADLE_DISJOINT_SHARDED_JOBS:
+        shard = os.getenv("SHARD_INDEX", "").strip()
+        if not SHARD_INDEX_PATTERN.fullmatch(shard):
+            return None
+        return f"{job}-shard-{shard}"
     if job in GRADLE_SEED_WRITER_JOBS:
         return job
     return GRADLE_SEED_READER_ALIASES.get(job)
@@ -157,7 +171,10 @@ def is_gradle_seed_writer() -> bool:
     if job not in GRADLE_SEED_WRITER_JOBS:
         return False
     shard = os.getenv("SHARD_INDEX", "").strip()
-    if job in GRADLE_SEED_SHARDED_JOBS:
+    if job in GRADLE_DISJOINT_SHARDED_JOBS:
+        if not SHARD_INDEX_PATTERN.fullmatch(shard):
+            return False
+    elif job in GRADLE_SEED_SHARDED_JOBS:
         if shard != "0":
             return False
     elif shard not in ("", "0"):
