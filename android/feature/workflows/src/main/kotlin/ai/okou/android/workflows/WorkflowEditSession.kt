@@ -61,18 +61,21 @@ internal sealed class WorkflowEditSession {
         focusTarget = FocusTarget.Control(control)
     }
 
-    class File(initial: WorkflowEdit.File) : WorkflowEditSession() {
+    class File(
+        initial: WorkflowEdit.File,
+        measure: (String) -> Long? = ::workflowFileByteCount,
+    ) : WorkflowEditSession() {
         val path = (initial.target as? WorkflowFileTarget.New)?.let { TextFieldState(it.path) }
         val content = TextFieldState(initial.text)
-        // Keep the validated body when only the selection or IME composition changes.
-        private val body by
-            derivedStateOf(structuralEqualityPolicy()) { WorkflowFileBody(content.text.toString()) }
+        // TextFieldState also changes for selection and IME composition updates.
+        private val text by derivedStateOf(structuralEqualityPolicy()) { content.text.toString() }
+        val byteCount by derivedStateOf { measure(text) }
+
         private var target by mutableStateOf(initial.target)
         override val draft by
             derivedStateOf(structuralEqualityPolicy()) {
-                val destination =
-                    path?.let { WorkflowFileTarget.New(workflowInputPath(it.text)) } ?: target
-                WorkflowEdit.File(destination, body)
+                if (path != null) WorkflowEdit.File(workflowInputPath(path.text), text)
+                else WorkflowEdit.File(target, text)
             }
 
         override fun receiveConfirmed(detail: WorkflowDetail, contentEditable: Boolean): Boolean =

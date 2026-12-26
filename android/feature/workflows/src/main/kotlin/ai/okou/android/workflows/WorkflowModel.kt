@@ -1471,8 +1471,9 @@ class WorkflowModel(
     internal fun save(editor: WorkflowEdit, replacing: WorkflowDetailFileContentsItem? = null) {
         val state = mutable.value
         val detail = state.detail ?: return
-        if (state.editor != editor) return
-        val status = WorkflowEditStatus(state, editor)
+        val editing = state.editing ?: return
+        if (editing.draft != editor) return
+        val status = WorkflowEditStatus(state, editing)
         if (!status.canSave) return
         when (editor) {
             is WorkflowEdit.File -> {
