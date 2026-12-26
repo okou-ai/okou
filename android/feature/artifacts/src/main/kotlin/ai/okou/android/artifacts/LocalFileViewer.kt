@@ -100,16 +100,15 @@ fun LocalFilePreviewScreen(
     val currentVerifiedFiles by rememberUpdatedState(verifiedFiles)
     val currentSelectedKey by rememberUpdatedState(selectedItem.accessKey)
     val currentCanAccess by rememberUpdatedState(canAccess)
-    fun targetFileFor(key: String): File? {
+    fun targetStateFor(key: String): LocalFileState? {
         val index = currentItems.indexOfFirst { it.accessKey == key }
         return when (val verified = currentVerifiedFiles.getOrNull(index)) {
-            is LocalFileState.Ready -> verified.file
-            LocalFileState.Loading ->
-                (currentItems.getOrNull(index)?.file as? LocalFileState.Ready)?.file
-            LocalFileState.Unavailable,
-            null -> null
+            // A supplied file can be saved while the viewer checks readability.
+            LocalFileState.Loading -> currentItems[index].file
+            else -> verified
         }
     }
+    fun targetFileFor(key: String): File? = (targetStateFor(key) as? LocalFileState.Ready)?.file
     fun canExport(key: String): Boolean = currentCanAccess(key) && targetFileFor(key) != null
 
     val expandedState = rememberSavedBoolean()
@@ -160,17 +159,10 @@ fun LocalFilePreviewScreen(
                 openEnabled = canOpenSelected && atRoot,
                 isCurrentDestination = { overlays.atRoot },
                 acceptSaveDestination = ::isCurrentItem,
-                writeSave = { key, uri ->
-                    val targetFile = targetFileFor(key)
-                    when {
-                        !canCommitSelected(key) -> ArtifactSaveResult.Denied
-                        targetFile == null -> ArtifactSaveResult.Failed
-                        else ->
-                            copyLocalFileToOutput(targetFile) {
-                                context.contentResolver.openDocumentOutputStream(uri)
-                            }
-                    }
-                },
+                writeSave =
+                    rememberLocalFileSaveWriter { key ->
+                        if (canCommitSelected(key)) targetStateFor(key) else null
+                    },
                 shouldPublishSaveResult = { key, outcome ->
                     when (outcome) {
                         ArtifactSaveResult.Saving -> true

@@ -249,11 +249,11 @@ internal object AppMailAttachmentHost : MailAttachmentHost {
 
     @Composable
     override fun Preview(
-        draftId: String,
+        accessKey: String,
         part: MailDraftAttachment,
         file: LocalFileState,
         tooLarge: Boolean,
-        revision: String?,
+        canAccess: () -> Boolean,
         close: () -> Unit,
     ) {
         val resolvedType = resolveAttachmentContentType(part.contentType, part.filename)
@@ -266,8 +266,7 @@ internal object AppMailAttachmentHost : MailAttachmentHost {
                 LocalFileViewer(
                     item =
                         LocalFilePreviewItem(
-                            accessKey =
-                                "$draftId:${part.partId ?: part.filename}:${revision.orEmpty()}",
+                            accessKey = accessKey,
                             kind = previewKind,
                             filename = part.filename,
                             contentType = resolvedType,
@@ -276,6 +275,7 @@ internal object AppMailAttachmentHost : MailAttachmentHost {
                         ),
                     wide = false,
                     handleSystemBack = false,
+                    canAccess = { canAccess() },
                     onBack = close,
                     scopeTitle = stringResource(MediaR.string.chat_attachments),
                 )
@@ -287,7 +287,9 @@ internal object AppMailAttachmentHost : MailAttachmentHost {
                 size = size,
                 file = file,
                 tooLarge = tooLarge,
-                loadingKey = part.partId ?: draftId,
+                saveKey = accessKey,
+                canSave = canAccess,
+                loadingKey = part.partId,
                 close = close,
             )
         }

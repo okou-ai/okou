@@ -36,6 +36,8 @@ import ai.okou.android.api.generated.mail.SendMailDraftsResponseResultsItemOutco
 import ai.okou.android.api.parseHttpsUrl
 import android.net.Uri
 import java.io.File
+import java.security.DigestOutputStream
+import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
@@ -312,7 +314,10 @@ interface MailDraftService {
 
     suspend fun part(id: String, partId: String, maxBytes: Long): ByteArray
 
-    suspend fun downloadPart(id: String, partId: String, file: File, maxBytes: Long)
+    /**
+     * Returns the SHA-256 of the downloaded bytes. The part route does not pin a message revision.
+     */
+    suspend fun downloadPart(id: String, partId: String, file: File, maxBytes: Long): String
 }
 
 /**
@@ -396,13 +401,19 @@ class CanonicalMailDraftService(private val transport: ApiTransport) : MailDraft
     override suspend fun part(id: String, partId: String, maxBytes: Long): ByteArray =
         readPart(id, partId, maxBytes) { it.bytes() }
 
-    override suspend fun downloadPart(id: String, partId: String, file: File, maxBytes: Long) {
+    override suspend fun downloadPart(
+        id: String,
+        partId: String,
+        file: File,
+        maxBytes: Long,
+    ): String =
         withContext(transport.dispatcher) {
-            file.outputStream().use { output ->
+            val digest = MessageDigest.getInstance("SHA-256")
+            DigestOutputStream(file.outputStream(), digest).use { output ->
                 readPart(id, partId, maxBytes) { body -> body.byteStream().copyTo(output) }
             }
+            digest.digest().toHexString()
         }
-    }
 
     private suspend fun reviewMailDraftBatch(id: String, onItem: suspend (MailReviewItem) -> Unit) {
         coroutineScope {

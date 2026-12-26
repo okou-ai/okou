@@ -367,7 +367,14 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
         }
         withMailCards(mailDraftService) { _, model ->
             val lifecycle = mountScoped {
-                MailPartPreview(model, draftId, attachment, AppMailAttachmentHost, close = {})
+                MailPartPreview(
+                    model,
+                    draftId,
+                    attachment,
+                    AppMailAttachmentHost,
+                    canAccess = { true },
+                    close = {},
+                )
             }
             lifecycle.onIdleThenResume {
                 assertEquals(0, downloads.get())

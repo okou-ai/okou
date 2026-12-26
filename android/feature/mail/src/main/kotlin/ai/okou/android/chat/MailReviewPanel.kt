@@ -1447,13 +1447,21 @@ fun MailReviewPanel(
             it in draft.attachments
     }
     if (id != null && draft != null && previewAttachment != null) {
+        val revision = draft.gmailMessageId
         MailPartPreview(
             model = model,
             id = id,
             part = previewAttachment,
             attachmentHost = attachmentHost,
+            canAccess = {
+                // A picker result can arrive before lifecycle-aware collection catches up.
+                val current = model.state.value[id]?.draft
+                current != null &&
+                    current.gmailMessageId == revision &&
+                    model.draftReviews.value[id]?.attachmentPreview == previewAttachment
+            },
             close = { model.closeAttachmentPreview(id) },
-            revision = draft.gmailMessageId,
+            revision = revision,
         )
     }
 }

@@ -13,9 +13,9 @@ import ai.okou.android.artifacts.PreviewHandoffKind
 import ai.okou.android.artifacts.copyLocalFileToOutput
 import ai.okou.android.artifacts.executeExportOpen
 import ai.okou.android.artifacts.normalizeExportMediaType
-import ai.okou.android.artifacts.openDocumentOutputStream
 import ai.okou.android.artifacts.openOriginalFile
 import ai.okou.android.artifacts.rememberLocalDocumentSave
+import ai.okou.android.artifacts.rememberLocalFileSaveWriter
 import ai.okou.android.artifacts.rememberPackageOpenConfirmation
 import ai.okou.android.artifacts.rememberPreviewHandoff
 import ai.okou.android.artifacts.sanitizeAttachmentFilename
@@ -44,8 +44,6 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
 
-private const val AttachmentExportKey = "attachment"
-
 /** A file Okou cannot show: the result card names it, and one main button opens it elsewhere. */
 @Composable
 internal fun ChatAttachmentFilePreview(
@@ -54,6 +52,8 @@ internal fun ChatAttachmentFilePreview(
     size: Long?,
     file: LocalFileState,
     tooLarge: Boolean = false,
+    saveKey: String = "attachment",
+    canSave: () -> Boolean = { true },
     loadingKey: String? = null,
     close: () -> Unit,
 ) {
@@ -74,14 +74,12 @@ internal fun ChatAttachmentFilePreview(
     val pickerTargetState = rememberLocalFileSaveTarget()
     val documentSave =
         rememberLocalDocumentSave(
+            activeKey = saveKey,
             pickerTarget = pickerTargetState,
-            writeSave = { _, uri ->
-                val targetFile =
-                    currentReadyFile ?: return@rememberLocalDocumentSave ArtifactSaveResult.Failed
-                copyLocalFileToOutput(targetFile) {
-                    context.contentResolver.openDocumentOutputStream(uri)
-                }
-            },
+            writeSave =
+                rememberLocalFileSaveWriter { key ->
+                    file.takeIf { key == saveKey && !tooLarge && canSave() }
+                },
             onOutcome = { _, outcome ->
                 when (outcome) {
                     ArtifactSaveResult.Saved ->
@@ -115,7 +113,7 @@ internal fun ChatAttachmentFilePreview(
     fun save() {
         if (!actionsEnabled || isSaveBusyNow() || handoff.active || currentReadyFile == null) return
         snackbar.currentSnackbarData?.dismiss()
-        if (!documentSave.launch(AttachmentExportKey, safeFilename, mediaType)) {
+        if (!documentSave.launch(safeFilename, mediaType)) {
             scope.launch { snackbar.showFeedbackFailure(saveFailedMessage) }
         }
     }

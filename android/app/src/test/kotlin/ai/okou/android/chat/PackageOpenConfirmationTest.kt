@@ -552,6 +552,7 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
                         id = id,
                         part = attachment,
                         attachmentHost = AppMailAttachmentHost,
+                        canAccess = { true },
                         close = { visible.value = false },
                     )
             }

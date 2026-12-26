@@ -19,6 +19,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -200,6 +201,34 @@ class PreviewChromePrimitivesTest {
         compose.runOnIdle {
             assertTrue(export().enabled)
             assertEquals(1, shareStarts)
+        }
+    }
+
+    @Test
+    fun replacingTheSourceCancelsAnAcceptedSaveAndEnablesTheNewItem() {
+        val activeKey = mutableStateOf("original")
+        val started = CompletableDeferred<Unit>()
+        val cancelled = CompletableDeferred<Unit>()
+        val export =
+            setExportContent({ activeKey.value }, showFullOverlay = true) { _, _ ->
+                try {
+                    started.complete(Unit)
+                    awaitCancellation()
+                } finally {
+                    cancelled.complete(Unit)
+                }
+            }
+
+        compose.runOnIdle { export().save("original", "notes.txt", "text/plain") }
+        dispatchNextPickerResult(Uri.parse("content://okou.test/notes.txt"))
+        waitForText(str(MediaR.string.artifact_saving))
+        compose.waitUntil(5_000) { started.isCompleted }
+        compose.runOnIdle { activeKey.value = "replacement" }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertTrue(cancelled.isCompleted)
+            assertTrue(export().enabled)
+            assertNull(export().saveResultFor("replacement"))
         }
     }
 

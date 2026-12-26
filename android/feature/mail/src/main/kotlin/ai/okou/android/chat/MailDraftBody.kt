@@ -4,6 +4,7 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.MaxChatAttachmentBytes
+import ai.okou.android.api.scopeHash
 import ai.okou.android.artifacts.LocalFileState
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.designsystem.foundations.LocalOkouColors
@@ -12,6 +13,7 @@ import ai.okou.android.feature.mail.R as MailR
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberPreparationSkeleton
+import ai.okou.android.state.rememberSavedKey
 import android.graphics.Color
 import android.graphics.Typeface
 import android.text.style.BulletSpan
@@ -137,11 +139,11 @@ interface MailAttachmentHost {
 
     @Composable
     fun Preview(
-        draftId: String,
+        accessKey: String,
         part: MailDraftAttachment,
         file: LocalFileState,
         tooLarge: Boolean,
-        revision: String?,
+        canAccess: () -> Boolean,
         close: () -> Unit,
     )
 }
@@ -536,12 +538,15 @@ fun MailPartPreview(
     id: String,
     part: MailDraftAttachment,
     attachmentHost: MailAttachmentHost,
+    canAccess: () -> Boolean,
     close: () -> Unit,
     revision: String? = null,
 ) {
     val context = LocalContext.current
     val resumed by rememberUpdatedState(rememberDestinationResumed())
     val tooLarge = part.size > MaxChatAttachmentBytes
+    // Restore the last digest while reloading so the picker can finish before the file is ready.
+    val digest = key(id, part.partId, revision) { rememberSavedKey() }
     val preview by
         key(model, id, part, revision) {
             produceState<LocalFileState>(
@@ -560,7 +565,7 @@ fun MailPartPreview(
                         withContext(Dispatchers.IO) {
                             createMailPreviewFile(context.cacheDir).also { file = it }
                         }
-                    model.downloadPart(id, partId, target, MaxChatAttachmentBytes)
+                    digest.value = model.downloadPart(id, partId, target, MaxChatAttachmentBytes)
                     value = LocalFileState.Ready(target)
                     awaitCancellation()
                 } catch (_: ApiFailure) {
@@ -572,12 +577,16 @@ fun MailPartPreview(
                 }
             }
         }
+    val accessKey =
+        remember(id, part.partId, revision, digest.value) {
+            scopeHash(listOf(id, part.partId.orEmpty(), revision.orEmpty(), digest.value.orEmpty()))
+        }
     attachmentHost.Preview(
-        draftId = id,
+        accessKey = accessKey,
         part = part,
         file = preview,
         tooLarge = tooLarge,
-        revision = revision,
+        canAccess = canAccess,
         close = close,
     )
 }
