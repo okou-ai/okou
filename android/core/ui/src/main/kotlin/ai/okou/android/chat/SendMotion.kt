@@ -14,6 +14,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.FloatState
+import androidx.compose.runtime.IntState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -98,6 +99,7 @@ class SendMotion {
 
     /** The unpadded text of a plain draft at [takeOff]. */
     internal var source: LayoutCoordinates? = null
+    internal lateinit var sourceRevision: IntState
     internal var sourceText: (() -> TextLayoutResult?)? = null
     private var sourceExpansion = 0f
     private var sourceHeight = 0
@@ -157,6 +159,7 @@ class SendMotion {
                 editor.localToWindow(Offset(left, 0f)),
                 Size(right - left, height.toFloat()),
             ),
+            sourceRevision,
             left,
         )
     }
@@ -268,7 +271,17 @@ class SendMotion {
 }
 
 /** The editor's text and where it stood, in window pixels. */
-internal class Departure(val text: TextLayoutResult, val bounds: Rect, val textOffsetX: Float = 0f)
+internal class Departure(
+    val text: TextLayoutResult,
+    val bounds: Rect,
+    private val revision: IntState,
+    val textOffsetX: Float = 0f,
+) {
+    private val sentRevision = revision.intValue
+
+    // Clearing advances the editor revision even if the next draft has identical text.
+    fun hidesSource(current: IntState) = current === revision && current.intValue == sentRevision
+}
 
 @Stable
 class SendFlight
@@ -323,17 +336,24 @@ class ComposerTransition internal constructor(expansion: Float, height: Int, pro
 
 val LocalSendMotion = staticCompositionLocalOf<SendMotion?> { null }
 
-/** Mark a plain editor's [text] without its padding and hide it once it takes off. */
-fun Modifier.sendSource(motion: SendMotion?, text: () -> TextLayoutResult?): Modifier =
+/**
+ * Mark the plain editor's [text] without its padding. Adopting the cleared draft advances
+ * [revision], releasing the editor even if the new text matches the departing message.
+ */
+fun Modifier.sendSource(
+    motion: SendMotion?,
+    revision: IntState,
+    text: () -> TextLayoutResult?,
+): Modifier =
     if (motion == null) this
     else
         onPlaced {
             motion.source = it
+            motion.sourceRevision = revision
             motion.sourceText = text
         }
             .graphicsLayer {
-                val left = motion.flight?.departure?.text?.layoutInput?.text
-                alpha = if (left != null && left == text()?.layoutInput?.text) 0f else 1f
+                alpha = if (motion.flight?.departure?.hidesSource(revision) == true) 0f else 1f
             }
 
 /** The empty editor's hint, which waits until the text on its way out has cleared it. */

@@ -41,6 +41,7 @@ internal class SendMotionTest : CoreUiContentFixture() {
         val textMeasurer = checkNotNull(measurer)
         val style = checkNotNull(landingStyle)
         val sourceStyle = style.copy(color = Color.Black)
+        val revision = mutableIntStateOf(0)
 
         val annotatedString = AnnotatedString("Hi there")
         val shortLayout =
@@ -51,7 +52,7 @@ internal class SendMotionTest : CoreUiContentFixture() {
             )
         val shortWidth = shortLayout.getLineRight(0) - shortLayout.getLineLeft(0)
         val bounds = Rect(0f, 0f, shortWidth, shortLayout.size.height.toFloat())
-        val shortDeparture = Departure(shortLayout, bounds, shortLayout.getLineLeft(0))
+        val shortDeparture = Departure(shortLayout, bounds, revision, shortLayout.getLineLeft(0))
         assertNull(resolveFlightEndLayout(shortDeparture, 0, style, textMeasurer))
         val endTextWidthPx = shortWidth.roundToInt() + 16
         val actual = resolveFlightEndLayout(shortDeparture, endTextWidthPx, style, textMeasurer)
@@ -66,7 +67,7 @@ internal class SendMotionTest : CoreUiContentFixture() {
                 constraints = Constraints(maxWidth = 320),
             )
         val multiDeparture =
-            Departure(multiLayout, Rect(0f, 0f, 320f, multiLayout.size.height.toFloat()), 0f)
+            Departure(multiLayout, Rect(0f, 0f, 320f, multiLayout.size.height.toFloat()), revision)
         assertSame(multiLayout, resolveFlightEndLayout(multiDeparture, 320, style, textMeasurer))
 
         val narrowed =
@@ -84,6 +85,7 @@ internal class SendMotionTest : CoreUiContentFixture() {
         val multiPrompt =
             "Fly from the wider composer to a narrower bubble so line breaks change mid flight"
         var prompt by mutableStateOf(multiPrompt)
+        val revision = mutableIntStateOf(0)
         var sourceLayout: TextLayoutResult? = null
         var showBubble by mutableStateOf(false)
         compose.setOkouContent {
@@ -103,7 +105,10 @@ internal class SendMotionTest : CoreUiContentFixture() {
                     }
                 }
                 Box(
-                    Modifier.align(Alignment.BottomStart).width(280.dp).sendSource(motion) {
+                    Modifier.align(Alignment.BottomStart).width(280.dp).sendSource(
+                        motion,
+                        revision,
+                    ) {
                         sourceLayout
                     },
                 ) {

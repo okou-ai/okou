@@ -715,6 +715,9 @@ removes the pending indicator immediately and merges seamlessly when history
 syncs.
 
 - **Android:**
+  - While the sent text travels to its bubble, hide only the departing copy
+    in the composer. Show new input immediately, even when it matches the
+    message still in motion.
   - **Modal send lock:** Chat management, project dialogs, conversation card
     reviews, authorization panels, Credit usage, Bad response, Add to chat,
     project picker, Model, Visualization (including from failed replies or
@@ -820,6 +823,9 @@ syncs.
   Files/Directories, preserved Chrome profiles), `240`-wide attachment chips,
   and per-chat model selection on both Android and iOS.
 - On Android:
+  - Send a short message, type it again and edit it before the bubble lands.
+    Verify the new draft stays visible and focused, including when an edit
+    restores the original wording.
   - Search connected and disconnected Projects; check keyboard suggestions on
     committed words and edits before IME commit, changing destination and note
     while waiting, equal filenames in different folders, long paths, keyboard

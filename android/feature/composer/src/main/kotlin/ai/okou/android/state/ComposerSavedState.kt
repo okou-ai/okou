@@ -3,9 +3,11 @@ package ai.okou.android.state
 import ai.okou.android.chat.DraftInput
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.IntState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.retain.retain
@@ -212,8 +214,9 @@ internal class JournalEditor(val state: TextFieldState) {
     var keyboardRequested by mutableStateOf(false)
     internal var attached = false
     internal var hydrated = false
-    internal var externalRevision = 0
-        private set
+    private val revision = mutableIntStateOf(0)
+    val externalRevision: IntState
+        get() = revision
 
     private var lastSyncedText: String? = null
     val text: String
@@ -262,7 +265,7 @@ internal class JournalEditor(val state: TextFieldState) {
                 clampSelection(replacementSelection, text.length)
             }
         if (current != text || state.selection != restored) {
-            if (current != text) externalRevision++
+            if (current != text) revision.intValue++
             state.edit {
                 replace(0, length, text)
                 selection = restored
@@ -273,7 +276,7 @@ internal class JournalEditor(val state: TextFieldState) {
     internal fun adoptExternal(text: String, replacementSelection: TextRange) {
         if (text == lastSyncedText) return
         lastSyncedText = text
-        externalRevision++
+        revision.intValue++
         if (state.text.toString() == text) return
         val clamped = clampSelection(replacementSelection, text.length)
         state.edit {
