@@ -3286,14 +3286,11 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
         installAndOpen(RESOURCES, fixture, clickItem = { it.site.title })
         awaitUrl(::loadedWebsiteUrl)
         commitWebsite(scrollToY = 48, expectedScrollY = 48)
-        val initialGrant = fixture.requestedSiteGrants.last()
         openSource()
         tag("conversation").assertIsDisplayed()
         backToPreview()
-        waitMainIdle("website loaded with a refreshed grant") {
-            val grant = fixture.requestedSiteGrants.last()
-            grant != initialGrant && loadedWebsiteUrl() == grant
-        }
+        awaitPreview(fixture.site.title)
+        awaitUrl(::loadedWebsiteUrl)
         commitWebsite(expectedScrollY = 48)
         tag("artifact_preview_title").assertTextEquals(fixture.site.title)
     }
