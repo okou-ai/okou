@@ -48,7 +48,6 @@ import {
 } from "../../signals/projects/project-ui.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
-  mountRemoteHostStatus$,
   mountRemoteDeviceDirectory$,
   remoteDeviceDirectory$,
 } from "../../signals/remote-devices.ts";
@@ -197,7 +196,6 @@ function DeviceListStep({
   readonly onSelectDevice: (option: DesktopDeviceOption) => void;
 }) {
   const { t } = useTranslation();
-  const monitor = useSet(mountRemoteHostStatus$);
   const search = t(($) => {
     return $.chat.workspace.searchComputers;
   });
@@ -212,10 +210,7 @@ function DeviceListStep({
       }}
     >
       <CommandInput autoFocus aria-label={search} placeholder={search} />
-      <div
-        ref={monitor}
-        className="-mx-3 flex h-68 flex-col border-t border-divider pt-2"
-      >
+      <div className="-mx-3 flex h-68 flex-col border-t border-divider pt-2">
         <CommandEmpty className="empty:py-0">
           {options.length === 0
             ? t(($) => {

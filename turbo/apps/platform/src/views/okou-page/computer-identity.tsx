@@ -1,12 +1,11 @@
 import { cn } from "@okouai/ui";
-import { useLastResolved, useSet } from "ccstate-react";
+import { useLastResolved } from "ccstate-react";
 import { Laptop, Smartphone } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type {
   ComputerSharing,
   ComputerSignals,
 } from "../../signals/computer-signals.ts";
-import { mountRemoteHostStatus$ } from "../../signals/remote-devices.ts";
 
 function usePresenceLabel(online: boolean) {
   const { t } = useTranslation();
@@ -77,7 +76,6 @@ export function ComputerIdentity({
   readonly path?: string;
   readonly className?: string;
 }) {
-  const monitor = useSet(mountRemoteHostStatus$);
   const kind = useLastResolved(computer.kind$);
   const name = useLastResolved(computer.name$) ?? "";
   const sharing = useLastResolved(computer.sharing$);
@@ -85,7 +83,6 @@ export function ComputerIdentity({
   const title = useComputerTitle(name, online);
   return (
     <div
-      ref={monitor}
       title={title}
       className={cn(
         "grid grid-cols-[auto_minmax(0,1fr)] content-center items-center gap-x-2 gap-y-1.5 @container",

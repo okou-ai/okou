@@ -16,10 +16,7 @@ import type { ToolPanel } from "../../signals/chat-page/tool-panel.ts";
 import { createComputerUseGuideSignals } from "../../signals/computer-use-setup.ts";
 import { OKOU_DESKTOP_DOWNLOAD_URL } from "../../signals/okou-page/computer-use-hosts.ts";
 import { ComputerUseDownloadDialog } from "./computer-use-download-dialog.tsx";
-import {
-  mountRemoteHostStatus$,
-  deviceAccessAllowed,
-} from "../../signals/remote-devices.ts";
+import { deviceAccessAllowed } from "../../signals/remote-devices.ts";
 import { remoteResourceSearchParams } from "../../signals/remote-resource-detail.ts";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
 import { Link } from "../router/link.tsx";
@@ -206,7 +203,6 @@ function DeviceList({
   const { t } = useTranslation();
   const { mount, devices, load, expiry, time } = useComposerDevices();
   const panel = thread.panel.computers;
-  const monitor = useSet(mountRemoteHostStatus$);
   const id = useGet(panel.deviceId$);
   const toggle = useSet(panel.toggleDevice$);
   const term = search.trim().toLocaleLowerCase();
@@ -250,7 +246,7 @@ function DeviceList({
         </p>
       )}
       {matches.length > 0 && (
-        <div ref={monitor} className="min-w-0">
+        <div className="min-w-0">
           <ComputerGroups devices={matches}>{renderDevice}</ComputerGroups>
         </div>
       )}

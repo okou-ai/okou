@@ -24,7 +24,6 @@ import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { canOpenBrowserPanel } from "../../signals/remote-device-directory.ts";
 import {
   deviceAccessAllowed,
-  mountRemoteHostStatus$,
   remoteDeviceAccessPending$,
 } from "../../signals/remote-devices.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -97,7 +96,6 @@ function DeviceMenuContent({
 }: Props) {
   const { t } = useTranslation();
   const mount = useSet(signals.mount$);
-  const monitor = useSet(mountRemoteHostStatus$);
   const open = useSet(openThreadRemote$);
   const target = { connectionId, projectId };
   const expiry = useDeviceExpiry([device]);
@@ -121,7 +119,7 @@ function DeviceMenuContent({
   return (
     <div ref={mount}>
       {expiry}
-      <div ref={monitor} className="mb-1 border-b border-divider pb-1">
+      <div className="mb-1 border-b border-divider pb-1">
         {offline ? (
           <div className="flex p-2">
             <OfflineNode name={device.displayName} lastSeen={host.lastSeenAt}>

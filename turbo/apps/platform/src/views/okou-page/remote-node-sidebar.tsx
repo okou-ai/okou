@@ -32,10 +32,7 @@ import { useTranslation } from "react-i18next";
 import { now } from "../../lib/time.ts";
 import { usedPercent } from "../../signals/node-resources.ts";
 import { desktopHref } from "../../signals/remote-desktop.ts";
-import {
-  remoteDeviceDirectory$,
-  mountRemoteHostStatus$,
-} from "../../signals/remote-devices.ts";
+import { remoteDeviceDirectory$ } from "../../signals/remote-devices.ts";
 import {
   nodePanel$,
   type NodeSidebarSignals,
@@ -287,7 +284,6 @@ function NodePanel({
   const { t } = useTranslation();
   const { title, terminal, desktop, device, kind } = useNode(connectionId);
   const cwd = useGet(panel.cwd$);
-  const monitor = useSet(mountRemoteHostStatus$);
   const requested = useGet(panel.tab$);
   const select = useSet(panel.select$);
   const tab =
@@ -304,7 +300,7 @@ function NodePanel({
       aria-label={title}
       className={cn(panelSurfaceClassName, "@container")}
     >
-      <header ref={monitor} className={cn(panelHeaderClassName, "border-b-0")}>
+      <header className={cn(panelHeaderClassName, "border-b-0")}>
         {kind === "android" ? (
           <Smartphone size={18} className="shrink-0" />
         ) : (

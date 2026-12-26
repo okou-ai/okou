@@ -40,7 +40,6 @@ import {
   type ApprovalStep,
   type RemoteDeviceApprovalSignals,
 } from "../../signals/chat-page/remote-device-approval-block.ts";
-import { mountRemoteHostStatus$ } from "../../signals/remote-devices.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { AllowDurationButton } from "./components/allow-duration.tsx";
@@ -296,7 +295,6 @@ export function RemoteDeviceApprovalCard({
   readonly signals: RemoteDeviceApprovalSignals;
   readonly presentation?: "inline" | "dialog";
 }) {
-  const monitor = useSet(mountRemoteHostStatus$);
   const load = useLoadable(signals.status$);
   const lastStatus = useLastResolved(signals.status$);
   const statusData = load.state === "hasData" ? load.data : lastStatus;
@@ -338,23 +336,20 @@ export function RemoteDeviceApprovalCard({
     />
   );
   return (
-    <>
-      <span hidden ref={monitor} />
-      <RemoteDeviceApprovalLayout
-        presentation={presentation}
-        kind={approvalDeviceKind(device)}
-        title={title}
-        summaryTitle={summaryTitle}
-        granted={allowed}
-        reason={signals.action.reason}
-        scope={description}
-        refreshing={refreshing}
-        showSkeleton={loading && !device}
-        busy={refreshing || pending}
-        error={error}
-        actions={actions}
-      />
-    </>
+    <RemoteDeviceApprovalLayout
+      presentation={presentation}
+      kind={approvalDeviceKind(device)}
+      title={title}
+      summaryTitle={summaryTitle}
+      granted={allowed}
+      reason={signals.action.reason}
+      scope={description}
+      refreshing={refreshing}
+      showSkeleton={loading && !device}
+      busy={refreshing || pending}
+      error={error}
+      actions={actions}
+    />
   );
 }
 

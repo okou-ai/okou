@@ -33,7 +33,6 @@ import {
 import { openProjectEditor$ } from "../../signals/projects/project-ui.ts";
 import { projects$ } from "../../signals/projects/projects.ts";
 import {
-  mountRemoteHostStatus$,
   mountRemoteDeviceDirectory$,
   remoteDeviceDirectory$,
 } from "../../signals/remote-devices.ts";
@@ -103,28 +102,25 @@ function BoundLocation({
   const homes = useLastResolved(projectHomes$);
   const mount = useSet(mountRemoteDeviceDirectory$);
   const device = projectDevice(devices, connectionId);
-  const monitor = useSet(mountRemoteHostStatus$);
   const displayPath = formatDisplayPath(path, homes?.[connectionId]);
   const label = device ? `${device.displayName} · ${displayPath}` : displayPath;
   return (
     <span className="flex shrink-0" ref={mount}>
-      <span ref={monitor} className="flex">
-        {device ? (
-          <FolderDeviceMenu
-            signals={signals.folderAccess}
-            threadId={signals.threadId}
-            connectionId={connectionId}
-            device={device}
-            path={displayPath}
-            projectId={projectId}
-          >
-            <ProjectComputer connectionId={connectionId} title={label} />
-            <span className="sr-only">{label}</span>
-          </FolderDeviceMenu>
-        ) : (
+      {device ? (
+        <FolderDeviceMenu
+          signals={signals.folderAccess}
+          threadId={signals.threadId}
+          connectionId={connectionId}
+          device={device}
+          path={displayPath}
+          projectId={projectId}
+        >
           <ProjectComputer connectionId={connectionId} title={label} />
-        )}
-      </span>
+          <span className="sr-only">{label}</span>
+        </FolderDeviceMenu>
+      ) : (
+        <ProjectComputer connectionId={connectionId} title={label} />
+      )}
     </span>
   );
 }

@@ -34,7 +34,7 @@ import {
   deviceAccessAllowed,
   invalidateRemoteDeviceDirectory$,
   remoteDeviceDirectory$,
-  subscribeRemoteDevicesChanged$,
+  subscribeRemoteDeviceStatus$,
 } from "../remote-devices.ts";
 import { directoryRevision$ } from "../remote-device-directory.ts";
 import { computers$ } from "../computer-signals.ts";
@@ -355,7 +355,7 @@ export function createRemoteDeviceApprovalRegistry(
     (action) => {
       return createRemoteDeviceApprovalSignals(action, receipts$);
     },
-    subscribeRemoteDevicesChanged$,
+    subscribeRemoteDeviceStatus$,
   );
 }
 
@@ -390,7 +390,7 @@ export const mountRemoteDeviceApprovalLink$ = onRef(
       action,
       thread.cardInputReceipts$,
     );
-    set(subscribeRemoteDevicesChanged$, signal);
+    set(subscribeRemoteDeviceStatus$, signal);
     set(linkSignals$, signals);
     signal.addEventListener(
       "abort",
