@@ -93,10 +93,6 @@ REQUIRED_SINGLETON_JOBS = {
         "Run Spotless and module tests",
         "Check core JVM test class size",
     ),
-    "feature-tests": (
-        "Run feature module tests",
-        "Check feature JVM test class size",
-    ),
     "lint": (
         "Verify generated Android palette",
         "Run source checks and Debug lint",
@@ -110,6 +106,10 @@ REQUIRED_SINGLETON_JOBS = {
 }
 
 REQUIRED_MATRIX_FAMILIES = {
+    "feature-tests (": (
+        "Run feature module tests",
+        "Check feature JVM test class size",
+    ),
     "app-jvm-tests (": (
         "Run Debug JVM test shard",
         "Check JVM test class size",

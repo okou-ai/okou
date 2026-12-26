@@ -52,10 +52,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 32
-          # The selector compares complete Git trees, so only its scripts need checkout.
+          # The selector compares complete Git trees, so only its scripts and workflows need checkout.
           sparse-checkout: |
             .github/actions/detect-release
             .github/scripts/checks
+            .github/workflows
             android/scripts
           persist-credentials: false
       - uses: ./.github/actions/detect-release

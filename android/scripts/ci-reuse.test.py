@@ -8,6 +8,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import subprocess
 import tempfile
@@ -17,6 +18,145 @@ import urllib.parse
 
 SCRIPT = Path(__file__).with_name("ci-reuse.py")
 CI_CHANGED_SCRIPT = Path(__file__).with_name("ci-changed.sh")
+REPO_ROOT = SCRIPT.resolve().parents[2]
+ANDROID_WORKFLOW = REPO_ROOT / ".github/workflows/android.yml"
+ANDROID_NODE_WORKFLOW = REPO_ROOT / ".github/workflows/android-node.yml"
+
+
+def parse_workflow_jobs(path: Path) -> dict[str, dict]:
+    """Extract job topology (needs, uses, matrix flag, step names) without PyYAML."""
+    jobs: dict[str, dict] = {}
+    anchors: dict[str, str | None] = {}
+    in_jobs = False
+    current_job: dict | None = None
+    section: str | None = None
+    in_strategy = False
+    current_anchor: str | None = None
+    block_scalar_indent: int | None = None
+
+    def unquote(raw: str) -> str:
+        val = raw.strip()
+        if len(val) >= 2 and val[0] == val[-1] and val[0] in ("'", '"'):
+            return val[1:-1]
+        return val
+
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        stripped = raw_line.strip()
+        indent = len(raw_line) - len(raw_line.lstrip(" "))
+
+        if block_scalar_indent is not None:
+            if stripped == "" or indent > block_scalar_indent:
+                continue
+            block_scalar_indent = None
+
+        if not stripped or stripped.startswith("#"):
+            continue
+
+        if indent == 0:
+            in_jobs = stripped == "jobs:"
+            current_job = None
+            section = None
+            in_strategy = False
+            current_anchor = None
+            continue
+
+        if not in_jobs:
+            continue
+
+        if indent == 2 and stripped.endswith(":"):
+            job_id = stripped[:-1].strip()
+            current_job = {"needs": [], "uses": None, "has_matrix": False, "steps": []}
+            jobs[job_id] = current_job
+            section = None
+            in_strategy = False
+            current_anchor = None
+            continue
+
+        if current_job is None:
+            continue
+
+        if indent == 4:
+            section = None
+            in_strategy = False
+            current_anchor = None
+            key, sep, rest = stripped.partition(":")
+            if not sep:
+                continue
+            val = rest.strip()
+            if val in ("|", "|-", "|+", ">", ">-", ">+"):
+                block_scalar_indent = indent
+                continue
+            if key == "uses":
+                current_job["uses"] = unquote(val)
+            elif key == "strategy":
+                in_strategy = True
+            elif key == "steps":
+                section = "steps"
+            elif key == "needs":
+                if not val:
+                    section = "needs"
+                elif val.startswith("[") and val.endswith("]"):
+                    current_job["needs"] = [
+                        unquote(item) for item in val[1:-1].split(",") if item.strip()
+                    ]
+                else:
+                    current_job["needs"] = [unquote(val)]
+            continue
+
+        if in_strategy and indent == 6 and stripped.startswith("matrix:"):
+            current_job["has_matrix"] = True
+            continue
+
+        if section == "needs" and indent >= 6:
+            if stripped.startswith("[") and stripped.endswith("]"):
+                current_job["needs"].extend(
+                    unquote(item) for item in stripped[1:-1].split(",") if item.strip()
+                )
+            elif stripped.startswith("- "):
+                current_job["needs"].append(unquote(stripped[2:]))
+            continue
+
+        if section == "steps":
+            if indent == 6 and stripped.startswith("- "):
+                current_anchor = None
+                item = stripped[2:].strip()
+                if item.startswith("*"):
+                    alias_name = item[1:].split()[0]
+                    step_name = anchors.get(alias_name)
+                    if step_name:
+                        current_job["steps"].append(step_name)
+                    continue
+                if item.startswith("&"):
+                    anchor_parts = item[1:].split(None, 1)
+                    current_anchor = anchor_parts[0]
+                    anchors.setdefault(current_anchor, None)
+                    item = anchor_parts[1].strip() if len(anchor_parts) > 1 else ""
+                if item:
+                    key, sep, rest = item.partition(":")
+                    if sep:
+                        val = rest.strip()
+                        if val in ("|", "|-", "|+", ">", ">-", ">+"):
+                            block_scalar_indent = indent + 2
+                        elif key == "name" and val:
+                            step_name = unquote(val)
+                            current_job["steps"].append(step_name)
+                            if current_anchor is not None:
+                                anchors[current_anchor] = step_name
+            elif indent == 8:
+                key, sep, rest = stripped.partition(":")
+                if sep:
+                    val = rest.strip()
+                    if val in ("|", "|-", "|+", ">", ">-", ">+"):
+                        block_scalar_indent = indent
+                    elif key == "name" and val:
+                        step_name = unquote(val)
+                        current_job["steps"].append(step_name)
+                        if current_anchor is not None:
+                            anchors[current_anchor] = step_name
+            elif re.match(r"^[^:]+:\s*[|>][+-]?\s*$", stripped):
+                block_scalar_indent = indent
+
+    return jobs
 
 
 def _load_ci_reuse():
@@ -137,15 +277,6 @@ def make_full_jobs(*, include_shallow: bool = False, node_r2_hit: bool = False) 
             "steps": module_steps,
         },
         {
-            "name": "feature-tests",
-            "status": "completed",
-            "conclusion": "success",
-            "steps": [
-                make_step("Run feature module tests"),
-                make_step("Check feature JVM test class size"),
-            ],
-        },
-        {
             "name": "lint",
             "status": "completed",
             "conclusion": "success",
@@ -176,6 +307,18 @@ def make_full_jobs(*, include_shallow: bool = False, node_r2_hit: bool = False) 
             ],
         },
     ]
+    for shard in range(3):
+        jobs.append(
+            {
+                "name": f"feature-tests ({shard})",
+                "status": "completed",
+                "conclusion": "success",
+                "steps": [
+                    make_step("Run feature module tests"),
+                    make_step("Check feature JVM test class size"),
+                ],
+            }
+        )
     for shard in range(6):
         jobs.append(
             {
@@ -421,6 +564,47 @@ class CiReuseHashTest(unittest.TestCase):
         anchor_result = self.hash_tree(check=False)
         self.assertNotEqual(anchor_result.returncode, 0)
         self.assertIn("Missing required Android input anchors", anchor_result.stderr)
+
+    def test_workflow_job_and_step_contract_matches_android_yml(self):
+        android_jobs = parse_workflow_jobs(ANDROID_WORKFLOW)
+        node_jobs = parse_workflow_jobs(ANDROID_NODE_WORKFLOW)
+
+        gate = android_jobs["ci-gate-android"]
+        expected_gated_jobs = (
+            (set(CI_REUSE.REQUIRED_SINGLETON_JOBS) - {"ci-gate-android"})
+            | {prefix.removesuffix(" (") for prefix in CI_REUSE.REQUIRED_MATRIX_FAMILIES}
+            | {"node"}
+        )
+        self.assertEqual(set(gate["needs"]), expected_gated_jobs)
+
+        for job_name, required_steps in CI_REUSE.REQUIRED_SINGLETON_JOBS.items():
+            with self.subTest(singleton_job=job_name):
+                self.assertIn(job_name, android_jobs)
+                self.assertFalse(android_jobs[job_name]["has_matrix"])
+                for step_name in required_steps:
+                    self.assertIn(step_name, android_jobs[job_name]["steps"])
+
+        for prefix, required_steps in CI_REUSE.REQUIRED_MATRIX_FAMILIES.items():
+            self.assertTrue(prefix.endswith(" ("), prefix)
+            job_name = prefix.removesuffix(" (")
+            with self.subTest(matrix_job=job_name):
+                self.assertIn(job_name, android_jobs)
+                self.assertTrue(android_jobs[job_name]["has_matrix"])
+                for step_name in required_steps:
+                    self.assertIn(step_name, android_jobs[job_name]["steps"])
+
+        self.assertIn(CI_REUSE.SHALLOW_DISCOVERY_STEP, android_jobs["module-tests"]["steps"])
+        self.assertIn(CI_REUSE.NODE_PROBE_STEP, android_jobs["detect"]["steps"])
+        for consumer in ("release-smoke-apk", "release-smoke-aab", "instrumentation"):
+            with self.subTest(native_consumer=consumer):
+                self.assertIn(CI_REUSE.NODE_FETCH_STEP, android_jobs[consumer]["steps"])
+                self.assertIn(CI_REUSE.NODE_R2_RESTORE_STEP, android_jobs[consumer]["steps"])
+
+        self.assertEqual(android_jobs["node"]["uses"], "./.github/workflows/android-node.yml")
+        self.assertFalse(android_jobs["node"]["has_matrix"])
+        self.assertTrue(node_jobs["build"]["has_matrix"])
+        for step_name in CI_REUSE.NODE_MATRIX_STEPS:
+            self.assertIn(step_name, node_jobs["build"]["steps"])
 
 
 class CiReuseResolveTest(unittest.TestCase):
@@ -964,6 +1148,11 @@ class CiReuseResolveTest(unittest.TestCase):
             if job["name"] == "app-jvm-tests (3)":
                 job["conclusion"] = "skipped"
 
+        failed_feature_shard_jobs = make_full_jobs()
+        for job in failed_feature_shard_jobs:
+            if job["name"] == "feature-tests (1)":
+                job["conclusion"] = "skipped"
+
         missing_reuse_test_jobs = make_full_jobs()
         for job in missing_reuse_test_jobs:
             if job["name"] == "detect":
@@ -1023,6 +1212,7 @@ class CiReuseResolveTest(unittest.TestCase):
             ("wrong-workflow", {"workflow_path": ".github/workflows/other.yml"}, "false", None),
             ("failed-run", {"conclusion": "failure"}, "false", None),
             ("skipped-shard", {"jobs": failed_shard_jobs}, "false", None),
+            ("skipped-feature-shard", {"jobs": failed_feature_shard_jobs}, "false", None),
             ("missing-shallow-step", {"jobs": make_full_jobs(include_shallow=False)}, "true", None),
             ("digest-tamper", {"digest_override": "sha256:" + "0" * 64}, "false", None),
             ("oversized-receipt", {"size_override": 8192}, "false", None),
