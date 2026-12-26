@@ -361,15 +361,21 @@ class RunOutputModelTest {
         assertEquals("Second block", multiBlockMessages[1].blocks.single().text)
         val secondPublished = multiBlockMessages[1]
 
+        // Reconciling a persisted sibling emits a new state while reusing surviving snapshots.
+        owner.receive(target, delta(0, "Third block", "third-event"))
+        assertEquals(3, owner.model.state.value.messages.size)
+        val settledThird = owner.current.transcript!!.copy(persistedIds = setOf("third-event"))
+        owner.current = owner.current.copy(transcript = settledThird)
         owner.model.reconcile()
-        assertSame(firstPublished, owner.model.state.value.messages[0])
-        assertSame(secondPublished, owner.model.state.value.messages[1])
+        val afterReconcile = owner.model.state.value.messages
+        assertEquals(listOf(eventId, "second-event"), afterReconcile.map { it.id })
+        assertSame(firstPublished, afterReconcile[0])
+        assertSame(secondPublished, afterReconcile[1])
 
-        owner.receive(target, delta(1, ""))
-        assertSame(firstPublished, owner.model.state.value.messages[0])
-        assertSame(secondPublished, owner.model.state.value.messages[1])
-
-        owner.receive(target, delta(2, " updated"))
+        // An empty delta keeps its cached snapshot when a sibling update emits a new state.
+        owner.model.receive(target, delta(2, "", "second-event"))
+        owner.model.receive(target, delta(1, " updated"))
+        owner.clock.advanceUntilIdle()
         val afterUpdate = owner.model.state.value.messages
         assertEquals("First block updated", afterUpdate[0].blocks.single().text)
         assertEquals("First block", firstPublished.blocks.single().text)
