@@ -13,6 +13,7 @@ export const setupMailDraftPage$ = command(
     const signals = get(mailDraftPageSignals$);
     if (signals) {
       set(signals.subscribeChanges$, signal);
+      set(signals.syncDetails$, signal);
     }
     set(
       updatePage$,

@@ -28,7 +28,7 @@ import {
   type CardSignalsRegistry,
 } from "./card-signal-map.ts";
 import { createGmailBounceAccess } from "./gmail-bounce-access.ts";
-import { onRef } from "../utils.ts";
+import { resetSignal } from "../utils.ts";
 import {
   createTextPreviewComputedFromBlob,
   type TextPreviewComputed,
@@ -159,11 +159,8 @@ export interface MailDraftSignals extends MailDraftDescriptor {
   readonly draft$: Computed<Promise<MailDraft | null>>;
   readonly gmailAttachments: ReturnType<typeof createGmailPreviewAttachments>;
   readonly attachmentPreviews$: Computed<Promise<MailAttachmentPreviews>>;
-  readonly setAttachmentScopeRef$: Command<
-    (() => void) | undefined,
-    [HTMLDivElement | null]
-  >;
-  readonly reloadDraft$: Command<void, []>;
+  readonly syncDetails$: Command<void, [AbortSignal | null]>;
+  readonly reloadDraft$: Command<void, [reason?: "connector"]>;
   /** Advances each time this draft is marked for a fresh read. */
   readonly reloadVersion$: Computed<number>;
   /** Re-read this draft after provider edits or mail connector changes. */
@@ -321,7 +318,7 @@ export const deleteStandaloneMailDraft$: Command<
 function createAttachmentPreviews(
   descriptor: MailDraftDescriptor,
   draft$: Computed<Promise<MailDraft | null>>,
-): Pick<MailDraftSignals, "attachmentPreviews$" | "setAttachmentScopeRef$"> {
+) {
   const attachmentObjectUrls = new Map<string, string>();
   const attachmentScope$ = state<ReturnType<typeof attachmentRequests> | null>(
     null,
@@ -405,30 +402,23 @@ function createAttachmentPreviews(
       };
     },
   );
-  const setAttachmentScopeRef$ = onRef(
-    command(({ get, set }, _element: HTMLDivElement, signal: AbortSignal) => {
-      const scope = attachmentRequests(
-        get(apiClient$),
-        descriptor.mailDraftId,
-        signal,
-      );
-      set(attachmentScope$, scope);
-      signal.addEventListener(
-        "abort",
-        () => {
-          if (get(attachmentScope$) === scope) {
-            releaseAttachmentObjectUrls();
-            set(attachmentScope$, null);
-          }
-        },
-        { once: true },
-      );
-    }),
-  );
-  return {
-    attachmentPreviews$,
-    setAttachmentScopeRef$,
-  };
+  const prepareAttachments$ = command(({ get, set }, signal: AbortSignal) => {
+    const scope = attachmentRequests(
+      get(apiClient$),
+      descriptor.mailDraftId,
+      signal,
+    );
+    set(attachmentScope$, scope);
+    signal.addEventListener(
+      "abort",
+      () => {
+        releaseAttachmentObjectUrls();
+        set(attachmentScope$, null);
+      },
+      { once: true },
+    );
+  });
+  return { attachmentPreviews$, prepareAttachments$ };
 }
 
 function isWritableDraft(draft: MailReviewDraft): boolean {
@@ -802,6 +792,46 @@ function createMailDraftMutations(context: MailDraftMutationContext) {
   };
 }
 
+function createMailDetails(
+  descriptor: MailDraftDescriptor,
+  draft$: MailDraftSignals["draft$"],
+  reloadVersion$: MailDraftSignals["reloadVersion$"],
+  limitReads: LimitFunction,
+  gmailAttachments: MailDraftSignals["gmailAttachments"],
+) {
+  const { attachmentPreviews$, prepareAttachments$ } = createAttachmentPreviews(
+    descriptor,
+    draft$,
+  );
+  const bounceAccess = createGmailBounceAccess(
+    descriptor.mailDraftId,
+    draft$,
+    reloadVersion$,
+    limitReads,
+  );
+  const resetDetails$ = resetSignal();
+  const syncDetails$ = command(({ set }, owner: AbortSignal | null) => {
+    if (!owner) {
+      set(resetDetails$);
+      return;
+    }
+    owner.throwIfAborted();
+    const signal = set(resetDetails$, owner);
+    set(prepareAttachments$, signal);
+    set(bounceAccess.syncAccess$, signal);
+    signal.addEventListener(
+      "abort",
+      () => {
+        set(bounceAccess.syncAccess$, null);
+        set(gmailAttachments.release$);
+      },
+      { once: true },
+    );
+  });
+
+  return { bounceAccess, attachmentPreviews$, syncDetails$ };
+}
+
 export function createMailDraftSignals(
   descriptor: MailDraftDescriptor,
   threadId?: string,
@@ -810,6 +840,9 @@ export function createMailDraftSignals(
   writes = createMailWriteState(),
 ): MailDraftSignals {
   const draftReloadVersion$ = state(0);
+  const gmailAttachments = createGmailPreviewAttachments(
+    descriptor.mailDraftId,
+  );
   const write = writes(descriptor.mailDraftId.toLowerCase());
   const { outcome$, setOutcome$ } = write;
   const reviewed = createGmailReview(descriptor.mailDraftId);
@@ -849,8 +882,12 @@ export function createMailDraftSignals(
     }
   });
 
-  const reloadDraft$ = command(({ get, set }) => {
+  const reloadDraft$ = command(({ get, set }, reason?: "connector") => {
     set(approvedRead$, null);
+    // The connector notice also completes the current attachment OAuth flow.
+    if (reason !== "connector") {
+      set(gmailAttachments.release$);
+    }
     // Preserve uncertain-send lock ("unknown"), local discard ("deleted"),
     // and last failed outcome ("failed") across readbacks; clear "queued" so
     // Ably `mailDraftChanged` reflects the server's delivered status.
@@ -865,7 +902,7 @@ export function createMailDraftSignals(
   const reloadOnConnectorChange$ = command(
     ({ set }, payload: unknown): boolean => {
       if (isMailConnectorChange(payload)) {
-        set(reloadDraft$);
+        set(reloadDraft$, "connector");
       }
       return false;
     },
@@ -899,7 +936,6 @@ export function createMailDraftSignals(
     reloadDraft$,
     reviewed,
   });
-  const attachmentPreviews = createAttachmentPreviews(descriptor, draft$);
   const reloadVersion$ = computed((get) => {
     return get(draftReloadVersion$);
   });
@@ -910,14 +946,14 @@ export function createMailDraftSignals(
     href: descriptor.href,
     threadId,
     draft$,
-    bounceAccess: createGmailBounceAccess(
-      descriptor.mailDraftId,
+    ...createMailDetails(
+      descriptor,
       draft$,
       reloadVersion$,
       limitReads,
+      gmailAttachments,
     ),
-    ...attachmentPreviews,
-    gmailAttachments: createGmailPreviewAttachments(descriptor.mailDraftId),
+    gmailAttachments,
     reloadDraft$,
     reloadVersion$,
     subscribeChanges$,
@@ -950,7 +986,7 @@ export function createMailDraftCardSignalsRegistry(
   const onConnectorNotice$ = command(({ set }, payload: unknown): boolean => {
     if (isMailConnectorChange(payload)) {
       for (const signals of byId.values()) {
-        set(signals.reloadDraft$);
+        set(signals.reloadDraft$, "connector");
       }
     }
     return false;

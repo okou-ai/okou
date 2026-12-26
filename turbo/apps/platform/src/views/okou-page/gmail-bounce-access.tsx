@@ -1,5 +1,5 @@
 import { useLoadableSet } from "ccstate-react/experimental";
-import { useLoadable, useSet } from "ccstate-react";
+import { useLoadable } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Button, cn } from "@okouai/ui";
 import type { MailDraftSignals } from "../../signals/chat-page/mail-draft.ts";
@@ -14,14 +14,13 @@ export function GmailBounceAccessCard({
   readonly signals: MailDraftSignals;
 }) {
   const { t } = useTranslation();
-  const { offer$, connect$, mount$ } = signals.bounceAccess;
-  const mount = useSet(mount$);
+  const { offer$, connect$ } = signals.bounceAccess;
   const offer = useLoadable(offer$);
   const [loading, connect] = useLoadableSet(connect$);
   const busy = loading.state === "loading";
   const view = useViewSignal();
   if (offer.state !== "hasData" || !offer.data) {
-    return <div ref={mount} hidden />;
+    return null;
   }
   const account = t(
     ($) => {
@@ -31,7 +30,6 @@ export function GmailBounceAccessCard({
   );
   return (
     <div
-      ref={mount}
       data-bounce-offer
       className={cn(
         "flex w-full min-w-0 max-w-xl items-center border-border/70 bg-card px-4 text-left text-xs",

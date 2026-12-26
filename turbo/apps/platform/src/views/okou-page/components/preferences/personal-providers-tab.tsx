@@ -46,10 +46,7 @@ import {
   confirmSettingsCodexUsageReset$,
   confirmPersonalAccountDisconnect$,
   personalAccountDisconnectDialog$,
-  mountUsageReset$,
-  personalConfiguredProviders$,
-  remainingAt,
-  usageClock$,
+  settingsProviders$,
   setPersonalAccountDisconnectDialog$,
   setSettingsCodexResetDialog$,
   settingsCodexResetDialog$,
@@ -108,9 +105,7 @@ type PersonalProviderAccountGroup = {
 
 function OAuthAccountGroupsSection() {
   const { t } = useTranslation();
-  const providersLoadable = useLastLoadable(personalConfiguredProviders$);
-  const clock = useGet(usageClock$);
-  const mountReset = useSet(mountUsageReset$);
+  const providersLoadable = useLastLoadable(settingsProviders$);
   const openClaudeCodeDeviceAuthDialog = useSet(
     openClaudeCodeDeviceAuthDialogPersonal$,
   );
@@ -124,10 +119,8 @@ function OAuthAccountGroupsSection() {
   const pageSignal = useGet(pageSignal$);
 
   const isLoading = providersLoadable.state === "loading";
-  const { providers, nextReset } = remainingAt(
-    providersLoadable.state === "hasData" ? providersLoadable.data : [],
-    now(),
-  );
+  const providers =
+    providersLoadable.state === "hasData" ? providersLoadable.data : [];
   const groupTypes: readonly PersonalSubscriptionProviderType[] =
     canAddAntigravity ||
     providers.some((provider) => {
@@ -189,14 +182,6 @@ function OAuthAccountGroupsSection() {
   return (
     <section className="flex flex-col gap-4">
       <PersonalModelsHeading />
-      {Number.isFinite(nextReset) && (
-        <time
-          hidden
-          dateTime={new Date(nextReset).toISOString()}
-          key={`${nextReset}:${clock}`}
-          ref={mountReset}
-        />
-      )}
       <TooltipProvider delay={100}>
         <PersonalProviderAccountsTable
           accountGroups={accountGroups}

@@ -252,7 +252,7 @@ export interface MailDraftBatchSignals extends BatchBulk {
   /** Load stored batch membership and register member drafts on demand. */
   readonly preparePanel$: Command<
     Promise<StoredMailDraftBatch | null>,
-    [AbortSignal]
+    [boolean, AbortSignal]
   >;
   /** Reload the batch summary (`GET /api/mail/batches/:batchId`). */
   readonly reloadBatch$: Command<void, []>;
@@ -260,8 +260,8 @@ export interface MailDraftBatchSignals extends BatchBulk {
   readonly reloadIfMember$: Command<void, [string]>;
   /** Reload the streaming review + batch summary. */
   readonly refresh$: Command<void, [AbortSignal]>;
-  /** Commit only the current mounted card's validated preview. */
-  readonly previewRef$: Computed<ReturnType<typeof onRef<HTMLDivElement>>>;
+  /** Commit a validated preview while the card is in the transcript window. */
+  readonly syncPreview$: Command<void, [AbortSignal | null]>;
 }
 
 export interface MailDraftBatchCardSignalsRegistry {
@@ -401,22 +401,48 @@ function createBatchRowsRef() {
   );
 }
 
-function createBatchPreviewRef(
-  request: Promise<StoredMailDraftBatch | null>,
+function createBatchPreview(
   storedBatch$: MailDraftBatchSignals["storedBatch$"],
   commitBatch$: Command<void, [StoredMailDraftBatch | null]>,
 ) {
-  return onRef(
-    command(
-      async ({ get, set }, _card: HTMLDivElement, signal: AbortSignal) => {
-        const batch = await request;
-        signal.throwIfAborted();
-        if (request === get(storedBatch$)) {
-          set(commitBatch$, batch);
-        }
-      },
-    ),
-  );
+  const preview$ = state<{
+    readonly owner: AbortSignal;
+    readonly result: Promise<MailDraftBatchCardPreview | null>;
+  } | null>(null);
+  const resetPreview$ = resetSignal();
+  const readPreview$ = command(async ({ get, set }, signal: AbortSignal) => {
+    const request = get(storedBatch$);
+    const batch = await request;
+    signal.throwIfAborted();
+    if (request === get(storedBatch$)) {
+      set(commitBatch$, batch);
+    }
+    return batch ? mailDraftBatchCardPreview(batch.title, batch.drafts) : null;
+  });
+  const syncPreview$ = command(({ set }, owner: AbortSignal | null) => {
+    if (!owner) {
+      set(resetPreview$);
+      set(preview$, null);
+      return;
+    }
+    const signal = set(resetPreview$, owner);
+    const result = createDeferredPromise<MailDraftBatchCardPreview | null>(
+      { rejection: "owner" },
+      signal,
+    );
+    result.resolve(set(readPreview$, signal));
+    set(preview$, { owner, result: result.promise });
+  });
+  const cardSummary$ = computed((get) => {
+    return get(preview$)?.result ?? Promise.resolve(null);
+  });
+  const refreshPreview$ = command(({ get, set }) => {
+    const preview = get(preview$);
+    if (preview) {
+      set(syncPreview$, preview.owner);
+    }
+  });
+  return { refreshPreview$, syncPreview$, cardSummary$ };
 }
 
 function createBatchSummarySignals(
@@ -459,11 +485,6 @@ function createBatchSummarySignals(
     const reads = get(reads$);
     return reads.batch(batchId, reads.recoverAccess);
   });
-  const cardSummary$ = computed(async (get) => {
-    const batch = await get(storedBatch$);
-    return batch ? mailDraftBatchCardPreview(batch.title, batch.drafts) : null;
-  });
-
   const cachedPreview$ = computed((get) => {
     return get(get(recentBatchPreviews$).entries$).find((entry) => {
       return entry.id === batchId;
@@ -509,12 +530,10 @@ function createBatchSummarySignals(
     }
   });
 
-  // A new request owns a new ref. React retires the previous one on refresh
-  // or unmount. Its failure remains visible through the card loadable.
-  const previewRef$ = computed((get) => {
-    return createBatchPreviewRef(get(storedBatch$), storedBatch$, commitBatch$);
-  });
-
+  const { refreshPreview$, syncPreview$, cardSummary$ } = createBatchPreview(
+    storedBatch$,
+    commitBatch$,
+  );
   const reloadBatch$ = command(({ set }) => {
     set(batchReloadVersion$, (version) => {
       return version + 1;
@@ -522,6 +541,7 @@ function createBatchSummarySignals(
     for (const invalidate of invalidations) {
       invalidate();
     }
+    set(refreshPreview$);
   });
 
   const reloadIfMember$ = command(({ get, set }, mailDraftId: string) => {
@@ -536,7 +556,7 @@ function createBatchSummarySignals(
       storedBatch$,
       cardSummary$,
       cachedPreview$,
-      previewRef$,
+      syncPreview$,
       reloadBatch$,
       reloadIfMember$,
     },
@@ -898,6 +918,79 @@ function createBatchSelectionSignals(
   };
 }
 
+function createBatchExpansion(
+  review: Pick<
+    ReturnType<typeof createBatchReviewSignals>,
+    "preparePanel$" | "memberDrafts$"
+  >,
+) {
+  const expanded$ = state<ReadonlySet<string>>(new Set());
+  // A restored batch keeps the expansion choices, but each selection owns
+  // its own previews. A single detail reached from this batch owns only itself.
+  const panel$ = state<{
+    readonly drafts: ReadonlyMap<string, MailDraftSignals>;
+    readonly signal: AbortSignal;
+  } | null>(null);
+  const preparePanel$ = command(
+    async ({ get, set }, showBatch: boolean, signal: AbortSignal) => {
+      const batch = await set(review.preparePanel$, signal);
+      signal.throwIfAborted();
+      if (batch && showBatch) {
+        const drafts = new Map(
+          get(review.memberDrafts$).map((draft) => {
+            return [draft.mailDraftId, draft] as const;
+          }),
+        );
+        set(panel$, { drafts, signal });
+        signal.addEventListener(
+          "abort",
+          () => {
+            set(panel$, null);
+          },
+          { once: true },
+        );
+        for (const id of get(expanded$)) {
+          const draft = drafts.get(id);
+          if (draft) {
+            set(draft.syncDetails$, signal);
+          }
+        }
+      }
+      return batch;
+    },
+  );
+  const expand$ = command(
+    ({ get, set }, ids: readonly string[], expanded: boolean) => {
+      const panel = get(panel$);
+      if (!panel) {
+        return;
+      }
+      const next = new Set(get(expanded$));
+      for (const id of ids) {
+        const draft = panel.drafts.get(id);
+        if (!draft || next.has(id) === expanded) {
+          continue;
+        }
+        set(draft.syncDetails$, expanded ? panel.signal : null);
+        if (expanded) {
+          next.add(id);
+        } else {
+          next.delete(id);
+        }
+      }
+      set(expanded$, next);
+    },
+  );
+
+  return {
+    preparePanel$,
+    expanded$: computed((get) => {
+      return get(expanded$);
+    }),
+    expand$,
+  };
+}
+
 export function createMailDraftBatchSignals(
   batchId: string,
   threadId: string | undefined,
@@ -922,7 +1015,6 @@ export function createMailDraftBatchSignals(
     return get(filter$);
   });
   const visibleLimit$ = state(MAIL_DRAFT_BATCH_PAGE_SIZE);
-  const expanded$ = state<ReadonlySet<string>>(new Set());
   const pending$ = state<MailConfirmation<MailDraftBatchRow> | null>(null);
   const result$ = state<MailResult | null>(null);
 
@@ -956,24 +1048,6 @@ export function createMailDraftBatchSignals(
     },
   );
 
-  const expand$ = command(
-    ({ get, set }, ids: readonly string[], expanded: boolean) => {
-      const known = get(review.rowById$);
-      const next = new Set(get(expanded$));
-      for (const id of ids) {
-        if (!known.has(id)) {
-          continue;
-        }
-        if (expanded) {
-          next.add(id);
-        } else {
-          next.delete(id);
-        }
-      }
-      set(expanded$, next);
-    },
-  );
-
   return {
     batchId,
     originalUrl,
@@ -981,6 +1055,7 @@ export function createMailDraftBatchSignals(
     threadId,
     ...summary.card,
     ...review,
+    ...createBatchExpansion(review),
     selectionPolicy$: selection.selectionPolicy$,
     initialSelection$: selection.initialSelection$,
     selectedDrafts$: selection.selectedDrafts$,
@@ -999,10 +1074,6 @@ export function createMailDraftBatchSignals(
     setFilter$: command(({ set }, filter: ThreadMailFilter) => {
       set(filter$, filter);
     }),
-    expanded$: computed((get) => {
-      return get(expanded$);
-    }),
-    expand$,
     ...bulk,
     confirm$: command(
       async (

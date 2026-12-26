@@ -324,6 +324,45 @@ test("Switching drafts cancels a late attachment read and opens the new draft’
   ).resolves.toBeInTheDocument();
 });
 
+test("Closing a mail detail cancels its MIME preview while the chat card remains", async () => {
+  const id = crypto.randomUUID();
+  const draft = gmailDraft({
+    subject: "Statement",
+    attachments: [
+      {
+        filename: "statement.pdf",
+        contentType: "application/pdf",
+        size: 12,
+        partId: "3",
+      },
+    ],
+  });
+  mockMailDrafts(new Map([[id, draft]]));
+  const started = context.mocks.deferred<AbortSignal>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.http.get(
+    /\/api\/mail\/drafts\/[^/]+\/attachments\/[^/]+$/u,
+    async ({ request }) => {
+      started.resolve(request.signal);
+      await release.promise;
+      return new HttpResponse(new Blob(["%PDF-1.4"]));
+    },
+  );
+  installCapabilityChat({ events: completedConversation(mailUrl(id)) });
+  await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
+  await readyChat();
+  const details = await openMail("Open draft email: Statement");
+  try {
+    const request = await started.promise;
+    expect(request.aborted).toBeFalsy();
+    await closeMail(details);
+    expect(mailCard("Open draft email: Statement")).toBeInTheDocument();
+    expect(request.aborted).toBeTruthy();
+  } finally {
+    release.resolve();
+  }
+});
+
 test("Open a trusted email card with safe, complete details", async () => {
   const id = "a0000000-0000-4000-a000-000000000721";
   mockMailDrafts(

@@ -131,15 +131,18 @@ Long-running loops always need a parent.
 
 When a command already knows what to load, await the request with its
 owner's signal. For a lazy read, bind the signal to a concrete resource
-method during setup, selection or mount. Let the computed read its reactive
+method in the setup or selection command. Let the computed read its reactive
 inputs and call that method on demand. For example, a Git panel owns its
 status request, while changing the selected file cancels just the old diff.
 Keep shared reads alive for their other consumers.
 
 Do not put a background queue or detached task between a computed and its
 request. Return the promise to the loadable. Keep concurrency limits at the
-resource that needs them. Start DOM work and timers from the command or ref
-that owns their lifetime, and cancel them on replacement or unmount.
+resource that needs them. When a command changes the visible chat window,
+release lookups for cards that left it and bind lookups for newly visible
+cards. Schedule business timers in the commands that open or refresh the
+section and cancel them when the user leaves. Reserve refs for work that
+needs a DOM element, such as painting an iframe or measuring a viewport.
 
 Await or return finite work. At a DOM callback that cannot await, use
 `detach(save(signal), Reason.DomCallback)`. An empty catch or `void` leaves

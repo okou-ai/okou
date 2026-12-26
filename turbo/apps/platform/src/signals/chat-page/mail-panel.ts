@@ -195,20 +195,25 @@ export const selectMailPanel$ = command(
         },
         { once: true },
       );
-      await set(batch.preparePanel$, selection);
+      await set(batch.preparePanel$, location.view === "batch", selection);
       signal.throwIfAborted();
       selection.throwIfAborted();
+      const target = get(mailPanelTarget$);
+      if (target?.type === "email-draft") {
+        set(target.signals.syncDetails$, selection);
+      }
       return;
     }
     if (location.view === "detail") {
       const { mailDraftId } = location;
       const href = "/mail/drafts/" + mailDraftId;
-      set(resources.drafts.register$, {
+      const draft = set(resources.drafts.register$, {
         mailDraftId,
         href,
         originalUrl: new URL(href, window.location.origin).href,
       });
       set(resources.drafts.subscribe$, signal);
+      set(draft.syncDetails$, selection);
     }
   },
 );

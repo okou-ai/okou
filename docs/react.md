@@ -399,8 +399,10 @@ function Panel({ open }: Props) {
 - If the component must stay mounted, select between the real signal and a stable
   empty signal, as in
   [Separate Presence from Payload](#4-separate-presence-from-payload).
-- Bind cancellable requests to their owner in setup, selection or a mounted
-  ref. The computed reads the selected data through that resource's method.
+- Bind cancellable requests in the command that opens a page, selects content
+  or changes the visible range. Release them when that selection changes.
+  Reserve refs for work that needs the DOM element itself. The computed
+  reads the selected data through the resource's method.
   Keep the `AbortSignal` out of the computed and derive loading and errors
   from the returned promise. See
   [asynchronous ownership](app/platform-ccstate.md#asynchronous-ownership).

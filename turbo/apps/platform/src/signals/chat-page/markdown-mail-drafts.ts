@@ -1,15 +1,85 @@
 import { parseTrustedPlatformLink } from "./trusted-platform-url.ts";
-import { command } from "ccstate";
+import { command, state, type Command } from "ccstate";
 import type { Element, Root, RootContent } from "hast";
 import { SKIP, visit } from "unist-util-visit";
 import { markdownCardKey } from "../../lib/markdown/pipeline.ts";
 import type { MailDraftBatchCardSignalsRegistry } from "./mail-draft-batch.ts";
 import type { MarkdownMailDraftBatchLink } from "./parse-body-blocks.ts";
+import type { ChatEvent } from "./chat-event-types.ts";
 import type { MarkdownCardRef } from "./markdown-card-ref.ts";
 import {
   parseMailDraftUrl,
   type MailDraftCardSignalsRegistry,
 } from "./mail-draft.ts";
+
+export type MailCardAccess = Command<void, [AbortSignal | null]>;
+
+// Scrolling and event notifications can have shorter lifetimes than the panel.
+// Bind each lookup to the panel until its last occurrence leaves the window.
+export function createMailCardWindow() {
+  const window$ = state<{
+    readonly signal: AbortSignal;
+    readonly cards: ReadonlySet<MailCardAccess>;
+  } | null>(null);
+  const setup$ = command(({ get, set }, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    set(window$, { signal, cards: new Set<MailCardAccess>() });
+    signal.addEventListener(
+      "abort",
+      () => {
+        const current = get(window$);
+        if (current?.signal === signal) {
+          set(window$, null);
+          for (const card$ of current.cards) {
+            set(card$, null);
+          }
+        }
+      },
+      { once: true },
+    );
+  });
+  const sync$ = command(
+    (
+      { get, set },
+      events: readonly ChatEvent[],
+      trees: ReadonlyMap<
+        string,
+        { readonly mailAccess?: readonly MailCardAccess[] }
+      >,
+    ) => {
+      const current = get(window$);
+      if (!current) {
+        return;
+      }
+      const next = new Set<MailCardAccess>();
+      for (const event of events) {
+        const access = trees.get(event.id)?.mailAccess;
+        if (access) {
+          for (const card$ of access) {
+            next.add(card$);
+          }
+        }
+      }
+      let changed = false;
+      for (const card$ of current.cards) {
+        if (!next.has(card$)) {
+          set(card$, null);
+          changed = true;
+        }
+      }
+      for (const card$ of next) {
+        if (!current.cards.has(card$)) {
+          set(card$, current.signal);
+          changed = true;
+        }
+      }
+      if (changed) {
+        set(window$, { signal: current.signal, cards: next });
+      }
+    },
+  );
+  return { setup$, sync$ };
+}
 
 interface MarkdownMailDraftBatchOptions {
   readonly registry: MailDraftBatchCardSignalsRegistry;
@@ -27,6 +97,7 @@ export const embedMarkdownMailDrafts$ = command(
       sourceLinks: sourceBatchLinks,
     }: MarkdownMailDraftBatchOptions,
   ) => {
+    const access: MailCardAccess[] = [];
     const batches = new Map<string, MarkdownMailDraftBatchLink[]>();
     for (const link of sourceBatchLinks) {
       const key = markdownCardKey(link.href);
@@ -42,7 +113,13 @@ export const embedMarkdownMailDrafts$ = command(
       }
     >();
     visit(tree, "element", (node, _index, parent) => {
-      if (node.data?.card) {
+      const card = node.data?.card;
+      if (card) {
+        if (card.kind === "gmail-attachment") {
+          access.push(card.signals.syncAccess$);
+        } else if (card.kind === "mail-draft") {
+          access.push(card.signals.bounceAccess.syncAccess$);
+        }
         return SKIP;
       }
       if (node.tagName !== "a" || typeof node.properties.href !== "string") {
@@ -64,6 +141,7 @@ export const embedMarkdownMailDrafts$ = command(
             parent.tagName === "p" &&
             tree.children.includes(parent)
           ) {
+            access.push(card.signals.syncPreview$);
             standalone.set(parent, { card, cardUrl: node.properties.href });
           } else {
             node.data = { ...node.data, card };
@@ -74,11 +152,13 @@ export const embedMarkdownMailDrafts$ = command(
       const link = parseTrustedPlatformLink(node.properties.href);
       const descriptor = link && parseMailDraftUrl(link);
       if (descriptor) {
+        const signals = set(registry.register$, descriptor);
+        access.push(signals.bounceAccess.syncAccess$);
         node.data = {
           ...node.data,
           card: {
             kind: "mail-draft",
-            signals: set(registry.register$, descriptor),
+            signals,
           },
         };
       }
@@ -98,5 +178,6 @@ export const embedMarkdownMailDrafts$ = command(
           }
         : node;
     });
+    return access.length ? access : undefined;
   },
 );

@@ -8,7 +8,7 @@ import { toast } from "@okouai/ui/components/ui/sonner";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
-import { onRef } from "../utils.ts";
+import { resetSignal } from "../utils.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { connectorCatalogItemBySlug } from "../external/connectors.ts";
 import {
@@ -53,57 +53,31 @@ function pendingSentMessage(draft: MailDraft | null) {
 
 const gmail$ = connectorCatalogItemBySlug("gmail");
 
-// Several visible occurrences of a draft can share a single lookup. If its
-// owner leaves, only another mounted occurrence may start a replacement.
-function createBounceAccessMount(
+function bounceAccess(
   mailDraftId: string,
   limitReads: LimitFunction,
+  createClient: ApiClientFactory,
+  signal: AbortSignal,
 ) {
-  function occurrence(createClient: ApiClientFactory, signal: AbortSignal) {
-    return {
-      async check(sentMessageId: string) {
-        const response = await limitReads(() => {
-          signal.throwIfAborted();
-          return accept(
-            createClient(mailContract).gmailBounceAccess({
-              params: { mailDraftId },
-              body: { sentMessageId },
-              fetchOptions: { signal, cache: "no-store" },
-            }),
-            [200, 404],
-            signal,
-            { showErrorToast: false },
-          );
-        });
+  return {
+    async check(sentMessageId: string) {
+      const response = await limitReads(() => {
         signal.throwIfAborted();
-        return response;
-      },
-    };
-  }
-  const occurrences$ = state<readonly ReturnType<typeof occurrence>[]>([]);
-  const first$ = computed((get) => {
-    return get(occurrences$)[0];
-  });
-  const mount$ = onRef(
-    command(({ get, set }, _element: HTMLDivElement, signal: AbortSignal) => {
-      const read = occurrence(get(apiClient$), signal);
-      set(occurrences$, (mounted) => {
-        return [...mounted, read];
+        return accept(
+          createClient(mailContract).gmailBounceAccess({
+            params: { mailDraftId },
+            body: { sentMessageId },
+            fetchOptions: { signal, cache: "no-store" },
+          }),
+          [200, 404],
+          signal,
+          { showErrorToast: false },
+        );
       });
-      signal.addEventListener(
-        "abort",
-        () => {
-          set(occurrences$, (mounted) => {
-            return mounted.filter((item) => {
-              return item !== read;
-            });
-          });
-        },
-        { once: true },
-      );
-    }),
-  );
-  return { first$, mount$ };
+      signal.throwIfAborted();
+      return response;
+    },
+  };
 }
 
 export function createGmailBounceAccess(
@@ -112,12 +86,24 @@ export function createGmailBounceAccess(
   reloadVersion$: Computed<number>,
   limitReads: LimitFunction,
 ) {
-  const params = { mailDraftId };
-  const { first$, mount$ } = createBounceAccessMount(mailDraftId, limitReads);
+  const requests$ = state<ReturnType<typeof bounceAccess> | null>(null);
+  const resetAccess$ = resetSignal();
+  const syncAccess$ = command(({ get, set }, owner: AbortSignal | null) => {
+    if (!owner) {
+      set(resetAccess$);
+      set(requests$, null);
+      return;
+    }
+    const signal = set(resetAccess$, owner);
+    set(
+      requests$,
+      bounceAccess(mailDraftId, limitReads, get(apiClient$), signal),
+    );
+  });
   // A later mailbox change can revoke a grant during the check window.
   const confirmedVersion$ = state<number | null>(null);
   const offer$ = computed(async (get) => {
-    const read = get(first$);
+    const read = get(requests$);
     if (!read || get(confirmedVersion$) === get(reloadVersion$)) {
       return null;
     }
@@ -161,7 +147,7 @@ export function createGmailBounceAccess(
     ) => {
       return await accept(
         get(apiClient$)(mailContract).gmailBounceAccess({
-          params,
+          params: { mailDraftId },
           body: { sentMessageId, authorizedConnectionId },
           fetchOptions: { signal, cache: "no-store" },
         }),
@@ -223,5 +209,5 @@ export function createGmailBounceAccess(
       }),
     );
   });
-  return { offer$, connect$, mount$ };
+  return { offer$, connect$, syncAccess$ };
 }

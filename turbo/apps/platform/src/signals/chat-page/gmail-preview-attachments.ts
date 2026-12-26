@@ -17,7 +17,7 @@ import {
   createTextPreviewComputedFromBlob,
   type TextPreviewComputed,
 } from "../text-preview.ts";
-import { onRef, resetSignal } from "../utils.ts";
+import { resetSignal } from "../utils.ts";
 
 interface Request {
   readonly messageId: string;
@@ -164,19 +164,13 @@ export function createGmailPreviewAttachments(mailDraftId: string) {
   const operation$ = computed((get) => {
     return get(attempt$)?.result ?? null;
   });
-  const mount$ = onRef(
-    command(({ set }, _element: HTMLDivElement, signal: AbortSignal) => {
-      signal.addEventListener(
-        "abort",
-        () => {
-          set(clear$);
-          set(attempt$, null);
-          set(resetLoad$);
-        },
-        { once: true },
-      );
-    }),
-  );
+  const release$ = command(({ get, set }) => {
+    if (get(attempt$)) {
+      set(resetLoad$);
+      set(clear$);
+      set(attempt$, null);
+    }
+  });
 
   const perform$ = command(
     async ({ set }, action: Request | Prompt, signal: AbortSignal) => {
@@ -214,7 +208,7 @@ export function createGmailPreviewAttachments(mailDraftId: string) {
   );
 
   return {
-    mount$,
+    release$,
     files$,
     previews$,
     attempt$: computed((get) => {

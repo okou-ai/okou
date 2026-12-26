@@ -221,7 +221,11 @@ import {
 import { embedMarkdownArtifacts$ } from "./markdown-artifacts.ts";
 import { createChatMediaGalleries } from "./chat-media-gallery.ts";
 import type { MarkdownCardRef } from "./markdown-card-ref.ts";
-import { embedMarkdownMailDrafts$ } from "./markdown-mail-drafts.ts";
+import {
+  createMailCardWindow,
+  embedMarkdownMailDrafts$,
+  type MailCardAccess,
+} from "./markdown-mail-drafts.ts";
 import { runOptionsFromModelProviderSelection } from "./model-selection-request.ts";
 import {
   cardSlotUrl,
@@ -1055,6 +1059,7 @@ interface EventTree extends EventBodyIdentity {
   readonly tree: Root | undefined;
   readonly previews?: readonly MarkdownHtmlPreviewSignals[];
   readonly previousTree?: Root;
+  readonly mailAccess?: readonly MailCardAccess[];
 }
 
 interface RichEventTreePlan {
@@ -1144,20 +1149,25 @@ function createEventTreeParser(registries: EventTreeRegistries) {
         chatActionContext.threadId,
         plan.eventId,
       );
-      set(embedMarkdownMailDrafts$, tree, mailDraftCardSignals, {
-        registry: mailDraftBatch,
-        sourceLinks: markdownMailDraftBatchLinks(
-          plan.treeSource,
-          plan.body.streaming && !/\s$/u.test(plan.body.content),
-        ),
-      });
+      const mailAccess = set(
+        embedMarkdownMailDrafts$,
+        tree,
+        mailDraftCardSignals,
+        {
+          registry: mailDraftBatch,
+          sourceLinks: markdownMailDraftBatchLinks(
+            plan.treeSource,
+            plan.body.streaming && !/\s$/u.test(plan.body.content),
+          ),
+        },
+      );
       embedImageLoadSignals(tree, (url) => {
         return set(imageLoads.register$, url);
       });
       if (plan.body.mediaGalleryEnabled) {
         set(embedGalleries$, tree, plan.eventId);
       }
-      return { tree, previews };
+      return { tree, previews, mailAccess };
     },
   );
 }
@@ -1196,6 +1206,7 @@ function pendingEventTree(
       ...body,
       tree: plainTree ?? undefined,
       previousTree: prior.tree ?? prior.previousTree,
+      mailAccess: prior.mailAccess,
       previews: prior.previews,
     };
   }
@@ -1313,11 +1324,15 @@ function planEventTreeUpdates(
   return { next, richPlans };
 }
 
+interface PreparedEventTree {
+  readonly plan: RichEventTreePlan;
+  readonly tree: Root;
+  readonly mailAccess?: readonly MailCardAccess[];
+  readonly previews: readonly MarkdownHtmlPreviewSignals[] | undefined;
+}
+
 function collectPendingRichEmbeds(
-  prepared: readonly {
-    readonly plan: RichEventTreePlan;
-    readonly tree: Root;
-  }[],
+  prepared: readonly PreparedEventTree[],
   registries: Pick<
     EventTreeRegistries,
     "chatActionContext" | "mermaidDiagrams" | "patchPreviews"
@@ -1356,6 +1371,8 @@ function collectPendingRichEmbeds(
 function createEventTreeSignals(registries: EventTreeRegistries) {
   const { chatActionContext } = registries;
 
+  const mailCards = createMailCardWindow();
+  const visibleEvents$ = state<readonly ChatEvent[]>([]);
   const internalEventTrees$ = state<ReadonlyMap<string, EventTree>>(new Map());
   const eventTrees$ = computed((get): ReadonlyMap<string, Root> => {
     const trees = new Map<string, Root>();
@@ -1377,11 +1394,7 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       await Promise.resolve();
       signal.throwIfAborted();
       const pending = get(internalEventTrees$);
-      const prepared: {
-        readonly plan: RichEventTreePlan;
-        readonly tree: Root;
-        readonly previews: readonly MarkdownHtmlPreviewSignals[] | undefined;
-      }[] = [];
+      const prepared: PreparedEventTree[] = [];
       for (const plan of richPlans) {
         const pendingEntry = pending.get(plan.eventId);
         if (
@@ -1413,7 +1426,7 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       }
       const latest = get(internalEventTrees$);
       let parsed: Map<string, EventTree> | undefined;
-      for (const { plan, tree, previews } of prepared) {
+      for (const { plan, tree, previews, mailAccess } of prepared) {
         const currentEntry = latest.get(plan.eventId);
         if (
           !currentEntry ||
@@ -1425,6 +1438,7 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
         parsed ??= new Map(latest);
         parsed.set(plan.eventId, {
           ...plan.body,
+          mailAccess,
           tree,
           previews,
         });
@@ -1449,6 +1463,7 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       signal: AbortSignal,
     ): Promise<void> => {
       signal.throwIfAborted();
+      set(visibleEvents$, events);
       const features = events.some(needsTreeFeatures)
         ? await get(featureSwitches$)
         : undefined;
@@ -1466,6 +1481,12 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       if (richPlans.length > 0) {
         await set(parseRichEventTrees$, richPlans, signal);
       }
+      signal.throwIfAborted();
+      // An older parse can finish after a scroll. Its trees are reusable,
+      // but only the current window may change which cards own requests.
+      if (get(visibleEvents$) === events) {
+        set(mailCards.sync$, events, get(internalEventTrees$));
+      }
       // Only prepared cards have registered signals. Start their subscriptions
       // under the panel owner, including re-entry with already cached trees.
       set(registries.threadConnectors.subscribe$, signal);
@@ -1482,6 +1503,7 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
 
   return {
     eventTrees$,
+    setupMailCards$: mailCards.setup$,
     ensureEventTrees$,
   };
 }
@@ -1659,7 +1681,7 @@ function createPagedEventResources({
   const patchPreviews = createPatchPreviewRegistry();
   const imageLoads = createImageLoadRegistry();
 
-  const { eventTrees$, ensureEventTrees$ } = createEventTreeSignals({
+  const trees = createEventTreeSignals({
     chatActionContext,
     gmailTriggers: createGmailTriggerRegistry(receipts$),
     gmailAttachments: createGmailAttachmentRegistry(
@@ -1690,10 +1712,13 @@ function createPagedEventResources({
   });
 
   const { userMessageDocuments$, ensureUserMessageDocuments$ } =
-    createUserMessageRenderDocumentSignals(artifactCardSignals, eventTrees$);
+    createUserMessageRenderDocumentSignals(
+      artifactCardSignals,
+      trees.eventTrees$,
+    );
   const eventRenderResources$ = computed((get): ChatEventRenderResources => {
     return {
-      trees: get(eventTrees$),
+      trees: get(trees.eventTrees$),
       userMessageDocuments: get(userMessageDocuments$),
     };
   });
@@ -1701,8 +1726,9 @@ function createPagedEventResources({
     artifactDetails,
     artifactCardSignals,
     eventRenderResources$,
+    setupMailCards$: trees.setupMailCards$,
     ensureUserMessageDocuments$,
-    ensureEventTrees$,
+    ensureEventTrees$: trees.ensureEventTrees$,
     publicSignals: {
       cardInputReceipts$: receipts$,
       cardArtifactDetails: artifactDetails,
@@ -1911,12 +1937,14 @@ function createChatEventPresentationLifecycle({
   chatEvents,
   eventChangeHandler,
   subscribeEstimates$,
+  setupMailCards$,
   syncVisibleEventTrees$,
   initialEventsReady$,
 }: {
   readonly chatEvents: ChatEventSignals;
   readonly eventChangeHandler: ChatEventChangeHandler;
   readonly subscribeEstimates$: Command<void, [AbortSignal]>;
+  readonly setupMailCards$: Command<void, [AbortSignal]>;
   readonly syncVisibleEventTrees$: Command<
     Promise<void>,
     [boolean, AbortSignal]
@@ -1932,6 +1960,7 @@ function createChatEventPresentationLifecycle({
         signal,
       );
       set(subscribeEstimates$, signal);
+      set(setupMailCards$, signal);
       await set(syncVisibleEventTrees$, false, signal);
       // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
       const result = await settle(set(chatEvents.setup$, signal), signal);
@@ -2074,6 +2103,7 @@ function createChatThreadMessagePipeline({
     chatEvents,
     eventChangeHandler: effects.eventChangeHandler,
     subscribeEstimates$: usage.subscribeEstimates$,
+    setupMailCards$: resources.setupMailCards$,
     syncVisibleEventTrees$: renderWindow.ensureVisibleEventTrees$,
     initialEventsReady$,
   });

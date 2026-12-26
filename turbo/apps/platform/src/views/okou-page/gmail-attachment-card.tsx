@@ -108,11 +108,10 @@ export function GmailAttachmentCard({
 }) {
   const { t } = useTranslation();
   const approval = useAttachmentApproval(signals);
-  const mount = useSet(signals.mount$);
   const { busy, done, submitted } = approval;
   return (
     <ChatCard className="flex w-full min-w-0 flex-col gap-3 p-4 text-left">
-      <div ref={mount} className="flex items-center gap-3">
+      <div className="flex items-center gap-3">
         <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border/50 bg-background">
           <ConnectorIcon icon={connectorCatalogIcon("gmail")} size={23} />
         </span>

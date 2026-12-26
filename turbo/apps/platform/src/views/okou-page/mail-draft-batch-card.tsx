@@ -29,7 +29,6 @@ export function MailDraftBatchCard({
   readonly signals: MailDraftBatchSignals;
   readonly children: ReactNode;
 }) {
-  const previewRef = useSet(useGet(signals.previewRef$));
   const summary = useLastLoadable(signals.cardSummary$);
   const cached = useGet(signals.cachedPreview$);
   const resolved = summary.state === "hasData" && summary.data !== null;
@@ -40,7 +39,6 @@ export function MailDraftBatchCard({
     (summary.state === "hasData" && summary.data === null);
   return (
     <div
-      ref={previewRef}
       data-testid={resolved ? "mail-draft-batch-card-shell" : undefined}
       className="flex h-[76px] w-full max-w-xl items-center"
     >

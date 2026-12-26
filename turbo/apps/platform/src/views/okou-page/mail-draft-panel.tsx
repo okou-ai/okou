@@ -1330,7 +1330,6 @@ function GmailPreviewAttachments({
 }) {
   const { t } = useTranslation();
   const page = useViewSignal();
-  const mount = useSet(signals.mount$);
   const listed = useGet(signals.files$);
   const previews = useGet(signals.previews$);
   const load = useSet(signals.load$);
@@ -1339,7 +1338,7 @@ function GmailPreviewAttachments({
   const listing = selected !== undefined && !selected.file;
   if (listed?.length === 0) {
     return (
-      <div ref={mount} role="status" className="text-sm text-muted-foreground">
+      <div role="status" className="text-sm text-muted-foreground">
         {t(($) => {
           return $.chat.mail.noAttachments;
         })}
@@ -1348,10 +1347,7 @@ function GmailPreviewAttachments({
   }
   const files = listed ?? initialFiles;
   return (
-    <div
-      ref={mount}
-      className="grid gap-2 border-t border-border/60 pt-3 text-sm"
-    >
+    <div className="grid gap-2 border-t border-border/60 pt-3 text-sm">
       <div className="flex flex-wrap items-center gap-2 empty:hidden">
         {files?.map((file) => {
           const { filename, partId } = file;
@@ -1439,7 +1435,6 @@ export function MailDraftDetails({
   readonly signals: MailDraftSignals;
 }) {
   const { t } = useTranslation();
-  const setAttachmentScopeRef = useSet(signals.setAttachmentScopeRef$);
   const attachmentPreviewsLoadable = useLoadable(signals.attachmentPreviews$);
   const attachmentPreviews =
     attachmentPreviewsLoadable.state === "hasData"
@@ -1456,7 +1451,7 @@ export function MailDraftDetails({
       return { attachment, url: undefined, text$: undefined };
     });
   return (
-    <div ref={setAttachmentScopeRef} className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       {compactHeader ?? (
         <div className="shrink-0 px-5 pt-5">
           <MailMessageHeader draft={draft} />

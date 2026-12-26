@@ -782,7 +782,7 @@ test("Models displays a full 5h ring at reset until a new report arrives", async
       subscriptionUsage: {
         fiveHour: {
           ...usageWindow(93, 18_000),
-          resetAt: "2026-03-21T19:31:00Z",
+          resetAt: "2026-03-21T14:31:00.050Z",
         },
         weekly,
       },
@@ -791,6 +791,9 @@ test("Models displays a full 5h ring at reset until a new report arrives", async
   context.mocks.ably.trigger("runModelsChanged");
   await row.findByText("93%");
   expect(row.queryByText("100%")).toBeNull();
+  mockNow(Date.parse(resetAt) + 50, context.signal);
+  await row.findByText("100%");
+  expect(row.getByText("74.9%")).toBeInTheDocument();
 });
 
 test("Models restores elapsed rings on load without overriding an exhausted week", async () => {

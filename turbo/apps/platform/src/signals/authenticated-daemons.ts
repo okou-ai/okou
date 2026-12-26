@@ -13,6 +13,7 @@ import {
 } from "./chat-page/chat-thread-event-sourcing.ts";
 import { refreshBuiltinTemplateCatalog$ } from "./external/builtin-template-catalog.ts";
 import {
+  invalidateProviderAccounts$,
   invalidateUserModels$,
   setupUserModelsRealtime$,
 } from "./external/user-models.ts";
@@ -59,6 +60,7 @@ const runAppRealtimeDaemons$ = command(
 
 const onSessionChanged$ = command(({ set }, change: SessionChange) => {
   set(invalidateUserModels$);
+  set(invalidateProviderAccounts$);
   set(refreshBuiltinTemplateCatalog$);
   if (change !== "initial") {
     set(releaseSessionTunnels$);

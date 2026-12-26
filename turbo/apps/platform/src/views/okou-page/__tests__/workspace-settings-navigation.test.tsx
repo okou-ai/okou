@@ -236,6 +236,27 @@ test.each(["account", "workspace"] as const)(
   },
 );
 
+test("Models replaces the open account table when the signed-in member changes", async () => {
+  const clerk = context.mocks.clerk();
+  let member = personalAccount("ChatGPT", 1);
+  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+    return respond(200, { subscriptions: [member] });
+  });
+  await setupPage({ context, path: "/?settings=model" });
+  const panel = within(await screen.findByRole("dialog", { name: "Settings" }));
+  await panel.findByText("member1@example.test");
+  member = personalAccount("ChatGPT", 2);
+  act(() => {
+    clerk.user(
+      { id: "next-member", fullName: "Next member" },
+      { token: "next-session" },
+    );
+    clerk.stateChanged();
+  });
+  await panel.findByText("member2@example.test");
+  expect(panel.queryByText("member1@example.test")).toBeNull();
+});
+
 test.each(["billing", "subscriptions"] as const)(
   "Reopening Models waits for the subscription even when %s settles first",
   async (first) => {

@@ -21,7 +21,7 @@ import {
   DEFAULT_IMAGE_MODEL,
   type ImageModel,
 } from "@okouai/core/image-model-catalog";
-import { command, computed, state } from "ccstate";
+import { command, computed, state, type Command } from "ccstate";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { accountRequests$, loadUserModels } from "./account-reads.ts";
@@ -30,10 +30,36 @@ import { authenticatedIdentity$, authenticatedSessionKey$ } from "../auth.ts";
 import { setAblyLoop$, setAblyPayloadLoop$ } from "../realtime.ts";
 
 const internalReloadUserModels$ = state(0);
-const internalRunModelsPushRevision$ = state(0);
+// Both a local subscription change and a runModelsChanged push invalidate
+// the same account data. Only an open Models section needs a new deadline.
+const accountRevision$ = state(0);
+export const personalModelProviderAccountRevision$ = computed((get) => {
+  return get(accountRevision$);
+});
+const accountsObserver$ = state<{
+  readonly refresh$: Command<void, [AbortSignal]>;
+  readonly signal: AbortSignal;
+} | null>(null);
+export const observeProviderAccounts$ = command(
+  ({ set }, refresh$: Command<void, [AbortSignal]>, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    set(accountsObserver$, { refresh$, signal });
+    signal.addEventListener(
+      "abort",
+      () => {
+        set(accountsObserver$, null);
+      },
+      { once: true },
+    );
+  },
+);
 
-export const runModelsPushRevision$ = computed((get) => {
-  return get(internalRunModelsPushRevision$);
+export const invalidateProviderAccounts$ = command(({ get, set }) => {
+  set(accountRevision$, get(accountRevision$) + 1);
+  const observer = get(accountsObserver$);
+  if (observer) {
+    set(observer.refresh$, observer.signal);
+  }
 });
 
 const refreshedUserModels$ = state<{
@@ -218,9 +244,7 @@ const handleUserPreferenceChanged$ = command(
 
 const handleRunModelsChanged$ = command(
   async ({ set }, signal: AbortSignal): Promise<boolean> => {
-    set(internalRunModelsPushRevision$, (value) => {
-      return value + 1;
-    });
+    set(invalidateProviderAccounts$);
     return await set(refreshUserModelsOnPush$, signal);
   },
 );

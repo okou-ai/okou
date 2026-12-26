@@ -13,7 +13,7 @@ export const setupMailDraftBatchPage$ = command(
     const signals = get(mailDraftBatchPageSignals$);
     let stored = null;
     if (signals) {
-      stored = await set(signals.preparePanel$, signal);
+      stored = await set(signals.preparePanel$, true, signal);
       signal.throwIfAborted();
     }
     set(
