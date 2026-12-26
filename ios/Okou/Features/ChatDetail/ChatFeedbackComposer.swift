@@ -110,9 +110,16 @@ struct ChatFeedbackComposer: View {
           contentHeight = $0
         }
       }
-      // The note follows its quote. Keep the editor visible when the keyboard shortens the sheet.
-      .defaultScrollAnchor(fitsAvailableHeight ? .bottom : nil)
       .frame(minHeight: minimumHeight, idealHeight: height, maxHeight: height)
+      // Focus can arrive before the keyboard shortens the sheet. Reveal the note again on
+      // resize, without observing the scroll offset or pulling a manual scroll back down.
+      .onScrollGeometryChange(for: CGFloat.self) { [fitsAvailableHeight] geometry in
+        guard fitsAvailableHeight else { return 0 }
+        return max(0, geometry.contentSize.height - geometry.containerSize.height)
+      } action: { _, overflow in
+        guard overflow > 0, let id = focusedBlock ?? appendID else { return }
+        scroll.scrollTo(id, anchor: .bottom)
+      }
       .onChange(of: presentation.draft.focusRequest) { _, id in
         guard let request = id else { return }
         let id = request.blockID
