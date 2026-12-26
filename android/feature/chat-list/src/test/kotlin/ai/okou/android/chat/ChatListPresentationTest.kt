@@ -446,4 +446,242 @@ internal class ChatListPresentationTest : ChatListTestFixture() {
             assertFalse(model.isUnread(CHAT_PERSONAL))
         }
     }
+
+    @Test
+    fun groupsByProjectIdIndexesOnceAndMatchesFirstGroupAcrossReorderedAndOmittedProjects() {
+        val projects = List(100) { confirmedProject(name = "Project $it", id = "project-$it") }
+        val unresolvedA1 = testConfirmedChat(id = "u-a1", projectId = "unresolved-a")
+        val unresolvedB1 = testConfirmedChat(id = "u-b1", projectId = "unresolved-b")
+        val unresolvedA2 = testConfirmedChat(id = "u-a2", projectId = "unresolved-a")
+        val ungrouped = testConfirmedChat(id = "ungrouped")
+        val displayedState =
+            ChatListUiState(
+                threads = listOf(unresolvedA1, unresolvedB1, unresolvedA2, ungrouped),
+                projectList = ProjectListUiState(rows = projects),
+            )
+        val currentState =
+            displayedState.copy(
+                threads =
+                    listOf(
+                        unresolvedA1.copy(archived = true),
+                        unresolvedB1,
+                        unresolvedA2,
+                        ungrouped,
+                    ),
+            )
+        val displayedGroups = chatListGroups(displayedState)
+        val currentGroups = chatListGroups(currentState)
+        // Removing unresolved-a's first row reverses unresolved-a and unresolved-b.
+        assertEquals(
+            listOf("unresolved-a", "unresolved-b"),
+            displayedGroups
+                .filter { it.project == null && it.projectId != null }
+                .map { it.projectId },
+        )
+        assertEquals(
+            listOf("unresolved-b", "unresolved-a"),
+            currentGroups
+                .filter { it.project == null && it.projectId != null }
+                .map { it.projectId },
+        )
+
+        var groupReads = 0
+        val countingCurrent =
+            object : AbstractList<ChatListGroup>() {
+                override val size = currentGroups.size
+
+                override fun get(index: Int): ChatListGroup {
+                    groupReads++
+                    return currentGroups[index]
+                }
+            }
+        val byProjectId = countingCurrent.groupsByProjectId()
+        assertEquals(currentGroups.size, groupReads)
+        for (group in displayedGroups) {
+            assertEquals(
+                currentGroups.firstOrNull { it.projectId == group.projectId },
+                byProjectId[group.projectId],
+            )
+        }
+
+        // Omitted last-child projects in Archived and Unread resolve to null.
+        val lastChild =
+            testConfirmedChat(id = "last-child", projectId = "project-0", archived = true)
+        val archivedDisplayed =
+            chatListGroups(
+                ChatListUiState(
+                    threads = listOf(lastChild),
+                    projectList = ProjectListUiState(rows = projects),
+                    filter = Filter.Archived,
+                ),
+            )
+        val archivedCurrent =
+            chatListGroups(
+                ChatListUiState(
+                    threads = listOf(lastChild.copy(archived = false)),
+                    projectList = ProjectListUiState(rows = projects),
+                    filter = Filter.Archived,
+                ),
+            )
+        assertNull(archivedCurrent.groupsByProjectId()[archivedDisplayed.first().projectId])
+
+        val unreadDisplayed =
+            chatListGroups(
+                ChatListUiState(
+                    threads = listOf(lastChild.copy(archived = false)),
+                    projectList = ProjectListUiState(rows = projects),
+                    indicators =
+                        Indicators(
+                            mapOf(lastChild.id to IndicatorsThreadsValue.UNREAD),
+                            mapOf(lastChild.id to CHAT_DATE),
+                        ),
+                    filter = Filter.Unread,
+                ),
+            )
+        val unreadCurrent =
+            chatListGroups(
+                ChatListUiState(
+                    threads = listOf(lastChild.copy(archived = false)),
+                    projectList = ProjectListUiState(rows = projects),
+                    indicators = Indicators(emptyMap(), emptyMap()),
+                    filter = Filter.Unread,
+                ),
+            )
+        assertNull(unreadCurrent.groupsByProjectId()[unreadDisplayed.first().projectId])
+
+        // Duplicate keys keep the first matching group, matching firstOrNull.
+        val first = ChatListGroup(projects[0], emptyList())
+        val duplicate = ChatListGroup(projects[0], listOf(lastChild))
+        assertSame(first, listOf(first, duplicate).groupsByProjectId()[projects[0].id])
+    }
+
+    @Test
+    fun actionRowIndexSkipsOrdinaryScansAndPreservesPinnedNeighborsAtLargeScale() {
+        val total = 18_000
+        val allThreads =
+            List(total) { i ->
+                testConfirmedChat(
+                    id = "chat-$i",
+                    title = "Chat $i",
+                    pinnedAt = if (i < 3) CHAT_DATE else null,
+                    pinOrder = if (i < 3) "a$i" else null,
+                )
+            }
+        val displayedGroup = ChatListGroup(null, allThreads)
+        val afterOrdinaryExit = allThreads.dropLast(1)
+        var rowReads = 0
+        val countingAfterOrdinary =
+            object : AbstractList<ConfirmedChat>() {
+                override val size = afterOrdinaryExit.size
+
+                override fun get(index: Int): ConfirmedChat {
+                    rowReads++
+                    return afterOrdinaryExit[index]
+                }
+            }
+        val actionGroup = ChatListGroup(null, countingAfterOrdinary)
+        val state =
+            ChatListUiState(
+                threads = afterOrdinaryExit,
+                confirmedAt = 100L,
+                source = ChatListSource.Network,
+                projectList = ProjectListUiState(source = ChatListSource.Network),
+            )
+
+        // Evaluating ordinary rows near the bottom reads zero entries from actionGroup.threads.
+        for (i in (total - 11) until (total - 1)) {
+            val thread = allThreads[i]
+            val index = actionGroup.actionRowIndex(displayedGroup, thread, i)
+            assertEquals(-1, index)
+            val actions = state.rowActions(thread, actionGroup, index)
+            assertEquals(state.rowActions(thread, actionGroup, i), actions)
+            assertTrue(ChatRowAction.Pin in actions)
+        }
+        assertEquals(0, rowReads)
+
+        // Pinned rows hit their unchanged index in one read each during an ordinary exit.
+        for (i in 0 until 3) {
+            val index = actionGroup.actionRowIndex(displayedGroup, allThreads[i], i)
+            assertEquals(i, index)
+        }
+        assertEquals(3, rowReads)
+        assertFalse(ChatRowAction.MovePinUp in state.rowActions(allThreads[0], actionGroup, 0))
+        assertTrue(ChatRowAction.MovePinDown in state.rowActions(allThreads[0], actionGroup, 0))
+        assertTrue(ChatRowAction.MovePinUp in state.rowActions(allThreads[1], actionGroup, 1))
+        assertTrue(ChatRowAction.MovePinDown in state.rowActions(allThreads[1], actionGroup, 1))
+        assertTrue(ChatRowAction.MovePinUp in state.rowActions(allThreads[2], actionGroup, 2))
+        assertFalse(ChatRowAction.MovePinDown in state.rowActions(allThreads[2], actionGroup, 2))
+
+        // Steady state (same group reference) performs zero reads for pinned and ordinary rows.
+        var steadyReads = 0
+        val steadyGroup =
+            ChatListGroup(
+                null,
+                object : AbstractList<ConfirmedChat>() {
+                    override val size = allThreads.size
+
+                    override fun get(index: Int): ConfirmedChat {
+                        steadyReads++
+                        return allThreads[index]
+                    }
+                },
+            )
+        assertEquals(1, steadyGroup.actionRowIndex(steadyGroup, allThreads[1], 1))
+        assertEquals(-1, steadyGroup.actionRowIndex(steadyGroup, allThreads[total - 1], total - 1))
+        assertEquals(0, steadyReads)
+
+        // Single and overlapping pinned exits resolve surviving pins with bounded backward checks.
+        val afterFirstPinExit = allThreads.drop(1)
+        var pinExitReads = 0
+        val afterFirstPinGroup =
+            ChatListGroup(
+                null,
+                object : AbstractList<ConfirmedChat>() {
+                    override val size = afterFirstPinExit.size
+
+                    override fun get(index: Int): ConfirmedChat {
+                        pinExitReads++
+                        return afterFirstPinExit[index]
+                    }
+                },
+            )
+        val pin1Index = afterFirstPinGroup.actionRowIndex(displayedGroup, allThreads[1], 1)
+        val pin2Index = afterFirstPinGroup.actionRowIndex(displayedGroup, allThreads[2], 2)
+        assertEquals(0, pin1Index)
+        assertEquals(1, pin2Index)
+        assertEquals(4, pinExitReads)
+        val pin1Actions = state.rowActions(allThreads[1], afterFirstPinGroup, pin1Index)
+        assertFalse(ChatRowAction.MovePinUp in pin1Actions)
+        assertTrue(ChatRowAction.MovePinDown in pin1Actions)
+        val pin2Actions = state.rowActions(allThreads[2], afterFirstPinGroup, pin2Index)
+        assertTrue(ChatRowAction.MovePinUp in pin2Actions)
+        assertFalse(ChatRowAction.MovePinDown in pin2Actions)
+
+        val afterTwoPinsExit = allThreads.drop(2)
+        var overlapReads = 0
+        val afterTwoPinsGroup =
+            ChatListGroup(
+                null,
+                object : AbstractList<ConfirmedChat>() {
+                    override val size = afterTwoPinsExit.size
+
+                    override fun get(index: Int): ConfirmedChat {
+                        overlapReads++
+                        return afterTwoPinsExit[index]
+                    }
+                },
+            )
+        val pin2AfterOverlap = afterTwoPinsGroup.actionRowIndex(displayedGroup, allThreads[2], 2)
+        assertEquals(0, pin2AfterOverlap)
+        assertEquals(3, overlapReads)
+        val soloPinActions = state.rowActions(allThreads[2], afterTwoPinsGroup, pin2AfterOverlap)
+        assertTrue(ChatRowAction.Unpin in soloPinActions)
+        assertAllFalse(
+            ChatRowAction.MovePinUp in soloPinActions,
+            ChatRowAction.MovePinDown in soloPinActions,
+        )
+
+        val missingGroup: ChatListGroup? = null
+        assertEquals(-1, missingGroup.actionRowIndex(displayedGroup, allThreads[0], 0))
+    }
 }

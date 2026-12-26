@@ -8,12 +8,14 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.*
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import kotlinx.coroutines.Dispatchers
 import org.junit.*
@@ -173,6 +175,228 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
         assertDisplayed("Manage chat")
         compose.runOnIdle { uiState.value = uiState.value.copy(activePinOrderLocks = emptyMap()) }
         assertDisplayed("Pin chat", "Manage chat")
+    }
+
+    @Test
+    fun deepSwipeExitsWithManyProjectsPreserveRowActionsOverlapAndRollback() {
+        val projects = List(40) { confirmedProject(name = "Project $it", id = "project-$it") }
+        val inboxThreads =
+            List(60) { i ->
+                testConfirmedChat(
+                    id = "inbox-$i",
+                    title = "Inbox $i",
+                    pinnedAt = if (i < 3) CHAT_DATE else null,
+                    pinOrder = if (i < 3) "a$i" else null,
+                )
+            }
+        val uiState =
+            mutableStateOf(
+                ChatListUiState(
+                    threads = inboxThreads,
+                    listPhase = ChatReadPhase.Ready,
+                    confirmedAt = 100L,
+                    source = ChatListSource.Network,
+                    projectList =
+                        ProjectListUiState(
+                            rows = projects,
+                            phase = ChatReadPhase.Ready,
+                            source = ChatListSource.Network,
+                        ),
+                    indicators = Indicators(emptyMap(), emptyMap()),
+                ),
+            )
+        setChatListScreen(uiState) { id, action ->
+            when (action) {
+                ChatRowAction.Archive,
+                ChatRowAction.Unarchive -> {
+                    val archived = action == ChatRowAction.Archive
+                    uiState.value =
+                        uiState.value.copy(
+                            threads =
+                                uiState.value.threads.map {
+                                    if (it.id == id) it.copy(archived = archived) else it
+                                },
+                        )
+                    true
+                }
+                ChatRowAction.MarkRead -> {
+                    val current = uiState.value.indicators ?: Indicators(emptyMap(), emptyMap())
+                    uiState.value =
+                        uiState.value.copy(
+                            indicators =
+                                current.copy(
+                                    threads = current.threads - id,
+                                    unreadAt = current.unreadAt - id,
+                                ),
+                        )
+                    true
+                }
+                else -> false
+            }
+        }
+
+        // Deep Inbox archive with overlapping second swipe and rollback.
+        tag("chat_list").performScrollToKey("inbox-59")
+        compose.runWithManualClock {
+            swipeRow("inbox-59", fromStart = false)
+            nextFrameAndSettle()
+            advanceAndSettle(48)
+            tag("chat_inbox-59").assertDoesNotExist()
+            tag("chat_inbox-58").assertIsDisplayed()
+
+            swipeRow("inbox-58", fromStart = false, durationMillis = 48L)
+            nextFrameAndSettle()
+            advanceAndSettle(32)
+            tag("chat_inbox-59").assertDoesNotExist()
+            tag("chat_inbox-58").assertDoesNotExist()
+
+            tag("chat_inbox-57").performSemanticsAction(SemanticsActions.OnLongClick)
+            nextFrameAndSettle()
+            assertDisplayed("Pin chat")
+
+            onIdle {
+                uiState.value =
+                    uiState.value.copy(
+                        threads =
+                            uiState.value.threads.map {
+                                if (it.id == "inbox-58") it.copy(archived = false) else it
+                            },
+                    )
+            }
+            advanceAndSettle(350)
+            tag("chat_inbox-59").assertDoesNotExist()
+            tag("chat_inbox-58").assertIsDisplayed()
+            assertDisplayed("Pin chat")
+        }
+
+        // Deep Archived restore exit and rollback.
+        val archivedProjects = projects.map { it.copy(archived = true) }
+        val archivedThreads =
+            List(60) { i ->
+                testConfirmedChat(id = "archived-$i", title = "Archived $i", archived = true)
+            }
+        updateAndSettle {
+            uiState.value =
+                uiState.value.copy(
+                    threads = archivedThreads,
+                    filter = ChatListFilter.Archived,
+                    projectList = uiState.value.projectList.copy(rows = archivedProjects),
+                )
+        }
+        tag("chat_list").performScrollToKey("archived-59")
+        compose.runWithManualClock {
+            swipeRow("archived-59", fromStart = false)
+            nextFrameAndSettle()
+            advanceAndSettle(48)
+            tag("chat_archived-59").assertDoesNotExist()
+            tag("chat_archived-58").performSemanticsAction(SemanticsActions.OnLongClick)
+            nextFrameAndSettle()
+            assertDisplayed("Pin chat", "Unarchive chat")
+
+            onIdle {
+                uiState.value =
+                    uiState.value.copy(
+                        threads =
+                            uiState.value.threads.map {
+                                if (it.id == "archived-59") it.copy(archived = true) else it
+                            },
+                    )
+            }
+            advanceAndSettle(350)
+            tag("chat_archived-59").assertIsDisplayed()
+        }
+
+        // Deep Unread mark-read exit and rollback with folded unread projects above.
+        val unreadProjectThreads =
+            projects.mapIndexed { i, project ->
+                testConfirmedChat(id = "unread-p-$i", title = "Unread P $i", projectId = project.id)
+            }
+        val unreadThreads =
+            unreadProjectThreads +
+                List(60) { i -> testConfirmedChat(id = "unread-$i", title = "Unread $i") }
+        val unreadIndicators =
+            Indicators(
+                threads = unreadThreads.associate { it.id to IndicatorValue.UNREAD },
+                unreadAt = unreadThreads.associate { it.id to CHAT_DATE },
+            )
+        updateAndSettle {
+            uiState.value =
+                uiState.value.copy(
+                    threads = unreadThreads,
+                    filter = ChatListFilter.Unread,
+                    projectList = uiState.value.projectList.copy(rows = projects),
+                    indicators = unreadIndicators,
+                )
+        }
+        tag("chat_list").performScrollToKey("unread-59")
+        compose.runWithManualClock {
+            swipeRow("unread-59", fromStart = true)
+            nextFrameAndSettle()
+            advanceAndSettle(48)
+            tag("chat_unread-59").assertDoesNotExist()
+            tag("chat_unread-58").performSemanticsAction(SemanticsActions.OnLongClick)
+            nextFrameAndSettle()
+            assertDisplayed("Pin chat", "Mark as read")
+
+            onIdle { uiState.value = uiState.value.copy(indicators = unreadIndicators) }
+            advanceAndSettle(350)
+            tag("chat_unread-59").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun pinnedExitUpdatesNeighborReorderActionsDuringExitAndAfterRollback() {
+        val threads =
+            listOf(
+                testConfirmedChat("pin-0", "Pin 0", pinnedAt = CHAT_DATE, pinOrder = "a0"),
+                testConfirmedChat("pin-1", "Pin 1", pinnedAt = CHAT_DATE, pinOrder = "a1"),
+                testConfirmedChat("pin-2", "Pin 2", pinnedAt = CHAT_DATE, pinOrder = "a2"),
+                testConfirmedChat(id = "ord-0", title = "Ordinary 0"),
+            )
+        val uiState =
+            mutableStateOf(
+                ChatListUiState(
+                    threads = threads,
+                    listPhase = ChatReadPhase.Ready,
+                    confirmedAt = 100L,
+                    source = ChatListSource.Network,
+                    projectList =
+                        ProjectListUiState(
+                            phase = ChatReadPhase.Ready,
+                            source = ChatListSource.Network,
+                        ),
+                    indicators = Indicators(emptyMap(), emptyMap()),
+                ),
+            )
+        setChatListScreen(uiState) { id, action ->
+            if (action != ChatRowAction.Archive) return@setChatListScreen false
+            uiState.value =
+                uiState.value.copy(
+                    threads =
+                        uiState.value.threads.map {
+                            if (it.id == id) it.copy(archived = true) else it
+                        },
+                )
+            true
+        }
+
+        compose.runWithManualClock {
+            swipeRow("pin-0", fromStart = false)
+            nextFrameAndSettle()
+            advanceAndSettle(48)
+            tag("chat_pin-0").assertDoesNotExist()
+
+            tag("chat_pin-1").performSemanticsAction(SemanticsActions.OnLongClick)
+            nextFrameAndSettle()
+            assertDisplayed("Unpin chat", "Move down")
+            assertMissing("Move up")
+
+            // Rolling back pin-0 mid-exit restores Move up in pin-1's open menu.
+            onIdle { uiState.value = uiState.value.copy(threads = threads) }
+            advanceAndSettle(350)
+            tag("chat_pin-0").assertIsDisplayed()
+            assertDisplayed("Unpin chat", "Move up", "Move down")
+        }
     }
 
     @Test
@@ -366,6 +590,57 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
             assertMissing("Rename project")
         } finally {
             store.clear()
+        }
+    }
+
+    private fun setChatListScreen(
+        uiState: State<ChatListUiState>,
+        performRowAction: (String, ChatRowAction) -> Boolean,
+    ) {
+        compose.setOkouContent {
+            ChatListScreen(
+                state = uiState.value,
+                draftIds = remember { mutableStateOf(emptySet()) },
+                open = {},
+                provisionalChats = emptyList(),
+                openProvisional = {},
+                performRowAction = performRowAction,
+                moveFocus = null,
+                onMoveFocusFinished = {},
+                manageChat = { _, _ -> },
+                renameProject = { _, _ -> },
+                setProjectArchived = { _, _ -> false },
+                stepProject = { _, _ -> false },
+                renameFocus = null,
+                onRenameFocusFinished = {},
+                requestDeleteProject = {},
+                confirmingProjectDelete = null,
+                projectExpansion = null,
+                listState = rememberLazyListState(),
+                undoReturnFocus = remember { DirectoryReturnFocus() },
+                newChat = {},
+                selectFilter = {},
+                selectedChatId = null,
+                wide = false,
+                newChatEnabled = true,
+                chatActionsEnabled = true,
+                cachedRowsOpen = false,
+                startupPending = false,
+                startupRecovery = null,
+                ground = { Color.White },
+                forYou = null,
+                feedback = {},
+            )
+        }
+    }
+
+    private fun swipeRow(threadId: String, fromStart: Boolean, durationMillis: Long = 200L) {
+        tag("chat_$threadId").performTouchInput {
+            val direction = if (fromStart) 1f else -1f
+            val edge = if (fromStart) centerLeft else centerRight
+            val start = edge + Offset(8.dp.toPx() * direction, 0f)
+            val end = start + Offset(width * 0.85f * direction, 0f)
+            swipe(start, end, durationMillis = durationMillis)
         }
     }
 

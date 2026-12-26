@@ -382,6 +382,11 @@ fun ChatListScreen(
             else -> false
         }
 
+    val hasLeavingSwipe = swipes.values.any { it.leavesFilter }
+    val currentGroupsByProjectId =
+        remember(currentGroups, hasLeavingSwipe) {
+            if (hasLeavingSwipe) currentGroups.groupsByProjectId() else null
+        }
     var retained = swipes
     var exiting = swipes
     var hasReturningSwipe = false
@@ -390,7 +395,7 @@ fun ChatListScreen(
         val projectId = swipe.thread.projectId
         val projectGroup =
             if (swipe.leavesFilter && projectId != null)
-                currentGroups.firstOrNull { it.project?.id == projectId }
+                currentGroupsByProjectId?.get(projectId)?.takeIf { it.project != null }
             else null
         // Archived includes every child if sync archives the Project during a restore.
         val canExit = swipe.leavesFilter && projectGroup?.project?.archived != true
@@ -881,9 +886,6 @@ fun ChatListScreen(
                         }
                     }
                     val group = section.group
-                    val actionGroup =
-                        if (groups === currentGroups) group
-                        else currentGroups.firstOrNull { it.projectId == group.projectId }
                     val project = group.project
                     val pending = section.provisionalChats
                     val overlap = overlaps[group.projectId].orEmpty()
@@ -1032,6 +1034,9 @@ fun ChatListScreen(
                         }
                     }
                     if (!section.collapsed) {
+                        val actionGroup =
+                            if (groups === currentGroups) group
+                            else currentGroupsByProjectId?.get(group.projectId)
                         val firstPending = section.pinTail + 1
                         fun confirmedIndex(index: Int) =
                             if (index < firstPending) index else index - pending.size
@@ -1105,14 +1110,13 @@ fun ChatListScreen(
                                         thread
                                             ?.takeIf { chatActionsEnabled && activeSwipe == null }
                                             ?.let {
-                                                val indexInActionGroup =
-                                                    if (actionGroup === group) threadIndex
-                                                    else actionGroup?.threads?.indexOf(it) ?: -1
-                                                state.rowActions(
-                                                    it,
-                                                    actionGroup,
-                                                    indexInActionGroup,
-                                                )
+                                                val actionIndex =
+                                                    actionGroup.actionRowIndex(
+                                                        group,
+                                                        it,
+                                                        threadIndex,
+                                                    )
+                                                state.rowActions(it, actionGroup, actionIndex)
                                             }
                                             .orEmpty(),
                                     pendingAction = state.pendingRowActions[id],
