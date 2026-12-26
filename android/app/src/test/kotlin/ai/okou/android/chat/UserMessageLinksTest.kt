@@ -154,6 +154,34 @@ internal class UserMessageLinksTest : ActivityComposeFixture() {
     }
 
     @Test
+    fun reenteringTheRowKeepsOnlyTheExternalLookalikeClickable() {
+        val path = "/browser/actions/invalid"
+        val web = "https://example.org$path"
+        val sentence = "https://app.okou.ai$path <$web>"
+        val entry = message("""{"type":"text","text":"$sentence"}""")
+        val visible = mutableStateOf(true)
+        compose.setOkouContent {
+            if (visible.value) ConversationMessageRow(entry, userActions = actions)
+        }
+
+        fun openOnlyLink() {
+            val node = unmergedText(sentence).fetchSemanticsNode()
+            val body = node.config[SemanticsProperties.Text].first()
+            val range = body.getLinkAnnotations(0, body.length).single()
+            assertEquals(web, body.text.substring(range.start, range.end))
+            compose.runOnIdle {
+                checkNotNull(range.item.linkInteractionListener).onClick(range.item)
+            }
+        }
+        openOnlyLink()
+        compose.runOnIdle { visible.value = false }
+        unmergedText(sentence).assertDoesNotExist()
+        compose.runOnIdle { visible.value = true }
+        openOnlyLink()
+        assertEquals(listOf(conversationLink(web), conversationLink(web)), opened)
+    }
+
+    @Test
     fun allowsComputerLinkGatesOnlyFreshConfirmedDirectoriesAndUnavailableFailure() {
         val clock = TestTimeSource()
         val device =

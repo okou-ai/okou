@@ -101,8 +101,22 @@ fun conversationLink(
                     webOrigin.toHttpUrlOrNull() ?: TrustedPlatformUrls.defaultWebOrigin.toHttpUrl()
                 } else null,
         ) ?: return null
+    val trusted =
+        relative || TrustedPlatformUrls.isTrustedPlatformOrigin(parsed.url, webOrigin, apiOrigin)
+    return conversationLink(parsed, trusted)
+}
+
+fun conversationLink(destination: PlatformUrlCandidate): ConversationLink? {
+    val parsed =
+        destination.parsed
+            ?: return parseMailtoUri(destination.value)?.let { ConversationLink.Mail(it) }
+    if (parsed.relative && !TrustedPlatformUrls.isTrustedPlatformRelativePath(destination.value))
+        return null
+    return conversationLink(parsed, destination.trustedOrigin)
+}
+
+private fun conversationLink(parsed: ParsedHttpUrl, trusted: Boolean): ConversationLink? {
     val url = parsed.url
-    val trusted = relative || TrustedPlatformUrls.isTrustedPlatformOrigin(url, webOrigin, apiOrigin)
     if (trusted && isRetiredRemoteAuthorizationUrl(url)) return null
     val threadId =
         chatThreadPath.matchEntire(parsed.rawPath)?.groupValues?.get(1)?.takeIf(::isChatId)

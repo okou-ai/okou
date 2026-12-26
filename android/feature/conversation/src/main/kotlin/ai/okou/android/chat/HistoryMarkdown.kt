@@ -111,8 +111,8 @@ private fun conversationParseHooks(
         classifyAction = { destination, inTable, link ->
             val matched =
                 blockText?.let { replyExternalAction?.match(it, destination, link) }
-                    ?: classifyBuiltInConversationActionUrl(destination, actionContext)
-                    ?: externalActions?.classifyUrl(destination, actionContext)
+                    ?: PlatformUrlCandidate(destination)
+                        .classifyAction(actionContext, externalActions)
             matched?.takeIf { !inTable || it is ConversationActionBlock.Unavailable }
         },
         standaloneParagraphAction =

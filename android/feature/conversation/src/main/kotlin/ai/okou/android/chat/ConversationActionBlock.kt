@@ -48,19 +48,23 @@ private val artifactHintRegex =
 internal fun mayContainArtifactCandidate(source: String): Boolean =
     artifactHintRegex.containsMatchIn(source)
 
+internal fun PlatformUrlCandidate.classifyAction(
+    context: ConversationActionContext,
+    externalActions: ConversationExternalActions?,
+): ConversationActionBlock? =
+    classifyBuiltInConversationActionUrl(this, context)
+        ?: externalActions?.classifyUrl(this, context)
+
 /**
  * Classifies built-in conversation actions (questions/forms and options) and keeps malformed or
  * mismatched built-in action links inert as [ConversationActionBlock.Unavailable].
  */
 fun classifyBuiltInConversationActionUrl(
-    value: String,
-    context: ConversationActionContext?,
-    webOrigin: String = TrustedPlatformUrls.defaultWebOrigin,
-    apiOrigin: String = TrustedPlatformUrls.defaultApiOrigin,
+    destination: PlatformUrlCandidate,
+    context: ConversationActionContext,
 ): ConversationActionBlock? {
-    if (context == null) return null
-    val url =
-        TrustedPlatformUrls.parseTrustedPlatformUrl(value, webOrigin, apiOrigin) ?: return null
+    val url = destination.trustedUrl ?: return null
+    val value = destination.value
     val path = url.encodedPath
     val invalid = ConversationActionBlock.Unavailable(value)
     if (path.startsWith(ElicitationPath)) {

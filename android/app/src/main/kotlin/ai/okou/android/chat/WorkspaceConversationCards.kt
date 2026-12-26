@@ -66,9 +66,9 @@ internal data class WorkspaceExternalActions(
     }
 
     override fun classifyUrl(
-        value: String,
+        destination: PlatformUrlCandidate,
         context: ConversationActionContext,
-    ): ConversationActionBlock? = classifyExternalConversationActionUrl(value, context)
+    ): ConversationActionBlock? = classifyExternalConversationActionUrl(destination, context)
 
     override fun classifyStandaloneUrl(value: String): ConversationActionBlock.External? =
         classifyStandaloneConversationAction(value)
