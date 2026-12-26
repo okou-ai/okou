@@ -41,11 +41,14 @@ internal object GmailTriggerFixture {
         accounts: String = """{"id":"$inbox","email":"work@example.org","action":"use"}""",
         created: Boolean = false,
         source: String = url,
+        mailbox: String? = null,
         config: String =
             """{"provider":"gmail","event":"new_message","match":{"subject":{"contains":"Invoice"}}}""",
-    ) =
-        """{"sourceUrl":"$source","workflowName":"Track invoices","eventConfig":$config,"mailboxes":[$accounts],"created":$created}"""
+    ): MockResponse {
+        val watched = mailbox?.let { ""","mailbox":"$it"""" }.orEmpty()
+        return """{"sourceUrl":"$source","workflowName":"Track invoices","eventConfig":$config$watched,"mailboxes":[$accounts],"created":$created}"""
             .toJsonResponse()
+    }
 }
 
 internal class GmailTriggerModelTest {
@@ -321,6 +324,107 @@ internal class GmailTriggerModelTest {
             }
         }
 
+    @Test
+    fun resumesCreatedMultiMailboxTriggerAfterUncertainConfirmAndReopen() =
+        withMockApiTransport { server, transport ->
+            val accounts =
+                """{"id":"$connection","email":"home@example.org","action":"use"},{"id":"$inbox","email":"work@example.org","action":"use"}"""
+            val cases = listOf(connection to "home@example.org", inbox to "work@example.org")
+            for ((chosen, watched) in cases) {
+                history.value = ConversationUiState(thread = testConfirmedChat(thread))
+                composer.writes.clear()
+                accepted.clear()
+                runTest {
+                    val model = model(transport)
+                    server.enqueue(review(accounts))
+                    server.enqueue(GmailTriggerFixture.rejection(503, "UNAVAILABLE"))
+                    val ready = model.load()
+                    val choice = ready.proposal.mailboxes.first { it.id == chosen }
+                    model.select(card, choice)
+                    val selected = model.current(card) as GmailTriggerState.Review
+                    model.approve(card, selected, prompt)
+                    assertEquals(Unavailable.Unconfirmed, model.awaitFailure())
+                    assertTrue(composer.writes.isEmpty())
+
+                    server.enqueue(review(accounts, created = true, mailbox = watched))
+                    model.check(card)
+                    val recovered = model.awaitCreated(FollowupState.Idle)
+                    assertEquals(watched, recovered.proposal?.mailbox)
+                    assertTrue(composer.writes.isEmpty())
+
+                    model.clear()
+                    server.enqueue(review(accounts, created = true, mailbox = watched))
+                    model.activate(card)
+                    val reopened = model.awaitCreated(FollowupState.Idle)
+                    assertEquals(watched, reopened.proposal?.mailbox)
+                    assertTrue(composer.writes.isEmpty())
+
+                    model.continueChat(card, prompt)
+                    model.awaitCreated(FollowupState.Sent)
+                    assertEquals(listOf(id), composer.writes.map { it.clientEventId })
+                    assertEquals(listOf(thread), accepted)
+
+                    history.value = historyWithInput(thread, id)
+                    model.clear()
+                    model.deactivate(card)
+                    model.activate(card)
+                    model.awaitCreated(FollowupState.Sent)
+                    model.continueChat(card, prompt)
+                    model.check(card)
+                    assertEquals(listOf(id), composer.writes.map { it.clientEventId })
+                    val methods = List(4) { server.requireRequest().method }
+                    assertEquals(listOf("GET", "POST", "GET", "GET"), methods)
+                }
+            }
+            assertEquals(8, server.requestCount)
+        }
+
+    @Test
+    fun preservesSourceUrlMailboxIdentityAndPendingSelectionValidation() =
+        withMockApiTransport { server, transport ->
+            runTest {
+                val model = model(transport)
+                val accounts =
+                    """{"id":"$connection","email":"home@example.org","action":"use"},{"id":"$inbox","email":"work@example.org","action":"use"}"""
+                val invalidReviews =
+                    listOf(
+                        review(accounts, created = false, mailbox = "work@example.org"),
+                        review(accounts = "", created = false, mailbox = "   "),
+                        review(
+                            accounts,
+                            created = true,
+                            source = "$url&other=1",
+                            mailbox = "work@example.org",
+                        ),
+                        review(accounts, created = true, mailbox = "   "),
+                        review(
+                            """{"id":"not-a-uuid","email":"home@example.org","action":"use"},{"id":"$inbox","email":"work@example.org","action":"use"}""",
+                            created = true,
+                            mailbox = "work@example.org",
+                        ),
+                        review(
+                            """{"id":"$connection","email":" ","action":"use"},{"id":"$inbox","email":"work@example.org","action":"use"}""",
+                            created = true,
+                            mailbox = "work@example.org",
+                        ),
+                    )
+                for (invalid in invalidReviews) {
+                    server.enqueue(invalid)
+                    model.check(card)
+                    assertEquals(Unavailable.CheckFailed, model.awaitFailure())
+                    assertEquals("GET", server.requireRequest().method)
+                }
+
+                server.enqueue(review(created = false, mailbox = "WORK@example.org"))
+                val scoped = model.load()
+                assertEquals("WORK@example.org", scoped.proposal.mailbox)
+                assertEquals(inbox, scoped.selected?.id)
+                assertEquals("GET", server.requireRequest().method)
+                assertEquals(invalidReviews.size + 1, server.requestCount)
+                assertTrue(composer.writes.isEmpty())
+            }
+        }
+
     private suspend fun GmailTriggerModel.awaitFailure() =
         observe(card).filterIsInstance<Unavailable>().first()
 
@@ -335,7 +439,8 @@ internal class GmailTriggerModelTest {
         return observe(card).filterIsInstance<GmailTriggerState.Review>().first()
     }
 
-    private suspend fun GmailTriggerModel.awaitCreated(followup: FollowupState) {
-        observe(card).first { it is GmailTriggerState.Created && it.followup == followup }
-    }
+    private suspend fun GmailTriggerModel.awaitCreated(followup: FollowupState) =
+        observe(card).filterIsInstance<GmailTriggerState.Created>().first { state ->
+            state.followup == followup
+        }
 }

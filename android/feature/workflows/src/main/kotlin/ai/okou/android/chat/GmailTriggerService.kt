@@ -14,7 +14,7 @@ class GmailTriggerProposal internal constructor(internal val review: GmailTrigge
     val workflowName
         get() = review.workflowName
 
-    val requiredEmail
+    val mailbox
         get() = review.mailbox
 
     val mailboxes =
@@ -41,13 +41,15 @@ class GmailTriggerService(private val transport: ApiTransport) {
 
     suspend fun review(card: GmailTriggerRequest): GmailTriggerProposal {
         val review = transport.read(api) { reviewGmailTrigger(it, card.threadId, card.eventId) }
+        val requiredMailbox = if (review.created) null else review.mailbox
         if (
             review.sourceUrl != card.sourceUrl ||
+                review.mailbox?.isBlank() == true ||
                 review.mailboxes.any {
                     !isStrictUuid(it.id) ||
                         it.email.isBlank() ||
-                        (review.mailbox != null &&
-                            !it.email.equals(review.mailbox, ignoreCase = true))
+                        (requiredMailbox != null &&
+                            !it.email.equals(requiredMailbox, ignoreCase = true))
                 }
         )
             throw ApiFailure.IncompatibleResponse()

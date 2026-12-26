@@ -199,4 +199,48 @@ internal class GmailTriggerCardTest : ActivityComposeFixture() {
             assertEquals(1, server.requestCount)
             assertEquals(id, composer.writes.single().clientEventId)
         }
+
+    @Test
+    fun resumesCreatedMultiMailboxCardAfterUncertainConfirmation() =
+        withMockApiTransport { server, transport ->
+            val accounts =
+                """{"id":"$inbox","email":"work@example.org","action":"use"},{"id":"$event","email":"personal@example.org","action":"use"}"""
+            server.enqueue(review(accounts))
+            server.enqueue(rejection(503, "UNAVAILABLE"))
+            server.enqueue(review(accounts, created = true, mailbox = "personal@example.org"))
+            render(transport)
+            compose.waitForCardText("personal@example.org")
+            clickThrough("personal@example.org", "Create trigger")
+            compose.waitForCardText("Check status")
+            assertMissing("Review again", "Create trigger")
+            text("Check status").clickAndExpect { compose.waitForCardText("Continue") }
+            assertDisplayed("Gmail trigger created", "personal@example.org", "Continue")
+            assertMissing("work@example.org", "Create trigger", "Check status", "Try again")
+            assertTrue(composer.writes.isEmpty())
+            text("Continue").clickAndExpect { compose.waitForCardText("Follow-up sent") }
+            assertMissing("Continue", "Create trigger")
+            assertEquals(listOf("GET", "POST", "GET"), List(3) { server.requireRequest().method })
+            assertEquals(3, server.requestCount)
+            assertEquals(id, composer.writes.single().clientEventId)
+        }
+
+    @Test
+    fun reopeningCreatedMultiMailboxCardShowsWatchedAddressAndRetiresOnReceipt() =
+        withMockApiTransport { server, transport ->
+            val accounts =
+                """{"id":"$inbox","email":"work@example.org","action":"use"},{"id":"$event","email":"personal@example.org","action":"use"}"""
+            server.enqueue(review(accounts, created = true, mailbox = "work@example.org"))
+            render(transport)
+            compose.waitForCardText("Continue")
+            assertDisplayed("Gmail trigger created", "work@example.org", "Continue")
+            assertMissing("personal@example.org", "Create trigger", "Try again")
+            assertTrue(composer.writes.isEmpty())
+            history.value = historyWithInput(thread, id)
+            compose.waitForCardText("Follow-up sent")
+            assertDisplayed("Gmail trigger created", "work@example.org")
+            assertMissing("Continue", "Create trigger", "personal@example.org")
+            assertEquals(1, server.requestCount)
+            assertEquals("GET", server.requireRequest().method)
+            assertTrue(composer.writes.isEmpty())
+        }
 }
