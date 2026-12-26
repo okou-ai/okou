@@ -419,7 +419,10 @@ directory exposes opaque mounts for confirmed trees. Searching `~` or `/`
 returns paths relative to that directory, including the mount. All mounts
 share a single search budget per request. Paths allow 32 components
 including the mount. Listings and searches report truncation when the
-depth limit hides children. List, bounded search
+depth limit hides children. They also omit siblings with the same display
+name detected during traversal, skip their subtrees and report truncation.
+Direct access checks all siblings and returns `409` for ambiguous names.
+List, bounded search
 (up to 4,096 entries and 128 directories) and streamed reads use the
 storage provider. The host supports a single byte range when the opened
 descriptor reports a length. Otherwise it streams full reads to EOF and

@@ -49,14 +49,11 @@ internal fun DocumentTree.listFolders(
     relative: List<String>,
 ): JsonObject {
     val limit = childLimit(1 + relative.size, MaxEntries)
-    val directories =
-        children(resolve(relative), limit + 1) { name, directory ->
-            directory && validFileName(name) && !name.startsWith('.')
-        }
+    val directories = children(resolve(relative), limit, directoriesOnly = true)
     return directoryListing(
         path,
-        directories.take(limit).map { it.name to "$path/" + it.name },
-        directories.size > limit,
+        directories.entries.map { it.name to "$path/" + it.name },
+        directories.truncated,
     )
 }
 
@@ -123,10 +120,10 @@ internal fun searchFolders(
         val parent = dir.document ?: dir.tree.resolve(relative)
         val depth = 1 + relative.size + dir.prefix.count { it == '/' }
         val available = childLimit(depth, budget)
-        val rows = dir.tree.children(parent, available + 1)
-        if (rows.size > available) truncated = true
-        for (row in rows.take(available)) {
-            budget--
+        val children = dir.tree.children(parent, available)
+        if (children.truncated) truncated = true
+        budget -= children.scanned
+        for (row in children.entries) {
             if (
                 !validFileName(row.name) ||
                     row.name.startsWith('.') ||

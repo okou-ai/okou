@@ -82,6 +82,7 @@ internal class PhoneFilesTest {
     private fun installProvider(
         listedSize: Long? = null,
         subfolders: Map<String, String> = emptyMap(),
+        siblings: List<Pair<String, String>> = emptyList(),
     ) {
         val note = File(context.cacheDir, "note.txt").apply { writeText("hello") }
         val provider =
@@ -156,6 +157,12 @@ internal class PhoneFilesTest {
                                         .add(Document.COLUMN_MIME_TYPE, "image/jpeg")
                                 }
                                 document("sub")
+                                siblings.forEachIndexed { index, (name, type) ->
+                                    newRow()
+                                        .add(Document.COLUMN_DOCUMENT_ID, "sibling$index")
+                                        .add(Document.COLUMN_DISPLAY_NAME, name)
+                                        .add(Document.COLUMN_MIME_TYPE, type)
+                                }
                             }
                             "second" -> document("other")
                             "sub" -> {
@@ -412,6 +419,49 @@ internal class PhoneFilesTest {
             assertTrue(results.getValue("truncated").jsonPrimitive.boolean)
             assertEquals(404, session.transfer().open("list", "$parent/missing").status)
             assertEquals(400, session.transfer().open("list", "$child/folder32").status)
+        } finally {
+            phone.deactivate()
+        }
+    }
+
+    @Test
+    fun discoverySkipsAmbiguousSiblingsAndTheirChildrenWithoutRefundingTheSearchBudget() = runTest {
+        val directory = Document.MIME_TYPE_DIR
+        val siblings =
+            listOf(
+                "Reports" to directory,
+                "notes" to "text/plain",
+                "notes" to "text/plain",
+                "Before" to "text/plain",
+                "Before" to directory,
+                "After" to directory,
+                "After" to "text/plain",
+            )
+        installProvider(subfolders = mapOf("r" to "Work", "Work" to "Archive"), siblings = siblings)
+        val phone = PhoneFolders({ context }, "test-ambiguous")
+        val path = "/${phone.addReadOnly(tree)}"
+        phone.activate(Long.MAX_VALUE)
+        val session = checkNotNull(phone.session)
+        fun paths(body: JsonObject, key: String): List<String> {
+            assertTrue(body.getValue("truncated").jsonPrimitive.boolean)
+            return body.getValue(key).jsonArray.map {
+                it.jsonObject.getValue("path").jsonPrimitive.content
+            }
+        }
+        fun search(query: String) =
+            paths(
+                session.transfer().open("search", path, ""","q":"$query","limit":10""").body,
+                "items",
+            )
+        try {
+            val listing = session.transfer().open("list", path).body
+            assertEquals(listOf("$path/Work"), paths(listing, "directories"))
+            assertEquals(listOf("Work", "Work/Archive"), search(""))
+            assertEquals(409, session.transfer().open("list", "$path/Reports").status)
+            assertEquals(409, session.transfer().open("read", "$path/notes").status)
+            // Reports and Work plus all sibling rows fill the root's remaining budget.
+            rootFiles = 4096 - siblings.size - 2
+            assertTrue(search("Archive").isEmpty())
         } finally {
             phone.deactivate()
         }

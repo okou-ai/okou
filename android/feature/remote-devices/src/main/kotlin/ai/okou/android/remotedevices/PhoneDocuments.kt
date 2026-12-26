@@ -1,6 +1,7 @@
 package ai.okou.android.remotedevices
 
 import android.content.ContentResolver
+import android.database.Cursor
 import android.net.Uri
 import android.os.Build
 import android.os.CancellationSignal
@@ -25,6 +26,12 @@ internal data class PhoneDocument(
     val name: String,
     val directory: Boolean,
     val flags: Int,
+)
+
+internal data class PhoneChildren(
+    val entries: List<PhoneDocument>,
+    val scanned: Int,
+    val truncated: Boolean,
 )
 
 internal class AmbiguousDocument : IOException()
@@ -58,7 +65,7 @@ internal class DocumentTree(
                 DocumentsContract.getDocumentId(document),
             )
         return try {
-            query(scoped, 1).singleOrNull()?.uri == scoped
+            firstDocument(scoped)?.uri == scoped
         } catch (_: SecurityException) {
             false
         } catch (_: FileNotFoundException) {
@@ -66,11 +73,7 @@ internal class DocumentTree(
         }
     }
 
-    private fun query(
-        uri: Uri,
-        limit: Int,
-        include: (String, Boolean) -> Boolean = { _, _ -> true },
-    ): List<PhoneDocument> {
+    private inline fun <T> query(uri: Uri, read: (Cursor) -> T): T {
         val columns =
             arrayOf(
                 Document.COLUMN_DOCUMENT_ID,
@@ -86,43 +89,72 @@ internal class DocumentTree(
                     it.extras.containsKey(DocumentsContract.EXTRA_ERROR)
             )
                 throw IOException("Directory incomplete")
-            buildList {
-                while (size < limit && it.moveToNext()) {
-                    signal.throwIfCanceled()
-                    val title = it.getString(1) ?: throw IOException("Missing document name")
-                    val directory = it.getString(2) == Document.MIME_TYPE_DIR
-                    if (!include(title, directory)) continue
-                    val id = it.getString(0) ?: throw IOException("Missing document ID")
-                    val doc = DocumentsContract.buildDocumentUriUsingTree(tree, id)
-                    add(PhoneDocument(doc, title, directory, it.getInt(3)))
-                }
-            }
+            read(it)
         }
     }
 
+    private fun Cursor.documents(
+        limit: Int,
+        include: (String, Boolean) -> Boolean,
+    ): List<PhoneDocument> = buildList {
+        while (size < limit && moveToNext()) {
+            signal.throwIfCanceled()
+            val title = getString(1) ?: throw IOException("Missing document name")
+            val directory = getString(2) == Document.MIME_TYPE_DIR
+            if (!include(title, directory)) continue
+            val id = getString(0) ?: throw IOException("Missing document ID")
+            val doc = DocumentsContract.buildDocumentUriUsingTree(tree, id)
+            add(PhoneDocument(doc, title, directory, getInt(3)))
+        }
+    }
+
+    private fun firstDocument(uri: Uri): PhoneDocument? =
+        query(uri) { it.documents(1) { _, _ -> true }.firstOrNull() }
+
     fun directory(): PhoneDocument {
-        val doc = query(root, 1).firstOrNull() ?: throw FileNotFoundException()
+        val doc = firstDocument(root) ?: throw FileNotFoundException()
         if (doc.uri != root || !doc.directory) throw SecurityException()
         return doc
+    }
+
+    private fun childrenUri(parent: PhoneDocument): Uri {
+        if (!parent.directory) throw FileNotFoundException()
+        return DocumentsContract.buildChildDocumentsUriUsingTree(
+            tree,
+            DocumentsContract.getDocumentId(parent.uri),
+        )
     }
 
     fun children(
         parent: PhoneDocument,
         limit: Int,
-        include: (String, Boolean) -> Boolean = { _, _ -> true },
-    ): List<PhoneDocument> {
-        if (!parent.directory) throw FileNotFoundException()
-        val uri =
-            DocumentsContract.buildChildDocumentsUriUsingTree(
-                tree,
-                DocumentsContract.getDocumentId(parent.uri),
-            )
-        return query(uri, limit, include)
-    }
+        directoriesOnly: Boolean = false,
+    ): PhoneChildren =
+        query(childrenUri(parent)) { cursor ->
+            var skippedFiles = false
+            val rows =
+                cursor.documents(limit + 1) { name, directory ->
+                    if (directoriesOnly && !directory) skippedFiles = true
+                    !directoriesOnly || directory && validFileName(name) && !name.startsWith('.')
+                }
+            // A path component must identify one sibling, regardless of document type.
+            val counts = rows.groupingBy { it.name }.eachCountTo(mutableMapOf())
+            if (skippedFiles && counts.isNotEmpty()) {
+                // Files do not consume the listing budget. Revisit the same cursor instead
+                // of keeping every file name in memory or querying once per directory.
+                while (cursor.moveToPrevious()) {
+                    signal.throwIfCanceled()
+                    if (cursor.getString(2) != Document.MIME_TYPE_DIR)
+                        counts.remove(cursor.getString(1))
+                }
+            }
+            val entries = rows.take(limit).filter { counts[it.name] == 1 }
+            PhoneChildren(entries, minOf(limit, rows.size), rows.size > entries.size)
+        }
 
     private fun child(parent: PhoneDocument, name: String): PhoneDocument? {
         // Scan through the cursor until a duplicate is found, including beyond search's budget.
-        val matches = children(parent, limit = 2) { title, _ -> title == name }
+        val matches = query(childrenUri(parent)) { it.documents(2) { title, _ -> title == name } }
         if (matches.size > 1) throw AmbiguousDocument()
         val child = matches.firstOrNull() ?: return null
         if (child.uri == root || !contains(child.uri)) throw SecurityException()
