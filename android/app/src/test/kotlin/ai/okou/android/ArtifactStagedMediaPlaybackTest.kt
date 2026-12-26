@@ -21,6 +21,7 @@ import org.robolectric.annotation.Config
 internal class ArtifactStagedMediaPlaybackTest : ContentComposeFixture() {
     private val players = FakeMediaPlayerRegistry()
     private val lifecycle = TestLifecycleOwner(Lifecycle.State.RESUMED)
+    private val audioState = ArtifactPreviewMediaState()
     private var paging by mutableStateOf(false)
     private val app: TestOkouApplication
         get() = ApplicationProvider.getApplicationContext()
@@ -61,10 +62,13 @@ internal class ArtifactStagedMediaPlaybackTest : ContentComposeFixture() {
 
     @Test
     fun stagedAudioFailureKeepsExplicitPlayAndPlaybackSettings() {
+        audioState.speed.floatValue = 1.5f
+        audioState.muted.value = true
         val local = playStagedAudio()
-        clickThrough(tag("artifact_media_speed"), text("1.5x"))
-        desc(app.getString(MediaR.string.artifact_mute)).performClick()
         compose.runOnIdle {
+            assertTrue(local.isPlaying)
+            assertEquals(1.5f, local.playbackParameters.speed, 0f)
+            assertEquals(0f, local.volume, 0f)
             local.advancePosition(4_200L)
             local.emitGenericError()
         }
@@ -156,14 +160,15 @@ internal class ArtifactStagedMediaPlaybackTest : ContentComposeFixture() {
     private fun playStagedAudio(
         source: State<MediaAudioSource> = mutableStateOf(stagedAudio()),
     ): FakeMediaPlayer {
-        val media = ArtifactPreviewMediaState()
         setMediaContent {
             AudioArtifactPreview(
                 source = source.value,
                 active = true,
                 paging = paging,
-                playerOpened = media.opened,
-                playbackPosition = media.position,
+                playerOpened = audioState.opened,
+                playbackPosition = audioState.position,
+                playbackSpeed = audioState.speed,
+                muted = audioState.muted,
                 onPlaybackFailure = { fail("Expected a remote stream") },
             )
         }
