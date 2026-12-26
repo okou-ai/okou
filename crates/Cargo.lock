@@ -3739,6 +3739,7 @@ dependencies = [
  "nix",
  "noq-proto",
  "nucleo-matcher",
+ "okou-node-test-support",
  "percent-encoding",
  "plist",
  "raw-http-test-support",
@@ -3774,11 +3775,21 @@ dependencies = [
  "iroh",
  "jni 0.22.5",
  "okou-node",
+ "okou-node-test-support",
  "rustls-platform-verifier",
  "serde",
  "serde_json",
  "tokio",
  "tokio-util",
+]
+
+[[package]]
+name = "okou-node-test-support"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "url",
 ]
 
 [[package]]

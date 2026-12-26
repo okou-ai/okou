@@ -20,6 +20,7 @@ use okou_node::node::iroh::{
     stream::IrohBiStream as Channel,
 };
 use okou_node::node::ticket::{TicketKeys, now_unix};
+use okou_node_test_support::{REPORTS, check_file_contract, encoded_path};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -1187,11 +1188,6 @@ async fn reauth_extends_the_ticket_for_the_same_subject() {
     assert_eq!(reply, Control::ReauthOk { ticket_exp: exp });
 }
 
-fn encoded_path(path: impl AsRef<std::path::Path>) -> String {
-    let path = path.as_ref().to_str().unwrap();
-    url::form_urlencoded::byte_serialize(path.as_bytes()).collect()
-}
-
 async fn service_http(node: &Node, target: &str, request: &str) -> String {
     let mut client = Client::connect(node).await;
     client.hello(&ticket(&[target]), "cli").await;
@@ -1216,74 +1212,23 @@ async fn service_requests_use_only_the_authorized_stream() {
 
 #[tokio::test]
 async fn fs_shared_request_contract_preserves_the_last_committed_file() {
-    #[derive(serde::Deserialize)]
-    struct Case {
-        request: String,
-        status: u16,
-        json: Option<Value>,
-        error: Option<String>,
-        #[serde(default)]
-        contains: Vec<String>,
-    }
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../fixtures/node-tunnel/fs-requests.json"
-    );
     let node = start_node().await;
     let mut client = Client::connect(&node).await;
     client.hello(&ticket(&["svc:fs"]), "cli").await;
     let dir = tempfile::tempdir().unwrap();
-    let reports = dir.path().join("Reports");
+    let reports = dir.path().join(REPORTS);
     let note = reports.join("note");
     std::fs::create_dir(dir.path().join(".hidden")).unwrap();
     std::fs::create_dir(&reports).unwrap();
     std::fs::write(&note, "previous").unwrap();
     std::fs::write(reports.join("n ote"), "other").unwrap();
-    let fixture = std::fs::read_to_string(path)
-        .unwrap()
-        .replace(r#""{home}""#, &json!(dir.path().parent()).to_string())
-        .replace(r#""{root}""#, &json!(dir.path()).to_string())
-        .replace(r#""{root}/Reports""#, &json!(reports).to_string());
-    let cases: Vec<Case> = serde_json::from_str(&fixture).unwrap();
-    let root = encoded_path(dir.path());
-    let mut child = String::new();
-    let mut file = String::new();
-    for case in cases {
-        let request = case
-            .request
-            .replace("{root}", &root)
-            .replace("{child}", &encoded_path(&child))
-            .replace("{file}", &encoded_path(&file));
-        let response = client.http("svc:fs", request.clone()).await;
-        assert!(
-            response.starts_with(&format!("HTTP/1.1 {}", case.status)),
-            "{request}: {response}"
-        );
-        let (_, body) = response.split_once("\r\n\r\n").unwrap();
-        if let Some(expected) = case.json {
-            let actual: Value = serde_json::from_str(body).unwrap();
-            assert_eq!(actual, expected, "{request}");
-            if let Some(path) = actual["directories"][0]["path"].as_str() {
-                child = path.to_owned();
-            }
-            if let Some(path) = actual["items"][0]["path"].as_str() {
-                file = format!("{child}/{path}");
-            }
-        }
-        if let Some(code) = case.error {
-            assert_eq!(
-                serde_json::from_str::<Value>(body).unwrap()["error"]["code"],
-                code,
-                "{request}"
-            );
-        }
-        for expected in case.contains {
-            assert!(
-                response.contains(&expected),
-                "{request}: expected {expected} in {response}"
-            );
-        }
-    }
+    check_file_contract(
+        dir.path().parent().unwrap().to_str().unwrap(),
+        dir.path().to_str().unwrap(),
+        async |request| client.http("svc:fs", request).await,
+    )
+    .await
+    .unwrap();
     assert_eq!(std::fs::read_to_string(note).unwrap(), "hello");
     assert_eq!(
         std::fs::read_to_string(reports.join("n ote")).unwrap(),

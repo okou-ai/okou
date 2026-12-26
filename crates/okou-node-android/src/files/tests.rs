@@ -1,4 +1,5 @@
 use super::*;
+use okou_node_test_support::{REPORTS, check_file_contract};
 use std::sync::Mutex;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -27,8 +28,8 @@ impl Operation for Documents {
             Some("list") => {
                 let (path, directories) = match req["path"].as_str().unwrap() {
                     "~" | "/" => ("/", json!([{"name":"Reports","mount":"f1"}])),
-                    "/f1" => ("/f1", json!([".hidden", "Reports"])),
-                    "/f1/Reports" => ("/f1/Reports", json!([])),
+                    "/f1" => ("/f1", json!([".hidden", REPORTS])),
+                    path if path == format!("/f1/{REPORTS}") => (path, json!([])),
                     path => panic!("Unexpected listing: {path}"),
                 };
                 Some(
@@ -328,74 +329,23 @@ async fn put_commits_only_a_complete_authorized_body_including_zero_bytes() {
 
 #[tokio::test]
 async fn shared_request_contract_preserves_the_last_committed_document() {
-    #[derive(serde::Deserialize)]
-    struct Case {
-        request: String,
-        status: u16,
-        json: Option<Value>,
-        error: Option<String>,
-        #[serde(default)]
-        contains: Vec<String>,
-    }
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../fixtures/node-tunnel/fs-requests.json"
-    );
     let docs = Arc::new(Documents::default());
     let home = exchange(&docs, "GET /v1/fs/list?path=~ HTTP/1.1\r\n\r\n", u64::MAX).await;
     let listing: Value = serde_json::from_str(home.split_once("\r\n\r\n").unwrap().1).unwrap();
     let root = listing["directories"][0]["path"].as_str().unwrap();
-    let fixture = std::fs::read_to_string(path)
-        .unwrap()
-        .replace("{home}", "/")
-        .replace("{root}", root);
-    let cases: Vec<Case> = serde_json::from_str(&fixture).unwrap();
     let mut saved = b"previous".to_vec();
-    let mut child = String::new();
-    let mut file = String::new();
-    for case in cases {
+    let reports = format!("/f1/{REPORTS}");
+    check_file_contract("/", root, async |request| {
         let docs = Arc::new(Documents {
             length: Some(saved.len() as u64),
             content: Mutex::new(Some(saved.clone())),
             ..Default::default()
         });
-        let request = case
-            .request
-            .replace("{child}", &child)
-            .replace("{file}", &file);
         let response = exchange(&docs, &request, u64::MAX).await;
-        assert!(
-            response.starts_with(&format!("HTTP/1.1 {}", case.status)),
-            "{request}: {response}"
-        );
-        let (_, body) = response.split_once("\r\n\r\n").unwrap();
-        if let Some(expected) = case.json {
-            let actual: Value = serde_json::from_str(body).unwrap();
-            assert_eq!(actual, expected, "{request}");
-            if let Some(path) = actual["directories"][0]["path"].as_str() {
-                child = path.to_owned();
-            }
-            if let Some(path) = actual["items"][0]["path"].as_str() {
-                file = format!("{child}/{path}");
-            }
-        }
-        if let Some(code) = case.error {
-            assert_eq!(
-                serde_json::from_str::<Value>(body).unwrap()["error"]["code"],
-                code,
-                "{request}"
-            );
-        }
-        for expected in case.contains {
-            assert!(
-                response.contains(&expected),
-                "{request}: expected {expected} in {response}"
-            );
-        }
         if let Some(op) = docs.request.lock().unwrap().as_ref() {
             match op["op"].as_str().unwrap() {
-                "search" => assert_eq!(op["path"], "/f1/Reports"),
-                "read" | "write" => assert_eq!(op["path"], "/f1/Reports/note"),
+                "search" => assert_eq!(op["path"], reports),
+                "read" | "write" => assert_eq!(op["path"], format!("{reports}/note")),
                 "list" => {}
                 _ => panic!("Unexpected provider operation: {op}"),
             }
@@ -403,7 +353,10 @@ async fn shared_request_contract_preserves_the_last_committed_document() {
         if *docs.committed.lock().unwrap() {
             saved = docs.written.lock().unwrap().clone();
         }
-    }
+        response
+    })
+    .await
+    .unwrap();
     assert_eq!(saved, b"hello");
 }
 

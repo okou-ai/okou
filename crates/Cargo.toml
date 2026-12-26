@@ -46,6 +46,7 @@ members = [
     "guest-control-tests",
     "okou-node",
     "okou-node-android",
+    "okou-node-test-support",
     "okou-tunnel-wasm",
     "xtask",
 ]
@@ -59,6 +60,7 @@ ably-subscriber = { path = "ably-subscriber" }
 api-contracts = { path = "api-contracts" }
 cli-test-support = { path = "cli-test-support" }
 okou-node = { path = "okou-node" }
+okou-node-test-support = { path = "okou-node-test-support" }
 guest-agent = { path = "guest-agent" }
 guest-contracts = { path = "guest-contracts" }
 runner-rpc-client = { path = "runner-rpc-client" }

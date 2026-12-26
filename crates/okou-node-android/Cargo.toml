@@ -22,6 +22,7 @@ tokio-util = { workspace = true, features = ["rt"] }
 rustls-platform-verifier = { workspace = true }
 
 [dev-dependencies]
+okou-node-test-support = { workspace = true, features = ["test-support"] }
 okou-node = { workspace = true, features = ["dev-relay"] }
 
 [lints]

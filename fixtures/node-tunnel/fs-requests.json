@@ -8,8 +8,8 @@
       "homePath": "{home}",
       "directories": [
         {
-          "name": "Reports",
-          "path": "{root}/Reports"
+          "name": "Reports+A&B%2B",
+          "path": "{reports}"
         }
       ],
       "truncated": false
@@ -24,8 +24,8 @@
       "homePath": "{home}",
       "directories": [
         {
-          "name": "Reports",
-          "path": "{root}/Reports"
+          "name": "Reports+A&B%2B",
+          "path": "{reports}"
         }
       ],
       "truncated": false
@@ -35,7 +35,7 @@
     "request": "GET /v1/fs/list?path={child} HTTP/1.1\r\n\r\n",
     "status": 200,
     "json": {
-      "path": "{root}/Reports",
+      "path": "{reports}",
       "parentPath": "{root}",
       "homePath": "{home}",
       "directories": [],
