@@ -9,6 +9,7 @@ import ai.okou.android.chat.*
 import ai.okou.android.instructions.*
 import ai.okou.android.preferences.*
 import ai.okou.android.push.*
+import ai.okou.android.remotedevices.RemoteDeviceDirectoryService
 import ai.okou.android.settings.*
 import ai.okou.android.testImageContext
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -41,6 +42,7 @@ abstract class SessionModelTestFixture : AppFilesFixture() {
             CanonicalWorkspaceSession(identity, tokens, ::testImageContext, TEST_APP_VERSION)
         override val artifacts = canonical.artifacts
         override var remoteDevices: RemoteDeviceActionService? = null
+        override var remoteDeviceDirectory: RemoteDeviceDirectoryService? = null
         override var conversationActions: WorkspaceConversationActionService? = null
         override var connectors: ai.okou.android.connectors.ConnectorService? = null
         override var forYou: ai.okou.android.foryou.ForYouService? = null

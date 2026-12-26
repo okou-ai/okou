@@ -496,6 +496,62 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
         )
 
     @Test
+    fun aLateDirectoryMutationCannotRefreshTheReplacementWorkspaceCard() {
+        val reply = gate()
+        val device = ownedDevice().copy(id = remoteDeviceRequest.deviceId)
+        val replacement = DeviceBackend(device.id)
+        check(
+            configure = { resource ->
+                val original = resource.identity.workspaceId == "org-a"
+                if (!original) resource.remoteDevices = replacement
+                resource.remoteDeviceDirectory =
+                    StubDirectoryService(
+                        devices = listOf(device),
+                        renameHandler = { _, name ->
+                            if (original) withContext(NonCancellable) { reply.await() }
+                            name
+                        },
+                    )
+            },
+        ) { model, _ ->
+            runCurrent()
+            val previous = checkNotNull(model.readyWorkspace().computers)
+            step { previous.setOpen(true) }
+            step { previous.renameDevice(device.id, "Old desktop") }
+            try {
+                assertTrue(device.id in previous.uiState.value.pendingRenameDeviceIds)
+                step { model.chooseWorkspace("org-b") }
+                val current = model.readyWorkspace()
+                val actions = checkNotNull(current.actionCards?.remoteDeviceActions)
+                val directory = checkNotNull(current.computers)
+                step { directory.setOpen(true) }
+                step { actions.activate(remoteDeviceRequest) }
+                assertEquals(
+                    ActionModel.Status.Ready,
+                    actions.currentState(remoteDeviceRequest).status,
+                )
+
+                // A directory refresh would now expose the new grant on the card.
+                replacement.accessAllowed = true
+                open(reply)
+                assertTrue(previous.uiState.value.pendingRenameDeviceIds.isEmpty())
+                assertEquals(
+                    ActionModel.Status.Ready,
+                    actions.currentState(remoteDeviceRequest).status,
+                )
+
+                step { directory.renameDevice(device.id, "New desktop") }
+                assertEquals(
+                    ActionModel.Status.Allowed,
+                    actions.currentState(remoteDeviceRequest).status,
+                )
+            } finally {
+                reply.complete(Unit)
+            }
+        }
+    }
+
+    @Test
     fun foregroundWorkspaceReauthorizationResumesTheConfirmedGrant() {
         val auth = TestAuthentication()
         val backend = DeviceBackend(remoteDeviceRequest.deviceId)
@@ -1347,13 +1403,18 @@ class SessionEntryModelTest : SessionModelTestFixture() {
             assertEquals(unread.unreadAt, cached.chats.uiState.value.displayUnreadAt)
 
             open(verification)
-            assertSame(cached.chats, model.readyWorkspace().chats)
-            assertSame(cached.history, model.readyWorkspace().history)
+            val ready = model.readyWorkspace()
+            assertSame(cached.chats, ready.chats)
+            assertSame(cached.history, ready.history)
+            assertSame(cached.entries, ready.entries)
+            assertNotSame(ready.artifacts, ready.chatArtifacts)
             assertSame(lease, model.workspaceCache)
             assertNotNull(lease.load())
 
             step { model.chooseWorkspace("org-b") }
             assertEquals("org-b", model.readyWorkspaceId)
+            assertNotSame(ready.entries, model.readyWorkspace().entries)
+            assertNotSame(ready.entries.realtime, model.readyWorkspace().entries.realtime)
             assertTrue(lease.retired)
             val replacement = checkNotNull(model.workspaceCache)
             expectFailure<CancellationException> { lease.saveUnread(unread) }
