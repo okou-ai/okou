@@ -48,15 +48,12 @@ export const forYouSources$ = computed(async (get) => {
 
 async function readSummary(client: ApiClientFactory) {
   const result = await accept(
-    client(feedContract).summary({ query: { creditExpiry: "1" } }),
+    client(feedContract).summary({ query: {} }),
     [200],
     undefined,
     { showErrorToast: false },
   );
-  return {
-    ...result.body,
-    firstItem: result.body.firstCreditExpiryReminder ?? result.body.firstItem,
-  };
+  return result.body;
 }
 
 // Only a completed sidebar response can populate the first frame. Keep its
@@ -115,7 +112,7 @@ export const reloadForYouSources$ = command(({ get, set }) => {
   // A feed change can arrive before the chat list reads its Worker summary.
   discardApiBootstrapResponse(
     feedContract.summary.method,
-    `${feedContract.summary.path}?creditExpiry=1`,
+    feedContract.summary.path,
   );
   set(get(sourceState$).invalidateFeed$);
   if (get(forYouPageSummary$)) {

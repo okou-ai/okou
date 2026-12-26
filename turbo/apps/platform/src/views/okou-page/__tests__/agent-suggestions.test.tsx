@@ -5,6 +5,7 @@ import { presentationPreferenceContextPart } from "@okouai/api-contracts/contrac
 import { suggestionContextPart } from "@okouai/api-contracts/contracts/suggestion-context";
 import {
   feedContract,
+  type ActiveFeedItem,
   type SuggestionCard,
   type PlatformEvent,
 } from "@okouai/api-contracts/contracts/feed";
@@ -132,13 +133,13 @@ function proposal(title: string, priority = 10): SuggestionCard {
   };
 }
 
-function summary(firstItem: SuggestionCard | null) {
+function summary(firstItem: ActiveFeedItem | null) {
   context.mocks.api(feedContract.summary, ({ respond }) => {
     return respond(200, { firstItem, unreadCount: 0, hasUnread: false });
   });
 }
 
-function feed(items: SuggestionCard[]) {
+function feed(items: ActiveFeedItem[]) {
   summary(items[0] ?? null);
   context.mocks.api(feedContract.list, ({ respond }) => {
     return respond(200, { items });
@@ -930,20 +931,7 @@ test("a repeated tap on an acknowledged credit reminder does not handle the sugg
       remainingCredits: 1250,
     },
   } as const satisfies PlatformEvent;
-  context.mocks.api(feedContract.summary, ({ respond }) => {
-    return respond(200, {
-      firstCreditExpiryReminder: credit,
-      firstItem: null,
-      unreadCount: 0,
-      hasUnread: false,
-    });
-  });
-  context.mocks.api(feedContract.list, ({ respond }) => {
-    return respond(200, {
-      items: [next],
-      creditExpiryReminders: [{ position: 0, item: credit }],
-    });
-  });
+  feed([credit, next]);
   context.mocks.api(feedContract.dismiss, ({ respond }) => {
     return respond(204);
   });
@@ -1224,9 +1212,7 @@ function prefetchReadSummary(firstItem: SuggestionCard | null) {
   bootstrap.type = "application/json";
   bootstrap.dataset.okouApiBootstrap = "";
   bootstrap.dataset.method = feedContract.summary.method;
-  bootstrap.dataset.path = encodeURIComponent(
-    `${feedContract.summary.path}?creditExpiry=1`,
-  );
+  bootstrap.dataset.path = encodeURIComponent(feedContract.summary.path);
   bootstrap.dataset.contentType = "application/json";
   bootstrap.textContent = JSON.stringify({
     unreadCount: 0,

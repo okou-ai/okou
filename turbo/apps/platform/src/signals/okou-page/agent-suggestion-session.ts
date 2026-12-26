@@ -239,21 +239,13 @@ function createFeedPage(
   const client = apiClient(feedContract);
   async function read(signal?: AbortSignal) {
     const result = await accept(
-      client.list({ query: { creditExpiry: "1" }, fetchOptions: { signal } }),
+      client.list({ query: {}, fetchOptions: { signal } }),
       [200, 403],
       signal,
       { showErrorToast: false },
     );
     signal?.throwIfAborted();
-    const cards: ActiveFeedItem[] = [];
-    if (result.status === 200) {
-      cards.push(...result.body.items);
-      for (const { position, item } of result.body.creditExpiryReminders ??
-        []) {
-        cards.splice(position, 0, item);
-      }
-    }
-    return cards.map(entryFor);
+    return result.status === 200 ? result.body.items.map(entryFor) : [];
   }
   const readImmediately$ = state(Boolean(target));
   const list$ = computed(async (get) => {
