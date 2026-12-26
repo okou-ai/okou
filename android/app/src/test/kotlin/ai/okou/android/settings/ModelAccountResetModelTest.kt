@@ -209,8 +209,15 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
         checkRetryAfterCreditIncrease(spentBeforeRefresh = false, expectedCredits = 2L)
 
     @Test
-    fun replayAfterCreditIncreaseKeepsTheRefreshedCreditsAndExpiryInCache() =
+    fun replayAfterCreditIncreaseKeepsTheRefreshedCreditsAndExpiryInCache() {
         checkRetryAfterCreditIncrease(spentBeforeRefresh = true, expectedCredits = 3L)
+        // Other activity can bring the balance back to the original count before the replay.
+        checkRetryAfterCreditIncrease(
+            spentBeforeRefresh = true,
+            refreshedCredits = listOf(3L, 1L),
+            expectedCredits = 1L,
+        )
+    }
 
     @Test
     fun rejectedRetryCannotSpendReplenishedCreditsBeforeReplay() =
@@ -230,6 +237,7 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
 
     private fun checkRetryAfterCreditIncrease(
         spentBeforeRefresh: Boolean,
+        refreshedCredits: List<Long> = listOf(3L),
         retryFailure: Int? = null,
         expectedCredits: Long,
     ) =
@@ -249,10 +257,12 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
             assertEquals(if (spentBeforeRefresh) 0L else 1L, fixture.resetCreditsByAccount[primary])
 
             val expiry = "2030-12-12T20:00:00Z"
-            fixture.resetCreditsByAccount[primary] = 3L
             fixture.resetExpiryByAccount[primary] = expiry
-            model.reopen(SettingsDestination.ModelAccounts)
-            model.uiState.first { it.account(primary).subscriptionResetCredits == 3L }
+            for (credits in refreshedCredits) {
+                fixture.resetCreditsByAccount[primary] = credits
+                model.reopen(SettingsDestination.ModelAccounts)
+                model.uiState.first { it.account(primary).subscriptionResetCredits == credits }
+            }
 
             if (retryFailure != null) {
                 fixture.resetStatus = retryFailure
@@ -280,10 +290,10 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
             assertEquals(expectedCredits, cached.availableResetCredits())
             assertEquals(expiry, cached.subscriptionResetCreditsNextExpiresAt)
 
-            fixture.resetCreditsByAccount[primary] = 1L
+            fixture.resetCreditsByAccount[primary] = 4L
             failRefresh = false
             restored.reopen(SettingsDestination.ModelAccounts)
-            restored.uiState.first { it.account(primary).subscriptionResetCredits == 1L }
+            restored.uiState.first { it.account(primary).subscriptionResetCredits == 4L }
         }
 
     @Test
