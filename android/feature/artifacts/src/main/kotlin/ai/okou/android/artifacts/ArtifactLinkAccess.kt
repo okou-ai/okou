@@ -122,13 +122,6 @@ internal constructor(
         var users = 0
         private var latest: SitePolicy = SitePolicy.Unconfirmed
 
-        fun observed(): ArtifactVisibility? =
-            when (val policy = latest) {
-                is SitePolicy.Confirmed -> policy.visibility
-                is SitePolicy.Unavailable -> throw policy.error
-                SitePolicy.Unconfirmed -> null
-            }
-
         // Pending addresses and cached previews must observe the same order of policy changes.
         fun record(policy: SitePolicy, onSiteUpdate: SitePolicyListener) {
             latest = policy
@@ -141,8 +134,11 @@ internal constructor(
             operation: suspend () -> ArtifactVisibility,
         ): ArtifactVisibility = mutex.withLock {
             if (reuseLatest) {
-                val previous = observed()
-                if (previous != null) return previous
+                when (val policy = latest) {
+                    is SitePolicy.Confirmed -> return policy.visibility
+                    is SitePolicy.Unavailable -> throw policy.error
+                    SitePolicy.Unconfirmed -> Unit
+                }
             }
             val visibility =
                 try {
@@ -226,7 +222,7 @@ internal constructor(
             if (!isCurrent()) throw CancellationException()
         }
 
-        // A denial can discard this draft even if another read restores access.
+        // A preceding policy change can settle this save before it acquires the lock.
         ensureCurrent()
         val update =
             ArtifactVisibilityUpdate(
@@ -237,12 +233,6 @@ internal constructor(
                         ArtifactVisibilityUpdateExpectedVisibility.valueOf(confirmed.audience.name)
                     },
             )
-        // The preceding operation may have already changed the scope this PATCH requires.
-        val expected = update.expectedVisibility
-        val previous = observed()
-        if (expected != null && previous != null && previous.visibility.name != expected.name)
-            return previous
-
         var safeToRetry = true
         return retryArtifactOperation(canRetry = { safeToRetry && isCurrent() }) {
             if (draft.audience == confirmed.audience) {
@@ -633,26 +623,17 @@ internal constructor(
         val requestGeneration = ++generation
         mutable.value = current.copy(phase = ArtifactLinkPhase.Saving, refreshing = false)
         scope.launch {
-            val result =
-                access.update(confirmed, draft, onSiteUpdate) {
-                    mutable.value.busy && generation == requestGeneration
-                }
+            fun isCurrent() = mutable.value.busy && generation == requestGeneration
+
+            val result = access.update(confirmed, draft, onSiteUpdate, ::isCurrent)
             if (result is ArtifactLinkUpdate.Failed) onSessionFailure(result.error)
-            if (generation != requestGeneration) return@launch
-            // A queued save may have received a newer baseline from another source.
-            mutable.value =
-                mutable.value.afterSave(
-                    result,
-                    draft,
-                    changingAudience = draft.audience != confirmed.audience,
-                )
+            if (isCurrent()) mutable.value = mutable.value.afterSave(result, draft)
         }
     }
 
     private fun ArtifactLinkState.afterSave(
         result: ArtifactLinkUpdate,
         requested: ArtifactAccessDraft,
-        changingAudience: Boolean,
     ): ArtifactLinkState =
         when (result) {
             is ArtifactLinkUpdate.Confirmed -> {
@@ -666,7 +647,10 @@ internal constructor(
                     else ArtifactLinkPhase.Ready
                 // Keep a pending scope edit for review. A role-only edit belongs to its old scope.
                 val nextDraft =
-                    if (changingAudience && phase == ArtifactLinkPhase.AccessChanged)
+                    if (
+                        requested.audience != confirmed?.audience &&
+                            phase == ArtifactLinkPhase.AccessChanged
+                    )
                         refreshedDraft(saved)
                     else saved.draftFor()
                 ArtifactLinkState(phase, saved, nextDraft)
@@ -694,21 +678,34 @@ internal constructor(
                             if (current.canEdit) ArtifactLinkPhase.SaveFailed else current.phase,
                         accessUnconfirmed = true,
                     )
-                is SitePolicy.Confirmed -> {
-                    val updated = policy.visibility.siteLink(siteId, link.address, link.version)
-                    // An unchanged read cannot dismiss a rejected edit in another preview.
-                    if (updated == link && !current.accessUnconfirmed) return
-                    current.copy(
-                        phase =
-                            if (current.phase == ArtifactLinkPhase.SaveFailed)
-                                ArtifactLinkPhase.Ready
-                            else current.phase,
-                        confirmed = updated,
-                        draft = current.refreshedDraft(updated),
-                        accessUnconfirmed = false,
+                is SitePolicy.Confirmed ->
+                    current.afterSiteConfirmation(
+                        policy.visibility.siteLink(siteId, link.address, link.version),
                     )
-                }
             }
+    }
+
+    private fun ArtifactLinkState.afterSiteConfirmation(updated: ArtifactLink): ArtifactLinkState {
+        val previous = checkNotNull(confirmed)
+        // An unchanged read cannot dismiss a rejected edit in another preview.
+        if (updated == previous && !accessUnconfirmed) return this
+        if (busy) {
+            // Finish on the first change to the save's preconditions. A later read can
+            // restore the original audience or role, but must not revive the old request.
+            val requested = checkNotNull(draft)
+            val roleOnly = requested.audience == previous.audience
+            if (
+                updated.audience != previous.audience ||
+                    (roleOnly && updated.audienceRole != previous.audienceRole)
+            )
+                return afterSave(ArtifactLinkUpdate.Confirmed(updated), requested)
+        }
+        return copy(
+            phase = if (phase == ArtifactLinkPhase.SaveFailed) ArtifactLinkPhase.Ready else phase,
+            confirmed = updated,
+            draft = refreshedDraft(updated),
+            accessUnconfirmed = false,
+        )
     }
 
     private fun ArtifactLinkState.refreshedDraft(link: ArtifactLink): ArtifactAccessDraft {

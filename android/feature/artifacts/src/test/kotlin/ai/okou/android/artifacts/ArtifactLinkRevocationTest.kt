@@ -117,51 +117,104 @@ class ArtifactLinkRevocationTest {
     }
 
     private suspend fun TestScope.assertQueuedSaveDiscarded(recheck: Boolean) {
+        val (writer, reader) =
+            saveBehindReads("private", MockResponse().setResponseCode(404), recheck) {
+                select(ArtifactAudience.PUBLIC)
+            }
+        assertEquals(ArtifactLinkPhase.Unavailable, writer.state.value.phase)
+        assertNull(writer.state.value.usable)
+        assertNull(writer.state.value.draft)
+        if (recheck) assertEquals(ArtifactAudience.PRIVATE, reader?.state?.value?.usable?.audience)
+    }
+
+    @Test
+    fun returningToPublicDoesNotReviveAQueuedEditorGrant() = runTest {
+        assertRoleEditDiscarded(sitePolicy(id, "private", "viewer", address))
+    }
+
+    @Test
+    fun returningToViewerDoesNotRepeatAQueuedEditorGrant() = runTest {
+        assertRoleEditDiscarded(sitePolicy(id, "public", "editor", address))
+    }
+
+    @Test
+    fun returningToPublicKeepsAQueuedWorkspaceDraftForExplicitSave() = runTest {
+        val (writer, _) =
+            saveBehindReads(
+                "public",
+                sitePolicy(id, "private", "viewer", address),
+                recheck = true,
+            ) {
+                select(ArtifactAudience.ORGANIZATION)
+                selectRole(ArtifactAudienceRole.EDITOR)
+            }
+        val result = writer.state.value
+        assertEquals(ArtifactAudience.PUBLIC, result.usable?.audience)
+        assertEquals(ArtifactLinkPhase.AccessChanged, result.phase)
+        assertEquals(
+            ArtifactAccessDraft(ArtifactAudience.ORGANIZATION, ArtifactAudienceRole.EDITOR),
+            result.draft,
+        )
+        assertTrue(result.canSave)
+    }
+
+    private suspend fun TestScope.assertRoleEditDiscarded(firstRead: MockResponse) {
+        val (writer, reader) =
+            saveBehindReads("public", firstRead, recheck = true) {
+                selectRole(ArtifactAudienceRole.EDITOR)
+            }
+        val result = writer.state.value
+        assertEquals(ArtifactAudience.PUBLIC, result.usable?.audience)
+        assertEquals(ArtifactAudienceRole.VIEWER, result.usable?.audienceRole)
+        assertEquals(ArtifactAudienceRole.VIEWER, reader?.state?.value?.usable?.audienceRole)
+        assertFalse(result.canSave)
+    }
+
+    private suspend fun TestScope.saveBehindReads(
+        initialAudience: String,
+        firstRead: MockResponse,
+        recheck: Boolean,
+        edit: ArtifactLinkEditor.() -> Unit,
+    ): Pair<ArtifactLinkEditor, ArtifactLinkEditor?> =
         ArtifactsTestApi().use { api ->
             val gate = LatchGate()
             val patches = AtomicInteger()
             val reads = AtomicInteger()
             api.onPath("/api/host/sites/second/url") { siteUrlResponse(siteId, "second") }
             api.onPath("/api/host/sites/fixture/url") { siteUrlResponse(siteId) }
-            api.onVisibility(id) { sitePolicy(id, "private", "viewer", address) }
+            api.onVisibility(id) { sitePolicy(id, initialAudience, "viewer", address) }
 
-            // Join the queued operation even if the denial clears its editor first.
-            val (writer, reader) =
-                coroutineScope {
-                    val cache = ArtifactLinkCache(api.artifacts.links, this, {})
-                    val catalog = cache.editor(catalogSource)
-                    val favorite = cache.editor(alias("fixture"))
-                    val second = if (recheck) cache.editor(alias("second")) else null
-                    catalog.load()
-                    favorite.load()
-                    api.onVisibility(id) { request ->
-                        if (request.method == "PATCH") {
-                            patches.incrementAndGet()
-                            sitePolicy(id, "public", "viewer", address)
-                        } else if (reads.incrementAndGet() == 1) {
-                            gate.hold(5)
-                            MockResponse().setResponseCode(404)
-                        } else sitePolicy(id, "private", "viewer", address)
-                    }
-                    releaseLatches(gate.release) {
-                        startRefresh(catalog, gate)
-                        second?.refresh()
-                        testScheduler.runCurrent()
-                        favorite.select(ArtifactAudience.PUBLIC)
-                        favorite.save()
-                        testScheduler.runCurrent()
-                        assertTrue(favorite.state.value.busy)
-                    }
-                    favorite to second
+            // Join the queued operation even if the first observation settles its editor.
+            val editors = coroutineScope {
+                val cache = ArtifactLinkCache(api.artifacts.links, this, {})
+                val catalog = cache.editor(catalogSource)
+                val favorite = cache.editor(alias("fixture"))
+                val second = if (recheck) cache.editor(alias("second")) else null
+                catalog.load()
+                favorite.load()
+                api.onVisibility(id) { request ->
+                    if (request.method == "PATCH") {
+                        patches.incrementAndGet()
+                        sitePolicy(id, "public", "viewer", address)
+                    } else if (reads.incrementAndGet() == 1) {
+                        gate.hold(5)
+                        firstRead
+                    } else sitePolicy(id, initialAudience, "viewer", address)
                 }
+                releaseLatches(gate.release) {
+                    startRefresh(catalog, gate)
+                    second?.refresh()
+                    testScheduler.runCurrent()
+                    favorite.edit()
+                    favorite.save()
+                    testScheduler.runCurrent()
+                    assertTrue(favorite.state.value.busy)
+                }
+                favorite to second
+            }
             assertEquals(0, patches.get())
-            assertEquals(ArtifactLinkPhase.Unavailable, writer.state.value.phase)
-            assertNull(writer.state.value.usable)
-            assertNull(writer.state.value.draft)
-            if (recheck)
-                assertEquals(ArtifactAudience.PRIVATE, reader?.state?.value?.usable?.audience)
+            editors
         }
-    }
 
     private suspend fun ArtifactLinkEditor.load(): ArtifactLinkState {
         refresh()
