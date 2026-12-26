@@ -1261,7 +1261,7 @@ class MailDraftModel(
             var cleared = BatchMemberReviewMap.empty()
             for ((draftId, row) in current) {
                 if (index.indexOf(draftId) == null) continue
-                val failed = row.onSessionLoss(unconfirmedWrites[draftId]?.unconfirmedError)
+                val failed = row.onSessionLoss(unconfirmedReadError(draftId))
                 cleared = cleared.put(draftId, failed)
             }
             batches + (id to cleared)
@@ -1398,6 +1398,10 @@ class MailDraftModel(
     private fun resolveBatchMemberId(batchId: String, rawId: String): String? =
         batchIndex(batchId)?.resolveId(rawId)
 
+    // Reads during a write must not leave an unknown outcome on other rows after a rejection.
+    private fun unconfirmedReadError(id: String): Error? =
+        if (id in activeWrites) null else unconfirmedWrites[id]?.unconfirmedError
+
     private fun acceptBatchReviewItem(
         batchId: String,
         memberId: String,
@@ -1415,7 +1419,7 @@ class MailDraftModel(
                     summary = existing?.summary,
                     unavailable = false,
                     failed = true,
-                    error = unconfirmedWrites[memberId]?.unconfirmedError,
+                    error = unconfirmedReadError(memberId),
                     writing = null,
                 ),
             )
@@ -1454,10 +1458,9 @@ class MailDraftModel(
             unconfirmedWrites.remove(memberId)
         }
         val error =
-            if (writing != null) null
-            else if (survivingOutlookDraft && !summary.needsReconnect) Error.WriteRejected
+            if (survivingOutlookDraft && !summary.needsReconnect) Error.WriteRejected
             else
-                unconfirmedWrites[memberId]?.unconfirmedError
+                unconfirmedReadError(memberId)
                     ?: existing?.error?.takeIf {
                         summary.status == MailDraftStatus.DRAFT &&
                             !summary.needsReconnect &&
@@ -1521,7 +1524,7 @@ class MailDraftModel(
                     BatchMemberReview(
                         summary = existing?.summary,
                         failed = true,
-                        error = unconfirmedWrites[memberId]?.unconfirmedError ?: existing?.error,
+                        error = unconfirmedReadError(memberId) ?: existing?.error,
                     )
                 if (next != existing) {
                     updated = updated.put(memberId, next)
@@ -1747,7 +1750,7 @@ class MailDraftModel(
         val error =
             if (survivingOutlookDraft && !draft.needsReconnect) Error.WriteRejected
             else
-                unconfirmedWrites[id]?.unconfirmedError
+                unconfirmedReadError(id)
                     ?: existing?.error?.takeIf {
                         draft.status == MailDraftStatus.DRAFT &&
                             !draft.needsReconnect &&
@@ -1788,7 +1791,7 @@ class MailDraftModel(
                 val rowError =
                     if (survivingOutlookDraft && !summary.needsReconnect) Error.WriteRejected
                     else
-                        unconfirmedWrites[id]?.unconfirmedError
+                        unconfirmedReadError(id)
                             ?: existing?.error?.takeIf {
                                 summary.status == MailDraftStatus.DRAFT &&
                                     !summary.needsReconnect &&
@@ -1960,7 +1963,7 @@ class MailDraftModel(
         unavailable: Boolean,
         summaryBatchId: String? = null,
     ) {
-        val unconfirmedError = unconfirmedWrites[id]?.unconfirmedError
+        val unconfirmedError = unconfirmedReadError(id)
         drafts.clearPending(id)
         clearDraftReviewState(id)
         removeDraftFromBatchSelections(id, summaryBatchId)
@@ -1998,7 +2001,7 @@ class MailDraftModel(
             if (fromGmailRead) draftReads[id]?.request?.cancel() else cancelGmailRead(id)
             invalidateDraftReads(id, unavailable)
         } else {
-            val unconfirmedError = unconfirmedWrites[id]?.unconfirmedError
+            val unconfirmedError = unconfirmedReadError(id)
             if (unconfirmedError != null) {
                 updateAllBatchMemberReviews(id) { it.copy(error = unconfirmedError) }
             }

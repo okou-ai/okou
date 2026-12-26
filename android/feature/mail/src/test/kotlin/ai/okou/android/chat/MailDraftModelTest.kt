@@ -1261,11 +1261,14 @@ class MailDraftQueuedDiscardTest {
         fixture.deleteFailure = { if (it == firstMailId) httpError(429) else null }
         withFirstDeleteHeld {
             idle { model.activateBatch(otherBatch, reviewing = true) }
-            activateReviewing(secondMailId)
+            assertNull(model.batchMemberReviews.value[otherBatch]?.get(firstMailId)?.error)
+            activateReviewing(firstMailId, secondMailId)
+            assertLocked(firstMailId, noError = true)
             assertLocked(secondMailId, noError = true)
         }
         assertEquals(listOf(firstMailId), fixture.deletes)
         batchResult().assertFields(rateLimited = true, notStarted = 2)
+        assertEquals(MailError.RateLimited, errorOf(firstMailId))
         assertTrue(model.batchMemberReviews.value[otherBatch]?.get(firstMailId)?.canDelete == true)
         assertEditable(secondMailId)
         sendCurrent(secondMailId)
