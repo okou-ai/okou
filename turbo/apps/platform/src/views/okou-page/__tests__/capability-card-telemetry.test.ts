@@ -114,43 +114,70 @@ test("a foreground card records one impression until the user leaves the grid", 
   });
 });
 
-test("the four covers and ten choices identify their own entry points without counting tray or Add menu actions", async () => {
-  const events = captureCards();
-  await setupPage({ context, path: "/", host: "app.okou.ai" });
-  const entries = [
-    ["Find people", undefined, "find_people", "card"],
-    ["Find people", "Explore", "find_people", "explore"],
-    ["Research", undefined, "research", "card"],
-    ["Research", "Explore", "research", "explore"],
-    ["Create", undefined, "create", "card"],
-    ["Create", "Presentation", "create", "presentation"],
-    ["Create", "Image", "create", "image"],
-    ["Create", "Document", "create", "document"],
-    ["Create", "Website", "create", "website"],
-    ["Create", "Chart", "create", "chart"],
-    ["Workflow", undefined, "workflow", "card"],
-    ["Workflow", "Scheduled", "workflow", "scheduled"],
-    ["Workflow", "Triggers", "workflow", "triggers"],
-    ["Workflow", "Advanced", "workflow", "advanced"],
-  ] as const;
-  const expected = [];
-  for (const [name, button, card, action] of entries) {
-    const back = await openCard(name, button);
-    expected.push({
-      surface: "home",
-      card,
-      action,
-      impression_id: expect.any(String),
-    });
-    if (name === "Workflow" && !button) {
+test.each([
+  {
+    name: "Find people",
+    card: "find_people",
+    choices: [["Explore", "explore"]],
+  },
+  { name: "Research", card: "research", choices: [["Explore", "explore"]] },
+  {
+    name: "Create",
+    card: "create",
+    choices: [
+      ["Presentation", "presentation"],
+      ["Image", "image"],
+      ["Document", "document"],
+      ["Website", "website"],
+      ["Chart", "chart"],
+    ],
+  },
+  {
+    name: "Workflow",
+    card: "workflow",
+    choices: [
+      ["Scheduled", "scheduled"],
+      ["Triggers", "triggers"],
+      ["Advanced", "advanced"],
+    ],
+  },
+] as const)(
+  "$name distinguishes its cover from each choice",
+  async ({ name, card, choices }) => {
+    const events = captureCards();
+    await setupPage({ context, path: "/", host: "app.okou.ai" });
+    const back = await openCard(name);
+    if (card === "workflow") {
       click(await findFastControl("tab", "Triggers"));
+      await screen.findByRole("tabpanel", { name: "Triggers" });
     }
     click(back);
+    const actions = ["card"];
+    for (const [button, action] of choices) {
+      click(await openCard(name, button));
+      actions.push(action);
+    }
     await screen.findByRole("region", { name: "Find people" });
-  }
+    expect(events("clicked")).toStrictEqual(
+      actions.map((action) => {
+        return {
+          surface: "home",
+          card,
+          action,
+          impression_id: expect.any(String),
+        };
+      }),
+    );
+  },
+);
+
+test("opening Research from the Add menu does not count as a card click", async () => {
+  const events = captureCards();
+  await setupPage({ context, path: "/", host: "app.okou.ai" });
+  await screen.findByRole("region", { name: "Research" });
   await clickComposerAddMenuItem("Research");
   await screen.findByText("Compare website traffic");
-  expect(events("clicked")).toStrictEqual(expected);
+  expect(events("clicked")).toStrictEqual([]);
 });
 
 test("a Project's card reports its surface without the Project name or id", async () => {
