@@ -6,7 +6,6 @@ import ai.okou.android.SuspendGate
 import ai.okou.android.api.*
 import ai.okou.android.api.generated.*
 import ai.okou.android.chat.ConnectorCardPhase as Phase
-import ai.okou.android.chat.ConversationConnectorAuthorization as Authorization
 import ai.okou.android.chat.ConversationUiState as UiState
 import ai.okou.android.chat.FollowupState as Followup
 import ai.okou.android.connectors.*
@@ -22,98 +21,6 @@ import kotlinx.coroutines.test.*
 import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
-
-internal class ConnectorModelEnv(val stores: ConnectorCardStores, val overlay: Authorization) {
-    val policy: ConnectorPolicyApprovalStore
-        get() = stores.policy
-
-    val auth: ConnectorAuthorizationCardStore
-        get() = stores.authorization
-}
-
-internal inline fun withMockConnectorService(
-    configure: (MockWebServer) -> Unit,
-    block: (MockWebServer, ConnectorService) -> Unit,
-): Unit =
-    MockWebServer().use { server ->
-        configure(server)
-        server.start()
-        server
-            .testApiTransport("1.0.0") { "fixture-token" }
-            .use { transport -> block(server, ConnectorService(transport) {}) }
-    }
-
-@OptIn(ExperimentalCoroutinesApi::class)
-internal suspend fun TestScope.withConnectorModelEnv(
-    service: ConnectorService,
-    composer: ChatComposerService = TestChatComposerService(),
-    clock: Clock = Clock.System,
-    monotonicClock: TimeSource = TimeSource.Monotonic,
-    invalidations: Flow<ChatChanges> = emptyFlow(),
-    history: MutableStateFlow<UiState>? = null,
-    permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
-    onPermissionsChanged: (String) -> Unit = {},
-    onError: (Throwable) -> Unit = { throw it },
-    verify: suspend (ConnectorModelEnv) -> Unit,
-) =
-    withTestMain(StandardTestDispatcher(testScheduler)) {
-        val store = ViewModelStore()
-        val jobs = mutableListOf<Job>()
-        try {
-            val auth =
-                ConnectorModel(
-                    service,
-                    authorized = { true },
-                    snapshotClock = TimeSource.Monotonic,
-                    sessionFailure = { throw it },
-                )
-            store.put("auth", auth)
-            jobs += auth.viewModelScope.coroutineContext.job
-            val overlays = ConversationCardOverlaySlot()
-            val overlay = Authorization(auth, overlays)
-            val cards =
-                ConversationActionCards.forTesting(invalidations, overlays) { scope ->
-                    val connectorCardStores =
-                        ConnectorCardStores(
-                            service,
-                            ChatActionContinuation(composer, history),
-                            overlay,
-                            {},
-                            onError,
-                            scope = scope,
-                            clock = clock,
-                            monotonicClock = monotonicClock,
-                            permissionInvalidations = permissionInvalidations,
-                            onPermissionsChanged = onPermissionsChanged,
-                        )
-                    ConversationActionCardStores(connectors = connectorCardStores)
-                }
-            store.put("conversation", cards)
-            jobs += cards.viewModelScope.coroutineContext.job
-            verify(ConnectorModelEnv(checkNotNull(cards.connectors), overlay))
-        } finally {
-            try {
-                store.clear()
-            } finally {
-                cancelAndJoinFixtureJobs(jobs)
-            }
-        }
-    }
-
-internal suspend fun <T> StateFlow<Map<String, T>>.awaitConnectorEntry(
-    id: String,
-    predicate: (T) -> Boolean,
-): T = first { it[id]?.let(predicate) == true }.getValue(id)
-
-internal suspend fun <T : ConnectorCardEntry> StateFlow<Map<String, T>>.awaitConnectorPhase(
-    id: String,
-    phase: Phase,
-): T = awaitConnectorEntry(id) { it.phase == phase }
-
-internal suspend fun <T : ConnectorCardEntry> StateFlow<Map<String, T>>.awaitConnectorFollowup(
-    id: String,
-    followup: Followup,
-): T = awaitConnectorEntry(id) { it.followup == followup }
 
 private val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
 private val calendarPermission = Permission(CONNECTOR_CALENDAR, "读取日历与日程")

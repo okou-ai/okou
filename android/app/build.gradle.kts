@@ -20,6 +20,7 @@ import org.gradle.api.artifacts.result.UnresolvedArtifactResult
 import org.gradle.maven.MavenModule
 import org.gradle.maven.MavenPomArtifact
 import org.gradle.process.ExecOperations
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompileTool
 import org.w3c.dom.Element
 
 plugins {
@@ -219,36 +220,91 @@ android {
     }
 }
 
+val shardIndex = debugUnitTestShardIndex.orNull
+val shardCount = debugUnitTestShardCount.orNull
+if (shardIndex != null || shardCount != null) {
+    require(
+        shardIndex != null &&
+            shardCount != null &&
+            shardCount > 0 &&
+            shardIndex in 0 until shardCount,
+    ) {
+        "Set okou.debugUnitTestShardIndex to a zero-based index within okou.debugUnitTestShardCount"
+    }
+    val unitTestRoot = file("src/test/kotlin")
+    val unitTestPaths =
+        unitTestRoot
+            .walkTopDown()
+            .filter { it.isFile && it.name.endsWith("Test.kt") }
+            .map { it.relativeTo(unitTestRoot).invariantSeparatorsPath }
+            .sorted()
+            .toList()
+    require(unitTestPaths.isNotEmpty()) { "No *Test.kt files found under $unitTestRoot" }
+    val unitTestSet = unitTestPaths.toSet()
+    val weightsFile = file("unit-test-shard-weights.properties")
+    require(weightsFile.isFile) { "Missing shard weights file: $weightsFile" }
+    val weightPattern = Regex("[0-9]+(\\.[0-9])?")
+    val weightsDecis = mutableMapOf<String, Long>()
+    weightsFile.readLines().forEachIndexed { idx, rawLine ->
+        val line = rawLine.trim()
+        if (line.isEmpty() || line.startsWith("#")) return@forEachIndexed
+        val eq = line.indexOf('=')
+        require(eq > 0) {
+            "${weightsFile.name}:${idx + 1}: expected 'path=seconds' entry, got '$line'"
+        }
+        val path = line.substring(0, eq).trim()
+        val rawWeight = line.substring(eq + 1).trim()
+        require(path in unitTestSet) { "${weightsFile.name}:${idx + 1}: unknown *Test.kt '$path'" }
+        require(path !in weightsDecis) {
+            "${weightsFile.name}:${idx + 1}: duplicate weight for '$path'"
+        }
+        require(weightPattern.matches(rawWeight)) {
+            "${weightsFile.name}:${idx + 1}: invalid weight '$rawWeight' for '$path'"
+        }
+        val dot = rawWeight.indexOf('.')
+        val decis =
+            if (dot < 0) {
+                rawWeight.toLong() * 10L
+            } else {
+                val whole = rawWeight.substring(0, dot).toLong()
+                val tenth = rawWeight.substring(dot + 1).toLong()
+                whole * 10L + tenth
+            }
+        require(decis > 0L) { "${weightsFile.name}:${idx + 1}: weight must be positive" }
+        weightsDecis[path] = decis
+    }
+    val defaultWeightDecis = 15L
+    val ordered =
+        unitTestPaths.sortedWith(
+            compareByDescending<String> { weightsDecis[it] ?: defaultWeightDecis }.thenBy { it },
+        )
+    val shardLoads = LongArray(shardCount)
+    val shardCounts = IntArray(shardCount)
+    val excludedUnitTestPaths = mutableListOf<String>()
+    for (path in ordered) {
+        var target = 0
+        for (i in 1 until shardCount) {
+            if (shardLoads[i] < shardLoads[target]) target = i
+        }
+        shardLoads[target] += weightsDecis[path] ?: defaultWeightDecis
+        shardCounts[target]++
+        if (target != shardIndex) excludedUnitTestPaths += path
+    }
+    require(shardCounts.all { it > 0 }) {
+        "Shard count $shardCount leaves an empty :app unit-test shard"
+    }
+    tasks.withType<KotlinCompileTool>().configureEach {
+        if (name == "compileDebugUnitTestKotlin") {
+            exclude(excludedUnitTestPaths)
+        }
+    }
+}
+
 tasks.withType<Test>().configureEach {
     if (name == "testDebugUnitTest") {
-        maxParallelForks = debugUnitTestForks.getOrElse(1)
-        val shardIndex = debugUnitTestShardIndex.orNull
-        val shardCount = debugUnitTestShardCount.orNull
-        if (shardIndex != null || shardCount != null) {
-            require(shardIndex != null && shardCount != null && shardIndex in 0 until shardCount) {
-                "Set okou.debugUnitTestShardIndex to a zero-based index within okou.debugUnitTestShardCount"
-            }
-            val shardOverrides =
-                if (shardCount == 6) {
-                    // Spread slow Compose suites from heavy shards onto lighter shards.
-                    mapOf(
-                        "ai.okou.android.ArtifactCatalogRootTest" to 0,
-                        "ai.okou.android.ConversationInlineImageRootTest" to 3,
-                        "ai.okou.android.ArtifactLinkRootTest" to 5,
-                        "ai.okou.android.ArtifactMarkdownRootTest" to 5,
-                    )
-                } else {
-                    emptyMap()
-                }
-            exclude { candidate ->
-                val path = candidate.path
-                // Keep test classes and their nested classes on the same shard.
-                val className = path.removeSuffix(".class").substringBefore('$').replace('/', '.')
-                val assignedShard =
-                    shardOverrides[className] ?: Math.floorMod(className.hashCode(), shardCount)
-                !candidate.isDirectory && path.endsWith(".class") && assignedShard != shardIndex
-            }
-        }
+        val forks = debugUnitTestForks.getOrElse(1)
+        require(forks > 0) { "okou.debugUnitTestForks must be positive, got $forks" }
+        maxParallelForks = forks
     }
 }
 

@@ -1,13 +1,11 @@
 package ai.okou.android
 
-import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.test.*
 import androidx.lifecycle.Lifecycle
 import java.io.File
-import java.nio.file.Files
 import java.util.UUID
 import java.util.concurrent.*
 import java.util.concurrent.atomic.*
@@ -501,74 +499,6 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
                     ?.disposition == TextDisposition.Accepted
             }
         }
-}
-
-abstract class PendingChatAttachmentApplication(private val tempPrefix: String) :
-    ChatListApplication() {
-    protected lateinit var directory: File
-    protected lateinit var store: ComposerJournalStore
-    internal val pending = CountDownLatch(1)
-    internal val accept = CountDownLatch(1)
-    protected val identity =
-        WorkspaceIdentity(BuildConfig.API_ORIGIN, "user-a", "session-a", "org-a")
-
-    protected abstract fun seedPendingAttachments()
-
-    protected open fun handleExtraCommand(request: RecordedRequest): MockResponse? = null
-
-    protected open fun buildAcceptedHistory(event: String, message: JsonElement): List<String> =
-        listOf(
-            promptPayloadWire(event, 40, """{"userMessage":$message}"""),
-            completedEventWire(),
-        )
-
-    protected open fun deleteStagedFiles() = Unit
-
-    override fun onCreate() {
-        super.onCreate()
-        composerService = fixture.service
-        directory = Files.createTempDirectory(cacheDir.toPath(), tempPrefix).toFile()
-        store = ComposerJournalStore(this, directory)
-        journalStore = store
-        seedPendingAttachments()
-        val previous = fixture.commandResponse
-        fixture.commandResponse = { request ->
-            handleExtraCommand(request)
-                ?: if (
-                    request.method == "POST" &&
-                        request.requestUrl?.encodedPath == "/api/chat/events"
-                ) {
-                    val body = parseJsonObject(request.body.clone().readUtf8())
-                    val event = body.str("clientEventId")
-                    val message = body.getValue("userMessage")
-                    pending.countDown()
-                    check(accept.await(10, TimeUnit.SECONDS))
-                    fixture.setHistoryEvents(CHAT_PERSONAL, buildAcceptedHistory(event, message))
-                    """{"threadId":"$CHAT_PERSONAL","createdAt":"$CHAT_DATE"}""".toJsonResponse(201)
-                } else {
-                    previous(request)
-                }
-        }
-    }
-
-    internal fun closeJournal() {
-        runBlocking { store.close() }
-        deleteStagedFiles()
-        check(directory.deleteRecursively())
-    }
-}
-
-internal inline fun <reified A : PendingChatAttachmentApplication> ArtifactCatalogRootTestFixture
-    .withPendingAttachmentApp(vararg extraLatches: CountDownLatch, noinline block: (A) -> Unit) {
-    val pendingApp = app as A
-    runWithCleanups(
-        { pendingApp.accept.countDown() },
-        { extraLatches.forEach(CountDownLatch::countDown) },
-        { compose.runOnIdle { compose.activity.viewModelStore.clear() } },
-        { pendingApp.closeJournal() },
-    ) {
-        block(pendingApp)
-    }
 }
 
 class ChatPendingMediaApplication : PendingChatAttachmentApplication("pending-media-") {

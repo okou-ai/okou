@@ -16,15 +16,6 @@ import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
 
-class HeldModelDefaultApplication : DraftModelRootApplication() {
-    val catalogGate = LatchGate()
-
-    override fun onCreate() {
-        super.onCreate()
-        modelFixture.beforeCatalogReturn = { catalogGate.hold() }
-    }
-}
-
 class CachedAutoModelApplication : DraftModelRootApplication() {
     @Volatile var failModels = true
 

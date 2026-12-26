@@ -877,12 +877,17 @@ on `push` to `refs/heads/main` so main always executes uncached flake verificati
 publishing fresh Build Cache entries. The parallel `lint` job verifies the generated palette with pinned Node
 and pnpm, runs the parallel source checks with JDK 21 and the Android SDK, then runs Debug lint for
 the app and all Android libraries. All three jobs must pass when Android checks are selected.
-CI also runs six `app-jvm-tests` shards on separate runners with two test JVMs each.
-All six run the same command with different shard indices.
-Each shard retains its XML in `android-jvm-results-<revision>-shard-<index>`.
+CI also runs six `app-jvm-tests` shards on separate runners with three test JVMs each.
+All six run the same command with different shard indices; `:app:compileDebugUnitTestKotlin`
+compiles shared test support files plus only the `*Test.kt` files assigned to that shard via
+deterministic longest-processing-time (LPT) partitioning using
+`android/app/unit-test-shard-weights.properties`.
+Each shard retains its XML in `android-jvm-results-<revision>-shard-<index>`, and
+`ci-gate-android` runs `android/scripts/check-app-test-sharding.py --verify-junit` across all six
+shards to confirm every top-level `@Test` class passed once with zero omissions or duplicates.
 The local commands above run the full suites by default. See
 [test runtime and CI sharding](../docs/android/android-testing.md#test-runtime-and-ci-sharding)
-for case budgets and class boundaries.
+for case budgets, leaf `*Test.kt` isolation rules, and class boundaries.
 
 After running the full JVM suites, check the JVM class size limit from
 `android/` with

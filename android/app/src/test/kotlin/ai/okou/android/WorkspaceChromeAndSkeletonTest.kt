@@ -4,7 +4,6 @@ import ai.okou.android.artifacts.*
 import ai.okou.android.artifacts.ArtifactPreviewMode as PreviewMode
 import ai.okou.android.chat.*
 import ai.okou.android.chat.ComposerWorkflowCatalogSnapshot as CatalogSnapshot
-import ai.okou.android.chat.ConversationUiState
 import ai.okou.android.connectors.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.*
@@ -12,7 +11,6 @@ import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.settings.*
 import ai.okou.android.state.*
 import ai.okou.android.workflows.WorkflowDirectorySkeleton
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -29,10 +27,8 @@ import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.unit.*
-import androidx.lifecycle.ViewModelStore
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.*
@@ -834,60 +830,5 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             across.last() - across.first() + 1,
             down.last() - down.first() + 1,
         )
-    }
-}
-
-internal fun AndroidComposeTestRule<*, ComponentActivity>.withForwardedChatArtifactResources(
-    wide: Boolean,
-    configureApi: (ChatListApiFixture, ArtifactApiFixture) -> Unit,
-    extraContent: (@Composable () -> Unit)? = null,
-    verify: (ArtifactApiFixture) -> Unit,
-) {
-    ChatListApiFixture().use { api ->
-        val artifacts = ArtifactApiFixture(api)
-        configureApi(api, artifacts)
-        val originRun = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
-        val forwardedPart =
-            """{"type":"chat_thread","threadId":"$CHAT_IN_PROJECT","titleSnapshot":"Origin chat","runId":"$originRun"}"""
-        val payload = promptPartsPayload(forwardedPart)
-        val launch = testHistoryEvent(HISTORY_RUN, 1, type = "input.prompt", payload = payload)
-        val transcript = projectEvents(launch)
-        val store = ViewModelStore()
-        try {
-            val model = runOnUiThread {
-                store.testModel {
-                    ArtifactCatalogModel(api.service.artifacts) {
-                        throw AssertionError(it)
-                    }
-                }
-            }
-            setOkouContent {
-                val resources: @Composable () -> Unit = {
-                    ChatResourcesScreen(
-                        model = model,
-                        threadId = CHAT_PERSONAL,
-                        wide = wide,
-                        onClose = {},
-                        history =
-                            ConversationUiState(transcript = transcript, phase = HistoryPhase.Ready)
-                                .resourceHistory(onOpenWorkflow = null),
-                        resourceFocusKey = null,
-                        availableRelatedChats = mapOf(CHAT_IN_PROJECT to "Origin chat"),
-                        actions = rememberArtifactPreviewActions(onSource = {}),
-                        onResourceFocusTaken = {},
-                        onOpenLink = { _, _ -> },
-                    )
-                }
-                if (extraContent == null) resources()
-                else
-                    Column(Modifier.fillMaxSize()) {
-                        Box(Modifier.weight(1f).fillMaxWidth()) { resources() }
-                        extraContent()
-                    }
-            }
-            verify(artifacts)
-        } finally {
-            runOnUiThread { store.clear() }
-        }
     }
 }

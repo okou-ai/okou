@@ -4,7 +4,6 @@ import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.generated.*
 import ai.okou.android.api.httpError
 import ai.okou.android.chat.*
-import ai.okou.android.chat.RemoteDevicePolicyAction as PolicyAction
 import ai.okou.android.remotedevices.*
 import ai.okou.android.remotedevices.RemoteDeviceConnectionInfo as ConnectionInfo
 import ai.okou.android.remotedevices.RemoteDeviceRealtimeInvalidation as Invalidation
@@ -24,96 +23,6 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.*
 import org.robolectric.shadows.ShadowDialog
-
-internal class StubDirectoryService(
-    private val devices: List<RemoteDeviceItem> = listOf(ownedDevice()),
-    private val presence: RemoteDeviceHostLiveState = RemoteDeviceHostLiveState.Online,
-    private val listHandler: (suspend () -> List<RemoteDeviceItem>)? = null,
-    private val hostPresenceHandler: (suspend (String) -> RemoteDeviceHostPresence)? = null,
-    private val usage: CloudComputersUsage =
-        CloudComputersUsage(limit = 4, active = 1, available = 3),
-    private val usageHandler: (suspend () -> CloudComputersUsage)? = null,
-    private val releases: RemoteDeviceReleasesInfo = RemoteDeviceReleasesInfo(desktop = "2.0.0"),
-    private val members: List<WorkspaceMemberSummary> =
-        listOf(WorkspaceMemberSummary("user-2", "alice@okou.ai", "Alice", null, "", false)),
-    private val orgMembersHandler: (suspend () -> List<WorkspaceMemberSummary>)? = null,
-    private val setSharingHandler: (suspend (String, RemoteDeviceSharingAudience) -> Unit)? = null,
-    private val renameHandler: (suspend (String, String) -> String)? = null,
-    private val deleteHandler: (suspend (String) -> Unit)? = null,
-    private val updateHandler: (suspend (String, String) -> Unit)? = null,
-    private val reverifyHandler: (suspend () -> Unit)? = null,
-    override val sessions: ComputerSessionAccess? = null,
-) : RemoteDeviceDirectoryService {
-    var reverifyCalls = 0
-    val accessCalls = mutableListOf<RemoteDevicePolicyChoice>()
-    val sharingCalls = mutableListOf<Pair<String, RemoteDeviceSharingAudience>>()
-
-    override suspend fun listDevices(): List<RemoteDeviceItem> = listHandler?.invoke() ?: devices
-
-    override suspend fun releases(): RemoteDeviceReleasesInfo = releases
-
-    override suspend fun hostPresence(hostId: String): RemoteDeviceHostPresence =
-        hostPresenceHandler?.invoke(hostId)
-            ?: RemoteDeviceHostPresence(presence, "2026-12-18T12:00:00Z")
-
-    override suspend fun orgMembers(): List<WorkspaceMemberSummary> =
-        orgMembersHandler?.invoke() ?: members
-
-    override suspend fun cloudComputersUsage(): CloudComputersUsage =
-        usageHandler?.invoke() ?: usage
-
-    override suspend fun reverify() {
-        reverifyCalls++
-        reverifyHandler?.invoke()
-    }
-
-    override suspend fun setServiceAccess(
-        deviceId: String,
-        target: RemoteDeviceAccessTarget,
-        choice: RemoteDevicePolicyChoice,
-    ) {
-        accessCalls += choice
-    }
-
-    override suspend fun setSharing(deviceId: String, audience: RemoteDeviceSharingAudience) {
-        sharingCalls += deviceId to audience
-        setSharingHandler?.invoke(deviceId, audience)
-    }
-
-    override suspend fun renameDevice(deviceId: String, displayName: String): String =
-        renameHandler?.invoke(deviceId, displayName) ?: displayName
-
-    override suspend fun deleteDevice(deviceId: String) {
-        deleteHandler?.invoke(deviceId)
-    }
-
-    override suspend fun updateDevice(deviceId: String, currentVersion: String) {
-        updateHandler?.invoke(deviceId, currentVersion)
-    }
-}
-
-internal fun ownedDevice() =
-    RemoteDeviceItem(
-        id = "dev-owned",
-        displayName = "Mac Studio",
-        accessAllowed = true,
-        connections =
-            listOf(ConnectionInfo("host-1", "Mac Studio Desktop", "2026-12-18T11:30:00Z")),
-        accessDurations = listOf("1h", "24h", "always"),
-        sharing = RemoteDeviceSharingAudience.Private,
-        services =
-            listOf(
-                RemoteDeviceServicePolicy(RemoteDevicePolicyService.EXEC, PolicyAction.ASK),
-                RemoteDeviceServicePolicy(RemoteDevicePolicyService.FORWARD, PolicyAction.ALLOW),
-            ),
-        resourcePolicy = RemoteDeviceResourcePolicy(PolicyAction.ASK),
-        software =
-            RemoteDeviceSoftwareInfo(
-                product = RemoteDeviceSoftwareProduct.DESKTOP,
-                version = "1.5.0",
-                supportsRemoteUpdate = true,
-            ),
-    )
 
 @Config(qualifiers = "en-rUS-w412dp-h900dp")
 internal abstract class WorkspaceComputersScreenFixture : ActivityComposeFixture() {

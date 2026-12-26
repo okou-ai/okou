@@ -2,7 +2,6 @@ package ai.okou.android
 
 import ai.okou.android.preferences.resetApplicationLocale
 import android.content.Intent
-import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.view.Window
 import androidx.compose.ui.semantics.SemanticsActions
@@ -28,27 +27,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
-
-internal const val EXPECTED_RUNTIME_CONFIG_CHANGES: Int =
-    ActivityInfo.CONFIG_ORIENTATION or
-        ActivityInfo.CONFIG_SCREEN_SIZE or
-        ActivityInfo.CONFIG_SMALLEST_SCREEN_SIZE or
-        ActivityInfo.CONFIG_SCREEN_LAYOUT or
-        ActivityInfo.CONFIG_KEYBOARD or
-        ActivityInfo.CONFIG_KEYBOARD_HIDDEN or
-        ActivityInfo.CONFIG_NAVIGATION or
-        ActivityInfo.CONFIG_TOUCHSCREEN or
-        ActivityInfo.CONFIG_COLOR_MODE or
-        ActivityInfo.CONFIG_UI_MODE or
-        ActivityInfo.CONFIG_FONT_SCALE or
-        ActivityInfo.CONFIG_MCC or
-        ActivityInfo.CONFIG_MNC
-
-internal const val EXCLUDED_RUNTIME_CONFIG_CHANGES: Int =
-    ActivityInfo.CONFIG_LOCALE or
-        ActivityInfo.CONFIG_LAYOUT_DIRECTION or
-        ActivityInfo.CONFIG_DENSITY or
-        ActivityInfo.CONFIG_FONT_WEIGHT_ADJUSTMENT
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS")

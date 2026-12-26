@@ -18,11 +18,9 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
-import androidx.lifecycle.viewModelScope
 import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.*
@@ -45,28 +43,6 @@ private const val SAVE_FAILED = "Couldn’t save. Your changes are kept."
 private const val LINK_UNAVAILABLE = "This conversation link is unavailable."
 private const val PROJECT_DELETE_FAILED = "Couldn’t delete the project."
 private const val CHAT_DELETE_FAILED = "Couldn’t delete the chat."
-
-open class ChatListApplication : TestOkouApplication() {
-    lateinit var fixture: ChatApi
-    lateinit var cacheSnapshot: ChatCacheSnapshot
-    val responseGate = CountDownLatch(1)
-
-    override fun onCreate() {
-        fixture = ChatApi()
-        fixture.beforeResponse = { responseGate.await() }
-        chatService = fixture.service
-        searchService = fixture.service
-        cacheSnapshot = ChatCacheSnapshot(noBackupFilesDir.resolve("chat-list"), chatCache)
-        super.onCreate()
-    }
-}
-
-class ChatListDraftApplication : ChatListApplication() {
-    override fun onCreate() {
-        super.onCreate()
-        composerService = fixture.service
-    }
-}
 
 class AssistantRecoveryFirstReadApplication : ChatListApplication() {
     val models = CompletableDeferred<UserModelCatalog>()
@@ -769,89 +745,6 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
-internal abstract class ChatListRootTestFixture : MainActivityComposeFixture {
-    protected val motion = TestMotionDurationScale()
-    @get:Rule
-    override val compose = createAndroidComposeRule<MainActivity>(ComposeUiTestConfig(motion))
-    private var chatJob: Job? = null
-    private var historyJob: Job? = null
-    internal val chatApp: ChatListApplication
-        get() = compose.activity.application as ChatListApplication
-
-    protected fun sessionReady() = checkNotNull(compose.activity.sessionModel().uiState.value.ready)
-
-    internal fun readySession() = compose.runOnIdle { sessionReady() }
-
-    protected fun startList(): ChatListApplication = chatApp.also {
-        it.responseGate.signalAndAwait { awaitListAndNames() }
-    }
-
-    protected fun startPersonalChat() = startList().also { openPersonalChat() }
-
-    protected fun startChatFromRow() = startList().also { chatRow().performClick() }
-
-    protected fun awaitInlineLink(label: String): SemanticsNodeInteraction {
-        val link =
-            keyDefined(SemanticsProperties.LinkTestMarker) and
-                hasAnyAncestor(hasText(label, substring = true))
-        return awaitMatch(link, useUnmergedTree = true)
-    }
-
-    @Before
-    fun retainActualOwnerForTeardown() {
-        desc("Chats").assertExists()
-        compose.runOnIdle {
-            val ready = sessionReady()
-            chatJob = ready.chats.viewModelScope.coroutineContext[Job]
-            historyJob = ready.history.viewModelScope.coroutineContext[Job]
-        }
-    }
-
-    @After
-    fun close() {
-        val app = chatApp
-        app.responseGate.countDown()
-        runAllCleanups(
-            { compose.activityRule.scenario.close() },
-            { waitMainIdle { chatJob?.isCompleted != false && historyJob?.isCompleted != false } },
-            { app.fixture.close() },
-            { app.cacheSnapshot.restore() },
-        )
-    }
-
-    protected fun setResearchExpanded(expanded: Boolean) {
-        val project = hasText("Research")
-        val before = if (expanded) SemanticsActions.Expand else SemanticsActions.Collapse
-        val after = if (expanded) SemanticsActions.Collapse else SemanticsActions.Expand
-        scrollListTo(project)
-        node(project and keyDefined(before)).performClick()
-        waitAny(project and keyDefined(after))
-    }
-
-    protected fun awaitRowActionSettled(id: String) =
-        waitAny(hasChatRow(id) and keyDefined(SemanticsActions.OnLongClick))
-
-    protected fun RecordedRequest.jsonCommandBody() = jsonBody()
-
-    protected fun awaitListAndNames() = waitList {
-        it.confirmedAt != null &&
-            it.projectsPhase != ChatReadPhase.Loading &&
-            it.indicatorsPhase != ChatReadPhase.Loading
-    }
-
-    internal fun currentList() = onIdle {
-        compose.activity.sessionModel().uiState.value.ready?.chats?.uiState?.value
-    }
-
-    protected fun refreshWorkspaceChats(): Unit = onIdle { sessionReady().chats.refresh() }
-
-    protected fun invalidatePersonalHistory(): Unit = onIdle {
-        sessionReady().history.invalidate(CHAT_PERSONAL)
-    }
-}
-
 private val LatchGate.isStarted: Boolean
     get() = started.count == 0L
 
@@ -882,10 +775,6 @@ private fun ChatListRootTestFixture.waitStarted(
 private fun errorState(message: String) =
     SemanticsMatcher.expectValue(SemanticsProperties.Error, message)
 
-private fun keyDefined(key: SemanticsPropertyKey<*>) = SemanticsMatcher.keyIsDefined(key)
-
-private fun hasChatRow(id: String = CHAT_PERSONAL) = hasTestTag("chat_$id")
-
 private fun inListFeedback() = inTag("chat_list_feedback")
 
 private fun listFeedback(text: String) = hasText(text) and inListFeedback()
@@ -910,11 +799,6 @@ private fun idleForSeconds(seconds: Long) =
 private fun SemanticsNodeInteraction.requestFocusAndAssert(): SemanticsNodeInteraction =
     performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
 
-private fun SemanticsNodeInteraction.secondaryClick(): SemanticsNodeInteraction =
-    performMouseInput {
-        click(button = MouseButton.Secondary)
-    }
-
 private fun SemanticsNodeInteraction.replaceAndSelect(
     text: String,
     selection: TextRange,
@@ -922,10 +806,6 @@ private fun SemanticsNodeInteraction.replaceAndSelect(
     performTextReplacement(text)
     performTextInputSelection(selection)
     return this
-}
-
-private fun SemanticsNodeInteraction.longPress(): SemanticsNodeInteraction = performTouchInput {
-    longClick()
 }
 
 private fun SemanticsNodeInteraction.longClickAction(): SemanticsNodeInteraction =
@@ -952,24 +832,9 @@ private fun RecordedRequest.commandEventId() = jsonBody().str("eventId")
 
 private fun RecordedRequest.lastSegment() = requestUrl?.pathSegments?.lastOrNull()
 
-private fun RecordedRequest.queryParam(name: String) = requestUrl?.queryParameter(name)
-
-internal inline fun ChatListRootTestFixture.withKeyboardMode(
-    recreate: Boolean = true,
-    block: (ChatListApplication) -> Unit,
-) = compose.withKeyboardInput(recreate) { block(chatApp) }
-
-internal inline fun ChatListRootTestFixture.withManualClock(block: () -> Unit) =
-    compose.runWithManualClock(block)
-
 private fun ChatListRootTestFixture.text(@StringRes id: Int) = text(str(id))
 
 private fun ChatListRootTestFixture.desc(@StringRes id: Int) = desc(str(id))
-
-private fun ChatListRootTestFixture.waitList(predicate: (ChatListUiState) -> Boolean) {
-    waitFor { currentList()?.let(predicate) == true }
-    compose.waitForIdle()
-}
 
 private fun ChatListRootTestFixture.hasNodeCount(matcher: SemanticsMatcher, count: Int) =
     nodeCount(matcher) == count
@@ -984,10 +849,6 @@ private fun ChatListRootTestFixture.waitText(
     timeoutMillis: Long = 10_000,
 ) = waitExists(hasText(text, substring = substring), timeoutMillis)
 
-private fun ChatListRootTestFixture.openPersonalChat() {
-    text("Personal chat").performClick()
-}
-
 private fun ChatListRootTestFixture.openFind(query: String? = null): SemanticsNodeInteraction {
     openChatAction("Find messages")
     return tag("conversation_find_query").apply { if (query != null) performTextInput(query) }
@@ -998,125 +859,6 @@ private fun ChatListRootTestFixture.thread(id: String = CHAT_PERSONAL) =
 
 private fun ChatListRootTestFixture.confirmedThread(id: String = CHAT_PERSONAL) =
     currentList()?.confirmedThreads?.singleOrNull { it.id == id }
-
-internal fun ChatListRootTestFixture.messageInput() =
-    node(hasTestTag("message_input") and hasSetTextAction())
-
-internal fun ChatListRootTestFixture.scrollListTo(matcher: SemanticsMatcher) {
-    tag("chat_list").performScrollToNode(matcher)
-}
-
-internal fun ChatListRootTestFixture.chooseRowAction(label: String, id: String = CHAT_PERSONAL) {
-    chatRow(id).longPress()
-    // The menu scrolls where the window is shorter than it.
-    text(label).scrollAndClick()
-}
-
-internal fun ChatListRootTestFixture.chooseRowManagement(label: String) {
-    chooseRowAction("Manage chat")
-    text(label).performClick()
-}
-
-internal fun ChatListRootTestFixture.confirmProjectDelete(
-    trigger: SemanticsNodeInteraction = text("Research"),
-    viaSecondaryClick: Boolean = false,
-) {
-    if (viaSecondaryClick) trigger.secondaryClick() else trigger.longPress()
-    text("Delete project").clickAndExpect { assertDisplayed("Delete project?") }
-    text("Delete project").performClick()
-}
-
-internal fun ChatListRootTestFixture.awaitConfirmedTitle(title: String) = waitList { state ->
-    state.confirmedThreads.any { it.id == CHAT_PERSONAL && it.title == title }
-}
-
-internal fun ChatListRootTestFixture.awaitHistoryPhase(phase: HistoryPhase) {
-    val history = readySession().history
-    waitIdle { history.uiState.value.phase == phase }
-}
-
-internal fun ChatListRootTestFixture.pressSystemBack(): Unit = compose.pressSystemBack()
-
-internal fun ChatListRootTestFixture.openFilter(label: String) =
-    clickThrough(desc("Filter"), text(label))
-
-internal fun ChatListRootTestFixture.openChatAction(label: String) =
-    clickThrough(desc("Chat actions"), text(label))
-
-internal fun ChatListRootTestFixture.chooseConversationManagement(label: String) {
-    openChatAction("Manage chat")
-    text(label).performClick()
-}
-
-internal fun ChatListRootTestFixture.openWorkspaceSearch(
-    type: String? = null,
-    query: String? = null,
-) {
-    desc("Search").performClick()
-    if (type != null) tag("search_type_$type").performClick()
-    if (query != null) tag("chat_search_query").performTextInput(query)
-}
-
-internal fun ChatListRootTestFixture.chatRow(id: String = CHAT_PERSONAL) = tag("chat_$id")
-
-internal fun ChatListRootTestFixture.waitFor(
-    timeoutMillis: Long = 10_000,
-    condition: () -> Boolean,
-) = compose.waitUntil(timeoutMillis, condition)
-
-internal fun ChatListRootTestFixture.waitAnyText(text: String, substring: Boolean = false) =
-    waitAny(hasText(text, substring = substring))
-
-internal fun projectJson(
-    id: String = CHAT_PROJECT,
-    name: String = "Research",
-    sortOrder: String? = null,
-    archived: Boolean? = null,
-): String {
-    val rank = sortOrder?.let { ""","sortOrder":"$it"""" }.orEmpty()
-    val archivedField = archived?.let { ""","archived":$it""" }.orEmpty()
-    return """{"id":"$id","name":"$name"$rank$archivedField,"createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE"}"""
-}
-
-internal fun projectsSnapshotJson(vararg projects: String): MockResponse =
-    """{"projects":[${projects.joinToString(",")}],"latestEventId":null,"latestSeqId":0}"""
-        .toJsonResponse()
-
-internal fun projectEventJson(
-    id: String,
-    seq: Long,
-    projectId: String,
-    kind: String,
-    name: String? = null,
-    extra: String = "",
-): String {
-    val nameField = if (name == null) "null" else "\"$name\""
-    return """{"id":"$id","seqId":$seq,"projectId":"$projectId","kind":"$kind","name":$nameField,"createdAt":"$CHAT_DATE"$extra}"""
-}
-
-internal fun ChatApi.projectEventTail(): MutableList<Pair<Long, String>> {
-    val events = CopyOnWriteArrayList<Pair<Long, String>>()
-    projectEvents = { request ->
-        val since = request.queryParam("sinceSeqId")?.toLong() ?: 0L
-        val tail = events.filter { it.first > since }.joinToString(",") { it.second }
-        """{"events":[$tail],"hasMore":false}""".toJsonResponse()
-    }
-    return events
-}
-
-internal fun ChatApi.setInitialEvents(events: String) {
-    this.events = { request ->
-        val rows = if (request.queryParam("sinceSeqId") == null) events else ""
-        """{"events":[$rows],"hasMore":false}""".toJsonResponse()
-    }
-}
-
-internal fun ChatApi.setInitialEvents(events: List<String>) =
-    setInitialEvents(events.joinToString(","))
-
-internal fun ChatApi.setEmptyCatchUp() {
-    historyCatchUp = { emptyCatchUpResponse() }
-}
 
 private fun ChatApi.gateHistoryReads(gate: LatchGate, includeCatchUp: Boolean = false): () -> Unit {
     val snapshotResponse = historySnapshot
@@ -1154,17 +896,6 @@ private fun ChatApi.holdProjectDeleteGate(
             httpStatusResponse(code, retryAfter)
         }
     }
-
-internal fun ChatApi.interceptThreadHistory(
-    threadId: String = CHAT_PERSONAL,
-    handler: (RecordedRequest, (RecordedRequest) -> MockResponse) -> MockResponse,
-) {
-    val previous = historyRows
-    historyRows = { request ->
-        if (request.requestUrl?.pathSegments?.getOrNull(2) == threadId) handler(request, previous)
-        else previous(request)
-    }
-}
 
 private fun ChatApi.interceptThread(
     action: String? = null,
@@ -1228,38 +959,6 @@ private fun unreadIndicatorsResponse(
 ): MockResponse =
     if (thread == null) emptyIndicatorsResponse()
     else """{"threads":{"$thread":"unread"},"unreadAt":{"$thread":"$at"}}""".toJsonResponse()
-
-internal fun ChatApi.installArchiveCommands(
-    threadId: String = CHAT_PERSONAL,
-    events: MutableList<Pair<Long, String>> = rowEventTail(),
-    commands: MutableList<RecordedRequest>? = null,
-    beforeUnarchive: () -> Unit = {},
-    extra: MutableList<Pair<Long, String>>.(RecordedRequest) -> MockResponse? = { null },
-): MutableList<Pair<Long, String>> {
-    val nextSeq = AtomicLong(23)
-    fun allocateSeq() = nextSeq.updateAndGet {
-        maxOf(it, events.maxOfOrNull { e -> e.first } ?: 23L) + 1
-    }
-    commandResponse = { request ->
-        when (request.requestUrl?.encodedPath) {
-            "/api/chat-threads/$threadId/archive" -> {
-                commands?.add(request)
-                val seq = allocateSeq()
-                events += seq to request.rowEvent(seq, threadId, "archived")
-                httpStatusResponse(204)
-            }
-            "/api/chat-threads/$threadId/unarchive" -> {
-                commands?.add(request)
-                beforeUnarchive()
-                val seq = allocateSeq()
-                events += seq to request.rowEvent(seq, threadId, "unarchived")
-                httpStatusResponse(204)
-            }
-            else -> events.extra(request)
-        }
-    }
-    return events
-}
 
 private fun numberedChatEvents(
     range: IntRange,

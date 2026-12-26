@@ -23,12 +23,6 @@ class UnverifiedColdStartEntryApplication : PendingWorkspaceApplication() {
     override val seedChats = false
 }
 
-class UnscopedSettingsColdStartApplication : PendingWorkspaceApplication() {
-    override val selectedAccess = MembershipAccess("org-a", "org:member", permissions = null)
-    override val seedChats = false
-    override val accountProfile = testAccountProfile
-}
-
 class ColdStartInstructionsApplication : PendingWorkspaceApplication() {
     override val seedChats = false
     val instructionsRequested = CompletableDeferred<Unit>()

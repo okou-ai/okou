@@ -71,11 +71,25 @@ smallest production boundary that covers them. When a required end-to-end
 behavior needs more time, document the measured duration and the reason in the
 PR. Keep waits bounded and preserve fixture cleanup on failure.
 
-JVM CI assigns each top-level test class and its nested classes to one shard.
-The class-name hash assigns classes by default. The CI layout can override the
-placement of measured high-cost classes to balance elapsed test time.
+JVM CI shards `:app` unit tests at the `*Test.kt` file boundary using
+deterministic longest-processing-time (LPT) scheduling backed by
+`android/app/unit-test-shard-weights.properties` (1.5 s default for unweighted
+files). When `okou.debugUnitTestShardIndex` and `okou.debugUnitTestShardCount`
+are set, `:app:compileDebugUnitTestKotlin` compiles shared non-`*Test.kt`
+support files plus only the active shard's `*Test.kt` files, and
+`testDebugUnitTest` runs every compiled class in that shard with three parallel
+test JVMs. Unsharded local runs compile and execute the full suite.
 
-Each group can have at most **20 JUnit cases**, counting each parameterized
+Keep every `*Test.kt` file under `android/app/src/test/kotlin/` an independent
+leaf compilation unit: put shared test fixtures, `Application` subclasses,
+Robolectric shadows, and helper functions in non-`*Test.kt` support files (with
+no `@Test` methods and no concrete `@RunWith` classes). `android/scripts/check.sh`
+runs `android/scripts/check-app-test-sharding.py` to enforce file isolation,
+weight-table hygiene, and complete LPT partitions, and `ci-gate-android` runs
+`check-app-test-sharding.py --verify-junit` across all six shard reports to
+confirm 100% class coverage with zero omissions, duplicates, failures, or skips.
+
+Each top-level test class group can have at most **20 JUnit cases**, counting each parameterized
 invocation. Split larger groups along behavior or fixture boundaries. Put
 independent expensive journeys in separate top-level classes, and keep cheap
 state and error matrices at the state-owner boundary. Add the JUnit `testsuite`

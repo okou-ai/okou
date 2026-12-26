@@ -15,7 +15,6 @@ import java.util.concurrent.*
 import java.util.concurrent.atomic.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.flow.Flow
 import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -794,70 +793,4 @@ internal class RecoveryResetOverlayTest : CodexResetCardFixture() {
         return """{"id":"$resetAccountId","type":"$type","framework":"$framework","accountEmail":$emailJson,"createdAt":"2026-12-07T00:00:00Z","updatedAt":"2026-12-07T00:00:00Z","needsReconnect":false,"lastRefreshErrorCode":null,"subscriptionResetSupported":true,"subscriptionResetCredits":$credits,"subscriptionUsage":{"weekly":{"remainingPercent":$weeklyRemaining,"usedPercent":${100 - weeklyRemaining},"resetAt":null,"windowSeconds":604800},"fiveHour":{"remainingPercent":40,"usedPercent":60,"resetAt":null,"windowSeconds":18000}}}"""
             .toJsonResponse()
     }
-}
-
-internal abstract class CodexResetCardFixture : ActivityComposeFixture() {
-    private val resetThreadId = "10000000-0000-7000-8000-000000000001"
-    protected val resetAccountId = "22222222-2222-4222-8222-222222222222"
-    protected val resetKey = "33333333-3333-4333-8333-333333333333"
-    protected val resetRequest = ConversationWorkspaceRequest.Reset(resetAccountId, resetKey)
-    protected val resetIdentity = "codex-team-account@example.test"
-    private val resetLink = "/subscriptions/$resetAccountId/reset?idempotencyKey=$resetKey"
-    private val activeCardsJob = AtomicReference<Job?>(null)
-    protected val activeResetModel = AtomicReference<CodexResetModel?>(null)
-
-    protected fun openReset() = compose.openApproval("conversation_codex_reset")
-
-    protected fun ChatListApiFixture.stubResetApi(
-        onRead: () -> MockResponse,
-        onReset: ((RecordedRequest) -> MockResponse)? = null,
-    ): Unit = interceptCommand { request ->
-        when (request.path) {
-            "/api/me/subscriptions/$resetAccountId" -> onRead()
-            "/api/me/model-provider-accounts/$resetAccountId/subscription-reset" ->
-                onReset?.invoke(request)
-            else -> null
-        }
-    }
-
-    protected fun withResetFixture(block: (ChatListApiFixture) -> Unit): Unit =
-        ChatListApiFixture().use { fixture ->
-            activeCardsJob.set(null)
-            activeResetModel.set(null)
-            try {
-                block(fixture)
-            } finally {
-                activeResetModel.set(null)
-                try {
-                    compose.activityRule.scenario.close()
-                } finally {
-                    activeCardsJob.getAndSet(null)?.let { job ->
-                        compose.runOnUiThread { job.cancel() }
-                        waitMainIdle("codex reset cards cancellation to complete") {
-                            job.isCompleted
-                        }
-                    }
-                }
-            }
-        }
-
-    protected fun renderResetCard(
-        fixture: ChatListApiFixture,
-        fontScale: Float? = 1f,
-        invalidations: Flow<Unit> = emptyFlow(),
-        showCard: () -> Boolean = { true },
-    ): Unit =
-        compose.renderMarkdownActionCard(
-            threadId = resetThreadId,
-            markdown = "[Reset usage]($resetLink)",
-            invalidations = invalidations.map { ChatChanges(runModels = true) },
-            fontScale = fontScale,
-            includeOverlayHost = true,
-            showCard = showCard,
-        ) { scope ->
-            activeCardsJob.set(scope.coroutineContext.job)
-            val codexResets = CodexResetModel(fixture.service.conversationActions, {}, scope)
-            activeResetModel.set(codexResets)
-            ConversationActionCardStores(codexResets = codexResets)
-        }
 }

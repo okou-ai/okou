@@ -14,7 +14,6 @@ import android.content.Intent
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
 import androidx.compose.ui.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
@@ -29,12 +28,6 @@ import org.junit.*
 import org.junit.Assert.*
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-
-internal val testAccountProfile: @Composable (onDismiss: () -> Unit) -> Unit = { onDismiss ->
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-        Button(onClick = onDismiss) { Text("Close profile") }
-    }
-}
 
 class SettingsFeedbackApplication : SettingsTestApplication() {
     internal val failAccounts = AtomicBoolean(false)

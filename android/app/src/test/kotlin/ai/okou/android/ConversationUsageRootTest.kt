@@ -24,8 +24,6 @@ import org.robolectric.shadows.*
 private const val WORKFLOW_TITLE = "Release automation"
 private const val RELATED_TITLE = "Related conversation"
 
-internal fun multilinePrompt(prefix: String) = (1..24).joinToString("\n") { "$prefix line $it" }
-
 @Config(qualifiers = "en-rUS-w412dp-h780dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {

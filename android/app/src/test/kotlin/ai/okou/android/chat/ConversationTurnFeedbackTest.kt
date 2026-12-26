@@ -10,7 +10,6 @@ import ai.okou.android.settings.*
 import android.content.*
 import android.content.res.Configuration
 import android.os.LocaleList
-import android.provider.Settings
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -27,7 +26,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.Instant
-import java.util.TimeZone
 import java.util.UUID
 import kotlinx.coroutines.cancel
 import org.junit.Assert.*
@@ -763,27 +761,5 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
             val message = "dark=$isDark completion mark does not use full OnSurfaceVariant"
             assertFalse(message, pixels.containsColor(colors.onSurfaceVariant))
         }
-    }
-}
-
-internal fun ComposeRuleFixture.checkTimestampRefresh(context: Context, mount: () -> Unit) {
-    val setting = Settings.System.TIME_12_24
-    val previousHourCycle = Settings.System.getString(context.contentResolver, setting)
-    val previousZone = TimeZone.getDefault()
-    try {
-        TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
-        Settings.System.putString(context.contentResolver, setting, "24")
-        mount()
-        text("18:30", substring = true).assertIsDisplayed()
-        compose.runOnIdle {
-            TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"))
-            context.sendBroadcast(Intent(Intent.ACTION_TIMEZONE_CHANGED))
-        }
-        waitExists(hasText("10:30", substring = true), 3_000)
-        compose.runOnIdle { Settings.System.putString(context.contentResolver, setting, "12") }
-        waitExists(hasText("AM", substring = true), 3_000)
-    } finally {
-        Settings.System.putString(context.contentResolver, setting, previousHourCycle)
-        TimeZone.setDefault(previousZone)
     }
 }

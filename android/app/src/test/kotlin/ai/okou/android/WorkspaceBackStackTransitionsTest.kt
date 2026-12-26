@@ -572,23 +572,3 @@ internal class WorkspaceBackStackTransitionsTest {
     private fun codeVisit(expanded: Boolean) =
         ConversationCodeVisit("chat-1", ConversationCodeTarget("m1", 0, "0"), null, 0, expanded)
 }
-
-internal fun testOuterStack(
-    screen: WorkspaceScreen,
-    wf: Route = Route(),
-    search: Boolean = false,
-    wsDepth: Int = 0,
-    direct: Boolean = false,
-    fromWf: Boolean = false,
-) =
-    buildOuterBackStack(
-        screen = screen,
-        workflowRoute = wf,
-        workflowOriginSearchOpen = false,
-        searchOpen = search,
-        workflowDepth = 1,
-        workspaceDepth = wsDepth,
-        settingsReturnDirectly = direct,
-        chatFromWorkflows = fromWf,
-        wide = false,
-    )
