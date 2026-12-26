@@ -53,6 +53,7 @@ internal fun ChatAttachmentFilePreview(
     file: LocalFileState,
     tooLarge: Boolean = false,
     saveKey: String = "attachment",
+    canSave: () -> Boolean = { true },
     loadingKey: String? = null,
     close: () -> Unit,
 ) {
@@ -76,7 +77,9 @@ internal fun ChatAttachmentFilePreview(
             activeKey = saveKey,
             pickerTarget = pickerTargetState,
             writeSave =
-                rememberLocalFileSaveWriter { key -> file.takeIf { key == saveKey && !tooLarge } },
+                rememberLocalFileSaveWriter { key ->
+                    file.takeIf { key == saveKey && !tooLarge && canSave() }
+                },
             onOutcome = { _, outcome ->
                 when (outcome) {
                     ArtifactSaveResult.Saved ->

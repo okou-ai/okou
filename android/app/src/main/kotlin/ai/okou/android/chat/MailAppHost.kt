@@ -253,6 +253,7 @@ internal object AppMailAttachmentHost : MailAttachmentHost {
         part: MailDraftAttachment,
         file: LocalFileState,
         tooLarge: Boolean,
+        canAccess: () -> Boolean,
         close: () -> Unit,
     ) {
         val resolvedType = resolveAttachmentContentType(part.contentType, part.filename)
@@ -274,6 +275,7 @@ internal object AppMailAttachmentHost : MailAttachmentHost {
                         ),
                     wide = false,
                     handleSystemBack = false,
+                    canAccess = { canAccess() },
                     onBack = close,
                     scopeTitle = stringResource(MediaR.string.chat_attachments),
                 )
@@ -286,6 +288,7 @@ internal object AppMailAttachmentHost : MailAttachmentHost {
                 file = file,
                 tooLarge = tooLarge,
                 saveKey = accessKey,
+                canSave = canAccess,
                 loadingKey = part.partId,
                 close = close,
             )

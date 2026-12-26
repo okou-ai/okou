@@ -76,6 +76,7 @@ internal object TestMailAttachmentHost : MailAttachmentHost {
         part: MailDraftAttachment,
         file: LocalFileState,
         tooLarge: Boolean,
+        canAccess: () -> Boolean,
         close: () -> Unit,
     ) =
         Dialog(onDismissRequest = close) {

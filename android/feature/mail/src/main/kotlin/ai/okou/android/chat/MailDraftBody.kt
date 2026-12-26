@@ -143,6 +143,7 @@ interface MailAttachmentHost {
         part: MailDraftAttachment,
         file: LocalFileState,
         tooLarge: Boolean,
+        canAccess: () -> Boolean,
         close: () -> Unit,
     )
 }
@@ -537,6 +538,7 @@ fun MailPartPreview(
     id: String,
     part: MailDraftAttachment,
     attachmentHost: MailAttachmentHost,
+    canAccess: () -> Boolean,
     close: () -> Unit,
     revision: String? = null,
 ) {
@@ -584,6 +586,7 @@ fun MailPartPreview(
         part = part,
         file = preview,
         tooLarge = tooLarge,
+        canAccess = canAccess,
         close = close,
     )
 }

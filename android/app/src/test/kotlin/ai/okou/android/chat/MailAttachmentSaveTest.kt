@@ -8,6 +8,9 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.setContent
 import androidx.compose.ui.test.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.testing.TestLifecycleOwner
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
@@ -78,6 +81,7 @@ internal class MailAttachmentSaveTest : MailAppPanelFixture() {
                             id = firstMailId,
                             part = part,
                             attachmentHost = AppMailAttachmentHost,
+                            canAccess = { true },
                             revision = "message-1",
                             close = {},
                         )
@@ -85,12 +89,7 @@ internal class MailAttachmentSaveTest : MailAppPanelFixture() {
                 }
             }
             attach()
-            if (part == document) {
-                awaitDescription(str(UiR.string.chat_more_actions), 5_000).performClick()
-                awaitLabel(str(MediaR.string.artifact_save), 5_000).assertEnabledAndClick()
-            } else {
-                clickSave()
-            }
+            clickSave(part)
             val output =
                 returnDestination(part.filename) {
                     // The full-screen Dialog owns a separate saved state registry.
@@ -104,6 +103,34 @@ internal class MailAttachmentSaveTest : MailAppPanelFixture() {
             text(str(MediaR.string.artifact_save_failed)).assertDoesNotExist()
             verify(reload, output)
             assertEquals(2, downloads)
+        }
+    }
+
+    @Test
+    fun sheetRejectsPickerResultWhenTheReviewClosesBeforeRecomposition() = verifyRevokedSave(binary)
+
+    @Test
+    fun viewerRejectsPickerResultWhenTheReviewClosesBeforeRecomposition() =
+        verifyRevokedSave(document)
+
+    private fun verifyRevokedSave(part: MailDraftAttachment) {
+        val draft = mailDraft().copy(attachments = listOf(part))
+        withMailFixture(draft = draft, mount = false) { fixture ->
+            fixture.partText = "original"
+            val owner = TestLifecycleOwner(Lifecycle.State.RESUMED)
+            content(fixture, extraProviders = listOf(LocalLifecycleOwner provides owner))
+            awaitMatch(hasTestTag("mail-review-card") and hasText(draft.subject), 5_000)
+                .performClick()
+            text(part.filename).scrollAndClick()
+            clickSave(part)
+            val output =
+                returnDestination(part.filename) {
+                    // Keep the last ready file on screen while the picker covers the panel.
+                    onIdle { owner.currentState = Lifecycle.State.CREATED }
+                    onIdle { fixture.model.closeDraftReview(firstMailId) }
+                }
+            waitExists(hasText(str(MediaR.string.artifact_save_denied)), 5_000)
+            assertEquals(0, output.size())
         }
     }
 
@@ -142,7 +169,12 @@ internal class MailAttachmentSaveTest : MailAppPanelFixture() {
 
     private fun str(id: Int) = compose.activity.getString(id)
 
-    private fun clickSave() {
+    private fun clickSave(part: MailDraftAttachment = binary) {
+        if (part == document) {
+            awaitDescription(str(UiR.string.chat_more_actions), 5_000).performClick()
+            awaitLabel(str(MediaR.string.artifact_save), 5_000).assertEnabledAndClick()
+            return
+        }
         awaitMatch(hasText(str(UiR.string.instructions_save)) and isEnabled(), 5_000).performClick()
     }
 
