@@ -5,7 +5,6 @@ import UniformTypeIdentifiers
 
 struct DesktopOnboardingView: View {
   let setup: DesktopOnboarding
-  @State private var authorizationCode = ""
   @State private var hoveredProvider: SetupSubscription?
   @State private var hoveringProject = false
 
@@ -23,7 +22,7 @@ struct DesktopOnboardingView: View {
         .frame(width: 320)
         panel("Import local project") { projectButton }
       }
-      if let error = setup.error, setup.signIn == nil {
+      if let error = setup.error, setup.signInProvider == nil {
         HStack {
           Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red)
           Spacer()
@@ -41,21 +40,14 @@ struct DesktopOnboardingView: View {
     }
     .sheet(
       isPresented: Binding(
-        get: { setup.signIn != nil },
+        get: { setup.signInProvider != nil },
         set: { if !$0 { setup.cancelSignIn() } }
       )
     ) {
-      if let session = setup.signIn {
-        VStack(alignment: .leading, spacing: 16) {
-          signIn(session)
-          if let error = setup.error {
-            Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red)
-          }
-        }
-        .padding(24).frame(width: 420)
+      if let provider = setup.signInProvider {
+        SubscriptionSignInSheet(setup: setup, provider: provider)
       }
     }
-    .onChange(of: setup.signIn?.provider) { _, _ in authorizationCode = "" }
   }
 
   private func panel<Content: View>(
@@ -76,7 +68,7 @@ struct DesktopOnboardingView: View {
   @ViewBuilder
   private func subscriptionRow(_ provider: SetupSubscription) -> some View {
     let status = setup.status(provider)
-    let row = HStack(spacing: 11) {
+    HStack(spacing: 11) {
       provider.logo.frame(width: 27, height: 27)
       VStack(alignment: .leading, spacing: 2) {
         Text(provider.rawValue).font(.system(size: 14, weight: .semibold))
@@ -89,33 +81,28 @@ struct DesktopOnboardingView: View {
       case .connected:
         Label("Connected", systemImage: "checkmark.circle").foregroundStyle(.green)
       case .connect, .reconnect:
-        HStack(spacing: 4) {
+        Button {
+          setup.connect(provider)
+        } label: {
           Text(status == .reconnect ? LocalizedStringKey("Reconnect") : "Connect")
-          Image(systemName: "arrow.up.right").font(.system(size: 11))
+            .foregroundStyle(Color.accentColor)
+            .padding(.horizontal, 12).frame(height: 28)
+            .background(
+              Color.accentColor.opacity(hoveredProvider == provider ? 0.17 : 0.09),
+              in: RoundedRectangle(cornerRadius: 7)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 7))
         }
-        .foregroundStyle(Color.accentColor)
-        .padding(.horizontal, 10).frame(height: 28)
-        .background(Color.accentColor.opacity(0.09), in: RoundedRectangle(cornerRadius: 7))
+        .buttonStyle(.plain)
+        .accessibilityLabel(
+          status == .reconnect
+            ? Text("Reconnect \(provider.rawValue)") : Text("Connect \(provider.rawValue)")
+        )
+        .onHover { hoveredProvider = $0 ? provider : nil }
+        .disabled(setup.busy)
       }
     }
     .frame(minHeight: setup.providers.count > 2 ? 42 : 49)
-    .contentShape(Rectangle())
-    if status == .connected || status == .checking {
-      row
-    } else {
-      Button {
-        setup.connect(provider)
-      } label: {
-        row
-      }
-      .buttonStyle(.plain)
-      .background(
-        Color.primary.opacity(hoveredProvider == provider ? 0.05 : 0),
-        in: RoundedRectangle(cornerRadius: 7)
-      )
-      .onHover { hoveredProvider = $0 ? provider : nil }
-      .disabled(setup.busy)
-    }
   }
 
   private var projectButton: some View {
@@ -168,47 +155,10 @@ struct DesktopOnboardingView: View {
       }
     }
   }
-
-  @ViewBuilder
-  private func signIn(_ session: SetupSignIn) -> some View {
-    Text("Connect \(session.provider.rawValue)").font(.title.bold())
-    if let code = session.verificationCode {
-      Text("Enter this code in your browser, then return to Okou.").foregroundStyle(.secondary)
-      HStack(spacing: 16) {
-        Text(code).font(.title.monospaced()).textSelection(.enabled)
-        Button("Copy code") {
-          NSPasteboard.general.clearContents()
-          NSPasteboard.general.setString(code, forType: .string)
-        }
-        if setup.busy { ProgressView().controlSize(.small) }
-      }
-    } else {
-      if session.provider == .google {
-        Text("After signing in, paste the final redirect URL or code here.").foregroundStyle(
-          .secondary)
-      } else {
-        Text("Paste the authorization code from Claude here.").foregroundStyle(.secondary)
-      }
-      SecureField("Authorization code", text: $authorizationCode)
-        .textFieldStyle(.roundedBorder).disabled(setup.busy)
-        .onSubmit { setup.submit(authorizationCode) }
-    }
-    HStack {
-      Button("Open in browser") { setup.reopenSignIn() }
-      Spacer()
-      Button("Cancel") { setup.cancelSignIn() }
-      if session.verificationCode == nil {
-        Button("Continue") { setup.submit(authorizationCode) }
-          .buttonStyle(.borderedProminent)
-          .disabled(
-            setup.busy || authorizationCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-      }
-    }
-  }
 }
 
 extension SetupSubscription {
-  @MainActor @ViewBuilder fileprivate var logo: some View {
+  @MainActor @ViewBuilder var logo: some View {
     switch self {
     case .codex: BrandImage(name: "openai", template: true)
     case .claude: BrandImage(name: "anthropic")

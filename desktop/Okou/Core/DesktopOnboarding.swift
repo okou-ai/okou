@@ -7,6 +7,8 @@ public final class DesktopOnboarding {
   public enum SubscriptionStatus { case checking, connect, reconnect, connected }
 
   public let providers: [SetupSubscription]
+  /// The sheet stays open during startup and when the user can retry an expired sign-in.
+  public private(set) var signInProvider: SetupSubscription?
   public private(set) var signIn: SetupSignIn?
   public private(set) var error: String?
   public private(set) var folder: URL?
@@ -65,24 +67,30 @@ public final class DesktopOnboarding {
   }
 
   public func refreshSubscriptions() {
-    guard signIn == nil else { return }
+    guard signInProvider == nil else { return }
     run { self.accounts = try await self.client.subscriptions() }
   }
 
   public func connect(_ provider: SetupSubscription) {
-    guard let accounts, providers.contains(provider), status(provider) != .connected,
-      signIn == nil
+    guard !busy, !expired, !finished, let accounts, providers.contains(provider),
+      status(provider) != .connected, signIn == nil,
+      signInProvider == nil || signInProvider == provider
     else { return }
     let reconnect = accounts.first { $0.type == provider.accountType && $0.needsReconnect }
+    signInProvider = provider
     run {
       let session = try await self.client.start(provider, reconnect: reconnect?.id)
       self.signIn = session
-      self.reopenSignIn()
       guard let interval = session.interval else { return }
+      // A failed poll ends this code's lifetime. Retrying prepares a fresh session.
+      defer { if !Task.isCancelled { self.signIn = nil } }
       while ContinuousClock.now < session.expires {
         try await Task.sleep(until: min(.now + interval, session.expires), clock: .continuous)
         if ContinuousClock.now >= session.expires { break }
-        if try await self.client.complete(session) {
+        switch try await self.client.complete(session) {
+        case .pending(let message):
+          self.error = message
+        case .complete:
           try await self.confirm(session)
           return
         }
@@ -91,31 +99,46 @@ public final class DesktopOnboarding {
     }
   }
 
-  public func reopenSignIn() {
-    guard let signIn else { return }
+  @discardableResult
+  public func openApprovalPage() -> Bool {
+    guard let signIn else { return false }
     guard ContinuousClock.now < signIn.expires else {
       expireSignIn()
-      return
+      return false
     }
-    error = open(signIn.url) ? nil : String(localized: "Couldn’t open your browser. Try again.")
+    let opened = open(signIn.url)
+    error = opened ? nil : String(localized: "Couldn’t open your browser. Try again.")
+    return opened
   }
 
   public func submit(_ authorizationCode: String) {
     let code = authorizationCode.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard let signIn, signIn.provider != .codex, !code.isEmpty else { return }
+    guard !busy, let signIn, signIn.provider != .codex, !code.isEmpty else { return }
     guard ContinuousClock.now < signIn.expires else {
       expireSignIn()
       return
     }
+    if signIn.provider == .google, let problem = signIn.googleCallbackError(code) {
+      error = problem
+      return
+    }
     run {
-      if try await self.client.complete(signIn, code: code) {
-        try await self.confirm(signIn)
+      do {
+        if case .complete = try await self.client.complete(signIn, code: code) {
+          try await self.confirm(signIn)
+        }
+      } catch let failure as DesktopFailure
+        where failure.code == "ANTIGRAVITY_DEVICE_AUTH_SESSION_ENDED"
+      {
+        self.expireSignIn()
       }
     }
   }
 
   private func confirm(_ session: SetupSignIn) async throws {
+    error = nil
     signIn = nil
+    signInProvider = nil
     accounts = nil
     accounts = try await client.subscriptions()
     if status(session.provider) != .connected {
@@ -129,12 +152,14 @@ public final class DesktopOnboarding {
   }
 
   public func cancelSignIn() {
-    guard let signIn else { return }
+    guard signInProvider != nil else { return }
     operation?.cancel()
     operation = nil
+    signInProvider = nil
+    let session = signIn
     self.signIn = nil
     run {
-      try await self.client.cancel(signIn)
+      if let session { try await self.client.cancel(session) }
       self.accounts = try await self.client.subscriptions()
     }
   }
@@ -212,6 +237,7 @@ public final class DesktopOnboarding {
     expired = true
     operation?.cancel()
     operation = nil
+    signInProvider = nil
     signIn = nil
   }
 
