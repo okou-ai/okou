@@ -11,10 +11,12 @@ import { visit } from "unist-util-visit";
 import type { Root } from "hast";
 
 import {
+  type CssTreeRuntime,
   type HtmlPreviewBlock,
   createHtmlPreviewTemplate,
   htmlPreviewImageData,
   htmlPreviewWithBridge,
+  loadCssTreeRuntime,
 } from "../lib/markdown/html-preview.ts";
 import { HtmlPreviewWheelEvent } from "../lib/markdown/html-preview-bridge.ts";
 import { monotonicNow } from "../lib/time.ts";
@@ -51,22 +53,28 @@ declare module "hast" {
   }
 }
 
+// Share dynamic import across HTML preview renders and PDF exports until reload.
+export const cssTreeRuntime$ = computed(loadCssTreeRuntime);
+
 function createPreviewPreparation(
   block$: State<HtmlPreviewBlock>,
   chatTheme$: MarkdownHtmlPreviewSignals["chatTheme$"],
   baseUrl: string,
 ) {
   const documentUrl = new URL(baseUrl, location.href).href;
-  const template$ = computed((get) => {
+  const template$ = computed(async (get) => {
+    const cssTree: CssTreeRuntime = await get(cssTreeRuntime$);
     return createHtmlPreviewTemplate(
       get(block$),
       documentUrl,
+      cssTree,
       undefined,
       get(chatTheme$),
     );
   });
-  const resources$ = computed((get) => {
-    return get(template$).images.map((url) => {
+  const resources$ = computed(async (get) => {
+    const template = await get(template$);
+    return template.images.map((url) => {
       return {
         url,
         resourceUrl$: url.startsWith("data:")
@@ -77,13 +85,20 @@ function createPreviewPreparation(
   });
   return command(
     async ({ get }, block: HtmlPreviewBlock, signal: AbortSignal) => {
-      if (block.streaming || !get(resources$).length) {
+      const [template, resources] = await Promise.all([
+        get(template$),
+        get(resources$),
+      ]);
+      signal.throwIfAborted();
+      if (block.streaming || !resources.length) {
         // Never resolve an unfinished image reference. The final pass loads
         // the authorized bytes once, even when more prose follows the fence.
-        return get(template$);
+        return template;
       }
+      const cssTree = await get(cssTreeRuntime$);
+      signal.throwIfAborted();
       const replacements = new Map<string, string>();
-      for (const resource of get(resources$)) {
+      for (const resource of resources) {
         const url = resource.resourceUrl$
           ? await get(resource.resourceUrl$)
           : resource.url;
@@ -97,6 +112,7 @@ function createPreviewPreparation(
       return createHtmlPreviewTemplate(
         block,
         documentUrl,
+        cssTree,
         replacements,
         get(chatTheme$),
       );

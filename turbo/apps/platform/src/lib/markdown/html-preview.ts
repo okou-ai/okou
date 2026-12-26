@@ -1,11 +1,24 @@
 import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
 import DOMPurify from "dompurify";
-import { generate, ident, parse, walk } from "css-tree";
 
 import { authenticatedWebFile } from "../message-url.ts";
 import { fetchResource } from "../resource-fetch.ts";
 import { createDeferredPromise } from "../../signals/utils.ts";
 import { htmlPreviewBridge } from "./html-preview-bridge.ts";
+
+export type CssTreeRuntime = Pick<
+  typeof import("css-tree"),
+  "generate" | "ident" | "parse" | "walk"
+>;
+
+/**
+ * Load css-tree on demand so routes without html-preview blocks never download
+ * or initialize its MDN CSS lexer during application startup.
+ */
+export async function loadCssTreeRuntime(): Promise<CssTreeRuntime> {
+  const { generate, ident, parse, walk } = await import("css-tree");
+  return { generate, ident, parse, walk };
+}
 
 export interface HtmlPreviewBlock {
   readonly html: string;
@@ -51,23 +64,24 @@ function rewriteCss(
   source: string,
   inline: boolean,
   image: (value: string) => string,
+  cssTree: CssTreeRuntime,
 ): string {
-  const ast = parse(source, {
+  const ast = cssTree.parse(source, {
     context: inline ? "declarationList" : "stylesheet",
     parseCustomProperty: true,
   });
-  walk(ast, (node) => {
+  cssTree.walk(ast, (node) => {
     // Container height units resolve against the viewport without a container.
     if (
       node.type === "Dimension" &&
       /^(?:[sld]?vh|[sld]?vb|[sld]?vmin|[sld]?vmax|cq(?:h|b|min|max))$/iu.test(
-        ident.decode(node.unit),
+        cssTree.ident.decode(node.unit),
       )
     ) {
       throw new Error("HTML preview cannot depend on its own viewport height");
     }
     if (node.type === "Atrule") {
-      const name = ident.decode(node.name).toLowerCase();
+      const name = cssTree.ident.decode(node.name).toLowerCase();
       if (/^(?:import|font-face|namespace)$/u.test(name)) {
         throw new Error("HTML preview requires self-contained styles");
       }
@@ -75,7 +89,7 @@ function rewriteCss(
         name === "media" &&
         node.prelude &&
         /\b(?:height|aspect-ratio|orientation)\b/iu.test(
-          ident.decode(generate(node.prelude)),
+          cssTree.ident.decode(cssTree.generate(node.prelude)),
         )
       ) {
         throw new Error(
@@ -87,7 +101,7 @@ function rewriteCss(
       node.value = image(node.value);
     }
   });
-  return generate(ast);
+  return cssTree.generate(ast);
 }
 
 function rewriteLink(
@@ -180,6 +194,7 @@ function streamingPrefix(source: string): string {
 export function createHtmlPreviewTemplate(
   block: HtmlPreviewBlock,
   baseUrl: string,
+  cssTree: CssTreeRuntime,
   replacements: ReadonlyMap<string, string> = new Map(),
   chatTheme?: "light" | "dark",
 ): HtmlPreviewTemplate {
@@ -243,13 +258,18 @@ export function createHtmlPreviewTemplate(
     rewriteLink(element, baseUrl, block.surface);
     const style = element.getAttribute("style");
     if (style) {
-      element.setAttribute("style", rewriteCss(style, true, image));
+      element.setAttribute("style", rewriteCss(style, true, image, cssTree));
     }
     // SVG presentation attributes can also load paint servers.
     for (const attribute of ["fill", "stroke", "filter", "clip-path", "mask"]) {
       const value = element.getAttribute(attribute);
       if (value?.includes("url(")) {
-        const rewritten = rewriteCss(`${attribute}:${value}`, true, image);
+        const rewritten = rewriteCss(
+          `${attribute}:${value}`,
+          true,
+          image,
+          cssTree,
+        );
         element.setAttribute(
           attribute,
           rewritten.slice(rewritten.indexOf(":") + 1),
@@ -258,7 +278,7 @@ export function createHtmlPreviewTemplate(
     }
   }
   const styles = Array.from(document.querySelectorAll("style"), (style) => {
-    const css = rewriteCss(style.textContent, false, image);
+    const css = rewriteCss(style.textContent, false, image, cssTree);
     style.remove();
     // A CSS string must never terminate the application-owned style element.
     return css.replaceAll("<", String.raw`\3c `);
