@@ -316,4 +316,25 @@ internal class ComposerFeedbackDraftTest {
         assertEquals(1, secondShare.feedbackBlocks.size)
         assertEquals("First share\n\nSecond share", secondShare.textGaps.last().text)
     }
+
+    @Test
+    fun localEditsAndClearsOverrideTheConfirmedListWhileSavedCopiesFollowIt() {
+        val drafts =
+            mapOf(
+                "thread:$CHAT_PERSONAL" to Draft("Cached draft"),
+                "thread:$CHAT_IN_PROJECT" to Draft("\u00a0", dirty = true),
+                "thread:edited" to Draft("New edits", dirty = true),
+                "new:" to Draft("New chat draft", dirty = true),
+            )
+        val flags = threadDraftFlags(drafts)
+        val threads =
+            listOf(
+                testConfirmedChat().copy(hasDraft = false),
+                testConfirmedChat(id = CHAT_IN_PROJECT).copy(hasDraft = true),
+                testConfirmedChat(id = "remote-draft").copy(hasDraft = true),
+            )
+        val expected = setOf("remote-draft", "edited")
+        assertEquals(expected, draftThreadIdsFromFlags(threads.confirmedDraftIds(), flags))
+        assertEquals(setOf("edited"), draftThreadIdsFromFlags(emptySet(), flags))
+    }
 }

@@ -201,6 +201,15 @@ class ChatRunningWaveTest {
         assertEquals(1f, pixels[43, 37].alpha, 0f)
     }
 
+    @Test
+    fun waveRowsTrailByTwoHundredMillisecondsAndWrapEveryTwelveRows() {
+        val time = 1_200_000_000L
+        assertEquals(runningWavePhase(time, 0), runningWavePhase(time + 200_000_000L, 1), 0f)
+        assertEquals(runningWavePhase(time, 0), runningWavePhase(time, 12), 0f)
+        assertEquals(runningWavePhase(time, 0), runningWavePhase(time + 2_400_000_000L, 0), 0f)
+        assertEquals(11f / 12f, runningWavePhase(0, 1), 0.00001f)
+    }
+
     private fun renderRipple(frame: Long, row: Int = 0): PixelMap = renderIndicator {
         drawRunningWave(defaultColors, frame, row)
     }
