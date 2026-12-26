@@ -62,7 +62,7 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
                     choices = choices,
                     selectedId = selectedId.value,
                     effort = null,
-                    fast = false,
+                    speed = ModelSpeed.Standard,
                     select = { selectedId.value = it },
                     selectEffort = {},
                     selectFast = {},
@@ -100,6 +100,72 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
             tolerance = 0.5f,
             matcherFor = { label -> hasText(label) and isSelectable() },
         )
+    }
+
+    @Test
+    fun speedPickerShowsUltrafastWithoutCheckingStandardAndDispatchesStandardOrFast() {
+        val choice =
+            DefaultModelChoice(
+                id = "gpt-6-astra",
+                label = "GPT 6 Astra",
+                canSelect = true,
+                efforts = listOf(ModelEffort.MEDIUM, ModelEffort.HIGH),
+                defaultEffort = ModelEffort.MEDIUM,
+                fastMultiplier = 2.5,
+                supportsUltrafast = true,
+                provider = ModelProvider.CODEX,
+            )
+        val speed = mutableStateOf(ModelSpeed.Ultrafast)
+        val picks = mutableListOf<Boolean>()
+        compose.setContent {
+            OkouTheme(dark = false) {
+                val focused = remember { mutableStateOf<String?>(null) }
+                val backFocus = remember { FocusRequester() }
+                ModelPickerContent(
+                    page = ModelPickerPage.Settings,
+                    openPage = {},
+                    choices = listOf(choice),
+                    selectedId = choice.id,
+                    effort = ModelEffort.MEDIUM,
+                    speed = speed.value,
+                    select = {},
+                    selectEffort = {},
+                    selectFast = { picks += it },
+                    focusedModel = focused,
+                    backFocus = backFocus,
+                )
+            }
+        }
+        val inPopup = hasAnyAncestor(isPopup())
+        val standardOption = hasText("Standard") and inPopup
+        val fastOption = hasText("Fast") and inPopup
+        val speedRow = compose.onNodeWithTag("chat-model-speed")
+        fun awaitPopupClosed() {
+            compose.waitUntil(5_000) {
+                compose.onAllNodes(standardOption).fetchSemanticsNodes().isEmpty()
+            }
+        }
+
+        speedRow.assertTextContains("Ultrafast")
+        speedRow.performClick()
+        compose.onNode(standardOption).assertIsNotSelected()
+        compose.onNode(fastOption).assertIsNotSelected()
+        compose.onAllNodes(hasText("Ultrafast") and inPopup).assertCountEquals(0)
+
+        compose.onNode(standardOption).performClick()
+        awaitPopupClosed()
+        compose.runOnIdle { assertEquals(listOf(false), picks.toList()) }
+
+        speedRow.performClick()
+        compose.onNode(fastOption).assertIsNotSelected().performClick()
+        awaitPopupClosed()
+        compose.runOnIdle { assertEquals(listOf(false, true), picks.toList()) }
+
+        compose.runOnIdle { speed.value = ModelSpeed.Standard }
+        speedRow.assertTextContains("Standard")
+        speedRow.performClick()
+        compose.onNode(standardOption).assertIsSelected()
+        compose.onNode(fastOption).assertIsNotSelected()
     }
 
     @Test

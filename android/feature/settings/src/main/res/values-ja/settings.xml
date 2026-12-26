@@ -314,4 +314,5 @@
     <string name="settings_model_speed">速度</string>
     <string name="settings_model_speed_standard">標準</string>
     <string name="settings_model_speed_fast">高速</string>
+    <string name="settings_model_speed_ultrafast">超高速</string>
 </resources>
