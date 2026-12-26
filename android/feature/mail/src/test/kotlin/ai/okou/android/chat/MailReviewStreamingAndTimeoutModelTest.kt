@@ -378,13 +378,23 @@ class MailReviewStreamingAndTimeoutModelTest {
         idle { model.activateBatch(mailBatchId, reviewing = true) }
         assertEquals("Release review", model.memberReview(firstMailId)?.summary?.subject)
 
-        // 401 session failure clears cached summaries (including terminal rows) and reports.
-        streamFlow { throw httpError(401) }
+        // Session loss also clears a terminal row delivered before the failure and an old member.
+        fixture.drafts.remove(secondMailId)
+        streamFlow {
+            emit(reviewItem(firstMailId))
+            throw httpError(401)
+        }
         idle { fixture.changes.emit(ChatChanges(resync = true)) }
         assertEquals(1, fixture.sessionFailures.size)
+        assertFalse(model.isBatchUnavailable(mailBatchId))
+        assertNull(model.batches.value.getValue(mailBatchId).batch)
         assertNull(model.memberReview(firstMailId)?.summary)
         assertTrue(checkNotNull(model.memberReview(firstMailId)).failed)
-        assertNull(model.memberReview(secondMailId)?.summary)
+        assertNull(model.memberReview(secondMailId))
+
+        fixture.reviewStreamHandler = null
+        idle { fixture.changes.emit(ChatChanges(resync = true)) }
+        assertEquals("Release review", model.memberReview(firstMailId)?.summary?.subject)
 
         // 404 on stream marks batch unavailable and clears member reviews.
         streamFlow { throw httpError(404) }

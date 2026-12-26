@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.flow
 import org.junit.Assert.*
 import org.junit.Test
 
-class MailDraftConcurrencyTest {
+class MailRefreshConcurrencyTest {
     private fun MailTestScope.beforeEachRead(action: suspend (Int) -> Unit) {
         fixture.beforeRead = { action(fixture.reads.size) }
         fixture.beforeBatch = { action(fixture.batchReads.size) }
@@ -197,8 +197,12 @@ class MailDraftConcurrencyTest {
             listOf(httpError(403), ApiFailure.UpdateRequired(RequiredUpdate("0.3.0")))) {
             mailTest {
                 fixture.onSessionFailure = {}
-                val release = holdFailingReview(httpError(401))
                 step { model.activateBatch(mailBatchId, reviewing = true) }
+                assertNotNull(
+                    model.batchMemberReviews.value[mailBatchId]?.get(firstMailId)?.summary,
+                )
+                val release = holdFailingReview(httpError(401))
+                resync()
                 assertTrue(mailBatchId in model.batchReviewStreaming.value)
 
                 fixture.beforeBatch = { throw failure }
@@ -209,11 +213,68 @@ class MailDraftConcurrencyTest {
                 val expected =
                     if (failure is ApiFailure.UpdateRequired) listOf(failure) else emptyList()
                 assertEquals(expected, fixture.sessionFailures)
-                assertEquals(listOf(mailBatchId), fixture.batchReviewStreams)
+                assertEquals(2, fixture.batchReviewStreams.size)
+                assertNull(model.batchMemberReviews.value[mailBatchId]?.get(firstMailId)?.summary)
             }
         }
     }
 
+    private suspend fun MailTestScope.failOnResume(error: ApiFailure, fromStream: Boolean) {
+        model.pauseBatch(mailBatchId)
+        if (fromStream) fixture.reviewStreamHandler = { flow { throw error } }
+        else fixture.beforeBatch = { throw error }
+        idle { model.observeBatchResumed(mailBatchId, refresh = false) }
+    }
+
+    @Test
+    fun batchDenialFromEitherReadEvictsOnlyThatBatchAndItsSelections() {
+        for (fromStream in listOf(false, true)) {
+            for (code in listOf(403, 404)) {
+                mailTest {
+                    val other = "other-batch"
+                    for (id in listOf(mailBatchId, other)) {
+                        idle { model.activateBatch(id, reviewing = true) }
+                        model.toggleBatchSelection(id, firstMailId, checked = true)
+                        assertEquals(2, model.batchMemberReviews.value.getValue(id).size)
+                    }
+                    model.openBatchConfirmation(
+                        mailBatchId,
+                        MailDraftModel.Write.Send,
+                        listOf(firstMailId to fixture[firstMailId].toReviewDraft()),
+                    )
+
+                    failOnResume(httpError(code), fromStream)
+
+                    assertTrue(model.isBatchUnavailable(mailBatchId))
+                    assertNull(model.batches.value.getValue(mailBatchId).batch)
+                    assertNull(model.batchMemberReviews.value[mailBatchId])
+                    val review = model.batchReviews.value.getValue(mailBatchId)
+                    assertTrue(review.selectedIds.isEmpty())
+                    assertNull(review.confirmation)
+                    assertEquals(2, model.batchMemberReviews.value.getValue(other).size)
+                    assertEquals(setOf(firstMailId), model.batchReviews.value[other]?.selectedIds)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun transientBatchFailureFromEitherReadKeepsKnownContent() {
+        for (fromStream in listOf(false, true)) {
+            mailTest {
+                idle { model.activateBatch(mailBatchId, reviewing = true) }
+                failOnResume(ApiFailure.Network(IOException()), fromStream)
+
+                assertEquals(mailBatch(fixture.drafts), model.batches.value[mailBatchId]?.batch)
+                val rows = model.batchMemberReviews.value.getValue(mailBatchId)
+                assertEquals("Release review", rows[firstMailId]?.summary?.subject)
+                assertEquals("Second", rows[secondMailId]?.summary?.subject)
+            }
+        }
+    }
+}
+
+class MailDraftConcurrencyTest {
     @Test
     fun writeTakingOverAnActiveReadPreservesAnAlreadyQueuedChange() = mailTest {
         activate(firstMailId)
