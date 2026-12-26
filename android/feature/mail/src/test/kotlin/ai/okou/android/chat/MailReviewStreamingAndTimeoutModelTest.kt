@@ -136,6 +136,37 @@ class MailReviewStreamingAndTimeoutModelTest {
     }
 
     @Test
+    fun draftAccessLossIgnoresOnlyThatMemberOfAnOlderReviewStream() = mailTest {
+        val release = CompletableDeferred<Unit>()
+        val stale = reviewItem(firstMailId, firstMailId.uppercase())
+        streamFlow {
+            release.await()
+            emit(stale)
+            emit(reviewItem(secondMailId))
+        }
+        step { model.activateBatch(mailBatchId, reviewing = true) }
+        assertTrue(mailBatchId in model.batchReviewStreaming.value)
+
+        fixture.readFailure = httpError(404)
+        activateReviewing(firstMailId)
+        assertTrue(entryOf(firstMailId).unavailable)
+        deactivate(firstMailId)
+        idle { release.complete(Unit) }
+
+        val denied = checkNotNull(model.memberReview(firstMailId))
+        assertNull(denied.summary)
+        assertTrue(denied.unavailable)
+        assertFalse(denied.canSend)
+        assertTrue(checkNotNull(model.memberReview(secondMailId)).canSend)
+
+        fixture.readFailure = null
+        fixture[firstMailId] = mailDraft("Restored")
+        fixture.reviewStreamHandler = null
+        idle { fixture.emitDraftChange(firstMailId) }
+        assertEquals("Restored", model.memberReview(firstMailId)?.summary?.subject)
+    }
+
+    @Test
     fun truncatedAndErroredStreamsFailOnlyUndeliveredRowsAndCancelCleanlyOnPauseOrClose() =
         mailTest {
             // 1. Truncated stream (EOF after delivering firstMailId) fails only secondMailId.

@@ -281,6 +281,23 @@ class MailDraftModel(
 
     private class BatchReviewStream(val job: Job) {
         var refreshPending = false
+
+        private enum class Member {
+            Delivered,
+            Invalidated,
+        }
+
+        private val members = mutableMapOf<String, Member>()
+        val settledLowercase: Set<String>
+            get() = members.keys
+
+        fun invalidate(id: String) {
+            members[id.lowercase()] = Member.Invalidated
+        }
+
+        // Repeated items are valid until a newer detail read clears this member.
+        fun accept(id: String): Boolean =
+            members.getOrPut(id.lowercase()) { Member.Delivered } == Member.Delivered
     }
 
     private class BatchMemberIndex(
@@ -1227,20 +1244,22 @@ class MailDraftModel(
         lateinit var stream: BatchReviewStream
         val job =
             scope.launch(start = CoroutineStart.LAZY) {
-                val delivered = mutableSetOf<String>()
                 mutableBatchReviewStreaming.update { it + id }
                 try {
                     service.reviewBatch(id).collect { item ->
                         currentCoroutineContext().ensureActive()
                         val memberId = resolveBatchMemberId(id, item.mailDraftId) ?: return@collect
-                        delivered += memberId.lowercase()
-                        acceptBatchReviewItem(id, memberId, item)
+                        if (stream.accept(memberId)) acceptBatchReviewItem(id, memberId, item)
                     }
                     currentCoroutineContext().ensureActive()
-                    markUndeliveredBatchReviewMembersFailed(id, delivered, clearCached = false)
+                    markUndeliveredBatchReviewMembersFailed(
+                        id,
+                        stream.settledLowercase,
+                        clearCached = false,
+                    )
                 } catch (error: ApiFailure) {
                     currentCoroutineContext().ensureActive()
-                    handleBatchReviewStreamFailure(id, delivered, error)
+                    handleBatchReviewStreamFailure(id, stream.settledLowercase, error)
                 } finally {
                     if (batchReviewStreams[id] === stream) {
                         batchReviewStreams.remove(id)
@@ -1365,7 +1384,7 @@ class MailDraftModel(
 
     private fun markUndeliveredBatchReviewMembersFailed(
         batchId: String,
-        deliveredLowercase: Set<String>,
+        settledLowercase: Set<String>,
         clearCached: Boolean,
     ) {
         val members = batchEntries.value[batchId]?.batch?.drafts.orEmpty()
@@ -1378,7 +1397,7 @@ class MailDraftModel(
             for (member in members) {
                 if (!member.isAvailable) continue
                 val memberId = member.mailDraftId
-                if (memberId.lowercase() in deliveredLowercase) continue
+                if (memberId.lowercase() in settledLowercase) continue
                 val existing = current[memberId]
                 if (
                     existing?.busy == true ||
@@ -1410,7 +1429,7 @@ class MailDraftModel(
 
     private fun handleBatchReviewStreamFailure(
         batchId: String,
-        deliveredLowercase: Set<String>,
+        settledLowercase: Set<String>,
         error: ApiFailure,
     ) {
         val unavailable = error.isMailDraftUnavailable()
@@ -1437,7 +1456,7 @@ class MailDraftModel(
         } else {
             markUndeliveredBatchReviewMembersFailed(
                 batchId,
-                deliveredLowercase,
+                settledLowercase,
                 clearCached = sessionFailure,
             )
         }
@@ -1853,12 +1872,28 @@ class MailDraftModel(
     private fun readFailure(id: String, error: ApiFailure, cancelOtherRead: () -> Unit = {}) {
         val unavailable = error.isMailDraftUnavailable()
         val clearCached = unavailable || error.isWorkspaceSessionFailure()
+        val unconfirmedError = unconfirmedWrites[id]?.unconfirmedError
         if (clearCached) {
             // A resync can start a refresh while Gmail read approval is in flight.
             cancelOtherRead()
             drafts.clearPending(id)
+            for ((batchId, stream) in batchReviewStreams) {
+                val memberId = resolveBatchMemberId(batchId, id) ?: continue
+                stream.invalidate(memberId)
+                // The detail may close before this stream delivers its first row.
+                if (mutableBatchMemberReviews.value[batchId]?.get(memberId) == null) {
+                    putBatchMemberReview(
+                        batchId,
+                        memberId,
+                        BatchMemberReview(
+                            unavailable = unavailable,
+                            failed = !unavailable,
+                            error = unconfirmedError,
+                        ),
+                    )
+                }
+            }
         }
-        val unconfirmedError = unconfirmedWrites[id]?.unconfirmedError
         if (unavailable) {
             updateAllBatchMemberReviews(id) {
                 it.copy(
