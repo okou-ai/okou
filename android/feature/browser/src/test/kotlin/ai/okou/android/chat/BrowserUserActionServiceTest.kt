@@ -4,6 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.chat.BrowserUserActionFieldKind as FieldKind
 import ai.okou.android.chat.BrowserUserActionFileOperation as FileOperation
 import ai.okou.android.chat.BrowserUserActionInputType as InputType
+import ai.okou.android.chat.BrowserUserActionState as ActionState
 import android.content.*
 import android.content.pm.ProviderInfo
 import android.database.MatrixCursor
@@ -15,10 +16,15 @@ import androidx.core.net.toUri
 import androidx.test.core.app.ApplicationProvider
 import java.util.concurrent.*
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.rules.TemporaryFolder
@@ -32,7 +38,12 @@ import org.robolectric.shadows.ShadowContentResolver
 class BrowserUserActionServiceTest : BrowserUserActionModelFixture() {
     @get:Rule val temporary = TemporaryFolder()
 
-    private fun registerFixtureProvider(authority: String, name: String, bytes: ByteArray) {
+    private fun registerFixtureProvider(
+        authority: String,
+        name: String,
+        bytes: ByteArray,
+        beforeInspect: () -> Unit = {},
+    ) {
         val document = temporary.newFile(name).apply { writeBytes(bytes) }
         ShadowContentResolver.registerProviderInternal(
             authority,
@@ -47,9 +58,13 @@ class BrowserUserActionServiceTest : BrowserUserActionModelFixture() {
                         selection: String?,
                         selectionArgs: Array<out String>?,
                         sortOrder: String?,
-                    ) =
-                        MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE))
+                    ): MatrixCursor {
+                        beforeInspect()
+                        return MatrixCursor(
+                                arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                            )
                             .apply { addRow(arrayOf(name, null)) }
+                    }
 
                     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor =
                         ParcelFileDescriptor.open(document, ParcelFileDescriptor.MODE_READ_ONLY)
@@ -295,7 +310,7 @@ class BrowserUserActionServiceTest : BrowserUserActionModelFixture() {
             assertTrue(paths.none { it.endsWith("/apply") })
         }
 
-        val staleState = BrowserUserActionState.STALE
+        val staleState = ActionState.STALE
         withHeldFileRead(
             field,
             uris = uris,
@@ -307,6 +322,99 @@ class BrowserUserActionServiceTest : BrowserUserActionModelFixture() {
             val paths = api.requests.mapNotNull { it.requestUrl?.encodedPath }
             assertTrue(paths.none { it.endsWith("/files/prepare") })
             assertTrue(paths.none { it.endsWith("/apply") })
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun cancelDuringFileInspectionPreemptsQueuedResyncAndUploadStaysProtected() = runTest {
+        val bytes = "fixture-file".encodeToByteArray()
+        val fingerprint = "a".repeat(64)
+        val fileField =
+            browserInputField("file", FieldKind.FILE, InputType.FILE) {
+                it.copy(
+                    fileSetFingerprint = fingerprint,
+                    accept = "text/plain",
+                    multiple = false,
+                    files = emptyList(),
+                )
+            }
+        val inspectEntered = CompletableDeferred<Unit>()
+        val releaseInspect = CountDownLatch(1)
+        val readGate = CountDownLatch(1)
+        registerFixtureProvider("browser-cancel-inspect-fixture", "held.txt", bytes) {
+            inspectEntered.complete(Unit)
+            releaseInspect.await(5, TimeUnit.SECONDS)
+        }
+        withModel(configure = { it.response = browserInputResponse(fileField) }) {
+            api,
+            model,
+            changes ->
+            releaseLatches(releaseInspect, readGate) {
+                model.open(request)
+                model.settled { it.editor?.form != null }
+                val readsBefore = api.requests.count { it.method == "GET" }
+                api.beforeRead = { check(readGate.await(5, TimeUnit.SECONDS)) }
+                val uris = listOf("content://browser-cancel-inspect-fixture/held".toUri())
+                model.pickFiles(request, "file", uris)
+                inspectEntered.await()
+                changes.emit(ChatChanges(resync = true))
+                runCurrent()
+                model.cancel(request)
+                val cancelling = checkNotNull(model.currentEntry(request))
+                assertNull(cancelling.editor)
+                assertEquals(BrowserActionOperation.Cancelling, cancelling.operation)
+                val settled = model.settled {
+                    it.action?.state == ActionState.CANCELLED && it.followup == FollowupState.Sent
+                }
+                assertEquals(ActionState.CANCELLED, settled.action?.state)
+                assertEquals(ActionState.CANCELLED, api.response.state)
+                assertEquals(1, api.requests.count { it.path.orEmpty().endsWith("/cancel") })
+                assertEquals(readsBefore, api.requests.count { it.method == "GET" })
+                val expectedId = listOf(api.response.callbackIds.cancellation.clientEventId)
+                assertEquals(expectedId, api.continuation.sends.map { it.actionId })
+            }
+        }
+        val uploadEntered = CompletableDeferred<Unit>()
+        val releaseUpload = CountDownLatch(1)
+        registerFixtureProvider("browser-cancel-upload-fixture", "upload-held.txt", bytes)
+        MockWebServer().use { storage ->
+            storage.dispatcher =
+                object : Dispatcher() {
+                    override fun dispatch(request: RecordedRequest): MockResponse {
+                        uploadEntered.complete(Unit)
+                        check(releaseUpload.await(5, TimeUnit.SECONDS))
+                        return httpStatusResponse(204)
+                    }
+                }
+            withModel(
+                configure = { api ->
+                    api.prepareUrl = storage.url("/upload?signature=fixture").toString()
+                    api.response = browserInputResponse(fileField)
+                },
+            ) { api, model, _ ->
+                releaseLatches(releaseUpload) {
+                    model.open(request)
+                    model.settled { it.editor?.form != null }
+                    val uris = listOf("content://browser-cancel-upload-fixture/upload".toUri())
+                    model.pickFiles(request, "file", uris)
+                    model.settled {
+                        val edit = it.editor?.form?.edits?.get("file") as? BrowserFieldEdit.File
+                        edit?.operation == FileOperation.REPLACE
+                    }
+                    model.submit(request)
+                    uploadEntered.await()
+                    model.cancel(request)
+                    val uploading = checkNotNull(model.currentEntry(request))
+                    assertNotNull(uploading.editor)
+                    assertEquals(BrowserActionOperation.Uploading, uploading.operation)
+                    releaseUpload.countDown()
+                    val settled = model.settled { it.followup == FollowupState.Sent }
+                    assertEquals(ActionState.SUCCEEDED, settled.action?.state)
+                    assertEquals(0, api.requests.count { it.path.orEmpty().endsWith("/cancel") })
+                    assertEquals(1, api.requests.count { it.path.orEmpty().endsWith("/apply") })
+                }
+            }
         }
     }
 }
