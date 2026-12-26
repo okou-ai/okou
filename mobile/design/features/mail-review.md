@@ -261,20 +261,24 @@ that stops being ready.
     `couldn’t be confirmed`, `not sent`, `skipped`, rate-limit guidance),
     keeping failed/rate-limited/not-started drafts selected for retry while
     deselecting resolved or unconfirmed ones without triggering reload storms.
-    If detail or another batch confirms a send or discard while the request is
-    running, the row and batch counts keep that result even if the response is
-    lost or still shows the operation in progress.
+    When detail or another batch confirms a send, the row and batch counts keep
+    that result even if the response is lost or still shows the send in progress.
   - **Bulk Discard:** Confirms destructively (`Discard N drafts?` / `Move to
     Trash` noting sent emails are unaffected), deletes selected drafts
     sequentially with live progress (`Discarding X of Y…`, preserving Outlook
     post-delete verification), and stops early on provider rate limits or
     auth/session failures. Queued drafts still open on demand. From confirmation
     until each draft is resolved or released, its Send and Discard actions are
-    disabled in detail and across other batches. If Outlook acknowledges a
-    discard but a fresh check finds the draft still exists, detail and all
-    available rows allow retry unless Outlook requires reconnection. Unavailable
-    rows stay disabled until their own batch refreshes successfully. After an
-    early stop, eligible drafts that never started can be retried. Per-row
+    disabled in detail and across other batches. A Gmail deletion confirmed by
+    a read survives a lost response. Outlook can roll back a deletion, so a
+    read during the request cannot confirm it. After acknowledgment, a fresh
+    check that finds the draft still exists allows retry in detail and all
+    available rows unless Outlook requires reconnection. If the response is
+    lost, seeing the draft still present does not enable retry. A row reported
+    missing by its batch stays disabled until that batch confirms access. A
+    successful detail refresh restores rows disabled by a denied detail read.
+    Recovery requires selecting the draft again. After an early stop, eligible
+    drafts that never started can be retried. Per-row
     outcomes: `Failed` (`Error`),
     `Outcome unknown`, `Rate limited`, `No recipients` (`OnSurfaceVariant`).
 - **iOS:**
