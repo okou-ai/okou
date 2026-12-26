@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.135.1](https://github.com/okou-ai/okou/compare/ios-v0.135.0...ios-v0.135.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **ios:** add native iPad pointer feedback to custom controls ([#59897](https://github.com/okou-ai/okou/issues/59897)) ([364a66f](https://github.com/okou-ai/okou/commit/364a66f261cdf63faff3fa6033147e711b0ffc82))
+* **ios:** keep final replies below late-confirmed follow-ups ([#59896](https://github.com/okou-ai/okou/issues/59896)) ([fafe166](https://github.com/okou-ai/okou/commit/fafe1661fa99ea46aa2807b89ce8aa87475d165e))
+
 ## [0.135.0](https://github.com/okou-ai/okou/compare/ios-v0.134.1...ios-v0.135.0) (2026-12-26)
 
 

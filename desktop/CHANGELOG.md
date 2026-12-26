@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.57.2](https://github.com/okou-ai/okou/compare/desktop-v1.57.1...desktop-v1.57.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **desktop:** open subscription approval pages only on request ([#59921](https://github.com/okou-ai/okou/issues/59921)) ([2b34044](https://github.com/okou-ai/okou/commit/2b340443da4a1343d0922098783caa7a5c31a589))
+* **desktop:** use one project creation id across onboarding retries ([#59925](https://github.com/okou-ai/okou/issues/59925)) ([ebfa9b1](https://github.com/okou-ai/okou/commit/ebfa9b18b05f8846e4ab4ba71f37752c44a07095))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.57.1](https://github.com/okou-ai/okou/compare/desktop-v1.57.0...desktop-v1.57.1) (2026-12-25)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.49.0](https://github.com/okou-ai/okou/compare/okou-node-v1.48.1...okou-node-v1.49.0) (2026-12-26)
+
+
+### Features
+
+* **android:** share selected phone folders through the node file service ([#59825](https://github.com/okou-ai/okou/issues/59825)) ([73164d1](https://github.com/okou-ai/okou/commit/73164d12517587d65879433fcc4dc0a140a8432f))
+
 ## [1.48.1](https://github.com/okou-ai/okou/compare/okou-node-v1.48.0...okou-node-v1.48.1) (2026-12-25)
 
 

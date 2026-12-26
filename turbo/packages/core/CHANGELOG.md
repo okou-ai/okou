@@ -17,6 +17,13 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1039.0](https://github.com/okou-ai/okou/compare/core-v8.1038.0...core-v8.1039.0) (2026-12-26)
+
+
+### Features
+
+* **app:** collapse long sent user messages behind staff switch ([#59719](https://github.com/okou-ai/okou/issues/59719)) ([651bb15](https://github.com/okou-ai/okou/commit/651bb15a4b6defb23011131f40ffd9ec78da2d68))
+
 ## [8.1038.0](https://github.com/okou-ai/okou/compare/core-v8.1037.0...core-v8.1038.0) (2026-12-25)
 
 
