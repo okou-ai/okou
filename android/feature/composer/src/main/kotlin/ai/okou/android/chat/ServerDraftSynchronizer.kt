@@ -226,11 +226,11 @@ internal class ServerDraftSynchronizer(
         val session = session(target.key)
         val reset = write == DraftSyncSession.Write.Reset
         val started = ChatDraftOrder.next()
+        // A replacement connection can observe a committed write before the receipt
+        // arrives. Keep the attempted document in the shared session across cancellation.
+        if (write is DraftSyncSession.Write.Replacement) session.pendingWrite(write)
         val receipt =
             if (write is DraftSyncSession.Write.Patch) {
-                // A replacement connection may read this PATCH before this worker gets a
-                // response. Keep its identity in the shared session across cancellation.
-                session.pendingPatch(write)
                 when {
                     draft.structuredParts != null ||
                         draft.mentions.isNotEmpty() ||
@@ -241,7 +241,7 @@ internal class ServerDraftSynchronizer(
                     else -> {
                         val uploads = service.attachmentService
                         if (uploads == null) {
-                            session.pendingPatch(null)
+                            session.pendingWrite(null)
                             return false
                         }
                         uploads.saveAttachmentDraft(target, draft.text, attachments)
@@ -251,13 +251,17 @@ internal class ServerDraftSynchronizer(
             } else {
                 val content =
                     if (reset) plainDraftDocument("") else draft.draftDocument(attachments)
+                val sent =
+                    if (write is DraftSyncSession.Write.ReplaceIfUnchanged)
+                        JsonPrimitive("replaceIfUnchanged")
+                    else JsonPrimitive(reset)
                 service.commitDraft(
                     target,
                     JsonObject(
                         content +
                             mapOf(
                                 "sync" to checkNotNull(draft.sync),
-                                "sent" to JsonPrimitive(reset),
+                                "sent" to sent,
                             ),
                     ),
                 )
@@ -360,7 +364,7 @@ internal class ServerDraftSynchronizer(
                             throw IOException("Draft is not durable")
                         var failures = 0
                         while (canContinue()) {
-                            // A failed PATCH may already have replaced the previous draft.
+                            // A failed write may already have replaced the previous draft.
                             // Confirm it before retrying or moving on to a newer send's clear.
                             if (!session.readable && !work.read()) return@launch
                             if (state.value.journal?.drafts?.get(target.key) != draft) break
@@ -371,10 +375,10 @@ internal class ServerDraftSynchronizer(
                                 if (!work.current()) return@launch
                                 val transient = error.isTransientApiFailure()
                                 if (
-                                    write is DraftSyncSession.Write.Patch &&
+                                    write is DraftSyncSession.Write.Replacement &&
                                         (!transient || error.canRetryUnexecutedWrite())
                                 )
-                                    session.pendingPatch(null)
+                                    session.pendingWrite(null)
                                 if (!transient) throw error
                                 if (state.value.journal?.drafts?.get(target.key) != draft) continue
                                 val wait =

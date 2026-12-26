@@ -997,8 +997,8 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: chatThreadDraftContract.sync,
   },
   {
-    name: "resetThreadDraft",
-    request: "ResetThreadDraft",
+    name: "commitThreadDraftIfUnchanged",
+    request: "ConditionalThreadDraft",
     response: "DraftReceipt",
     route: chatThreadDraftContract.syncComposer,
   },
@@ -2870,7 +2870,7 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "input",
   },
   {
-    name: "ResetThreadDraft",
+    name: "ConditionalThreadDraft",
     schema: chatThreadDraftContract.syncComposer.body,
     direction: "input",
   },

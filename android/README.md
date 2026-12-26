@@ -1840,12 +1840,23 @@ refresh. Only acceptance records the version to clear in the journal. The
 private composer endpoint checks it at commit time with `sent: "ifUnchanged"`.
 
 After rejection, Android reads the draft before saving independent input.
-If the submitted version is unchanged, the new input replaces it. A retry
-can still clear the original version until the next draft takes ownership.
-If another device saved a replacement, even with identical text, Android
-shows that draft first, appends the new input after a blank line and saves
-both against the replacement's snapshot. Edits to a loaded draft keep their
-own merge base. Sending before a replacement loads sends only the local input.
+If it reads the submitted version, the journal records a conditional replacement.
+The private composer PUT checks that version again at commit time with
+`sent: "replaceIfUnchanged"`. A match saves the new input in the same epoch.
+On a conflict the server keeps the winning draft and Android rereads it with
+the latest input still pending, including after a failed read and restart.
+A recovery read can finish before a save whose response was lost. While the
+version remains unchanged, Android remembers those attempts in memory. If the
+next version matches a complete attempted draft, Android continues from that
+version with any newer typing. After restart only the journaled draft is
+available for comparison.
+
+When another device replaces the original before the read or the commit,
+Android shows the saved draft first, appends the independent input after a
+blank line and saves both against the new snapshot. Retrying the rejected
+message keeps its original event ID and cannot clear the replacement.
+Edits to a loaded draft keep their own merge base. Sending before a
+replacement loads sends only the local input.
 
 After process death, an unconfirmed send is never replayed. The first signed
 read combines independent input with the saved draft, even if the saved draft
