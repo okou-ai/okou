@@ -14,9 +14,7 @@ final class ComposerConnectorStore {
   /// The workspace session's Store in production; every connector read keeps its values here.
   let graph: CCState.Store
 
-  /// What the composer acts on: the last confirmed connector and remote reads, with a new
-  /// chat's pending account choices applied. The payloads are not Equatable, so each
-  /// publication is a new revision.
+  /// The last confirmed connector and remote reads. Each publication is a new revision.
   struct Snapshot: Equatable {
     fileprivate(set) var connectedServices: [ChatComposerConnector]?
     var connectors: [ChatComposerConnector] { connectedServices ?? [] }
@@ -40,9 +38,7 @@ final class ComposerConnectorStore {
   /// the accessors below serve actions and tests.
   let snapshotValue: Computed<Snapshot>
   private let statusState = CCState.State(Status())
-  /// The composer's connector writes, a new chat's pending choices and the pages it presents,
-  /// kept in the composer's Store. Views resolve it; `status` and its accessors serve actions
-  /// and tests.
+  /// Connector writes and presented pages, kept in the composer's Store.
   let statusValue: Computed<Status>
   /// The status of a composer without connector choices: idle, with nothing presented.
   static let noStatus = Computed { _ in Status() }
@@ -232,19 +228,6 @@ final class ComposerConnectorStore {
     }
   }
 
-  var draftComputerAccess: ChatComputerAccess? {
-    threadID == nil ? status.draftComputerAccess(in: snapshot) : nil
-  }
-
-  func setDraftCloudBrowserEnabled(_ enabled: Bool) {
-    guard threadID == nil, !closed, canSend else { return }
-    pendingComputerAccess = ChatComputerAccess(cloudBrowserEnabled: enabled)
-  }
-
-  func consumeDraftComputerAccess() {
-    pendingComputerAccess = nil
-  }
-
   func connect(_ connector: ChatCatalogConnector) {
     if connector.authMethods.contains(where: { $0.grantKind != "managed" }) {
       connect(target: .builtin(connector.slug))
@@ -393,7 +376,6 @@ final class ComposerConnectorStore {
 }
 
 extension ComposerConnectorStore {
-  /// The composer's connector writes, a new chat's pending choices and the pages it presents.
   /// Page owners compare by identity.
   struct Status: Equatable {
     var error: String?
@@ -403,7 +385,6 @@ extension ComposerConnectorStore {
     var uncertain = false
     var isRefreshing = false
     var isUpdatingAccounts = false
-    var pendingComputerAccess: ChatComputerAccess?
     var webDestination: WebDestination?
     var directory: ComposerConnectorDirectoryResources?
     var permissions: ComposerConnectorPermissionResources?
@@ -412,17 +393,10 @@ extension ComposerConnectorStore {
 
     var canSend: Bool { !isSaving && !uncertain }
 
-    func draftComputerAccess(in snapshot: Snapshot) -> ChatComputerAccess {
-      pendingComputerAccess
-        ?? ChatComputerAccess(
-          cloudBrowserEnabled: snapshot.remotes?.cloudBrowserEnabledByDefault ?? false)
-    }
-
     static func == (lhs: Self, rhs: Self) -> Bool {
       lhs.error == rhs.error && lhs.notice == rhs.notice && lhs.isSaving == rhs.isSaving
         && lhs.uncertain == rhs.uncertain && lhs.isRefreshing == rhs.isRefreshing
         && lhs.isUpdatingAccounts == rhs.isUpdatingAccounts
-        && lhs.pendingComputerAccess == rhs.pendingComputerAccess
         && lhs.webDestination?.id == rhs.webDestination?.id
         && lhs.directory === rhs.directory && lhs.permissions === rhs.permissions
         && lhs.isClosed == rhs.isClosed
@@ -455,11 +429,6 @@ extension ComposerConnectorStore {
   private(set) var uncertain: Bool {
     get { status.uncertain }
     set { updateStatus { $0.uncertain = newValue } }
-  }
-  /// Only an explicit draft choice overrides the first message's defaults.
-  private(set) var pendingComputerAccess: ChatComputerAccess? {
-    get { status.pendingComputerAccess }
-    set { updateStatus { $0.pendingComputerAccess = newValue } }
   }
   var webDestination: WebDestination? {
     get { status.webDestination }

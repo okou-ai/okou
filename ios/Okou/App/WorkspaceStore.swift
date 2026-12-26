@@ -464,7 +464,6 @@ extension WorkspaceStore {
     else {
       return
     }
-    let computerAccess = newModelSelection.connectors.pendingComputerAccess
     let messageID = UUID().uuidString.lowercased()
     let transition = sendTransition ?? ConversationSendTransition()
     if sendTransition != nil, !reduceMotion, sourceComposer.attachments.items.isEmpty,
@@ -480,8 +479,7 @@ extension WorkspaceStore {
         id: messageID,
         text: sourceComposer.text.trimmingCharacters(in: .whitespacesAndNewlines),
         createdAt: .now, attachments: sourceComposer.attachments.uploaded,
-        document: sourceComposer.value.draftUserMessage?.trimmingWhitespace(),
-        computerAccess: computerAccess),
+        document: sourceComposer.value.draftUserMessage?.trimmingWhitespace()),
       composer: ComposerDraftStore(
         target: .unassigned, commands: commands, graph: resources.store, didFail: { _ in }),
       viewer: MessageAttachmentStore(
@@ -505,7 +503,6 @@ extension WorkspaceStore {
       !closed,
       let conversation = conversation(for: created.id)
     else { return }
-    newModelSelection.connectors.consumeDraftComputerAccess()
     let submittedDraft = wasAwaitingComposer ? newComposer : sourceComposer
     submittedDraft.beginDraftSubmission()
     sourceComposer.move(to: conversation.composer)

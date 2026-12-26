@@ -58,7 +58,6 @@ final class ChatForkStore: Identifiable {
     let attachments: [ChatAttachment]
     let model: ChatModelSelection?
     let effort: String?
-    let computerAccess: ChatComputerAccess?
     let sourceRunID: String?
   }
 
@@ -148,7 +147,6 @@ final class ChatForkStore: Identifiable {
         model: modelSelection.models.configuration.map { _ in
           modelSelection.captureNewChatSelection()
         }, effort: modelSelection.requestedEffort,
-        computerAccess: modelSelection.connectors.draftComputerAccess,
         sourceRunID: hasSourceQuote ? sourceRunID : nil)
     }
     guard let pending else { return false }
@@ -191,7 +189,6 @@ final class ChatForkStore: Identifiable {
           thread: target, text: pending.text, attachments: pending.attachments,
           document: pending.document, clientEventID: pending.messageID,
           chatThreadSortEventID: pending.sortEventID,
-          computerAccess: pending.computerAccess,
           sourceRunID: pending.sourceRunID)
         try Task.checkCancellation()
         guard !closed else { return nil }

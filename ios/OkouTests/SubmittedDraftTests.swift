@@ -53,6 +53,29 @@ final class SubmittedDraftTests: XCTestCase {
     }
   }
 
+  func testRetryOfAnOlderPendingMessageKeepsExplicitBrowserFields() async throws {
+    let fixture = AttachmentFlowFixture()
+    let disk = storage(fixture)
+    let id = storeEventID(1)
+    let saved = """
+      [{"id":"\(id)","text":"visit","createdAt":800000000,"attachments":[],
+      "document":{"version":1,"parts":[{"type":"text","text":"visit"}]},
+      "computerAccess":{"cloudBrowserEnabled":false},"needsRetry":true}]
+      """
+    try disk.save(
+      JSONDecoder().decode(MessageJSON.self, from: Data(saved.utf8)),
+      key: ChatDraftTarget.thread(AttachmentFlowFixture.threadID).pendingKey)
+    let chat = fixture.conversation(storage: disk)
+    defer { chat.close() }
+    await chat.retry(try XCTUnwrap(chat.pending.first))
+    let event = try XCTUnwrap(fixture.sentEvents().first)
+    XCTAssertEqual(event["clientEventId"], .string(id))
+    XCTAssertEqual(event["cloudBrowserEnabled"], .bool(false))
+    XCTAssertEqual(event["computerUseHostId"], .null)
+    XCTAssertTrue(chat.pending.isEmpty)
+    XCTAssertEqual(chat.messages.map(\.id), [id])
+  }
+
   func testIdenticalNewLocalOrRemoteDraftSurvivesRetry() async throws {
     for local in [false, true] {
       let fixture = AttachmentFlowFixture(failSend: true)

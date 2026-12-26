@@ -104,13 +104,15 @@ final class RemoteConsentTests: XCTestCase {
     let client = http.client
     let sync = ChatSync(client: client)
     let commands = ChatCommands(client: client, sync: sync)
-    let composer = ComposerConnectorStore(
-      service: ChatComposerAccess(client: client), authorizationService: commands.connectorActions,
-      webURL: http.baseURL, graph: graph, threadID: storeThreadID, didFail: { XCTFail("\($0)") })
-    defer { composer.close() }
-    await composer.refresh()
-    XCTAssertEqual(composer.snapshot.remotes?.cloudBrowserAvailable, true)
-    XCTAssertNil(composer.draftComputerAccess)
+    for threadID in [nil, storeThreadID] {
+      let composer = ComposerConnectorStore(
+        service: ChatComposerAccess(client: client),
+        authorizationService: commands.connectorActions,
+        webURL: http.baseURL, graph: graph, threadID: threadID, didFail: { XCTFail("\($0)") })
+      defer { composer.close() }
+      await composer.refresh()
+      XCTAssertEqual(composer.snapshot.remotes?.cloudBrowserAvailable, true)
+    }
 
     let action = try XCTUnwrap(
       ChatComputerAuthorizationAction.parse(

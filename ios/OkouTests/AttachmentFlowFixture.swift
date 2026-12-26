@@ -384,9 +384,14 @@ final class AttachmentFlowFixture: Sendable {
     }
   }
 
+  func sentEvents() throws -> [MessageJSON] {
+    try state.value.withLock { $0.messages }.map {
+      try JSONDecoder().decode(MessageJSON.self, from: $0)
+    }
+  }
+
   struct Message: Codable {
     let clientEventId: String
-    let cloudBrowserEnabled: Bool?
     let hasTextContent: Bool
     let userMessage: Document
     struct Document: Codable {

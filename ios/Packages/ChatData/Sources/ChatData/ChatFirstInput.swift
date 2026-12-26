@@ -7,6 +7,7 @@ public struct ChatFirstInput: Codable, Equatable, Sendable {
   public let eventID: String
   let body: Data
   let selection: ThreadModelSelection
+  /// Restore the same thread projection for attempts saved by earlier versions.
   let access: ChatComputerAccess?
 
   /// Mirrors isFreshProjectOperation. An expired identity can still be observed.
@@ -99,19 +100,19 @@ extension ChatCommands {
 
   public func prepareFirstInput(
     text: String, attachments: [ChatAttachment] = [], document: ChatDraftDocument? = nil,
-    clientEventID: String, computerAccess: ChatComputerAccess? = nil,
+    clientEventID: String,
     modelSelection: ChatModelSelection? = nil, reasoningEffort: String? = nil
   ) async throws -> ChatFirstInput {
     let message = try messageBody(
       text: text, attachments: attachments, document: document,
-      clientEventID: clientEventID, computerAccess: computerAccess)
+      clientEventID: clientEventID, computerAccess: nil)
     let selection = try await newThreadSelection(modelSelection, reasoningEffort: reasoningEffort)
     try Task.checkCancellation()
     let id = ChatProjects.operationID()
     let body = FirstBody(message: message, threadID: id, selection: selection)
     return try ChatFirstInput(
       threadID: id, eventID: clientEventID, body: JSONEncoder().encode(body),
-      selection: selection, access: computerAccess)
+      selection: selection, access: nil)
   }
 
   public func sendFirstInput(_ input: ChatFirstInput) async throws -> ChatThread {

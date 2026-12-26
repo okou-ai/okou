@@ -1,13 +1,10 @@
 import ChatDomain
 import Foundation
 
+/// The access fields captured by earlier versions for a pending send.
 public struct ChatComputerAccess: Codable, Equatable, Sendable {
-  public var computerUseHostId: String?
-  public var cloudBrowserEnabled: Bool
-  public init(computerUseHostId: String? = nil, cloudBrowserEnabled: Bool = false) {
-    self.computerUseHostId = computerUseHostId
-    self.cloudBrowserEnabled = cloudBrowserEnabled
-  }
+  let computerUseHostId: String?
+  let cloudBrowserEnabled: Bool
 }
 
 public struct ChatConnectorSelection: Codable, Equatable, Sendable {
@@ -41,15 +38,8 @@ extension ChatConnectorTarget {
   public var key: String { kind + ":" + (connectorSlug ?? customConnectorId ?? "") }
 }
 
-public struct ChatComputerHost: Decodable, Identifiable, Sendable {
-  public let id: String
-  public let displayName: String
-}
-
 public struct ChatRemotesOverview: Decodable, Sendable {
-  public let computerUseHosts: [ChatComputerHost]
   public let cloudBrowserAvailable: Bool
-  public let cloudBrowserEnabledByDefault: Bool
 }
 
 public struct ChatConnectorAccounts: Decodable, Sendable {

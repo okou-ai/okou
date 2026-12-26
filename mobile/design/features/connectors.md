@@ -73,8 +73,8 @@ Feishu) are excluded from the catalog, search, and detail views.
        for built-in and `puzzle` fallback for custom; local `Find connectors`
        search appears above 20 services or when active), a trailing
        `Add connectors` row pushing `Discover`, and a `Cloud Browser` row
-       (`globe` icon) below `Services`. New chats show an amber toggle for the
-       first message. Existing chats show `Available in this workspace` or
+       (`globe` icon) below `Services`. New and existing chats show
+       `Available in this workspace` or
        `Unavailable in this workspace` as read-only detail. Users approve
        [browser requests](conversation-cards.md#cloud-browser-authorization-and-usage-resets)
        in the conversation. Tapping a connected service opens chat-scoped
@@ -423,9 +423,9 @@ closing and reopening a modal:
 - On iOS: verify Settings → Connections → `Connectors` (`Connected` /
   `Discover`, `Needs attention` split, `36pt` short category chips, direct `+`
   connect vs. card detail), Composer `+` → `Connectors` sheet (built-in +
-  connected custom services with `puzzle` fallback, `Cloud Browser` toggle for
-  new chats and workspace availability for existing chats, `Confirm settings`
-  badge), pushed `Manage accounts` pagination/search and
+  connected custom services with `puzzle` fallback, read-only `Cloud Browser`
+  workspace availability in new and existing chats, `Confirm settings` badge),
+  pushed `Manage accounts` pagination/search and
   blocking policy writes, `Connection methods` card for multi-method services,
   direct browser OAuth launch when no inputs/notices exist, native provider app
   fallback for Strava/TikTok/Dropbox, and pushed Firewall Permissions
