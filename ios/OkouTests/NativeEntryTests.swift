@@ -262,7 +262,8 @@ final class NativeEntryTests: XCTestCase {
     }
     let input = try await focus(chat)
     input.insertText("/mor")
-    try await eventually { chat.composer.editor.workflows.matches.first?.name == "morning" }
+    let suggestions = chat.composer.editor.workflows
+    try await waitForBusinessResult { suggestions.matches.first?.name == "morning" }
     try sendKey("\t", to: input)
     XCTAssertEqual(chat.draft, "/morning ")
     XCTAssertTrue(try fixture.sentMessages().isEmpty)
