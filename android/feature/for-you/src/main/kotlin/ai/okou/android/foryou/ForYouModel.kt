@@ -37,6 +37,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
+@ConsistentCopyVisibility
 data class ForYouDirection
 internal constructor(
     internal val card: ForYouCard.Suggestion,
@@ -56,6 +57,7 @@ internal data class ForYouNotice(
     val cardId: String? = null,
 )
 
+@ConsistentCopyVisibility
 data class ForYouState
 internal constructor(
     val unreadCount: Long = 0,
