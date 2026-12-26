@@ -306,6 +306,7 @@ tasks.withType<Test>().configureEach {
         val forks = debugUnitTestForks.getOrElse(1)
         require(forks > 0) { "okou.debugUnitTestForks must be positive, got $forks" }
         maxParallelForks = forks
+        maxHeapSize = "1g"
     }
 }
 
