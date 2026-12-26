@@ -234,10 +234,9 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
     }
 
     fun refreshActive(matches: (String, E) -> Boolean) {
-        val visible = cards.visibleKeys
         for ((id, entry) in entries.value) {
             if (
-                (id in visible || isConfirming(id) || entry.phase == Phase.Applying) &&
+                (cards.isVisible(id) || isConfirming(id) || entry.phase == Phase.Applying) &&
                     matches(id, entry)
             ) {
                 onPrepare(id, entry.request)

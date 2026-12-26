@@ -210,7 +210,7 @@ class BankingActionModel(
 
     fun deactivate(key: BankingCardKey) {
         visible.leave(key)
-        if (key !in visible.keys) {
+        if (key !in visible) {
             if (mutable.value.connectLaunch?.cardId == key.clientEventId) {
                 mutable.update {
                     if (it.connectLaunch?.cardId == key.clientEventId) it.copy(connectLaunch = null)
@@ -219,22 +219,20 @@ class BankingActionModel(
             }
             pruneContinuations()
         }
-        if (visible.keys.isEmpty()) reads.cancel(Unit)
+        if (visible.isEmpty()) reads.cancel(Unit)
     }
 
     fun refresh() {
-        if (visible.keys.isEmpty()) return
+        if (visible.isEmpty()) return
         reads.launchCoalesced(
             Unit,
             busy = mutable.value.busy,
-            shouldContinue = { visible.keys.isNotEmpty() },
+            shouldContinue = { visible.isNotEmpty() },
         ) {
             mutable.update { it.copy(reading = true, failed = false) }
             try {
                 val result =
-                    readWithBoundedRetry({ isActive && visible.keys.isNotEmpty() }) {
-                        service.status()
-                    }
+                    readWithBoundedRetry({ isActive && visible.isNotEmpty() }) { service.status() }
                 ensureActive()
                 publish(result)
             } catch (error: ApiFailure) {
@@ -455,7 +453,7 @@ class BankingActionModel(
                 mutable.update {
                     it.copy(
                         connectLaunch =
-                            if (key in visible.keys)
+                            if (key in visible)
                                 BankingConnectLaunch(key.clientEventId, result.sessionId, url)
                             else null,
                         failedWrite = if (url == null) BankingWrite.Connect else null,
@@ -593,7 +591,7 @@ class BankingActionModel(
                     (it.continuations - key.clientEventId) + (key.clientEventId to phase),
             )
         }
-        if (phase != FollowupState.Sending && key !in visible.keys) pruneContinuations()
+        if (phase != FollowupState.Sending && key !in visible) pruneContinuations()
     }
 
     private fun pruneContinuations() {

@@ -54,7 +54,7 @@ class BrowserSessionModel(
     private val screenshotEdges = mutableMapOf<String, Int>()
     private val inFlightScreenshots = mutableMapOf<String, ScreenshotTarget>()
 
-    private fun isVisible(threadId: String): Boolean = threadId in visibleCards.keys
+    private fun isVisible(threadId: String): Boolean = threadId in visibleCards
 
     fun currentEntry(threadId: String): Entry = mutable.value[threadId] ?: Entry()
 

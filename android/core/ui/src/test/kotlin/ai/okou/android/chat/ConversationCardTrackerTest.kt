@@ -1,6 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.core.ui.R as UiR
+import com.sun.management.ThreadMXBean
+import java.lang.management.ManagementFactory
 import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.*
@@ -196,6 +198,151 @@ class ConversationCardTrackerTest {
             assertFalse(tracker.launchCoalesced("a") {})
             assertFalse(tracker.launchExclusive("a") {})
         }
+
+    @Test
+    fun visibleConversationCardsQueriesTrackRefCountsAndSnapshotKeysSurviveMutation() =
+        trackerTest { tracker, _ ->
+            val visible = VisibleConversationCards<String>()
+            assertTrue(visible.isEmpty())
+            assertFalse(visible.isNotEmpty())
+            assertFalse("a" in visible)
+            assertFalse(visible.any { true })
+            assertEquals(emptySet<String>(), visible.keys)
+
+            assertTrue(visible.enter("a"))
+            assertFalse(visible.enter("a"))
+            assertTrue(visible.enter("b"))
+            assertTrue("a" in visible)
+            assertTrue("b" in visible)
+            assertFalse("c" in visible)
+            assertFalse(visible.isEmpty())
+            assertTrue(visible.isNotEmpty())
+            assertTrue(visible.any { it == "b" })
+            assertFalse(visible.any { it == "c" })
+
+            // Iterating snapshot keys stays stable even when each step mutates occurrences.
+            val visited = mutableListOf<String>()
+            for (key in visible.keys) {
+                visited += key
+                visible.leave(key)
+                visible.enter("c")
+            }
+            assertEquals(listOf("a", "b"), visited)
+            assertEquals(setOf("a", "c"), visible.keys)
+            assertTrue("a" in visible)
+            assertFalse("b" in visible)
+            assertTrue("c" in visible)
+
+            visible.leave("a")
+            visible.leave("a")
+            assertFalse("a" in visible)
+            visible.leave("c")
+            assertTrue("c" in visible)
+            visible.leave("c")
+            assertTrue(visible.isEmpty())
+            assertFalse(visible.isNotEmpty())
+
+            // ConversationCardTracker.visibleKeys also yields a snapshot safe across mutations.
+            tracker.activate("x")
+            tracker.activate("y")
+            val trackerVisited = mutableListOf<String>()
+            for (key in tracker.visibleKeys) {
+                trackerVisited += key
+                assertTrue(tracker.deactivate(key))
+                tracker.activate("z")
+            }
+            assertEquals(listOf("x", "y"), trackerVisited)
+            assertEquals(setOf("z"), tracker.visibleKeys)
+            assertFalse(tracker.isVisible("x"))
+            assertFalse(tracker.isVisible("y"))
+            assertTrue(tracker.isVisible("z"))
+        }
+
+    @Test
+    fun distinctActiveKeyPassAllocatesLinearlyAndHandlesDuplicateDeactivation() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            fun measurePassBytes(keyCount: Int): Long {
+                val keys = List(keyCount) { "card-$it" }
+                val tracker = ConversationCardTracker<String>(scope)
+                for (key in keys) {
+                    assertTrue(tracker.activate(key))
+                    assertFalse(tracker.activate(key))
+                }
+                var completed = 0
+                fun runPass() {
+                    for (key in tracker.visibleKeys) {
+                        assertTrue(tracker.isVisible(key))
+                        assertTrue(tracker.launchCoalesced(key) { completed++ })
+                    }
+                }
+                val threadBean = ManagementFactory.getThreadMXBean() as? ThreadMXBean
+                if (
+                    threadBean == null ||
+                        !threadBean.isThreadAllocatedMemorySupported ||
+                        !threadBean.isThreadAllocatedMemoryEnabled
+                ) {
+                    runPass()
+                    assertEquals(keyCount, completed)
+                    for (key in keys) {
+                        assertFalse(tracker.deactivate(key))
+                        assertTrue(tracker.isVisible(key))
+                        assertTrue(tracker.deactivate(key))
+                        assertFalse(tracker.isVisible(key))
+                    }
+                    return -1L
+                }
+                repeat(20) { runPass() }
+                val samples =
+                    LongArray(7) {
+                        val before = threadBean.currentThreadAllocatedBytes
+                        repeat(20) { runPass() }
+                        threadBean.currentThreadAllocatedBytes - before
+                    }
+                samples.sort()
+                val expectedRuns = (20 + 7 * 20) * keyCount
+                assertEquals(expectedRuns, completed)
+
+                // Single-key visibility checks on active keys must not copy the visible key set.
+                repeat(20) { for (i in keys.indices) assertTrue(tracker.isVisible(keys[i])) }
+                val beforeChecks = threadBean.currentThreadAllocatedBytes
+                repeat(20) { for (i in keys.indices) assertTrue(tracker.isVisible(keys[i])) }
+                val checkBytes = threadBean.currentThreadAllocatedBytes - beforeChecks
+                assertTrue(
+                    "Expected O(1) isVisible allocations at V=$keyCount, got $checkBytes B",
+                    checkBytes < 4 * 1024L,
+                )
+
+                val beforeDeactivate = threadBean.currentThreadAllocatedBytes
+                for (i in keys.indices) {
+                    val key = keys[i]
+                    assertFalse(tracker.deactivate(key))
+                    assertTrue(tracker.isVisible(key))
+                    assertTrue(tracker.deactivate(key))
+                    assertFalse(tracker.isVisible(key))
+                }
+                val deactivateBytes = threadBean.currentThreadAllocatedBytes - beforeDeactivate
+                assertTrue(
+                    "Expected O(1) deactivate allocations at V=$keyCount, got $deactivateBytes B",
+                    deactivateBytes < 8 * 1024L,
+                )
+                assertEquals(emptySet<String>(), tracker.visibleKeys)
+                return samples[samples.size / 2]
+            }
+
+            val smallBytes = measurePassBytes(10)
+            val largeBytes = measurePassBytes(80)
+            if (smallBytes > 0L && largeBytes > 0L) {
+                // 8x more active keys should grow linearly (~8x), well below quadratic (~64x).
+                assertTrue(
+                    "Expected linear allocation from V=10 ($smallBytes B) to V=80 ($largeBytes B)",
+                    largeBytes <= smallBytes * 16L,
+                )
+            }
+        } finally {
+            scope.cancel()
+        }
+    }
 
     @Test
     fun followupStatusCopyMapsAllStatesAndOptionalFailureResource() {
