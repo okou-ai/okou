@@ -190,7 +190,7 @@ segments, `..`, backslashes, the generated root `SKILL.md`, file and
 directory conflicts, and names over 255 UTF-8 bytes. Limit the resulting set
 to 500 files and 5 MiB of content. A replacement frees the previous file’s
 slot and bytes. Explain a failed import beside `Add file`, including when no
-system picker is available.
+system picker is available or the file is not from an external provider.
 
 Confirm replacement or deletion against the reviewed path and text. Show
 the existing path and selectable text before replacement. Canceling returns
@@ -339,9 +339,10 @@ apart and `8dp` from the bar's top and bottom, with no line above them.
   editor with unsaved changes. Verify owner actions stay unavailable to
   non-owners.
 - On Android: open files as viewer and editor. Check narrow screens and large
-  text, picker cancellation, invalid text, reserved paths, byte limits,
-  same-size changes, and incomplete reads. Confirm that editing instructions
-  leaves files intact and editing one file preserves newly edited siblings.
+  text, picker cancellation, rejected imports, invalid text, reserved paths,
+  byte limits, same-size changes, and incomplete reads. Confirm that editing
+  instructions leaves files intact and editing one file preserves newly
+  edited siblings.
 - On Android: reject and confirm owner deletion from the catalog and a chat
   trigger. Check the original chat, command list, and personal rules after
   navigation.

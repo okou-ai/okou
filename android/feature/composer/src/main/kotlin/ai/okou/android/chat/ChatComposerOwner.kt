@@ -1031,8 +1031,7 @@ internal class ChatComposerOwner(
                 (!connection.canUseRemote() || connection.service.attachmentService == null)
         )
             return selection.close()
-        val contentSources = incoming.filter { it.uri.scheme.equals("content", ignoreCase = true) }
-        if (contentSources.isEmpty()) return selection.close()
+        if (incoming.isEmpty()) return selection.close()
         val scope = if (preparingLocal) localScope else connection.scope
         val work =
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -1042,7 +1041,8 @@ internal class ChatComposerOwner(
                     restoreJournal()
                     restoring?.join()
                     if (!preparingLocal && !connection.current()) return@launch
-                    val selected = store.readAttachmentMetadataSources(contentSources)
+                    val selected = store.readAttachmentMetadataSources(incoming)
+                    if (selected.isEmpty()) return@launch
                     awaitSelectionTurn(read)
                     if (!preparingLocal && !connection.current()) return@launch
                     if (

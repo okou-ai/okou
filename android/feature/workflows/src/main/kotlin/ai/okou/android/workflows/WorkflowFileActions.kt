@@ -8,8 +8,9 @@ import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.api.generated.workflows.WorkflowDetail
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.workflows.R
+import ai.okou.android.share.isAllowedSharedUri
 import android.content.ActivityNotFoundException
-import android.content.ContentResolver
+import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -33,19 +34,20 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private fun ContentResolver.document(uri: Uri): WorkflowEdit.File {
-    require(uri.scheme == ContentResolver.SCHEME_CONTENT)
+internal fun readWorkflowDocument(context: Context, uri: Uri): WorkflowEdit.File {
+    require(isAllowedSharedUri(context, uri))
+    val resolver = context.contentResolver
     val name =
-        query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-            if (cursor.moveToFirst()) cursor.getString(0) else null
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) else null
         }
-    val text = requireNotNull(openInputStream(uri)).use { it.readWorkflowText() }
+    val text = requireNotNull(resolver.openInputStream(uri)).use { it.readWorkflowText() }
     return WorkflowEdit.File(name.orEmpty(), text)
 }
 
 @Composable
 internal fun WorkflowUpload(detail: WorkflowDetail, model: WorkflowModel, enabled: Boolean) {
-    val resolver = LocalContext.current.contentResolver
+    val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     var choosing by remember(detail.id) { mutableStateOf(false) }
     var reading by remember { mutableStateOf(false) }
@@ -57,7 +59,7 @@ internal fun WorkflowUpload(detail: WorkflowDetail, model: WorkflowModel, enable
             failed = false
             scope.launch {
                 try {
-                    val file = withContext(Dispatchers.IO) { resolver.document(uri) }
+                    val file = withContext(Dispatchers.IO) { readWorkflowDocument(context, uri) }
                     val state = model.state.value
                     if (state.detail?.id == detail.id && state.contentEditable && !state.isEditing)
                         model.edit(file)

@@ -541,7 +541,7 @@ class BrowserUserActionFormStateTest {
 
     @Test
     fun rejectsDisallowedUploadUrlsAndDuplicateResponseKeys() = runTest {
-        BrowserUserActionTestFixture(resolver = { error("unused") }).use { api ->
+        BrowserUserActionTestFixture(contextProvider = { error("unused") }).use { api ->
             api.prepareUrl = "http://storage.example.test/upload"
             val picked = PickedBrowserFile("content://browser-fixture/doc", "doc.txt", "", 1L)
             val message = "Expected IncompatibleResponse for non-HTTPS upload URL"

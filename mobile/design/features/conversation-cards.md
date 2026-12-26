@@ -463,9 +463,11 @@ cancelled, stale/page-changed, uncertain, expired, and unavailable states.
   options, range, color presets (`24dp` `Outline` circles inside `48dp` targets
   with high-contrast `18dp` checkmarks synced with hex input), and **file
   pickers** supporting Keep / Choose files / Clear with accepted types and size
-  limits. Protects password/OTP entry with secure window policy, temporary
-  reveal toggle, and in-memory clearing on close. Surfaces validation errors
-  beside fields (or offers rechecking after site rejection), offers `Check
+  limits. If any selected file is not from an external provider, show the
+  file error and keep the previous selection. Protects password/OTP entry
+  with secure window policy, temporary reveal toggle, and in-memory clearing
+  on close. Surfaces validation errors beside fields (or offers rechecking
+  after site rejection), offers `Check
   status` while `Applying` runs, and offers `Continue` for any missing
   follow-up.
 - **iOS:** Opens the approval sheet titled with the request (`Browser input`
@@ -816,6 +818,8 @@ and a primary filled `Choose file` button:
     and billing/Link Wallet cards vs. website APK/debug card behavior (banking
     starting unchecked + explicit `Continue`, Workspace plan / presentation
     paywall cards, Link Wallet consent continuation).
+  - In a Cloud Browser form, check that an ineligible file blocks the whole
+    selection and that a subsequent valid selection can be applied.
   - Hold a connector submission open and revoke access. Verify that the
     account and fields disappear before the submission completes. Restore
     access, finish verification, and check that the old form stays closed,

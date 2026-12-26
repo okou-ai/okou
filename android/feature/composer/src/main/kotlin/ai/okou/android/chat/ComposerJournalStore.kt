@@ -6,6 +6,8 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.scopeHash
 import ai.okou.android.auth.workspaceStorageKey
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.share.isAllowedSharedUri
+import ai.okou.android.share.ownProviderAuthorities
 import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
@@ -113,7 +115,9 @@ class ComposerJournalStore(
 
     internal suspend fun readAttachmentMetadataSources(sources: List<IncomingAttachmentSource>) =
         withContext(dispatcher) {
-            sources.map {
+            val ownAuthorities = ownProviderAuthorities(application)
+            sources.mapNotNull {
+                if (!isAllowedSharedUri(application, it.uri, ownAuthorities)) return@mapNotNull null
                 it to
                     contentResolver.resolveAttachmentMetadata(
                         it.uri,
