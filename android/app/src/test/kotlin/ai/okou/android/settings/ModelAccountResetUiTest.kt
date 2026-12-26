@@ -17,6 +17,8 @@ import android.icu.util.Calendar
 import android.os.Looper
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
@@ -469,26 +471,118 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
     }
 
     @Test
-    fun switchingToTouchDuringResetSkipsTheFallbackWhenTheLastCreditIsUsed() =
+    fun resetUsesCurrentInputModeAfterCancelAndAfterSpendingTheLastCredit() =
         compose.withKeyboardInput {
             val account = account(resetCredits = 1L)
-            val state = mutableStateOf(accountsState(account))
-            var inputMode = InputMode.Keyboard
+            var state by mutableStateOf(accountsState(account))
+            var mode by mutableStateOf(InputMode.Touch)
+            var windowFocused by mutableStateOf(true)
+            val input = testInputModeManager({ mode })
+            compose.setOkouContent {
+                val window = LocalWindowInfo.current
+                CompositionLocalProvider(
+                    LocalInputModeManager provides input,
+                    LocalWindowInfo provides
+                        object : WindowInfo by window {
+                            override val isWindowFocused: Boolean
+                                get() = windowFocused
+                        },
+                ) {
+                    Column {
+                        BasicTextField(rememberTextFieldState("Draft"), Modifier.testTag("editor"))
+                        TestModelAccounts(
+                            state,
+                            resetAccount = { state = state.copy(resetting = setOf(it.id)) },
+                        )
+                    }
+                }
+            }
+            val editor = tag("editor")
+            val reset = text("Reset usage")
+            val row = text("active@example.test")
+            fun open(openMode: InputMode) {
+                onIdle { mode = openMode }
+                if (openMode == InputMode.Keyboard) {
+                    reset.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
+                } else {
+                    editor.focus(assertSuccess = false).assertIsFocused()
+                    reset.assertIsNotFocused().performClick()
+                }
+                text("Cancel").assertIsDisplayed()
+            }
+            fun assertReturn(target: SemanticsNodeInteraction, returnMode: InputMode) {
+                if (returnMode == InputMode.Keyboard) {
+                    target.assertIsFocused()
+                } else {
+                    target.assertIsNotFocused()
+                    onIdle { mode = InputMode.Keyboard }
+                    target.assertIsNotFocused()
+                }
+            }
+            val modes = listOf(InputMode.Touch, InputMode.Keyboard)
+            for (openMode in modes) {
+                for (returnMode in modes) {
+                    open(openMode)
+                    onIdle { windowFocused = false }
+                    text("Cancel").performClick()
+                    text("Cancel").assertDoesNotExist()
+                    reset.assertIsNotFocused()
+                    onIdle {
+                        mode = returnMode
+                        windowFocused = true
+                    }
+                    assertReturn(reset, returnMode)
+                    if (openMode == InputMode.Touch && returnMode == InputMode.Touch) {
+                        editor.assertIsFocused()
+                    }
+
+                    open(openMode)
+                    confirmResetDialog()
+                    text("Resetting…").assertIsNotFocused()
+                    onIdle { mode = returnMode }
+                    row.assertIsNotFocused()
+                    onIdle { state = accountsState(account.copy(subscriptionResetCredits = 0L)) }
+                    reset.assertDoesNotExist()
+                    assertReturn(row, returnMode)
+                    onIdle { state = accountsState(account) }
+                    reset.assertIsNotFocused()
+                }
+            }
+        }
+
+    @Test
+    fun resetReturnFollowsReconnectButRetiresOnAccountRemovalOrSettingsExit() =
+        compose.withKeyboardInput {
+            val account = account()
+            var state by mutableStateOf(accountsState(account))
+            var interactive by mutableStateOf(true)
             setModelAccounts(
-                state = { state.value },
-                resetAccount = { state.value = state.value.copy(resetting = setOf(it.id)) },
-                inputModeManager = testInputModeManager({ inputMode }),
+                state = { state },
+                interactive = { interactive },
+                resetAccount = { state = state.copy(resetting = setOf(it.id)) },
             )
             val reset = text("Reset usage")
             reset.focus().press(Key.Enter)
+            text("Cancel").assertIsDisplayed()
+            onIdle { state = accountsState() }
+            text("Cancel").assertDoesNotExist()
+            onIdle { state = accountsState(account) }
+            reset.assertIsNotFocused()
+
+            reset.focus().press(Key.Enter)
             confirmResetDialog()
             text("Resetting…").assertExists()
-            compose.runOnIdle {
-                inputMode = InputMode.Touch
-                state.value = accountsState(account.copy(subscriptionResetCredits = 0L))
-            }
-            reset.assertDoesNotExist()
-            text("active@example.test").assertIsNotFocused()
+            onIdle { interactive = false }
+            onIdle { state = accountsState(account) }
+            reset.assertIsNotFocused()
+            onIdle { interactive = true }
+            reset.assertIsNotFocused()
+
+            reset.focus().press(Key.Enter)
+            text("Cancel").assertIsDisplayed()
+            onIdle { state = accountsState(account.copy(needsReconnect = true)) }
+            text("Cancel").assertDoesNotExist()
+            text("Reconnect").assertIsFocused()
         }
 
     @Test
@@ -903,11 +997,11 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
         activateAccount: (String) -> Unit = {},
         resetAccount: (SubItem) -> Unit = {},
         onColors: ((ColorScheme) -> Unit)? = null,
-        inputModeManager: InputModeManager? = null,
+        interactive: () -> Boolean = { true },
         lifecycleOwner: LifecycleOwner? = null,
     ) = compose.setContent {
         CompositionLocalProvider(
-            LocalInputModeManager provides (inputModeManager ?: LocalInputModeManager.current),
+            LocalDestinationInteractive provides interactive(),
             LocalLifecycleOwner provides (lifecycleOwner ?: LocalLifecycleOwner.current),
         ) {
             OkouTheme(dark = dark()) {
