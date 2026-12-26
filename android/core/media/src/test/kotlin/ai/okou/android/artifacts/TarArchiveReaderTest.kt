@@ -3,9 +3,15 @@ package ai.okou.android.artifacts
 import ai.okou.android.artifacts.ArchiveFormat as Format
 import ai.okou.android.artifacts.ZipArchiveReader as ZipReader
 import ai.okou.android.artifacts.ZipTextExtractResult as TextResult
+import com.sun.management.ThreadMXBean
 import java.io.*
+import java.lang.management.ManagementFactory
 import java.nio.charset.Charset
 import java.util.Random
+import java.util.concurrent.Callable
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPOutputStream
 import kotlinx.coroutines.CancellationException
 import org.junit.*
@@ -339,27 +345,45 @@ class TarArchiveReaderTest {
     @Test
     fun supportsGnuLongLinkAndClearsPerEntryMetadataAfterSkippedNonRegularEntries() {
         val longName = "deep/" + "segment_".repeat(16) + "notes.txt"
+        val longTarget = "targets/" + "link_".repeat(24) + "dest.txt"
         val gnuMagic = "ustar ".toByteArray(Charsets.US_ASCII)
-        val tar =
-            writeTar(
-                "gnu.tar",
-                // A symlink with a PAX path header must not leak its path to the next file.
-                RawTarEntry("PaxHeaders/link", paxRecord("path", "leaked/symlink.txt"), 'x'),
-                RawTarEntry("link", typeflag = '2'),
-                // GNU LongLink for a real regular file.
-                tarEntry("././@LongLink", longName + "\u0000", typeflag = 'L', magic = gnuMagic),
-                tarEntry(
-                    "short",
-                    "gnu body",
-                    magic = gnuMagic,
-                    // Non-ustar prefix area carries GNU atime/ctime bytes; must be ignored.
-                    prefix = "1234567890",
+        val rawBytes =
+            buildTarBytes(
+                listOf(
+                    // A symlink with PAX path and GNU LongLink target must not leak or desync.
+                    RawTarEntry("PaxHeaders/link", paxRecord("path", "leaked/symlink.txt"), 'x'),
+                    tarEntry(
+                        "././@LongLink",
+                        longTarget + "\u0000",
+                        typeflag = 'K',
+                        magic = gnuMagic,
+                    ),
+                    RawTarEntry("link", typeflag = '2'),
+                    // GNU LongName for a real regular file.
+                    tarEntry(
+                        "././@LongLink",
+                        longName + "\u0000",
+                        typeflag = 'L',
+                        magic = gnuMagic,
+                    ),
+                    tarEntry(
+                        "short",
+                        "gnu body",
+                        magic = gnuMagic,
+                        // Non-ustar prefix area carries GNU atime/ctime bytes; must be ignored.
+                        prefix = "1234567890",
+                    ),
                 ),
             )
+        val tar = writeFile("gnu.tar", rawBytes)
+        val tarGz = writeFile("gnu.tar.gz", gzipBytes(rawBytes))
 
-        val index = inspectReady(tar, Format.Tar)
-        assertEquals(listOf(longName), index.entries.map { it.normalizedPath })
-        assertText("gnu body", tar, index.entries.single(), Format.Tar)
+        val plainIndex = inspectReady(tar, Format.Tar)
+        val gzipIndex = inspectReady(tarGz, Format.TarGz)
+        assertEquals(plainIndex.copy(format = Format.TarGz), gzipIndex)
+        assertEquals(listOf(longName), plainIndex.entries.map { it.normalizedPath })
+        assertText("gnu body", tar, plainIndex.entries.single(), Format.Tar)
+        assertText("gnu body", tarGz, gzipIndex.entries.single(), Format.TarGz)
     }
 
     @Test
@@ -448,6 +472,51 @@ class TarArchiveReaderTest {
             writeFile("truncated.tar.gz", validGzip.copyOf(validGzip.size - 4)),
             Format.TarGz,
         )
+
+        // Truncated uncompressed TAR payload/padding inside a valid gzip envelope fails closed.
+        val truncatedPayload =
+            buildTarBytes(listOf(tarEntry("cut.txt", "0123456789")), trailingZeroBlocks = 0)
+                .copyOf(512 + 4)
+        assertInspect(
+            ZipInspectResult.Corrupt,
+            writeFile("truncated-payload.tar.gz", gzipBytes(truncatedPayload)),
+            Format.TarGz,
+        )
+        val paxPayload = paxRecord("path", "dir/file.txt")
+        val paxTar =
+            buildTarBytes(
+                listOf(
+                    RawTarEntry("PaxHeaders/file", paxPayload, 'x'),
+                    tarEntry("placeholder.txt", "body"),
+                ),
+                trailingZeroBlocks = 0,
+            )
+        assertInspect(
+            ZipInspectResult.Corrupt,
+            writeFile(
+                "truncated-pax-pad.tar.gz",
+                gzipBytes(paxTar.copyOf(512 + paxPayload.size + 4)),
+            ),
+            Format.TarGz,
+        )
+        val gnuLinkTar =
+            buildTarBytes(
+                listOf(
+                    tarEntry(
+                        "././@LongLink",
+                        "target-name\u0000",
+                        typeflag = 'K',
+                        magic = "ustar ".toByteArray(Charsets.US_ASCII),
+                    ),
+                    RawTarEntry("link", typeflag = '2'),
+                ),
+                trailingZeroBlocks = 0,
+            )
+        assertInspect(
+            ZipInspectResult.Corrupt,
+            writeFile("truncated-gnu-link.tar.gz", gzipBytes(gnuLinkTar.copyOf(512 + 4))),
+            Format.TarGz,
+        )
     }
 
     @Test
@@ -496,6 +565,98 @@ class TarArchiveReaderTest {
                 maxUncompressedStreamBytes = 128L * 1024,
             )
         assertEquals(ZipInspectResult.Oversized, actualValue)
+    }
+
+    @Test
+    fun indexesManySmallTarGzEntriesMatchingPlainTarWithBoundedAllocations() {
+        val largeBody = "large-entry-" + "x".repeat(20 * 1024)
+        val entries =
+            List(MAX_ZIP_ENTRIES) { i ->
+                val body = if (i == 0) largeBody else "entry-$i-" + "a".repeat(380)
+                tarEntry("dir-${i % 10}/file-$i.txt", body)
+            }
+        val rawTarBytes = buildTarBytes(entries)
+        val plainTar = writeFile("many-small.tar", rawTarBytes)
+        val gzipTar = writeFile("many-small.tar.gz", gzipBytes(rawTarBytes))
+
+        val plainIndex = inspectReady(plainTar, Format.Tar)
+        val gzipIndex = inspectReady(gzipTar, Format.TarGz)
+        assertEquals(MAX_ZIP_ENTRIES, gzipIndex.entries.size)
+        assertEquals(plainIndex.copy(format = Format.TarGz), gzipIndex)
+
+        val firstEntry = gzipIndex.entries.first { it.normalizedPath == "dir-0/file-0.txt" }
+        val lastIndex = MAX_ZIP_ENTRIES - 1
+        val lastPath = "dir-${lastIndex % 10}/file-$lastIndex.txt"
+        val lastEntry = gzipIndex.entries.first { it.normalizedPath == lastPath }
+        assertText(largeBody, gzipTar, firstEntry, Format.TarGz)
+        assertText("entry-$lastIndex-" + "a".repeat(380), gzipTar, lastEntry, Format.TarGz)
+        assertInspect(
+            ZipInspectResult.TooManyEntries,
+            gzipTar,
+            Format.TarGz,
+            maxEntries = MAX_ZIP_ENTRIES - 1,
+        )
+
+        var activeChecks = 0
+        assertThrows(CancellationException::class.java) {
+            ZipReader.inspect(
+                file = gzipTar,
+                format = Format.TarGz,
+                checkActive = {
+                    if (++activeChecks >= 5) throw CancellationException("cancelled mid-scan")
+                },
+            )
+        }
+
+        // Concurrent inspections keep independent buffers and produce exact indexes.
+        val secondEntries =
+            List(100) { i -> tarEntry("alt/item-$i.txt", "alt-$i-" + "b".repeat(380)) }
+        val secondRawBytes = buildTarBytes(secondEntries)
+        val secondPlainIndex = inspectReady(writeFile("second.tar", secondRawBytes), Format.Tar)
+        val secondGzipTar = writeFile("second.tar.gz", gzipBytes(secondRawBytes))
+        val ready = CountDownLatch(2)
+        val executor = Executors.newFixedThreadPool(2)
+        try {
+            val futures =
+                executor.invokeAll(
+                    listOf(
+                        Callable {
+                            ready.countDown()
+                            assertTrue(ready.await(5, TimeUnit.SECONDS))
+                            inspectReady(gzipTar, Format.TarGz)
+                        },
+                        Callable {
+                            ready.countDown()
+                            assertTrue(ready.await(5, TimeUnit.SECONDS))
+                            inspectReady(secondGzipTar, Format.TarGz)
+                        },
+                    ),
+                )
+            assertEquals(gzipIndex, futures[0].get(10, TimeUnit.SECONDS))
+            assertEquals(
+                secondPlainIndex.copy(format = Format.TarGz),
+                futures[1].get(10, TimeUnit.SECONDS),
+            )
+        } finally {
+            executor.shutdownNow()
+        }
+
+        val threadBean = ManagementFactory.getThreadMXBean() as? ThreadMXBean
+        if (
+            threadBean != null &&
+                threadBean.isThreadAllocatedMemorySupported &&
+                threadBean.isThreadAllocatedMemoryEnabled
+        ) {
+            assertEquals(gzipIndex, inspectReady(gzipTar, Format.TarGz))
+            val beforeBytes = threadBean.currentThreadAllocatedBytes
+            val measuredIndex = inspectReady(gzipTar, Format.TarGz)
+            val allocatedBytes = threadBean.currentThreadAllocatedBytes - beforeBytes
+            assertEquals(gzipIndex, measuredIndex)
+            assertTrue(
+                "Expected bounded tar.gz allocation, got $allocatedBytes bytes",
+                allocatedBytes < 16L * 1024 * 1024,
+            )
+        }
     }
 
     @Test
