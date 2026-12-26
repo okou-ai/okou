@@ -74,11 +74,13 @@ PR. Keep waits bounded and preserve fixture cleanup on failure.
 JVM CI shards `:app` unit tests at the `*Test.kt` file boundary using
 deterministic longest-processing-time (LPT) scheduling backed by
 `android/app/unit-test-shard-weights.properties` (1.5 s default for unweighted
-files). When `okou.debugUnitTestShardIndex` and `okou.debugUnitTestShardCount`
-are set, `:app:compileDebugUnitTestKotlin` compiles shared non-`*Test.kt`
-support files plus only the active shard's `*Test.kt` files, and
-`testDebugUnitTest` runs every compiled class in that shard with three parallel
-test JVMs. Unsharded local runs compile and execute the full suite.
+files; stale entries for deleted, renamed, or moved tests are ignored until the
+next weight refresh). When `okou.debugUnitTestShardIndex` and
+`okou.debugUnitTestShardCount` are set, `:app:compileDebugUnitTestKotlin`
+compiles shared non-`*Test.kt` support files plus only the active shard's
+`*Test.kt` files, and `testDebugUnitTest` runs every compiled class in that
+shard with three parallel test JVMs. Unsharded local runs compile and execute
+the full suite.
 
 Keep every `*Test.kt` file under `android/app/src/test/kotlin/` an independent
 leaf compilation unit: put shared test fixtures, `Application` subclasses,

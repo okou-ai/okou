@@ -241,7 +241,6 @@ if (shardIndex != null || shardCount != null) {
             .sorted()
             .toList()
     require(unitTestPaths.isNotEmpty()) { "No *Test.kt files found under $unitTestRoot" }
-    val unitTestSet = unitTestPaths.toSet()
     val weightsFile = file("unit-test-shard-weights.properties")
     require(weightsFile.isFile) { "Missing shard weights file: $weightsFile" }
     val weightPattern = Regex("[0-9]+(\\.[0-9])?")
@@ -255,7 +254,9 @@ if (shardIndex != null || shardCount != null) {
         }
         val path = line.substring(0, eq).trim()
         val rawWeight = line.substring(eq + 1).trim()
-        require(path in unitTestSet) { "${weightsFile.name}:${idx + 1}: unknown *Test.kt '$path'" }
+        require(path.endsWith("Test.kt") && '\\' !in path && !path.startsWith("/")) {
+            "${weightsFile.name}:${idx + 1}: invalid *Test.kt relative path '$path'"
+        }
         require(path !in weightsDecis) {
             "${weightsFile.name}:${idx + 1}: duplicate weight for '$path'"
         }

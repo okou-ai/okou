@@ -696,15 +696,11 @@ def check_static(app_dir: Path) -> tuple[list[str], str]:
     weights, weight_errors = parse_weights_file(weights_path)
     errors.extend(weight_errors)
 
-    for key in sorted(weights):
-        if key not in test_rel_set:
-            errors.append(
-                f"{weights_path.name}: weighted file '{key}' does not exist under "
-                "android/app/src/test/kotlin/ (remove or rename stale weight entry)"
-            )
+    matched_weights = sum(1 for key in weights if key in test_rel_set)
+    stale_weights = len(weights) - matched_weights
 
     skew_notes: list[str] = []
-    if not weight_errors and all(k in test_rel_set for k in weights):
+    if not weight_errors:
         for sc in CHECKED_SHARD_COUNTS:
             if sc > len(test_rel_paths):
                 continue
@@ -719,10 +715,11 @@ def check_static(app_dir: Path) -> tuple[list[str], str]:
                 skew = max(loads) / min(loads)
                 skew_notes.append(f"{sc}s={skew:.2f}x")
 
+    stale_note = f" ({stale_weights} stale ignored)" if stale_weights else ""
     summary = (
         f"App unit test sharding audited ({len(test_files)} *Test.kt files, "
         f"{len(helper_files) + len(shared_files)} support files, "
-        f"{len(weights)} weighted files; LPT est skew: {', '.join(skew_notes)})"
+        f"{matched_weights} weighted files{stale_note}; LPT est skew: {', '.join(skew_notes)})"
     )
     return errors, summary
 
