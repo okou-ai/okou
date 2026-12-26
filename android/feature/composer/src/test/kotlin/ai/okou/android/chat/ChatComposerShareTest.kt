@@ -534,7 +534,7 @@ internal class ChatComposerShareOrderingTest : ChatComposerModelTestFixture() {
             assertEquals(listOf("first.png"), ready.attachments(Target()).map { it.filename })
             assertEquals(
                 "First share\n\nSecond share",
-                service.drafts[ServerDraftTarget()]?.plainText(),
+                service.drafts[ServerDraftTarget()]?.editableContent()?.text,
             )
         }
     }
