@@ -4,6 +4,7 @@ import ai.okou.android.api.generated.ChatThreadMetadata
 import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.composer.R as ComposerR
+import ai.okou.android.feature.foryou.R as ForYouR
 import ai.okou.android.foryou.*
 import android.os.Looper
 import androidx.compose.ui.semantics.*
@@ -108,12 +109,15 @@ internal abstract class ForYouRootFixture : MainActivityFixture() {
     /** The front card's source chip, read as "View source", with the chat's name once known. */
     protected val sourceChip
         get() =
-            compose.onNodeWithContentDescription(label(R.string.for_you_source), substring = true)
+            compose.onNodeWithContentDescription(
+                label(ForYouR.string.for_you_source),
+                substring = true,
+            )
 
     /** Settles the front suggestion with Later from Dismiss, which brings the next card forward. */
     protected fun handleLater() {
         dockDismiss.performClick()
-        text(label(R.string.for_you_later)).scrollAndClick()
+        text(label(ForYouR.string.for_you_later)).scrollAndClick()
     }
 
     /** Back puts the input away once the keyboard is down, as a tap beside the card does. */
@@ -135,7 +139,11 @@ internal abstract class ForYouRootFixture : MainActivityFixture() {
 
     protected fun awaitDestination(name: String) {
         val label =
-            str(ComposerR.string.composer_project_destination, str(R.string.for_you_note), name)
+            str(
+                ComposerR.string.composer_project_destination,
+                str(ForYouR.string.for_you_note),
+                name,
+            )
         awaitDescription(label).assertIsDisplayed()
         tag("composer_destination")
             .assertIsDisplayed()
@@ -180,10 +188,10 @@ internal abstract class ForYouRootFixture : MainActivityFixture() {
 
     protected fun forYouModel(): ForYouModel = checkNotNull(forYouModelOrNull())
 
-    protected fun reloadFeed() = compose.runOnIdle { forYouModel().also { it.load() } }
+    protected fun reloadFeed() = compose.runOnIdle { forYouModel().also { it.reloadCards() } }
 
     protected fun awaitUnavailableSource(threadId: String) = waitIdle {
-        threadId in forYouModelOrNull()?.state?.value?.unavailableSources.orEmpty()
+        threadId in forYouModelOrNull()?.state?.value?.unavailableSourceIds.orEmpty()
     }
 
     protected fun waitUntilMainIdle(idleMillis: Long = 0, condition: () -> Boolean) =

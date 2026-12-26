@@ -4,6 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.api.generated.ForYouCards
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.foryou.ForYouService
+import ai.okou.android.foryou.cardIds
 import ai.okou.android.settings.ProactiveSetting
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -32,7 +33,7 @@ class WorkspaceForYouTest : SessionModelTestFixture() {
                 assertSame(model, ready.forYou)
                 feed.assertReads(1, 1)
                 assertEquals(1L, model.state.value.unreadCount)
-                assertNotNull(model.state.value.cards)
+                assertNotNull(model.state.value.cardIds)
 
                 model.visible(false)
                 runStep { ready.updates.foreground(true) }

@@ -12,6 +12,7 @@ import ai.okou.android.chat.ComposerWorkflowOverlay
 import ai.okou.android.chat.composerDestinationHeadroom
 import ai.okou.android.chat.rememberWorkspaceComposerAttachmentPreviews
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.foryou.R as ForYouR
 import ai.okou.android.foryou.ForYouDirection
 import ai.okou.android.foryou.ForYouModel
 import androidx.compose.foundation.layout.padding
@@ -73,7 +74,7 @@ internal fun WorkspaceForYouEditor(
         appBarHeight = appBarHeight,
         conversationSnackbar = snackbar,
         onOptionsFeedbackInOverlay = onOptionsFeedbackInOverlay,
-        inputLabel = R.string.for_you_note,
+        inputLabel = ForYouR.string.for_you_note,
         focusOnOpen = open,
         editAvailable = open && !busy,
         sendContextVersion = direction.contextVersion,

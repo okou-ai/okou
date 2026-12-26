@@ -13,7 +13,6 @@ import ai.okou.android.OkouActionTreatment
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
-import ai.okou.android.R
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.WorkspaceFeedbackTimeout
 import ai.okou.android.chat.attachmentReferences
@@ -27,6 +26,7 @@ import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.designsystem.foundations.okouTitle3
+import ai.okou.android.feature.foryou.R
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
@@ -145,7 +145,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.text.NumberFormat
 import kotlin.math.roundToInt
 
-internal val ForYouDirectionMinHeight = 144.dp
+val ForYouDirectionMinHeight = 144.dp
 
 private data class CreditTap(val cardId: String, val position: Offset, val releasedAt: Long)
 
@@ -250,7 +250,7 @@ private const val MinimumRoomShare = 0.6f
 private const val PanelBias = 0.4f
 
 @Composable
-internal fun ForYouScreen(
+fun ForYouScreen(
     model: ForYouModel,
     stateInput: State<ForYouState>,
     pages: ForYouPageState,
@@ -878,7 +878,7 @@ private fun ForYouCaughtUp(showsBack: Boolean) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Image(
-            painterResource(R.drawable.for_you_rest),
+            painterResource(R.drawable.okou_for_you_rest),
             contentDescription = null,
             modifier = Modifier.height(CaughtUpPictureHeight),
             contentScale = ContentScale.Fit,

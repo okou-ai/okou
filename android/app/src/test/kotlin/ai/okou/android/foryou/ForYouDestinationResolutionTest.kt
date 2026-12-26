@@ -5,7 +5,7 @@ import ai.okou.android.api.*
 import ai.okou.android.api.generated.*
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.*
-import ai.okou.android.foryou.ForYouAction as Action
+import ai.okou.android.feature.foryou.R as ForYouR
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.*
@@ -200,17 +200,17 @@ class ForYouDestinationResolutionTest : AppFilesFixture() {
             assertEquals(ChatReadPhase.Loading, h.chats.uiState.value.listPhase)
 
             // Source chip opens immediately without waiting for the delayed list refresh.
-            runStep { h.model.act("card-visible", Action.Source(CHAT_PERSONAL)) }
+            runStep { h.model.openCardSource("card-visible", CHAT_PERSONAL) }
             assertEquals(CHAT_PERSONAL, h.model.state.value.openChat)
             assertEquals(1, h.service.sourceAttempts[CHAT_PERSONAL])
             assertEquals(1, h.listReads)
-            assertNull(h.model.state.value.notice)
+            assertNull(h.model.state.value.noticeMessage)
             h.model.takeOpenChat(CHAT_PERSONAL)
 
             // Preset choice also resolves immediately, prepends once, consumes once, and opens.
-            val option = h.model.singleOption()
+            val choosePreset = h.model.state.value.presetAction()
             h.service.cardsRead = { ForYouCards(emptyList()) }
-            runStep { h.model.act("card-visible", Action.Choose(option)) }
+            runStep { h.model.choosePreset() }
             assertEquals(CHAT_PERSONAL, h.model.state.value.openChat)
             assertEquals(2, h.service.sourceAttempts[CHAT_PERSONAL])
             assertEquals(presetText, h.draftText(CHAT_PERSONAL))
@@ -242,7 +242,7 @@ class ForYouDestinationResolutionTest : AppFilesFixture() {
             h.setCard(cardId, chatId, "Continue")
             h.service.sourceRead = { id -> ChatThreadMetadata(id, "Original") }
             openDeck(h.model)
-            runStep { h.model.act(cardId, Action.OpenDirection) }
+            runStep { h.model.openDirection(cardId) }
             val target = ComposerTarget(threadId = chatId, suggestionId = cardId)
             runStep { h.composer.edit(target, "Keep original destination") }
             val original = checkNotNull(h.model.state.value.direction)
@@ -258,20 +258,20 @@ class ForYouDestinationResolutionTest : AppFilesFixture() {
                 h.service.sourceRead = { id -> ChatThreadMetadata(id, "Renamed After Submit") }
                 h.model.visible(false)
                 runStep { h.model.visible(true) }
-                runStep { h.model.checkSource(chatId) }
-                assertEquals("Renamed After Submit", h.model.state.value.sourceTitles[chatId])
+                runStep { h.model.checkCardSource(chatId) }
+                assertEquals("Renamed After Submit", h.model.state.value.sourceTitle(chatId))
                 assertEquals(original, h.model.state.value.direction)
 
                 h.service.sourceRead = { throw httpError(403) }
                 h.model.visible(false)
                 runStep { h.model.visible(true) }
-                runStep { h.model.checkSource(chatId) }
-                assertEquals(setOf(chatId), h.model.state.value.unavailableSources)
+                runStep { h.model.checkCardSource(chatId) }
+                assertEquals(setOf(chatId), h.model.state.value.unavailableSourceIds)
                 assertEquals(original, h.model.state.value.direction)
 
                 val beforeDeletion = h.service.sourceAttempts.getValue(chatId)
                 h.service.sourceRead = { null }
-                runStep { h.model.checkSource(chatId) }
+                runStep { h.model.checkCardSource(chatId) }
                 assertEquals(beforeDeletion + 1, h.service.sourceAttempts[chatId])
                 assertEquals(original, h.model.state.value.direction)
 
@@ -281,7 +281,7 @@ class ForYouDestinationResolutionTest : AppFilesFixture() {
                 releaseSend.cancel()
             }
             assertEquals(listOf(chatId), delivery.writes.map { it.threadId })
-            assertTrue(checkNotNull(h.model.state.value.cards).isEmpty())
+            assertTrue(checkNotNull(h.model.state.value.cardIds).isEmpty())
         }
     }
 
@@ -306,7 +306,7 @@ class ForYouDestinationResolutionTest : AppFilesFixture() {
         runStep { h.chats.refreshList() }
         assertEquals(0, h.listReads)
 
-        runStep { h.model.act("card-source", Action.Source(CHAT_IN_PROJECT)) }
+        runStep { h.model.openCardSource("card-source", CHAT_IN_PROJECT) }
         assertEquals(1, h.listReads)
         assertEquals(1, h.service.sourceAttempts[CHAT_IN_PROJECT])
         assertEquals(CHAT_IN_PROJECT, h.model.state.value.openChat)
@@ -314,8 +314,8 @@ class ForYouDestinationResolutionTest : AppFilesFixture() {
         h.model.takeOpenChat(CHAT_IN_PROJECT)
 
         h.setCard("card-preset", thirdChatId, presetText)
-        runStep { h.model.load() }
-        val option = h.model.singleOption()
+        runStep { h.model.reloadCards() }
+        val choosePreset = h.model.state.value.presetAction()
         h.listEventsRead = {
             eventsPage(
                 chatEventWire(
@@ -327,7 +327,7 @@ class ForYouDestinationResolutionTest : AppFilesFixture() {
             )
         }
         h.service.cardsRead = { ForYouCards(emptyList()) }
-        runStep { h.model.act("card-preset", Action.Choose(option)) }
+        runStep { h.model.choosePreset() }
         assertEquals(2, h.listReads)
         assertEquals(1, h.service.sourceAttempts[thirdChatId])
         assertEquals(thirdChatId, h.model.state.value.openChat)
@@ -347,39 +347,39 @@ class ForYouDestinationResolutionTest : AppFilesFixture() {
 
             // 403 denial rejects even when the chat is locally visible.
             h.service.sourceRead = { throw httpError(403) }
-            runStep { h.model.act("card-personal", Action.Source(CHAT_PERSONAL)) }
+            runStep { h.model.openCardSource("card-personal", CHAT_PERSONAL) }
             assertNull(h.model.state.value.openChat)
-            assertTrue(CHAT_PERSONAL in h.model.state.value.unavailableSources)
-            assertEquals(R.string.for_you_chat_failed, h.model.state.value.notice?.value?.message)
+            assertTrue(CHAT_PERSONAL in h.model.state.value.unavailableSourceIds)
+            assertEquals(ForYouR.string.for_you_chat_failed, h.model.state.value.noticeMessage)
             assertEquals(0, h.listReads)
 
             // Hidden target rejects preset without prepending or consuming.
             h.service.sourceRead = { id -> ChatThreadMetadata(id, "Hidden", hidden = true) }
-            val personalOption = h.model.singleOption()
-            runStep { h.model.act("card-personal", Action.Choose(personalOption)) }
+            val personalOption = h.model.state.value.presetAction()
+            runStep { h.model.personalOption() }
             assertNull(h.model.state.value.openChat)
             assertTrue(h.service.consumedOptions.isEmpty())
             assertEquals("", h.draftText(CHAT_PERSONAL))
-            assertEquals(R.string.for_you_action_failed, h.model.state.value.notice?.value?.message)
+            assertEquals(ForYouR.string.for_you_action_failed, h.model.state.value.noticeMessage)
 
             // Removed target (404 -> null from source) rejects preset without prepending/consuming.
             h.service.sourceRead = { null }
-            runStep { h.model.act("card-personal", Action.Choose(personalOption)) }
+            runStep { h.model.personalOption() }
             assertNull(h.model.state.value.openChat)
             assertTrue(h.service.consumedOptions.isEmpty())
-            assertEquals(R.string.for_you_action_failed, h.model.state.value.notice?.value?.message)
+            assertEquals(ForYouR.string.for_you_action_failed, h.model.state.value.noticeMessage)
 
             // Target absent from chat list even after catch-up rejects preset cleanly.
             h.setCard("card-missing", CHAT_IN_PROJECT, presetText)
-            runStep { h.model.load() }
+            runStep { h.model.reloadCards() }
             h.service.sourceRead = { id -> ChatThreadMetadata(id, "Removed from list") }
             h.listEventsRead = { ChatEvents(emptyList(), false) }
-            val missingOption = h.model.singleOption()
-            runStep { h.model.act("card-missing", Action.Choose(missingOption)) }
+            val missingOption = h.model.state.value.presetAction()
+            runStep { h.model.missingOption() }
             assertEquals(1, h.listReads)
             assertNull(h.model.state.value.openChat)
             assertTrue(h.service.consumedOptions.isEmpty())
-            assertEquals(R.string.for_you_action_failed, h.model.state.value.notice?.value?.message)
+            assertEquals(ForYouR.string.for_you_action_failed, h.model.state.value.noticeMessage)
 
             // Active retry deadline suppresses missing catch-up while visible targets still open.
             h.listEventsRead = { throw httpError(503, retryAfter = 60) }
@@ -396,14 +396,14 @@ class ForYouDestinationResolutionTest : AppFilesFixture() {
                     ),
                 )
             }
-            runStep { h.model.act("card-missing", Action.Source(CHAT_IN_PROJECT)) }
+            runStep { h.model.openCardSource("card-missing", CHAT_IN_PROJECT) }
             assertEquals(0, h.listReads)
             assertNull(h.model.state.value.openChat)
-            assertEquals(R.string.for_you_chat_failed, h.model.state.value.notice?.value?.message)
+            assertEquals(ForYouR.string.for_you_chat_failed, h.model.state.value.noticeMessage)
 
             h.setCard("card-visible", CHAT_PERSONAL, presetText)
-            runStep { h.model.load() }
-            runStep { h.model.act("card-visible", Action.Source(CHAT_PERSONAL)) }
+            runStep { h.model.reloadCards() }
+            runStep { h.model.openCardSource("card-visible", CHAT_PERSONAL) }
             assertEquals(0, h.listReads)
             assertEquals(CHAT_PERSONAL, h.model.state.value.openChat)
         }
@@ -418,15 +418,15 @@ class ForYouDestinationResolutionTest : AppFilesFixture() {
         val sourceGate = CompletableDeferred<ChatThreadMetadata?>()
         h.service.sourceRead = { sourceGate.await() }
         try {
-            val option = h.model.singleOption()
-            runStep { h.model.act("card-retire", Action.Choose(option)) }
+            val choosePreset = h.model.state.value.presetAction()
+            runStep { h.model.choosePreset() }
             assertTrue(h.model.state.value.busy)
             h.chatsStore.clear()
             val _ = sourceGate.complete(ChatThreadMetadata(CHAT_PERSONAL, "Personal chat"))
             runCurrent()
             assertFalse(h.model.state.value.busy)
             assertNull(h.model.state.value.openChat)
-            assertNull(h.model.state.value.notice)
+            assertNull(h.model.state.value.noticeMessage)
             assertTrue(h.service.consumedOptions.isEmpty())
             assertEquals("", h.draftText(CHAT_PERSONAL))
             assertEquals(0, h.listReads)
@@ -438,12 +438,12 @@ class ForYouDestinationResolutionTest : AppFilesFixture() {
         val secondGate = CompletableDeferred<ChatThreadMetadata?>()
         h.service.sourceRead = { secondGate.await() }
         try {
-            runStep { h.model.act("card-retire", Action.Source(CHAT_PERSONAL)) }
+            runStep { h.model.openCardSource("card-retire", CHAT_PERSONAL) }
             h.workspaceAuthorized = false
             val _ = secondGate.complete(ChatThreadMetadata(CHAT_PERSONAL, "Personal chat"))
             runCurrent()
             assertNull(h.model.state.value.openChat)
-            assertNull(h.model.state.value.notice)
+            assertNull(h.model.state.value.noticeMessage)
             assertTrue(h.service.consumedOptions.isEmpty())
             assertEquals(0, h.listReads)
         } finally {
@@ -457,9 +457,6 @@ class ForYouDestinationResolutionTest : AppFilesFixture() {
 
     private fun Harness.draftText(threadId: String): String =
         composer.uiState.value.entry(ComposerTarget(threadId = threadId)).text
-
-    private fun ForYouModel.singleOption(): ForYouOption =
-        (state.value.current as ForYouCard.Suggestion).content.options.single()
 
     private fun TestScope.openDeck(model: ForYouModel) {
         model.foreground(true)

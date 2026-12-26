@@ -7,6 +7,7 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.browser.R as BrowserR
 import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.feature.connectors.R as ConnectorsR
+import ai.okou.android.feature.foryou.R as ForYouR
 import ai.okou.android.foryou.ForYouService
 import ai.okou.android.share.IncomingShare
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -143,7 +144,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
     fun leavingTheCachedInboxDismissesTheSwitchFailure() {
         assertEntryAboveChat()
         val failure = showSwitchFailureBeforeAuthorization("chat_list_feedback")
-        entry.clickAndExpect { waitDesc(str(R.string.for_you_loading)) }
+        entry.clickAndExpect { waitDesc(str(ForYouR.string.for_you_loading)) }
         text(failure).assertDoesNotExist()
     }
 
@@ -180,7 +181,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
     fun cachedInboxOpensTheFeedSkeletonBeforeAccessVerification() {
         assertEntryAboveChat()
         entry.performClick()
-        val loading = str(R.string.for_you_loading)
+        val loading = str(ForYouR.string.for_you_loading)
         awaitDescription(loading).assertIsDisplayed()
         assertTrue(
             !forYouApp.authorizationResponse.isCompleted && !forYouApp.cardsRequested.isCompleted,
@@ -197,7 +198,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
     fun firstReadFailureCanBeRetriedInPlace() {
         forYouApp.feed.cardsFailureStatus = 400
         openFeedWithAccess()
-        val message = str(R.string.for_you_read_failed)
+        val message = str(ForYouR.string.for_you_read_failed)
         waitExists(hasText(message))
         val row = text(message).displayedBounds()
         val topBar = text(str(UiR.string.for_you)).displayedBounds()
@@ -217,7 +218,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
         desc(str(UiR.string.okou_back)).clickAndExpect { entry.assertDisplayedAndEnabled() }
         forYouApp.feed.cardsFailureStatus = 400
         entry.performClick()
-        val message = str(R.string.for_you_read_failed)
+        val message = str(ForYouR.string.for_you_read_failed)
         waitExists(hasText(message))
         assertDisplayed(message, NEXT_SUGGESTION_TITLE)
     }
@@ -242,7 +243,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
     /** Settles the front suggestion with Later from the dock's Dismiss. */
     private fun handleLater() {
         tag("for_you_dismiss").performClick()
-        text(str(R.string.for_you_later)).scrollAndClick()
+        text(str(ForYouR.string.for_you_later)).scrollAndClick()
     }
 
     private fun openFeedWithAccess() {
@@ -271,7 +272,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
     fun deniedAccessRetiresTheOpenFeedBeforeItCanReadRecommendations() {
         assertEntryAboveChat()
         entry.performClick()
-        val loading = str(R.string.for_you_loading)
+        val loading = str(ForYouR.string.for_you_loading)
         waitDesc(loading)
         onIdle {
             forYouApp.authorizationResponse.completeExceptionally(ApiFailure.Unauthenticated())

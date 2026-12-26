@@ -114,6 +114,8 @@ include(":feature:connectors")
 
 include(":feature:conversation")
 
+include(":feature:for-you")
+
 include(":feature:mail")
 
 include(":feature:play-updates")

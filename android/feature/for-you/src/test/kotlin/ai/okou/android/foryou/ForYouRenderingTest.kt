@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.layout.*
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
 import kotlin.math.abs
@@ -17,11 +18,29 @@ import kotlinx.coroutines.*
 import kotlinx.serialization.json.JsonNull
 import org.junit.*
 import org.junit.Assert.*
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.*
 
+@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class ForYouRenderingTest : ContentComposeFixture() {
+internal class ForYouRenderingTest {
+    @get:Rule val compose = createComposeRule()
+
+    private fun setOkouContent(content: @Composable () -> Unit) = compose.setContent {
+        OkouTheme(dark = false, content = content)
+    }
+
+    private fun updateAndSettle(action: () -> Unit) {
+        compose.runOnIdle(action)
+        compose.waitForIdle()
+    }
+
+    private fun advanceAndSettle(millis: Long) {
+        compose.mainClock.advanceTimeBy(millis)
+        compose.waitForIdle()
+    }
 
     @Test
     fun scrollRegionFadesIntoCardGroundWithoutRecomposingBody() {
@@ -133,7 +152,7 @@ internal class ForYouRenderingTest : ContentComposeFixture() {
         val showSource = mutableStateOf(true)
         var intrinsicCalls = 0
         var cardHeightPx = 0
-        compose.setOkouContent {
+        setOkouContent {
             ForYouCardSurface(Modifier.width(240.dp).onSizeChanged { cardHeightPx = it.height }) {
                 ForYouCardLayout(
                     height = 240.dp,
@@ -187,7 +206,7 @@ internal class ForYouRenderingTest : ContentComposeFixture() {
         val coldProgress = mutableFloatStateOf(1f)
         var coldIntrinsicCalls = 0
         var coldHeightPx = 0
-        compose.setOkouContent {
+        setOkouContent {
             Box {
                 // Actions (140dp) + spacing (16dp) leave < 1/3 of 180dp -> unpinned inline.
                 val modifier = Modifier.width(240.dp).onSizeChanged { unpinnedHeightPx = it.height }
@@ -291,14 +310,14 @@ internal class ForYouRenderingTest : ContentComposeFixture() {
     @Test
     fun forYouGroundZeroSizeLayoutRendersWithoutThrowing() {
         val scene = ForYouScene(direction = null)
-        compose.setOkouContent { Box(Modifier.requiredSize(0.dp).forYouGround(scene)) }
+        setOkouContent { Box(Modifier.requiredSize(0.dp).forYouGround(scene)) }
         compose.waitForIdle()
     }
 
     @Test
     fun optionProgressStopsInfiniteTransitionBelowStartedAndAnimatesAtStarted() {
         var lifecycle by mutableStateOf(Lifecycle.State.CREATED)
-        compose.setOkouContent {
+        setOkouContent {
             ScopedEntryLifecycleOwner(maxState = lifecycle) {
                 ForYouOptionButton(
                     label = "Send reply",
@@ -318,7 +337,7 @@ internal class ForYouRenderingTest : ContentComposeFixture() {
 
         compose.mainClock.autoAdvance = false
         try {
-            onIdle {
+            compose.runOnIdle {
                 Snapshot.withMutableSnapshot { lifecycle = Lifecycle.State.STARTED }
             }
             advanceAndSettle(160L)
@@ -335,10 +354,11 @@ internal class ForYouRenderingTest : ContentComposeFixture() {
                     .asAndroidBitmap()
             assertFalse("Expected option progress to animate while STARTED", early.sameAs(later))
 
-            onIdle {
+            compose.runOnIdle {
                 Snapshot.withMutableSnapshot { lifecycle = Lifecycle.State.CREATED }
             }
-            nextFrameAndSettle()
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
         } finally {
             compose.mainClock.autoAdvance = true
         }
@@ -349,7 +369,8 @@ internal class ForYouRenderingTest : ContentComposeFixture() {
         updateAndSettle { scope.launch { scroll.scrollTo(value) } }
     }
 
-    private fun capturePixels(tag: String): PixelMap = compose.onNodeWithTag(tag).pixels()
+    private fun capturePixels(tag: String): PixelMap =
+        compose.onNodeWithTag(tag).captureToImage().toPixelMap()
 
     private fun hasHorizontalTextureVariation(
         pixels: PixelMap,

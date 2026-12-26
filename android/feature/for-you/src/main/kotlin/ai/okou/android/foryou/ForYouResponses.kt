@@ -4,23 +4,23 @@ import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.chat.ChatAttachmentReference
 import kotlinx.serialization.json.JsonObject
 
-internal data class ForYouAttempt(
+data class ForYouAttempt(
     val optionId: String? = null,
     val draftThreadId: String? = null,
     val pendingEventId: String? = null,
     val pendingThreadId: String? = null,
     val accepted: Boolean = false,
 ) {
-    val submitted: Boolean
+    internal val submitted: Boolean
         get() = pendingEventId != null || accepted
 }
 
-internal interface ForYouPreset {
+interface ForYouPreset {
     val id: String
     val draft: ComposerDraft
 }
 
-internal interface ForYouCustomReply {
+interface ForYouCustomReply {
     val id: String
     val title: String
 
@@ -31,10 +31,10 @@ internal interface ForYouCustomReply {
     ): List<JsonObject>
 }
 
-internal typealias SubmitDirection = suspend (ForYouCustomReply, String?) -> Unit
+typealias SubmitDirection = suspend (ForYouCustomReply, String?) -> Unit
 
 /** Available after workspace verification, including when the inbox opened from cache. */
-internal interface ForYouResponses {
+interface ForYouResponses {
     fun sourceTitle(id: String): String?
 
     suspend fun resolveVisibleChat(id: String): Boolean

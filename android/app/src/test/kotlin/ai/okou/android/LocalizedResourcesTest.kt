@@ -6,6 +6,7 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.feature.conversation.R as ConversationR
+import ai.okou.android.feature.foryou.R as ForYouR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.feature.signin.R as SignInR
 import android.content.Context
@@ -57,10 +58,13 @@ class LocalizedResourcesTest {
             assertEquals(tag, settings, resources.getString(R.string.settings))
             assertEquals(tag, system, resources.getString(SettingsR.string.appearance_system))
             assertEquals(tag, "Okou", resources.getString(UiR.string.app_name))
+            val caughtUp = resources.getString(ForYouR.string.for_you_empty)
             val signInWelcome = resources.getString(SignInR.string.sign_in_welcome)
             if (tag == "en-US") {
+                assertEquals(tag, "All caught up", caughtUp)
                 assertEquals(tag, "Welcome to Okou", signInWelcome)
             } else {
+                assertTrue(tag, caughtUp.isNotBlank() && caughtUp != "All caught up")
                 assertTrue(tag, signInWelcome.isNotBlank() && signInWelcome != "Welcome to Okou")
             }
         }

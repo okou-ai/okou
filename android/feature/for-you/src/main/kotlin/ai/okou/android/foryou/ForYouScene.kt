@@ -1,9 +1,9 @@
 package ai.okou.android.foryou
 
-import ai.okou.android.R
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouSpace
+import ai.okou.android.feature.foryou.R
 import ai.okou.android.rememberReducedMotion
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.padding
@@ -52,19 +52,19 @@ import kotlin.math.ceil
  * move as one, and closing runs the same way back.
  */
 @Stable
-internal class ForYouScene(direction: ForYouDirection?) {
+class ForYouScene internal constructor(direction: ForYouDirection?) {
     private val open = Animatable(if (direction == null) 0f else 1f)
 
     /** The direction last written, kept on screen while its input folds back into the dock. */
-    var closing by mutableStateOf<ForYouDirection?>(null)
+    internal var closing by mutableStateOf<ForYouDirection?>(null)
         private set
 
     /** 0 while the cards stand alone, 1 with the direction input open. */
-    val progress: Float
+    internal val progress: Float
         get() = open.value.coerceIn(0f, 1f)
 
     /** [progress] for one card: the card that follows a sent direction stands whole at once. */
-    fun progressFor(cardId: String, direction: ForYouDirection?): Float =
+    internal fun progressFor(cardId: String, direction: ForYouDirection?): Float =
         if ((direction ?: closing)?.cardId == cardId) progress else 0f
 
     internal suspend fun follow(direction: ForYouDirection?, reduced: Boolean) {
@@ -76,7 +76,7 @@ internal class ForYouScene(direction: ForYouDirection?) {
 }
 
 @Composable
-internal fun rememberForYouScene(state: State<ForYouState>?): ForYouScene {
+fun rememberForYouScene(state: State<ForYouState>?): ForYouScene {
     val direction by
         remember(state) {
             derivedStateOf {
@@ -93,7 +93,7 @@ internal fun rememberForYouScene(state: State<ForYouState>?): ForYouScene {
 
 /** The header's second line, a step behind the title, as iOS `ForYouHeader`. */
 @Composable
-internal fun ForYouSubtitle() {
+fun ForYouSubtitle() {
     Text(
         stringResource(R.string.for_you_subtitle),
         Modifier.padding(top = OkouSpace.two),
@@ -112,7 +112,7 @@ internal fun ForYouSubtitle() {
  * read plain.
  */
 @Composable
-internal fun Modifier.forYouGround(scene: ForYouScene): Modifier {
+fun Modifier.forYouGround(scene: ForYouScene): Modifier {
     val okou = LocalOkouColors.current
     val ground = okou.groupedBackground
     val warmth = okou.tokens.brandSubtle

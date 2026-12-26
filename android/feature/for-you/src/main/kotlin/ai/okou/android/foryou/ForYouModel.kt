@@ -1,7 +1,6 @@
 package ai.okou.android.foryou
 
 import ai.okou.android.FeedbackReceipt
-import ai.okou.android.R
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.ChatThreadMetadata
 import ai.okou.android.api.generated.ForYouConsumeRequest
@@ -14,6 +13,7 @@ import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.chat.stringField
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.foryou.R
 import ai.okou.android.markContentReadStart
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -37,8 +37,9 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
-internal data class ForYouDirection(
-    val card: ForYouCard.Suggestion,
+data class ForYouDirection
+internal constructor(
+    internal val card: ForYouCard.Suggestion,
     val chat: ChatThreadMetadata?,
     val verified: Boolean = true,
 ) {
@@ -55,37 +56,38 @@ internal data class ForYouNotice(
     val cardId: String? = null,
 )
 
-internal data class ForYouState(
+data class ForYouState
+internal constructor(
     val unreadCount: Long = 0,
-    val cards: List<ForYouCard>? = null,
+    internal val cards: List<ForYouCard>? = null,
     val selectedId: String? = null,
-    val readFailed: Boolean = false,
-    val initialReadStartedAt: TimeMark? = null,
+    internal val readFailed: Boolean = false,
+    internal val initialReadStartedAt: TimeMark? = null,
     private val pendingAction: ForYouAction? = null,
     val direction: ForYouDirection? = null,
-    val feedbackOpen: Boolean = false,
-    val unavailableSources: Set<String> = emptySet(),
-    val sourceTitles: Map<String, String> = emptyMap(),
-    val notice: FeedbackReceipt<ForYouNotice>? = null,
-    val refreshFailure: FeedbackReceipt<Int>? = null,
+    internal val feedbackOpen: Boolean = false,
+    internal val unavailableSources: Set<String> = emptySet(),
+    internal val sourceTitles: Map<String, String> = emptyMap(),
+    internal val notice: FeedbackReceipt<ForYouNotice>? = null,
+    internal val refreshFailure: FeedbackReceipt<Int>? = null,
     val openChat: String? = null,
 ) {
-    val current: ForYouCard?
+    internal val current: ForYouCard?
         get() = cards?.firstOrNull { it.id == selectedId }
 
     val busy: Boolean
         get() = pendingAction != null
 
-    fun isPending(cardId: String, action: ForYouAction) =
+    internal fun isPending(cardId: String, action: ForYouAction) =
         selectedId == cardId && pendingAction == action
 
-    fun displayedSource(card: ForYouCard): String? =
+    internal fun displayedSource(card: ForYouCard): String? =
         (card as? ForYouCard.Suggestion)?.source?.takeUnless { it in unavailableSources }
 
-    val position: Int
+    internal val position: Int
         get() = cards?.indexOfFirst { it.id == selectedId } ?: -1
 
-    val unverifiedChatId: String?
+    internal val unverifiedChatId: String?
         get() = direction?.takeUnless { it.verified }?.chat?.id
 }
 
@@ -114,8 +116,7 @@ private sealed interface SourceResolution {
     data object Denied : SourceResolution
 }
 
-class ForYouModel
-internal constructor(
+class ForYouModel(
     private val service: ForYouService,
     private val responsesReady: Deferred<ForYouResponses>,
     private val authorized: () -> Boolean,
@@ -123,7 +124,7 @@ internal constructor(
     realtimeInvalidations: Flow<Unit> = emptyFlow(),
 ) : ViewModel() {
     private val mutable = MutableStateFlow(ForYouState())
-    internal val state = mutable.asStateFlow()
+    val state = mutable.asStateFlow()
     private var foreground = false
     private var visible = false
     private var summary: Job? = null
@@ -142,7 +143,7 @@ internal constructor(
         viewModelScope.launch { realtimeInvalidations.collect { refresh() } }
     }
 
-    internal fun foreground(value: Boolean) {
+    fun foreground(value: Boolean) {
         if (foreground == value) return
         foreground = value
         if (value) refresh()
@@ -157,7 +158,7 @@ internal constructor(
         }
     }
 
-    internal fun visible(value: Boolean, savedCardId: String? = null) {
+    fun visible(value: Boolean, savedCardId: String? = null) {
         if (visible == value) return
         visible = value
         if (value) {
@@ -172,7 +173,7 @@ internal constructor(
         }
     }
 
-    internal fun refresh() {
+    fun refresh() {
         refreshSummary()
         if (visible) load()
     }
@@ -459,13 +460,13 @@ internal constructor(
         mutable.update { if (it.refreshFailure === failure) it.copy(refreshFailure = null) else it }
     }
 
-    internal fun takeOpenChat(id: String) {
+    fun takeOpenChat(id: String) {
         mutable.update { if (it.openChat == id) it.copy(openChat = null) else it }
     }
 
-    internal fun chatUnavailable() = announce(R.string.for_you_chat_failed)
+    fun chatUnavailable() = announce(R.string.for_you_chat_failed)
 
-    internal fun submitDirection(direction: ForYouDirection, submit: SubmitDirection) =
+    fun submitDirection(direction: ForYouDirection, submit: SubmitDirection) =
         act(direction.cardId, ForYouAction.SendDirection(direction, submit))
 
     internal fun act(cardId: String, action: ForYouAction) {

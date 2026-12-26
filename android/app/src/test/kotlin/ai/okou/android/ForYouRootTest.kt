@@ -6,6 +6,7 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.feature.composer.R as ComposerR
+import ai.okou.android.feature.foryou.R as ForYouR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.foryou.*
 import android.graphics.Insets
@@ -104,7 +105,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         handleLater()
         awaitText(NEXT_SUGGESTION_TITLE)
         handleLater()
-        awaitText(label(R.string.for_you_automation_paused))
+        awaitText(label(ForYouR.string.for_you_automation_paused))
     }
 
     @Test
@@ -157,7 +158,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         // keyboard focus to its title.
         dockDismiss.focus(assertSuccess = false)
         dockDismiss.assertIsFocused().press(Key.Enter)
-        val later = text(label(R.string.for_you_later)).performScrollTo()
+        val later = text(label(ForYouR.string.for_you_later)).performScrollTo()
         later.focus(assertSuccess = false)
         later.assertIsFocused().press(Key.Enter)
         awaitText(NEXT_SUGGESTION_TITLE)
@@ -327,7 +328,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         // The handled card leaves the deck for good, though the feed still offers it.
         unmergedText(FIRST_SUGGESTION_TITLE).assertDoesNotExist()
         onIdle {
-            assertTrue(forYouModel().state.value.cards.orEmpty().none { it.id == FIRST_SUGGESTION })
+            assertFalse(FIRST_SUGGESTION in forYouModel().state.value.cardIds.orEmpty())
         }
         input.assertDoesNotExist()
         assertNoSnackbar()
@@ -410,7 +411,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
     fun hiddenCustomTargetDisablesSendWithoutRedirectingAndKeepsDraftAndAttachment() {
         startDirectionDraft(withAttachment = true)
         feed.hiddenSource = true
-        send.clickAndExpect { awaitText(label(R.string.for_you_chat_failed)) }
+        send.clickAndExpect { awaitText(label(ForYouR.string.for_you_chat_failed)) }
         send.assertIsNotEnabled()
         input.assertIsEnabled().assertTextContains(SUGGESTION_NOTE)
         notesAttachment.assertIsDisplayed()
@@ -432,7 +433,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
             direction != null &&
                 direction.chat == ChatThreadMetadata(CHAT_IN_PROJECT, null) &&
                 !direction.verified &&
-                CHAT_IN_PROJECT in state.unavailableSources
+                CHAT_IN_PROJECT in state.unavailableSourceIds
         }
         send.assertIsNotEnabled()
         input.assertIsEnabled().assertTextContains(SUGGESTION_NOTE)
@@ -477,7 +478,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
                 val model = forYouModel()
                 model.visible(false)
                 model.visible(true)
-                model.checkSource(CHAT_PERSONAL)
+                model.checkCardSource(CHAT_PERSONAL)
             }
             awaitUnavailableSource(CHAT_PERSONAL)
             onIdle {
@@ -649,13 +650,13 @@ internal class ForYouRootTest : ForYouRootFixture() {
         assertMissing(tag("for_you_pager"), tag("for_you_card_pager"))
         unmergedText(NEXT_SUGGESTION_TITLE).assertDoesNotExist()
         val write = dockWrite.assertIsDisplayed().assertHeightIsAtLeast(48.dp)
-        val expected = label(R.string.for_you_write)
+        val expected = label(ForYouR.string.for_you_write)
         assertEquals(expected, write.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
         dockDismiss
             .assertIsDisplayed()
             .assertHeightIsAtLeast(48.dp)
             .assertWidthIsAtLeast(48.dp)
-            .assertContentDescriptionEquals(label(R.string.for_you_dismiss))
+            .assertContentDescriptionEquals(label(ForYouR.string.for_you_dismiss))
         compose.waitUntil(10_000) { fixture.reads == listOf(FIRST_SUGGESTION) }
         val title = text(FIRST_SUGGESTION_TITLE)
         val rationale = partialText("Two interviews mentioned first-time setup.")
@@ -686,27 +687,27 @@ internal class ForYouRootTest : ForYouRootFixture() {
         openFeed()
         // The reminder keeps its place in the deck, right after the first suggestion.
         handleLater()
-        awaitText(label(R.string.for_you_credit_expiry_last_day))
-        text(label(R.string.for_you_enable)).assertDoesNotExist()
+        awaitText(label(ForYouR.string.for_you_credit_expiry_last_day))
+        text(label(ForYouR.string.for_you_enable)).assertDoesNotExist()
         // A reminder is settled on its own card, so no dock stands under it.
         assertMissing(dockWrite, dockDismiss)
         compose.waitUntil(10_000) { EXPIRING_CREDITS in feed.reads }
         // The refreshed deck still holds the reminder second, and it stays in front.
         compose.waitUntil(10_000) {
-            compose.runOnIdle { forYouModel().state.value.cards?.map { it.id } } ==
+            compose.runOnIdle { forYouModel().state.value.cardIds } ==
                 listOf(NEXT_SUGGESTION, EXPIRING_CREDITS, PAUSED_AUTOMATION)
         }
-        val acknowledge = text(label(R.string.for_you_credit_expiry_acknowledge))
+        val acknowledge = text(label(ForYouR.string.for_you_credit_expiry_acknowledge))
         acknowledge.scrollAndAssertDisplayed()
         val tap = acknowledge.fetchSemanticsNode().boundsInRoot.center
         val root = compose.onRoot()
         root.performTouchInput { click(tap) }
         // The card after it comes forward; the one before it waits its turn.
-        val paused = label(R.string.for_you_automation_paused)
+        val paused = label(ForYouR.string.for_you_automation_paused)
         awaitText(paused)
         assertEquals(listOf(EXPIRING_CREDITS), feed.dismissals)
         assertNoSnackbar()
-        val dismissReminder = text(label(R.string.for_you_dismiss))
+        val dismissReminder = text(label(ForYouR.string.for_you_dismiss))
         compose.waitUntil(10_000) {
             val config = dismissReminder.fetchSemanticsNodeOrNull()?.config
             config != null && !config.contains(SemanticsProperties.Disabled)
@@ -718,7 +719,7 @@ internal class ForYouRootTest : ForYouRootFixture() {
         // The automation is named in its own box, and the page says when it stopped.
         assertExists(text("Interview summary"), partialText("Paused on"))
         // A 260 dp window has no room for both buttons at their own width: Dismiss wraps below.
-        val enable = text(label(R.string.for_you_enable)).fetchSemanticsNode().boundsInRoot
+        val enable = text(label(ForYouR.string.for_you_enable)).fetchSemanticsNode().boundsInRoot
         val dismiss = dismissReminder.fetchSemanticsNode().boundsInRoot
         assertEquals(enable.left, dismiss.left)
         assertTrue(dismiss.top >= enable.bottom)
@@ -726,7 +727,7 @@ internal class ForYouRootTest : ForYouRootFixture() {
         ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
         advance(1_000)
         feed.failDismiss = true
-        dismissReminder.clickAndExpect { awaitText(label(R.string.for_you_action_failed)) }
+        dismissReminder.clickAndExpect { awaitText(label(ForYouR.string.for_you_action_failed)) }
         text(label(UiR.string.okou_retry)).assertDoesNotExist()
         feed.failDismiss = false
         dismissReminder.assertIsEnabled().clickAndExpect { awaitText(NEXT_SUGGESTION_TITLE) }
@@ -758,11 +759,11 @@ internal class ForYouRootTest : ForYouRootFixture() {
         val requestGate = LatchGate()
         fixture.beforeCards = { requestGate.hold() }
         val entry = tag("for_you_entry")
-        val skeleton = desc(str(R.string.for_you_loading))
+        val skeleton = desc(str(ForYouR.string.for_you_loading))
         releaseLatches(requestGate.release) {
             waitTag("for_you_entry")
             entry.clickAndExpect { compose.waitUntil(10_000) { requestGate.started.count == 0L } }
-            val startedAt = onIdle { checkNotNull(forYouModel().state.value.initialReadStartedAt) }
+            val startedAt = onIdle { checkNotNull(forYouModel().state.value.readStartedAt) }
             back.clickAndExpect { assertDisplayedWithout(entry, skeleton) }
             // The read's monotonic clock advances independently of the test clocks.
             val deadline = startedAt + ContentReadFeedbackDelayMillis.milliseconds
@@ -783,7 +784,7 @@ internal class ForYouRootTest : ForYouRootFixture() {
         openFeed()
         val model = compose.runOnIdle { forYouModel() }
         dockDismiss.performClick()
-        val later = text(label(R.string.for_you_later)).performScrollTo()
+        val later = text(label(ForYouR.string.for_you_later)).performScrollTo()
         val laterClick =
             checkNotNull(later.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
         // Later settles the first card; a second Later from the same panel arrives once the next
@@ -792,14 +793,14 @@ internal class ForYouRootTest : ForYouRootFixture() {
             compose.runOnIdle { assertTrue(laterClick()) }
             waitUntilMainIdle {
                 val state = model.state.value
-                state.current?.id == NEXT_SUGGESTION && !state.busy
+                state.currentSuggestion?.id == NEXT_SUGGESTION && !state.busy
             }
             compose.runOnIdle { assertTrue(laterClick()) }
         }
         awaitText(NEXT_SUGGESTION_TITLE)
         dockDismiss.performClick()
-        text(label(R.string.for_you_feedback_done)).scrollAndClick()
-        awaitText(label(R.string.for_you_automation_paused))
+        text(label(ForYouR.string.for_you_feedback_done)).scrollAndClick()
+        awaitText(label(ForYouR.string.for_you_automation_paused))
         assertNoSnackbar()
         assertEquals(
             listOf(FIRST_SUGGESTION to "later", NEXT_SUGGESTION to "already_done"),
@@ -810,7 +811,7 @@ internal class ForYouRootTest : ForYouRootFixture() {
     @Test
     fun switchFailureConsumesTheInterruptedConfirmationAndKeepsANewerNotice() {
         openFeed()
-        for (next in listOf(NEXT_SUGGESTION_TITLE, str(R.string.for_you_automation_paused))) {
+        for (next in listOf(NEXT_SUGGESTION_TITLE, str(ForYouR.string.for_you_automation_paused))) {
             handleLater()
             awaitText(next)
         }
@@ -819,20 +820,20 @@ internal class ForYouRootTest : ForYouRootFixture() {
         chats.interceptCommandPath("/api/workflow-automations/$PAUSED_AUTOMATION") {
             automation.toJsonResponse()
         }
-        text(str(R.string.for_you_enable)).scrollAndClick()
-        val confirmation = str(R.string.for_you_automation_enabled)
+        text(str(ForYouR.string.for_you_enable)).scrollAndClick()
+        val confirmation = str(ForYouR.string.for_you_automation_enabled)
         awaitText(confirmation)
-        val interrupted = compose.runOnIdle { checkNotNull(forYouModel().state.value.notice) }
+        val dismissInterrupted = compose.runOnIdle { forYouModel().state.value.noticeDismissal() }
         tapUnavailableWorkspaceNotification()
         awaitText(str(R.string.auth_switch_workspace_failed))
         text(confirmation).assertDoesNotExist()
         onIdle {
             val model = forYouModel()
-            assertNull(model.state.value.notice)
+            assertNull(model.state.value.noticeMessage)
             model.chatUnavailable()
-            model.dismissNotice(interrupted)
+            model.dismissInterrupted()
         }
-        val newer = str(R.string.for_you_chat_failed)
+        val newer = str(ForYouR.string.for_you_chat_failed)
         text(newer).assertDoesNotExist()
         advanceAndExpect(5_300) { assertDisplayedWithout(text(newer), text(confirmation)) }
     }
@@ -841,7 +842,7 @@ internal class ForYouRootTest : ForYouRootFixture() {
     fun failedFeedbackRestartsTheRefreshInterruptedByTheAction() {
         openFeed()
         val fixture = feed
-        val refreshFailure = label(R.string.for_you_read_failed)
+        val refreshFailure = label(ForYouR.string.for_you_read_failed)
         fixture.cardsFailureStatus = 400
         reloadFeed()
         awaitText(refreshFailure)
@@ -855,14 +856,14 @@ internal class ForYouRootTest : ForYouRootFixture() {
         val refreshGate = LatchGate()
         fixture.beforeCards = { refreshGate.hold() }
         releaseLatches(refreshGate.release) {
-            compose.runOnIdle { forYouModel().load() }
+            compose.runOnIdle { forYouModel().reloadCards() }
             compose.waitUntil(10_000) { refreshGate.started.count == 0L }
             fixture.empty = true
             fixture.failFeedback = true
             handleLater()
             compose.waitUntil(10_000) { fixture.feedback.isNotEmpty() }
         }
-        awaitText(label(R.string.for_you_empty))
+        awaitText(label(ForYouR.string.for_you_empty))
     }
 
     @Test
@@ -879,7 +880,7 @@ internal class ForYouRootTest : ForYouRootFixture() {
             waitUntilMainIdle { earlierLookup.isCompleted }
             feed.missingSource = true
             source.scrollAndClick()
-            awaitText(label(R.string.for_you_chat_failed))
+            awaitText(label(ForYouR.string.for_you_chat_failed))
             text(label(UiR.string.okou_retry)).assertDoesNotExist()
             assertMissing(source, text("Continue in the original chat"))
         }
@@ -914,7 +915,7 @@ internal class ForYouRootTest : ForYouRootFixture() {
         val feedback = dockDismiss
         val menu = tag("workspace_popup")
         feedback.pressEnter()
-        awaitText(label(R.string.for_you_feedback_title))
+        awaitText(label(ForYouR.string.for_you_feedback_title))
         menu.press(Key.Escape)
         menu.assertDoesNotExist()
         feedback.assertIsFocused()
@@ -922,14 +923,14 @@ internal class ForYouRootTest : ForYouRootFixture() {
         text(FIRST_SUGGESTION_TITLE).assertExists()
         assertTrue(fixture.feedback.isEmpty())
         feedback.pressEnter()
-        text(label(R.string.for_you_feedback_done)).scrollAndClick()
+        text(label(ForYouR.string.for_you_feedback_done)).scrollAndClick()
         // The menu is gone with the choice; what went wrong is said on the page, over the card.
-        awaitText(label(R.string.for_you_action_failed))
+        awaitText(label(ForYouR.string.for_you_action_failed))
         menu.assertDoesNotExist()
         text(FIRST_SUGGESTION_TITLE).assertExists()
         fixture.cardsFailureStatus = 400
         reloadFeed()
-        waitIdle(10_000) { forYouModelOrNull()?.state?.value?.refreshFailure != null }
+        waitIdle(10_000) { forYouModelOrNull()?.state?.value?.hasRefreshFailure == true }
         val refreshedTitle = "Prepare the updated research plan"
         val releaseRefresh = CountDownLatch(1)
         fixture.beforeCards = { releaseRefresh.await() }
@@ -939,7 +940,9 @@ internal class ForYouRootTest : ForYouRootFixture() {
         releaseLatches(releaseRefresh) {
             text(label(UiR.string.okou_retry)).assertDoesNotExist()
             feedback.assertIsEnabled().pressEnter()
-            text(label(R.string.for_you_feedback_done)).scrollAndAssertDisplayed().pressEnter()
+            text(label(ForYouR.string.for_you_feedback_done))
+                .scrollAndAssertDisplayed()
+                .pressEnter()
             awaitText(NEXT_SUGGESTION_TITLE)
         }
         // The cached next card can appear before the recovery refresh clears its failure.
@@ -955,7 +958,8 @@ internal class ForYouRootTest : ForYouRootFixture() {
     fun aRetainedSourceClickCannotOpenThePreviousChatAfterInPlaceRefresh() {
         val fixture = feed
         openFeed()
-        awaitDescription(str(R.string.for_you_source_named, "Personal chat")).assertIsDisplayed()
+        awaitDescription(str(ForYouR.string.for_you_source_named, "Personal chat"))
+            .assertIsDisplayed()
         assertEquals(listOf(CHAT_PERSONAL), fixture.sourceReads)
         val outdatedSourceClick = sourceChip.clickAction()
 
@@ -968,8 +972,7 @@ internal class ForYouRootTest : ForYouRootFixture() {
         compose.runWithManualClock {
             val model = reloadFeed()
             waitUntilMainIdle {
-                val card = model.state.value.current as? ForYouCard.Suggestion
-                card?.content?.title == fixture.firstSuggestionTitle
+                model.state.value.currentSuggestion?.title == fixture.firstSuggestionTitle
             }
             text(FIRST_SUGGESTION_TITLE).assertExists()
             compose.runOnIdle {
@@ -980,7 +983,8 @@ internal class ForYouRootTest : ForYouRootFixture() {
         }
 
         awaitText(fixture.firstSuggestionTitle)
-        awaitDescription(str(R.string.for_you_source_named, "Project chat")).assertIsDisplayed()
+        awaitDescription(str(ForYouR.string.for_you_source_named, "Project chat"))
+            .assertIsDisplayed()
         assertNoSnackbar()
         tag("conversation").assertDoesNotExist()
         assertEquals(1, fixture.sourceReads.count { it == CHAT_PERSONAL })
@@ -1159,7 +1163,7 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
             openFeed()
             val option = text("Continue in the original chat")
             option.scrollAndClick()
-            awaitText(str(R.string.for_you_action_failed))
+            awaitText(str(ForYouR.string.for_you_action_failed))
             assertEquals(1, fixture.consumes.size)
             waitUntilMainIdle(idleMillis = 500) { draftWriteGate.started.count == 0L }
             fixture.firstPresetThread = null
@@ -1183,7 +1187,7 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
         openFeed()
         val option = text("Continue in the original chat")
         option.scrollAndClick()
-        awaitText(str(R.string.for_you_action_failed))
+        awaitText(str(ForYouR.string.for_you_action_failed))
         assertEquals(1, fixture.consumes.size)
         fixture.missingSource = true
         fixture.failConsume = false
@@ -1225,7 +1229,7 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
         openFeed()
         val option = text("Continue in the original chat")
         option.scrollAndClick()
-        awaitText(str(R.string.for_you_action_failed))
+        awaitText(str(ForYouR.string.for_you_action_failed))
         assertEquals(1, fixture.consumes.size)
         val sentInput = fixture.composer.inputs.values.single()
         fixture.firstPresetThread = CHAT_PERSONAL
@@ -1295,10 +1299,10 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
     }
 
     private fun refreshDirectionQuote(quote: String): ForYouModel {
-        val previous = compose.runOnIdle { forYouModel().state.value.current }
+        val previous = compose.runOnIdle { forYouModel().state.value.currentSuggestion }
         feed.revisedDirectionQuote = quote
         val model = reloadFeed()
-        waitUntilMainIdle { model.state.value.current != previous }
+        waitUntilMainIdle { model.state.value.currentSuggestion != previous }
         return model
     }
 
@@ -1315,8 +1319,7 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
         compose.runWithManualClock {
             val model = reloadFeed()
             waitUntilMainIdle {
-                val card = model.state.value.current as? ForYouCard.Suggestion
-                card?.content?.title == feed.firstSuggestionTitle
+                model.state.value.currentSuggestion?.title == feed.firstSuggestionTitle
             }
             text(FIRST_SUGGESTION_TITLE).assertExists()
             compose.runOnIdle { assertTrue(previousSend()) }
@@ -1375,8 +1378,7 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
         compose.runWithManualClock {
             val model = reloadFeed()
             waitUntilMainIdle {
-                val card = model.state.value.current as? ForYouCard.Suggestion
-                card?.content?.title == fixture.firstSuggestionTitle
+                model.state.value.currentSuggestion?.title == fixture.firstSuggestionTitle
             }
             text(FIRST_SUGGESTION_TITLE).assertExists()
             compose.runOnIdle { assertTrue(outdatedClick()) }

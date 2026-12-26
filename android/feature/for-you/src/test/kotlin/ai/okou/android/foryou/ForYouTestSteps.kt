@@ -1,0 +1,39 @@
+@file:OptIn(ExperimentalCoroutinesApi::class)
+
+package ai.okou.android.foryou
+
+import kotlinx.coroutines.*
+import kotlinx.coroutines.test.*
+
+internal inline fun withTestMain(dispatcher: TestDispatcher, block: () -> Unit) {
+    Dispatchers.setMain(dispatcher)
+    try {
+        block()
+    } finally {
+        Dispatchers.resetMain()
+    }
+}
+
+/** Run the action and only the work queued for the current virtual instant. */
+internal inline fun TestScope.runStep(action: () -> Unit) {
+    action()
+    runCurrent()
+}
+
+/** Include work scheduled exactly at the end of the interval. */
+internal fun TestScope.advanceAndRun(millis: Long) {
+    advanceTimeBy(millis)
+    runCurrent()
+}
+
+/** Observe the tasks queued for this instant without advancing virtual time. */
+internal inline fun <T> TestScope.expectCurrent(expectation: () -> T): T {
+    runCurrent()
+    return expectation()
+}
+
+/** Include tasks scheduled exactly at the new virtual time. */
+internal inline fun <T> TestScope.expectAfter(millis: Long, expectation: () -> T): T {
+    advanceAndRun(millis)
+    return expectation()
+}

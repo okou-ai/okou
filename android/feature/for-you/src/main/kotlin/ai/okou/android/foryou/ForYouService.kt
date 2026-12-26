@@ -25,7 +25,7 @@ interface ForYouService {
     suspend fun enableAutomation(id: String)
 }
 
-internal class CanonicalForYouService(
+class CanonicalForYouService(
     private val api: ApiClient,
     private val enableAutomationAction: suspend (String) -> Unit,
 ) : ForYouService {
