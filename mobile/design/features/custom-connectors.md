@@ -60,7 +60,9 @@ discard on Back and hub navigation; saving locks exit.
   tile: `FieldFill`, `27%` corners; system photo picker images only, accepting
   PNG, JPEG, or WebP up to `2 MB` and `32 × 32` to `4096 × 4096 px`, normalized
   into a square icon and removable; saving leaves an unchanged icon intact and
-  clears a removed icon) and `Display name` (`<= 128` chars).
+  clears a removed icon) and `Display name` (`<= 128` chars). On Android,
+  if the image is not from an external provider, show the unreadable-image
+  error and keep the current icon.
 - **Routing:** Multiline `Allowed URL prefixes` (one HTTPS prefix per line;
   server invalid-prefix validation errors surface inline under the field, focus
   the field automatically, and clear on edit) for HTTP API; single-line
@@ -149,8 +151,9 @@ that the signed-in member can edit (creators and workspace editors), expose a
   Client secret, optional secret retention vs. re-entry prompt, and breaking
   OAuth disconnect confirmation).
 - On Android: verify catalog `+ New` reachability across empty/populated
-  states, icon normalization, inline invalid-prefix auto-focus, on-blur
-  validation, and dirty Back / wide-hub discard guards.
+  states, icon normalization and recovery after a rejected image,
+  inline invalid-prefix auto-focus, on-blur validation, and dirty Back /
+  wide-hub discard guards.
 - On Android: verify owner vs. editor vs. viewer `More` gating, owner-only
   `Share` (revoke warning, error retry, focus return) and `Delete`
   (directory/search eviction, phone exit vs. wide clear), and `320dp` / `200%`

@@ -1,10 +1,12 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import ai.okou.android.api.expectFailure
 import ai.okou.android.chat.BrowserUserActionFieldKind as FieldKind
 import ai.okou.android.chat.BrowserUserActionFileOperation as FileOperation
 import ai.okou.android.chat.BrowserUserActionInputType as InputType
 import ai.okou.android.chat.BrowserUserActionState as ActionState
+import ai.okou.android.share.rejectedPickerUris
 import android.content.*
 import android.content.pm.ProviderInfo
 import android.database.MatrixCursor
@@ -25,6 +27,7 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okio.Buffer
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.rules.TemporaryFolder
@@ -92,6 +95,22 @@ class BrowserUserActionServiceTest : BrowserUserActionModelFixture() {
                     )
                 },
         )
+    }
+
+    @Test
+    fun rejectsPrivateFilesAtSelectionAndWhenReopeningForUpload() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val files = BrowserInputFileSource({ context })
+        registerFixtureProvider("browser-fixture", "public.txt", byteArrayOf(1))
+        val external = "content://browser-fixture/report".toUri()
+        for (uri in rejectedPickerUris(context)) {
+            expectFailure<BrowserFileRejected> { files.inspect(listOf(uri), multiple = false) }
+            expectFailure<BrowserFileRejected> {
+                files.inspect(listOf(external, uri), multiple = true)
+            }
+            val picked = PickedBrowserFile(uri.toString(), "private.png", "image/png", 1L)
+            expectFailure<BrowserFileRejected> { files.uploadBody(picked).writeTo(Buffer()) }
+        }
     }
 
     @Test

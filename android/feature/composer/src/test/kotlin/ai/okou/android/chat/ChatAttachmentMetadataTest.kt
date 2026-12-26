@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.artifacts.ArtifactDocumentFormat
 import ai.okou.android.artifacts.artifactDocumentFormat
 import ai.okou.android.completeOnExit
+import ai.okou.android.share.rejectedPickerUris
 import android.graphics.Bitmap
 import android.net.Uri
 import java.io.*
@@ -226,6 +227,27 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
         val metadata = meta("denied", path = "x", failure = SecurityException("Denied"))
         assertEquals(AttachmentFailure.SourceUnavailable, metadata.failure)
     }
+
+    @Test
+    fun mixedPickerResultsUploadOnlyExternalFilesAndRejectedReplacementsKeepTheDraft() =
+        check { service, store, create ->
+            val uploads = mutableListOf<String>()
+            service.enableAttachments { uploads += it.filename }
+            val composer = openIdle(create)
+            val rejected = rejectedPickerUris(app)
+            val first = store.registerAttachment("first.txt")
+            val last = store.registerAttachment("last.txt")
+
+            composer.addAttachments(existing.key, existing.key, listOf(first) + rejected + last)
+            val attachments = composer.uiState.first { it.canSend(existing) }.attachments(existing)
+            assertEquals(listOf("first.txt", "last.txt"), attachments.map { it.filename })
+            assertTrue(attachments.all { it.reference != null })
+
+            composer.addAttachments(existing.key, existing.key, rejected, attachments.first().key)
+            val after = composer.uiState.first { it.canSend(existing) }
+            assertEquals(attachments, after.attachments(existing))
+            assertEquals(listOf("first.txt", "last.txt"), uploads.sorted())
+        }
 
     @Test
     fun immediateStagingCompletesWhileBothNetworkUploadSlotsAreBlocked() =

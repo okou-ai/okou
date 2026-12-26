@@ -661,11 +661,14 @@ cold starts.
     (`Camera` without requesting camera permission; `Couldn’t open a camera
     app.` if unavailable), document picker, and rich content paste / IME media
     / drag-and-drop (accepting external content payloads only, splitting mixed
-    text+file clips). Staged local images, videos (`40dp` extracted frame
-    thumbnail), PDFs, audio, and supported text/Markdown/JSON/CSV/TSV/code
-    files up to `256 KiB` open in shared full-screen / detail-pane viewers (or
-    full-window over the modal in reply forks); unpreviewable or oversized
-    files open in the shared adaptive panel showing the shared result card
+    text+file clips). From photo and document pickers, keep only items from
+    external providers, in selection order. If none qualify, leave the draft
+    and any attachment being replaced intact. Staged local images, videos
+    (`40dp` extracted frame thumbnail), PDFs, audio, and supported
+    text/Markdown/JSON/CSV/TSV/code files up to `256 KiB` open in shared
+    full-screen / detail-pane viewers (or full-window over the modal in
+    reply forks). Unpreviewable or oversized files open in the shared
+    adaptive panel showing the shared result card
     (name, kind, size, why unpreviewable) with tonal `Save` beside filled
     `Open with` (windows `< 480dp` tall move the filename into the panel header
     so save confirmation cannot cover it). Discard pending taps if another
@@ -853,6 +856,8 @@ syncs.
   - Check Visualization chart-only, multiple charts, edit, clear, switching,
     reopen, no shared draft writes for choices alone, accepted/rejected sends,
     exit before confirmation, and reachable Send at `200%`.
+  - Check a mixed file selection, a rejected replacement, and a new camera
+    capture. Only eligible items and the capture should appear in the draft.
   - Check that local uploads stay visible through delivery, annotated messages
     only show the marked copy after retry, skip-failed-attachments dialog
     protects valid content, and `GIF` badges render on animated draft chips.

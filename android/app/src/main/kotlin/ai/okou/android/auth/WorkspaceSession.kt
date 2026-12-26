@@ -416,9 +416,7 @@ private constructor(
         ai.okou.android.chat.CanonicalBrowserServices(
             transport,
             transfers,
-            ai.okou.android.chat.BrowserInputFileSource(
-                resolver = { imageContext().contentResolver },
-            ),
+            ai.okou.android.chat.BrowserInputFileSource(imageContext),
             allowLoopbackCleartext = BuildConfig.DEBUG,
         )
     override val browserAuthorizations: ai.okou.android.chat.BrowserAuthorizationService

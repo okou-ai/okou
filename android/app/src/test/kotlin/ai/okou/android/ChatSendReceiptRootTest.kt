@@ -14,9 +14,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.*
-import androidx.core.content.FileProvider
 import androidx.lifecycle.*
-import java.io.*
+import java.io.ByteArrayOutputStream
 import java.util.UUID
 import java.util.concurrent.*
 import kotlinx.serialization.json.*
@@ -874,10 +873,15 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             } else respond(request)
         }
         rootApp.contextGate.countDown()
-        val authority = "${rootApp.packageName}.chat-attachments"
-        val directory = File(rootApp.cacheDir, "chat-attachments").apply { mkdirs() }
-        val file = File(directory, fileName).apply { writeText(contents) }
-        val source = FileProvider.getUriForFile(rootApp, authority, file)
+        val source =
+            registerTestContentProvider(
+                context = rootApp,
+                authority = "com.external.drafts",
+                path = "document",
+                displayName = fileName,
+                mimeType = null,
+                bytes = contents.toByteArray(),
+            )
         val destination = Uri.parse("content://save-fixture/$fileName")
         val written = ByteArrayOutputStream()
         shadowOf(rootApp.contentResolver).registerOutputStream(destination, written)
@@ -891,7 +895,6 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             check(rootApp, destination, written)
         } finally {
             uploadGate.release.countDown()
-            file.delete()
         }
     }
 
