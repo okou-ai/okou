@@ -18,6 +18,8 @@ import ai.okou.android.pageBottomInset
 import ai.okou.android.pageGround
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.restoreFocusIfKeyboard
+import ai.okou.android.share.isAllowedSharedUri
+import ai.okou.android.share.ownProviderAuthorities
 import ai.okou.android.showFeedbackFailure
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
@@ -143,7 +145,7 @@ internal fun AuthenticatedWebScreen(
         rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result
             ->
             val uris = WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
-            fileChooserState.complete(uris)
+            fileChooserState.complete(allowedFileChooserUris(context, uris))
         }
     DisposableEffect(fileChooserState) { onDispose { fileChooserState.cancel() } }
 
@@ -344,6 +346,15 @@ internal fun AuthenticatedWebScreen(
             )
         }
     }
+}
+
+private fun allowedFileChooserUris(context: Context, uris: Array<out Uri?>?): Array<Uri>? {
+    if (uris.isNullOrEmpty()) return null
+    val ownAuthorities = ownProviderAuthorities(context)
+    val allowed = uris.mapNotNull { uri ->
+        uri?.takeIf { isAllowedSharedUri(context, it, ownAuthorities) }
+    }
+    return allowed.takeIf { it.isNotEmpty() }?.toTypedArray()
 }
 
 private class PendingFileChooserState {

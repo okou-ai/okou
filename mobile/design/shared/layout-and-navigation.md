@@ -231,6 +231,9 @@ platforms.
     apps). On session transfer failure, auth redirect, network/TLS error, or
     renderer crash, show the shared load-failure state with a manual `Try
     again` reload button.
+  - **File selection:** Pass only eligible documents from external providers
+    to the page, in selection order. If no documents qualify, treat the
+    selection as canceled and let the user choose again.
   - **Chrome & Back:** Use the small Material 3 `TopAppBar` (`x` button, page
     title defaulting to `Okou` when no caller title is supplied, `⋮`
     (`ellipsis-vertical`) overflow menu with `Open in browser` for the allowed

@@ -6,6 +6,7 @@ import ai.okou.android.chat.*
 import ai.okou.android.designsystem.foundations.OkouLightColors
 import ai.okou.android.web.AuthenticatedWebSessionScope as SessionScope
 import ai.okou.android.web.AuthenticatedWebTransferResult as TransferResult
+import android.app.Activity
 import android.content.*
 import android.net.Uri
 import android.net.http.*
@@ -34,6 +35,20 @@ import org.junit.Assert.*
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.*
 import org.robolectric.shadow.api.Shadow
+
+// Stand in for the system WebView provider while exercising the screen's activity-result handler.
+@Implements(WebChromeClient.FileChooserParams::class)
+class FileChooserParamsShadow {
+    companion object {
+        @JvmStatic
+        @Implementation
+        fun parseResult(resultCode: Int, data: Intent?): Array<out Uri?>? {
+            if (resultCode != Activity.RESULT_OK) return null
+            val clip = data?.clipData ?: return data?.data?.let { arrayOf(it) }
+            return Array(clip.itemCount) { clip.getItemAt(it).uri }
+        }
+    }
+}
 
 @Config(qualifiers = "en-rUS")
 internal class AuthenticatedWebScreenTest : ActivityComposeFixture() {
@@ -580,6 +595,60 @@ internal class AuthenticatedWebScreenTest : ActivityComposeFixture() {
         waitError()
     }
 
+    private object ChooserParams : WebChromeClient.FileChooserParams() {
+        override fun getMode(): Int = MODE_OPEN
+
+        override fun getAcceptTypes(): Array<String> = arrayOf("*/*")
+
+        override fun isCaptureEnabled(): Boolean = false
+
+        override fun getTitle(): CharSequence? = null
+
+        override fun getFilenameHint(): String? = null
+
+        override fun createIntent(): Intent = Intent(Intent.ACTION_GET_CONTENT)
+    }
+
+    @Test
+    @Config(shadows = [FileChooserParamsShadow::class])
+    fun fileChooserReturnsOnlyExternalContentAndCanReopenAfterRejection() {
+        val view = renderScreen().awaitView()
+        onIdleApply {
+            val activity = compose.activity
+
+            fun choose(data: Intent?): List<Uri>? {
+                val results = mutableListOf<List<Uri>?>()
+                val callback = ValueCallback<Array<Uri>> { results.add(it?.toList()) }
+                assertTrue(view.chrome.onShowFileChooser(view, callback, ChooserParams))
+                val launch = checkNotNull(shadowOf(activity).nextStartedActivityForResult)
+                val code = if (data == null) Activity.RESULT_CANCELED else Activity.RESULT_OK
+                assertTrue(
+                    activity.activityResultRegistry.dispatchResult(launch.requestCode, code, data),
+                )
+                return results.single()
+            }
+
+            val own = Uri.parse("content://${activity.packageName}.chat-attachments/item")
+            val prefixed = Uri.parse("content://10@${activity.packageName}.artifact-shares/item")
+            val first = Uri.parse("content://com.external.docs/first")
+            val second = Uri.parse("content://com.external.docs/second")
+            assertNull(choose(Intent().setData(Uri.parse("file:///document.txt"))))
+            assertNull(choose(Intent().setData(Uri.parse("https://example.com/document"))))
+            assertNull(choose(Intent().setData(own)))
+            assertNull(choose(Intent().setData(prefixed)))
+            assertEquals(listOf(first), choose(Intent().setData(first)))
+            val mixed =
+                ClipData.newRawUri("files", first).apply {
+                    addItem(ClipData.Item(own))
+                    addItem(ClipData.Item("text"))
+                    addItem(ClipData.Item(second))
+                    addItem(ClipData.Item(prefixed))
+                }
+            assertEquals(listOf(first, second), choose(Intent().apply { clipData = mixed }))
+            assertNull(choose(null))
+        }
+    }
+
     @Test
     fun failedAttemptDestroysPendingPopupAndCancelsPendingFileChooserOnRelease() {
         val fileChooserInvocations = AtomicInteger(0)
@@ -589,20 +658,6 @@ internal class AuthenticatedWebScreenTest : ActivityComposeFixture() {
         val mainView = screen.createdViews.first()
         onIdleApply {
             val pendingPopup = createPopup(mainView)
-            val params =
-                object : WebChromeClient.FileChooserParams() {
-                    override fun getMode(): Int = MODE_OPEN
-
-                    override fun getAcceptTypes(): Array<String> = arrayOf("*/*")
-
-                    override fun isCaptureEnabled(): Boolean = false
-
-                    override fun getTitle(): CharSequence? = null
-
-                    override fun getFilenameHint(): String? = null
-
-                    override fun createIntent(): Intent = Intent(Intent.ACTION_GET_CONTENT)
-                }
             val handled =
                 mainView.chrome.onShowFileChooser(
                     mainView,
@@ -610,7 +665,7 @@ internal class AuthenticatedWebScreenTest : ActivityComposeFixture() {
                         fileChooserInvocations.incrementAndGet()
                         receivedFileUris = uris
                     },
-                    params,
+                    ChooserParams,
                 )
             assertTrue(handled)
             // Main-frame failure immediately destroys pending popups and suppresses late popup
