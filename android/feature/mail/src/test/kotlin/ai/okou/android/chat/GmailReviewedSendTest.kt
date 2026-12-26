@@ -1,8 +1,11 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.httpError
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -53,12 +56,68 @@ class GmailReviewedSendTest {
         sendCurrent(firstMailId)
     }
 
-    @Test
-    fun oneTimeReadEnablesReviewAndDecliningTrashKeepsTheDraft() = mailTest {
+    private suspend fun MailTestScope.activatePendingRead(): MailDraft {
         enable()
         val pending =
             reviewed.copy(gmailReview = GmailReviewState.APPROVAL, detailAvailable = false)
         fixture[firstMailId] = pending
+        activateReviewing(firstMailId)
+        return pending
+    }
+
+    @Test
+    fun deniedReadAccessCancelsARefreshAndItsQueuedChange() = mailTest {
+        val pending = activatePendingRead()
+        val denied = CompletableDeferred<Unit>()
+        fixture.onReviewed = { _, _, _ ->
+            denied.await()
+            throw httpError(403)
+        }
+        step { model.requestRead(firstMailId, pending) }
+        withHeldRead({ fixture.emitDraftChange(firstMailId) }) {
+            step { fixture.emitDraftChange(firstMailId) }
+            step { denied.complete(Unit) }
+            assertTrue(entryOf(firstMailId).unavailable)
+        }
+        assertEquals(2, fixture.reads.size)
+        assertNull(entryOf(firstMailId).draft)
+
+        idle { fixture.emitDraftChange(firstMailId) }
+        assertEquals(pending, entryOf(firstMailId).draft)
+    }
+
+    @Test
+    fun sessionLossOnRefreshRetiresThePendingReadPromptAndItsResync() = mailTest {
+        val pending = activatePendingRead()
+        val release = CompletableDeferred<Unit>()
+        fixture.onReviewed = { _, _, _ ->
+            // The response can arrive even after the request was cancelled.
+            withContext(NonCancellable) { release.await() }
+            gmailPrompt()
+        }
+        fixture.onSessionFailure = {}
+        try {
+            step { model.requestRead(firstMailId, pending) }
+            fixture.readFailure = httpError(401)
+            step { fixture.emitDraftChange(firstMailId) }
+        } finally {
+            fixture.readFailure = null
+            release.complete(Unit)
+        }
+        advanceUntilIdle()
+        assertEquals(1, fixture.sessionFailures.size)
+        assertTrue(model.gmailReviews.value.isEmpty())
+        assertEquals(2, fixture.reads.size)
+        assertNull(entryOf(firstMailId).draft)
+
+        idle { fixture.emitDraftChange(firstMailId) }
+        idle { model.requestRead(firstMailId, pending) }
+        assertTrue(firstMailId in model.gmailReviews.value)
+    }
+
+    @Test
+    fun oneTimeReadEnablesReviewAndDecliningTrashKeepsTheDraft() = mailTest {
+        val pending = activatePendingRead()
         val ready = reviewed.copy(gmailReview = GmailReviewState.READY)
         fixture.onReviewed = { id, message, answer ->
             assertEquals("revision-1", message)
@@ -72,7 +131,6 @@ class GmailReviewedSendTest {
                 else -> error("Unexpected answer")
             }
         }
-        activateReviewing(firstMailId)
         idle { model.requestRead(firstMailId, pending) }
         val read = model.gmailReviews.value.getValue(firstMailId)
         idle { model.chooseGmail(read, read.approval.allow) }

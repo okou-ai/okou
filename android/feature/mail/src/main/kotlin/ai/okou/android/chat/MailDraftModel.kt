@@ -377,7 +377,7 @@ class MailDraftModel(
     private val batchReviewGenerations = mutableMapOf<String, Long>()
     private val reviewedSend = GmailReviewedSend(service::get, ::submitReviewed)
     internal val gmailReviews = reviewedSend.reviews
-    private val pendingReads = mutableSetOf<String>()
+    private val gmailReads = mutableMapOf<String, Job>()
     private val openReviews = mutableSetOf<String>()
     private val batchReservations = mutableSetOf<String>()
     private var checkpoint: GmailBatchSelection? = null
@@ -1618,7 +1618,7 @@ class MailDraftModel(
                     acceptRead(id, draft)
                     if (draft.provider.connectorSlug in changedConnectorSlugs) refresh(id)
                 },
-                onFailure = { readFailure(id, it) },
+                onFailure = { error -> readFailure(id, error) { cancelGmailRead(id) } },
                 onFinish = {
                     if (draftReads.remove(id, this)) {
                         clearChecking(id)
@@ -1850,11 +1850,14 @@ class MailDraftModel(
         }
     }
 
-    private fun readFailure(id: String, error: ApiFailure) {
+    private fun readFailure(id: String, error: ApiFailure, cancelOtherRead: () -> Unit = {}) {
         val unavailable = error.isMailDraftUnavailable()
         val clearCached = unavailable || error.isWorkspaceSessionFailure()
-        // A preflight read can fail after taking over a queued refresh from a cancelled read.
-        if (clearCached) drafts.clearPending(id)
+        if (clearCached) {
+            // A resync can start a refresh while Gmail read approval is in flight.
+            cancelOtherRead()
+            drafts.clearPending(id)
+        }
         val unconfirmedError = unconfirmedWrites[id]?.unconfirmedError
         if (unavailable) {
             updateAllBatchMemberReviews(id) {
@@ -1895,27 +1898,37 @@ class MailDraftModel(
         report(error)
     }
 
+    private fun cancelGmailRead(id: String) {
+        val job = gmailReads[id] ?: return
+        // Retire the prompt before a late approval can consume a buffered change.
+        reviewedSend.close(id)
+        job.cancel()
+    }
+
     internal fun requestRead(id: String, draft: MailDraft) {
         if (
             draft.gmailReview != GmailReviewState.APPROVAL ||
                 mutable.value[id]?.draft != draft ||
                 id in unconfirmedWrites ||
                 id in openReviews ||
-                !pendingReads.add(id)
+                id in gmailReads
         )
             return
         cancelRead(id)
-        scope.launch {
-            try {
-                val result = reviewedSend.review(id, draft, null, GmailAction.Read)
-                if (result != null && mutable.value[id]?.draft == draft) acceptRead(id, result)
-            } catch (error: ApiFailure) {
-                currentCoroutineContext().ensureActive()
-                readFailure(id, error)
-            } finally {
-                pendingReads.remove(id)
+        val job =
+            scope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    val result = reviewedSend.review(id, draft, null, GmailAction.Read)
+                    currentCoroutineContext().ensureActive()
+                    if (result != null && mutable.value[id]?.draft == draft) acceptRead(id, result)
+                } catch (error: ApiFailure) {
+                    currentCoroutineContext().ensureActive()
+                    readFailure(id, error) { draftReads[id]?.request?.cancel() }
+                }
             }
-        }
+        gmailReads[id] = job
+        job.invokeOnCompletion { gmailReads.remove(id, job) }
+        job.start()
     }
 
     internal fun send(id: String, reviewed: MailDraft) = mutate(id, reviewed, sending = true)
