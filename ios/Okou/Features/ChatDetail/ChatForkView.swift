@@ -96,6 +96,7 @@ struct ChatForkView: View {
         // A failed or unknown attempt retries the captured message, never an edited body
         // under the same idempotency key. The error banner owns the explicit retry.
         .disabled(attempt.hasPendingAttempt || needsUpgrade)
+        .environment(\.scrollsForkQuote, UIDevice.current.userInterfaceIdiom == .pad)
       }
       .fixedSize(horizontal: false, vertical: true)
       // Measure intrinsic content separately from the native navigation container.
