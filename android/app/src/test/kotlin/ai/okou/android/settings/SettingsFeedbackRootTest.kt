@@ -29,23 +29,6 @@ import org.junit.Assert.*
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-class SettingsFeedbackApplication : SettingsTestApplication() {
-    internal val failAccounts = AtomicBoolean(false)
-    override val accountProfile = testAccountProfile
-
-    override fun onCreate() {
-        transport.interceptCommand { request ->
-            if (
-                failAccounts.get() &&
-                    request.requestUrl?.encodedPath == "/api/me/3rd-party-subscriptions"
-            )
-                errorResponse("UNAVAILABLE", "Unavailable", 400)
-            else null
-        }
-        super.onCreate()
-    }
-}
-
 @Config(
     sdk = [35],
     qualifiers = "en-rUS-w400dp-h800dp",
