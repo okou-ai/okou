@@ -73,7 +73,7 @@ private fun SubscriptionModelWindow.parseOrNull(): ParsedQuotaWindow? {
     )
 }
 
-fun SubscriptionUsage.parsed(): ParsedSubscriptionUsage =
+private fun SubscriptionUsage.parsed(): ParsedSubscriptionUsage =
     ParsedSubscriptionUsage(
         fiveHour = fiveHour?.parse(),
         weekly = weekly?.parse(),

@@ -660,7 +660,7 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
                 "Claude Sonnet recovery ready",
                 "You’ve hit your Sonnet limit",
                 claudeSubscriptions(
-                    null,
+                    weekReset,
                     modelWindow("sonnet", "Sonnet", sonnetReset),
                     modelWindow("opus", "Opus", opusReset),
                 ),

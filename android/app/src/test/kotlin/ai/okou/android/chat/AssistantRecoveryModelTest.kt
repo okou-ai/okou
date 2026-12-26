@@ -1361,10 +1361,12 @@ class AssistantFailureTest {
                 "You've hit your Opus 4.5 limit · resets 10am" to "opus",
                 "You've hit your Opus weekly limit" to "opus",
                 "You've hit your Opus 4.5 weekly limit" to "opus",
+                "You've hit your Opus limit. Your weekly limit is still available." to "opus",
                 "You've hit your Sonnet 4 limit" to "sonnet",
                 "You've hit your Haiku limit" to "haiku",
                 "You've hit your Opus limit. Opus resets later." to "opus",
                 "Claude Code rate limit reached for Sonnet" to "sonnet",
+                "Claude Code rate limit reached: Opus weekly limit" to "opus",
             )
         for ((error, expectedFamily) in unambiguous) {
             val result = classify(error)
@@ -1380,6 +1382,8 @@ class AssistantFailureTest {
                 "You've hit your Opus limit. Try Sonnet instead.",
                 "You've hit your Opus limit and you've hit your weekly limit",
                 "Claude Code rate limit reached: weekly limit and Opus",
+                "Claude Code rate limit reached: Opus weekly limit and 5-hour limit",
+                "Claude Code rate limit reached: Opus weekly limit and weekly limit",
             )
         for (error in ambiguous) {
             val result = classify(error)
@@ -1395,8 +1399,12 @@ class AssistantFailureTest {
                 "You've hit your session limit" to RecoveryLimit.FiveHour,
                 "You've hit your 5-hour limit. Your weekly limit is still available." to
                     RecoveryLimit.FiveHour,
+                "You've hit your 5-hour limit. Your Opus weekly limit is still available." to
+                    RecoveryLimit.FiveHour,
                 "You've hit your weekly limit" to RecoveryLimit.Weekly,
                 "You've hit your weekly limit while using Opus" to RecoveryLimit.Weekly,
+                "You've hit your weekly limit. Your Opus weekly limit is still available." to
+                    RecoveryLimit.Weekly,
                 "Claude Code rate limit reached" to RecoveryLimit.Unknown,
             )
         for ((error, expectedLimit) in general) {
