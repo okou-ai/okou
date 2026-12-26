@@ -725,7 +725,10 @@ grant, so direct reads and writes there return `403 permission_denied`.
     honors local Git exclusions and checks ancestor rules at the target
     of a directory link.
     Walker errors and unreadable or malformed project rules mark a scan
-    incomplete even when some files still match.
+    incomplete even when some files still match. To avoid blocking on a
+    pipe or device in place of a rule file, native nodes skip the affected
+    subtree. A special rule file at the workspace root or in an ancestor
+    yields an empty, incomplete result.
   - Snapshots stay in memory for up to five desktop workspaces or two per
     Android host. After 30 seconds desktop refreshes in the background and
     Android rebuilds on the requesting transfer. Android rechecks current

@@ -1,6 +1,8 @@
 //! Local filesystem traversal and desktop background refresh.
 
 use super::*;
+use std::io::{self, BufRead, BufReader, ErrorKind};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use tokio::sync::Mutex;
 
 pub struct WorkspaceFileIndex {
@@ -75,80 +77,89 @@ async fn scan(root: &Path, max_files: usize) -> Arc<Snapshot> {
         .unwrap_or_else(|_| Snapshot::from_files(Vec::new(), true))
 }
 
-// WalkBuilder reports malformed globs but suppresses I/O errors when loading
-// project rules, including invalid UTF-8 lines. Check readability separately
-// without reimplementing its matching, precedence or Git exclusions.
-fn incomplete_rules(dir: &Path) -> bool {
-    use std::io::{BufRead, BufReader, ErrorKind};
+// WalkBuilder reports malformed globs but suppresses I/O errors, including
+// invalid UTF-8 lines. Leave matching and precedence to the walker.
+fn check_rule_text(path: &Path) -> io::Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
 
-    [".ignore", ".gitignore"].iter().any(|name| {
-        let file = std::fs::File::options()
-            .read(true)
-            .custom_flags(libc::O_NONBLOCK)
-            .open(dir.join(name));
-        match file {
-            Ok(file) => {
-                if !file.metadata().is_ok_and(|meta| meta.is_file()) {
-                    return true;
-                }
-                let mut reader = BufReader::new(file);
-                let mut line = String::new();
-                loop {
-                    line.clear();
-                    match reader.read_line(&mut line) {
-                        Ok(0) => return false,
-                        Ok(_) => {}
-                        Err(_) => return true,
-                    }
+    let file = std::fs::File::options()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(path)?;
+    let mut reader = BufReader::new(file);
+    let mut line = String::new();
+    while reader.read_line(&mut line)? != 0 {
+        line.clear();
+    }
+    Ok(())
+}
+
+// The walker opens rule files itself before yielding a directory. A FIFO
+// would block that open even if our own read used O_NONBLOCK.
+fn can_visit(dir: &Path, incomplete: &AtomicBool) -> bool {
+    for name in [".ignore", ".gitignore", ".git/info/exclude"] {
+        let path = dir.join(name);
+        match std::fs::metadata(&path) {
+            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {}
+            Ok(meta) if meta.is_file() => {
+                if !incomplete.load(Relaxed) && check_rule_text(&path).is_err() {
+                    incomplete.store(true, Relaxed);
                 }
             }
-            Err(error) => error.kind() != ErrorKind::NotFound,
+            Ok(meta) if !meta.is_dir() => {
+                incomplete.store(true, Relaxed);
+                return false;
+            }
+            _ => incomplete.store(true, Relaxed),
         }
-    })
+    }
+    true
 }
 
 fn scan_with_walker(root: &Path, max_files: usize) -> Arc<Snapshot> {
     let mut files = Vec::new();
-    // WalkBuilder loads ancestor rules from the resolved workspace, which
-    // can have different parents from the link selected in the picker.
-    let mut truncated = match root.canonicalize() {
-        Ok(target) => target.ancestors().skip(1).any(incomplete_rules),
-        Err(_) => true,
+    // The filter only sees descendants. Check the root and the same resolved
+    // ancestors that WalkBuilder uses before it reads any rules.
+    let incomplete = Arc::new(AtomicBool::new(false));
+    let Ok(target) = root.canonicalize() else {
+        return Snapshot::from_files(files, true);
     };
+    if !target.ancestors().all(|dir| can_visit(dir, &incomplete)) {
+        return Snapshot::from_files(files, true);
+    }
+    let child_incomplete = incomplete.clone();
     let walker = ignore::WalkBuilder::new(root)
         .require_git(false)
-        .filter_entry(|entry| {
+        .filter_entry(move |entry| {
             entry.depth() == 0
                 || !entry.file_type().is_some_and(|kind| kind.is_dir())
-                || !skipped_directory(entry.file_name())
+                || (!skipped_directory(entry.file_name())
+                    && can_visit(entry.path(), &child_incomplete))
         })
         .build();
     for entry in walker {
         let Ok(entry) = entry else {
-            truncated = true;
+            incomplete.store(true, Relaxed);
             continue;
         };
-        // The walker enters a symlinked root but reports its type as a link.
-        if !truncated && (entry.depth() == 0 || entry.file_type().is_some_and(|kind| kind.is_dir()))
-        {
-            truncated = entry.error().is_some() || incomplete_rules(entry.path());
+        if entry.error().is_some() {
+            incomplete.store(true, Relaxed);
         }
         if entry.file_type().is_some_and(|kind| kind.is_file())
             && let Ok(relative) = entry.path().strip_prefix(root)
         {
             if files.len() == max_files {
-                truncated = true;
+                incomplete.store(true, Relaxed);
                 break;
             }
             if let Some(path) = relative.to_str() {
                 files.push(path.to_owned());
             } else {
-                truncated = true;
+                incomplete.store(true, Relaxed);
             }
         }
     }
-    Snapshot::from_files(files, truncated)
+    Snapshot::from_files(files, incomplete.load(Relaxed))
 }
 
 #[cfg(test)]
@@ -351,6 +362,32 @@ mod tests {
         let link = project.join("outside");
         symlink(clean, &link).unwrap();
         assert!(!index.search(&link, "", 10).await.truncated);
+    }
+
+    #[tokio::test]
+    async fn special_rule_files_skip_only_the_affected_subtree() {
+        use std::os::unix::{fs::symlink, net::UnixListener};
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let project = root.join("project");
+        let src = project.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(root.join("visible"), "").unwrap();
+        std::fs::write(src.join("note"), "").unwrap();
+        // A socket exercises the same non-regular file check as a named pipe
+        // without hanging the test process if the walker opens it.
+        let socket = root.join("rules.sock");
+        let _listener = UnixListener::bind(&socket).unwrap();
+        symlink(&socket, project.join(".gitignore")).unwrap();
+        let index = Arc::new(WorkspaceFileIndex::default());
+        let result = index.search(root, "", 10).await;
+        assert_eq!(result.items, [item("visible", "file")]);
+        assert!(result.truncated);
+        for workspace in [&project, &src] {
+            let result = index.search(workspace, "", 10).await;
+            assert!(result.items.is_empty() && result.truncated, "{result:?}");
+        }
     }
 
     #[tokio::test]

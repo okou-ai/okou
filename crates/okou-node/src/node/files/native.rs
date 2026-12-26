@@ -70,11 +70,21 @@ impl Backend for Native<'_> {
 
     async fn open_read(self, path: String) -> Result<LocalFile> {
         let path = self.resolve(&path)?;
-        let file = tokio::fs::OpenOptions::new()
+        let opened = tokio::fs::OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NONBLOCK)
-            .open(path)
-            .await?;
+            .open(&path)
+            .await
+            .map_err(Error::from);
+        // A socket can fail to open before we get a descriptor to inspect.
+        if matches!(opened, Err(Error::Internal(_)))
+            && tokio::fs::metadata(&path)
+                .await
+                .is_ok_and(|meta| !meta.is_file())
+        {
+            return Err(Error::BadRequest("Path is not a file"));
+        }
+        let file = opened?;
         let meta = file.metadata().await?;
         if !meta.is_file() {
             return Err(Error::BadRequest("Path is not a file"));

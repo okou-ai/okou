@@ -1576,10 +1576,10 @@ async fn owner_resources_stay_live_when_an_agent_is_revoked() {
 }
 
 #[tokio::test]
-async fn fs_flushes_416_and_rejects_fifo_reads_and_writes() {
-    use std::ffi::CString;
-    use std::os::unix::ffi::OsStrExt;
+async fn fs_flushes_416_and_rejects_special_file_reads_and_writes() {
+    use nix::sys::stat::Mode;
     use std::os::unix::fs::FileTypeExt;
+    use std::os::unix::net::UnixListener;
 
     let node = start_node().await;
     let dir = tempfile::tempdir().unwrap();
@@ -1602,33 +1602,32 @@ async fn fs_flushes_416_and_rejects_fifo_reads_and_writes() {
     );
 
     let fifo_path = dir.path().join("pipe.fifo");
-    let c_fifo = CString::new(fifo_path.as_os_str().as_bytes()).unwrap();
-    // SAFETY: `c_fifo` is a valid NUL-terminated path for creating a test FIFO.
-    assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
-
-    let fifo_resp = tokio::time::timeout(
-        Duration::from_secs(2),
-        service_http(
-            &node,
-            "svc:fs",
-            &format!(
-                "GET /v1/fs/read?path={} HTTP/1.1\r\n\r\n",
-                fifo_path.display()
-            ),
-        ),
-    )
-    .await
-    .expect("fs_read must not hang on a FIFO");
-    assert!(fifo_resp.starts_with("HTTP/1.1 400"), "{fifo_resp}");
-    assert!(fifo_resp.contains("Path is not a file"), "{fifo_resp}");
-
-    let write = format!(
-        "PUT /v1/fs/write?path={} HTTP/1.1\r\n\r\n",
-        fifo_path.display()
-    );
-    let response = service_http(&node, "svc:fs", &write).await;
-    assert!(response.starts_with("HTTP/1.1 400"), "{response}");
+    nix::unistd::mkfifo(&fifo_path, Mode::S_IRUSR | Mode::S_IWUSR).unwrap();
+    let socket = dir.path().join("node.sock");
+    let _listener = UnixListener::bind(&socket).unwrap();
+    for path in [&fifo_path, &socket] {
+        for route in ["GET /v1/fs/read", "PUT /v1/fs/write"] {
+            let request = format!("{route}?path={} HTTP/1.1\r\n\r\n", path.display());
+            let response = tokio::time::timeout(
+                Duration::from_secs(2),
+                service_http(&node, "svc:fs", &request),
+            )
+            .await
+            .expect("file operations must not hang on special files");
+            assert!(
+                response.starts_with("HTTP/1.1 400"),
+                "{request}: {response}"
+            );
+            let (_, body) = response.split_once("\r\n\r\n").unwrap();
+            let error: Value = serde_json::from_str(body).unwrap();
+            assert_eq!(error["error"]["code"], "bad_request");
+            if route.starts_with("GET") {
+                assert_eq!(error["error"]["message"], "Path is not a file");
+            }
+        }
+    }
     assert!(fifo_path.metadata().unwrap().file_type().is_fifo());
+    assert!(socket.metadata().unwrap().file_type().is_socket());
 }
 
 #[tokio::test]
