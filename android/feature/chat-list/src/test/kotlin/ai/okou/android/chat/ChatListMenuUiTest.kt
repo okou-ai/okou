@@ -307,10 +307,9 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
         }
 
         // Deep Unread mark-read exit and rollback with folded unread projects above.
-        val unreadProjectThreads =
-            projects.mapIndexed { i, project ->
-                testConfirmedChat(id = "unread-p-$i", title = "Unread P $i", projectId = project.id)
-            }
+        val unreadProjectThreads = projects.mapIndexed { i, project ->
+            testConfirmedChat(id = "unread-p-$i", title = "Unread P $i", projectId = project.id)
+        }
         val unreadThreads =
             unreadProjectThreads +
                 List(60) { i -> testConfirmedChat(id = "unread-$i", title = "Unread $i") }
