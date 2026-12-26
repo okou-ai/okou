@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.Density
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -29,6 +30,20 @@ internal class SendBubbleTest {
         assertEquals(start, from(open))
         assertEquals(start, from(folded))
         assertEquals(start.translate(0f, 250f), from(folded.translate(0f, 250f)))
+    }
+
+    @Test
+    fun draggingTheDestinationBehindTheControlsClipsInkAndFillAtTheSameEdge() {
+        val start = Rect(28f, 596f, 128f, 648f)
+        val dragged = Rect(200f, 658f, 300f, 710f)
+        val card = Rect(24f, 664f, 296f, 720f)
+        val moving = sendFrame(start, dragged, 0.9f, grows = false)
+        val density = Density(1f)
+        val visible = density.aboveSendToolbar(moving, card, 0.9f)
+        assertTrue(moving.bottom - 14f > 672f)
+        assertEquals(moving.topLeft, visible.topLeft)
+        assertEquals(671.6f, visible.bottom, 0.01f)
+        assertTrue(density.aboveSendToolbar(moving.translate(0f, 32f), card, 0.9f).isEmpty)
     }
 
     @Test

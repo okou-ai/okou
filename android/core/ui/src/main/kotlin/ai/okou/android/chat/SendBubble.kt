@@ -8,6 +8,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 
@@ -63,6 +64,18 @@ private fun smooth(value: Float): Float {
     return t * t * (3f - 2f * t)
 }
 
+/**
+ * The transcript can be dragged back behind the controls while a message is still moving. Clip the
+ * fill and the glyphs together without changing the paragraph's scroll position.
+ */
+internal fun Density.aboveSendToolbar(frame: Rect, card: Rect?, fraction: Float): Rect {
+    if (card == null) return frame
+    val toolbar = OkouControl.minimumTarget.toPx()
+    val inset = (OkouRadius.sheet.toPx() - toolbar / 2f) * (1f - fraction)
+    val bottom = card.bottom - toolbar - inset
+    return if (frame.bottom > bottom) frame.copy(bottom = bottom) else frame
+}
+
 /** The upper part of the open card leaves with the text. A compact editor has no spare row. */
 internal fun DrawScope.drawSendBubble(
     fill: Color,
@@ -73,8 +86,7 @@ internal fun DrawScope.drawSendBubble(
     path: Path,
 ) {
     val chatRadius = OkouRadius.chat.toPx()
-    val toolbar = OkouControl.minimumTarget.toPx()
-    if (card == null || start.bottom > card.bottom - toolbar + 1.dp.toPx()) {
+    if (card == null) {
         drawRoundRect(
             fill,
             frame.topLeft,
@@ -93,10 +105,7 @@ internal fun DrawScope.drawSendBubble(
             frame.left - (start.left - card.left).coerceAtLeast(0f) * remaining,
             frame.top - 3.dp.toPx() * remaining,
             frame.right + (card.right - start.right).coerceAtLeast(0f) * remaining,
-            minOf(
-                frame.bottom,
-                card.bottom - toolbar - (cardRadius - toolbar / 2f) * (1f - fraction),
-            ),
+            frame.bottom,
         )
     drawRoundRect(fill, plate.topLeft, plate.size, CornerRadius(radius))
 

@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouMotion
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
@@ -455,13 +456,20 @@ fun SendFlightOverlay(motion: SendMotion) {
                             ?.takeIf { it.isAttached }
                             ?.let { origin.localBoundingBoxOf(it, clipBounds = false) }
                             ?.translate(0f, -motion.remainingScroll)
-                    val frame = if (end == null) start else sendFrame(start, end, fraction, grows)
-                    if (end != null) drawSendBubble(fill, frame, start, card, fraction, path)
+                    // The compact editor shares its row with the controls.
+                    val openCard = card?.takeIf {
+                        start.bottom <= it.bottom - OkouControl.minimumTarget.toPx() + 1.dp.toPx()
+                    }
+                    val moving = if (end == null) start else sendFrame(start, end, fraction, grows)
+                    val frame = aboveSendToolbar(moving, openCard, fraction)
+                    if (frame.isEmpty) return@drawWithContent
+                    if (end != null) drawSendBubble(fill, frame, start, openCard, fraction, path)
 
                     val x = frame.left + inset
-                    val y = frame.top + inset - sendScroll(departure.scrollY, start, frame, end)
+                    val y = frame.top + inset - sendScroll(departure.scrollY, start, moving, end)
                     val crop = if (startLayout.size.height > departure.bounds.height) inset else 0f
-                    clipRect(frame.left, frame.top + crop, frame.right, frame.bottom - crop) {
+                    val clipBottom = minOf(moving.bottom - crop, frame.bottom)
+                    clipRect(frame.left, frame.top + crop, frame.right, clipBottom) {
                         when {
                             end == null ->
                                 drawText(
