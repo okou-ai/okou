@@ -364,6 +364,7 @@ private fun applyChatEvent(
     }
     event as ChatEventsEventsItemVariant1
     val kind = event.kind
+    if (kind == ChatEventsEventsItemVariant1Kind.COMPUTER_USE_HOST_UPDATED) return
     val id = event.chatThreadId
     if (kind == ChatEventsEventsItemVariant1Kind.CREATED) {
         rows[id] =
@@ -384,8 +385,6 @@ private fun applyChatEvent(
                     event.serviceTier?.let {
                         ChatArchiveChatThreadsItemServiceTier.valueOf(it.name)
                     },
-                computerUseHostId = event.computerUseHostId,
-                cloudBrowserEnabled = event.cloudBrowserEnabled ?: false,
                 modelSettings =
                     event.modelSettings?.mapValues { (_, setting) ->
                         ChatArchiveChatThreadsItemModelSettingsValue(
@@ -418,8 +417,7 @@ private fun applyChatEvent(
     if (row == null) {
         if (
             kind == ChatEventsEventsItemVariant1Kind.MODEL_SELECTION_UPDATED ||
-                kind == ChatEventsEventsItemVariant1Kind.SERVICE_TIER_UPDATED ||
-                kind == ChatEventsEventsItemVariant1Kind.COMPUTER_USE_HOST_UPDATED
+                kind == ChatEventsEventsItemVariant1Kind.SERVICE_TIER_UPDATED
         ) {
             pending.getOrPut(id) { mutableListOf() }.add(event)
         }
@@ -460,11 +458,6 @@ private fun applyChatEvent(
                         event.serviceTier?.let {
                             ChatArchiveChatThreadsItemServiceTier.valueOf(it.name)
                         },
-                )
-            ChatEventsEventsItemVariant1Kind.COMPUTER_USE_HOST_UPDATED ->
-                row.copy(
-                    computerUseHostId = event.computerUseHostId,
-                    cloudBrowserEnabled = event.cloudBrowserEnabled ?: false,
                 )
             ChatEventsEventsItemVariant1Kind.MODEL_SELECTION_UPDATED -> {
                 val patch = event.modelSettingsPatch

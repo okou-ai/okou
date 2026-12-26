@@ -1,6 +1,10 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import ai.okou.android.ChatReplayFixture.event
+import ai.okou.android.ChatReplayFixture.eventsJson
+import ai.okou.android.ChatReplayFixture.time
+import ai.okou.android.ChatReplayFixture.uuid
 import ai.okou.android.api.expectFailure
 import ai.okou.android.api.generated.*
 import ai.okou.android.artifacts.*
@@ -323,26 +327,48 @@ class ChatCacheStoreTest : ChatCacheStoreFixture() {
     @Test
     fun fullTailCursorAndReferencesReopenTogetherAndRetainDeferredProjectMembership() = runTest {
         val root = temporary.newFolder()
-        val event =
-            chatEventWire(kind = "project_updated", extra = ",\"projectId\":\"$CHAT_PROJECT\"")
-        val deferred = checkpoint(event)
+        val projectUpdate =
+            event(17, "project_updated", extra = ""","projectId":"$CHAT_PROJECT"""", at = time(1))
+        val savedHost =
+            event(
+                18,
+                "computer_use_host_updated",
+                extra = ""","cloudBrowserEnabled":false""",
+                at = time(2),
+            )
+        val deferred = checkpoint("$projectUpdate,$savedHost")
         cache(root).withLeaseAndCloseStore { it.save(deferred, 1234) }
         cache(root).withLeaseAndCloseStore(identity.copy(sessionId = "renewed-session")) { lease ->
             val saved = checkNotNull(lease.load())
-            assertEquals(deferred.cursor, saved.checkpoint.cursor)
+            assertEquals(deferred, saved.checkpoint)
+            assertEquals(ChatCursor(uuid(18), 18), saved.checkpoint.cursor)
             assertEquals(1234L, saved.confirmedAt)
             ChatListApiFixture().use { fixture ->
+                val currentHost =
+                    event(
+                        24,
+                        "computer_use_host_updated",
+                        extra = ""","cloudBrowserEnabled":true""",
+                        at = time(3),
+                    )
                 fixture.events = {
-                    """{"events":[${secondEvent()}],"hasMore":false}""".toJsonResponse()
+                    eventsJson(secondEvent(), currentHost).toJsonResponse()
                 }
                 val confirmed =
                     ChatListSync(fixture.service).synchronize(saved.checkpoint).checkpoint
-                assertEquals(CHAT_PROJECT, replayChats(confirmed).single().projectId)
-                assertEquals(CHAT_PERSONAL, replayChats(confirmed).single().id)
+                val row = replayChats(confirmed).single()
+                assertEquals(CHAT_PERSONAL, row.id)
+                assertEquals(CHAT_PROJECT, row.projectId)
+                assertEquals(time(1), row.updatedAt)
+                assertEquals(ChatCursor(uuid(24), 24), confirmed.cursor)
                 lease.save(confirmed, 2345)
             }
         }
-        cache(root).withLease { assertEquals(23L, checkNotNull(it.load()).checkpoint.cursor.seqId) }
+        cache(root).withLease {
+            val restored = checkNotNull(it.load()).checkpoint
+            assertEquals(ChatCursor(uuid(24), 24), restored.cursor)
+            assertEquals(time(1), replayChats(restored).single().updatedAt)
+        }
     }
 
     @Test
