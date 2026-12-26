@@ -175,15 +175,21 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
             assertEquals(fixture.resetRequests[0].second, fixture.resetRequests[1].second)
             failRefresh = false
 
-            // If another uncertain failure actually consumes a credit and a subsequent refresh
-            // observes the lower credit count, the next explicit reset gets a fresh key.
+            // A new reset fails before spending at 1, then loses its response after spending at 2.
+            // Reading 1 again observes the retry's debit and retires its key.
+            fixture.resetStatus = 500
+            fixture.resetBeforeError = false
+            model.resetCurrentAccount(primary)
+            model.awaitAndDismissNotice(Notice.ModelAccountResetFailed)
+
             fixture.resetCreditsByAccount[primary] = 2L
             model.reopen(SettingsDestination.ModelAccounts)
             model.uiState.first { it.account(primary).subscriptionResetCredits == 2L }
-            fixture.resetStatus = 500
             fixture.resetBeforeError = true
             model.resetCurrentAccount(primary)
             model.awaitAndDismissNotice(Notice.ModelAccountResetFailed)
+            assertEquals(fixture.resetRequests[2], fixture.resetRequests[3])
+            assertEquals(1L, fixture.resetCreditsByAccount[primary])
 
             fixture.resetStatus = 200
             model.reopen(SettingsDestination.ModelAccounts)
@@ -193,8 +199,9 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
             model.uiState.first {
                 it.resetting.isEmpty() && it.account(primary).subscriptionResetCredits == 0L
             }
-            assertEquals(4, fixture.resetRequests.size)
-            assertNotEquals(fixture.resetRequests[2].second, fixture.resetRequests[3].second)
+            assertEquals(5, fixture.resetRequests.size)
+            assertNotEquals(fixture.resetRequests[3].second, fixture.resetRequests[4].second)
+            assertEquals(0L, fixture.resetCreditsByAccount[primary])
         }
 
     @Test
@@ -205,7 +212,27 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
     fun replayAfterCreditIncreaseKeepsTheRefreshedCreditsAndExpiryInCache() =
         checkRetryAfterCreditIncrease(spentBeforeRefresh = true, expectedCredits = 3L)
 
-    private fun checkRetryAfterCreditIncrease(spentBeforeRefresh: Boolean, expectedCredits: Long) =
+    @Test
+    fun rejectedRetryCannotSpendReplenishedCreditsBeforeReplay() =
+        checkRetryAfterCreditIncrease(
+            spentBeforeRefresh = true,
+            retryFailure = 400,
+            expectedCredits = 3L,
+        )
+
+    @Test
+    fun replayReconcilesACreditSpentByAnUncertainRetryAfterReplenishment() =
+        checkRetryAfterCreditIncrease(
+            spentBeforeRefresh = false,
+            retryFailure = 500,
+            expectedCredits = 2L,
+        )
+
+    private fun checkRetryAfterCreditIncrease(
+        spentBeforeRefresh: Boolean,
+        retryFailure: Int? = null,
+        expectedCredits: Long,
+    ) =
         withSettingsApi({
             resetCreditsByAccount[primary] = 1L
             resetStatus = 500
@@ -227,13 +254,22 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
             model.reopen(SettingsDestination.ModelAccounts)
             model.uiState.first { it.account(primary).subscriptionResetCredits == 3L }
 
+            if (retryFailure != null) {
+                fixture.resetStatus = retryFailure
+                fixture.resetBeforeError = retryFailure == 500
+                model.resetCurrentAccount(primary)
+                model.awaitAndDismissNotice(Notice.ModelAccountResetFailed)
+                assertEquals(expectedCredits, fixture.resetCreditsByAccount[primary])
+            }
+
             fixture.resetStatus = 200
             failRefresh = true
             model.resetCurrentAccount(primary)
             val settled =
                 model.uiState.first { it.resetting.isEmpty() && it.accounts.refreshFailure != null }
-            assertEquals(2, fixture.resetRequests.size)
-            assertEquals(fixture.resetRequests[0], fixture.resetRequests[1])
+            assertTrue(settled.actionFailures.isEmpty())
+            assertEquals(if (retryFailure == null) 2 else 3, fixture.resetRequests.size)
+            assertEquals(1, fixture.resetRequests.distinct().size)
             assertEquals(expectedCredits, fixture.resetCreditsByAccount[primary])
             assertEquals(expectedCredits, settled.account(primary).availableResetCredits())
             assertEquals(expiry, settled.account(primary).subscriptionResetCreditsNextExpiresAt)
@@ -249,58 +285,6 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
             restored.reopen(SettingsDestination.ModelAccounts)
             restored.uiState.first { it.account(primary).subscriptionResetCredits == 1L }
         }
-
-    @Test
-    fun replayReconcilesACreditSpentByAnUncertainRetryAfterReplenishment() =
-        withSettingsApi({ resetCreditsByAccount[primary] = 1L }) { api, fixture ->
-            var failRefresh = false
-            val model = settings(api, service = api.service.withRefreshFailure { failRefresh })
-            model.spendReplenishedCreditBeforeError(fixture)
-
-            failRefresh = true
-            model.resetCurrentAccount(primary)
-            val settled =
-                model.uiState.first { it.resetting.isEmpty() && it.accounts.refreshFailure != null }
-            assertEquals(3, fixture.resetRequests.size)
-            assertEquals(fixture.resetRequests[1], fixture.resetRequests[2])
-            assertEquals(2L, fixture.resetCreditsByAccount[primary])
-            assertEquals(2L, settled.account(primary).availableResetCredits())
-        }
-
-    @Test
-    fun readObservingTheSpendFromAnUncertainRetryRetiresItsKey() =
-        withSettingsApi({ resetCreditsByAccount[primary] = 1L }) { api, fixture ->
-            val model = settings(api)
-            model.spendReplenishedCreditBeforeError(fixture)
-
-            model.reopen(SettingsDestination.ModelAccounts)
-            model.uiState.first { it.account(primary).subscriptionResetCredits == 2L }
-            model.resetCurrentAccount(primary)
-            model.uiState.first { it.resetting.isEmpty() }
-            assertEquals(3, fixture.resetRequests.size)
-            assertNotEquals(fixture.resetRequests[1].second, fixture.resetRequests[2].second)
-            assertEquals(1L, fixture.resetCreditsByAccount[primary])
-        }
-
-    private suspend fun WorkspaceSettingsModel.spendReplenishedCreditBeforeError(
-        fixture: SettingsApiFixture,
-    ) {
-        openAccounts()
-        fixture.resetStatus = 500
-        resetCurrentAccount(primary)
-        awaitAndDismissNotice(Notice.ModelAccountResetFailed)
-        assertEquals(1L, fixture.resetCreditsByAccount[primary])
-
-        fixture.resetCreditsByAccount[primary] = 3L
-        reopen(SettingsDestination.ModelAccounts)
-        uiState.first { it.account(primary).subscriptionResetCredits == 3L }
-        fixture.resetBeforeError = true
-        resetCurrentAccount(primary)
-        awaitAndDismissNotice(Notice.ModelAccountResetFailed)
-        assertEquals(fixture.resetRequests[0], fixture.resetRequests[1])
-        assertEquals(2L, fixture.resetCreditsByAccount[primary])
-        fixture.resetStatus = 200
-    }
 
     @Test
     fun nothingToResetAndNoCreditOutcomesShowExpectedNoticesAndUpdateCache() =

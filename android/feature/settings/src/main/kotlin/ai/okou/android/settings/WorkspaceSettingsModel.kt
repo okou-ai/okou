@@ -9,6 +9,7 @@ import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryUnexecutedWrite
+import ai.okou.android.api.writeDidNotExecute
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.contentReadCacheIsStale
@@ -361,7 +362,7 @@ class WorkspaceSettingsModel(
     private var settingsDebugRefreshedForVisit = false
     private var conversationDebugRefreshedForVisit = false
 
-    private class PendingResetKey(val key: String, var lastAttemptCredits: Long)
+    private class PendingResetKey(val key: String, var baselineCredits: Long)
 
     private val pendingResetKeys = mutableMapOf<String, PendingResetKey>()
     private val switchingJobs = mutableMapOf<ModelAccountProvider, Job>()
@@ -807,10 +808,6 @@ class WorkspaceSettingsModel(
             pendingResetKeys.getOrPut(accountId) {
                 PendingResetKey(UUID.randomUUID().toString(), availableCredits)
             }
-        // A replay preserves a newer balance, but this attempt could itself spend a credit
-        // and lose its response. The next retry must compare against this attempt.
-        val replenished = availableCredits > pending.lastAttemptCredits
-        pending.lastAttemptCredits = availableCredits
         mutable.update { latest -> latest.copy(resetting = latest.resetting + accountId) }
         deferAccountsRefreshForWrite()
         val job =
@@ -829,7 +826,8 @@ class WorkspaceSettingsModel(
                         SubscriptionResetOutcome.RESET ->
                             updateAccountResetCredits(accountId, availableCredits - 1L)
                         SubscriptionResetOutcome.ALREADYREDEEMED -> {
-                            if (!replenished)
+                            // An increase since the last possible spend is already cached.
+                            if (availableCredits == pending.baselineCredits)
                                 updateAccountResetCredits(accountId, availableCredits - 1L)
                         }
                         SubscriptionResetOutcome.NOTHINGTORESET -> {
@@ -849,6 +847,9 @@ class WorkspaceSettingsModel(
                     if (error is ApiFailure.Http && error.status == 404) {
                         pendingResetKeys.remove(accountId)
                         shouldRefresh = true
+                    } else if (!error.writeDidNotExecute()) {
+                        // This retry may have spent one of the replenished credits.
+                        pending.baselineCredits = availableCredits
                     }
                     reportActionFailure(SettingsNotice.ModelAccountResetFailed)
                 } finally {
@@ -895,7 +896,7 @@ class WorkspaceSettingsModel(
         pendingResetKeys.entries.removeAll { (id, pending) ->
             if (id in inFlight) return@removeAll false
             val freshCredits = byId[id]?.availableResetCredits()
-            freshCredits == null || freshCredits < pending.lastAttemptCredits
+            freshCredits == null || freshCredits < pending.baselineCredits
         }
     }
 
