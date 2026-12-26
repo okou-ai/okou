@@ -235,17 +235,23 @@ that stops being ready.
   - **Pinned batch footer:** Visible whenever drafts remain, a bulk action is
     running, a bulk outcome notice is shown, or a capability check failed.
     Places a tonal destructive `Discard` (red label) before filled `Send` /
-    `Send N` (enabled when `>= 1` ready draft is selected and idle).
+    `Send N` (enabled when `>= 1` ready draft is selected and idle). Both
+    actions use the ready selection in batch order across pages and filters.
+    If a tap arrives after that selection or its reviewed content changes,
+    ignore the tap. A confirmation applies only to the dialog the user saw.
+    After confirmation, recheck each draft within the confirmed selection
+    before writing.
   - **Bulk Send:** Confirms in the
     [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs)
     previewing up to 3 emails + remaining count
     (`Each email will be sent separately.` for multiple drafts). When a row
     loses its selection during refresh, close any pending Send or Discard
     dialog that includes it. If the batch lists the row as unavailable, keep
-    the dialog disabled while awaiting review and replace the Send preview
-    with `Email draft unavailable`. Close it when review confirms the loss,
-    detail access is denied, or the row becomes available again. Recovery
-    leaves the row unselected and preserves other selections. Re-verifies
+    only a disabled notice while awaiting review. Clear the email content
+    and replace the Send preview with `Email draft unavailable`. Close the
+    notice when review confirms the loss, detail access is denied, or the
+    row becomes available again. Recovery leaves the row unselected and
+    preserves other selections. Re-verifies
     batch-send availability before submitting (closing without sending if
     disabled, showing a temporary notice if the check fails). Announces partial
     outcomes politely (`sent`, `queued`, `already deleted`, `failed`,
@@ -391,6 +397,9 @@ that stops being ready.
     its subject, recipients and body stay hidden after the late response, the
     pending send preview shows `Email draft unavailable` while the stream is
     held, and other selected drafts stay selected.
+  - For both Send and Discard, deliver a stale two-draft tap after a row
+    fails and loses its selection. Verify that recovery cannot reopen the
+    dialog and a fresh tap acts only on the remaining selection.
   - Verify bounce recipient expansion (`All N recipients bounced` vs. partial
     lists), batch filtering/pagination/selection persistence, bulk Send partial
     outcomes, and sequential bulk Discard (including Outlook post-delete

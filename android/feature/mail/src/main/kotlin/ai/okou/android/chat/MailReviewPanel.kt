@@ -612,7 +612,7 @@ fun MailReviewPanel(
     val filter = batchReview.filter
     val requestedPage = batchReview.requestedPage
     val selectedIds = batchReview.selectedIds
-    val batchConfirmation = batchReview.confirmation
+    val batchDialog = batchReview.dialog
     val checkingGmailReview = batchReview.checkingGmailReview
     val gmailReviewCheckFailed = batchReview.gmailReviewCheckFailed
     val members = batch?.drafts.orEmpty()
@@ -694,11 +694,9 @@ fun MailReviewPanel(
                 }
             }
         }
-    val effectiveSelectedIds =
-        remember(members, selectedIds, readyIds) {
-            members.mapNotNull { row ->
-                row.mailDraftId.takeIf { it in selectedIds && it in readyIds }
-            }
+    val selectedDrafts =
+        remember(members, selectedIds, batchMemberReviews, memberEntries) {
+            members.selectedBatchDrafts(selectedIds) { memberReview(it) }
         }
     val entry = id?.let { if (it in ids) entries[it] else Entry(unavailable = true) }
     val draft = entry?.draft
@@ -881,7 +879,7 @@ fun MailReviewPanel(
                         actions =
                             if (draftCount > 0 || bulkBusy) {
                                 {
-                                    val selectedCount = effectiveSelectedIds.size
+                                    val selectedCount = selectedDrafts.size
                                     val sendCount =
                                         if (bulkAction?.active == MailDraftModel.Write.Send)
                                             bulkAction.total
@@ -913,16 +911,10 @@ fun MailReviewPanel(
                                             label =
                                                 if (discarding) discardingLabel else discardLabel,
                                             onClick = {
-                                                val snapshot =
-                                                    effectiveSelectedIds.mapNotNull { mailId ->
-                                                        memberReview(mailId)?.summary?.let {
-                                                            mailId to it
-                                                        }
-                                                    }
                                                 model.openBatchConfirmation(
                                                     batchLink.id,
                                                     MailDraftModel.Write.Delete,
-                                                    snapshot,
+                                                    selectedDrafts,
                                                 )
                                             },
                                             enabled = canAct,
@@ -934,16 +926,10 @@ fun MailReviewPanel(
                                         OkouActionButton(
                                             label = if (sending) sendingLabel else sendLabel,
                                             onClick = {
-                                                val snapshot =
-                                                    effectiveSelectedIds.mapNotNull { mailId ->
-                                                        memberReview(mailId)?.summary?.let {
-                                                            mailId to it
-                                                        }
-                                                    }
                                                 model.openBatchConfirmation(
                                                     batchLink.id,
                                                     MailDraftModel.Write.Send,
-                                                    snapshot,
+                                                    selectedDrafts,
                                                 )
                                             },
                                             enabled = canAct,
@@ -1163,12 +1149,12 @@ fun MailReviewPanel(
                                         if (selectAllEnabled) colors.onSurface
                                         else colors.onSurface.copy(alpha = 0.38f),
                                 )
-                                if (effectiveSelectedIds.isNotEmpty()) {
+                                if (selectedDrafts.isNotEmpty()) {
                                     Text(
                                         pluralStringResource(
                                             MailR.plurals.mail_review_selected_count,
-                                            effectiveSelectedIds.size,
-                                            effectiveSelectedIds.size,
+                                            selectedDrafts.size,
+                                            selectedDrafts.size,
                                         ),
                                         style = MaterialTheme.typography.bodyMedium,
                                         color =
@@ -1342,11 +1328,12 @@ fun MailReviewPanel(
             }
         }
     }
-    batchConfirmation?.let { confirmation ->
+    batchDialog?.let { dialog ->
         if (id == null && batchLink != null) {
-            val count = confirmation.drafts.size
-            val confirmValid = !bulkBusy && confirmation.isEligible(memberById) { memberReview(it) }
-            if (confirmation.action == MailDraftModel.Write.Send) {
+            val count = dialog.ids.size
+            val preview = (dialog as? MailBatchDialog.Confirmation)?.drafts
+            val confirmValid = !bulkBusy && preview == selectedDrafts
+            if (dialog.action == MailDraftModel.Write.Send) {
                 OkouConfirmationDialog(
                     title =
                         pluralStringResource(
@@ -1360,19 +1347,20 @@ fun MailReviewPanel(
                     confirmPending = checkingGmailReview,
                     confirmEnabled = confirmValid,
                     dismissEnabled = !checkingGmailReview,
-                    onDismiss = { model.dismissBatchConfirmation(batchLink.id) },
-                    onConfirm = { model.confirmAndSendBatch(batchLink.id) },
+                    onDismiss = { model.dismissBatchConfirmation(batchLink.id, dialog) },
+                    onConfirm = { model.confirmBatch(batchLink.id, dialog) },
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (
-                            confirmation.drafts.any { (mailId, _) ->
-                                memberById[mailId]?.isAvailable != true ||
-                                    memberReview(mailId)?.unavailable == true
-                            }
+                            preview == null ||
+                                dialog.ids.any { mailId ->
+                                    memberById[mailId]?.isAvailable != true ||
+                                        memberReview(mailId)?.unavailable == true
+                                }
                         ) {
                             Text(stringResource(MailR.string.mail_review_unavailable))
                         } else if (count == 1) {
-                            val sole = confirmation.drafts.first().second
+                            val sole = preview.first().second
                             if (sole.to.isNotEmpty()) {
                                 Text(
                                     "${stringResource(MailR.string.mail_review_to)}: ${sole.to.joinToString(", ")}",
@@ -1390,8 +1378,7 @@ fun MailReviewPanel(
                             }
                             Text(sole.subjectLabel())
                         } else {
-                            for ((_, itemDraft) in
-                                confirmation.drafts.take(MailBatchConfirmPreviewLimit)) {
+                            for ((_, itemDraft) in preview.take(MailBatchConfirmPreviewLimit)) {
                                 val recipients = mailRecipientSummaryText(itemDraft)
                                 val subjectLabel = itemDraft.subjectLabel()
                                 Text(
@@ -1414,8 +1401,7 @@ fun MailReviewPanel(
                     }
                 }
             } else {
-                val trash =
-                    confirmation.drafts.all { it.second.gmailReview == GmailReviewState.READY }
+                val trash = dialog.moveToTrash
                 OkouConfirmationDialog(
                     title =
                         if (trash) stringResource(MailR.string.mail_review_gmail_trash)
@@ -1432,12 +1418,12 @@ fun MailReviewPanel(
                         ),
                     destructive = true,
                     confirmEnabled = confirmValid,
-                    onDismiss = { model.dismissBatchConfirmation(batchLink.id) },
-                    onConfirm = { model.confirmAndDiscardBatch(batchLink.id) },
+                    onDismiss = { model.dismissBatchConfirmation(batchLink.id, dialog) },
+                    onConfirm = { model.confirmBatch(batchLink.id, dialog) },
                 ) {
                     Text(
                         stringResource(
-                            if (confirmation.drafts.any { it.second.gmailReview != null })
+                            if (dialog.hasGmailReview)
                                 MailR.string.mail_review_gmail_trash_description
                             else MailR.string.mail_review_batch_discard_description,
                         ),

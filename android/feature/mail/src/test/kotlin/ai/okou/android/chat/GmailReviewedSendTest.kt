@@ -37,12 +37,7 @@ class GmailReviewedSendTest {
     private suspend fun MailTestScope.sendBatchForReview() {
         activateWithBatch(firstMailId, secondMailId, reviewingBatch = true)
         idle {
-            model.openBatchConfirmation(
-                mailBatchId,
-                MailDraftModel.Write.Send,
-                fixture.drafts.map { it.key to it.value.toReviewDraft() },
-            )
-            model.confirmAndSendBatch(mailBatchId)
+            selectAndConfirmBatch(MailDraftModel.Write.Send, firstMailId, secondMailId)
         }
     }
 

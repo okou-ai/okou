@@ -58,10 +58,32 @@ enum class MailBatchFilter {
     Sent,
 }
 
-data class MailBatchConfirmation(
+sealed class MailBatchDialog(
     val action: MailDraftModel.Write,
-    val drafts: List<Pair<String, MailReviewDraft>>,
-)
+    val ids: List<String>,
+    val moveToTrash: Boolean,
+    val hasGmailReview: Boolean,
+) {
+    class Confirmation(
+        action: MailDraftModel.Write,
+        val drafts: List<Pair<String, MailReviewDraft>>,
+    ) :
+        MailBatchDialog(
+            action,
+            drafts.map { it.first },
+            drafts.all { it.second.gmailReview == GmailReviewState.READY },
+            drafts.any { it.second.gmailReview != null },
+        )
+
+    // Keep the disabled dialog's wording, never its recipients or subjects.
+    class Unavailable(previous: Confirmation) :
+        MailBatchDialog(
+            previous.action,
+            previous.ids,
+            previous.moveToTrash,
+            previous.hasGmailReview,
+        )
+}
 
 internal fun resolveBatchRowReview(
     streamed: MailDraftModel.BatchMemberReview?,
@@ -120,23 +142,20 @@ internal fun MailDraftBatchMember?.canRetainBatchSelection(
     return canWriteBatchMember(review, MailDraftModel.Write.Send, allowActiveWrite = true)
 }
 
-internal fun MailBatchConfirmation.isEligible(
-    membersById: Map<String, MailDraftBatchMember>,
+internal fun List<MailDraftBatchMember>.selectedBatchDrafts(
+    selectedIds: Set<String>,
     memberReview: (String) -> MailDraftModel.BatchMemberReview?,
-): Boolean =
-    drafts.isNotEmpty() &&
-        drafts.all { (mailId, reviewed) ->
-            membersById[mailId].canWriteBatchMember(
-                memberReview(mailId),
-                action,
-                expected = reviewed,
-            )
-        }
-
-internal fun MailBatchConfirmation.isEligible(
-    membersById: Map<String, MailDraftBatchMember>,
-    memberReviews: Map<String, MailDraftModel.BatchMemberReview>,
-): Boolean = isEligible(membersById, memberReviews::get)
+): List<Pair<String, MailReviewDraft>> {
+    if (selectedIds.isEmpty()) return emptyList()
+    return mapNotNull { member ->
+        val id = member.mailDraftId
+        if (id !in selectedIds) return@mapNotNull null
+        val review = memberReview(id) ?: return@mapNotNull null
+        // Both footer actions use the same ready checkboxes in batch order.
+        if (!member.canWriteBatchMember(review, MailDraftModel.Write.Send)) return@mapNotNull null
+        review.summary?.let { id to it }
+    }
+}
 
 /** Marker interface for opaque provider icon data supplied by `:app` and rendered via host. */
 interface MailProviderMark
@@ -269,7 +288,7 @@ class MailDraftModel(
         val requestedPage: Int = 0,
         val selectedIds: Set<String> = emptySet(),
         val openedBatch: Boolean = false,
-        val confirmation: MailBatchConfirmation? = null,
+        val dialog: MailBatchDialog? = null,
         val checkingGmailReview: Boolean = false,
         val gmailReviewCheckFailed: Boolean = false,
     )
@@ -653,13 +672,8 @@ class MailDraftModel(
         }
     }
 
-    fun toggleBatchSelection(batchId: String, draftId: String, checked: Boolean) {
-        clearBatchActionResult(batchId)
-        updateBatchReview(batchId) {
-            val next = if (checked) it.selectedIds + draftId else it.selectedIds - draftId
-            it.copy(selectedIds = next, gmailReviewCheckFailed = false)
-        }
-    }
+    fun toggleBatchSelection(batchId: String, draftId: String, checked: Boolean) =
+        toggleBatchSelectAll(batchId, listOf(draftId), checked)
 
     internal fun toggleBatchSelectAll(
         batchId: String,
@@ -670,52 +684,64 @@ class MailDraftModel(
         updateBatchReview(batchId) {
             val next =
                 if (selectAll) it.selectedIds + targetIds else it.selectedIds - targetIds.toSet()
-            it.copy(selectedIds = next, gmailReviewCheckFailed = false)
+            if (it.checkingGmailReview || next == it.selectedIds) it
+            else it.copy(selectedIds = next, dialog = null, gmailReviewCheckFailed = false)
         }
+    }
+
+    private fun BatchReviewState.currentSelection(
+        batchId: String,
+    ): List<Pair<String, MailReviewDraft>> {
+        if (
+            checkingGmailReview ||
+                mutableBatchActions.value[batchId]?.busy == true ||
+                isBatchUnavailable(batchId)
+        )
+            return emptyList()
+        val members = batchEntries.value[batchId]?.batch?.drafts ?: return emptyList()
+        return members.selectedBatchDrafts(selectedIds) { batchRowReview(batchId, it) }
     }
 
     internal fun openBatchConfirmation(
         batchId: String,
         action: Write,
-        drafts: List<Pair<String, MailReviewDraft>>,
+        displayed: List<Pair<String, MailReviewDraft>>,
     ) {
-        if (drafts.isEmpty()) return
+        if (displayed.isEmpty()) return
+        mutableBatchReviews.update { reviews ->
+            val review = reviews[batchId] ?: return
+            if (review.dialog != null) return
+            val selected = review.currentSelection(batchId)
+            if (selected != displayed) return
+            val dialog = MailBatchDialog.Confirmation(action, selected)
+            reviews + (batchId to review.copy(dialog = dialog, gmailReviewCheckFailed = false))
+        }
         clearBatchActionResult(batchId)
-        updateBatchReview(batchId) {
-            it.copy(
-                confirmation = MailBatchConfirmation(action, drafts),
-                gmailReviewCheckFailed = false,
-            )
-        }
     }
 
-    internal fun dismissBatchConfirmation(batchId: String) {
+    internal fun dismissBatchConfirmation(batchId: String, dialog: MailBatchDialog) {
         updateExistingBatchReview(batchId) {
-            if (it.checkingGmailReview) it else it.copy(confirmation = null)
+            if (it.checkingGmailReview || it.dialog !== dialog) it else it.copy(dialog = null)
         }
     }
 
-    internal fun confirmAndSendBatch(batchId: String) {
+    internal fun confirmBatch(batchId: String, dialog: MailBatchDialog) {
         val current = mutableBatchReviews.value[batchId] ?: return
-        val confirmation = current.confirmation ?: return
-        if (confirmation.action != Write.Send || current.checkingGmailReview) return
-        val confirmationIds = confirmation.drafts.map { it.first }
-        val reviewedSnapshot = confirmation.drafts.toMap()
-        val index = currentBatchIndex(batchId)
-        val hasEligibleGmail =
-            confirmation.drafts.any { (id, reviewed) ->
-                reviewed.provider == MailDraftProvider.GMAIL &&
-                    index
-                        ?.memberOf(id)
-                        .canWriteBatchMember(
-                            batchRowReview(batchId, id),
-                            Write.Send,
-                            expected = reviewed,
-                        )
+        if (dialog !is MailBatchDialog.Confirmation || dialog !== current.dialog) return
+        if (dialog.drafts != current.currentSelection(batchId)) return
+
+        // From here on the confirmed scope is fixed. Writes recheck each reviewed draft.
+        val confirmationIds = dialog.ids
+        val reviewedSnapshot = dialog.drafts.toMap()
+        val checkGmail =
+            dialog.action == Write.Send &&
+                reviewedSnapshot.values.any { it.provider == MailDraftProvider.GMAIL }
+        if (!checkGmail) {
+            updateExistingBatchReview(batchId) { it.copy(dialog = null) }
+            when (dialog.action) {
+                Write.Send -> sendBatch(batchId, confirmationIds, reviewedSnapshot)
+                Write.Delete -> discardBatch(batchId, confirmationIds, reviewedSnapshot)
             }
-        if (!hasEligibleGmail) {
-            updateExistingBatchReview(batchId) { it.copy(confirmation = null) }
-            sendBatch(batchId, confirmationIds, reviewedSnapshot)
             return
         }
         val generation = batchReviewGeneration(batchId)
@@ -728,7 +754,7 @@ class MailDraftModel(
                 currentCoroutineContext().ensureActive()
                 if (batchReviewGeneration(batchId) != generation) return@launch
                 updateExistingBatchReview(batchId) {
-                    it.copy(confirmation = null, checkingGmailReview = false)
+                    it.copy(dialog = null, checkingGmailReview = false)
                 }
                 sendBatch(batchId, confirmationIds, reviewedSnapshot, reviewedGmail)
             } catch (error: ApiFailure) {
@@ -737,7 +763,7 @@ class MailDraftModel(
                 if (batchReviewGeneration(batchId) != generation) return@launch
                 updateExistingBatchReview(batchId) {
                     it.copy(
-                        confirmation = null,
+                        dialog = null,
                         checkingGmailReview = false,
                         gmailReviewCheckFailed = true,
                     )
@@ -751,15 +777,6 @@ class MailDraftModel(
                 releaseUnpinnedAfterBatchSendCheck(batchId, confirmationIds)
             }
         }
-    }
-
-    internal fun confirmAndDiscardBatch(batchId: String) {
-        val confirmation = mutableBatchReviews.value[batchId]?.confirmation ?: return
-        if (confirmation.action != Write.Delete) return
-        val confirmationIds = confirmation.drafts.map { it.first }
-        val reviewedSnapshot = confirmation.drafts.toMap()
-        updateExistingBatchReview(batchId) { it.copy(confirmation = null) }
-        discardBatch(batchId, confirmationIds, reviewedSnapshot)
     }
 
     fun closeBatchReview(batchId: String) {
@@ -776,7 +793,7 @@ class MailDraftModel(
             mutableBatchMemberReviews.update { if (batchId in it) it - batchId else it }
         }
         clearBatchActionResult(batchId)
-        val pinnedIds = previous?.confirmation?.drafts?.map { it.first }.orEmpty()
+        val pinnedIds = previous?.dialog?.ids.orEmpty()
         releaseUnpinnedAfterBatchSendCheck(batchId, pinnedIds)
     }
 
@@ -807,18 +824,18 @@ class MailDraftModel(
     }
 
     private fun removeDraftFromBatchSelections(id: String, summaryBatchId: String?) {
-        // The reporting batch keeps its disabled dialog until the review stream responds.
-        // Other panels can outlive the draft and must drop their confirmation snapshots.
         mutableBatchReviews.update { reviews ->
             reviews.mapValues { (batchId, review) ->
+                val dialog = review.dialog
                 val dismiss =
-                    batchId != summaryBatchId &&
-                        review.confirmation?.drafts?.any { it.first == id } == true
+                    dialog != null &&
+                        id in dialog.ids &&
+                        !(batchId == summaryBatchId && dialog is MailBatchDialog.Unavailable)
                 if (!dismiss && id !in review.selectedIds) review
                 else
                     review.copy(
                         selectedIds = review.selectedIds - id,
-                        confirmation = review.confirmation.takeUnless { dismiss },
+                        dialog = dialog.takeUnless { dismiss },
                     )
             }
         }
@@ -914,8 +931,7 @@ class MailDraftModel(
 
     private fun isPinnedByBatchSendCheck(draftId: String): Boolean =
         mutableBatchReviews.value.values.any { review ->
-            review.checkingGmailReview &&
-                review.confirmation?.drafts?.any { it.first == draftId } == true
+            review.checkingGmailReview && draftId in review.dialog?.ids.orEmpty()
         }
 
     private fun releaseUnpinnedAfterBatchSendCheck(batchId: String, draftIds: List<String>) {
@@ -972,16 +988,20 @@ class MailDraftModel(
         retained: Set<String>,
         index: BatchMemberIndex?,
     ): BatchReviewState {
-        // Only an explicitly unavailable row keeps a disabled dialog while its stream is
-        // pending. Otherwise a later detail or stream item could revive a deselected draft.
-        val pending = confirmation?.takeUnless { dialog ->
-            !checkingGmailReview &&
-                dialog.drafts.any { (id, _) ->
-                    id !in retained && index?.memberOf(id)?.isAvailable != false
-                }
-        }
-        if (retained == selectedIds && pending === confirmation) return this
-        return copy(selectedIds = retained, confirmation = pending)
+        val pending =
+            when {
+                dialog == null -> null
+                !checkingGmailReview &&
+                    dialog.ids.any {
+                        it !in retained && index?.memberOf(it)?.isAvailable != false
+                    } -> null
+                dialog is MailBatchDialog.Confirmation &&
+                    dialog.ids.any { index?.memberOf(it)?.isAvailable == false } ->
+                    MailBatchDialog.Unavailable(dialog)
+                else -> dialog
+            }
+        if (retained == selectedIds && pending === dialog) return this
+        return copy(selectedIds = retained, dialog = pending)
     }
 
     private fun pruneBatchReviewSelectionsForDraft(draftId: String) {
@@ -1191,7 +1211,7 @@ class MailDraftModel(
         clearBatchMemberReviews(id, unavailable)
         batchEntries.update { it + (id to BatchEntry(failed = true, unavailable = unavailable)) }
         batchIndexes.remove(id)
-        updateExistingBatchReview(id) { it.copy(selectedIds = emptySet(), confirmation = null) }
+        updateExistingBatchReview(id) { it.copy(selectedIds = emptySet(), dialog = null) }
         if (unavailable) {
             reviewedSend.close(batchId = id)
             // Keep canonical misses after an inline review leaves composition.
@@ -1260,7 +1280,7 @@ class MailDraftModel(
             }
         if (id in reviewingBatches) {
             updateBatchReview(id) { review ->
-                // Retire a disabled dialog before publishing a recovered member.
+                // Redact a missing member or retire its notice before publishing the summary.
                 val current = review.withPrunedSelection(review.selectedIds, index)
                 if (current.openedBatch) current else current.copy(openedBatch = true)
             }

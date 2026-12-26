@@ -137,10 +137,13 @@ class MailRefreshConcurrencyTest {
 
                 val affected = model.batchReviews.value.getValue(mailBatchId)
                 assertEquals(setOf(secondMailId), affected.selectedIds)
-                assertNull(affected.confirmation)
+                assertNull(affected.dialog)
                 val unaffected = model.batchReviews.value.getValue(other)
                 assertEquals(setOf(secondMailId), unaffected.selectedIds)
-                assertEquals(listOf(second), unaffected.confirmation?.drafts)
+                assertEquals(
+                    listOf(second),
+                    (unaffected.dialog as MailBatchDialog.Confirmation).drafts,
+                )
 
                 fixture.readFailure = null
                 refreshIdle(firstMailId)
@@ -148,7 +151,7 @@ class MailRefreshConcurrencyTest {
                 assertTrue(rows.getValue(firstMailId).canSend)
                 val recovered = model.batchReviews.value.getValue(mailBatchId)
                 assertEquals(setOf(secondMailId), recovered.selectedIds)
-                assertNull(recovered.confirmation)
+                assertNull(recovered.dialog)
             }
         }
     }
@@ -243,7 +246,7 @@ class MailRefreshConcurrencyTest {
         assertNull(entryOf(firstMailId).draft)
         assertNull(model.draftReviews.value[firstMailId])
         val retained = model.batchReviews.value.getValue(mailBatchId)
-        assertNull(retained.confirmation)
+        assertNull(retained.dialog)
         assertEquals(setOf(secondMailId), retained.selectedIds)
         val rows = model.batchMemberReviews.value.getValue(mailBatchId)
         assertNull(rows.getValue(firstMailId).summary)
@@ -267,7 +270,7 @@ class MailRefreshConcurrencyTest {
         val rows = model.batchMemberReviews.value.getValue(mailBatchId)
         assertTrue(rows.getValue(firstMailId).canSend)
         assertEquals(setOf(secondMailId), recovered.selectedIds)
-        assertNull(recovered.confirmation)
+        assertNull(recovered.dialog)
     }
 
     @Test
@@ -293,11 +296,50 @@ class MailRefreshConcurrencyTest {
                         assertTrue(rows.getValue(firstMailId).failed)
                         val review = model.batchReviews.value.getValue(mailBatchId)
                         assertEquals(setOf(secondMailId), review.selectedIds)
-                        assertNull(review.confirmation)
+                        assertNull(review.dialog)
                     }
 
                     assertRecoveryRequiresReselection()
                 }
+            }
+        }
+    }
+
+    @Test
+    fun staleFooterClickCannotReopenAConfirmationForADeselectedRow() {
+        for (action in MailDraftModel.Write.entries) {
+            mailTest {
+                fixture[firstMailId] = outlookDraft("First")
+                fixture[secondMailId] = outlookDraft("Second")
+                activateWithBatch(firstMailId, reviewingBatch = true)
+                val ids = listOf(firstMailId, secondMailId)
+                model.toggleBatchSelectAll(mailBatchId, ids, selectAll = true)
+                val displayed = ids.map { it to fixture[it].toReviewDraft() }
+                fixture.reviewStreamHandler = {
+                    flow {
+                        emit(MailReviewItem(firstMailId, draft = null, failed = true))
+                        emit(MailReviewItem(secondMailId, fixture[secondMailId].toReviewDraft()))
+                    }
+                }
+                withHeldRead({ fixture.emitDraftChange(firstMailId) }) {
+                    assertEquals(
+                        setOf(secondMailId),
+                        model.batchReviews.value[mailBatchId]?.selectedIds,
+                    )
+                    // The footer click was captured before the row failed.
+                    model.openBatchConfirmation(mailBatchId, action, displayed)
+                    assertNull(model.batchReviews.value[mailBatchId]?.dialog)
+                }
+                assertRecoveryRequiresReselection()
+                model.openBatchConfirmation(mailBatchId, action, displayed)
+                assertNull(model.batchReviews.value[mailBatchId]?.dialog)
+
+                model.openBatchConfirmation(mailBatchId, action, displayed.drop(1))
+                idle { confirmBatchDialog() }
+                val writes =
+                    if (action == MailDraftModel.Write.Send) fixture.batchSends.flatten()
+                    else fixture.deletes
+                assertEquals(listOf(secondMailId), writes)
             }
         }
     }
@@ -317,7 +359,7 @@ class MailRefreshConcurrencyTest {
                     step { fixture.emitDraftChange(firstMailId) }
                     val interrupted = model.batchReviews.value.getValue(mailBatchId)
                     assertEquals(setOf(secondMailId), interrupted.selectedIds)
-                    assertNotNull(interrupted.confirmation)
+                    assertTrue(interrupted.dialog is MailBatchDialog.Unavailable)
                     step { model.pauseBatch(mailBatchId) }
                 } finally {
                     release.complete(Unit)
@@ -469,7 +511,7 @@ class MailRefreshConcurrencyTest {
                     assertNull(model.batchMemberReviews.value[mailBatchId])
                     val review = model.batchReviews.value.getValue(mailBatchId)
                     assertTrue(review.selectedIds.isEmpty())
-                    assertNull(review.confirmation)
+                    assertNull(review.dialog)
                     assertEquals(2, model.batchMemberReviews.value.getValue(other).size)
                     assertEquals(setOf(firstMailId), model.batchReviews.value[other]?.selectedIds)
                 }
