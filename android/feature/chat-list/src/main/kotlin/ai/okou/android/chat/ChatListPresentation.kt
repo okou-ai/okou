@@ -85,6 +85,35 @@ internal fun ChatListGroup.pinnedTailIndex(hasProvisional: Boolean = false): Int
 internal fun ChatListGroup.pinNeighbor(index: Int, step: Int): ConfirmedChat? =
     threads.getOrNull(index + step)?.takeIf { it.pinnedAt != null }
 
+/** Indexes groups by [ChatListGroup.projectId], preserving the first group per key. */
+internal fun List<ChatListGroup>.groupsByProjectId(): Map<String?, ChatListGroup> {
+    return buildMap(size) {
+        for (group in this@groupsByProjectId) {
+            putIfAbsent(group.projectId, group)
+        }
+    }
+}
+
+/**
+ * Resolves [thread]'s index in this live action group for [ChatListUiState.rowActions].
+ *
+ * Ordinary rows never read the index. During swipe exits [displayedGroup] only retains exiting rows
+ * omitted from this group, so any surviving pinned row sits at or before [displayedIndex].
+ */
+internal fun ChatListGroup?.actionRowIndex(
+    displayedGroup: ChatListGroup,
+    thread: ConfirmedChat,
+    displayedIndex: Int,
+): Int {
+    if (this == null || thread.pinnedAt == null) return -1
+    if (this === displayedGroup) return displayedIndex
+    if (threads.getOrNull(displayedIndex) == thread) return displayedIndex
+    for (index in minOf(displayedIndex - 1, threads.lastIndex) downTo 0) {
+        if (threads[index] == thread) return index
+    }
+    return -1
+}
+
 /** Hidden and archived pins retain their canonical place within the group. */
 internal fun ChatListGroup.rankScope(state: ChatListUiState): List<ConfirmedChat> =
     state.threads.filter { it.projectId == projectId }
