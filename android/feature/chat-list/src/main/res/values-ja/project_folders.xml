@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="composer_use_project">このプロジェクトを使用</string>
+    <string name="composer_create_on_first_send">最初のメッセージを送信するとプロジェクトが作成されます。</string>
     <string name="project_folder">パソコンのフォルダ</string>
     <string name="project_folder_optional">任意</string>
     <string name="project_folder_choose_computer">パソコンを選択</string>

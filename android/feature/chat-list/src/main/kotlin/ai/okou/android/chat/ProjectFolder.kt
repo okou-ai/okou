@@ -8,20 +8,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-data class ProjectFolder(
-    val connectionId: String,
-    val path: String,
-    val home: String,
-    val computerName: String,
-) {
-    val displayPath: String
-        get() =
-            when {
-                path == home -> "~"
-                path.startsWith("$home/") -> "~" + path.removePrefix(home)
-                else -> path
-            }
-}
+internal val ProjectFolder.displayPath: String
+    get() =
+        when {
+            path == home -> "~"
+            path.startsWith("$home/") -> "~" + path.removePrefix(home)
+            else -> path
+        }
 
 data class ProjectComputer(
     val connectionId: String,

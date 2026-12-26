@@ -1680,6 +1680,7 @@ private fun WorkspaceConversationBottomBar(
                         rememberWorkspaceComposerDestination(
                             targetKey = composerTarget.key,
                             projects = models.projectsState,
+                            computers = { projectComputers(models.computers) },
                         )
                     } else null
                 ChatComposerField(

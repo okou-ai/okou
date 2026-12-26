@@ -6,7 +6,6 @@ import ai.okou.android.chat.ComposerTarget as Target
 import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.feature.composer.R as ComposerR
 import ai.okou.android.share.IncomingShare
-import androidx.activity.ComponentDialog
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
@@ -20,7 +19,6 @@ import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.*
-import org.robolectric.shadows.ShadowDialog
 
 private const val SecondProject = "44444444-4444-4444-8444-555555555555"
 private const val LongProjectName =
@@ -64,7 +62,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         get() = text("Use this name")
 
     private val projectNameInput
-        get() = node(hasSetTextAction() and hasAnyAncestor(isDialog()))
+        get() = desc("Project name")
 
     private fun startComposer(open: (() -> Unit)? = { text("New Message").performClick() }) {
         app.contextGate.countDown()
@@ -128,9 +126,9 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
     private fun projectNameText() =
         projectNameInput.fetchSemanticsNode().config[SemanticsProperties.EditableText].text
 
-    private fun dismissLatestDialog() {
-        val dialog = onIdle { ShadowDialog.getLatestDialog() as ComponentDialog }
-        onIdle { dialog.onBackPressedDispatcher.onBackPressed() }
+    private fun discardProjectEdits() {
+        text("Cancel").clickAndExpect { text("Discard").assertIsDisplayed() }
+        text("Discard").clickAndExpect { projectNameInput.assertDoesNotExist() }
     }
 
     private fun chatListRow(text: String) = node(hasText(text) and inTag("chat_list"))
@@ -237,8 +235,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         projectNameInput.assertTextContains(rawName)
         assertEquals(selection, projectNameInput.selectionRange())
         text(lengthError).assertIsDisplayed()
-        dismissLatestDialog()
-        projectNameInput.assertDoesNotExist()
+        discardProjectEdits()
         assertDestination(null)
         openNewProjectEditor()
         assertEquals("", projectNameText())
@@ -254,8 +251,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         projectNameInput.performTextReplacement("Interviews draft")
         recreate()
         projectNameInput.assertTextContains("Interviews draft")
-        dismissLatestDialog()
-        projectNameInput.assertDoesNotExist()
+        discardProjectEdits()
         assertDestination("Interviews")
         openNewProjectEditor()
         assertEquals("Interviews", projectNameText())
@@ -312,8 +308,9 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         )
         send.clickAndExpect { awaitConversation { app.fixture.inputs.size == 1 } }
         hint.assertDoesNotExist()
-        val actual = (app.fixture.inputs.values.single()["destination"] as JsonObject).str("name")
-        assertEquals("Interviews", actual)
+        val actual = app.fixture.inputs.values.single()["destination"] as JsonObject
+        assertEquals("Interviews", actual.str("name"))
+        assertFalse("connectionId" in actual || "path" in actual)
         assertTrue(
             app.fixture.requests.none {
                 it.method == "POST" && it.requestUrl?.encodedPath == "/api/chat-threads"

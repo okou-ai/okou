@@ -491,6 +491,7 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
     @Test
     fun composerDestinationPanelRoundTripsThroughParcelAndDropsOversizedInput() {
         val raw = "  " + "x".repeat(ProjectNameLimit + 1) + "  "
+        val folder = ProjectFolder("computer", "/home/设计 + notes", "/home", "Laptop")
         withParcel({ rememberComposerDestinationPanel("new:") }) {
             mutate { it.value = ComposerDestinationPanel.Picker }
             restore { panel ->
@@ -500,12 +501,17 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                         restoreFocus = false,
                         initialName = raw,
                         initialSelection = TextRange(2, 6),
+                        initialFolder = folder,
+                        initiallyRevoked = true,
                     )
                 editor.field.submitProjectName()
                 panel.value = ComposerDestinationPanel.NewProject(editor)
             }
             restore { panel ->
-                val f = (panel.value as ComposerDestinationPanel.NewProject).editor.field
+                val editor = (panel.value as ComposerDestinationPanel.NewProject).editor
+                assertEquals(folder, editor.folder)
+                assertTrue(editor.revoked)
+                val f = editor.field
                 assertEquals(raw, f.input.text.toString())
                 assertEquals(raw.trim(), f.overlongSubmission)
                 assertEquals(TextRange(2, 6), f.input.selection)

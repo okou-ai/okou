@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="composer_use_project">इस प्रोजेक्ट का उपयोग करें</string>
+    <string name="composer_create_on_first_send">आपका पहला संदेश भेजते ही प्रोजेक्ट बन जाएगा।</string>
     <string name="project_folder">कंप्यूटर का फ़ोल्डर</string>
     <string name="project_folder_optional">वैकल्पिक</string>
     <string name="project_folder_choose_computer">कंप्यूटर चुनें</string>

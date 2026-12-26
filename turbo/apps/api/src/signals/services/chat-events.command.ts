@@ -42,7 +42,7 @@ import {
 import { chatEventCommandResultSchema } from "./chat-event-append.service";
 import {
   projectDestinationUnavailable,
-  projectFirstInputPublication,
+  projectFirstInputPublication$,
 } from "./project-first-input.service";
 import type { EnqueuedChatInputFacts } from "./chat-run-preparation-facts";
 import {
@@ -263,7 +263,7 @@ interface NormalSendRequest {
 }
 type NormalSendArgs = NormalSendRequest;
 type ProjectFirstInputPublication = Awaited<
-  ReturnType<ReturnType<typeof projectFirstInputPublication>["read"]>
+  ReturnType<(typeof projectFirstInputPublication$)["write"]>
 >;
 type ProjectFirstInputFailure =
   ProjectFirstInputPublication["failures"][number]["response"];
@@ -1931,7 +1931,7 @@ function publishedNormalSendLease(args: {
 
 const appendNormalSendInput$ = command(
   async (
-    { get, set },
+    { set },
     args: NormalSendArgs,
     plan: {
       readonly input: NormalInputPlan;
@@ -1953,8 +1953,12 @@ const appendNormalSendInput$ = command(
     const destination = args.firstInputDestination;
     const project =
       destination &&
-      (await get(
-        projectFirstInputPublication(args, destination, input.thread.threadId),
+      (await set(
+        projectFirstInputPublication$,
+        args,
+        destination,
+        input.thread.threadId,
+        signal,
       ));
     signal.throwIfAborted();
     const foldEnvironment =

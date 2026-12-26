@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="composer_use_project">使用此项目</string>
+    <string name="composer_create_on_first_send">发送第一条消息时才会创建项目。</string>
     <string name="project_folder">电脑文件夹</string>
     <string name="project_folder_optional">可选</string>
     <string name="project_folder_choose_computer">选择电脑</string>

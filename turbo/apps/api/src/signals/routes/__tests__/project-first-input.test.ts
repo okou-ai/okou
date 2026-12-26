@@ -25,6 +25,7 @@ import {
   okouTokenFromExecution,
 } from "./helpers/chat-events-fixture";
 import type { ApiTestUser } from "./helpers/api-bdd";
+import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
 import { createAuthOrgBddApi } from "./helpers/api-bdd-auth-org";
 import {
   installS3Fixture,
@@ -252,6 +253,95 @@ test(
     });
   },
 );
+
+test("the first run can discover the chosen project folder and only the original binding replays", async () => {
+  const owner = await publicChatActor(context);
+  const { actor } = owner;
+  const computers = createComputerUseBddApi(context);
+  const host = await computers.startComputerUseHost(actor);
+  const project = {
+    kind: "new_project" as const,
+    projectId: operation(),
+    name: "Design",
+  };
+  const folder = {
+    connectionId: host.hostId,
+    path: "/Users/alex/Design + 设计",
+  };
+  const request = submission({ ...project, ...folder });
+  const first = await owner.run(() => {
+    return accept(firstInput(actor, request), [201]);
+  });
+  const runs = createRunsApi(context);
+  const execution = await owner.run(() => {
+    return runs.nextReceivedExecution(owner.runnerGroup);
+  });
+  owner.rememberExecution(execution.runId, execution.sandboxToken);
+  expect(execution.prompt).toContain(
+    `okou project get ${project.projectId} --json`,
+  );
+  const saved = await accept(
+    projectClient().get({
+      headers: sessionHeaders(actor),
+      params: { id: project.projectId },
+    }),
+    [200],
+  );
+  expect(saved.body).toMatchObject(folder);
+  const replay = await accept(firstInput(actor, request), [201]);
+  expect(replay.body.threadId).toBe(first.body.threadId);
+  for (const destination of [
+    project,
+    { ...project, ...folder, path: "/Users/alex/Other" },
+  ]) {
+    await accept(firstInput(actor, { ...request, destination }), [409]);
+  }
+  await expect(projectEvents(actor)).resolves.toMatchObject([
+    { projectId: project.projectId, ...folder },
+  ]);
+});
+
+test("a malformed binding or inaccessible computer leaves the first input unsubmitted", async () => {
+  const actor = bdd.user();
+  const priorThreads = await threadCreationEvents(actor);
+  const host = await createComputerUseBddApi(context).startComputerUseHost(
+    bdd.user({ orgId: actor.orgId }),
+  );
+  const project = {
+    kind: "new_project" as const,
+    projectId: operation(),
+    name: "Private",
+  };
+  const request = submission(project);
+  const connectionId = host.hostId;
+  const path = "/private";
+  for (const binding of [
+    { connectionId },
+    { path },
+    { connectionId, path: "bad\npath" },
+  ]) {
+    await accept(
+      firstInput(actor, {
+        ...request,
+        destination: { ...project, ...binding },
+      }),
+      [400],
+    );
+  }
+  const denied = await accept(
+    firstInput(actor, {
+      ...request,
+      destination: { ...project, connectionId, path },
+    }),
+    [404],
+  );
+  expect(denied.body.error.code).toBe("PROJECT_DESTINATION_UNAVAILABLE");
+  await expect(projectEvents(actor)).resolves.toStrictEqual([]);
+  await expect(threadCreationEvents(actor)).resolves.toStrictEqual(
+    priorThreads,
+  );
+  await chat.requestReadThread(actor, request.clientThreadId, [404]);
+});
 
 test("pf-295 publishes one named Project and one attachment-bearing first message during concurrent replay", async () => {
   const actor = bdd.user();
@@ -486,11 +576,15 @@ async function priorProjectPublication() {
 
 test("pf-298 rolls back a duplicate message or lifecycle ID and accepts the corrected first input", async () => {
   const { actor, existing, previous } = await priorProjectPublication();
+  const host =
+    await createComputerUseBddApi(context).startComputerUseHost(actor);
   const projectId = operation();
   const corrected = submission({
     kind: "new_project",
     projectId,
     name: "Recovered research",
+    connectionId: host.hostId,
+    path: "/research",
   });
   const conflicts = [
     { ...corrected, clientEventId: previous.clientEventId },

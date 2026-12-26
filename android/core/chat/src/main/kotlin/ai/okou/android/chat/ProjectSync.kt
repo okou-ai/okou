@@ -19,6 +19,15 @@ import kotlinx.serialization.Transient
 
 const val ProjectNameLimit = 120
 
+/** Confirmed remote directory. Only the connection and absolute path go to the API. */
+@Serializable
+data class ProjectFolder(
+    val connectionId: String,
+    val path: String,
+    val home: String,
+    val computerName: String,
+)
+
 fun newProjectOperationId(wallMillis: Long): String {
     val random = UUID.randomUUID()
     // The Project API uses the UUIDv7 timestamp to bound receipt retries.

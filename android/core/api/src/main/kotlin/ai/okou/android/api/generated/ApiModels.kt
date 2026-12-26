@@ -6208,6 +6208,8 @@ data class SendRequestVariant4DestinationVariant3(
     val `kind`: SendRequestVariant4DestinationVariant3Kind,
     val `projectId`: String,
     val `name`: String,
+    val `connectionId`: String? = null,
+    val `path`: String? = null,
 ) : SendRequestVariant4Destination
 
 object SendRequestVariant4DestinationSerializer : KSerializer<SendRequestVariant4Destination> {

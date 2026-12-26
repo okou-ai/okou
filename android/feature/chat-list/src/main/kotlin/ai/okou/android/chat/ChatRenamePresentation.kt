@@ -110,13 +110,17 @@ class ProjectCreationEditor(
     initialName: String = "",
     val fromThreadId: String? = null,
     initialSelection: TextRange = TextRange(initialName.length),
+    initialFolder: ProjectFolder? = null,
+    initiallyRevoked: Boolean = false,
 ) {
     val field = WorkspaceNameField(initialName, initialSelection)
-    internal var folder by mutableStateOf<ProjectFolder?>(null)
+    var folder by mutableStateOf(initialFolder)
         private set
 
     internal var browser by mutableStateOf<ProjectFolderBrowser?>(null)
-    internal var revoked by mutableStateOf(false)
+    var revoked by mutableStateOf(initiallyRevoked)
+        internal set
+
     val needsComputers: Boolean
         get() = browser != null || folder != null
 

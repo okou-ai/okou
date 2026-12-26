@@ -7,6 +7,8 @@ import { orgReadRoutes } from "../org-read";
 import { purchaseUsagePacks } from "./helpers/public-usage-pack-checkout";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { projectRoutes } from "../projects";
+import { chatEventsRoutes } from "../chat-events";
+import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import { v7 } from "uuid";
 import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
 import { auditEventsRoutes } from "../audit-events";
@@ -2808,6 +2810,33 @@ describe("Native Computer Use session authentication", () => {
       connectionId,
       path: "/dev",
     });
+    const chats = setupApp({ context, routes: chatEventsRoutes })(
+      chatEventsContract,
+    );
+    const send = () => {
+      return chats.send({
+        headers: sessionHeaders,
+        body: {
+          clientThreadId: v7({ msecs: nowDate().getTime() }),
+          clientEventId: randomUUID(),
+          chatThreadEventId: randomUUID(),
+          destination: {
+            kind: "new_project",
+            projectId: v7({ msecs: nowDate().getTime() }),
+            name: "Shared folder",
+            connectionId,
+            path: "/shared",
+          },
+          prompt: "Read notes",
+          hasTextContent: true,
+          userMessage: {
+            version: 1,
+            parts: [{ type: "text", text: "Read notes" }],
+          },
+        },
+      });
+    };
+    await accept(send(), [201]);
     signInDesktop(owner);
     await accept(
       devices.setSharing({
@@ -2819,6 +2848,8 @@ describe("Native Computer Use session authentication", () => {
     );
     signInDesktop(recipient);
     await accept(bind("/another"), [404]);
+    const denied = await accept(send(), [404]);
+    expect(denied.body.error.code).toBe("PROJECT_DESTINATION_UNAVAILABLE");
   });
 
   it("keeps approved exec available when a standalone Mac cannot serve Chrome profiles", async () => {

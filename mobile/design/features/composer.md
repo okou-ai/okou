@@ -378,14 +378,22 @@ deletion behavior.
   `Send to <Pending name>` (`folder-plus`) with trailing chevron.
   - Tapping opens the shared single-choice panel titled `Send to` (`Outside
     projects`, `New project`, then active Projects in order). `New project`
-    opens the shared name editor (`Project name` / `Use this name`, trimmed
-    `<= 120` characters, bounded at `256` UTF-16 code units while editing)
-    stored in the draft until first send.
+    opens the [Inbox project form](inbox.md#project-management) with the same optional
+    computer folder picker. Keep the name bounded at `256` UTF-16 code units
+    during editing and require 1–120 after trimming. Show
+    `The project will be created when you send your first message.`
+    Confirm with `Use this name` or, with a folder, `Use this project`.
+    Save the selection with the local draft. Reopening restores both fields,
+    and cancelling edits preserves the previous target. No project is
+    created before Send.
   - On Send, freeze the target and dismiss the chip (`200ms` accelerating fade
     + `8dp` downward tuck + `1.0 → 0.94` scale around bottom-start,
     RTL-mirrored, dropping interaction immediately; reversing over `200ms`
     decelerating on definitive rejection; immediate at reduced motion). Pending
-    Projects create Project, chat, and first message as one submission. If the
+    Projects create the Project with its optional folder, chat, and first
+    message as one submission. Reuse the original binding for retries. On
+    lost computer access, retain the name, hide the path and require a new
+    choice or clearing the folder before resubmitting. If the
     selected Project becomes unavailable, disable `Send` until the user selects
     another target.
 - **iOS:** Shows a dismissible Project banner (`folder` icon + project name +

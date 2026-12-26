@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="composer_use_project">이 프로젝트 사용</string>
+    <string name="composer_create_on_first_send">첫 메시지를 보낼 때 프로젝트가 생성됩니다.</string>
     <string name="project_folder">컴퓨터 폴더</string>
     <string name="project_folder_optional">선택 사항</string>
     <string name="project_folder_choose_computer">컴퓨터 선택</string>

@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="composer_use_project">使用此專案</string>
+    <string name="composer_create_on_first_send">傳送第一則訊息時才會建立專案。</string>
     <string name="project_folder">電腦檔案夾</string>
     <string name="project_folder_optional">選填</string>
     <string name="project_folder_choose_computer">選擇電腦</string>

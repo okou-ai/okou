@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="composer_use_project">Gunakan proyek ini</string>
+    <string name="composer_create_on_first_send">Proyek akan dibuat saat Anda mengirim pesan pertama.</string>
     <string name="project_folder">Folder komputer</string>
     <string name="project_folder_optional">Opsional</string>
     <string name="project_folder_choose_computer">Pilih komputer</string>

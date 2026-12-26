@@ -1041,7 +1041,21 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
                 entries =
                     mapOf(
                         existing.key to Entry("saved existing"),
-                        "new:$CHAT_PROJECT" to Entry("项目 draft"),
+                        "new:$CHAT_PROJECT" to
+                            Entry(
+                                "项目 draft",
+                                sendDestination =
+                                    DraftSendDestination(
+                                        projectName = "设计",
+                                        folder =
+                                            ProjectFolder(
+                                                "studio",
+                                                "/home/设计 + notes",
+                                                "/home",
+                                                "Studio",
+                                            ),
+                                    ),
+                            ),
                     ),
             )
         withJournalStore { store -> runStep { store.persist(identity, journal) } }
@@ -2235,9 +2249,14 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
             service.drafts[workspaceDraft] = plainDraftDocument("first prompt")
             var model = openModel(create, projectTarget)
             service.firstWrite = { throw networkError("lost first input response") }
-            sendToNewProject(model, projectTarget, "first prompt", "Interview notes")
+            val folder = ProjectFolder(CHAT_PROJECT, "/home/采访 + notes", "/home", "Studio")
+            val selected = DraftSendDestination(projectName = "Interview notes", folder = folder)
+            editAndSend(model, projectTarget, "first prompt", selected)
             val request = service.firstInputs.single()
-            assertEquals("Interview notes", (request.destination as NewProjectDest).name)
+            val destination = request.destination as NewProjectDest
+            assertEquals("Interview notes", destination.name)
+            assertEquals(folder.connectionId, destination.connectionId)
+            assertEquals(folder.path, destination.path)
             service.firstWrite = { AcceptedInput(it.clientThreadId) }
             model = openModel(create, projectTarget, replace = true)
             assertEquals(listOf(request, request), service.firstInputs)
@@ -2424,6 +2443,27 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
             assertTrue(model.canSend(projectTarget))
         }
     }
+
+    @Test
+    fun losingFolderAccessKeepsTheDraftUntilTheMemberClearsOrReplacesTheFolder() =
+        checkOpened(homeTarget) { service, _, model ->
+            val folder = ProjectFolder(CHAT_PROJECT, "/home/notes", "/home", "Studio")
+            val selected = DraftSendDestination(projectName = "Interview notes", folder = folder)
+            val accept = service.firstWrite
+            service.firstWrite = { throw httpError(404, "PROJECT_DESTINATION_UNAVAILABLE") }
+            editAndSend(model, homeTarget, "Keep this draft", selected)
+            assertEquals(selected, model.entry(homeTarget).sendDestination)
+            assertFalse(model.canSend(homeTarget))
+            assertEquals("Keep this draft", model.entry(homeTarget).text)
+            service.firstWrite = accept
+            model.selectDestination(homeTarget, selected.copy(folder = null))
+            assertTrue(model.canSend(homeTarget))
+            runStep { model.send(homeTarget) }
+            val retried = service.firstInputs.last().destination as NewProjectDest
+            assertNull(retried.path)
+            assertNull(retried.connectionId)
+            assertEquals("Interview notes", retried.name)
+        }
 
     @Test
     fun projectOrderConflictRetriesTheSameFirstInputAfterCheckingItsStatus() =

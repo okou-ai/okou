@@ -11,7 +11,6 @@ import ai.okou.android.normalizedRenameName
 import ai.okou.android.restoreFocusIfKeyboard
 import androidx.annotation.StringRes
 import androidx.compose.foundation.text.input.InputTransformation
-import androidx.compose.foundation.text.input.maxLengthReject
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
@@ -20,11 +19,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-
-const val ComposerProjectNameInputLimit = 256
-
-private val ComposerProjectNameInput =
-    InputTransformation.maxLengthReject(ComposerProjectNameInputLimit)
 
 internal enum class RenameStatus {
     Editing,
@@ -189,36 +183,6 @@ internal fun RenameProjectDialog(
         confirmPending = saving,
     ) {
         form.body()
-    }
-}
-
-/** Names a new project for the first-send destination without creating it immediately. */
-@Composable
-fun CreateProjectNameDialog(
-    editor: ProjectCreationEditor,
-    create: (String) -> Unit,
-    dismiss: () -> Unit,
-) {
-    val field = editor.field
-    val submit: () -> Unit = { field.submitProjectName()?.let(create) }
-    OkouConfirmationDialog(
-        title = stringResource(R.string.chat_project_create),
-        confirm = stringResource(R.string.composer_use_project_name),
-        onDismiss = dismiss,
-        onConfirm = submit,
-        confirmEnabled = field.input.text.isNotBlank(),
-    ) {
-        WorkspaceNameFormBody(
-            field,
-            stringResource(R.string.chat_project_name),
-            readOnly = false,
-            validation = projectNameError(field),
-            projectName = true,
-            notice = null,
-            noticeIsError = false,
-            submit = submit,
-            inputTransformation = ComposerProjectNameInput,
-        )
     }
 }
 

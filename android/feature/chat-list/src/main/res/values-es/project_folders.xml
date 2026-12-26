@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="composer_use_project">Usar este proyecto</string>
+    <string name="composer_create_on_first_send">El proyecto se creará cuando envíes tu primer mensaje.</string>
     <string name="project_folder">Carpeta del ordenador</string>
     <string name="project_folder_optional">Opcional</string>
     <string name="project_folder_choose_computer">Elegir ordenador</string>

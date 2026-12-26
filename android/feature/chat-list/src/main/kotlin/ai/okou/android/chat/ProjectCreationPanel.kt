@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.maxLengthReject
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +38,34 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
+const val ComposerProjectNameInputLimit = 256
+
+private val ComposerProjectNameInput =
+    InputTransformation.maxLengthReject(ComposerProjectNameInputLimit)
+
+/** Confirm the draft target. The first send owns the actual project creation. */
+@Composable
+fun ProjectDestinationDialog(
+    editor: ProjectCreationEditor,
+    computers: ProjectComputers?,
+    selectedName: String?,
+    selectedFolder: ProjectFolder?,
+    select: (String, ProjectFolder?) -> Unit,
+    dismiss: () -> Unit,
+) {
+    CreateProjectDialog(
+        editor,
+        phase = null,
+        computers = computers,
+        draftOnly = true,
+        changed =
+            editor.folder != selectedFolder ||
+                editor.field.input.text.toString() != selectedName.orEmpty(),
+        create = { select(it, editor.folder) },
+        dismiss = dismiss,
+    )
+}
+
 @Composable
 internal fun CreateProjectDialog(
     editor: ProjectCreationEditor,
@@ -43,6 +73,8 @@ internal fun CreateProjectDialog(
     canSubmit: Boolean = true,
     computers: ProjectComputers? = null,
     sourceTitle: String? = null,
+    draftOnly: Boolean = false,
+    changed: Boolean = editor.folder != null || editor.field.input.text.isNotBlank(),
     create: (String) -> Unit,
     dismiss: () -> Unit,
 ) {
@@ -54,9 +86,7 @@ internal fun CreateProjectDialog(
     val denied = missing || editor.revoked
     val busy = phase?.inProgress == true || phase == ProjectCreatePhase.Confirmed
     var discarding by remember(editor) { mutableStateOf(false) }
-    val dirty =
-        phase != ProjectCreatePhase.Unconfirmed &&
-            (folder != null || editor.field.input.text.isNotBlank())
+    val dirty = phase != ProjectCreatePhase.Unconfirmed && changed
     fun allowDismiss(): Boolean {
         if (busy) return false
         if (dirty) discarding = true
@@ -83,6 +113,7 @@ internal fun CreateProjectDialog(
                     denied,
                     computers,
                     sourceTitle,
+                    draftOnly,
                     create,
                     ::close,
                 )
@@ -120,6 +151,7 @@ private fun projectForm(
     denied: Boolean,
     computers: ProjectComputers?,
     sourceTitle: String?,
+    draftOnly: Boolean,
     create: (String) -> Unit,
     dismiss: () -> Unit,
 ): EditorPage {
@@ -128,8 +160,12 @@ private fun projectForm(
     val failed = phase == ProjectCreatePhase.Rejected || phase == ProjectCreatePhase.Unconfirmed
     val idle =
         stringResource(
-            if (editor.fromThreadId != null) R.string.chat_project_create_and_move
-            else UiR.string.okou_action_create,
+            when {
+                draftOnly && editor.folder != null -> R.string.composer_use_project
+                draftOnly -> R.string.composer_use_project_name
+                editor.fromThreadId != null -> R.string.chat_project_create_and_move
+                else -> UiR.string.okou_action_create
+            },
         )
     val creating = stringResource(UiR.string.okou_action_creating)
     val checking = stringResource(UiR.string.chat_project_checking)
@@ -183,7 +219,13 @@ private fun projectForm(
                     confirm = submit,
                     confirmEnabled = confirmEnabled,
                     cancelEnabled = !busy,
-                    confirmLayoutLabels = listOf(idle, creating, checking),
+                    confirmLayoutLabels =
+                        if (draftOnly)
+                            listOf(
+                                stringResource(R.string.composer_use_project_name),
+                                stringResource(R.string.composer_use_project),
+                            )
+                        else listOf(idle, creating, checking),
                     confirmPending = busy,
                 )
             }
@@ -200,6 +242,7 @@ private fun projectForm(
                 notice = null,
                 noticeIsError = false,
                 submit = submit,
+                inputTransformation = if (draftOnly) ComposerProjectNameInput else null,
                 showLabel = true,
                 // Keep the selection and permanent-binding note visible after returning.
                 focusOnOpen = selection == null,
@@ -242,6 +285,8 @@ private fun projectForm(
                 if (denied) FolderProblem(R.string.project_folder_access)
                 else if (selection != null)
                     SettingsSheetDescription(stringResource(R.string.project_folder_permanent))
+                if (draftOnly)
+                    SettingsSheetDescription(stringResource(R.string.composer_create_on_first_send))
             }
         }
     }

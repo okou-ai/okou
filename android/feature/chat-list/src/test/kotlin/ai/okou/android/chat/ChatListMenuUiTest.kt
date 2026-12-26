@@ -553,6 +553,48 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
     }
 
     @Test
+    fun draftProjectConfirmsTheFolderWithoutChangingAnEnteredName() {
+        val editor = ProjectCreationEditor(restoreFocus = false, initialName = "Field notes")
+        val computer =
+            ProjectComputer(
+                "studio",
+                "Studio",
+                false,
+                false,
+                ai.okou.android.core.ui.R.drawable.okou_ic_computer,
+            )
+        val computers =
+            ProjectComputers(listOf(computer), false, false, {}) { _, _ ->
+                FolderRead.Listing("/home/Atlas", "/home", "/home", emptyList(), false)
+            }
+        var selected: Pair<String, ProjectFolder?>? = null
+        compose.setOkouContent {
+            ProjectDestinationDialog(
+                editor,
+                computers,
+                selectedName = null,
+                selectedFolder = null,
+                select = { name, folder -> selected = name to folder },
+                dismiss = {},
+            )
+        }
+        text("Use this name").assertIsEnabled()
+        text("Computer folder").performClick()
+        text("Studio").performClick()
+        text("Select “Atlas”").performClick()
+        text("~/Atlas").assertIsDisplayed()
+        text("The project will be created when you send your first message.").assertExists()
+        onIdle { assertNull(selected) }
+        text("Use this project").performClick()
+        onIdle {
+            assertEquals(
+                "Field notes" to ProjectFolder("studio", "/home/Atlas", "/home", "Studio"),
+                selected,
+            )
+        }
+    }
+
+    @Test
     fun revokedFolderCannotBeSubmittedOrSilentlyDropped() {
         val editor = ProjectCreationEditor(restoreFocus = false, initialName = "Field notes")
         editor.selectFolder(ProjectFolder("host", "/private", "/home", "Studio"))
