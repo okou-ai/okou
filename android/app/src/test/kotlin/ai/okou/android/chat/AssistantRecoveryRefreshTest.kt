@@ -9,6 +9,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import com.sun.management.ThreadMXBean
 import java.lang.management.ManagementFactory
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.*
 import kotlinx.coroutines.*
@@ -528,6 +529,11 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
         runStep { recovery.onChatChanges(ChatChanges(billing = true)) }
         advanceAndRun(1_000)
         recovery.onChatChanges(ChatChanges(runModels = true))
+        // SessionModel refreshes recovery again when the plan card confirms a new tier.
+        val generation = recovery.generation
+        runStep { recovery.refresh() }
+        assertTrue(recovery.generation > generation)
+        assertEquals(initial, recovery.uiState.value)
         advanceAndRun(9_000)
         assertEquals(initial, recovery.uiState.value)
         recovery.onChatChanges(ChatChanges(resync = true))
@@ -1033,4 +1039,40 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
             assertTrue(f.recovery.generation > modelGeneration)
         }
     }
+}
+
+internal class AssistantRecoveryPlanRefreshTest : AssistantRecoveryTestFixture() {
+    @Test
+    fun planChangeDiscardsOlderBillingResponseAndSharesOneTrailingRead() =
+        recoveryTest({ _, remote, _ ->
+            remote.set(RecoveryApi.input(), RecoveryApi.failure(reason = "insufficient_credits"))
+        }) { f ->
+            val recovery = f.recovery
+            val initial = recovery.uiState.value
+            assertEquals(0.0, initial.data?.billing?.credits)
+            val old = CompletableDeferred<Unit>()
+            val fresh = CompletableDeferred<Unit>()
+            val releaseOld = CountDownLatch(1)
+            val releaseFresh = CountDownLatch(1)
+            val requests = AtomicInteger()
+            f.api.interceptCommandPath("/api/billing/status") {
+                val first = requests.incrementAndGet() == 1
+                val credits = if (first) 11 else 42
+                if (first) old.signalAndAwait { releaseOld.await() }
+                else fresh.signalAndAwait { releaseFresh.await() }
+                RecoveryApi.billing
+                    .replace("\"credits\":0", "\"credits\":$credits")
+                    .toJsonResponse()
+            }
+            releaseLatches(releaseOld, releaseFresh) {
+                recovery.onChatChanges(ChatChanges(billing = true))
+                old.await()
+                repeat(2) { recovery.refresh() }
+                releaseOld.signalAndAwait { fresh.await() }
+                assertEquals(initial, recovery.uiState.value)
+            }
+            val updated = recovery.uiState.first { it.data?.billing?.credits == 42.0 }
+            assertEquals(ChatReadPhase.Ready, updated.phase)
+            assertEquals(2, requests.get())
+        }
 }

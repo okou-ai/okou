@@ -207,6 +207,12 @@ class AssistantRecoveryModel(
         if (closed || !authorized()) return
         val selected = selection()
         revision++
+        // A confirmed plan change invalidates earlier composer validations, but a billing
+        // notification may already have started the read for this same selection.
+        if (selected != null && selected == mutable.value.selection && reader.running) {
+            refreshDetails()
+            return
+        }
         cancelRead()
         // Older turns lack a captured model. Record the first observation before
         // any reads so a concurrent confirmed model change cannot replace it.
@@ -322,14 +328,17 @@ class AssistantRecoveryModel(
                 )
             }
         requireCurrent(selected, generation)
-        if (initial.kind == FailureKind.Billing)
+        if (initial.kind == FailureKind.Billing) {
+            val billing = service.recoveryBilling()
+            requireCurrent(selected, generation)
             return FailureRecoveryData(
                 selected,
                 failure,
                 initial,
-                billing = service.recoveryBilling(),
+                billing = billing,
                 hasQueuedMessage = hasQueuedMessage,
             )
+        }
         if (!initial.canContinue && initial.kind != FailureKind.Unknown)
             return FailureRecoveryData(
                 selected,
