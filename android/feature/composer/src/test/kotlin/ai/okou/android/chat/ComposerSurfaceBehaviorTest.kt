@@ -185,6 +185,32 @@ internal class ComposerSurfaceBehaviorTest : ActivityFileFixture() {
         }
 
     @Test
+    fun aNewMultilineDraftFitsTheCapsuleWhileThePreviousMessageIsInFlight() =
+        withDraftComposer { model ->
+            val motion = mountWithMotion(model, ComposerTarget(CHAT_PERSONAL))
+            val closed = cardHeight()
+            editor.performClick().performTextInput("First")
+            keyboard(with(compose.density) { 500.dp.roundToPx() })
+            compose.waitForIdle()
+            assertEquals(closed, cardHeight())
+
+            compose.runWithManualClock {
+                desc(compose.activity.getString(UiR.string.composer_send)).performClick()
+                repeat(3) { nextFrameAndSettle() }
+                editor.assertTextEquals("")
+                editor.focus()
+                editor.performTextInput("One\nTwo\nThree\nFour\nFive\nSix")
+                nextFrameAndSettle()
+                assertNotNull(motion.flight)
+                val duringSend = cardHeight()
+                advanceAndSettle(400)
+                assertNull(motion.flight)
+                assertTrue(cardHeight() > closed)
+                assertEquals(cardHeight(), duringSend)
+            }
+        }
+
+    @Test
     fun sendingARestoredQuoteFoldsFromTheOpenSurface() {
         val draft =
             EditableComposerDraft(

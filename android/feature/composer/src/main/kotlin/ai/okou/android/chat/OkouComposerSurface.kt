@@ -314,13 +314,16 @@ internal fun OkouComposerSurfaceLayout(
                     maxOf(content.height, openContentHeightPx.coerceAtMost(contentMaxHeight)) +
                     openBottomPx,
             )
+        val animatedHeight =
+            motion?.transition?.measure(open, if (open) openHeight else compactHeight)
+                ?: lerp(compactHeight, openHeight, fraction)
+        // A tall keyboard keeps the capsule closed even when a new draft gains lines.
+        // The previous send can hold it taller, but must not clip the new text.
         val height =
-            (motion?.transition?.measure(open, if (open) openHeight else compactHeight)
-                    ?: lerp(compactHeight, openHeight, fraction))
-                .coerceIn(
-                    constraints.minHeight,
-                    constraints.maxHeight,
-                )
+            (if (open) animatedHeight else maxOf(animatedHeight, compactHeight)).coerceIn(
+                constraints.minHeight,
+                constraints.maxHeight,
+            )
         // At one line a taller (larger text) editor keeps its actions on the bottom edge.
         val inset = lerp(0, toolbarInset, fraction)
         val bar =
