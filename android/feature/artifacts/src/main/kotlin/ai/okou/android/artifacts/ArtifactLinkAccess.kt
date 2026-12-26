@@ -109,8 +109,9 @@ internal sealed interface ArtifactLinkUpdate {
     data class Failed(val error: Exception, val accessUnconfirmed: Boolean) : ArtifactLinkUpdate
 }
 
-private fun ArtifactLink.matchesSite(other: ArtifactLink?): Boolean =
-    siteId != null && other != null && siteId == other.siteId && artifactId == other.artifactId
+private val ArtifactLink.siteKey: ArtifactPolicyKey?
+    get() =
+        if (siteId != null && artifactId != null) ArtifactPolicyKey(artifactId, siteId) else null
 
 class ArtifactLinkAccess
 internal constructor(
@@ -158,7 +159,7 @@ internal constructor(
     internal suspend fun read(
         source: ArtifactLinkSource,
         onSiteUpdate: SitePolicyListener = { _, _ -> },
-        onArtifactId: (String) -> Unit = {},
+        onOwnerLookup: (ArtifactPolicyKey?) -> Unit = {},
     ): ArtifactLink =
         when (source) {
             is ArtifactLinkSource.File ->
@@ -166,7 +167,7 @@ internal constructor(
                     .fileLink()
             is ArtifactLinkSource.LegacyDeployment -> legacyDeploymentLink(source.id)
             is ArtifactLinkSource.SiteAlias -> currentSiteLink(source, onSiteUpdate)
-            is ArtifactLinkSource.Website -> websiteLink(source, onArtifactId, onSiteUpdate)
+            is ArtifactLinkSource.Website -> websiteLink(source, onOwnerLookup, onSiteUpdate)
         }
 
     private suspend fun ActivePolicy.readVisibility(
@@ -310,7 +311,7 @@ internal constructor(
 
     private suspend fun websiteLink(
         source: ArtifactLinkSource.Website,
-        onArtifactId: (String) -> Unit,
+        onOwnerLookup: (ArtifactPolicyKey?) -> Unit,
         onSiteUpdate: SitePolicyListener,
     ): ArtifactLink {
         val host = source.address.host
@@ -338,6 +339,8 @@ internal constructor(
                 transport.read(service) { artifactSiteUrl(it, label, host) }
             } catch (error: ApiFailure.Http) {
                 if (error.status != 404) throw error
+                // This address lost its owner link. The read-only lookup can fail or take time.
+                onOwnerLookup(null)
                 if (deployment != null && knownSiteId != null) {
                     return legacyDeploymentLink(deployment)
                 }
@@ -369,8 +372,8 @@ internal constructor(
             )
         }
         // The site lookup already identified the artifact even if the policy read fails.
-        onArtifactId(artifactId)
         val key = ArtifactPolicyKey(artifactId, site.siteId)
+        onOwnerLookup(key)
         return withActivePolicy(key) { it.readVisibility(onSiteUpdate) }
             .siteLink(site.siteId, address, version)
     }
@@ -514,15 +517,20 @@ internal constructor(
         readJob = scope.launch {
             try {
                 val link = retryArtifactOperation {
-                    access.read(source, onSiteUpdate) { id ->
-                        if (generation == requestGeneration) confirm(id)
+                    access.read(source, onSiteUpdate) { key ->
+                        if (generation != requestGeneration) return@read
+                        val cached = mutable.value.confirmed?.siteKey
+                        if (cached != null && cached != key)
+                            mutable.value = ArtifactLinkState(ArtifactLinkPhase.Loading)
+                        if (key != null) confirm(key.artifactId)
                     }
                 }
                 if (generation != requestGeneration) return@launch
                 link.artifactId?.let(confirm)
                 val latest = mutable.value
                 val keepDraft =
-                    if (link.siteId == null) background else link.matchesSite(latest.confirmed)
+                    if (link.siteId == null) background
+                    else link.siteKey == latest.confirmed?.siteKey
                 val draft = if (keepDraft) latest.refreshedDraft(link) else link.draftFor()
                 mutable.value = ArtifactLinkState(ArtifactLinkPhase.Ready, link, draft)
             } catch (cancelled: CancellationException) {
