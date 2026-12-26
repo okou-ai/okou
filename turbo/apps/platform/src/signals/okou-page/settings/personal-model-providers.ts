@@ -1,4 +1,5 @@
 import { command, computed, state } from "ccstate";
+import { delay } from "signal-timers";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 import type { ResetPersonalModelProviderSubscriptionUsageResponse } from "@okouai/api-contracts/contracts/personal-model-providers";
@@ -9,6 +10,13 @@ import {
   resetPersonalCodexSubscriptionUsage$ as resetPersonalCodexSubscriptionUsageRequest$,
 } from "../../external/personal-model-providers.ts";
 import { i18n } from "../../../i18n/index.ts";
+import { now } from "../../../lib/time.ts";
+import {
+  createDemandReader,
+  detach,
+  Reason,
+  resetSignal,
+} from "../../utils.ts";
 import { thirdPartySubscriptions$ } from "../../external/third-party-subscriptions.ts";
 
 // ---------------------------------------------------------------------------
@@ -87,6 +95,101 @@ export const personalConfiguredProviders$ = computed(async (get) => {
     }
     return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
   });
+});
+
+// Only the Models table estimates remaining quota. Keep cached observations
+// intact for account selection, rate-limit recovery and reset controls.
+type Usage = NonNullable<ModelProviderResponse["subscriptionUsage"]>;
+
+function remainingAt(accounts: readonly ModelProviderResponse[], time: number) {
+  let nextReset = Infinity;
+  function project<T extends Usage["fiveHour"]>(window: T): T {
+    if (
+      !window?.resetAt ||
+      (window.remainingPercent === null && window.usedPercent === null)
+    ) {
+      return window;
+    }
+    const reset = Date.parse(window.resetAt);
+    if (reset <= time) {
+      return { ...window, usedPercent: 0, remainingPercent: 100 };
+    }
+    if (reset < nextReset) {
+      nextReset = reset;
+    }
+    return window;
+  }
+
+  const providers = accounts.map((account) => {
+    const previous = account.subscriptionUsageBeforeReset;
+    const usage = previous ?? account.subscriptionUsage;
+    if (!usage || account.needsReconnect) {
+      return account;
+    }
+    return {
+      ...account,
+      subscriptionUsageCachedAt:
+        previous?.observedAt ?? account.subscriptionUsageCachedAt,
+      subscriptionUsage: {
+        fiveHour: project(usage.fiveHour),
+        weekly: project(usage.weekly),
+        modelWindows: usage.modelWindows?.map(project),
+      },
+    };
+  });
+  return { providers, nextReset };
+}
+
+// One wakeup for the entire table. Replacing the list or closing Settings
+// cancels the pending deadline without polling the provider.
+const MAX_TIMEOUT_MS = 2_147_483_647;
+const resetClock$ = state(0);
+const replaceDeadline$ = resetSignal();
+const wakeAtReset$ = command(
+  async ({ set }, deadline: number, signal: AbortSignal) => {
+    await delay(Math.min(MAX_TIMEOUT_MS, Math.max(0, deadline - now())), {
+      signal,
+    });
+    signal.throwIfAborted();
+    set(resetClock$, (tick) => {
+      return tick + 1;
+    });
+  },
+);
+
+const openUsageReader$ = createDemandReader(
+  command(
+    async (
+      { set },
+      accounts: Promise<ModelProviderResponse[]>,
+      signal: AbortSignal,
+    ) => {
+      const lifetime = set(replaceDeadline$, signal);
+      const providers = await accounts;
+      signal.throwIfAborted();
+      const display = remainingAt(providers, now());
+      if (!lifetime.aborted && Number.isFinite(display.nextReset)) {
+        detach(set(wakeAtReset$, display.nextReset, lifetime), Reason.Daemon);
+      }
+      return display.providers;
+    },
+  ),
+);
+const usageReader$ = state<ReturnType<typeof openUsageReader$.write> | null>(
+  null,
+);
+
+export const setupSettingsUsage$ = command(({ set }, signal: AbortSignal) => {
+  set(usageReader$, set(openUsageReader$, signal));
+});
+
+export const settingsProviders$ = computed((get) => {
+  get(resetClock$);
+  const reader = get(usageReader$);
+  if (!reader) {
+    throw new Error("Model settings require an open Settings session");
+  }
+  return reader.request(get(personalConfiguredProviders$));
 });
 
 export const activatePersonalOAuthCredentialAccount$ = command(

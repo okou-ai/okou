@@ -632,6 +632,42 @@ data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsage(
 )
 
 @Serializable
+data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeResetFiveHour(
+    val `usedPercent`: Double?,
+    val `remainingPercent`: Double?,
+    val `resetAt`: String?,
+    val `windowSeconds`: Double?,
+)
+
+@Serializable
+data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeResetWeekly(
+    val `usedPercent`: Double?,
+    val `remainingPercent`: Double?,
+    val `resetAt`: String?,
+    val `windowSeconds`: Double?,
+)
+
+@Serializable
+data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeResetModelWindowsItem(
+    val `usedPercent`: Double?,
+    val `remainingPercent`: Double?,
+    val `resetAt`: String?,
+    val `windowSeconds`: Double?,
+    val `key`: String,
+    val `label`: String,
+)
+
+@Serializable
+data class RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeReset(
+    val `fiveHour`: RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeResetFiveHour?,
+    val `weekly`: RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeResetWeekly?,
+    val `modelWindows`:
+        List<RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeResetModelWindowsItem>? =
+        null,
+    val `observedAt`: String,
+)
+
+@Serializable
 data class RecoverySubscriptionsSubscriptionsItemSubscriptionCredits(
     val `balance`: Double?,
     val `unlimited`: Boolean,
@@ -652,6 +688,9 @@ data class RecoverySubscriptionsSubscriptionsItem(
     val `subscriptionResetPeriod`: String? = null,
     val `subscriptionNextResetAt`: String? = null,
     val `subscriptionUsage`: RecoverySubscriptionsSubscriptionsItemSubscriptionUsage? = null,
+    val `subscriptionUsageBeforeReset`:
+        RecoverySubscriptionsSubscriptionsItemSubscriptionUsageBeforeReset? =
+        null,
     val `subscriptionUsageCachedAt`: String? = null,
     val `subscriptionCredits`:
         CanonicalOptional<RecoverySubscriptionsSubscriptionsItemSubscriptionCredits?> =

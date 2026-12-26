@@ -1937,6 +1937,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
 
       // List reads receive fresh snapshot with 0 direct reads.
       const item = await listSubscription(actor, account.providerId);
+      expect(item?.subscriptionUsageBeforeReset).toBeUndefined();
       expect(directCalls).toBe(0);
       expect(item?.planType).toBe("pro");
       expect(item?.subscriptionUsage?.fiveHour?.usedPercent).toBe(45);
@@ -2009,6 +2010,11 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
         listSubscription(actor, account.providerId),
       ).resolves.toMatchObject({
         subscriptionUsage: { fiveHour: null, weekly: { usedPercent: 20 } },
+        subscriptionUsageBeforeReset: {
+          observedAt: new Date(start).toISOString(),
+          fiveHour: { resetAt: new Date(start + 3_600_000).toISOString() },
+          weekly: { usedPercent: 20 },
+        },
         subscriptionUsageCachedAt: new Date(start).toISOString(),
       });
       mockNow(start + 3 * 24 * 3_600_000);
@@ -2016,6 +2022,10 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
         listSubscription(actor, account.providerId),
       ).resolves.toMatchObject({
         subscriptionUsage: null,
+        subscriptionUsageBeforeReset: {
+          observedAt: new Date(start).toISOString(),
+          weekly: { resetAt: new Date(now()).toISOString() },
+        },
         subscriptionUsageCachedAt: null,
         subscriptionNextResetAt: null,
       });
