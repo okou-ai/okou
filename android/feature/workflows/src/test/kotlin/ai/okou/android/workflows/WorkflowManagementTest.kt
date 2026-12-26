@@ -9,6 +9,7 @@ import ai.okou.android.api.httpError
 import ai.okou.android.feature.workflows.R
 import ai.okou.android.state.WorkflowTab
 import ai.okou.android.workflows.WorkflowFileConflict as FileConflict
+import androidx.compose.ui.text.TextRange
 import java.nio.charset.CharacterCodingException
 import java.util.Collections
 import java.util.IdentityHashMap
@@ -906,6 +907,10 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
             assertEquals(text.length.toLong(), draft.body.byteCount)
             bodies.add(draft.body)
         }
+        // Read a different path so draft equality cannot hide a rescan after a caret move.
+        editing.content.edit { selection = TextRange(1) }
+        path.edit { replace(0, length, "renamed.txt") }
+        bodies.add(editing.draft.body)
         assertEquals(1, bodies.size)
 
         editing.content.edit { replace(0, 1, "文") }
