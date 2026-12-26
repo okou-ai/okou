@@ -213,25 +213,32 @@ internal class ClipboardExchange(private val controls: () -> Boolean) {
             stream.clipboardHeader(4, 4)
             stream.write(ByteBuffer.allocate(4).putInt(file.id).array())
         }
+        var observed: ClipboardStatus? = null
         var bytes = reply()
         while (true) {
             val frame = ByteBuffer.wrap(bytes)
             val kind = frame.get().toInt()
             val size = frame.int
             require(controls())
+            val waiting = observed?.status == TransferStatus.Waiting
             when {
-                kind == 7 && size == 0 -> return ClipboardStatus(TransferStatus.Failed)
-                kind == 6 && file == null && size == 4 -> {
+                kind == 7 && size == 0 ->
+                    return observed?.takeIf { waiting || it.offer != null }
+                        ?: ClipboardStatus(TransferStatus.Failed)
+                kind == 6 && file == null && !waiting && size == 4 -> {
                     stream.read(4)
                     return ClipboardStatus(TransferStatus.Sent)
                 }
-                kind == 5 && file != null && size == file.size -> {
+                kind == 5 && file != null && observed == null && size == file.size -> {
                     phone.receive(file, stream)
                     return ClipboardStatus(TransferStatus.Copied)
                 }
-                // Changes announced before the host commits an upload precede its acknowledgement.
-                file == null -> stream.readClipboardOffer(kind, size)
-                else -> error("Clipboard changed during transfer")
+                kind in 9..11 && size == 0 -> observed = availability(kind)
+                else -> {
+                    check(!waiting)
+                    val offer = stream.readClipboardOffer(kind, size)
+                    observed = ClipboardStatus(TransferStatus.Ready, offer)
+                }
             }
             bytes = stream.read(5)
         }
