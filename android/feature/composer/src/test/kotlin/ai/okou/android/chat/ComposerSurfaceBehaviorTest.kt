@@ -71,6 +71,58 @@ internal class ComposerSurfaceBehaviorTest : ActivityFileFixture() {
     }
 
     @Test
+    fun editingAndSendingAgainDuringTheFoldContinueFromTheVisibleHeight() =
+        withDraftComposer { model ->
+            val target = ComposerTarget(CHAT_PERSONAL)
+            val motion = SendMotion()
+            compose.runOnUiThread { model.open(target) }
+            compose.setSystemThemedContent {
+                CompositionLocalProvider(LocalSendMotion provides motion) {
+                    ChatComposerField(model, target)
+                }
+                SendFlightOverlay(motion)
+            }
+            waitMainIdle { model.uiState.value.journal != null }
+            val closed = cardHeight()
+            editor.performClick().performTextInput("First")
+            keyboard(300)
+            compose.waitForIdle()
+            val open = cardHeight()
+            assertTrue(open > closed)
+
+            compose.runWithManualClock {
+                desc(compose.activity.getString(UiR.string.composer_send)).performClick()
+                keyboard(0)
+                repeat(3) { nextFrameAndSettle() }
+                // The cleared editor holds its height while waiting for the transcript.
+                assertEquals(open, cardHeight())
+                onIdle { assertTrue(motion.claim("first")) }
+                assertTrue(motion.holdsBubble("first"))
+                compose.mainClock.advanceTimeUntil(500) { motion.fraction in 0.25f..0.65f }
+                val folding = cardHeight()
+                assertTrue(folding > closed && folding < open)
+
+                editor.focus()
+                nextFrameAndSettle()
+                val turn = cardHeight()
+                assertTrue(turn > closed && turn <= folding)
+                editor.performTextInput("Next")
+                advanceAndSettle(32)
+                val reopening = cardHeight()
+                assertTrue(reopening > turn && reopening < open)
+
+                // A send without traveling text takes over before the first message lands.
+                onIdle { motion.takeOff(plainText = false, opensConversation = false) }
+                nextFrameAndSettle()
+                assertEquals(reopening, cardHeight())
+                advanceAndSettle(500)
+                assertNull(motion.flight)
+                assertEquals(open, cardHeight())
+                editor.assertTextContains("Next")
+            }
+        }
+
+    @Test
     fun theSurfaceOpensOnOneProgressAndFoldsWhenTheKeyboardLeavesAnEmptyDraft() =
         withField { _, _ ->
             assertEquals(48.dp, cardHeight())

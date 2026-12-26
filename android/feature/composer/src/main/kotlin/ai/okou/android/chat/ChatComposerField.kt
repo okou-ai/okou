@@ -304,7 +304,6 @@ private class ComposerSurfaceMetrics(
     val canOpen: Boolean,
     val surfaceOpen: Boolean,
     val surfaceExpansion: () -> Float,
-    val ownExpansion: () -> Float,
     val textAlignment: Alignment,
     val textStyle: TextStyle,
     val lineHeight: Dp,
@@ -1129,18 +1128,10 @@ private fun rememberComposerSurfaceMetrics(
             (hasText ||
                 hasFeedback ||
                 tray == null && (anyEditorFocused || keepEditorOpen || hasSuggestionTarget))
-    val ownExpansion =
-        OkouComposerSurfaceDefaults.expansion(
-            surfaceOpen,
-            if (sendMotion?.flight?.hasDeparture == true) OkouMotion.send() else null,
-        )
-    // A send folds the surface on the same progress that carries its text.
-    val surfaceExpansion = {
-        if (sendMotion?.flight == null) ownExpansion.value
-        else sendMotion.composerExpansion(surfaceOpen)
-    }
-    val latestExpansion by rememberUpdatedState(surfaceExpansion)
-    val textAlignment = remember { composerTextAlignment { latestExpansion() } }
+    val latestExpansion by
+        rememberUpdatedState(OkouComposerSurfaceDefaults.expansion(surfaceOpen, sendMotion))
+    val surfaceExpansion = remember { { latestExpansion() } }
+    val textAlignment = remember { composerTextAlignment(surfaceExpansion) }
     val reducedMotion = rememberReducedMotion()
     val trayTarget = if (tray != null) 1f else 0f
     val trayAnimated = animateFloatAsState(trayTarget, OkouMotion.composer(), label = "Voice tray")
@@ -1179,7 +1170,6 @@ private fun rememberComposerSurfaceMetrics(
         canOpen = canOpen,
         surfaceOpen = surfaceOpen,
         surfaceExpansion = surfaceExpansion,
-        ownExpansion = { ownExpansion.value },
         textAlignment = textAlignment,
         textStyle = textStyle,
         lineHeight = lineHeight,
@@ -1631,7 +1621,7 @@ private fun ComposerInputCard(
                         editorModifier =
                             Modifier.sendSource(
                                 wiring.sendMotion,
-                                expansion = metrics.ownExpansion,
+                                expansion = metrics.surfaceExpansion,
                                 text = { wiring.controller.textLayout() },
                             ),
                     )

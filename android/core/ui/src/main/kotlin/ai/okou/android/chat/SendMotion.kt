@@ -80,8 +80,8 @@ class SendMotion {
         private set
 
     /** The one progress of a send, eased: 0 in the composer and 1 in the bubble. */
-    var fraction by mutableFloatStateOf(1f)
-        private set
+    val fraction: Float
+        get() = flight?.fraction ?: 1f
 
     /** Counts departures, so a new send restarts the clock and a landing does not. */
     var departures by mutableIntStateOf(0)
@@ -122,11 +122,10 @@ class SendMotion {
         flight =
             SendFlight(
                 if (plainText) departure() else null,
-                composerExpansion(false),
+                sourceExpansion(),
                 opensConversation,
                 shownMessageId,
             )
-        fraction = 0f
         release()
         departures++
     }
@@ -193,12 +192,6 @@ class SendMotion {
         remainingScroll = 0f
     }
 
-    /**
-     * How open the composer is: a send folds it with the text, and otherwise it moves by itself.
-     */
-    fun composerExpansion(open: Boolean): Float =
-        flight?.let { lerp(it.expansion, if (open) 1f else 0f, fraction) } ?: sourceExpansion()
-
     /** The empty editor's hint waits until the text has cleared it. */
     fun hintAlpha(): Float =
         if (flight?.departure == null) 1f else (fraction * 2f - 1f).coerceIn(0f, 1f)
@@ -218,13 +211,13 @@ class SendMotion {
                     animationSpec =
                         if (current.departure != null) OkouMotion.send() else OkouMotion.composer(),
                 ) { value, _ ->
-                    fraction = value
+                    current.fraction = value
                     follow?.invoke(value)
                 }
             } finally {
                 // A second send takes over the clock before the first has landed.
                 if (flight === current) {
-                    fraction = 1f
+                    current.fraction = 1f
                     flight = null
                     release()
                 }
@@ -268,12 +261,26 @@ internal class Departure(val text: TextLayoutResult, val bounds: Rect, val textO
 class SendFlight
 internal constructor(
     internal val departure: Departure?,
-    val expansion: Float,
+    expansion: Float,
     val opensConversation: Boolean,
     val previousMessageId: String?,
 ) {
-    val hasDeparture: Boolean
-        get() = departure != null
+    internal var fraction by mutableFloatStateOf(0f)
+    private var foldStart = expansion
+    private var foldStartFraction = 0f
+    private var foldTarget = 0f
+
+    val composerExpansion: Float
+        get() = foldStart + progressStep(foldTarget - foldStart, foldStartFraction, fraction)
+
+    /** Reverse from the visible height and use the rest of the send to reach the new target. */
+    fun targetComposer(open: Boolean) {
+        val target = if (open) 1f else 0f
+        if (target == foldTarget) return
+        foldStart = composerExpansion
+        foldStartFraction = fraction
+        foldTarget = target
+    }
 
     var messageId: String? by mutableStateOf(null)
     internal var bubble: LayoutCoordinates? = null
@@ -286,8 +293,8 @@ val LocalSendMotion = staticCompositionLocalOf<SendMotion?> { null }
 
 /**
  * Marks the editor's [text] itself, without its padding, as where a sent message starts, in a
- * composer whose own animation is at [expansion]. Once the text has left, the editor stops drawing
- * it before the draft is cleared.
+ * composer currently showing [expansion], even if another message is still in flight. Once the text
+ * has left, the editor stops drawing it before the draft is cleared.
  */
 fun Modifier.sendSource(
     motion: SendMotion?,

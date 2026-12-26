@@ -7,13 +7,12 @@ import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.rememberReducedMotion
-import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,12 +79,20 @@ object OkouComposerSurfaceDefaults {
         CachedShapes[(expansion.coerceIn(0f, 1f) * ShapeSteps).roundToInt()]
 
     @Composable
-    fun expansion(expanded: Boolean, spec: AnimationSpec<Float>? = null): State<Float> =
-        animateFloatAsState(
-            if (expanded) 1f else 0f,
-            animationSpec = if (rememberReducedMotion()) snap() else spec ?: OkouMotion.composer(),
-            label = "Composer surface",
-        )
+    fun expansion(expanded: Boolean, motion: SendMotion? = null): () -> Float {
+        val flight = motion?.flight
+        if (flight != null) {
+            SideEffect { flight.targetComposer(expanded) }
+            return { flight.composerExpansion }
+        }
+        val animation =
+            animateFloatAsState(
+                if (expanded) 1f else 0f,
+                animationSpec = if (rememberReducedMotion()) snap() else OkouMotion.composer(),
+                label = "Composer surface",
+            )
+        return { animation.value }
+    }
 }
 
 /**
@@ -343,11 +350,11 @@ fun OkouComposerSurface(
     val expansion = OkouComposerSurfaceDefaults.expansion(expanded)
     val okou = LocalOkouColors.current
     OkouComposerSurfaceLayout(
-        expansion = { expansion.value },
+        expansion = expansion,
         open = expanded,
         modifier =
             modifier.okouComposerSurface(
-                expansion = { expansion.value },
+                expansion = expansion,
                 fill = okou.composerFill,
             ),
         leading = leading,
