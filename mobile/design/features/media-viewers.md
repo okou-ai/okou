@@ -149,7 +149,10 @@ the video stage.
     or backgrounding; keep one active player on the settled page and preserve
     per-item visit position, speed, and mute across pager swipes, configuration
     changes, and URL renewal (resetting on a fresh preview visit without leaking
-    mute across items). Block input to the entire bar during a swipe. Keep using
+    mute across items). If a staged audio or video file fails to play, switch
+    to the same attachment's available stream at the current position, speed,
+    and mute setting. Continue only if playback is still requested on the
+    active page. Block input to the entire bar during a swipe. Keep using
     the current playback and track state, including when the player pauses or
     finishes loading. Release a departing player on schedule.
 - **iOS:**
@@ -270,6 +273,9 @@ user-activated external links off to the system browser.
     Play, during buffering and once the duration appears. Repeat with large
     text at `320dp`. Verify the [page count](artifacts.md#continuous-browsing)
     clears the full bar in each state.
+  - Verify a staged read failure before the first frame and during playback.
+    The stream continues with one active player and stays paused after Pause,
+    a swipe, or backgrounding.
   - Verify PDF password unlocking, link confirmation, pager locking, and
     restricted `Preview only` status kept inside `Details` without overlaying
     PDF pages; verify hosted website and presentation WebView isolation,

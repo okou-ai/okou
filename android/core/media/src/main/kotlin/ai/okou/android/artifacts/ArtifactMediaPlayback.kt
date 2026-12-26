@@ -277,6 +277,8 @@ fun rememberArtifactMediaPlayer(
     }
 
     val playerMounted = playbackActive && playerActivated && opened && !failed && mediaKey != null
+    val mountedStream by
+        rememberUpdatedState(if (playerMounted && readableLocal == null) content else null)
     if (playerMounted) {
         DisposableEffect(mediaKey, lifecycle) {
             val host = context.applicationContext as ArtifactMediaHost
@@ -290,9 +292,9 @@ fun rememberArtifactMediaPlayer(
             var renewalJob: Job? = null
             var renewalConsumed = false
             val initialLocal = readableLocal
-            var loadedRemoteUrl: HttpUrl? = if (initialLocal == null) latestContent?.url else null
-            val remoteCacheKey: String? =
-                if (initialLocal == null) latestContent?.cacheKey else null
+            var fallbackKey: String? = null
+            var loadedRemoteUrl = mountedStream?.url
+            val remoteCacheKey = mountedStream?.cacheKey
 
             fun remoteMediaItem(url: HttpUrl): MediaItem =
                 MediaItem.Builder()
@@ -335,7 +337,8 @@ fun rememberArtifactMediaPlayer(
                         saveCurrentPosition(mediaPlayer)
                         if (initialLocal != null) {
                             localFailed = true
-                            if (latestContent == null) latestFailure()
+                            fallbackKey = latestContent?.cacheKey
+                            if (fallbackKey == null) latestFailure()
                             return
                         }
                         val failedUrl = loadedRemoteUrl
@@ -418,12 +421,16 @@ fun rememberArtifactMediaPlayer(
                 renewalJob?.cancel()
                 mediaPlayer.removeListener(listener)
                 saveCurrentPosition(mediaPlayer)
+                // A pause between the read error and replacement must still win.
+                startRequested =
+                    fallbackKey != null &&
+                        fallbackKey == mountedStream?.cacheKey &&
+                        mediaPlayer.playWhenReady
                 mediaPlayer.release()
                 if (player === mediaPlayer) player = null
                 playbackState = Player.STATE_IDLE
                 durationMs = C.TIME_UNSET
                 renewing = false
-                startRequested = false
             }
         }
     }
