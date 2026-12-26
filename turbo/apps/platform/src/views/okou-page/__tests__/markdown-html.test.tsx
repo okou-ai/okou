@@ -400,3 +400,22 @@ test("Chat embeds authorized image bytes without disclosing the temporary URL", 
   });
   expect(frame.srcdoc).not.toContain(url);
 });
+
+test("Multiple html-preview blocks in one reply render rewritten styles independently", async () => {
+  const first = "<style>p{padding:8px}</style><p>Growth 24%</p>";
+  const second = "<style>p{margin:4px}</style><p>Margin 18%</p>";
+  const twoBlocks = `${fence.replace(source, first)}\n\n${fence.replace(source, second)}`;
+  await setupPage({
+    context,
+    path: completedMarkdownReply(context, twoBlocks),
+    featureSwitches,
+  });
+  const frames = await screen.findAllByTitle<HTMLIFrameElement>("HTML content");
+  expect(frames).toHaveLength(2);
+  await waitFor(() => {
+    expect(frames[0]?.srcdoc).toContain("Growth 24%");
+    expect(frames[0]?.srcdoc).toContain("padding:8px");
+    expect(frames[1]?.srcdoc).toContain("Margin 18%");
+    expect(frames[1]?.srcdoc).toContain("margin:4px");
+  });
+});

@@ -18,11 +18,18 @@ const LAZY_PACKAGES = [
   "ghostty-web",
   "@pierre/diffs",
   "@okouai/mermaid-lite",
+  "css-tree",
 ] as const;
 
 function belongsToPackage(normalizedId: string, name: string): boolean {
   if (name === "@okouai/mermaid-lite") {
     return normalizedId.endsWith(MERMAID_LITE_MODULE_PATH);
+  }
+  if (name === "css-tree") {
+    return (
+      normalizedId.includes("/node_modules/css-tree/") ||
+      normalizedId.includes("/node_modules/source-map-js/")
+    );
   }
   return normalizedId.includes(`/node_modules/${name}/`);
 }
