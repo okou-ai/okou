@@ -13,6 +13,7 @@ mod native;
 #[cfg(not(target_os = "android"))]
 pub use native::WorkspaceFileIndex;
 pub mod provider;
+mod rules;
 
 pub const DEFAULT_MAX_FILES: usize = 100_000;
 pub const DEFAULT_MAX_CACHED_WORKSPACES: usize = 5;
@@ -47,6 +48,16 @@ struct Snapshot {
     built_at: Instant,
 }
 
+impl Snapshot {
+    fn from_files(files: Vec<String>, truncated: bool) -> Arc<Self> {
+        Arc::new(Self {
+            items: build_items(files),
+            truncated,
+            built_at: Instant::now(),
+        })
+    }
+}
+
 struct Entry {
     snapshot: Option<Arc<Snapshot>>,
     last_accessed: Instant,
@@ -69,6 +80,13 @@ struct Cache {
 }
 
 impl Cache {
+    // A write can change ignore rules or be visible through multiple mounts
+    // and aliases. Retire all snapshots but keep scan IDs monotonic so a late
+    // scan cannot publish into a newly admitted root.
+    fn invalidate(&mut self) {
+        self.entries.clear();
+    }
+
     fn lookup(
         &mut self,
         root: &Path,

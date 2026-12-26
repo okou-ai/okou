@@ -14,6 +14,7 @@ use jni::{
     jni_sig, jni_str,
     objects::{Global, JByteArray, JObject},
 };
+use okou_node::directories::DirectoryListing;
 use okou_node::node::{
     embedded::{Files, Handlers},
     files::{self, Backend, ByteRange, Error, Reader, Writer},
@@ -214,22 +215,21 @@ fn check_status(status: i32, expected: i32) -> files::Result<()> {
     }
 }
 
+fn open(file: &impl Operation, request: Value) -> files::Result<Opened> {
+    let opened = file.begin(request).map_err(|_| unavailable())?;
+    check_status(i32::from(opened.status), 200)?;
+    Ok(opened)
+}
+
 impl<T: Operation> Saf<T> {
     async fn call<R: Send + 'static>(
         &self,
-        action: impl FnOnce(&T) -> io::Result<R> + Send + 'static,
+        action: impl FnOnce(&T) -> files::Result<R> + Send + 'static,
     ) -> files::Result<R> {
         let file = self.0.clone();
         spawn_blocking(move || action(&file))
             .await
             .map_err(|_| unavailable())?
-            .map_err(|_| unavailable())
-    }
-
-    async fn begin(&self, request: Value) -> files::Result<Opened> {
-        let opened = self.call(move |file| file.begin(request)).await?;
-        check_status(i32::from(opened.status), 200)?;
-        Ok(opened)
     }
 }
 
@@ -237,24 +237,22 @@ impl<T: Operation> Backend for Saf<T> {
     type Reader = Document<T>;
     type Writer = Self;
 
-    const UNSUPPORTED_ROUTE: Error = Error::BadRequest("Invalid file request");
-
     async fn list(self, path: String) -> files::Result<Value> {
-        self.begin(json!({"op": "list", "path": path}))
-            .await?
-            .body
-            .ok_or_else(unavailable)
+        self.call(move |file| {
+            let opened = open(file, json!({"op": "list", "path": path}))?;
+            let listing: DirectoryListing =
+                serde_json::from_value(opened.body.ok_or_else(unavailable)?)
+                    .map_err(|_| unavailable())?;
+            Ok(listing.into_json())
+        })
+        .await
     }
 
     async fn search(self, path: String, query: String, limit: usize) -> files::Result<Value> {
-        spawn_blocking(move || {
-            let request = |request| {
-                let opened = self.0.begin(request).map_err(|_| unavailable())?;
-                check_status(i32::from(opened.status), 200)?;
-                Ok::<_, Error>(opened.body)
-            };
+        self.call(move |file| {
+            let request = |req| open(file, req).map(|opened| opened.body);
             let scope = request(json!({"op": "search", "path": path}))?.ok_or_else(unavailable)?;
-            let result = self.0.index().search(
+            let result = file.index().search(
                 &path,
                 &query,
                 limit,
@@ -270,11 +268,12 @@ impl<T: Operation> Backend for Saf<T> {
             serde_json::to_value(result).map_err(|_| unavailable())
         })
         .await
-        .map_err(|_| unavailable())?
     }
 
     async fn open_read(self, path: String) -> files::Result<Document<T>> {
-        let opened = self.begin(json!({"op": "read", "path": path})).await?;
+        let opened = self
+            .call(move |file| open(file, json!({"op": "read", "path": path})))
+            .await?;
         Ok(Document {
             operation: self,
             length: opened.length,
@@ -282,18 +281,27 @@ impl<T: Operation> Backend for Saf<T> {
     }
 
     async fn open_write(self, path: String) -> files::Result<Self> {
-        self.begin(json!({"op": "write", "path": path})).await?;
+        self.call(move |file| open(file, json!({"op": "write", "path": path})))
+            .await?;
         Ok(self)
     }
 }
 
 impl<T: Operation> Writer for Saf<T> {
     async fn append(&mut self, chunk: Bytes) -> files::Result<()> {
-        check_status(self.call(move |file| file.write(Some(&chunk))).await?, 200)
+        self.call(move |file| {
+            check_status(file.write(Some(&chunk)).map_err(|_| unavailable())?, 200)
+        })
+        .await
     }
 
     async fn commit(self) -> files::Result<()> {
-        check_status(self.call(|file| file.write(None)).await?, 204)
+        self.call(|file| {
+            check_status(file.write(None).map_err(|_| unavailable())?, 204)?;
+            file.index().invalidate();
+            Ok(())
+        })
+        .await
     }
 }
 
@@ -309,12 +317,11 @@ impl<T: Operation> Reader for Document<T> {
 
     async fn into_body(self, range: Option<ByteRange>) -> files::Result<ResponseBody> {
         if let Some(range) = range {
-            check_status(
-                self.operation
-                    .call(move |file| file.select_range(range))
-                    .await?,
-                200,
-            )?;
+            self.operation
+                .call(move |file| {
+                    check_status(file.select_range(range).map_err(|_| unavailable())?, 200)
+                })
+                .await?;
         }
         let operation = self.operation.0;
         let (tx, rx) = mpsc::channel(1);

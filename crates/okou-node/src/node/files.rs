@@ -11,6 +11,7 @@ use hyper::{
     Method, StatusCode,
     header::{self, HeaderValue},
 };
+use percent_encoding::percent_decode_str;
 use serde_json::Value;
 
 use super::http::{self, Request, Response, ResponseBody};
@@ -20,8 +21,6 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub trait Backend: Send + Sized {
     type Reader: Reader;
     type Writer: Writer;
-
-    const UNSUPPORTED_ROUTE: Error;
 
     fn list(self, path: String) -> impl Future<Output = Result<Value>> + Send;
     fn search(
@@ -61,7 +60,6 @@ pub enum Error {
     PermissionDenied,
     NotFound(&'static str),
     Conflict(&'static str),
-    InvalidDirectory(String),
     Internal(String),
 }
 
@@ -81,9 +79,6 @@ impl Error {
             ),
             Self::NotFound(message) => (StatusCode::NOT_FOUND, "not_found", *message),
             Self::Conflict(message) => (StatusCode::CONFLICT, "conflict", *message),
-            Self::InvalidDirectory(message) => {
-                (StatusCode::NOT_FOUND, "invalid_arguments", message.as_str())
-            }
             Self::Internal(message) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "internal",
@@ -100,17 +95,16 @@ pub async fn handle(req: Request, backend: impl Backend) -> Response {
 
 async fn dispatch<B: Backend>(req: Request, backend: B) -> Result<Response> {
     let uri = req.uri();
-    let path = || address(uri, "path");
+    let file_path = || address(path_parameter(uri, "path")?);
     match (req.method(), uri.path()) {
         (&Method::GET, "/v1/fs/list") => {
-            let path = http::query_param(uri, "path")
-                .filter(|p| !p.trim().is_empty())
-                .unwrap_or_else(|| "~".into());
-            let listing = backend.list(path).await?;
+            let path = path_parameter(uri, "path")?;
+            let path = if path.is_empty() { "~".into() } else { path };
+            let listing = backend.list(directory_address(path)?).await?;
             Ok(http::json_response(StatusCode::OK, &listing))
         }
         (&Method::GET, "/v1/fs/search") => {
-            let workspace = address(uri, "workspace")?;
+            let workspace = directory_address(path_parameter(uri, "workspace")?)?;
             let query = http::query_param(uri, "q").unwrap_or_default();
             let limit = http::query_param(uri, "limit")
                 .and_then(|l| l.parse::<usize>().ok())
@@ -125,10 +119,10 @@ async fn dispatch<B: Backend>(req: Request, backend: B) -> Result<Response> {
             if ranges.next().is_some() {
                 return Ok(unsatisfiable(None));
             }
-            read(backend.open_read(path()?).await?, range).await
+            read(backend.open_read(file_path()?).await?, range).await
         }
         (&Method::PUT, "/v1/fs/write") => {
-            let mut writer = backend.open_write(path()?).await?;
+            let mut writer = backend.open_write(file_path()?).await?;
             let mut body = req.into_body();
             loop {
                 match http::next_body_chunk(&mut body).await {
@@ -140,18 +134,51 @@ async fn dispatch<B: Backend>(req: Request, backend: B) -> Result<Response> {
             writer.commit().await?;
             Ok(http::empty_response(StatusCode::NO_CONTENT))
         }
-        _ => Err(B::UNSUPPORTED_ROUTE),
+        _ if uri.path().starts_with("/v1/fs/") => Err(Error::MethodNotAllowed),
+        _ => Err(Error::NotFound("Route is not served by this target")),
     }
 }
 
-fn address(uri: &hyper::Uri, key: &str) -> Result<String> {
-    http::query_param(uri, key)
-        .filter(|p| !p.contains('\0') && (p == "~" || p.starts_with("~/") || p.starts_with('/')))
-        .ok_or(Error::BadRequest(if key == "workspace" {
-            "workspace must be an absolute or ~ path"
-        } else {
-            "path must be an absolute or ~ path"
-        }))
+// Keep form decoding and last-value semantics, but never replace invalid
+// bytes with U+FFFD. That could select a different file for a write.
+fn path_parameter(uri: &hyper::Uri, name: &str) -> Result<String> {
+    for pair in uri.query().unwrap_or_default().rsplit('&') {
+        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+        if percent_decode_str(key).eq(name.bytes()) {
+            return percent_decode_str(&value.replace('+', " "))
+                .decode_utf8()
+                .map(|text| text.into_owned())
+                .map_err(|_| Error::BadRequest("Path must be UTF-8"));
+        }
+    }
+    Ok(String::new())
+}
+
+// The folder picker accepts a final separator. Do not strip it on a file
+// operation, where doing so could silently change the target of a PUT.
+fn directory_address(mut path: String) -> Result<String> {
+    if path.len() > 1 && path.ends_with('/') && !path.ends_with("//") {
+        path.pop();
+    }
+    address(path)
+}
+
+/// Validate slash-separated wire paths before any storage operation. Never
+/// trim names or collapse parent components across a link or mount boundary.
+fn address(path: String) -> Result<String> {
+    if matches!(path.as_str(), "~" | "~/" | "/") {
+        return Ok(path);
+    }
+    let suffix = path.strip_prefix("~/").or_else(|| path.strip_prefix('/'));
+    if suffix.is_some_and(|tail| {
+        !tail.contains('\0') && tail.split('/').all(|part| !matches!(part, "" | "." | ".."))
+    }) {
+        Ok(path)
+    } else {
+        Err(Error::BadRequest(
+            "Expected an absolute or ~ path with valid components",
+        ))
+    }
 }
 
 async fn read(file: impl Reader, range: Option<&HeaderValue>) -> Result<Response> {

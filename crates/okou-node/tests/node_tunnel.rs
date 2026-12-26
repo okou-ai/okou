@@ -20,6 +20,7 @@ use okou_node::node::iroh::{
     stream::IrohBiStream as Channel,
 };
 use okou_node::node::ticket::{TicketKeys, now_unix};
+use okou_node_test_support::{REPORTS, check_file_contract, encoded_path};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -326,7 +327,7 @@ async fn serves_meta_over_the_tunnel_and_enforces_ticket_scope() {
             "svc:fs",
             format!(
                 "GET /v1/fs/search?workspace={}&q=cargo.toml HTTP/1.1\r\n\r\n",
-                env!("CARGO_MANIFEST_DIR")
+                encoded_path(env!("CARGO_MANIFEST_DIR"))
             ),
         )
         .await;
@@ -1211,51 +1212,172 @@ async fn service_requests_use_only_the_authorized_stream() {
 
 #[tokio::test]
 async fn fs_shared_request_contract_preserves_the_last_committed_file() {
-    #[derive(serde::Deserialize)]
-    struct Case {
-        request: String,
-        status: u16,
-        contains: Vec<String>,
-    }
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../fixtures/node-tunnel/fs-requests.json"
-    );
-    let cases: Vec<Case> = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     let node = start_node().await;
     let mut client = Client::connect(&node).await;
     client.hello(&ticket(&["svc:fs"]), "cli").await;
     let dir = tempfile::tempdir().unwrap();
-    let note = dir.path().join("note");
-    std::fs::create_dir(dir.path().join("Reports")).unwrap();
+    let reports = dir.path().join(REPORTS);
+    let note = reports.join("note");
+    std::fs::create_dir(dir.path().join(".hidden")).unwrap();
+    std::fs::create_dir(&reports).unwrap();
     std::fs::write(&note, "previous").unwrap();
-    for case in cases {
-        let request = case.request.replace("{root}", dir.path().to_str().unwrap());
-        let response = client.http("svc:fs", request.clone()).await;
-        assert!(
-            response.starts_with(&format!("HTTP/1.1 {}", case.status)),
-            "{request}: {response}"
-        );
-        for expected in case.contains {
-            assert!(
-                response.contains(&expected),
-                "{request}: expected {expected} in {response}"
-            );
-        }
-    }
+    std::fs::write(reports.join("n ote"), "other").unwrap();
+    check_file_contract(
+        dir.path().parent().unwrap().to_str().unwrap(),
+        dir.path().to_str().unwrap(),
+        async |request| client.http("svc:fs", request).await,
+    )
+    .await
+    .unwrap();
     assert_eq!(std::fs::read_to_string(note).unwrap(), "hello");
+    assert_eq!(
+        std::fs::read_to_string(reports.join("n ote")).unwrap(),
+        "other"
+    );
+    assert_eq!(std::fs::read_dir(reports).unwrap().count(), 2);
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
 }
 
 #[tokio::test]
-async fn fs_write_then_ranged_read_round_trips() {
+async fn fs_preserves_names_and_distinguishes_missing_from_invalid_paths() {
+    let node = start_node().await;
+    let mut client = Client::connect(&node).await;
+    client.hello(&ticket(&["svc:fs"]), "web").await;
+    let dir = tempfile::Builder::new().prefix("A+B & ").tempdir().unwrap();
+    let root = encoded_path(dir.path());
+    let child = dir.path().join("Reports ");
+    std::fs::create_dir(&child).unwrap();
+    std::fs::write(child.join("note"), "body").unwrap();
+    let too_long = "x".repeat(256);
+    for (method, route, suffix, expected) in [
+        ("GET", "list?path", "Reports%20", "200"),
+        ("GET", "list?path", "Reports", "404"),
+        ("GET", "list?path", "Reports%20/note", "400"),
+        ("GET", "search?workspace", "Reports%20/note", "400"),
+        ("GET", "read?path", "Reports%20", "400"),
+        ("PUT", "write?path", "Reports%20/note/child", "400"),
+        ("PUT", "write?path", "missing/child", "404"),
+        ("GET", "list?path", &too_long, "400"),
+        ("GET", "search?workspace", &too_long, "400"),
+        ("GET", "read?path", &too_long, "400"),
+        ("PUT", "write?path", &too_long, "400"),
+    ] {
+        let request = format!("{method} /v1/fs/{route}={root}/{suffix} HTTP/1.1\r\n\r\n");
+        let response = client.http("svc:fs", request.clone()).await;
+        assert!(
+            response.starts_with(&format!("HTTP/1.1 {expected}")),
+            "{request}: {response}"
+        );
+        let body: Value = serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
+        match expected {
+            "200" => {
+                assert_eq!(body["path"], child.to_str().unwrap());
+                assert_eq!(body["parentPath"], dir.path().to_str().unwrap());
+            }
+            "404" => assert_eq!(body["error"]["code"], "not_found"),
+            _ => assert_eq!(body["error"]["code"], "bad_request"),
+        }
+    }
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+}
+
+#[tokio::test]
+async fn fs_upload_follows_parent_links_and_rejects_destination_links() {
+    let node = start_node().await;
+    let mut client = Client::connect(&node).await;
+    client.hello(&ticket(&["svc:fs"]), "web").await;
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("folder");
+    let link = dir.path().join("link");
+    let note = link.join("note");
+    let alias = dir.path().join("alias");
+    std::fs::create_dir(&folder).unwrap();
+    std::os::unix::fs::symlink(&folder, &link).unwrap();
+    std::os::unix::fs::symlink(&note, &alias).unwrap();
+
+    for (path, status) in [(&note, 204), (&link, 400), (&alias, 400)] {
+        let request = format!(
+            "PUT /v1/fs/write?path={} HTTP/1.1\r\nContent-Length: 4\r\n\r\nnote",
+            encoded_path(path)
+        );
+        let response = client.http("svc:fs", request).await;
+        assert!(
+            response.starts_with(&format!("HTTP/1.1 {status}")),
+            "{response}"
+        );
+    }
+    assert_eq!(std::fs::read_link(link).unwrap(), folder);
+    assert_eq!(std::fs::read_link(alias).unwrap(), note);
+    assert_eq!(std::fs::read(folder.join("note")).unwrap(), b"note");
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 3);
+}
+
+#[tokio::test]
+async fn fs_search_requires_a_readable_workspace_even_on_a_cache_hit() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let node = start_node().await;
+    let mut client = Client::connect(&node).await;
+    client.hello(&ticket(&["svc:fs"]), "web").await;
+    for warm in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(root.join("note"), "").unwrap();
+        let search = format!(
+            "GET /v1/fs/search?workspace={}&q=note HTTP/1.1\r\n\r\n",
+            encoded_path(root)
+        );
+        if warm {
+            let hit = client.http("svc:fs", search.clone()).await;
+            assert!(hit.contains("\"path\":\"note\""), "{hit}");
+        }
+        let original = root.metadata().unwrap().permissions();
+        std::fs::set_permissions(root, std::fs::Permissions::from_mode(0o100)).unwrap();
+        // Privileged test processes can still read a mode 0100 directory.
+        let readable = std::fs::read_dir(root).is_ok();
+        let response = client.http("svc:fs", search).await;
+        std::fs::set_permissions(root, original).unwrap();
+        if readable {
+            assert!(response.contains("\"path\":\"note\""), "{response}");
+        } else {
+            assert!(response.starts_with("HTTP/1.1 403"), "{response}");
+            assert!(response.contains("\"permission_denied\""), "{response}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn fs_upload_does_not_replace_a_different_file_on_invalid_utf8() {
     let node = start_node().await;
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("note.txt");
+    let path = dir.path().join("note\u{fffd} +");
+    std::fs::write(&path, "previous").unwrap();
+    let root = encoded_path(dir.path());
+    let request =
+        format!("PUT /v1/fs/write?path={root}/note%FF+%2B HTTP/1.1\r\nContent-Length: 0\r\n\r\n");
+    let response = service_http(&node, "svc:fs", &request).await;
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "previous",
+        "{response}"
+    );
+    assert!(response.starts_with("HTTP/1.1 400"), "{response}");
+    let request = format!("GET /v1/fs/read?path={root}/note%EF%BF%BD+%2B HTTP/1.1\r\n\r\n");
+    let read = service_http(&node, "svc:fs", &request).await;
+    assert!(read.ends_with("\r\n\r\nprevious"), "{read}");
+}
+
+#[tokio::test]
+async fn fs_write_then_ranged_read_round_trips_a_long_filename() {
+    let node = start_node().await;
+    let dir = tempfile::tempdir().unwrap();
+    // A valid 255-byte name leaves no room for a temporary suffix.
+    let path = dir.path().join(format!("{}.txt", "n".repeat(251)));
+    std::fs::write(&path, "previous").unwrap();
+    let encoded = encoded_path(&path);
     let write = service_http(&node, "svc:fs",
         &format!(
-            "PUT /v1/fs/write?path={} HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n",
-            path.display()
+            "PUT /v1/fs/write?path={encoded} HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n"
         ),
     )
     .await;
@@ -1264,10 +1386,7 @@ async fn fs_write_then_ranged_read_round_trips() {
     let read = service_http(
         &node,
         "svc:fs",
-        &format!(
-            "GET /v1/fs/read?path={} HTTP/1.1\r\nRange: bytes=6-\r\n\r\n",
-            path.display()
-        ),
+        &format!("GET /v1/fs/read?path={encoded} HTTP/1.1\r\nRange: bytes=6-\r\n\r\n"),
     )
     .await;
     assert!(read.starts_with("HTTP/1.1 206"), "{read}");
@@ -1402,9 +1521,10 @@ async fn owner_resources_stay_live_when_an_agent_is_revoked() {
 }
 
 #[tokio::test]
-async fn fs_read_flushes_416_and_rejects_fifo_without_hanging() {
-    use std::ffi::CString;
-    use std::os::unix::ffi::OsStrExt;
+async fn fs_flushes_416_and_rejects_special_file_reads_and_writes() {
+    use nix::sys::stat::Mode;
+    use std::os::unix::fs::FileTypeExt;
+    use std::os::unix::net::UnixListener;
 
     let node = start_node().await;
     let dir = tempfile::tempdir().unwrap();
@@ -1416,7 +1536,7 @@ async fn fs_read_flushes_416_and_rejects_fifo_without_hanging() {
         "svc:fs",
         &format!(
             "GET /v1/fs/read?path={} HTTP/1.1\r\nRange: bytes=99-100\r\n\r\n",
-            file_path.display()
+            encoded_path(&file_path)
         ),
     )
     .await;
@@ -1427,25 +1547,32 @@ async fn fs_read_flushes_416_and_rejects_fifo_without_hanging() {
     );
 
     let fifo_path = dir.path().join("pipe.fifo");
-    let c_fifo = CString::new(fifo_path.as_os_str().as_bytes()).unwrap();
-    // SAFETY: `c_fifo` is a valid NUL-terminated path for creating a test FIFO.
-    assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
-
-    let fifo_resp = tokio::time::timeout(
-        Duration::from_secs(2),
-        service_http(
-            &node,
-            "svc:fs",
-            &format!(
-                "GET /v1/fs/read?path={} HTTP/1.1\r\n\r\n",
-                fifo_path.display()
-            ),
-        ),
-    )
-    .await
-    .expect("fs_read must not hang on a FIFO");
-    assert!(fifo_resp.starts_with("HTTP/1.1 400"), "{fifo_resp}");
-    assert!(fifo_resp.contains("Path is not a file"), "{fifo_resp}");
+    nix::unistd::mkfifo(&fifo_path, Mode::S_IRUSR | Mode::S_IWUSR).unwrap();
+    let socket = dir.path().join("node.sock");
+    let _listener = UnixListener::bind(&socket).unwrap();
+    for path in [&fifo_path, &socket] {
+        for route in ["GET /v1/fs/read", "PUT /v1/fs/write"] {
+            let request = format!("{route}?path={} HTTP/1.1\r\n\r\n", encoded_path(path));
+            let response = tokio::time::timeout(
+                Duration::from_secs(2),
+                service_http(&node, "svc:fs", &request),
+            )
+            .await
+            .expect("file operations must not hang on special files");
+            assert!(
+                response.starts_with("HTTP/1.1 400"),
+                "{request}: {response}"
+            );
+            let (_, body) = response.split_once("\r\n\r\n").unwrap();
+            let error: Value = serde_json::from_str(body).unwrap();
+            assert_eq!(error["error"]["code"], "bad_request");
+            if route.starts_with("GET") {
+                assert_eq!(error["error"]["message"], "Path is not a file");
+            }
+        }
+    }
+    assert!(fifo_path.metadata().unwrap().file_type().is_fifo());
+    assert!(socket.metadata().unwrap().file_type().is_socket());
 }
 
 #[tokio::test]
@@ -1486,7 +1613,7 @@ async fn http_handlers_return_400_and_413_for_malformed_or_oversized_bodies() {
         let resp = service_http(&node, "svc:fs",
             &format!(
                 "PUT /v1/fs/write?path={} HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n{bad_chunked}",
-                write_path.display()
+                encoded_path(&write_path)
             ),
         )
         .await;
@@ -1603,7 +1730,7 @@ async fn upgrade_endpoints_reject_invalid_requests_and_support_chunked_exec() {
     raw_range.extend_from_slice(
         format!(
             "GET /v1/fs/read?path={} HTTP/1.1\r\nRange: bytes=0-",
-            sample_path.display()
+            encoded_path(&sample_path)
         )
         .as_bytes(),
     );
@@ -1783,7 +1910,7 @@ async fn browser_reviews_project_git_changes_over_fs() {
     let query = |op: &str, extra: &str| {
         format!(
             "GET /v1/fs/git/{op}?path={}{extra} HTTP/1.1\r\n\r\n",
-            sub.display()
+            encoded_path(&sub)
         )
     };
     let decode = |response: String| {
@@ -1845,7 +1972,7 @@ async fn browser_reviews_project_git_limits_over_fs() {
     let request = |op: &str, extra: &str| {
         format!(
             "GET /v1/fs/git/{op}?path={}{extra} HTTP/1.1\r\n\r\n",
-            repo.display()
+            encoded_path(repo)
         )
     };
     let status = || request("status", "");
@@ -1908,7 +2035,7 @@ async fn fs_and_git_endpoints_expand_tilde_paths() {
     client.hello(&ticket(&["svc:fs"]), "web").await;
 
     let temp = tempfile::tempdir_in(std::env::temp_dir()).unwrap();
-    let dir_name = temp.path().file_name().unwrap().to_str().unwrap();
+    let dir_name = encoded_path(temp.path().file_name().unwrap());
     let repo = temp.path().join("project");
     std::fs::create_dir(&repo).unwrap();
     let git = |args: &[&str]| {
@@ -1983,6 +2110,19 @@ async fn fs_and_git_endpoints_expand_tilde_paths() {
         )
         .await;
     assert!(wrote.starts_with("HTTP/1.1 204"), "{wrote}");
+
+    let refreshed = decode(
+        client
+            .http(
+                "svc:fs",
+                format!(
+                    "GET /v1/fs/search?workspace={}&q=written HTTP/1.1\r\n\r\n",
+                    encoded_path(&repo)
+                ),
+            )
+            .await,
+    );
+    assert_eq!(refreshed["items"][0]["path"], "written.txt");
 
     let read = client
         .http(

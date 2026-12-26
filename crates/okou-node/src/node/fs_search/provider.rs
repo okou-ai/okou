@@ -7,9 +7,10 @@ mod tests;
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
-use ignore::gitignore::{Gitignore, GitignoreBuilder};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 
+use super::rules::{Rules, Source};
 use super::*;
 use crate::node::files::{Error, Result};
 
@@ -46,50 +47,8 @@ struct RuleFile {
     // Ancestor rules can be supplied while resolving a nested workspace.
     distance: usize,
     git: bool,
-    text: String,
-}
-
-struct Rule {
-    git: bool,
-    matcher: Gitignore,
-}
-
-impl Rule {
-    fn compile(base: &Path, file: RuleFile, truncated: &mut bool) -> Option<Self> {
-        let mut builder = GitignoreBuilder::new(base.ancestors().nth(file.distance)?);
-        for line in file.text.trim_start_matches('\u{feff}').lines() {
-            if builder.add_line(None, line).is_err() {
-                *truncated = true;
-            }
-        }
-        match builder.build() {
-            Ok(matcher) => Some(Self {
-                git: file.git,
-                matcher,
-            }),
-            Err(_) => {
-                *truncated = true;
-                None
-            }
-        }
-    }
-}
-
-fn included(path: &Path, name: &str, directory: bool, rules: &[Arc<Rule>]) -> bool {
-    if directory && skipped_directory(name.as_ref()) {
-        return false;
-    }
-    // WalkBuilder gives .ignore priority over .gitignore, then the nearest
-    // rule file wins. An explicit whitelist can also admit a hidden path.
-    for git in [false, true] {
-        for rule in rules.iter().rev().filter(|rule| rule.git == git) {
-            let matched = rule.matcher.matched(path, directory);
-            if !matched.is_none() {
-                return matched.is_whitelist();
-            }
-        }
-    }
-    !name.starts_with('.')
+    // Preserve the original bytes, including a malformed line among valid ones.
+    base64: String,
 }
 
 fn scan(
@@ -101,10 +60,10 @@ fn scan(
     let mut pending = VecDeque::new();
     if let Some(mounts) = &scope.mounts {
         for (id, mount) in mounts.iter().enumerate() {
-            pending.push_back((id, mount.mount.clone(), Vec::new()));
+            pending.push_back((id, mount.mount.clone(), Rules::default()));
         }
     } else {
-        pending.push_back((0, String::new(), Vec::new()));
+        pending.push_back((0, String::new(), Rules::default()));
     }
     let mut truncated = scope.truncated;
     while let Some((id, relative, mut rules)) = pending.pop_front() {
@@ -116,17 +75,22 @@ fn scan(
         truncated |= page.truncated;
         let base = root.join(&relative);
         for file in page.rules {
-            if let Some(rule) = Rule::compile(&base, file, &mut truncated) {
-                rules.push(Arc::new(rule));
-            }
+            let Some(dir) = base.ancestors().nth(file.distance) else {
+                truncated = true;
+                continue;
+            };
+            let source = if file.git {
+                Source::GitIgnore
+            } else {
+                Source::Ignore
+            };
+            let bytes = STANDARD
+                .decode(file.base64)
+                .map_err(|_| Error::Internal("Invalid rule data".into()))?;
+            rules.add(dir, source, bytes.as_slice(), &mut truncated);
         }
         for child in page.entries {
-            if !included(
-                &base.join(&child.name),
-                &child.name,
-                child.directory.is_some(),
-                &rules,
-            ) {
+            if !rules.included(&base.join(&child.name), child.directory.is_some(), || None) {
                 continue;
             }
             let path = if relative.is_empty() {
@@ -140,11 +104,7 @@ fn scan(
             }
         }
     }
-    Ok(Arc::new(Snapshot {
-        items: build_items(files),
-        truncated,
-        built_at: Instant::now(),
-    }))
+    Ok(Snapshot::from_files(files, truncated))
 }
 
 pub struct ProviderIndex {
@@ -162,6 +122,14 @@ impl ProviderIndex {
                 },
             )),
         }
+    }
+
+    pub fn invalidate(&self) {
+        self.state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .1
+            .invalidate();
     }
 
     /// Run on the provider's blocking worker. Never hold the index lock over
@@ -184,7 +152,7 @@ impl ProviderIndex {
                 return Err(Error::PermissionDenied);
             }
             if scope.revision != *revision {
-                cache.entries.clear();
+                cache.invalidate();
                 *revision = scope.revision;
             }
             cache.lookup(root, Instant::now(), None)

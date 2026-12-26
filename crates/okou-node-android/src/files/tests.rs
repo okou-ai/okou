@@ -1,4 +1,5 @@
 use super::*;
+use okou_node_test_support::{REPORTS, check_file_contract};
 use std::sync::Mutex;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -24,15 +25,28 @@ impl Operation for Documents {
 
     fn begin(&self, req: Value) -> io::Result<Opened> {
         let body = match req["op"].as_str() {
-            Some("list") => Some(
-                json!({"path":"/","homePath":"/","parentPath":null,"directories":[{"name":"Reports","path":"/f1"}],"truncated":false}),
-            ),
+            Some("list") => {
+                let (path, directories) = match req["path"].as_str().unwrap() {
+                    "~" | "/" => ("/", json!([{"name":"Reports","mount":"f1"}])),
+                    "/f1" => ("/f1", json!([".hidden", REPORTS])),
+                    path if path == format!("/f1/{REPORTS}") => (path, json!([])),
+                    path => panic!("Unexpected listing: {path}"),
+                };
+                Some(
+                    json!({"path":path,"homePath":"/","directories":directories,"truncated":false}),
+                )
+            }
+            Some("search") if req["path"] == "~" => Some(json!({
+                "revision":1,"truncated":false,"mounts":[{"name":"Reports","mount":"f1"}]
+            })),
             Some("search") => Some(json!({"revision":1,"truncated":false})),
             Some("directory") => {
                 *self.directory_reads.lock().unwrap() += 1;
-                Some(
-                    json!({"entries":[{"name":"note"},{"name":"n ote"}],"rules":[],"truncated":false}),
-                )
+                let mut entries = vec![json!({"name":"note"}), json!({"name":"n ote"})];
+                if *self.committed.lock().unwrap() {
+                    entries.push(json!({"name": "added.txt"}));
+                }
+                Some(json!({"entries":entries, "rules":[], "truncated":false}))
             }
             Some("checkSearch") if *self.deny_search.lock().unwrap() => {
                 return Ok(Opened {
@@ -100,9 +114,9 @@ async fn only_signed_file_routes_reach_the_provider() {
     let docs = Arc::new(Documents::default());
     for (request, deadline, status) in [
         ("GET /v1/fs/list?path=~", 0, "401"),
-        ("DELETE /v1/fs/write?path=/f1/note", u64::MAX, "400"),
-        ("POST /v1/exec", u64::MAX, "400"),
-        ("GET /v1/fs/git/summary?path=~", u64::MAX, "400"),
+        ("DELETE /v1/fs/write?path=/f1/note", u64::MAX, "405"),
+        ("POST /v1/exec", u64::MAX, "404"),
+        ("GET /v1/fs/git/summary?path=~", u64::MAX, "405"),
         ("GET /v1/fs/read?path=relative", u64::MAX, "400"),
         ("GET /v1/fs/read", u64::MAX, "400"),
     ] {
@@ -113,7 +127,14 @@ async fn only_signed_file_routes_reach_the_provider() {
     for path in ["", "?path=", "?path=~"] {
         let request = format!("GET /v1/fs/list{path} HTTP/1.1\r\n\r\n");
         let listing = exchange(&docs, &request, u64::MAX).await;
-        assert!(listing.contains(r#""directories":[{"name":"Reports","path":"/f1"}]"#));
+        let (_, body) = listing.split_once("\r\n\r\n").unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(body).unwrap(),
+            json!({
+                "path": "/", "parentPath": null, "homePath": "/", "truncated": false,
+                "directories": [{"name": "Reports", "path": "/f1"}],
+            })
+        );
         assert_eq!(
             *docs.request.lock().unwrap(),
             Some(json!({"op":"list","path":"~"}))
@@ -157,6 +178,34 @@ async fn changing_query_and_limit_reuses_the_walk_but_rechecks_access() {
     .await;
     assert!(result.starts_with("HTTP/1.1 403") && !result.contains("note"));
     assert_eq!(*docs.directory_reads.lock().unwrap(), 1);
+}
+
+#[tokio::test]
+async fn committed_upload_refreshes_both_virtual_home_and_mounted_search() {
+    let docs = Arc::new(Documents::default());
+    let queries = [("~", "f1/added.txt"), ("/f1", "added.txt")];
+    for committed in [false, true] {
+        if committed {
+            let reply = exchange(
+                &docs,
+                "PUT /v1/fs/write?path=/f1/added.txt HTTP/1.1\r\nContent-Length: 0\r\n\r\n",
+                u64::MAX,
+            )
+            .await;
+            assert!(reply.starts_with("HTTP/1.1 204"));
+        }
+        for (workspace, path) in queries {
+            let req = format!("GET /v1/fs/search?workspace={workspace}&q=added HTTP/1.1\r\n\r\n");
+            let reply = exchange(&docs, &req, u64::MAX).await;
+            let body: Value =
+                serde_json::from_str(reply.split_once("\r\n\r\n").unwrap().1).unwrap();
+            if committed {
+                assert_eq!(body["items"][0]["path"], path);
+            } else {
+                assert_eq!(body["items"], json!([]));
+            }
+        }
+    }
 }
 
 #[tokio::test]
@@ -280,40 +329,34 @@ async fn put_commits_only_a_complete_authorized_body_including_zero_bytes() {
 
 #[tokio::test]
 async fn shared_request_contract_preserves_the_last_committed_document() {
-    #[derive(serde::Deserialize)]
-    struct Case {
-        request: String,
-        status: u16,
-        contains: Vec<String>,
-    }
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../fixtures/node-tunnel/fs-requests.json"
-    );
-    let cases: Vec<Case> = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let docs = Arc::new(Documents::default());
+    let home = exchange(&docs, "GET /v1/fs/list?path=~ HTTP/1.1\r\n\r\n", u64::MAX).await;
+    let listing: Value = serde_json::from_str(home.split_once("\r\n\r\n").unwrap().1).unwrap();
+    let root = listing["directories"][0]["path"].as_str().unwrap();
     let mut saved = b"previous".to_vec();
-    for case in cases {
+    let reports = format!("/f1/{REPORTS}");
+    check_file_contract("/", root, async |request| {
         let docs = Arc::new(Documents {
             length: Some(saved.len() as u64),
             content: Mutex::new(Some(saved.clone())),
             ..Default::default()
         });
-        let request = case.request.replace("{root}", "/f1");
         let response = exchange(&docs, &request, u64::MAX).await;
-        assert!(
-            response.starts_with(&format!("HTTP/1.1 {}", case.status)),
-            "{request}: {response}"
-        );
-        for expected in case.contains {
-            assert!(
-                response.contains(&expected),
-                "{request}: expected {expected} in {response}"
-            );
+        if let Some(op) = docs.request.lock().unwrap().as_ref() {
+            match op["op"].as_str().unwrap() {
+                "search" => assert_eq!(op["path"], reports),
+                "read" | "write" => assert_eq!(op["path"], format!("{reports}/note")),
+                "list" => {}
+                _ => panic!("Unexpected provider operation: {op}"),
+            }
         }
         if *docs.committed.lock().unwrap() {
             saved = docs.written.lock().unwrap().clone();
         }
-    }
+        response
+    })
+    .await
+    .unwrap();
     assert_eq!(saved, b"hello");
 }
 

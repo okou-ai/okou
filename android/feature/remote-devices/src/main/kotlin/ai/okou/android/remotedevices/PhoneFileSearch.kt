@@ -1,9 +1,10 @@
 package ai.okou.android.remotedevices
 
 import java.io.IOException
-import kotlinx.serialization.json.JsonNull
+import java.util.Base64
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -18,31 +19,22 @@ private const val MaxRuleBytes = 64 * 1024
 // Still resolve the parent and probe for truncation at the last addressable level.
 private fun childLimit(depth: Int, budget: Int) = if (depth < MaxPhonePathDepth) budget else 0
 
-internal fun directoryListing(
-    path: String,
-    children: List<Pair<String, String>>,
-    truncated: Boolean,
-) = buildJsonObject {
-    put("path", path)
-    put("homePath", "/")
-    put(
-        "parentPath",
-        if (path == "/") JsonNull else JsonPrimitive(path.substringBeforeLast('/').ifEmpty { "/" }),
+internal fun List<PhoneFolder>.mountEntries() = buildJsonArray {
+    for (folder in this@mountEntries) add(
+        buildJsonObject {
+            put("mount", folder.mount)
+            put("name", folder.name)
+        },
     )
-    putJsonArray("directories") {
-        children
-            .sortedBy { it.first.lowercase() }
-            .forEach { (name, child) ->
-                add(
-                    buildJsonObject {
-                        put("name", name)
-                        put("path", child)
-                    },
-                )
-            }
-    }
-    put("truncated", truncated)
 }
+
+internal fun directoryListing(path: String, directories: JsonArray, truncated: Boolean) =
+    buildJsonObject {
+        put("path", path)
+        put("homePath", "/")
+        put("directories", directories)
+        put("truncated", truncated)
+    }
 
 internal fun DocumentTree.listFolders(
     path: String,
@@ -50,15 +42,12 @@ internal fun DocumentTree.listFolders(
 ): JsonObject {
     val limit = childLimit(1 + relative.size, MaxEntries)
     val directories = children(resolve(relative), limit, directoriesOnly = true)
-    return directoryListing(
-        path,
-        directories.entries.map { it.name to "$path/" + it.name },
-        directories.truncated,
-    )
+    val names = buildJsonArray { for (entry in directories.entries) add(entry.name) }
+    return directoryListing(path, names, directories.truncated)
 }
 
 // Directory handles stay local to one transfer. Only names, child handles and
-// bounded rule text cross the bridge. Rust decides which children to visit.
+// bounded rule data cross the bridge. Rust decides which children to visit.
 internal class PhoneFileSearch(
     val revision: Long,
     roots: List<PhoneFolder>,
@@ -86,15 +75,7 @@ internal class PhoneFileSearch(
     val scope = buildJsonObject {
         put("revision", revision)
         put("truncated", mounts.size < roots.size)
-        if (home)
-            putJsonArray("mounts") {
-                for (folder in mounts) add(
-                    buildJsonObject {
-                        put("mount", folder.mount)
-                        put("name", folder.name)
-                    },
-                )
-            }
+        if (home) put("mounts", mounts.mountEntries())
     }
 
     fun directory(id: Int): JsonObject? {
@@ -115,12 +96,12 @@ internal class PhoneFileSearch(
                     return
                 }
                 ruleBytes -= data.size
-                val text = data.decodeToString(throwOnInvalidSequence = true)
+                // Rust handles invalid UTF-8 per line, just as on a native filesystem.
                 rules.add(
                     buildJsonObject {
                         put("distance", distance)
                         put("git", file.name == ".gitignore")
-                        put("text", text)
+                        put("base64", Base64.getEncoder().encodeToString(data))
                     },
                 )
             } catch (_: IOException) {
@@ -129,8 +110,16 @@ internal class PhoneFileSearch(
             }
         }
 
-        val parent = dir.document ?: dir.tree.resolve(parts.drop(1), ::rule)
-        val children = dir.tree.children(parent, childLimit(dir.depth, remaining))
+        val children =
+            try {
+                val parent = dir.document ?: dir.tree.resolve(parts.drop(1), ::rule)
+                dir.tree.children(parent, childLimit(dir.depth, remaining))
+            } catch (error: IOException) {
+                // A mount is a child when searching home. Keep other branches if
+                // a provider is still loading one of them. Denials always propagate.
+                if (!home && dir.document == null) throw error
+                PhoneChildren(emptyList(), 0, truncated = true)
+            }
         remaining -= children.scanned
         val entries = buildJsonArray {
             for (row in children.entries) {

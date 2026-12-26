@@ -1,7 +1,12 @@
 //! Local filesystem traversal and desktop background refresh.
 
+use super::rules::{Rules, Source};
 use super::*;
+use ignore::gitignore::Gitignore;
+use std::fs::{File, FileType};
+use std::io::{self, BufRead, BufReader, ErrorKind};
 use tokio::sync::Mutex;
+use walkdir::WalkDir;
 
 pub struct WorkspaceFileIndex {
     max_files: usize,
@@ -25,20 +30,21 @@ impl WorkspaceFileIndex {
         }
     }
 
-    pub async fn search(
-        self: &Arc<Self>,
-        workspace: &Path,
-        query: &str,
-        limit: usize,
-    ) -> SearchResult {
-        let root = normalize(workspace);
+    /// Called on the blocking worker that commits the upload.
+    pub(crate) fn invalidate(&self) {
+        self.cache.blocking_lock().invalidate();
+    }
+
+    pub async fn search(self: &Arc<Self>, root: &Path, query: &str, limit: usize) -> SearchResult {
+        // Use the same path that passed the workspace access check. Lexically
+        // folding a parent component in HOME can cross a directory link.
         let limit = limit.clamp(1, 100);
         let lookup = self.cache.lock().await.lookup(
-            &root,
+            root,
             Instant::now(),
             Some(&mut |scan_id| {
                 let index = self.clone();
-                let root = root.clone();
+                let root = root.to_path_buf();
                 tokio::spawn(async move {
                     index.rebuild(&root, scan_id).await;
                 });
@@ -46,7 +52,7 @@ impl WorkspaceFileIndex {
         );
         let snapshot = match lookup {
             Lookup::Hit(snapshot) => snapshot,
-            Lookup::Miss(scan_id) => self.rebuild(&root, scan_id).await,
+            Lookup::Miss(scan_id) => self.rebuild(root, scan_id).await,
         };
         rank(
             &snapshot.items,
@@ -67,57 +73,182 @@ impl WorkspaceFileIndex {
     }
 }
 
-fn normalize(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for component in path.components() {
-        match component {
-            std::path::Component::ParentDir => {
-                out.pop();
-            }
-            std::path::Component::CurDir => {}
-            other => out.push(other.as_os_str()),
-        }
-    }
-    out
-}
-
 async fn scan(root: &Path, max_files: usize) -> Arc<Snapshot> {
-    let (items, truncated) = scan_files(root, max_files).await;
-    Arc::new(Snapshot {
-        items,
-        truncated,
-        built_at: Instant::now(),
-    })
-}
-
-async fn scan_files(root: &Path, max_files: usize) -> (Vec<SearchItem>, bool) {
     let root = root.to_path_buf();
     tokio::task::spawn_blocking(move || scan_with_walker(&root, max_files))
         .await
-        .unwrap_or_default()
+        .unwrap_or_else(|_| Snapshot::from_files(Vec::new(), true))
 }
 
-fn scan_with_walker(root: &Path, max_files: usize) -> (Vec<SearchItem>, bool) {
+enum RuleError {
+    Unreadable,
+    Special,
+}
+
+impl From<io::Error> for RuleError {
+    fn from(_: io::Error) -> Self {
+        Self::Unreadable
+    }
+}
+
+// A missing rule is normal. Once the entry exists, a broken link or a
+// failure opening the file makes the scan incomplete.
+fn rule_type(path: &Path) -> io::Result<Option<FileType>> {
+    match path.symlink_metadata() {
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Ok(meta) if meta.is_symlink() => Ok(Some(path.metadata()?.file_type())),
+        result => result.map(|meta| Some(meta.file_type())),
+    }
+}
+
+fn open_regular(path: &Path, kind: FileType) -> Result<BufReader<File>, RuleError> {
+    use std::os::unix::fs::OpenOptionsExt;
+
+    if kind.is_dir() {
+        return Err(RuleError::Unreadable);
+    }
+    if !kind.is_file() {
+        return Err(RuleError::Special);
+    }
+    // Don't open a known device. A pipe can also replace the file between
+    // stat and open, so check the descriptor before reading from it.
+    let file = File::options()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
+        .open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(RuleError::Special);
+    }
+    Ok(BufReader::new(file))
+}
+
+fn open_rule(path: &Path) -> Result<Option<BufReader<File>>, RuleError> {
+    rule_type(path)?
+        .map(|kind| open_regular(path, kind))
+        .transpose()
+}
+
+fn git_exclude(dir: &Path) -> Result<Option<BufReader<File>>, RuleError> {
+    let git = dir.join(".git");
+    let Some(kind) = rule_type(&git)? else {
+        return Ok(None);
+    };
+    if kind.is_dir() {
+        return open_rule(&git.join("info/exclude"));
+    }
+
+    // Each Git pointer is relative to its containing directory. A separate
+    // gitdir owns its own exclusions unless a worktree names a common one.
+    let Some(line) = open_regular(&git, kind)?.lines().next().transpose()? else {
+        return Ok(None);
+    };
+    let Some(git_dir) = line.strip_prefix("gitdir: ") else {
+        return Ok(None);
+    };
+    let git_dir = dir.join(git_dir);
+    let common = match open_rule(&git_dir.join("commondir"))? {
+        Some(marker) => {
+            let line = marker.lines().next().ok_or(RuleError::Unreadable)??;
+            git_dir.join(line)
+        }
+        None => git_dir,
+    };
+    open_rule(&common.join("info/exclude"))
+}
+
+fn add_rules(dir: &Path, rules: &mut Rules, truncated: &mut bool) -> bool {
+    for source in [Source::Ignore, Source::GitIgnore, Source::Exclude] {
+        let result = match source {
+            Source::Ignore => open_rule(&dir.join(".ignore")),
+            Source::GitIgnore => open_rule(&dir.join(".gitignore")),
+            Source::Exclude => git_exclude(dir),
+        };
+        match result {
+            Ok(Some(reader)) => rules.add(dir, source, reader, truncated),
+            Ok(None) => {}
+            Err(RuleError::Special) => {
+                *truncated = true;
+                return false;
+            }
+            Err(RuleError::Unreadable) => *truncated = true,
+        }
+    }
+    true
+}
+
+fn scan_with_walker(root: &Path, max_files: usize) -> Arc<Snapshot> {
     let mut files = Vec::new();
-    let walker = ignore::WalkBuilder::new(root)
-        .require_git(false)
-        .filter_entry(|entry| {
-            entry.depth() == 0
-                || !entry.file_type().is_some_and(|kind| kind.is_dir())
-                || !skipped_directory(entry.file_name())
-        })
-        .build();
-    for entry in walker.flatten() {
-        if entry.file_type().is_some_and(|kind| kind.is_file())
-            && let Ok(relative) = entry.path().strip_prefix(root)
+    let mut truncated = false;
+    let Ok(target) = root.canonicalize() else {
+        return Snapshot::from_files(files, true);
+    };
+    let mut rules = Rules::default();
+    let parents: Vec<_> = target.ancestors().skip(1).collect();
+    for dir in parents.into_iter().rev() {
+        if !add_rules(dir, &mut rules, &mut truncated) {
+            return Snapshot::from_files(files, true);
+        }
+    }
+    let (global, _) = Gitignore::global();
+    // Match global rules against the original path relative to the CWD,
+    // even when the workspace itself is a link.
+    let linked = root != target;
+    let global_match = |path: &Path, relative: &Path, directory: bool| {
+        if global.is_empty() {
+            return None;
+        }
+        let matched = if linked {
+            global.matched(root.join(relative), directory)
+        } else {
+            global.matched(path, directory)
+        };
+        (!matched.is_none()).then(|| matched.is_whitelist())
+    };
+    let mut before_dir = Vec::new();
+    let mut walker = WalkDir::new(&target).into_iter();
+    while let Some(result) = walker.next() {
+        let Ok(entry) = result else {
+            truncated = true;
+            continue;
+        };
+        // WalkDir is depth first. Restore the parent's rules before checking
+        // the next sibling, even when we skipped the previous directory.
+        let depth = entry.depth();
+        if let Some(&len) = before_dir.get(depth) {
+            rules.truncate(len);
+            before_dir.truncate(depth);
+        }
+        let path = entry.path();
+        let directory = entry.file_type().is_dir();
+        let Ok(relative) = path.strip_prefix(&target) else {
+            truncated = true;
+            continue;
+        };
+        if depth > 0 && !rules.included(path, directory, || global_match(path, relative, directory))
         {
-            files.push(relative.to_string_lossy().into_owned());
-            if files.len() >= max_files {
-                return (build_items(files), true);
+            if directory {
+                walker.skip_current_dir();
+            }
+            continue;
+        }
+        if directory {
+            before_dir.push(rules.len());
+            if !add_rules(path, &mut rules, &mut truncated) {
+                walker.skip_current_dir();
+            }
+        } else if entry.file_type().is_file() {
+            if files.len() == max_files {
+                truncated = true;
+                break;
+            }
+            if let Some(path) = relative.to_str() {
+                files.push(path.to_owned());
+            } else {
+                truncated = true;
             }
         }
     }
-    (build_items(files), false)
+    Snapshot::from_files(files, truncated)
 }
 
 #[cfg(test)]
@@ -256,11 +387,13 @@ mod tests {
             (".gitignore", "*.log"),
             ("out.log", ""),
             (".hidden", ""),
+            ("caf\u{FFFD}.txt", ""),
             ("last.txt", ""),
             ("中文测试.md", ""),
         ] {
             std::fs::write(dir.path().join(name), text).unwrap();
         }
+        // Lossy decoding would report the real U+FFFD name twice.
         std::fs::write(
             dir.path().join(std::ffi::OsStr::from_bytes(b"caf\xe9.txt")),
             "",
@@ -268,6 +401,7 @@ mod tests {
         .unwrap();
         let index = Arc::new(WorkspaceFileIndex::new(100, 5));
         let result = index.search(dir.path(), "", 100).await;
+        assert!(result.truncated);
         assert_eq!(
             result.items,
             vec![
@@ -283,16 +417,279 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn search_follows_the_filesystem_parent_of_a_linked_home() {
+        let dir = tempfile::tempdir().unwrap();
+        let actual = dir.path().join("actual");
+        std::fs::create_dir_all(actual.join("nested")).unwrap();
+        std::fs::write(actual.join("note"), "").unwrap();
+        std::os::unix::fs::symlink(actual.join("nested"), dir.path().join("link")).unwrap();
+        let index = Arc::new(WorkspaceFileIndex::default());
+        let result = index.search(&dir.path().join("link/.."), "note", 10).await;
+        assert_eq!(result.items, [item("note", "file")]);
+    }
+
+    #[tokio::test]
+    async fn linked_workspaces_check_the_rules_used_by_the_walker() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("project");
+        let src = project.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("note"), "").unwrap();
+        std::fs::write(project.join(".ignore"), b"\xff\n").unwrap();
+        let index = Arc::new(WorkspaceFileIndex::default());
+        for (name, target, expected) in [("root", &project, "src/note"), ("nested", &src, "note")] {
+            let link = dir.path().join(name);
+            symlink(target, &link).unwrap();
+            let result = index.search(&link, "note", 10).await;
+            assert_eq!(result.items, [item(expected, "file")]);
+            assert!(result.truncated, "{name}: {result:?}");
+        }
+        let clean = dir.path().join("clean");
+        std::fs::create_dir(&clean).unwrap();
+        let link = project.join("outside");
+        symlink(clean, &link).unwrap();
+        assert!(!index.search(&link, "", 10).await.truncated);
+    }
+
+    #[test]
+    fn native_rules_preserve_walker_precedence_and_directory_scope() {
+        use std::fs;
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("project");
+        for folder in [".git/info", "left", "right"] {
+            fs::create_dir_all(root.join(folder)).unwrap();
+        }
+        for (name, text) in [
+            ("../.ignore", "/project/parent-only\n*.tmp\n"),
+            (".git/info/exclude", "local\nkeep\n"),
+            (".gitignore", "\u{feff}*.log\n!keep\n!.shown\n"),
+            ("left/.gitignore", "!*.tmp\n!important.log\n"),
+            ("left/.ignore", "/only-here\n"),
+            ("right/.ignore", "/only-there\n"),
+            ("parent-only", ""),
+            ("local", ""),
+            ("keep", ""),
+            (".hidden", ""),
+            (".shown", ""),
+            ("left/important.log", ""),
+            ("right/important.log", ""),
+            ("left/data.tmp", ""),
+            ("left/only-here", ""),
+            ("right/only-here", ""),
+            ("left/only-there", ""),
+            ("right/only-there", ""),
+        ] {
+            fs::write(root.join(name), text).unwrap();
+        }
+        let expected = ignore::WalkBuilder::new(&root)
+            .require_git(false)
+            .build()
+            .map(Result::unwrap)
+            .filter(|entry| entry.file_type().unwrap().is_file())
+            .map(|entry| {
+                entry
+                    .path()
+                    .strip_prefix(&root)
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect();
+        let scan = scan_with_walker(&root, 100);
+        assert!(!scan.truncated);
+        assert_eq!(scan.items, build_items(expected));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn cold_scan_opens_each_project_rule_and_worktree_pointer_once() {
+        use rustix::fs::inotify::{self, CreateFlags, ReadFlags, WatchFlags};
+        use std::fs;
+        use std::mem::MaybeUninit;
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let common = root.join(".common");
+        let admin = common.join("worktrees/topic");
+        fs::create_dir_all(&admin).unwrap();
+        fs::create_dir_all(common.join("info")).unwrap();
+        fs::write(root.join("note"), "").unwrap();
+        let queue = inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK).unwrap();
+        let mut watches = HashMap::new();
+        for (path, text) in [
+            (root.join(".ignore"), "*.tmp".into()),
+            (root.join(".gitignore"), "*.bak".into()),
+            (root.join(".git"), format!("gitdir: {}\n", admin.display())),
+            (admin.join("commondir"), "../..".into()),
+            (common.join("info/exclude"), "*.log".into()),
+        ] {
+            fs::write(&path, text).unwrap();
+            // Subscribe to closes as well so consecutive opens cannot coalesce.
+            let wd =
+                inotify::add_watch(&queue, &path, WatchFlags::OPEN | WatchFlags::CLOSE_NOWRITE)
+                    .unwrap();
+            watches.insert(wd, (path, 0));
+        }
+        let snapshot = scan_with_walker(root, 100);
+        assert_eq!(snapshot.items, [item("note", "file")]);
+        assert!(!snapshot.truncated);
+        let mut buf = [MaybeUninit::uninit(); 1024];
+        let mut reader = inotify::Reader::new(queue, &mut buf);
+        loop {
+            match reader.next() {
+                Ok(event) if event.events().contains(ReadFlags::OPEN) => {
+                    watches.get_mut(&event.wd()).unwrap().1 += 1;
+                }
+                Ok(_) => {}
+                Err(rustix::io::Errno::AGAIN) => break,
+                Err(error) => panic!("{error}"),
+            }
+        }
+        assert!(
+            watches.values().all(|(_, opens)| *opens == 1),
+            "{watches:?}"
+        );
+    }
+
+    #[test]
+    fn separate_git_directory_owns_exclusions_without_a_commondir_file() {
+        use std::fs;
+
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("project");
+        let git = dir.path().join("private");
+        fs::create_dir(&project).unwrap();
+        fs::create_dir_all(git.join("info")).unwrap();
+        fs::write(project.join(".git"), format!("gitdir: {}\n", git.display())).unwrap();
+        fs::write(git.join("info/exclude"), "*.log\n").unwrap();
+        fs::write(project.join("note"), "").unwrap();
+        fs::write(project.join("skip.log"), "").unwrap();
+
+        let scan = scan_with_walker(&project, 10);
+        assert_eq!(scan.items, [item("note", "file")]);
+        assert!(!scan.truncated);
+    }
+
+    #[test]
+    fn dangling_rule_link_keeps_matches_but_marks_the_scan_incomplete() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(root.join("note"), "").unwrap();
+        assert!(!scan_with_walker(root, 10).truncated);
+        symlink("missing", root.join(".ignore")).unwrap();
+        let scan = scan_with_walker(root, 10);
+        assert_eq!(scan.items, [item("note", "file")]);
+        assert!(scan.truncated);
+    }
+
+    #[tokio::test]
+    async fn linked_worktrees_check_the_shared_git_exclude_file() {
+        use std::fs;
+        use std::os::unix::{fs::symlink, net::UnixListener};
+
+        let dir = tempfile::tempdir().unwrap();
+        let common = dir.path().join(".git-common");
+        let admin = common.join("worktrees/topic");
+        let exclude = common.join("info/exclude");
+        let project = dir.path().join("topic");
+        let src = project.join("src");
+        fs::create_dir_all(&admin).unwrap();
+        fs::create_dir_all(common.join("info")).unwrap();
+        fs::create_dir_all(&src).unwrap();
+        fs::write(
+            project.join(".git"),
+            "gitdir: ../.git-common/worktrees/topic\n",
+        )
+        .unwrap();
+        let marker = admin.join("commondir");
+        fs::write(&marker, "../..\n").unwrap();
+        fs::write(src.join("note"), "").unwrap();
+        fs::write(src.join("skip.log"), "").unwrap();
+
+        for (rules, partial) in [(b"*.log\n".as_slice(), false), (b"\xff\n*.log\n", true)] {
+            fs::write(&exclude, rules).unwrap();
+            let index = Arc::new(WorkspaceFileIndex::default());
+            let result = index.search(&src, "", 10).await;
+            assert_eq!(result.items, [item("note", "file")]);
+            assert_eq!(result.truncated, partial);
+        }
+
+        let socket = dir.path().join("rules.sock");
+        let _listener = UnixListener::bind(&socket).unwrap();
+        for path in [exclude, marker] {
+            fs::remove_file(&path).unwrap();
+            symlink(&socket, &path).unwrap();
+            let index = Arc::new(WorkspaceFileIndex::default());
+            let result = index.search(&project, "", 10).await;
+            assert!(
+                result.items.is_empty() && result.truncated,
+                "{path:?}: {result:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn special_rule_files_skip_only_the_affected_subtree() {
+        use std::os::unix::{fs::symlink, net::UnixListener};
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let project = root.join("project");
+        let src = project.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(root.join("visible"), "").unwrap();
+        std::fs::write(src.join("note"), "").unwrap();
+        // A socket exercises the same non-regular file check as a named pipe
+        // without hanging the test process if the walker opens it.
+        let socket = root.join("rules.sock");
+        let _listener = UnixListener::bind(&socket).unwrap();
+        symlink(&socket, project.join(".gitignore")).unwrap();
+        let index = Arc::new(WorkspaceFileIndex::default());
+        let result = index.search(root, "", 10).await;
+        assert_eq!(result.items, [item("visible", "file")]);
+        assert!(result.truncated);
+        for workspace in [&project, &src] {
+            let result = index.search(workspace, "", 10).await;
+            assert!(result.items.is_empty() && result.truncated, "{result:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn incomplete_walk_survives_a_hit_but_a_full_page_can_be_complete() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(root.join("first"), "").unwrap();
+        assert!(!scan_with_walker(root, 1).truncated);
+        std::fs::write(root.join("second"), "").unwrap();
+        assert!(scan_with_walker(root, 1).truncated);
+
+        std::fs::write(root.join(".ignore"), b"\xff\nsecond\n").unwrap();
+        let index = Arc::new(WorkspaceFileIndex::default());
+        let result = index.search(root, "", 10).await;
+        assert_eq!(result.items, [item("first", "file")]);
+        assert!(result.truncated);
+        std::fs::remove_file(root.join(".ignore")).unwrap();
+        let cached = index.search(root, "second", 1).await;
+        assert!(cached.items.is_empty() && cached.truncated);
+    }
+
+    #[tokio::test]
     async fn walker_skips_ignored_directories() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("node_modules/x")).unwrap();
         std::fs::create_dir_all(dir.path().join("src")).unwrap();
         std::fs::write(dir.path().join("node_modules/x/i.js"), "").unwrap();
         std::fs::write(dir.path().join("src/main.rs"), "").unwrap();
-        let (items, truncated) = scan_with_walker(dir.path(), 10);
-        assert!(!truncated);
+        let scan = scan_with_walker(dir.path(), 10);
+        assert!(!scan.truncated);
         assert_eq!(
-            items,
+            scan.items,
             vec![item("src", "directory"), item("src/main.rs", "file")]
         );
     }

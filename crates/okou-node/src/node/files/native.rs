@@ -2,7 +2,7 @@
 
 use bytes::Bytes;
 use serde_json::Value;
-use std::{io, path::PathBuf};
+use std::{io, path::PathBuf, sync::Arc};
 use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 
 use super::{Backend, ByteRange, Error, Reader, ResponseBody, Result, Writer};
@@ -10,6 +10,7 @@ use crate::activity_log::{
     ActivityLabels, PipeActivityRecord, append_activity_record, now_iso8601,
 };
 use crate::node::context::NodeContext;
+use crate::node::fs_search::WorkspaceFileIndex;
 
 pub(crate) struct Native<'a> {
     pub ctx: &'a NodeContext,
@@ -20,7 +21,13 @@ impl From<io::Error> for Error {
     fn from(err: io::Error) -> Self {
         match err.kind() {
             io::ErrorKind::NotFound => Self::NotFound("File does not exist"),
-            io::ErrorKind::PermissionDenied => Self::PermissionDenied,
+            io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => {
+                Self::PermissionDenied
+            }
+            io::ErrorKind::InvalidFilename => Self::BadRequest("Invalid file name"),
+            io::ErrorKind::NotADirectory | io::ErrorKind::IsADirectory => {
+                Self::BadRequest("Unexpected file type")
+            }
             _ => Self::Internal(err.to_string()),
         }
     }
@@ -39,39 +46,45 @@ impl Backend for Native<'_> {
     type Reader = LocalFile;
     type Writer = Upload;
 
-    const UNSUPPORTED_ROUTE: Error = Error::MethodNotAllowed;
-
     async fn list(self, path: String) -> Result<Value> {
+        let path = self.resolve(&path)?;
         let directories = self.ctx.directories.clone();
-        tokio::task::spawn_blocking(move || directories.list(Some(&path)))
+        tokio::task::spawn_blocking(move || directories.list(path))
             .await
             .map_err(|_| Error::Internal("Directory listing failed".into()))?
-            .map_err(|err| match err.code.as_str() {
-                "permission_denied" => Error::PermissionDenied,
-                "invalid_arguments" => Error::InvalidDirectory(err.message),
-                _ => Error::Internal(err.message),
-            })
+            .map_err(Error::from)
     }
 
     async fn search(self, path: String, query: String, limit: usize) -> Result<Value> {
         let root = self.resolve(&path)?;
-        if !tokio::fs::metadata(&root)
-            .await
-            .is_ok_and(|meta| meta.is_dir())
-        {
-            return Err(Error::NotFound("Workspace does not exist"));
-        }
+        // Stat can succeed after directory read access is revoked. Check the
+        // same access as list before serving even a warm search, without walking it.
+        tokio::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY)
+            .open(&root)
+            .await?;
         let result = self.ctx.fs_index.search(&root, &query, limit).await;
         serde_json::to_value(result).map_err(|err| Error::Internal(err.to_string()))
     }
 
     async fn open_read(self, path: String) -> Result<LocalFile> {
         let path = self.resolve(&path)?;
-        let file = tokio::fs::OpenOptions::new()
+        let opened = tokio::fs::OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NONBLOCK)
-            .open(path)
-            .await?;
+            .open(&path)
+            .await
+            .map_err(Error::from);
+        // A socket can fail to open before we get a descriptor to inspect.
+        if matches!(opened, Err(Error::Internal(_)))
+            && tokio::fs::metadata(&path)
+                .await
+                .is_ok_and(|meta| !meta.is_file())
+        {
+            return Err(Error::BadRequest("Path is not a file"));
+        }
+        let file = opened?;
         let meta = file.metadata().await?;
         if !meta.is_file() {
             return Err(Error::BadRequest("Path is not a file"));
@@ -84,20 +97,11 @@ impl Backend for Native<'_> {
 
     async fn open_write(self, path: String) -> Result<Upload> {
         let path = self.resolve(&path)?;
-        let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+        if path.file_name().is_none() {
             return Err(Error::BadRequest("path must name a file"));
-        };
-        if !tokio::fs::metadata(parent)
-            .await
-            .is_ok_and(|meta| meta.is_dir())
-        {
-            return Err(Error::NotFound("Parent directory does not exist"));
         }
-        let temp = parent.join(format!(
-            ".{}.okou-tmp-{}",
-            name.to_string_lossy(),
-            uuid::Uuid::new_v4()
-        ));
+        // The destination name may already use the entire component length.
+        let temp = path.with_file_name(format!(".okou-tmp-{}", uuid::Uuid::new_v4()));
         let started_at = now_iso8601();
         let (file, temp) = tokio::task::spawn_blocking(move || {
             let file = std::fs::File::create_new(&temp)?;
@@ -106,6 +110,7 @@ impl Backend for Native<'_> {
         .await
         .map_err(io::Error::from)??;
         Ok(Upload {
+            index: self.ctx.fs_index.clone(),
             file: tokio::fs::File::from_std(file),
             temp,
             path,
@@ -140,6 +145,7 @@ impl Reader for LocalFile {
 }
 
 pub(crate) struct Upload {
+    index: Arc<WorkspaceFileIndex>,
     file: tokio::fs::File,
     temp: tempfile::TempPath,
     path: PathBuf,
@@ -161,28 +167,49 @@ impl Writer for Upload {
         self.file.flush().await?;
         self.file.sync_all().await?;
         drop(self.file);
-        tokio::fs::rename(&self.temp, &self.path).await?;
-        let _ = self.temp.keep();
-        append_activity_record(&PipeActivityRecord {
-            id: uuid::Uuid::new_v4().to_string(),
-            kind: "upload",
-            status: "succeeded",
-            reason: self.labels.reason,
-            thread_id: self.labels.thread_id,
-            thread_title: self.labels.thread_title,
-            destination: Some(self.path.display().to_string()),
-            bytes_transferred: Some(self.written),
-            started_at: self.started_at,
-            finished_at: Some(now_iso8601()),
-            ..Default::default()
-        });
-        Ok(())
+        // Once rename succeeds, retire stale snapshots even if the peer
+        // disconnects before this task can resume.
+        tokio::task::spawn_blocking(move || {
+            // Rename replaces the final entry itself, even for a link to a directory.
+            match std::fs::symlink_metadata(&self.path) {
+                Ok(meta) if !meta.is_file() => {
+                    return Err(Error::BadRequest("Destination is not a regular file"));
+                }
+                Err(err) if err.kind() != io::ErrorKind::NotFound => return Err(err.into()),
+                _ => {}
+            }
+            std::fs::rename(&self.temp, &self.path)?;
+            self.index.invalidate();
+            let _ = self.temp.keep();
+            append_activity_record(&PipeActivityRecord {
+                id: uuid::Uuid::new_v4().to_string(),
+                kind: "upload",
+                status: "succeeded",
+                reason: self.labels.reason,
+                thread_id: self.labels.thread_id,
+                thread_title: self.labels.thread_title,
+                destination: Some(self.path.display().to_string()),
+                bytes_transferred: Some(self.written),
+                started_at: self.started_at,
+                finished_at: Some(now_iso8601()),
+                ..Default::default()
+            });
+            Ok(())
+        })
+        .await
+        .map_err(io::Error::from)?
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn read_only_filesystem_denies_writes() {
+        let error = Error::from(io::Error::from_raw_os_error(libc::EROFS));
+        assert_eq!(error.response().status(), hyper::StatusCode::FORBIDDEN);
+    }
 
     #[tokio::test]
     async fn a_deferred_write_error_preserves_the_destination() {
@@ -194,6 +221,7 @@ mod tests {
             .into_temp_path();
         // A read-only handle makes the OS fail the last asynchronous write.
         let mut upload = Upload {
+            index: Arc::default(),
             file: tokio::fs::File::open(&temp).await.unwrap(),
             temp,
             path: path.clone(),

@@ -682,8 +682,25 @@ requested workspace. On Android, `~` and `/` refer to a virtual root of shared
 folders. The first component below that root is a mount ID. The phone resolves
 each path and enforces the current folder grant.
 
+For list, search, read and write, use `/`, `~`, `~/` or a path starting with
+`/` or `~/` followed by nonempty components. List and search accept one trailing
+slash on a directory. Names retain their whitespace. Decoded paths must be
+valid UTF-8 and cannot contain NUL or the components `.` and `..`. A picker
+or search skips names it cannot represent as UTF-8 and marks the scan
+incomplete. Storage-specific name and depth constraints still apply.
+Invalid paths and wrong entry types return
+`400 bad_request`. Missing entries return `404 not_found`, denied access
+`403 permission_denied` and ambiguous names `409 conflict`. An unsupported
+file operation returns `405 bad_request`. The Android virtual root has no file
+grant, so direct reads and writes there return `403 permission_denied`.
+
 - `GET /v1/fs/list?path=` → the directory listing shape of the legacy
-  `/directories` endpoint.
+  `/directories` endpoint. An omitted or empty path selects home. The picker
+  omits dot directories and keeps explicitly shared mounts by ID. It sorts
+  the scanned candidates by lowercased display name, exact name and path,
+  then returns at most 200 directories. `truncated` indicates omitted results
+  or an incomplete storage scan. Android examines up to 4,096 directory
+  candidates per folder.
 - `GET /v1/fs/search?workspace=&q=&limit=` → the result shape of the legacy
   `/files/search` endpoint. `workspace` is the workspace root path (absolute or
   `~` / `~/...`, expanded against the node's home directory; a chat thread
@@ -696,12 +713,30 @@ each path and enforces the current folder grant.
     appear only as ancestors of accepted files. At Android home, search by
     display name and resolve hits using their distinct mount IDs.
   - Both honor readable project `.ignore` and `.gitignore` files, including
-    nested rules. Android sees only rules exposed inside granted trees.
-    A provider can hide a rule file entirely. Android marks the scan
-    incomplete if a listed rule file has an ambiguous name, cannot be read
-    as UTF-8 or exceeds the shared 64 KiB budget. This also applies to rules
-    in parent directories. Access denial stops the request. Desktop also
-    honors local Git exclusions.
+    nested rules. A matching `.ignore` rule takes precedence over
+    `.gitignore`. Within each type the nearest matching file wins. Both
+    skip lines with invalid UTF-8, keep valid patterns before and after
+    them and mark the scan incomplete.
+    Android sees only rules exposed inside granted trees. A provider can
+    hide a rule file entirely. Android skips a listed rule file and marks
+    the scan incomplete if its name is ambiguous, reading fails or its
+    contents exceed the remaining 64 KiB scan budget. This also applies to
+    rules in parent directories. If a folder is still loading or unavailable
+    during traversal, Android skips that subtree and marks the scan
+    incomplete. This includes mounts below virtual home. An unavailable
+    requested workspace or an access denial fails the request. Desktop checks
+    read access to the workspace directory even on a cache hit. It also
+    checks ancestor rules at the target of a directory link. After project
+    rules, desktop honors local Git exclusions and then global Git
+    exclusions. It reads `info/exclude` from the repository's Git directory
+    or the common directory of a linked worktree. Relative `gitdir` and
+    `commondir` paths resolve from the directory containing each pointer.
+    Walker errors and unreadable or malformed project rules mark a scan
+    incomplete even when some files still match. This includes a broken
+    link to a rule file. To avoid blocking on a pipe or device in place
+    of a rule file, native nodes skip the affected subtree. A special rule
+    file at the workspace root or in an ancestor yields an empty,
+    incomplete result.
   - Snapshots stay in memory for up to five desktop workspaces or two per
     Android host. After 30 seconds desktop refreshes in the background and
     Android rebuilds on the requesting transfer. Android rechecks current
@@ -717,6 +752,12 @@ each path and enforces the current folder grant.
 - `PUT /v1/fs/write?path=` → streams the body to a temporary file in the target
   directory (absolute or `~` / `~/...`). Only a complete upload can be
   committed by atomic rename (`204`). Read-only folders reject writes.
+  Desktop and standalone nodes allow links in parent directories. If the
+  destination itself is a link or another non-regular entry, the upload
+  fails with `400 bad_request` before rename.
+  Committing a write invalidates the host's search snapshots, including
+  aliases and Android home. The next search rebuilds its index. Older scans
+  cannot repopulate the cache after invalidation.
 
 Desktop nodes also expose read-only Git review under the same FS grant.
 `path` is the project's directory (absolute or `~` / `~/...`). File paths are

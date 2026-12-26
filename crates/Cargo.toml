@@ -46,6 +46,7 @@ members = [
     "guest-control-tests",
     "okou-node",
     "okou-node-android",
+    "okou-node-test-support",
     "okou-tunnel-wasm",
     "xtask",
 ]
@@ -59,6 +60,7 @@ ably-subscriber = { path = "ably-subscriber" }
 api-contracts = { path = "api-contracts" }
 cli-test-support = { path = "cli-test-support" }
 okou-node = { path = "okou-node" }
+okou-node-test-support = { path = "okou-node-test-support" }
 guest-agent = { path = "guest-agent" }
 guest-contracts = { path = "guest-contracts" }
 runner-rpc-client = { path = "runner-rpc-client" }
@@ -136,6 +138,7 @@ netlink-proto = { version = "0.14", default-features = false }
 nix = { version = "0.32", default-features = false }
 noq-proto = { version = "1.7", default-features = false }
 nucleo-matcher = { version = "0.3", default-features = false }
+percent-encoding = { version = "2", default-features = false }
 pin-project-lite = { version = "0.2", default-features = false }
 plist = { version = "1", default-features = false }
 proc-macro2 = { version = "1", default-features = false }
@@ -181,6 +184,7 @@ ureq = { version = "3", default-features = false }
 url = { version = "2", default-features = false }
 uuid = { version = "1", default-features = false }
 vt100 = { version = "0.18", default-features = false }
+walkdir = { version = "2", default-features = false }
 wasm-bindgen = { version = "0.2.130", default-features = false }
 wasm-bindgen-futures = { version = "0.4.80", default-features = false }
 webpki-roots = { version = "1", default-features = false }
