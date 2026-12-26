@@ -44,7 +44,8 @@ struct ComposerConnectorTools: View {
           OkouRowLabel(
             Text("Cloud Browser"),
             detail: overview.cloudBrowserAvailable
-              ? Text("Available in this workspace") : Text("Unavailable in this workspace")
+              ? Text("Available in this workspace", tableName: "Computers")
+              : Text("Unavailable in this workspace", tableName: "Computers")
           ) { OkouIcon("globe", size: OkouIconSize.standard) }
           .accessibilityElement(children: .combine)
         }
