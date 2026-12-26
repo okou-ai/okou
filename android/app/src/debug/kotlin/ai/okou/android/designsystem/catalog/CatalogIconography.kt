@@ -268,7 +268,7 @@ private val LucideIcons: List<Pair<String, Int>> =
         "circle-minus" to UiR.drawable.okou_ic_circle_minus,
         "circle-pause" to UiR.drawable.okou_ic_circle_pause,
         "circle-stop" to ConversationR.drawable.okou_ic_stop_circle,
-        "circle-user-round" to AppR.drawable.ic_account_circle,
+        "circle-user-round" to UiR.drawable.okou_ic_account_circle,
         "circle-x" to UiR.drawable.okou_ic_circle_x,
         "clock" to UiR.drawable.okou_ic_schedule,
         "cloud" to RemoteDevicesR.drawable.okou_ic_cloud,

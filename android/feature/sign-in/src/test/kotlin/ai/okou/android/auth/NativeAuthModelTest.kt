@@ -1,6 +1,7 @@
 package ai.okou.android.auth
 
 import ai.okou.android.advanceAndRun
+import ai.okou.android.clearAndJoin
 import ai.okou.android.own
 import ai.okou.android.runStep
 import ai.okou.android.withTestMain
@@ -200,6 +201,57 @@ internal class NativeAuthModelTest {
             runCurrent()
             assertFalse(model.isWorking)
             assertEquals(NativeAuthModel.Step.Password, model.step)
+        }
+
+    @Test
+    fun resendEnforcesCooldownAndSensitiveInputsClearAcrossTransitions() =
+        withModel { model, service ->
+            service.next = NativeAuthResult.Code(canUsePassword = true)
+            model.email.setTextAndPlaceCursorAtEnd("user@example.com")
+            runStep { model.startEmail() }
+            assertEquals(NativeAuthModel.Step.Code, model.step)
+            assertEquals(30_000L, model.resendAvailableAt)
+
+            advanceAndRun(29_999)
+            runStep { model.resendCode() }
+            assertEquals(listOf("email user@example.com"), service.calls)
+
+            advanceAndRun(1)
+            runStep { model.resendCode() }
+            assertEquals(listOf("email user@example.com", "resend"), service.calls)
+            assertEquals(60_000L, model.resendAvailableAt)
+
+            model.code.setTextAndPlaceCursorAtEnd("123456")
+            runStep { model.usePassword() }
+            assertEquals(NativeAuthModel.Step.Password, model.step)
+            assertEquals("", model.code.text.toString())
+            assertEquals("user@example.com", model.email.text.toString())
+
+            model.password.setTextAndPlaceCursorAtEnd("secret-1")
+            runStep { model.back() }
+            assertEquals(NativeAuthModel.Step.Options, model.step)
+            assertEquals("", model.password.text.toString())
+            assertEquals("user@example.com", model.email.text.toString())
+            assertEquals(1, service.resetCount)
+
+            service.next = NativeAuthResult.Profile(setOf(NativeAuthField.Password))
+            runStep { model.startEmail() }
+            assertEquals(NativeAuthModel.Step.Profile, model.step)
+            model.password.setTextAndPlaceCursorAtEnd("secret-2")
+            service.next = NativeAuthResult.AdditionalVerification
+            runStep { model.submitProfile() }
+            assertEquals(NativeAuthModel.Step.AdditionalVerification, model.step)
+            assertEquals("", model.password.text.toString())
+
+            runStep { model.back() }
+            service.next = NativeAuthResult.Password
+            runStep { model.startEmail() }
+            model.password.setTextAndPlaceCursorAtEnd("secret-3")
+            service.next = NativeAuthResult.Complete
+            runStep { model.submitPassword() }
+            assertEquals("", model.password.text.toString())
+            runStep { model.shown() }
+            assertEquals("", model.email.text.toString())
         }
 
     private fun withModel(

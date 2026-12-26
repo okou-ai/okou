@@ -3,7 +3,6 @@ package ai.okou.android.designsystem.catalog
 import ai.okou.android.OkouNavDisplay
 import ai.okou.android.OkouTextStyles
 import ai.okou.android.OkouTheme
-import ai.okou.android.R as AppR
 import ai.okou.android.SettingsRow
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.listsandrows.OkouInsetDivider
@@ -195,7 +194,7 @@ internal enum class CatalogPage(
         "Sign-in & account",
         CatalogGroup.Patterns,
         "The workspace chooser and the Settings account card.",
-        CatalogIcon.Res(AppR.drawable.ic_account_circle),
+        CatalogIcon.Res(UiR.drawable.okou_ic_account_circle),
     ),
     Connectors(
         "Connectors",

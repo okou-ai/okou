@@ -804,6 +804,7 @@ dependencies {
     implementation(project(":feature:mail"))
     implementation(project(":feature:remote-devices"))
     implementation(project(":feature:settings"))
+    implementation(project(":feature:sign-in"))
     debugImplementation(project(":feature:updates"))
     releaseImplementation(project(":feature:updates"))
     add("playImplementation", project(":feature:play-updates"))

@@ -1,11 +1,11 @@
 # Authentication Setup and Workspace Sessions
 
 Android uses the official Clerk Android API (`com.clerk.api`) for authentication
-and session state, paired with Okou's first-party Compose sign-in flow
-(`NativeAuthentication` in `SignInScreen.kt`, backed by `NativeAuthModel` and
-`ClerkNativeAuthService`), aligned with the
+and session state, paired with Okou's first-party Compose sign-in flow in
+`:feature:sign-in` (`SignInScreen` in `SignInScreen.kt`, backed privately by
+`NativeAuthModel` and `ClerkNativeAuthService`), aligned with the
 [Workspace sign-in specification](../mobile/design/features/workspace.md#sign-in).
-A signed-out launch opens `NativeAuthentication`, presenting enabled Clerk social
+A signed-out launch opens `SignInScreen`, presenting enabled Clerk social
 providers (ordered Apple, Google, Microsoft, and Slack; `Continue with Google`
 tries native Google One Tap via Android Credential Manager when configured and
 falls back automatically to transferable browser OAuth on local unavailability
@@ -21,8 +21,8 @@ controls.
 Clerk's prebuilt Compose UI (`com.clerk.ui`) is reserved for three flows outside
 those native steps:
 
-- **Sign-in fallback (`AuthView`):** hosted in `SignInScreen.kt` (themed via
-  `okouClerkTheme()`, prefilled with the entered email, `persistIdentifiers = false`,
+- **Sign-in fallback (`AuthView`):** hosted in `:feature:sign-in`'s `SignInScreen.kt`
+  (themed via `signInClerkTheme()`, prefilled with the entered email, `persistIdentifiers = false`,
   and using Clerk's default native Google One Tap preference), opened only when an
   account requires an
   uncovered step (`AdditionalVerification`, such as 2FA, passkeys/other verification
@@ -252,8 +252,8 @@ rejections serialize credential renewal and reuse the replacement from Clerk.
 ## Verification
 
 Run `bash android/scripts/check.sh`, instrumentation assembly and release assembly.
-Host tests cover the first-party native sign-in flow (`NativeAuthenticationTest`,
-`NativeAuthModelTest`, `ClerkNativeAuthServiceTest`),
+Host tests in `:feature:sign-in` cover the first-party native sign-in flow (`NativeAuthenticationTest`,
+`NativeAuthModelTest`, `ClerkNativeAuthServiceTest`), while `:app` host tests cover sign-in to workspace transitions, recreation,
 list first display and cached rows with held startup responses,
 canonical initialization/write conditions,
 membership/access changes, replacement, failed/retried bootstrap, late token/API

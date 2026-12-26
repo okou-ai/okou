@@ -1,6 +1,8 @@
 package ai.okou.android.auth
 
 import ai.okou.android.OkouNavRouteMetadataKey
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouRadius
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,6 +20,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -30,6 +34,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.scene.SceneInfo
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import com.clerk.api.Clerk
+import com.clerk.api.ui.ClerkColors
+import com.clerk.api.ui.ClerkDesign
+import com.clerk.api.ui.ClerkTheme
+import com.clerk.api.ui.ClerkTypography
 import com.clerk.api.user.fullName
 import com.clerk.ui.R as ClerkR
 import com.clerk.ui.userprofile.UserProfileView
@@ -49,11 +57,56 @@ internal fun NativeAccountProfile(onDismiss: () -> Unit) {
         Box(Modifier.fillMaxWidth().verticalScroll(scroll).height(height)) {
             UserProfileView(
                 clerkTheme =
-                    okouClerkTheme(muted = background, line = MaterialTheme.colorScheme.onSurface),
+                    accountProfileClerkTheme(
+                        muted = background,
+                        line = MaterialTheme.colorScheme.onSurface,
+                    ),
                 onDismiss = onDismiss,
             )
         }
     }
+}
+
+/** Okou's look for Clerk's account profile, passing [line] for the dividers between rows. */
+@Composable
+private fun accountProfileClerkTheme(muted: Color, line: Color): ClerkTheme {
+    val colors = MaterialTheme.colorScheme
+    val type = MaterialTheme.typography
+    val okou = LocalOkouColors.current
+    return ClerkTheme(
+        colors =
+            ClerkColors(
+                primary = okou.primaryAction,
+                primaryForeground = okou.onPrimaryAction,
+                background = colors.background,
+                foreground = colors.onBackground,
+                input = okou.fieldFill.compositeOver(colors.background),
+                inputForeground = colors.onSurface,
+                muted = muted,
+                mutedForeground = colors.onSurfaceVariant,
+                border = line,
+                ring = colors.onSurface,
+                danger = colors.error,
+                secondaryButtonBackground = okou.tonalFill.compositeOver(colors.background),
+                secondaryButtonForeground = colors.onSurface,
+                shadow = Color.Transparent,
+            ),
+        design = ClerkDesign(borderRadius = OkouRadius.control),
+        typography =
+            ClerkTypography(
+                displaySmall = type.displaySmall,
+                headlineLarge = type.headlineLarge,
+                headlineMedium = type.headlineMedium,
+                headlineSmall = type.headlineSmall,
+                titleMedium = type.titleMedium,
+                titleSmall = type.titleSmall,
+                bodyLarge = type.bodyLarge,
+                bodyMedium = type.bodyMedium,
+                bodySmall = type.bodySmall,
+                labelMedium = type.labelMedium,
+                labelSmall = type.labelSmall,
+            ),
+    )
 }
 
 // Clerk 1.5.3 exposes no destination callback. The overview leaves Back to Okou, Security
