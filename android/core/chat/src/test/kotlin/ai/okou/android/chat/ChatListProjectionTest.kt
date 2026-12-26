@@ -397,6 +397,43 @@ class ChatListProjectionTest {
     }
 
     @Test
+    fun replayPreservesRowsAndDeferredStateUntilTheThreadIsCreated() {
+        val base = snapshot((1..9).map { row(it) })
+        val original = replayChatList(base)
+        val host =
+            ChatEventsEventsItemVariant1(
+                id = id(101),
+                seqId = 101,
+                kind = EventKind.COMPUTER_USE_HOST_UPDATED,
+                chatThreadId = id(1),
+                title = null,
+                selectedModel = null,
+                serviceTier = null,
+                computerUseHostId = id(42),
+                cloudBrowserEnabled = false,
+                createdAt = time(12),
+            )
+        val beforeCreation = host.copy(id = id(102), seqId = 102, chatThreadId = id(10))
+        val waiting = base.withEvents(host, beforeCreation)
+        val unchanged = replayChatList(waiting, base, original)
+        assertEquals(original, unchanged)
+        assertEquals(original, replayChatList(waiting))
+
+        val created =
+            beforeCreation.copy(
+                id = id(103),
+                seqId = 103,
+                kind = EventKind.CREATED,
+                title = "New chat",
+                createdAt = time(10),
+            )
+        val next = base.withEvents(host, beforeCreation, created)
+        val expected = listOf(chatRow(id(10), "New chat", time(10))) + original.threads
+        assertEquals(expected, replayChatList(next, waiting, unchanged).threads)
+        assertEquals(expected, replayChatList(next).threads)
+    }
+
+    @Test
     fun incrementalReplayMatchesFullReplayAcrossAllEventKindsAndDeferredUpdates() {
         val archiveRows =
             (1..120).map { i ->
@@ -472,7 +509,7 @@ class ChatListProjectionTest {
                     wire(509, "created", deferredId, "Deferred", at = "2026-11-13T05:00:00.000Z"),
                     wire(510, "created", tieId, "Tied", at = "2026-11-13T06:00:00.000005Z"),
                 ),
-                // 5. Pin new chat, archive/unarchive, mute, hidden, computerUseHost update.
+                // 5. Pin a new chat, archive, mute and receive a host event after a rename.
                 listOf(
                     wire(511, "pinned", deferredId, extra = ""","pinOrder":"a1""""),
                     wire(512, "archived", id(20)),
@@ -480,8 +517,9 @@ class ChatListProjectionTest {
                     wire(
                         514,
                         "computer_use_host_updated",
-                        id(22),
-                        extra = ""","computerUseHostId":"host-1","cloudBrowserEnabled":true""",
+                        id(10),
+                        extra = ""","cloudBrowserEnabled":true""",
+                        at = "2026-11-13T06:30:00.000Z",
                     ),
                 ),
                 // 6. Delete + recreate same thread ID + no-op update on absent thread.
@@ -504,6 +542,9 @@ class ChatListProjectionTest {
             currentRows = incremental
         }
 
+        val renamed = currentRows.byRecency.single { it.id == id(10) }
+        assertEquals("Renamed 10", renamed.title)
+        assertEquals("2026-11-13T01:00:00.000Z", renamed.updatedAt)
         val deferred = currentRows.byRecency.single { it.id == deferredId }
         assertEquals(CHAT_PROJECT, deferred.projectId)
         assertEquals("codex/test", deferred.selectedModel)
