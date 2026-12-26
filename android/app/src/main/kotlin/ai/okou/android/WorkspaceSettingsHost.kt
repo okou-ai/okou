@@ -127,7 +127,7 @@ internal fun WorkspaceSettingsScreenHost(
             scroll: ScrollState,
             open: (SettingsDestination) -> Unit,
             close: () -> Unit,
-            openChat: (String) -> Boolean,
+            openChat: suspend (String) -> String?,
         ) -> Unit,
 ) {
     val onBack = { state.actions.back(backStep) }

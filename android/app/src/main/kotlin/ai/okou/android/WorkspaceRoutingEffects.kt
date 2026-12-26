@@ -407,7 +407,13 @@ internal fun WorkspaceHubVisibilityEffects(state: WorkspaceState) {
     val artifactPosition = artifactVisit.position
     val artifactReturnFocus = artifactVisit.returnFocus
 
-    LaunchedEffect(workflows, workflowRoute.id, workflowRoute.tab, hub.workflowsFullVisible) {
+    LaunchedEffect(
+        workflows,
+        workflowRoute.mode,
+        workflowRoute.id,
+        workflowRoute.tab,
+        hub.workflowsFullVisible,
+    ) {
         state.actions.syncWorkflowDestination(workflowRoute, hub.workflowsFullVisible)
     }
     if (workflows != null) {
@@ -1148,7 +1154,7 @@ internal fun rememberWorkspaceBackNavigation(
     val phoneHubBack = if (phonePage) hub.selectedHubDetail else null
     val hubWorkflowHandlesBack = hub.searchActive && hub.selectedHubDetail == HubDetailKind.Workflow
     val workflowGuards =
-        if (hub.searchActive || hub.showingDirectWorkflow) {
+        if (hub.showingDirectWorkflow || hubWorkflowHandlesBack) {
             workflows?.let { model ->
                 key(model) {
                     val read = model.state.collectAsStateWithLifecycle()

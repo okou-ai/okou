@@ -348,7 +348,7 @@ internal class ComputerSessionOwnershipTest : RemoteDeviceDirectoryFixture() {
     }
 
     @Test
-    fun reverificationPauseDoesNotAbortPendingVerificationButFinalCheckRequiresForeground() =
+    fun reverificationWaitsForForegroundBeforeConnectingAndBackgroundReportsDisconnected() =
         runHarness { h ->
             val device = sessionDevice(id = "dev-1")
             val recording = RecordingSessionAccess()
@@ -363,31 +363,57 @@ internal class ComputerSessionOwnershipTest : RemoteDeviceDirectoryFixture() {
             assertTrue(viewer.page.value is ComputerViewerState.Verifying)
             assertEquals(1, h.service.reverifyCalls)
 
-            // Clerk's ReverificationActivity pauses the host Activity before returning.
+            // Clerk's ReverificationActivity can finish before the host Activity resumes.
             runStep { h.model.foregroundChanged(false) }
-            assertTrue(job.isActive)
-            assertTrue(viewer.page.value is ComputerViewerState.Verifying)
-
-            runStep { h.model.foregroundChanged(true) }
             reverifyGate.complete(Unit)
             runCurrent()
+            assertTrue(job.isActive)
+            assertTrue(viewer.page.value is ComputerViewerState.Verifying)
+            assertTrue(recording.sessionCalls.isEmpty())
+
+            runStep { h.model.foregroundChanged(true) }
             assertEquals("host-desktop", (viewer.page.value as ComputerViewerState.Active).host)
+            assertEquals(listOf("host-desktop" to ComputerMode.Desktop), recording.sessionCalls)
             viewer.close()
             runCurrent()
             assertTrue(job.isCancelled)
 
-            // Returning from reverification while backgrounded fails closed before connecting.
+            // Closing while still backgrounded after reverification cancels without dialing.
             reverifyGate = CompletableDeferred()
             val (_, backgroundJob) = launchSession(h, viewer, device.id, ComputerMode.Terminal)
             runStep { h.model.foregroundChanged(false) }
             reverifyGate.complete(Unit)
             runCurrent()
-            assertTrue(backgroundJob.isCompleted)
+            assertTrue(backgroundJob.isActive)
+            assertTrue(viewer.page.value is ComputerViewerState.Verifying)
+            assertEquals(listOf("host-desktop" to ComputerMode.Desktop), recording.sessionCalls)
+            viewer.close()
+            runCurrent()
+            assertTrue(backgroundJob.isCancelled)
+            assertEquals(listOf("host-desktop" to ComputerMode.Desktop), recording.sessionCalls)
+
+            // Starting while backgrounded fails closed as Disconnected rather than Access.
+            val reverifyCountBefore = h.service.reverifyCalls
+            val (_, startedWhileBackgrounded) =
+                launchSession(h, viewer, device.id, ComputerMode.Terminal)
+            assertTrue(startedWhileBackgrounded.isCompleted)
             assertEquals(
-                ViewerFailure.Access,
+                ViewerFailure.Disconnected,
                 (viewer.page.value as ComputerViewerState.Recovery).reason,
             )
-            assertEquals(listOf("host-desktop" to ComputerMode.Desktop), recording.sessionCalls)
+            assertEquals(reverifyCountBefore, h.service.reverifyCalls)
+
+            // Backgrounding an active session also recovers as Disconnected.
+            h.service.reverifyHandler = {}
+            runStep { h.model.foregroundChanged(true) }
+            val (_, activeJob) = launchSession(h, viewer, device.id, ComputerMode.Terminal)
+            assertEquals("host-terminal", (viewer.page.value as ComputerViewerState.Active).host)
+            runStep { h.model.foregroundChanged(false) }
+            assertTrue(activeJob.isCancelled)
+            assertEquals(
+                ViewerFailure.Disconnected,
+                (viewer.page.value as ComputerViewerState.Recovery).reason,
+            )
         }
 
     @Test

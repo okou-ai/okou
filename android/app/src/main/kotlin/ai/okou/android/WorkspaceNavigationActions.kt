@@ -28,6 +28,7 @@ import ai.okou.android.chat.SearchConnectorHit
 import ai.okou.android.chat.SearchMessageAnchor
 import ai.okou.android.chat.SearchMessageHit
 import ai.okou.android.chat.SearchWorkflowHit
+import ai.okou.android.chat.ThreadResolution
 import ai.okou.android.chat.WorkspaceRenameTarget
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.chat.startFork
@@ -60,6 +61,7 @@ import ai.okou.android.state.WorkflowsMode
 import ai.okou.android.state.WorkflowsRoute
 import ai.okou.android.state.WorkspaceTarget
 import ai.okou.android.state.inlineArtifactPageKey
+import ai.okou.android.workflows.WorkflowState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.input.InputMode
@@ -87,12 +89,19 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
     }
 
     fun syncWorkflowDestination(route: WorkflowsRoute, open: Boolean) {
+        val retainCurrentVisit =
+            state.showingDirectConnector || (open && state.workflowConnectionReturn != null)
+        val selectedId = route.id.takeUnless { route.mode == WorkflowsMode.Chat }
         models.workflows?.let {
-            if (open) it.select(route.id, route.tab)
-            it.visibilityChanged(
-                open,
-                retainCurrentVisit = state.workflowConnectionReturn != null,
-            )
+            if (open) {
+                it.select(selectedId, route.tab)
+                it.visibilityChanged(true, retainCurrentVisit = retainCurrentVisit)
+            } else {
+                it.visibilityChanged(false, retainCurrentVisit = retainCurrentVisit)
+                if (!retainCurrentVisit && selectedId == null) {
+                    it.select(null)
+                }
+            }
         }
     }
 
@@ -292,6 +301,11 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
             state.hub.searchActive && state.hub.selectedHubDetail == HubDetailKind.Connector
         }
 
+    fun activeHubWorkflowState(): WorkflowState? =
+        models.workflows?.state?.value?.takeIf {
+            state.hub.searchActive && state.hub.selectedHubDetail == HubDetailKind.Workflow
+        }
+
     fun guardHubEdit(action: () -> Unit): Boolean {
         val currentConnector = activeHubConnectorPermissions()
         if (currentConnector?.permissionSave == ConnectorPermissionSave.Saving) return false
@@ -306,7 +320,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
             return false
         }
         if (currentCustomEditor != null) models.connectors?.closeCustomEditor()
-        val current = models.workflows?.state?.value
+        val current = activeHubWorkflowState()
         if (current?.writing == true) return false
         if (current?.hasUnsavedEdits == true) {
             state.pendingHubDiscard = action
@@ -419,8 +433,8 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         releaseSearchFocus()
         val artifactId = state.detailHubArtifactId
         val activeSearchHost = state.searchHost
-        resetHubTransientState(artifactId = artifactId)
         activeSearchHost.reset()
+        resetHubTransientState(artifactId = artifactId)
         chrome.restoreSearchFocus = platform.returnInputMode.inputMode == InputMode.Keyboard
         state.navigation = state.navigation.copy(search = SearchRoute.Closed, artifacts = null)
     }
@@ -466,8 +480,8 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         chrome.restoreSearchFocus = chrome.searchEntryFocused
         platform.focus.clearFocus()
         clearConversationReturnFocus()
-        resetHubTransientState()
         state.artifactVisit.search.reset()
+        resetHubTransientState()
         chrome.focusSearch = true
         state.navigation =
             state.navigation.copy(
@@ -620,7 +634,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         platform.focus.clearFocus()
         platform.keyboard?.hide()
         val route = state.workflowRoute
-        val id = route.id
+        val id = route.id.takeIf { route.mode == WorkflowsMode.Directory }
         if (id != null && !state.handoffPending) {
             if (state.activeHubSearch.type == WorkspaceSearchType.Workflows) {
                 chrome.workflowReturnFocus.returningFrom(
@@ -1121,13 +1135,14 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
             )
         state.deepLinkEpoch++
         platform.dismissHostOverlays()
+        state.artifactVisit.search.reset()
+        state.workflowConnectorVisit = null
+        state.workflowConnectionReturn = null
         if (state.workflowRoute.mode != WorkflowsMode.Closed) {
             closeWorkflows(restoreSource = false)
         }
         resetHubTransientState()
         dismissComposerOptionsFor(shareOriginComposerKey)
-        state.workflowConnectorVisit = null
-        state.workflowConnectionReturn = null
         models.connectors?.select(null)
         clearConversationLinks()
         closeResources()
@@ -1139,7 +1154,6 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
             models.namePresentation?.dismissProjectCreation(editor, models.chats)
         }
         chrome.focusSearch = false
-        state.artifactVisit.search.reset()
         clearConversationReturnFocus()
         state.restoreForYouEntry = false
         chrome.restoreShareFocus = false
@@ -1434,12 +1448,29 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
             )
     }
 
-    fun openUsageChat(threadId: String): Boolean {
-        if (models.listOwner == null) return false
-        val chat = models.threadsState.value.visibleChat(threadId) ?: return false
+    suspend fun openUsageChat(threadId: String): String? {
+        if (models.listOwner == null) return platform.strings.missingChat
+        val chat =
+            models.threadsState.value.visibleChat(threadId)
+                ?: run {
+                    val chats = models.chats ?: return platform.strings.missingChat
+                    val resolved = chats.resolveThread(threadId)
+                    if (
+                        models.chats !== chats ||
+                            models.listOwner == null ||
+                            state.navigation.settings != SettingsDestination.CreditUsage
+                    ) {
+                        return null
+                    }
+                    when (resolved) {
+                        is ThreadResolution.Found -> resolved.chat
+                        ThreadResolution.Missing -> return platform.strings.missingChat
+                        ThreadResolution.ReadFailed -> return platform.strings.historyFailed
+                    }
+                }
         val leftWorkflowChat = leaveWorkflowChat()
         openChat(chat, leftWorkflowChat = leftWorkflowChat)
-        return true
+        return null
     }
 
     fun openModelAccountsRecovery(failureId: String) {
@@ -1583,13 +1614,14 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
 
     fun selectHubSearchType(next: WorkspaceSearchType): Boolean {
         val defersUntilDiscard =
-            models.workflows?.state?.value?.hasUnsavedEdits == true ||
+            activeHubWorkflowState()?.hasUnsavedEdits == true ||
                 (activeHubConnectorPermissions() != null &&
                     models.connectors?.hasPendingPermissionChanges() == true) ||
                 activeHubCustomEditor()?.session?.isDirty == true
         return guardHubEdit {
             val activeHubSearch = state.activeHubSearch
             val artifactPage = state.artifactPage
+            activeHubSearch.selectType(next)
             when (next) {
                 WorkspaceSearchType.Artifacts -> {
                     clearHubDetails(keepArtifact = true)
@@ -1612,7 +1644,6 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
                 WorkspaceSearchType.Computers -> clearHubDetails(keepComputer = true)
                 else -> clearHubDetails()
             }
-            activeHubSearch.selectType(next)
             if (defersUntilDiscard) {
                 if (next == WorkspaceSearchType.Messages && activeHubSearch.keyword.isEmpty()) {
                     chrome.focusSearch = true
@@ -1741,8 +1772,8 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
                 )
             replaceHubWorkflowOrigin()
             val route = state.workflowRoute
-            if (workflowId != route.id) {
-                removeSavedWorkflowDetail(route.id)
+            if (workflowId != route.id || route.mode != WorkflowsMode.Directory) {
+                if (workflowId != route.id) removeSavedWorkflowDetail(route.id)
                 state.workflowDraftError = null
                 changeWorkflowRoute(
                     route.copy(

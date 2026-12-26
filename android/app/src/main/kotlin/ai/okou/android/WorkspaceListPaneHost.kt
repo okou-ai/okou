@@ -244,7 +244,7 @@ internal fun WorkspaceListPaneHost(
                         active =
                             interactive &&
                                 hub.hubSelectedArtifactId == null &&
-                                frame.workflowRoute.id == null &&
+                                hub.hubSelectedWorkflowId == null &&
                                 hub.hubSelectedConnectorTarget == null &&
                                 !hub.hubCreatingCustomConnector &&
                                 hub.hubSelectedComputerId == null,
@@ -298,6 +298,7 @@ internal fun WorkspaceListPaneHost(
                 artifactSelectedId = hub.hubSelectedArtifactId,
                 workflows = models.workflows,
                 workflowRoute = frame.workflowRoute,
+                workflowSelectedId = hub.hubSelectedWorkflowId,
                 workflowPosition = chrome.workflowDirectoryPosition,
                 workflowReturnFocus = frame.workflowReturnFocus,
                 workflowDirectoryAnnouncements = chrome.directoryReadAnnouncements,
