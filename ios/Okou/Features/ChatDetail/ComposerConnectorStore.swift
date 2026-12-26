@@ -115,7 +115,6 @@ final class ComposerConnectorStore {
   }
 
   var canSend: Bool { status.canSend }
-  var submissionOptions: ChatComposerOptions { pendingOptions }
   // This Task owns write-confirmation orchestration, not the Views’ resource phase.
   var isRefreshing: Bool { status.isRefreshing }
   var isUpdatingAccounts: Bool { status.isUpdatingAccounts }
@@ -239,7 +238,11 @@ final class ComposerConnectorStore {
 
   func setDraftCloudBrowserEnabled(_ enabled: Bool) {
     guard threadID == nil, !closed, canSend else { return }
-    pendingOptions.computerAccess = ChatComputerAccess(cloudBrowserEnabled: enabled)
+    pendingComputerAccess = ChatComputerAccess(cloudBrowserEnabled: enabled)
+  }
+
+  func consumeDraftComputerAccess() {
+    pendingComputerAccess = nil
   }
 
   func connect(_ connector: ChatCatalogConnector) {
@@ -260,10 +263,6 @@ final class ComposerConnectorStore {
     guard !closed else { return }
     authorization.cancel()
     webDestination = WebDestination(url: webURL.appending(path: path).appending(queryItems: query))
-  }
-  func consumeNewChatOptions() {
-    guard threadID == nil else { return }
-    pendingOptions = ChatComposerOptions()
   }
   func openDirectory() {
     guard !closed else { return }
@@ -404,7 +403,7 @@ extension ComposerConnectorStore {
     var uncertain = false
     var isRefreshing = false
     var isUpdatingAccounts = false
-    var pendingOptions = ChatComposerOptions()
+    var pendingComputerAccess: ChatComputerAccess?
     var webDestination: WebDestination?
     var directory: ComposerConnectorDirectoryResources?
     var permissions: ComposerConnectorPermissionResources?
@@ -414,7 +413,7 @@ extension ComposerConnectorStore {
     var canSend: Bool { !isSaving && !uncertain }
 
     func draftComputerAccess(in snapshot: Snapshot) -> ChatComputerAccess {
-      pendingOptions.computerAccess
+      pendingComputerAccess
         ?? ChatComputerAccess(
           cloudBrowserEnabled: snapshot.remotes?.cloudBrowserEnabledByDefault ?? false)
     }
@@ -423,7 +422,7 @@ extension ComposerConnectorStore {
       lhs.error == rhs.error && lhs.notice == rhs.notice && lhs.isSaving == rhs.isSaving
         && lhs.uncertain == rhs.uncertain && lhs.isRefreshing == rhs.isRefreshing
         && lhs.isUpdatingAccounts == rhs.isUpdatingAccounts
-        && lhs.pendingOptions == rhs.pendingOptions
+        && lhs.pendingComputerAccess == rhs.pendingComputerAccess
         && lhs.webDestination?.id == rhs.webDestination?.id
         && lhs.directory === rhs.directory && lhs.permissions === rhs.permissions
         && lhs.isClosed == rhs.isClosed
@@ -457,9 +456,10 @@ extension ComposerConnectorStore {
     get { status.uncertain }
     set { updateStatus { $0.uncertain = newValue } }
   }
-  private(set) var pendingOptions: ChatComposerOptions {
-    get { status.pendingOptions }
-    set { updateStatus { $0.pendingOptions = newValue } }
+  /// Only an explicit draft choice overrides the first message's defaults.
+  private(set) var pendingComputerAccess: ChatComputerAccess? {
+    get { status.pendingComputerAccess }
+    set { updateStatus { $0.pendingComputerAccess = newValue } }
   }
   var webDestination: WebDestination? {
     get { status.webDestination }

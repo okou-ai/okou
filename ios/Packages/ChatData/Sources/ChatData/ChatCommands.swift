@@ -46,8 +46,7 @@ public actor ChatCommands {
 
   public func createThread(
     modelSelection: ChatModelSelection? = nil,
-    reasoningEffort: String? = nil, composerOptions: ChatComposerOptions? = nil,
-    projectID: String? = nil,
+    reasoningEffort: String? = nil, projectID: String? = nil,
     clientThreadID: String = UUID().uuidString
   ) async throws -> ChatThread {
     let selection = try await newThreadSelection(modelSelection, reasoningEffort: reasoningEffort)
@@ -447,7 +446,6 @@ public actor ChatCommands {
       try container.encode(userMessage, forKey: .userMessage)
       try container.encode(hasTextContent, forKey: .hasTextContent)
       try container.encodeIfPresent(sourceRunId, forKey: .sourceRunId)
-      // An omitted pair keeps the chat's saved access; explicit null clears the host.
       if let computerAccess {
         try container.encode(computerAccess.computerUseHostId, forKey: .computerUseHostId)
         try container.encode(computerAccess.cloudBrowserEnabled, forKey: .cloudBrowserEnabled)

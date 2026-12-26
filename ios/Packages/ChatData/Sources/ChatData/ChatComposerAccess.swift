@@ -19,12 +19,6 @@ public struct ChatConnectorSelection: Codable, Equatable, Sendable {
   }
 }
 
-/// New-chat choices are carried by the owning composer until its first send.
-public struct ChatComposerOptions: Codable, Equatable, Sendable {
-  public var computerAccess: ChatComputerAccess?
-  public init() {}
-}
-
 public struct ChatComposerConnector: Identifiable, Sendable {
   public let target: ChatConnectorTarget
   public let label: String
