@@ -1479,16 +1479,30 @@ class ChatListModel(
         requestIndicators(immediate = true)
     }
 
-    suspend fun resolveThread(threadId: String): ThreadResolution {
-        fun findThread(): ConfirmedChat? =
-            mutable.value.threads.firstOrNull { it.id == threadId && it.hidden != true }
-
+    suspend fun resolveThread(
+        threadId: String,
+        respectRetryDeadline: Boolean = false,
+    ): ThreadResolution {
         requireCurrent()
-        findThread()?.let {
-            return ThreadResolution.Found(it)
+        val initialThreads = mutable.value.threads
+        val initialMatch = initialThreads.firstOrNull { it.id == threadId && it.hidden != true }
+        if (initialMatch != null) return ThreadResolution.Found(initialMatch)
+        var checkedThreads = initialThreads
+        var found: ConfirmedChat? = null
+
+        fun findThread(): ConfirmedChat? {
+            val current = mutable.value.threads
+            if (current !== checkedThreads) {
+                checkedThreads = current
+                found = current.firstOrNull { it.id == threadId && it.hidden != true }
+            }
+            return found
         }
+
         val request = currentCoroutineContext()
-        val readSucceeded = awaitListRead { request.isActive && findThread() == null }
+        val readSucceeded = awaitListRead {
+            request.isActive && (!respectRetryDeadline || canRefreshList()) && findThread() == null
+        }
         requireCurrent()
         findThread()?.let {
             return ThreadResolution.Found(it)
@@ -1497,17 +1511,41 @@ class ChatListModel(
     }
 
     suspend fun resolveSearchChats(chatIds: Set<String>): Set<String> {
-        fun missingChats() =
-            chatIds.toMutableSet().apply {
-                mutable.value.threadsByRecency.forEach { remove(it.id) }
-            }
-
         requireCurrent()
+        if (chatIds.isEmpty()) return emptySet()
+        val initialRows = mutable.value.threadsByRecency
+        val initialMissing = missingChatIds(initialRows, chatIds)
+        if (initialMissing.isEmpty()) return emptySet()
+        var checkedRows = initialRows
+        var missing = initialMissing
+
+        fun currentMissing(): Set<String> {
+            val current = mutable.value.threadsByRecency
+            if (current !== checkedRows) {
+                checkedRows = current
+                missing = missingChatIds(current, chatIds)
+            }
+            return missing
+        }
+
         val request = currentCoroutineContext()
         // The list worker can skip the catch-up if another read already found the chats.
-        awaitListRead { request.isActive && canRefreshList() && missingChats().isNotEmpty() }
+        awaitListRead { request.isActive && canRefreshList() && currentMissing().isNotEmpty() }
         requireCurrent()
-        return missingChats()
+        return currentMissing()
+    }
+
+    private fun missingChatIds(rows: List<ConfirmedChat>, chatIds: Set<String>): Set<String> {
+        if (rows.isEmpty()) return chatIds
+        if (chatIds.size == 1) {
+            val target = chatIds.first()
+            return if (rows.any { it.id == target }) emptySet() else chatIds
+        }
+        val missing = chatIds.toMutableSet()
+        for (row in rows) {
+            if (missing.remove(row.id) && missing.isEmpty()) return emptySet()
+        }
+        return missing
     }
 
     private fun canRefreshList() = listRetryAt == null

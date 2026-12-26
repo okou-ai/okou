@@ -6,6 +6,7 @@ import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ComposerEntry
 import ai.okou.android.chat.ComposerTarget
+import ai.okou.android.chat.ThreadResolution
 import ai.okou.android.chat.composerMessageParts
 import ai.okou.android.chat.messageParts
 import ai.okou.android.foryou.ForYouAttempt
@@ -21,10 +22,8 @@ internal class WorkspaceForYouResponses(
     override fun sourceTitle(id: String) =
         chats.uiState.value.threads.firstOrNull { it.id == id }?.title
 
-    override suspend fun resolveVisibleChat(id: String): Boolean {
-        chats.resolveSearchChats(setOf(id))
-        return chats.uiState.value.threads.any { it.id == id && it.hidden != true }
-    }
+    override suspend fun resolveVisibleChat(id: String): Boolean =
+        chats.resolveThread(id, respectRetryDeadline = true) is ThreadResolution.Found
 
     override suspend fun open(cardId: String) = composer.suggestionAttempt(cardId).forYouAttempt()
 

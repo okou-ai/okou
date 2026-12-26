@@ -3319,6 +3319,190 @@ internal class ChatListIndicatorReadBatchModelTest : ChatListTestFixture() {
             assertTrue(model.resolveSearchChats(setOf(CHAT_IN_PROJECT)).isEmpty())
             assertEquals(1, reads)
         }
+
+    @Test
+    fun alreadyVisibleThreadAndSearchChatsResolveWithoutWaitingForDelayedRefresh() =
+        refreshedModelTest { service, model ->
+            val delayedRefresh = deferred<ChatEvents>()
+            var reads = 0
+            service.listRead = {
+                reads++
+                delayedRefresh.await()
+            }
+            try {
+                refreshList(model)
+                assertEquals(1, reads)
+                assertEquals(Phase.Loading, model.state.listPhase)
+
+                val expected = model.singleThread
+                assertEquals(
+                    ThreadResolution.Found(expected),
+                    model.resolveThread(CHAT_PERSONAL, respectRetryDeadline = true),
+                )
+                assertTrue(model.resolveSearchChats(setOf(CHAT_PERSONAL)).isEmpty())
+                assertTrue(model.resolveSearchChats(emptySet()).isEmpty())
+                assertEquals(1, reads)
+
+                complete(delayedRefresh, EmptyChatEvents)
+                assertEquals(1, reads)
+                assertEquals(Phase.Ready, model.state.listPhase)
+            } finally {
+                delayedRefresh.cancel()
+            }
+        }
+
+    @Test
+    fun retryDeadlineSuppressesMissingResolutionWhileKeepingVisibleHitsAndHiddenCatchUp() =
+        refreshedModelTest { service, model ->
+            service.listRead = { throw httpError(503, retryAfter = 60) }
+            refreshList(model)
+            assertEquals(ChatListReadFailure.Retrying, model.state.listReadFailure)
+
+            var reads = 0
+            service.listRead = {
+                reads++
+                page(projectChatEvent())
+            }
+            assertEquals(
+                ThreadResolution.Found(model.singleThread),
+                model.resolveThread(CHAT_PERSONAL, respectRetryDeadline = true),
+            )
+            assertEquals(
+                ThreadResolution.ReadFailed,
+                model.resolveThread(CHAT_IN_PROJECT, respectRetryDeadline = true),
+            )
+            assertEquals(setOf(CHAT_IN_PROJECT), model.resolveSearchChats(setOf(CHAT_IN_PROJECT)))
+            assertEquals(0, reads)
+
+            model.listVisibilityChanged(false)
+            refreshList(model)
+            assertEquals(0, reads)
+            val resolved = model.resolveThread(CHAT_IN_PROJECT, respectRetryDeadline = true)
+            assertEquals(ThreadResolution.Found(model.state.thread(CHAT_IN_PROJECT)), resolved)
+            assertEquals(1, reads)
+        }
+
+    @Test
+    fun retiredOrCancelledResolutionRejectsVisibleChatsAndSkipsCancelledCatchUp() {
+        ownedModelTest(Service()) { service, model, store ->
+            val delayedRefresh = deferred<ChatEvents>()
+            var reads = 0
+            service.listRead = {
+                reads++
+                delayedRefresh.await()
+            }
+            try {
+                refreshList(model)
+                assertEquals(1, reads)
+                val cancelledCaller = launch {
+                    model.resolveThread(CHAT_IN_PROJECT, respectRetryDeadline = true)
+                }
+                runCurrent()
+                cancelledCaller.cancel()
+                runCurrent()
+                complete(delayedRefresh, EmptyChatEvents)
+                assertEquals(1, reads)
+            } finally {
+                delayedRefresh.cancel()
+            }
+
+            store.clear()
+            assertCancelled { model.resolveThread(CHAT_PERSONAL, respectRetryDeadline = true) }
+            assertCancelled { model.resolveSearchChats(setOf(CHAT_PERSONAL)) }
+        }
+
+        var allowed = true
+        refreshedModelTest(authorized = { allowed }) { _, model ->
+            allowed = false
+            assertCancelled { model.resolveThread(CHAT_PERSONAL, respectRetryDeadline = true) }
+            assertCancelled { model.resolveSearchChats(setOf(CHAT_PERSONAL)) }
+        }
+    }
+
+    @Test
+    fun hiddenRowRejectedByVisibleResolutionWhileSearchKeepsPresenceAndMissReusesInFlightRead() {
+        val hiddenProject =
+            chatEventWire(
+                id = AltEventId,
+                seq = 18,
+                thread = CHAT_IN_PROJECT,
+                extra = ",\"hidden\":true",
+            )
+        val thirdChatId = "88888888-8888-4888-8888-888888888888"
+        val thirdChat =
+            chatEventWire(id = seqId(19), seq = 19, thread = thirdChatId, title = "Third")
+        val unhideProject =
+            chatEventWire(
+                id = seqId(20),
+                seq = 20,
+                thread = CHAT_IN_PROJECT,
+                kind = "sort_touched",
+                extra = ",\"hidden\":false",
+            )
+        val initialEvents = page(chatEventWire(), hiddenProject)
+        refreshedModelTest({ listRead = { initialEvents } }) { service, model ->
+            assertEquals(true, model.state.thread(CHAT_IN_PROJECT).hidden)
+
+            val heldRefresh = deferred<ChatEvents>()
+            var reads = 0
+            service.listRead = {
+                reads++
+                heldRefresh.await()
+            }
+            try {
+                refreshList(model)
+                assertEquals(1, reads)
+                // Hidden rows remain present for search without waiting on an unrelated refresh.
+                assertTrue(model.resolveSearchChats(setOf(CHAT_IN_PROJECT)).isEmpty())
+                assertEquals(1, reads)
+
+                // A missing destination waiting behind an in-flight read reuses its result without
+                // starting a second catch-up request.
+                val pendingMissing = async {
+                    model.resolveThread(thirdChatId, respectRetryDeadline = true)
+                }
+                runCurrent()
+                assertFalse(pendingMissing.isCompleted)
+                complete(heldRefresh, page(thirdChat))
+                assertEquals(
+                    ThreadResolution.Found(model.state.thread(thirdChatId)),
+                    pendingMissing.await(),
+                )
+                assertEquals(1, reads)
+            } finally {
+                heldRefresh.cancel()
+            }
+
+            service.listRead = {
+                reads++
+                EmptyChatEvents
+            }
+            assertEquals(
+                ThreadResolution.Missing,
+                model.resolveThread(CHAT_IN_PROJECT, respectRetryDeadline = true),
+            )
+            assertEquals(2, reads)
+
+            service.listRead = {
+                reads++
+                page(unhideProject)
+            }
+            val unhidden = model.resolveThread(CHAT_IN_PROJECT, respectRetryDeadline = true)
+            assertEquals(ThreadResolution.Found(model.state.thread(CHAT_IN_PROJECT)), unhidden)
+            assertEquals(false, model.state.thread(CHAT_IN_PROJECT).hidden)
+            assertEquals(3, reads)
+        }
+    }
+
+    private suspend fun assertCancelled(block: suspend () -> Unit) {
+        var cancelled = false
+        try {
+            block()
+        } catch (_: CancellationException) {
+            cancelled = true
+        }
+        assertTrue(cancelled)
+    }
 }
 
 internal class ChatListRefreshModelTest : ChatListTestFixture() {
