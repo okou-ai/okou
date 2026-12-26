@@ -64,9 +64,9 @@ internal sealed class WorkflowEditSession {
     class File(initial: WorkflowEdit.File) : WorkflowEditSession() {
         val path = (initial.target as? WorkflowFileTarget.New)?.let { TextFieldState(it.path) }
         val content = TextFieldState(initial.text)
-        // TextFieldState also changes for selection and IME composition updates.
-        private val text by derivedStateOf(structuralEqualityPolicy()) { content.text.toString() }
-        private val body by derivedStateOf { WorkflowFileBody(text) }
+        // Keep the validated body when only the selection or IME composition changes.
+        private val body by
+            derivedStateOf(structuralEqualityPolicy()) { WorkflowFileBody(content.text.toString()) }
         private var target by mutableStateOf(initial.target)
         override val draft by
             derivedStateOf(structuralEqualityPolicy()) {

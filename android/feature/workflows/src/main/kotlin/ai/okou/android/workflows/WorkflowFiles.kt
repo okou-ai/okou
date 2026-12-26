@@ -16,7 +16,8 @@ internal const val MAX_WORKFLOW_BYTES = 5 * 1024 * 1024
 internal class WorkflowFileConflict(val latest: WorkflowDetail? = null) : Exception()
 
 internal data class WorkflowFileBody(val text: String) {
-    val byteCount = text.takeIf { it.isWorkflowText() }?.utf8Size()
+    // Opening and refreshing a file also create drafts used only to reconcile the editor.
+    val byteCount by lazy { text.takeIf { it.isWorkflowText() }?.utf8Size() }
 
     override fun toString() = "WorkflowFileBody"
 }

@@ -897,7 +897,7 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
         val text = "a".repeat(64 * 1024)
         val editing = WorkflowEditSession.File(WorkflowEdit.File("", text))
         val path = checkNotNull(editing.path)
-        // Each body computes its validated UTF-8 size once, even for equal text.
+        // Equal bodies can still compute their sizes independently. Count the ones we read.
         val bodies = Collections.newSetFromMap(IdentityHashMap<WorkflowFileBody, Boolean>())
         repeat(24) {
             val name = "a".repeat(it + 1) + ".txt"
@@ -910,7 +910,10 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
         // Read a different path so draft equality cannot hide a rescan after a caret move.
         editing.content.edit { selection = TextRange(1) }
         path.edit { replace(0, length, "renamed.txt") }
-        bodies.add(editing.draft.body)
+        val renamed = editing.draft
+        assertEquals("renamed.txt", renamed.path)
+        assertEquals(text.length.toLong(), renamed.body.byteCount)
+        bodies.add(renamed.body)
         assertEquals(1, bodies.size)
 
         editing.content.edit { replace(0, 1, "文") }
@@ -918,6 +921,33 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
         bodies.add(changed.body)
         assertEquals(2, bodies.size)
         assertEquals(text.length + 2L, changed.body.byteCount)
+    }
+
+    @Test
+    fun confirmingAnEditReusesItsBodyUntilTheServerTextChanges() {
+        val original = WorkflowDetailFileContentsItem("notes", "old")
+        val editing = WorkflowEditSession.File(WorkflowEdit.File(original))
+        fun refresh(text: String) {
+            val detail =
+                testWorkflowDetail()
+                    .copy(
+                        files = listOf(FileItem(original.path, text.toByteArray().size.toDouble())),
+                        fileContents = listOf(original.copy(content = text)),
+                    )
+            assertTrue(editing.receiveConfirmed(detail))
+            assertFalse(editing.draft.changed)
+        }
+
+        editing.content.edit { replace(0, length, "文") }
+        val typed = editing.draft
+        assertTrue(typed.changed)
+        refresh("文")
+        assertSame(typed.body, editing.draft.body)
+
+        refresh("😀")
+        assertEquals("😀", editing.draft.text)
+        assertEquals(4L, editing.draft.body.byteCount)
+        assertEquals(3L, typed.body.byteCount)
     }
 
     @Test
