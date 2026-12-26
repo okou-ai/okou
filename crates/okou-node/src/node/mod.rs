@@ -11,7 +11,6 @@ pub mod exec_job;
 mod exec_preview;
 pub mod files;
 pub mod frame;
-#[cfg(not(target_os = "android"))]
 pub mod fs_search;
 #[cfg(not(target_os = "android"))]
 mod git;

@@ -688,7 +688,25 @@ each path and enforces the current folder grant.
   `/files/search` endpoint. `workspace` is the workspace root path (absolute or
   `~` / `~/...`, expanded against the node's home directory; a chat thread
   workspace is `{connectionId, path}`), so search works on nodes without a
-  workspace mapping. Ignore rules and ranking match the Desktop `@` search.
+  workspace mapping. The only response fields are `items` (each with `path`
+  and `kind`) and `truncated`. A limited result can be complete. The flag
+  describes an incomplete scan and persists across queries on that index.
+  - Desktop and Android use the same Rust index and Desktop `@` ranking,
+    including fuzzy matching. Search covers filenames and paths. Directories
+    appear only as ancestors of accepted files. At Android home, search by
+    display name and resolve hits using their distinct mount IDs.
+  - Both honor readable project `.ignore` and `.gitignore` files, including
+    nested rules. Android sees only rules exposed inside granted trees.
+    A provider can hide a rule file entirely. A listed rule file that cannot
+    be read as UTF-8 or exceeds the shared 64 KiB rule budget makes the scan
+    incomplete. Access denial stops the request. Desktop also honors local
+    Git exclusions.
+  - Snapshots stay in memory for up to five desktop workspaces or two per
+    Android host. After 30 seconds desktop refreshes in the background and
+    Android rebuilds on the requesting transfer. Android rechecks current
+    grants on every search and invalidates snapshots on grant changes and
+    session end. Scans stop at 4,096 entries, 128 directories or 32 path
+    components including the mount.
 - `GET /v1/fs/read?path=` → streamed file body (absolute or `~` / `~/...`);
   supports one byte range (`bytes=a-b`, `bytes=a-` or `bytes=-n`) with `206`
   and `Content-Range`. Duplicate, multiple or unsatisfiable ranges return

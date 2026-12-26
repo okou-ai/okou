@@ -4,6 +4,7 @@ import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import androidx.annotation.Keep
+import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -15,6 +16,7 @@ import kotlinx.coroutines.asExecutor
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -23,6 +25,25 @@ import kotlinx.serialization.json.put
 @Keep
 internal class PhoneFileSession(val owner: PhoneFolders, @Volatile var deadline: Long) {
     private val transfers = ConcurrentHashMap.newKeySet<PhoneFileTransfer>()
+
+    // A grant change retires the whole (small) index, including virtual home.
+    // Regranting the same URI must never make its old snapshot reachable again.
+    private var indexedRoots: List<PhoneFolder>? = null
+    private var revision = 0L
+
+    @Synchronized
+    fun searchRevision(roots: List<PhoneFolder>): Long {
+        if (indexedRoots != roots) {
+            indexedRoots = roots
+            revision++
+        }
+        return revision
+    }
+
+    @Synchronized
+    fun invalidateSearch() {
+        indexedRoots = null
+    }
 
     fun request(expires: Long, job: Long): Any = newTransfer(expires) { NodeTransport.cancel(job) }
 
@@ -45,6 +66,7 @@ internal class PhoneFileSession(val owner: PhoneFolders, @Volatile var deadline:
     }
 
     fun stop() {
+        invalidateSearch()
         transfers.forEach { it.revoke() }
     }
 }
@@ -98,6 +120,7 @@ internal class PhoneFileTransfer(
     @Volatile private var input: InputStream? = null
     @Volatile private var output: PhoneUpload? = null
     @Volatile private var homeMounts: Set<String>? = null
+    private var search: PhoneFileSearch? = null
     private var remaining: Long? = null
     private var parent = emptyList<String>()
 
@@ -167,75 +190,85 @@ internal class PhoneFileTransfer(
 
     private fun treeFor(folder: PhoneFolder) = DocumentTree(owner.resolver, folder.uri, signal)
 
-    private fun browseHome(op: String, request: JsonObject): ByteArray {
-        if (op != "list" && op != "search") throw SecurityException()
+    private fun browseHome(op: String): ByteArray {
+        if (op != "list") throw SecurityException()
         val roots = readableRoots()
-        val mounts = roots.map { it.mount }.toSet()
-        homeMounts = mounts
+        homeMounts = roots.map { it.mount }.toSet()
         checkSelection(owner.state.value)
         checkSession()
-        if (op == "list") {
-            return reply(200, directoryListing("/", roots.map { it.name to "/" + it.mount }, false))
+        return reply(200, directoryListing("/", roots.map { it.name to "/" + it.mount }, false))
+    }
+
+    private fun startSearch(parts: List<String>): ByteArray {
+        val roots = readableRoots()
+        val revision = session.searchRevision(roots)
+        val selected =
+            if (parts.isEmpty()) {
+                homeMounts = roots.map { it.mount }.toSet()
+                roots
+            } else {
+                mount = parts.first()
+                listOf(roots.firstOrNull { it.mount == mount } ?: throw SecurityException())
+            }
+        checkSelection(owner.state.value)
+        checkSession()
+        val current = PhoneFileSearch(revision, selected, parts, ::treeFor, ::readRule)
+        search = current
+        return reply(200, current.scope)
+    }
+
+    private fun validateSearch() {
+        if (checkNotNull(search).revision != session.searchRevision(readableRoots()))
+            throw SecurityException()
+        checkSession()
+    }
+
+    private fun readRule(tree: DocumentTree, file: PhoneDocument, limit: Int): ByteArray {
+        validateSearch()
+        if (file.uri == tree.root || !tree.contains(file.uri)) throw SecurityException()
+        return ParcelFileDescriptor.AutoCloseInputStream(tree.open(file)).use { stream ->
+            // The normal cancellation path also closes a blocked rule stream.
+            synchronized(this) {
+                checkSession()
+                input = stream
+            }
+            try {
+                val bytes = ByteArrayOutputStream()
+                val buffer = ByteArray(minOf(limit, 8192))
+                while (bytes.size() < limit) {
+                    checkSession()
+                    val count = stream.read(buffer, 0, minOf(buffer.size, limit - bytes.size()))
+                    if (count < 0) break
+                    if (count == 0) throw IOException("Incomplete ignore file")
+                    bytes.write(buffer, 0, count)
+                }
+                bytes.toByteArray()
+            } finally {
+                input = null
+            }
         }
-        val result =
-            searchFolders(
-                roots.map { SearchRoot(treeFor(it), it) },
-                emptyList(),
-                request,
-                ::checkSession,
-            )
-        if (!readableRoots().map { it.mount }.toSet().containsAll(mounts)) throw SecurityException()
-        return reply(200, result)
     }
 
     fun begin(bytes: ByteArray): ByteArray =
         try {
             val request = Json.parseToJsonElement(bytes.decodeToString()).jsonObject
-            val parts = phonePath(request.getValue("path").jsonPrimitive.content)
             val op = request.getValue("op").jsonPrimitive.content
             checkSession()
             val result =
-                if (parts.isEmpty()) browseHome(op, request)
-                else {
-                    writing = op == "write"
-                    mount = parts.first()
-                    val entry = checkGrant()
-                    val tree = treeFor(entry.folder)
-                    val relative = parts.drop(1)
-                    when (op) {
-                        "list" ->
-                            reply(200, tree.listFolders("/" + parts.joinToString("/"), relative))
-                        "search" ->
-                            reply(
-                                200,
-                                searchFolders(
-                                    listOf(SearchRoot(tree)),
-                                    relative,
-                                    request,
-                                    ::checkSession,
-                                ),
-                            )
-                        "read" -> {
-                            require(relative.isNotEmpty())
-                            openRead(tree, tree.resolve(relative))
-                        }
-                        "write" -> {
-                            require(relative.isNotEmpty())
-                            parent = relative.dropLast(1)
-                            val destination = tree.resolve(parent)
-                            checkGrant()
-                            val upload = tree.upload(destination, relative.last())
-                            synchronized(this) {
-                                if (cancelled.get()) {
-                                    upload.close()
-                                    throw SecurityException()
-                                }
-                                output = upload
-                            }
-                            reply(200)
-                        }
-                        else -> reply(400)
-                    }.also { checkGrant() }
+                when (op) {
+                    "search" ->
+                        startSearch(phonePath(request.getValue("path").jsonPrimitive.content))
+                    "directory" ->
+                        reply(
+                            200,
+                            checkNotNull(search)
+                                .directory(request.getValue("id").jsonPrimitive.int),
+                        )
+                    "checkSearch" -> {
+                        validateSearch()
+                        reply(200)
+                    }
+                    else -> open(op, phonePath(request.getValue("path").jsonPrimitive.content))
                 }
             checkSession()
             if (activeMount != null) owner.updateActivity(session)
@@ -243,6 +276,38 @@ internal class PhoneFileTransfer(
         } catch (error: Exception) {
             reply(status(error))
         }
+
+    private fun open(op: String, parts: List<String>): ByteArray {
+        if (parts.isEmpty()) return browseHome(op)
+        writing = op == "write"
+        mount = parts.first()
+        val entry = checkGrant()
+        val tree = treeFor(entry.folder)
+        val relative = parts.drop(1)
+        return when (op) {
+            "list" -> reply(200, tree.listFolders("/" + parts.joinToString("/"), relative))
+            "read" -> {
+                require(relative.isNotEmpty())
+                openRead(tree, tree.resolve(relative))
+            }
+            "write" -> {
+                require(relative.isNotEmpty())
+                parent = relative.dropLast(1)
+                val destination = tree.resolve(parent)
+                checkGrant()
+                val upload = tree.upload(destination, relative.last())
+                synchronized(this) {
+                    if (cancelled.get()) {
+                        upload.close()
+                        throw SecurityException()
+                    }
+                    output = upload
+                }
+                reply(200)
+            }
+            else -> reply(400)
+        }.also { checkGrant() }
+    }
 
     private fun openRead(tree: DocumentTree, file: PhoneDocument): ByteArray {
         val descriptor = tree.open(file)

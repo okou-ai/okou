@@ -71,7 +71,12 @@ class LicenseCatalogTest(unittest.TestCase):
             "MIT License\n\nCopyright (c) 2023 LobeHub\n\nMIT terms.", encoding="utf-8"
         )
         (self.licenses / "Android-SDK.txt").write_text("SDK terms.", encoding="utf-8")
-        for filename in ("iroh-BSD3.txt", "tokio.txt"):
+        for filename in (
+            "iroh-BSD3.txt",
+            "tokio.txt",
+            "ignore-MIT.txt",
+            "nucleo-matcher-MPL-2.0.txt",
+        ):
             source = SCRIPT.parents[1] / "gradle/licenses" / filename
             (self.licenses / filename).write_bytes(source.read_bytes())
         self.write_policy()
@@ -282,13 +287,24 @@ class LicenseCatalogTest(unittest.TestCase):
         crates = {
             entry["name"]: entry
             for entry in catalog["entries"]
-            if (entry["website"] or "").startswith("https://crates.io/crates/")
+            if (entry["website"] or "").startswith("https://crates.io/")
         }
         lock = (SCRIPT.parents[2] / "crates/Cargo.lock").read_text(encoding="utf-8")
         for name, entry in crates.items():
-            version = entry["website"].rsplit("/", 1)[1]
+            version = entry["website"].removesuffix("/download").rsplit("/", 1)[1]
             self.assertIn(f'name = "{name}"\nversion = "{version}"', lock)
             self.assertEqual(entry["sources"], [f"{name} {version}"])
+        self.assertEqual(crates["ignore"]["licenseNames"], ["MIT"])
+        self.assertIn("Copyright (c) 2015 Andrew Gallant", crates["ignore"]["copyright"])
+        matcher = crates["nucleo-matcher"]
+        self.assertEqual(matcher["licenseNames"], ["MPL-2.0"])
+        terms = (self.licenses / "nucleo-matcher-MPL-2.0.txt").read_text(encoding="utf-8")
+        expected = generator["normalize_text"](generator["reflow_license"](terms))
+        self.assertEqual(texts_for(catalog, matcher, "licenses"), [expected])
+        self.assertEqual(
+            matcher["website"], "https://crates.io/api/v1/crates/nucleo-matcher/0.3.1/download"
+        )
+        self.assertIn(matcher["website"], texts_for(catalog, matcher, "notices")[0])
         iroh = crates["iroh"]
         self.assertEqual(iroh["licenseNames"], ["Apache-2.0", "BSD-3-Clause"])
         self.assertIn("Copyright (c) 2020 Tailscale Inc & AUTHORS.", iroh["copyright"])
