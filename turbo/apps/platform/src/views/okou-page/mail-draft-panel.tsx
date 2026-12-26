@@ -1300,25 +1300,6 @@ function GmailAttachmentPermission({
   );
 }
 
-function useGmailAttachmentOperation(
-  signals: MailDraftSignals["gmailAttachments"],
-) {
-  const attempt = useGet(signals.attempt$);
-  const operation = useLoadable(signals.operation$);
-  if (operation.state === "loading" && attempt) {
-    const { action } = attempt;
-    return "request" in action
-      ? { busy: true, prompt: action }
-      : { busy: true, selected: action };
-  }
-  const result = operation.state === "hasData" ? operation.data : undefined;
-  return {
-    busy: false,
-    prompt: result?.kind === "connect" ? result.prompt : null,
-    failed: operation.state === "hasError" || result?.kind === "failed",
-  };
-}
-
 function GmailPreviewAttachments({
   initialFiles,
   messageId,
@@ -1330,16 +1311,18 @@ function GmailPreviewAttachments({
 }) {
   const { t } = useTranslation();
   const page = useViewSignal();
-  const mount = useSet(signals.mount$);
   const listed = useGet(signals.files$);
+  const selectedFile = useGet(signals.selectedFile$);
   const previews = useGet(signals.previews$);
-  const load = useSet(signals.load$);
-  const { busy, prompt, selected, failed } =
-    useGmailAttachmentOperation(signals);
-  const listing = selected !== undefined && !selected.file;
+  const [operation, load] = useLoadableSet(signals.load$);
+  const busy = operation.state === "loading";
+  const prompt = useGet(signals.prompt$);
+  const failed =
+    operation.state === "hasError" ||
+    (operation.state === "hasData" && operation.data === "failed");
   if (listed?.length === 0) {
     return (
-      <div ref={mount} role="status" className="text-sm text-muted-foreground">
+      <div role="status" className="text-sm text-muted-foreground">
         {t(($) => {
           return $.chat.mail.noAttachments;
         })}
@@ -1348,10 +1331,7 @@ function GmailPreviewAttachments({
   }
   const files = listed ?? initialFiles;
   return (
-    <div
-      ref={mount}
-      className="grid gap-2 border-t border-border/60 pt-3 text-sm"
-    >
+    <div className="grid gap-2 border-t border-border/60 pt-3 text-sm">
       <div className="flex flex-wrap items-center gap-2 empty:hidden">
         {files?.map((file) => {
           const { filename, partId } = file;
@@ -1375,7 +1355,7 @@ function GmailPreviewAttachments({
                   "border-primary bg-primary/5",
               )}
               disabled={busy}
-              pending={sameAttachment(file, selected?.file)}
+              pending={busy && !prompt && sameAttachment(file, selectedFile)}
               onClick={() => {
                 detach(
                   load({ messageId, file: { filename, partId } }, page),
@@ -1388,13 +1368,13 @@ function GmailPreviewAttachments({
             </Button>
           );
         })}
-        {!listed && (!files || failed || listing) && !prompt && (
+        {!listed && (!files || failed) && !prompt && (
           <Button
             type="button"
             variant="outline"
             size="sm"
             disabled={busy}
-            pending={listing}
+            pending={busy}
             onClick={() => {
               detach(load({ messageId }, page), Reason.DomCallback);
             }}
@@ -1439,14 +1419,10 @@ export function MailDraftDetails({
   readonly signals: MailDraftSignals;
 }) {
   const { t } = useTranslation();
-  const setAttachmentScopeRef = useSet(signals.setAttachmentScopeRef$);
-  const attachmentPreviewsLoadable = useLoadable(signals.attachmentPreviews$);
+  const previews = useLoadable(signals.attachmentPreviews$);
   const attachmentPreviews =
-    attachmentPreviewsLoadable.state === "hasData"
-      ? attachmentPreviewsLoadable.data
-      : null;
-  const attachmentPreviewsLoading =
-    attachmentPreviewsLoadable.state === "loading";
+    previews.state === "hasData" ? previews.data : null;
+  const attachmentPreviewsLoading = previews.state === "loading";
   const attachments =
     draft.version === 3 && !draft.gmailReview ? draft.attachments : [];
   // While previews load, the draft's own list stands in with loading tiles.
@@ -1456,7 +1432,7 @@ export function MailDraftDetails({
       return { attachment, url: undefined, text$: undefined };
     });
   return (
-    <div ref={setAttachmentScopeRef} className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       {compactHeader ?? (
         <div className="shrink-0 px-5 pt-5">
           <MailMessageHeader draft={draft} />

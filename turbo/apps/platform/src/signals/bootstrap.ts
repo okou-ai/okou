@@ -19,12 +19,8 @@ import {
 } from "./authenticated-daemons.ts";
 import { initTheme$, syncThemePreferences$ } from "./theme.ts";
 import { initLocale$, syncLocalePreference$ } from "./locale.ts";
-import { setupUserModels$ } from "./external/user-models.ts";
-import { setupBuiltinTemplateCatalog$ } from "./external/builtin-template-catalog.ts";
-import { setupBillingStatus$ } from "./okou-page/billing.ts";
 import { setupComposerWorkflows$ } from "./okou-page/composer-workflows.ts";
 import { setupChatThreadIndicators$ } from "./chat-page/chat-thread-indicators.ts";
-import { setupMailReads$ } from "./chat-page/mail-draft.ts";
 import { setupAcquisitionEvents$ } from "./acquisition/events.ts";
 import { setRootSignal$ } from "./root-signal.ts";
 import { setupChatDatabase$ } from "./chat-database/signals.ts";
@@ -803,12 +799,8 @@ export const bootstrap$ = command(
     // Claims `clerkUser$` in this synchronous pass. The daemons and route
     // setups below read it, and without an owner it never settles.
     const clerkIdentitySetup = set(setupClerkUser$, signal);
-    set(setupBillingStatus$, signal);
-    set(setupUserModels$, signal);
-    set(setupBuiltinTemplateCatalog$, signal);
-    set(setupChatThreadIndicators$, signal);
+    set(setupChatThreadIndicators$);
     set(setupComposerWorkflows$, signal);
-    set(setupMailReads$, signal);
     set(setupLoggers$);
 
     await set(captureFriendReferral$, signal);

@@ -20,10 +20,6 @@ import {
   setupGitPanel$,
   folderKey,
 } from "../projects/project-git.ts";
-import {
-  gitSelection$,
-  syncGitDetail$,
-} from "../projects/project-git-review.ts";
 import { resetQueueQuantity$ } from "../queue-page/queue-panel-state.ts";
 import { detach, Reason, resetSignal } from "../utils.ts";
 import { createThreadMetaLookup } from "./chat-thread-event-sourcing.ts";
@@ -111,7 +107,7 @@ export const stopPanel$ = command(({ get, set }) => {
   }
   set(clearPanelThread$);
 });
-const setupPanel$ = command(({ get, set }, signal: AbortSignal) => {
+const setupPanel$ = command(async ({ get, set }, signal: AbortSignal) => {
   const panel = get(currentPanel$);
   if (!panel) {
     return;
@@ -121,23 +117,29 @@ const setupPanel$ = command(({ get, set }, signal: AbortSignal) => {
     set(clearPanelThread$);
   }
   if (kind === "image") {
-    detach(set(setupImagePanel$, signal), Reason.Daemon);
+    await set(setupImagePanel$, signal);
     return;
-  }
-  if (get(toolPanel$)) {
-    detach(set(setupToolPanel$, signal), Reason.Daemon);
   }
   if (kind === "browser" && typeof threadId === "string") {
     set(setupBrowserPanel$, threadId, signal);
   }
+  if (get(toolPanel$)) {
+    await set(setupToolPanel$, signal);
+    return;
+  }
   if (kind === "local" && folder) {
-    set(setupGitPanel$, folder, signal);
+    await set(setupGitPanel$, folder, signal);
+    return;
   }
   if (kind === "queue") {
     set(resetQueueQuantity$);
   }
   if (get(threadMailLocation$)) {
     set(setupMailPanel$, signal);
+    if (kind !== "mails") {
+      await set(selectMailPanel$, false, signal);
+    }
+    return;
   }
   const libraryId = get(libraryArtifactId$);
   if (libraryId) {
@@ -150,13 +152,11 @@ const setupPanel$ = command(({ get, set }, signal: AbortSignal) => {
       },
       signal,
     );
-    detach(
-      set(artifactCatalogSidebar.openArtifact$, libraryId, signal),
-      Reason.Daemon,
-    );
+    await set(artifactCatalogSidebar.openArtifact$, libraryId, signal);
+    return;
   }
   if (kind === "chat" && threadId) {
-    detach(set(setupThreadPanel$, threadId, signal), Reason.Daemon);
+    await set(setupThreadPanel$, threadId, signal);
   }
 });
 
@@ -185,11 +185,7 @@ export const syncPanel$ = command(({ get, set }, parent: AbortSignal) => {
     set(releaseHiddenDesktop$);
   }
   const selection = JSON.stringify(
-    id === "image"
-      ? get(imageLocation$)?.imageId
-      : id === "local"
-        ? get(gitSelection$)
-        : get(threadMailLocation$),
+    id === "image" ? get(imageLocation$)?.imageId : get(threadMailLocation$),
   );
   if (previous?.key === key && previous.selection === selection) {
     // Revealing a retained chat does not produce a new batch of events.
@@ -221,14 +217,11 @@ export const syncPanel$ = command(({ get, set }, parent: AbortSignal) => {
       },
       { once: true },
     );
-    set(setupPanel$, signal);
+    // Route delivery is synchronous. Each panel owns its setup until navigation.
+    detach(set(setupPanel$, signal), Reason.Daemon);
   } else if (id === "image") {
     set(selectGalleryImage$, signal);
-  }
-  if (id === "local") {
-    set(syncGitDetail$, signal);
-  }
-  if (id === "mail" || id === "mail-batch") {
-    detach(set(selectMailPanel$, signal), Reason.Daemon);
+  } else if (id === "mail" || id === "mail-batch") {
+    detach(set(selectMailPanel$, true, signal), Reason.Daemon);
   }
 });

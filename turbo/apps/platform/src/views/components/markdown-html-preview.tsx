@@ -1,5 +1,6 @@
 import { cn } from "@okouai/ui";
-import { useGet, useLoadable, useSet } from "ccstate-react";
+import { useGet, useSet } from "ccstate-react";
+import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import type { MarkdownHtmlPreviewSignals } from "../../signals/markdown-html-preview.ts";
 import { isAbortError } from "../../signals/utils.ts";
@@ -13,13 +14,13 @@ export function MarkdownHtmlPreview({
   const { t } = useTranslation();
   const block = useGet(signals.block$);
   const chatTheme = useGet(signals.chatTheme$);
-  const ready = useLoadable(signals.ready$);
-  const painting = useLoadable(signals.painting$);
-  const setFrame = useSet(signals.frameRef$);
+  const layout = useGet(signals.layout$);
+  const [painting, paint] = useLoadableSet(signals.paint$);
+  const setFrame = signals.frameRefFor(useSet(signals.frameRef$), paint);
   // Incomplete streamed markup can be invalid. Keep the last frame until
   // the final revision either renders or falls back to its original source.
   if (
-    (ready.state === "hasError" && !isAbortError(ready.error)) ||
+    layout === "failed" ||
     (!block.streaming &&
       painting.state === "hasError" &&
       !isAbortError(painting.error))
@@ -37,7 +38,7 @@ export function MarkdownHtmlPreview({
       </div>
     );
   }
-  const isReady = ready.state === "hasData" && ready.data;
+  const isReady = layout === "ready";
   const pending = block.streaming && !isReady;
   return (
     <div

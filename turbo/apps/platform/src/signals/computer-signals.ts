@@ -19,12 +19,9 @@ export interface ComputerSignals {
   readonly kind$: Computed<Promise<RemoteDeviceConnectionKind | null>>;
   readonly name$: Computed<Promise<string | null>>;
   readonly sharing$: Computed<Promise<ComputerSharing | null>>;
-  /**
-   * Live host detail; `null` until a mounted reader loads it. Rejects while
-   * presence is unavailable, so readers use the loadable's error state.
-   */
+  /** Absent or shared connections have no host detail. Provider errors reject the read. */
   readonly host$: Computed<Promise<ComputerUseHost | null>>;
-  /** `null` while no mounted reader has loaded presence for this host. */
+  /** `null` when the connection has no host detail. */
   readonly online$: Computed<Promise<boolean | null>>;
 }
 
@@ -114,7 +111,7 @@ const computerSignalsRegistry$ = computed(() => {
   return createComputerSignalsRegistry();
 });
 
-/** Every visible connection's computer signals, keyed by connection id. */
+/** Computer signals keyed by connection id. */
 export const computers$ = computed(async (get) => {
   const connections = await get(connections$);
   return get(computerSignalsRegistry$).reconcile(connections.keys());

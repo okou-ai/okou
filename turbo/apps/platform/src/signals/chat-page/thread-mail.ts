@@ -768,7 +768,6 @@ function createMailLocationSignals(threadId: string) {
 function createThreadMailSourceSignals(
   threadId: string,
   open$: Computed<boolean>,
-  registry: MailDraftCardSignalsRegistry,
 ) {
   const reloadVersion$ = state(0);
   const mails$ = computed(
@@ -777,10 +776,11 @@ function createThreadMailSourceSignals(
       if (!get(open$)) {
         return [];
       }
-      return await get(registry.reads$).list.request({
-        client: get(apiClient$),
-        id: threadId,
-      });
+      const response = await accept(
+        get(apiClient$)(mailContract).listThreadMail({ params: { threadId } }),
+        [200],
+      );
+      return response.body.mails;
     },
   );
   const refresh$ = command(({ set }, _signal?: AbortSignal) => {
@@ -801,7 +801,6 @@ export function createThreadMailSignals(
   const { mails$, refresh$ } = createThreadMailSourceSignals(
     threadId,
     location.open$,
-    registry,
   );
   const filtered$ = computed(async (get) => {
     const mails = get(mails$);
@@ -835,7 +834,6 @@ export function createThreadMailSignals(
   );
   return {
     ...location,
-    bindReads$: registry.bindReads$,
     refresh$,
     filtered$,
     filteredDrafts$,

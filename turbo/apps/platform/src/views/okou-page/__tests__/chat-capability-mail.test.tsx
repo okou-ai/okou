@@ -13,7 +13,7 @@ import {
 } from "./chat-capability-connector-test-helpers.ts";
 import { screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse } from "msw";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
   click,
   queryAllByRoleFast,
@@ -255,7 +255,7 @@ test("closing the mail sidebar cancels a pending Gmail attachment connection", a
   expect(requests).toStrictEqual([{ messageId: "message-1" }]);
 });
 
-test("Switching drafts cancels a late attachment read and opens the new draft’s same-named file", async () => {
+test("Switching drafts ignores a late attachment read and opens the new draft’s same-named file", async () => {
   const first = crypto.randomUUID();
   const second = crypto.randomUUID();
   const file = { filename: "notes.txt", partId: "2" };
@@ -276,14 +276,14 @@ test("Switching drafts cancels a late attachment read and opens the new draft’
     );
   }
   mockMailDrafts(drafts);
-  const started = context.mocks.deferred<AbortSignal>();
+  const started = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
   context.mocks.http.post(
     /\/gmail-attachments\/content$/u,
     async ({ request }) => {
       const old = new URL(request.url).pathname.includes(first);
       if (old) {
-        started.resolve(request.signal);
+        started.resolve();
         await release.promise;
       }
       return new HttpResponse(
@@ -304,13 +304,15 @@ test("Switching drafts cancels a late attachment read and opens the new draft’
   await readyChat();
   const planning = await openMail("Open draft email: Planning");
   click(await within(planning).findByText(file.filename));
-  const request = await started.promise;
+  await started.promise;
   try {
-    expect(request.aborted).toBeFalsy();
+    expect(action(file.filename, planning)).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
     await openMail("Open draft email: Results");
     await screen.findByRole("heading", { name: "Results" });
     const results = screen.getByTestId("mail-draft-sidebar");
-    expect(request.aborted).toBeTruthy();
     click(await within(results).findByText(file.filename));
     click(await findPreview(results, "Open text preview for notes.txt"));
   } finally {
@@ -322,6 +324,48 @@ test("Switching drafts cancels a late attachment read and opens the new draft’
   await expect(
     within(dialog).findByText("Final results"),
   ).resolves.toBeInTheDocument();
+  expect(within(dialog).queryByText("Old project notes")).toBeNull();
+});
+
+test("Closing a mail detail discards its late MIME preview while the chat card remains", async () => {
+  const id = crypto.randomUUID();
+  const draft = gmailDraft({
+    subject: "Statement",
+    attachments: [
+      {
+        filename: "statement.pdf",
+        contentType: "application/pdf",
+        size: 12,
+        partId: "3",
+      },
+    ],
+  });
+  mockMailDrafts(new Map([[id, draft]]));
+  const started = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.http.get(
+    /\/api\/mail\/drafts\/[^/]+\/attachments\/[^/]+$/u,
+    async () => {
+      if (!started.settled()) {
+        started.resolve();
+        await release.promise;
+      }
+      return new HttpResponse(new Blob(["%PDF-1.4"]));
+    },
+  );
+  installCapabilityChat({ events: completedConversation(mailUrl(id)) });
+  await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
+  await readyChat();
+  const details = await openMail("Open draft email: Statement");
+  try {
+    await started.promise;
+    await closeMail(details);
+    expect(mailCard("Open draft email: Statement")).toBeInTheDocument();
+    const reopened = await openMail("Open draft email: Statement");
+    await findPreview(reopened, "Open pdf preview for statement.pdf");
+  } finally {
+    release.resolve();
+  }
 });
 
 test("Open a trusted email card with safe, complete details", async () => {
@@ -396,9 +440,9 @@ test("Open a trusted email card with safe, complete details", async () => {
     expect(within(details).getByText(text)).toBeInTheDocument();
   }
   expect(within(details).getByText("team").closest("strong")).not.toBeNull();
-  await expect(
-    within(details).findByRole("img", { name: "Okou logo" }),
-  ).resolves.toHaveAttribute("src", expect.stringMatching(/^blob:/u));
+  const logo = await within(details).findByRole("img", { name: "Okou logo" });
+  const logoUrl = logo.getAttribute("src");
+  expect(logoUrl).toMatch(/^blob:/u);
   expect(
     within(details).getByRole("img", { name: "Launch chart" }),
   ).toHaveAttribute("referrerpolicy", "no-referrer");
@@ -432,6 +476,13 @@ test("Open a trusted email card with safe, complete details", async () => {
   await expect(
     within(text).findByText("Launch notes for Q3"),
   ).resolves.toBeInTheDocument();
+  click(labelledButton("Close", text));
+  await waitFor(() => {
+    expect(text).not.toBeInTheDocument();
+  });
+  const revoke = vi.spyOn(URL, "revokeObjectURL");
+  await closeMail(details);
+  expect(revoke).toHaveBeenCalledWith(logoUrl);
 });
 
 async function findPreview(

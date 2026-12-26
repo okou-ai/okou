@@ -7,8 +7,7 @@ import type { MailDraft } from "@okouai/api-contracts/contracts/mail";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
-import { apiClient$, type ApiClientFactory } from "../api-client.ts";
-import { createDemandReader, onRef } from "../utils.ts";
+import { apiClient$ } from "../api-client.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { connectorCatalogItemBySlug } from "../external/connectors.ts";
 import {
@@ -53,58 +52,25 @@ function pendingSentMessage(draft: MailDraft | null) {
 
 const gmail$ = connectorCatalogItemBySlug("gmail");
 
-// Several visible occurrences of a draft can share a single lookup. If its
-// owner leaves, only another mounted occurrence may start a replacement.
-function createBounceReader(mailDraftId: string, limitReads: LimitFunction) {
-  const createReader$ = createDemandReader(
-    async (
-      {
-        client,
-        sentMessageId,
-      }: { client: ApiClientFactory; sentMessageId: string },
+const confirmBounceAccess$ = command(
+  async (
+    { get },
+    mailDraftId: string,
+    sentMessageId: string,
+    authorizedConnectionId: string,
+    signal: AbortSignal,
+  ) => {
+    return await accept(
+      get(apiClient$)(mailContract).gmailBounceAccess({
+        params: { mailDraftId },
+        body: { sentMessageId, authorizedConnectionId },
+        fetchOptions: { signal, cache: "no-store" },
+      }),
+      [200, 404],
       signal,
-    ) => {
-      return await limitReads(() => {
-        signal.throwIfAborted();
-        return accept(
-          client(mailContract).gmailBounceAccess({
-            params: { mailDraftId },
-            body: { sentMessageId },
-            fetchOptions: { signal, cache: "no-store" },
-          }),
-          [200, 404],
-          signal,
-          { showErrorToast: false },
-        );
-      });
-    },
-  );
-  type Reader = ReturnType<typeof createReader$.write>;
-  const readers$ = state<readonly Reader[]>([]);
-  const reader$ = computed((get) => {
-    return get(readers$)[0];
-  });
-  const mount$ = onRef(
-    command(({ set }, _element: HTMLDivElement, signal: AbortSignal) => {
-      const read = set(createReader$, signal);
-      set(readers$, (readers) => {
-        return [...readers, read];
-      });
-      signal.addEventListener(
-        "abort",
-        () => {
-          set(readers$, (readers) => {
-            return readers.filter((item) => {
-              return item !== read;
-            });
-          });
-        },
-        { once: true },
-      );
-    }),
-  );
-  return { reader$, mount$ };
-}
+    );
+  },
+);
 
 export function createGmailBounceAccess(
   mailDraftId: string,
@@ -112,15 +78,13 @@ export function createGmailBounceAccess(
   reloadVersion$: Computed<number>,
   limitReads: LimitFunction,
 ) {
-  const params = { mailDraftId };
-  const { reader$, mount$ } = createBounceReader(mailDraftId, limitReads);
   // A later mailbox change can revoke a grant during the check window.
   const confirmedVersion$ = state<number | null>(null);
   const offer$ = computed(async (get) => {
-    const read = get(reader$);
-    if (!read || get(confirmedVersion$) === get(reloadVersion$)) {
+    if (get(confirmedVersion$) === get(reloadVersion$)) {
       return null;
     }
+    const client = get(apiClient$)(mailContract);
     const sentMessageId = pendingSentMessage(await get(draft$));
     if (!sentMessageId) {
       return null;
@@ -130,9 +94,17 @@ export function createGmailBounceAccess(
     ) {
       return null;
     }
-    const response = await read.request({
-      client: get(apiClient$),
-      sentMessageId,
+    const response = await limitReads(() => {
+      return accept(
+        client.gmailBounceAccess({
+          params: { mailDraftId },
+          body: { sentMessageId },
+          fetchOptions: { cache: "no-store" },
+        }),
+        [200, 404],
+        undefined,
+        { showErrorToast: false },
+      );
     });
     if (response.status !== 200 || response.body.kind !== "connect") {
       return null;
@@ -155,29 +127,10 @@ export function createGmailBounceAccess(
       },
     };
   });
-  const confirm$ = command(
-    async (
-      { get },
-      sentMessageId: string,
-      authorizedConnectionId: string,
-      signal: AbortSignal,
-    ) => {
-      return await accept(
-        get(apiClient$)(mailContract).gmailBounceAccess({
-          params,
-          body: { sentMessageId, authorizedConnectionId },
-          fetchOptions: { signal, cache: "no-store" },
-        }),
-        [200, 404],
-        signal,
-      );
-    },
-  );
   const connect$ = command(async ({ get, set }, signal: AbortSignal) => {
-    const current = get(offer$);
-    const offer = await current;
+    const offer = await get(offer$);
     signal.throwIfAborted();
-    if (!offer || get(offer$) !== current) {
+    if (!offer) {
       return;
     }
     const result = await set(
@@ -199,7 +152,8 @@ export function createGmailBounceAccess(
     // server can confirm this grant belongs to the original sending account.
     const version = get(reloadVersion$);
     const verified = await set(
-      confirm$,
+      confirmBounceAccess$,
+      mailDraftId,
       offer.sentMessageId,
       connectionId,
       attemptSignal,
@@ -226,5 +180,5 @@ export function createGmailBounceAccess(
       }),
     );
   });
-  return { offer$, connect$, mount$ };
+  return { offer$, connect$ };
 }

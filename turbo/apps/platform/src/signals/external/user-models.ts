@@ -5,7 +5,6 @@ import type {
   V2ModelsResponse,
 } from "@okouai/api-contracts/contracts/models";
 import { isV2ModelConfigurable } from "@okouai/api-contracts/contracts/v2-model-helpers";
-import { modelsV2Contract } from "@okouai/api-contracts/client/models";
 import type { UserPreferenceChangedPayload } from "@okouai/api-contracts/contracts/realtime";
 import { userPreferenceChangedPayloadSchema } from "@okouai/api-contracts/validators/realtime";
 import type {
@@ -25,16 +24,20 @@ import {
 import { command, computed, state } from "ccstate";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
-import { createAccountRead } from "./account-reads.ts";
+import { modelsV2Contract } from "@okouai/api-contracts/client/models";
 import { apiClient$ } from "../api-client.ts";
 import { authenticatedIdentity$, authenticatedSessionKey$ } from "../auth.ts";
 import { setAblyLoop$, setAblyPayloadLoop$ } from "../realtime.ts";
 
 const internalReloadUserModels$ = state(0);
-const internalRunModelsPushRevision$ = state(0);
-
-export const runModelsPushRevision$ = computed((get) => {
-  return get(internalRunModelsPushRevision$);
+const reloadSubscriptions$ = state(0);
+export const subscriptionReload$ = computed((get) => {
+  return get(reloadSubscriptions$);
+});
+export const invalidateSubscriptions$ = command(({ set }) => {
+  set(reloadSubscriptions$, (value) => {
+    return value + 1;
+  });
 });
 
 const refreshedUserModels$ = state<{
@@ -49,23 +52,13 @@ const confirmedImageModel$ = state<{
   readonly updatedAt: string;
 } | null>(null);
 
-const loadUserModels$ = command(async ({ get }, signal: AbortSignal) => {
-  const client = get(apiClient$)(modelsV2Contract, { apiBase: "api" });
-  const result = await accept(
-    client.list({ fetchOptions: { signal } }),
-    [200],
-    signal,
-  );
-  signal.throwIfAborted();
+// Identity can refresh without changing the active account. Keep the list
+// cached until the session or the requested model revision actually changes.
+const requestedUserModels$ = computed(async (get) => {
+  get(internalReloadUserModels$);
+  const result = await accept(get(apiClient$)(modelsV2Contract).list(), [200]);
   return result.body;
 });
-
-const {
-  setup$: setupUserModels$,
-  invalidate$: invalidateRequestedUserModels$,
-  data$: requestedUserModels$,
-} = createAccountRead(loadUserModels$);
-export { setupUserModels$ };
 
 /**
  * Unified user models, narrowed capabilities, and saved preferences from
@@ -92,7 +85,11 @@ const refreshUserModelsOnPush$ = command(
     const revision = get(internalReloadUserModels$);
     await get(authenticatedIdentity$);
     signal.throwIfAborted();
-    const data = await set(loadUserModels$, signal);
+    const { body: data } = await accept(
+      get(apiClient$)(modelsV2Contract).list({ fetchOptions: { signal } }),
+      [200],
+      signal,
+    );
     signal.throwIfAborted();
     if (
       get(authenticatedSessionKey$) === sessionKey &&
@@ -109,7 +106,6 @@ const refreshUserModelsOnPush$ = command(
 );
 
 export const invalidateUserModels$ = command(({ set }) => {
-  set(invalidateRequestedUserModels$);
   set(internalReloadUserModels$, (value) => {
     return value + 1;
   });
@@ -230,9 +226,7 @@ const handleUserPreferenceChanged$ = command(
 
 const handleRunModelsChanged$ = command(
   async ({ set }, signal: AbortSignal): Promise<boolean> => {
-    set(internalRunModelsPushRevision$, (value) => {
-      return value + 1;
-    });
+    set(invalidateSubscriptions$);
     return await set(refreshUserModelsOnPush$, signal);
   },
 );

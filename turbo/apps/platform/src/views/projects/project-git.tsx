@@ -1,4 +1,3 @@
-import { NodeTunnelError } from "@okouai/core/node-tunnel/session";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import type { Project } from "@okouai/api-contracts/validators/projects";
 import { Collapsible } from "@base-ui/react/collapsible";
@@ -13,9 +12,9 @@ import {
 } from "@okouai/ui";
 import {
   useGet,
+  useSet,
   useLastLoadable,
   useLoadableState,
-  useSet,
 } from "ccstate-react";
 import {
   FileDiff,
@@ -41,8 +40,8 @@ import { projects$ } from "../../signals/projects/projects.ts";
 import {
   folderKey,
   gitSummaries$,
-  gitPanelReader$,
-  type Reader,
+  gitPanelStatus$,
+  gitDetail$,
   type GitStatus,
   type GitStatusError,
   type GitSummary,
@@ -50,7 +49,6 @@ import {
 import {
   hasChange,
   gitSelection$,
-  gitDetail$,
   selectGitFile$,
   type FileChoice,
   type ChangeKind,
@@ -401,18 +399,6 @@ function ReviewChangesBody({
   return null;
 }
 
-function resolveGitStatus(
-  result: ReturnType<typeof useLastLoadable<GitStatus | GitStatusError>>,
-): GitStatus | GitStatusError | null {
-  if (result.state === "hasData") {
-    return result.data;
-  }
-  if (result.state === "hasError") {
-    return result.error instanceof NodeTunnelError ? "offline" : "failed";
-  }
-  return null;
-}
-
 function ReviewHeader({
   project,
   status,
@@ -473,10 +459,16 @@ function ReviewHeader({
   );
 }
 
-function Review({ project, reader }: { project: Project; reader: Reader }) {
-  const result = useLastLoadable(reader.status$);
-  const loading = useLoadableState(reader.status$) === "loading";
-  const status = resolveGitStatus(result);
+function Review({ project }: { project: Project }) {
+  const result = useLastLoadable(gitPanelStatus$);
+  const status =
+    result.state === "hasData"
+      ? result.data
+      : result.state === "hasError"
+        ? "offline"
+        : null;
+  const loading =
+    useLoadableState(gitPanelStatus$) === "loading" || status === null;
   const ready = typeof status === "object" ? status : null;
 
   return (
@@ -567,7 +559,6 @@ export function ProjectGitPanel({
   const project = useGet(projects$).find((p) => {
     return p.id === projectId;
   });
-  const reader = useGet(gitPanelReader$);
   if (!project?.path || !project.connectionId) {
     return (
       <>
@@ -592,11 +583,7 @@ export function ProjectGitPanel({
   return (
     <>
       {header(project.name)}
-      {reader ? (
-        <Review key={folderKey(project)} reader={reader} project={project} />
-      ) : (
-        <LoadingChanges />
-      )}
+      <Review key={folderKey(project)} project={project} />
     </>
   );
 }

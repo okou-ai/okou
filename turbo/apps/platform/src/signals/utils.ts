@@ -365,17 +365,22 @@ export function onDomEventFn<T>(callback: (e: T) => void | Promise<void>) {
   };
 }
 
-export function onRef<T extends HTMLElement | SVGSVGElement>(
-  command$: Command<void | Promise<void>, [T, AbortSignal]>,
-) {
-  return command(({ set }, el: T | null) => {
+export function onRef<
+  T extends HTMLElement | SVGSVGElement,
+  Args extends unknown[] = [],
+>(command$: Command<void | Promise<void>, [T, ...Args, AbortSignal]>) {
+  return command(({ set }, el: T | null, ...args: Args) => {
     if (!el) {
       return;
     }
 
     const ctrl = new AbortController();
 
-    detach(set(command$, el, ctrl.signal), Reason.DomCallback, "onRef");
+    detach(
+      set(command$, el, ...args, ctrl.signal),
+      Reason.DomCallback,
+      "onRef",
+    );
 
     return () => {
       ctrl.abort();
@@ -391,7 +396,7 @@ export function onRef<T extends HTMLElement | SVGSVGElement>(
  */
 export interface DeferredPromise<T> {
   promise: Promise<T>;
-  resolve: (value: T) => void;
+  resolve: (value: T | PromiseLike<T>) => void;
   reject: (reason?: unknown) => void;
   settled: () => boolean;
 }
@@ -422,7 +427,7 @@ export function createDeferredPromise<T>(
     args.length === 1 ? "report" : args[0].rejection,
   );
 
-  const guardedResolve = (value: T) => {
+  const guardedResolve = (value: T | PromiseLike<T>) => {
     settleOnce(() => {
       resolve(value);
     });
@@ -462,85 +467,6 @@ export function createDeferredPromise<T>(
 // ---------------------------------------------------------------------------
 // Shared asynchronous operation and command helpers
 // ---------------------------------------------------------------------------
-
-/** A computed can express demand, but cannot access the owner's signal,
- * run a command, or start I/O. Its promise adopts the command's result. */
-interface Demand<Input, Result> {
-  request(input: Input): Promise<Result>;
-}
-
-class ReadDemand<Input, Result> implements Demand<Input, Result> {
-  ready = Promise.withResolvers<void>();
-  readonly pending: {
-    input: Input;
-    result: PromiseWithResolvers<Result>;
-  }[] = [];
-  private closed?: { reason: unknown };
-
-  request(input: Input): Promise<Result> {
-    if (this.closed) {
-      return Promise.reject(this.closed.reason);
-    }
-    const result = Promise.withResolvers<Result>();
-    this.pending.push({ input, result });
-    this.ready.resolve();
-    return result.promise;
-  }
-
-  close(reason: unknown) {
-    this.closed = { reason };
-    for (const { result } of this.pending.splice(0)) {
-      result.reject(reason);
-    }
-    this.ready.resolve();
-  }
-}
-
-/** Bind an on-demand read to one setup, selection or mounted element. Wait
- * only for demand, never for a previous request: independent reads can overlap.
- * Memoization and invalidation remain with the consuming computed. */
-export function createDemandReader<Input, Result>(
-  load:
-    | ((input: Input, signal: AbortSignal) => Promise<Result>)
-    | Command<Promise<Result>, [Input, AbortSignal]>,
-) {
-  // Convert synchronous throws to one failed read without stranding peers.
-  const run$ = command(async ({ set }, input: Input, signal: AbortSignal) => {
-    signal.throwIfAborted();
-    const value = await (typeof load === "function"
-      ? load(input, signal)
-      : set(load, input, signal));
-    signal.throwIfAborted();
-    return value;
-  });
-  const serve$ = command(
-    async ({ set }, reads: ReadDemand<Input, Result>, signal: AbortSignal) => {
-      signal.addEventListener(
-        "abort",
-        () => {
-          reads.close(signal.reason);
-        },
-        { once: true },
-      );
-      while (!signal.aborted) {
-        await reads.ready.promise;
-        if (signal.aborted) {
-          return;
-        }
-        reads.ready = Promise.withResolvers<void>();
-        for (const { input, result } of reads.pending.splice(0)) {
-          result.resolve(set(run$, input, signal));
-        }
-      }
-    },
-  );
-  return command(({ set }, signal: AbortSignal): Demand<Input, Result> => {
-    signal.throwIfAborted();
-    const reads = new ReadDemand<Input, Result>();
-    detach(set(serve$, reads, signal), Reason.Daemon, "on-demand reads");
-    return reads;
-  });
-}
 
 export function waitForAnimationFrame(signal: AbortSignal): Promise<void> {
   signal.throwIfAborted();

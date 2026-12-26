@@ -1,3 +1,4 @@
+import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { sessionOutputChannelName } from "@okouai/api-contracts/contracts/realtime";
@@ -214,6 +215,7 @@ async function openPagedHistory(
     return 600;
   },
   width?: () => number,
+  featureSwitches?: Partial<Record<FeatureSwitchKey, boolean>>,
 ) {
   mockChatGeometry(height, 100, width);
   context.mocks.api(chatThreadEventsContract.catchUp, ({ body, respond }) => {
@@ -237,7 +239,7 @@ async function openPagedHistory(
     });
   });
   mockChatLifecycle(context, { threadId: RUN_THREAD_ID, chatEvents: events });
-  await setupPage({ context, path: RUN_PATH });
+  await setupPage({ context, path: RUN_PATH, featureSwitches });
   return requiredElement("[data-scroll-container]");
 }
 
@@ -491,6 +493,48 @@ test("A tall transcript fills its visible history and remains pinned when a new 
   expect(leading.getBoundingClientRect().bottom).toBeLessThanOrEqual(0);
   expect(pane.scrollTop).toBe(pane.scrollHeight - pane.clientHeight);
   expect(transcript.queryByText("Locator answer 1")).toBeNull();
+});
+
+test("A Gmail card is still actionable when the original lookup finishes after scrolling back", async () => {
+  const url = `${RUN_PATH}#gmail-attachment?connectionId=0bc97d7a-816c-4aab-995b-d3f4894f32b0&messageId=19a0b123abcde456&from=billing%40example.com&file=invoice.pdf`;
+  const started = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(
+    webFilesContract.gmailAttachmentAccess,
+    async ({ respond }) => {
+      if (started.settled()) {
+        return respond(200, { kind: "submitted" });
+      }
+      started.resolve();
+      await release.promise;
+      return respond(200, { kind: "ready" });
+    },
+  );
+  const events = pagedTurns(28, {
+    turn: 28,
+    markdown: `[Review attachments](${url})`,
+  });
+  const pane = await openPagedHistory(events, undefined, undefined, {
+    [FeatureSwitchKey.GoogleOAuthRemediation]: true,
+  });
+  const transcript = within(pane);
+  await transcript.findByText("invoice.pdf");
+  await expectTail(pane);
+  await started.promise;
+  try {
+    jumpToHistoryOffset(pane, 0);
+    await transcript.findByText("Locator question 1");
+    expect(transcript.queryByText("invoice.pdf")).toBeNull();
+    jumpToHistoryOffset(pane, pane.scrollHeight - pane.clientHeight);
+    await transcript.findByText("invoice.pdf");
+  } finally {
+    release.resolve();
+  }
+  const approve = await findFastControl("button", "Allow once and continue");
+  await waitFor(() => {
+    expect(approve).toBeEnabled();
+  });
+  expect(transcript.queryByText("Files submitted for one run.")).toBeNull();
 });
 
 test("Jumping through resized history discards page heights measured at the previous width", async () => {

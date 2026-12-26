@@ -281,32 +281,54 @@ export const requestNodeFs$ = command(
       return { kind: "transport-error" };
     }
     const { session, release } = control.value;
+    return await set(readNodeFs$, { session }, path, signal).finally(release);
+  },
+);
+
+// Panels keep a dedicated connection across requests. Check its ticket
+// before opening a new stream. A one-shot read has just acquired a ticket.
+export interface NodeFsTunnel {
+  readonly session: NodeTunnelSession;
+  readonly ensureFresh?: () => Promise<void>;
+}
+
+const readNodeFs$ = command(
+  async (
+    _context,
+    session: NodeFsTunnel,
+    path: string,
+    signal: AbortSignal,
+  ): Promise<NodeTunnelOutcome<unknown>> => {
     const [fetched] = await Promise.allSettled([
       fetchNodeJson(session, path, signal),
-    ]).finally(release);
+    ]);
     signal.throwIfAborted();
     if (fetched.status === "rejected") {
       throwIfAbort(fetched.reason);
       return { kind: "transport-error" };
     }
-    const { status, body } = fetched.value;
-    return status === 200
-      ? { kind: "ok", value: body }
-      : { kind: "node-error", status, code: errorCode(body) };
+    return fetched.value;
   },
 );
 
 export async function fetchNodeJson(
-  session: NodeTunnelSession,
+  tunnel: NodeFsTunnel,
   path: string,
-  signal: AbortSignal,
-) {
-  const response = await nodeTunnelFetch(session, "svc:fs", {
+  signal?: AbortSignal,
+): Promise<NodeTunnelOutcome<unknown>> {
+  if (tunnel.ensureFresh) {
+    await tunnel.ensureFresh();
+    signal?.throwIfAborted();
+  }
+  const response = await nodeTunnelFetch(tunnel.session, "svc:fs", {
     method: "GET",
     path,
     signal,
   });
-  return { status: response.status, body: await response.json() };
+  const body: unknown = await response.json();
+  return response.status === 200
+    ? { kind: "ok", value: body }
+    : { kind: "node-error", status: response.status, code: errorCode(body) };
 }
 
 export function errorCode(body: unknown): string | undefined {

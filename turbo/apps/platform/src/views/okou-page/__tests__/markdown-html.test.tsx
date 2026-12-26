@@ -9,7 +9,7 @@ import {
   findFastControl,
   queryFastControl,
 } from "./chat-message-experience-test-helpers.ts";
-import { setupPage } from "../../../__tests__/page-helper.ts";
+import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   completedMarkdownReply,
@@ -365,19 +365,23 @@ test("Chat refuses external background images before fetching them", async () =>
   expect(requests).toHaveLength(0);
 });
 
+const image =
+  '<section><img src="/artifacts/htmlimg001.png" alt="Plot"></section>';
+const imageGrant = Object.freeze({
+  target: { kind: "file" as const, id: "70000000-0000-4000-8000-000000000033" },
+  filename: "plot.png",
+  contentType: "image/png",
+  url: "https://media.example.test/plot.png?signature=temporary",
+  downloadUrl: "https://media.example.test/plot.png?signature=temporary",
+  expiresAt: "2099-01-01T00:00:00Z",
+});
+
 test("Chat embeds authorized image bytes without disclosing the temporary URL", async () => {
-  const url = "https://media.example.test/plot.png?signature=temporary";
+  const { url } = imageGrant;
   const bytes =
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";
   context.mocks.api(artifactReferencesContract.resolve, ({ respond }) => {
-    return respond(200, {
-      target: { kind: "file", id: "70000000-0000-4000-8000-000000000033" },
-      filename: "plot.png",
-      contentType: "image/png",
-      url,
-      downloadUrl: url,
-      expiresAt: "2099-01-01T00:00:00Z",
-    });
+    return respond(200, imageGrant);
   });
   context.mocks.http.get(url, () => {
     return HttpResponse.arrayBuffer(
@@ -387,8 +391,6 @@ test("Chat embeds authorized image bytes without disclosing the temporary URL", 
       { headers: { "Content-Type": "image/png" } },
     );
   });
-  const image =
-    '<section><img src="/artifacts/htmlimg001.png" alt="Plot"></section>';
   await setupPage({
     context,
     path: completedMarkdownReply(context, fence.replace(source, image)),
@@ -399,6 +401,32 @@ test("Chat embeds authorized image bytes without disclosing the temporary URL", 
     expect(frame.srcdoc).toContain("data:image/png;base64," + bytes);
   });
   expect(frame.srcdoc).not.toContain(url);
+});
+
+test("Leaving a chat cancels the iframe's image download", async () => {
+  const started = context.mocks.deferred<AbortSignal>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(artifactReferencesContract.resolve, ({ respond }) => {
+    return respond(200, imageGrant);
+  });
+  context.mocks.http.get(imageGrant.url, async ({ request }) => {
+    started.resolve(request.signal);
+    await release.promise;
+    return HttpResponse.error();
+  });
+  await setupPage({
+    context,
+    path: completedMarkdownReply(context, fence.replace(source, image)),
+    featureSwitches,
+  });
+  await screen.findByTitle("HTML content");
+  const request = await started.promise;
+  expect(request.aborted).toBeFalsy();
+  click(screen.getByText("New chat", { selector: "a span" }));
+  await waitFor(() => {
+    expect(request.aborted).toBeTruthy();
+  });
+  release.resolve();
 });
 
 test("Multiple html-preview blocks in one reply render rewritten styles independently", async () => {

@@ -1,5 +1,5 @@
 // @vitest-environment-options {"url":"https://app.okou.ai"}
-import { screen, waitFor } from "@testing-library/react";
+import { cleanup, screen, waitFor } from "@testing-library/react";
 import { HttpResponse } from "msw";
 import { expect, test, vi } from "vitest";
 import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
@@ -77,8 +77,47 @@ test("a signed-out connector redirect starts no billing or model reads", async (
 });
 
 test.each([
-  ["indicators", chatThreadsContract.indicators, RUN_PATH],
-  ["composer workflows", workflowsCollectionContract.composer, RUN_PATH],
+  ["indicators", chatThreadsContract.indicators, { threads: {}, unreadAt: {} }],
+  ["composer workflows", workflowsCollectionContract.composer, []],
+] as const)(
+  "a late %s response cannot reopen a disposed chat",
+  async (_label, route, body) => {
+    const app = createTestRuntime(context);
+    mockChatLifecycle(app, { threadId: RUN_THREAD_ID });
+    const started = app.mocks.deferred<void>();
+    const release = app.mocks.deferred<void>();
+    const delivered = app.mocks.deferred<void>();
+    app.mocks.http.get("*" + route.path, async () => {
+      started.resolve();
+      await release.promise;
+      delivered.resolve();
+      return HttpResponse.json(body);
+    });
+    const page = await startPage({
+      context: app,
+      host: "app.okou.ai",
+      path: RUN_PATH,
+    });
+    await page.content;
+    if (route === workflowsCollectionContract.composer) {
+      await fill(await findComposerEditor(), "/");
+    }
+    await started.promise;
+    app.dispose();
+    cleanup();
+    release.resolve();
+    await delivered.promise;
+    await setupPage({
+      context: createTestRuntime(context),
+      path: "/workflows",
+    });
+    await expect(
+      screen.findByRole("heading", { name: "Workflows" }),
+    ).resolves.toBeInTheDocument();
+  },
+);
+
+test.each([
   ["thread draft", chatThreadDraftContract.get, RUN_PATH],
   ["workspace draft", composerDraftContract.get, "/"],
 ] as const)(
@@ -98,9 +137,6 @@ test.each([
       featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: false },
     });
     await page.content;
-    if (route === workflowsCollectionContract.composer) {
-      await fill(await findComposerEditor(), "/");
-    }
     const request = await started.promise;
     expect(request.aborted).toBeFalsy();
     app.dispose();
@@ -109,7 +145,7 @@ test.each([
   },
 );
 
-test("disposing an app cancels the billing and model refreshes while the document stays open", async () => {
+test("a replacement app keeps its account when billing and model refreshes arrive late", async () => {
   const app = createTestRuntime(context);
   app.mocks.data.org({ role: "admin", tier: "limited-free-1" });
   accountModels(app, ["claude-opus-5"], "claude-opus-5");
@@ -119,20 +155,23 @@ test("disposing an app cancels the billing and model refreshes while the documen
   });
   const billingRefresh = app.mocks.deferred<AbortSignal>();
   const modelsRefresh = app.mocks.deferred<AbortSignal>();
+  const release = context.mocks.deferred<void>();
   let refreshing = false;
-  app.mocks.api(billingStatusContract.get, ({ request, respond, never }) => {
+  app.mocks.api(billingStatusContract.get, async ({ request, respond }) => {
     if (!refreshing) {
       return respond(200, billing("limited-free-1"));
     }
     billingRefresh.resolve(request.signal);
-    return never();
+    await release.promise;
+    return respond(200, billing("limited-free-1"));
   });
-  app.mocks.api(modelsV2Contract.list, ({ request, respond, never }) => {
+  app.mocks.api(modelsV2Contract.list, async ({ request, respond }) => {
     if (!refreshing) {
       return respond(200, buildMockV2ModelsResponse());
     }
     modelsRefresh.resolve(request.signal);
-    return never();
+    await release.promise;
+    return respond(200, buildMockV2ModelsResponse());
   });
   await setupPage({ context: app, path: RUN_PATH, host: "app.okou.ai" });
   await screen.findByText("Top up from $5");
@@ -152,11 +191,23 @@ test("disposing an app cancels the billing and model refreshes while the documen
 
   app.dispose();
   expect(window._okou?.rootSignal).toMatchObject({ aborted: false });
-  expect(billingRequest.aborted).toBeTruthy();
-  expect(modelsRequest.aborted).toBeTruthy();
+  cleanup();
+  refreshing = false;
+  const replacement = createTestRuntime(context);
+  await setupPage({
+    context: replacement,
+    auth: null,
+    host: "app.okou.ai",
+    path: "/connectors/google-drive/redirecting?label=Google+Drive",
+  });
+  release.resolve();
+  await expect(
+    screen.findByRole("heading", { name: "Redirecting to Google Drive…" }),
+  ).resolves.toBeInTheDocument();
+  expect(screen.queryByText("Top up from $5")).toBeNull();
 });
 
-test("An organization 426 cancels pending billing and model reads before reloading a chat", async () => {
+test("An organization 426 reloads the chat without reporting interrupted billing or model reads", async () => {
   const sentry = context.mocks.sentry();
   initSentry();
   mockChatLifecycle(context, { threadId: RUN_THREAD_ID });
@@ -190,8 +241,7 @@ test("An organization 426 cancels pending billing and model reads before reloadi
   await waitFor(() => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
-  expect(billing.aborted).toBeTruthy();
-  expect(models.aborted).toBeTruthy();
+  expect(window._okou?.rootSignal.aborted).toBeTruthy();
   expect(sentry.reports).toStrictEqual([]);
 });
 

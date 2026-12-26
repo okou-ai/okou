@@ -52,8 +52,12 @@ export interface ApiClientOptions {
 
 // Match exact contract operations, including the cursor-only POST for event
 // catch-up. A new route (even a GET) must be reviewed before it can be replayed.
-const recoverableReads: readonly ClientRoute[] = Object.freeze([
+const recoverableQueries: readonly ClientRoute[] = Object.freeze([
   chatThreadsContract.indicators,
+  workflowsCollectionContract.composer,
+  modelsV2Contract.list,
+]);
+const recoverableReads: readonly ClientRoute[] = Object.freeze([
   chatThreadsContract.snapshot,
   chatThreadsContract.events,
   chatThreadEventsContract.rows,
@@ -61,11 +65,9 @@ const recoverableReads: readonly ClientRoute[] = Object.freeze([
   chatThreadEventsContract.catchUp,
   projectsContract.snapshot,
   projectsContract.events,
-  workflowsCollectionContract.composer,
   workflowsCollectionContract.recent,
   chatThreadDraftContract.get,
   composerDraftContract.get,
-  modelsV2Contract.list,
 ]);
 
 function createRequestAuth(
@@ -157,6 +159,7 @@ export const apiClient$ = computed((get) => {
     const apiBaseUrl = resolveApiBaseForTarget(options?.apiBase ?? "api");
     return createAuthedContractClient(contract, {
       recoverableReads,
+      recoverableQueries,
       getAuth: createRequestAuth(clerk, forceRefresh, options),
       getTokenGuard: options?.getTokenGuard,
       baseUrl: apiBaseUrl,

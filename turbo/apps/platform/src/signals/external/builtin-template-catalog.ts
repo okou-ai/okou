@@ -1,5 +1,4 @@
-import { command } from "ccstate";
-import { builtinTemplatesContract } from "@okouai/api-contracts/client/builtin-templates";
+import { command, computed, state } from "ccstate";
 import type {
   BuiltinDocumentTemplateItem,
   BuiltinIllustrationTemplateItem,
@@ -8,9 +7,9 @@ import type {
   BuiltinWebsiteTemplateItem,
   BuiltinWorkflowTemplateItem,
 } from "@okouai/api-contracts/contracts/builtin-templates";
-import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
-import { createAccountRead } from "./account-reads.ts";
+import { accept } from "../../lib/accept.ts";
+import { builtinTemplatesContract } from "@okouai/api-contracts/client/builtin-templates";
 
 /**
  * Read-only projection of `GET /api/builtin-templates`. Loaded lazily when a
@@ -85,24 +84,18 @@ export function createBuiltinTemplateCatalog(
   };
 }
 
-const loadBuiltinTemplateCatalog$ = command(
-  async ({ get }, signal: AbortSignal): Promise<BuiltinTemplateCatalog> => {
-    const client = get(apiClient$)(builtinTemplatesContract, {
-      apiBase: "api",
-    });
-    const result = await accept(
-      client.get({ fetchOptions: { signal } }),
-      [200],
-      signal,
-    );
-    signal.throwIfAborted();
-    return createBuiltinTemplateCatalog(result.body);
-  },
-);
+const revision$ = state(0);
+export const refreshBuiltinTemplateCatalog$ = command(({ set }) => {
+  set(revision$, (revision) => {
+    return revision + 1;
+  });
+});
 
-/** The first reader after bootstrap, a session change or Retry starts the shared request. */
-export const {
-  setup$: setupBuiltinTemplateCatalog$,
-  invalidate$: refreshBuiltinTemplateCatalog$,
-  data$: builtinTemplateCatalog$,
-} = createAccountRead(loadBuiltinTemplateCatalog$);
+export const builtinTemplateCatalog$ = computed(async (get) => {
+  get(revision$);
+  const result = await accept(
+    get(apiClient$)(builtinTemplatesContract).get(),
+    [200],
+  );
+  return createBuiltinTemplateCatalog(result.body);
+});

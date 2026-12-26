@@ -37,7 +37,8 @@ import {
 const context = testContext();
 const { installMessageExperienceChat } =
   createMessageExperienceHelpers(context);
-const { authorizationLink } = createRemoteDeviceApprovalHelpers(context);
+const { authorizationLink, mockResourceHost } =
+  createRemoteDeviceApprovalHelpers(context);
 
 test("the reply carries only missing device requests and keeps each one actionable", async () => {
   const device = {
@@ -593,7 +594,10 @@ test("a malformed device approval URL explains why access cannot be granted", as
   ).toBeInTheDocument();
 });
 
-function installControlApproval(prompt?: string) {
+function installControlApproval(
+  prompt?: string,
+  connections: RemoteDeviceWireItem["connections"] = [],
+) {
   const actionId = crypto.randomUUID();
   const link = new URL(authorizationLink(actionId, "Run the build.", prompt));
   link.searchParams.set("remoteService", "control");
@@ -606,7 +610,7 @@ function installControlApproval(prompt?: string) {
           displayName: "Build Mac",
           accessAllowed: false,
           accessExpiresAt: null,
-          connections: [],
+          connections,
           services: [
             {
               service: "exec",
@@ -646,6 +650,32 @@ function installControlApproval(prompt?: string) {
     },
   };
 }
+
+test("an open chat approval stops offering access when the computer goes offline", async () => {
+  const { link } = installControlApproval(undefined, [
+    {
+      id: deviceId,
+      kind: "desktop",
+      displayName: "Build Mac",
+      lastSeenAt: null,
+    },
+  ]);
+  const disconnect = mockResourceHost();
+  await setupPage({ context, path: link.pathname });
+  const card = await screen.findByTestId("remote-device-approval-card");
+  await expect(
+    findFastControl("button", "Allow for 1 hour", card),
+  ).resolves.toBeEnabled();
+
+  await waitFor(() => {
+    expect(
+      context.mocks.ably.hasSubscription("computerUseHostsChanged"),
+    ).toBeTruthy();
+  });
+  disconnect();
+  await within(card).findByText("This device is unavailable.");
+  expect(queryFastControl("button", "Allow for 1 hour", card)).toBeNull();
+});
 
 async function loseApprovalResponse(prompt?: string) {
   const { actionId, setGranted, sends } = installControlApproval(prompt);

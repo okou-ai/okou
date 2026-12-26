@@ -1,4 +1,6 @@
 import { routeSessionChanged$ } from "./route.ts";
+import { subscribeRemoteDeviceStatus$ } from "./remote-devices.ts";
+import { subscribeProjectSkillsRealtime$ } from "./projects/project-skills.ts";
 import { setupProjectGit$ } from "./projects/project-git-workspace.ts";
 import { command } from "ccstate";
 import { clerk$, clerkUser$, setupClerk$, type SessionChange } from "./auth.ts";
@@ -13,10 +15,14 @@ import {
 } from "./chat-page/chat-thread-event-sourcing.ts";
 import { refreshBuiltinTemplateCatalog$ } from "./external/builtin-template-catalog.ts";
 import {
+  invalidateSubscriptions$,
   invalidateUserModels$,
   setupUserModelsRealtime$,
 } from "./external/user-models.ts";
-import { setupBillingRealtime$ } from "./okou-page/billing.ts";
+import {
+  invalidateBillingStatus$,
+  setupBillingRealtime$,
+} from "./okou-page/billing.ts";
 import { subscribeAgentPhoneChanged$ } from "./okou-page/agentphone.ts";
 import { subscribeCustomTemplatesChanged$ } from "./okou-page/custom-template-library.ts";
 import { subscribeForYouSources$ } from "./okou-page/for-you-sources.ts";
@@ -54,11 +60,15 @@ const runAppRealtimeDaemons$ = command(
     set(subscribeCustomTemplatesChanged$, signal);
     set(subscribeProjectArtifactCandidates$, signal);
     set(setupProjectGit$, signal);
+    set(subscribeRemoteDeviceStatus$, signal);
+    set(subscribeProjectSkillsRealtime$, signal);
   },
 );
 
 const onSessionChanged$ = command(({ set }, change: SessionChange) => {
   set(invalidateUserModels$);
+  set(invalidateSubscriptions$);
+  set(invalidateBillingStatus$);
   set(refreshBuiltinTemplateCatalog$);
   if (change !== "initial") {
     set(releaseSessionTunnels$);

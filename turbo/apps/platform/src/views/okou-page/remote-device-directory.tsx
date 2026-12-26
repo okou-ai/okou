@@ -115,7 +115,6 @@ import {
   invalidateRemoteDeviceDirectory$,
   mountRemoteDeviceRename$,
   mountInlineDeviceRename$,
-  mountRemoteHostStatus$,
   openRemoteDeviceRename$,
   remoteDeviceDirectory$,
   remoteDeviceRenameDraft$,
@@ -1682,16 +1681,12 @@ export function ComputerGroups({
 
 export function RemoteDeviceDirectory() {
   const { t } = useTranslation();
-  const monitor = useSet(mountRemoteHostStatus$);
   const load = useLoadable(computerCatalog$);
   const devices = useLastResolved(computerCatalog$);
   const search = useGet(connectorsSearch$);
   const term = search.trim().toLocaleLowerCase();
   const visible = devices?.filter((d) => {
     return matchesRemoteDevice(d, term);
-  });
-  const hasConnections = visible?.some((device) => {
-    return device.connections.length > 0;
   });
   const time = now();
   const expiry = useDeviceExpiry(
@@ -1714,15 +1709,11 @@ export function RemoteDeviceDirectory() {
       ) : load.state === "hasError" ? (
         <RemoteDeviceLoadError />
       ) : visible && (visible.length || !term) ? (
-        <div ref={hasConnections ? monitor : undefined}>
-          <ComputerGroups devices={visible} add searching={!!term}>
-            {(device) => {
-              return (
-                <DeviceEntry key={device.id} device={device} time={time} />
-              );
-            }}
-          </ComputerGroups>
-        </div>
+        <ComputerGroups devices={visible} add searching={!!term}>
+          {(device) => {
+            return <DeviceEntry key={device.id} device={device} time={time} />;
+          }}
+        </ComputerGroups>
       ) : (
         <p
           role="status"

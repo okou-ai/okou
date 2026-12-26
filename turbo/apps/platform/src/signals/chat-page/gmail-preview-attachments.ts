@@ -17,7 +17,7 @@ import {
   createTextPreviewComputedFromBlob,
   type TextPreviewComputed,
 } from "../text-preview.ts";
-import { onRef, resetSignal } from "../utils.ts";
+import { resetSignal } from "../utils.ts";
 
 interface Request {
   readonly messageId: string;
@@ -59,19 +59,63 @@ function connectionPrompt(
 
 type Prompt = NonNullable<ReturnType<typeof connectionPrompt>>;
 
-interface Attempt {
-  readonly action: Request | Prompt;
-  readonly result: Promise<
-    | { readonly kind: "done" | "failed" }
-    | { readonly kind: "connect"; readonly prompt: Prompt }
-  >;
-}
-
-function createGmailPreviewContent(mailDraftId: string) {
+export function createGmailPreviewAttachments(mailDraftId: string) {
   const params = { mailDraftId };
+  const selected$ = state<
+    (Request & { authorizedConnectionId?: string }) | null
+  >(null);
   const files$ = state<readonly MailAttachment[] | null>(null);
   const previews$ = state<readonly Preview[]>([]);
-  const clear$ = command(({ get, set }) => {
+  const consent$ = state<Prompt | null>(null);
+  const resetLoad$ = resetSignal();
+
+  // Only an explicit selection reads Gmail. OAuth is never started by a read.
+  const content$ = computed(async (get) => {
+    const selection = get(selected$);
+    if (!selection) {
+      return null;
+    }
+    const { messageId, file, authorizedConnectionId } = selection;
+    const client = get(apiClient$)(mailContract);
+    const options = { params, fetchOptions: { cache: "no-store" as const } };
+    const body = { messageId, authorizedConnectionId };
+    const result = file
+      ? await accept(
+          client.getReviewedGmailAttachment({
+            ...options,
+            body: { ...body, file },
+          }),
+          [200, 404, 409, 503],
+          undefined,
+          { showErrorToast: false },
+        )
+      : await accept(
+          client.listReviewedGmailAttachments({ ...options, body }),
+          [200, 404, 409, 503],
+          undefined,
+          { showErrorToast: false },
+        );
+    if (result.status === 200) {
+      return result.body;
+    }
+    if (
+      result.status === 409 &&
+      result.body.connection &&
+      !authorizedConnectionId
+    ) {
+      return connectionPrompt(
+        await get(gmail$),
+        result.body.connection,
+        selection,
+      );
+    }
+    return null;
+  });
+
+  const release$ = command(({ get, set }) => {
+    set(resetLoad$);
+    set(selected$, null);
+    set(consent$, null);
     for (const preview of get(previews$)) {
       URL.revokeObjectURL(preview.url);
     }
@@ -79,148 +123,70 @@ function createGmailPreviewContent(mailDraftId: string) {
     set(files$, null);
   });
 
-  const request$ = command(
-    async (
-      { get, set },
-      request: Request,
-      authorizedConnectionId: string | undefined,
-      signal: AbortSignal,
-    ) => {
-      const client = get(apiClient$)(mailContract);
-      const { messageId, file } = request;
-      const options = {
-        params,
-        fetchOptions: { signal, cache: "no-store" as const },
-      };
-      const body = { messageId, authorizedConnectionId };
-      const result = file
-        ? await accept(
-            client.getReviewedGmailAttachment({
-              ...options,
-              body: { ...body, file },
-            }),
-            [200, 404, 409, 503],
-            signal,
-            { showErrorToast: false },
-          )
-        : await accept(
-            client.listReviewedGmailAttachments({ ...options, body }),
-            [200, 404, 409, 503],
-            signal,
-            { showErrorToast: false },
-          );
+  const load$ = command(
+    async ({ get, set }, action: Request | Prompt, page: AbortSignal) => {
+      const signal = set(resetLoad$, page);
       signal.throwIfAborted();
-      if (result.status !== 200) {
-        if (
-          result.status === 409 &&
-          result.body.connection &&
-          !authorizedConnectionId
-        ) {
-          const prompt = connectionPrompt(
-            await get(gmail$),
-            result.body.connection,
-            request,
-          );
-          signal.throwIfAborted();
-          if (prompt) {
-            return { kind: "connect", prompt } as const;
-          }
+      const request = "request" in action ? action.request : action;
+      let connection;
+      if ("request" in action) {
+        const { method, options } = action;
+        connection = await set(
+          connectBuiltinConnectorOAuthAuthCode$,
+          { connectorSlug: "gmail", method, options },
+          signal,
+        );
+        signal.throwIfAborted();
+        if (!connection) {
+          return "cancelled";
         }
-        return { kind: "failed" } as const;
+        connection.attemptSignal.throwIfAborted();
       }
-      if ("attachments" in result.body) {
-        set(files$, result.body.attachments);
-      } else if (file) {
-        const blob = result.body;
+      set(consent$, null);
+      set(selected$, {
+        ...request,
+        authorizedConnectionId: connection?.connectionId,
+      });
+      const result = await get(content$);
+      signal.throwIfAborted();
+      connection?.attemptSignal.throwIfAborted();
+      if (!result) {
+        return "failed";
+      }
+      if ("request" in result) {
+        set(consent$, result);
+      } else if ("attachments" in result) {
+        set(files$, result.attachments);
+      } else if (request.file) {
         const preview = {
-          attachment: { ...file, contentType: blob.type, size: blob.size },
-          text$: createTextPreviewComputedFromBlob(blob),
-          url: URL.createObjectURL(blob),
+          attachment: {
+            ...request.file,
+            contentType: result.type,
+            size: result.size,
+          },
+          text$: createTextPreviewComputedFromBlob(result),
+          url: URL.createObjectURL(result),
         };
         set(previews$, [...get(previews$), preview]);
       }
-      return { kind: "done" } as const;
+      return "done";
     },
   );
 
   return {
+    release$,
+    prompt$: computed((get) => {
+      return get(consent$);
+    }),
+    selectedFile$: computed((get) => {
+      return get(selected$)?.file;
+    }),
     files$: computed((get) => {
       return get(files$);
     }),
     previews$: computed((get) => {
       return get(previews$);
     }),
-    request$,
-    clear$,
-  };
-}
-
-export function createGmailPreviewAttachments(mailDraftId: string) {
-  const { files$, previews$, request$, clear$ } =
-    createGmailPreviewContent(mailDraftId);
-  const resetLoad$ = resetSignal();
-  // Keep the consent details with the exact operation they authorize.
-  const attempt$ = state<Attempt | null>(null);
-  const operation$ = computed((get) => {
-    return get(attempt$)?.result ?? null;
-  });
-  const mount$ = onRef(
-    command(({ set }, _element: HTMLDivElement, signal: AbortSignal) => {
-      signal.addEventListener(
-        "abort",
-        () => {
-          set(clear$);
-          set(attempt$, null);
-          set(resetLoad$);
-        },
-        { once: true },
-      );
-    }),
-  );
-
-  const perform$ = command(
-    async ({ set }, action: Request | Prompt, signal: AbortSignal) => {
-      if (!("request" in action)) {
-        return set(request$, action, undefined, signal);
-      }
-      const { method, options, request } = action;
-      const connected = await set(
-        connectBuiltinConnectorOAuthAuthCode$,
-        { connectorSlug: "gmail", method, options },
-        signal,
-      );
-      signal.throwIfAborted();
-      if (!connected) {
-        return { kind: "connect", prompt: action } as const;
-      }
-      connected.attemptSignal.throwIfAborted();
-      return set(
-        request$,
-        request,
-        connected.connectionId,
-        connected.attemptSignal,
-      );
-    },
-  );
-
-  const load$ = command(
-    ({ set }, action: Request | Prompt, page: AbortSignal) => {
-      const signal = set(resetLoad$, page);
-      signal.throwIfAborted();
-      const result = set(perform$, action, signal);
-      set(attempt$, { action, result });
-      return result;
-    },
-  );
-
-  return {
-    mount$,
-    files$,
-    previews$,
-    attempt$: computed((get) => {
-      return get(attempt$);
-    }),
-    operation$,
     load$,
   };
 }

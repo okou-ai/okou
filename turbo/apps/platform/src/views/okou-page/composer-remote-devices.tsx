@@ -12,10 +12,7 @@ import { useLastResolved, useLoadable, useSet } from "ccstate-react";
 
 import { now } from "../../lib/time.ts";
 
-import {
-  deviceAccessAllowed,
-  mountRemoteDeviceDirectory$,
-} from "../../signals/remote-devices.ts";
+import { deviceAccessAllowed } from "../../signals/remote-devices.ts";
 import {
   canOpenBrowserPanel,
   computerCatalog$,
@@ -115,7 +112,6 @@ export function NodeShortcut({
   );
 }
 export function useComposerDevices() {
-  const mount = useSet(mountRemoteDeviceDirectory$);
   const load = useLoadable(computerCatalog$);
   const devices = useLastResolved(computerCatalog$);
   const time = now();
@@ -123,5 +119,5 @@ export function useComposerDevices() {
     return deviceAccessAllowed(device, time);
   });
   const expiry = useDeviceExpiry(allowed);
-  return { mount, load, devices, time, expiry };
+  return { load, devices, time, expiry };
 }

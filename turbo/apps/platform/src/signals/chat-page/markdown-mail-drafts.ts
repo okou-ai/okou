@@ -74,11 +74,12 @@ export const embedMarkdownMailDrafts$ = command(
       const link = parseTrustedPlatformLink(node.properties.href);
       const descriptor = link && parseMailDraftUrl(link);
       if (descriptor) {
+        const signals = set(registry.register$, descriptor);
         node.data = {
           ...node.data,
           card: {
             kind: "mail-draft",
-            signals: set(registry.register$, descriptor),
+            signals,
           },
         };
       }

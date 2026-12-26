@@ -20,8 +20,7 @@ import { apiClient$ } from "./api-client.ts";
 import { authenticatedSessionKey$ } from "./auth.ts";
 import { setAblyInvalidationLoop$ } from "./realtime.ts";
 import { searchParams$, updateSearchParams$ } from "./route.ts";
-import { subscribeProjectSkillsRealtime$ } from "./projects/project-skills.ts";
-import { onRef, setLoop, onDomEventFn } from "./utils.ts";
+import { onRef, setLoop } from "./utils.ts";
 import { computerUseHostsContract } from "@okouai/api-contracts/client/computer-use";
 import type { ComputerUseHost } from "@okouai/api-contracts/contracts/computer-use";
 
@@ -193,7 +192,7 @@ export const closeDeviceDetails$ = command(({ get, set }) => {
   set(updateSearchParams$, params);
 });
 
-export const subscribeRemoteDevicesChanged$ = command(
+const subscribeRemoteDevicesChanged$ = command(
   ({ set }, signal: AbortSignal) => {
     set(
       setAblyInvalidationLoop$,
@@ -216,10 +215,9 @@ export const subscribeRemoteDevicesChanged$ = command(
   },
 );
 
-export const mountRemoteDeviceDirectory$ = onRef(
-  command(({ set }, _element: HTMLElement, signal: AbortSignal) => {
+export const subscribeRemoteDeviceStatus$ = command(
+  ({ set }, signal: AbortSignal) => {
     set(subscribeRemoteDevicesChanged$, signal);
-    set(subscribeProjectSkillsRealtime$, signal);
     set(
       setAblyInvalidationLoop$,
       {
@@ -229,7 +227,7 @@ export const mountRemoteDeviceDirectory$ = onRef(
       },
       signal,
     );
-  }),
+  },
 );
 
 // Use the unfiltered directory. Search results and computers shared with
@@ -253,43 +251,13 @@ export const computerAllowance$ = computed(async (get) => {
   };
 });
 
-// Presence is read only while a visible surface shows computers.
-const hostReaders$ = state(0);
-const hostVisible$ = state(false);
-
-export const mountRemoteHostStatus$ = onRef(
-  command(({ get, set }, _element: HTMLElement, signal: AbortSignal) => {
-    const refresh = () => {
-      const hidden = document.hidden || !get(hostReaders$);
-      set(hostVisible$, !hidden);
-    };
-    set(hostReaders$, get(hostReaders$) + 1);
-    signal.addEventListener(
-      "abort",
-      () => {
-        set(hostReaders$, get(hostReaders$) - 1);
-        refresh();
-      },
-      { once: true },
-    );
-    document.addEventListener("visibilitychange", onDomEventFn(refresh), {
-      signal,
-    });
-    refresh();
-  }),
-);
-/**
- * One host's live presence, read separately so an unreachable host only
- * affects its own row. `null` while no reader is visible, while `readable$`
- * is false, or after the host is removed. Unavailable presence rejects;
- * readers derive it from their loadable.
- */
+/** Read each host independently so an unavailable host only affects its own row. */
 export function createRemoteHostDetail(
   hostId: string,
   readable$: Computed<Promise<boolean>>,
 ): Computed<Promise<ComputerUseHost | null>> {
   return computed(async (get) => {
-    if (!get(authenticatedSessionKey$) || !get(hostVisible$)) {
+    if (!get(authenticatedSessionKey$)) {
       return null;
     }
     get(revision$);
@@ -301,7 +269,7 @@ export function createRemoteHostDetail(
       get(apiClient$)(computerUseHostsContract).get({ params: { hostId } }),
       [200, 404],
       undefined,
-      // Each visible row refreshes in the background; its badge shows the gap.
+      // The row displays unavailable presence without a global toast.
       {
         expectedErrors: { 503: ["PROVIDER_UNAVAILABLE"] },
         showExpectedErrorToast: false,

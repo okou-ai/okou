@@ -8,6 +8,7 @@ import {
   type BillingCheckoutAttribution,
 } from "../billing-attribution.ts";
 import {
+  billingStatusContract,
   billingAutoRechargeContract,
   billingConcurrencyCheckoutContract,
   billingConcurrencySubscriptionContract,
@@ -16,7 +17,6 @@ import {
   billingInvoicesContract,
   billingPortalContract,
   billingRestoreContract,
-  billingStatusContract,
   billingUsagePackCatalogContract,
   billingUsagePackCheckoutContract,
   billingUsagePackCreditsContract,
@@ -51,7 +51,6 @@ import {
   capturePaidOnboardingCheckoutCreated$,
   capturePaidOnboardingRedirectToStripe$,
 } from "../bootstrap/paid-funnel-telemetry.ts";
-import { createAccountRead } from "../external/account-reads.ts";
 import { refreshOrgMembers$ } from "../external/org-members.ts";
 import { invalidateUserModels$ } from "../external/user-models.ts";
 import { monthDayYearFormat$ } from "../locale-formatters.ts";
@@ -368,23 +367,20 @@ export const setConcurrencyTargetQuantity$ = command(
   },
 );
 
-const loadBillingStatus$ = command(async ({ get }, signal: AbortSignal) => {
-  const client = get(apiClient$)(billingStatusContract);
+const billingStatusRevision$ = state(0);
+export const invalidateBillingStatus$ = command(({ set }) => {
+  set(billingStatusRevision$, (revision) => {
+    return revision + 1;
+  });
+});
+export const billingStatusAsync$ = computed(async (get) => {
+  get(billingStatusRevision$);
   const result = await accept(
-    client.get({ fetchOptions: { signal } }),
+    get(apiClient$)(billingStatusContract).get(),
     [200],
-    signal,
   );
-  signal.throwIfAborted();
   return result.body;
 });
-
-const {
-  setup$: setupBillingStatus$,
-  invalidate$: invalidateBillingStatus$,
-  data$: billingStatusAsync$,
-} = createAccountRead(loadBillingStatus$);
-export { setupBillingStatus$, billingStatusAsync$ };
 
 export const isFreeBillingPlan$ = computed(async (get) => {
   if (!get(authenticatedSessionKey$)) {

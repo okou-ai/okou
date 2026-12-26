@@ -1,10 +1,12 @@
-import { command, computed, state } from "ccstate";
 import { chatThreadsContract } from "@okouai/api-contracts/client/chat-threads";
+import { sessionTokenExpired } from "../api-client-base.ts";
+import { command, computed, state } from "ccstate";
 
 import type { Indicators } from "@okouai/api-contracts/contracts/chat-threads";
 import { accept } from "../../lib/accept.ts";
-import { apiClient$, type ApiClientFactory } from "../api-client.ts";
-import { createSessionRead } from "../external/account-reads.ts";
+import { apiClient$ } from "../api-client.ts";
+import { clerkResourceVersion$ } from "../auth.ts";
+
 import { rootVersion$ } from "../root-signal.ts";
 import { detach, Reason, throttleCommand } from "../utils.ts";
 import {
@@ -16,24 +18,32 @@ import {
 
 const CHAT_THREAD_INDICATORS_RELOAD_THROTTLE_MS = 1000;
 
-function loadIndicators(client: ApiClientFactory, signal: AbortSignal) {
-  return client(chatThreadsContract).indicators({ fetchOptions: { signal } });
-}
-
-const initial = createSessionRead(loadIndicators, rootVersion$);
+const initialIndicators$ = computed(async (get) => {
+  get(rootVersion$);
+  const result = await accept(
+    get(apiClient$)(chatThreadsContract).indicators(),
+    [200],
+    undefined,
+    {
+      onUnauthorized(response) {
+        if (sessionTokenExpired(response)) {
+          get(clerkResourceVersion$);
+        }
+      },
+    },
+  );
+  return result.body;
+});
 const refreshedIndicators$ = state<Indicators | null>(null);
 
-export const setupChatThreadIndicators$ = command(
-  ({ set }, signal: AbortSignal) => {
-    set(refreshedIndicators$, null);
-    set(initial.setup$, signal);
-  },
-);
+export const setupChatThreadIndicators$ = command(({ set }) => {
+  set(refreshedIndicators$, null);
+});
 
 // The initial read remains lazy. A failed background request is an error for
 // its caller, but cannot establish that any running chat has finished.
 export const chatThreadIndicators$ = computed(async (get) => {
-  return get(refreshedIndicators$) ?? (await get(initial.data$));
+  return get(refreshedIndicators$) ?? (await get(initialIndicators$));
 });
 
 function activeIds(threads: Indicators["threads"]) {
@@ -49,7 +59,9 @@ const refreshChatThreadIndicators$ = command(
     signal.throwIfAborted();
     const marks = get(optimisticReadMarks$);
     const { body } = await accept(
-      loadIndicators(get(apiClient$), signal),
+      get(apiClient$)(chatThreadsContract).indicators({
+        fetchOptions: { signal },
+      }),
       [200],
       signal,
     );

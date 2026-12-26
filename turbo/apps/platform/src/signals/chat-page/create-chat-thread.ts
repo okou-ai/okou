@@ -1,4 +1,3 @@
-import { reloadThreadGit$ } from "../projects/project-git.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
 import { panelCollapsed$ } from "./panel-location.ts";
 import {
@@ -1313,11 +1312,14 @@ function planEventTreeUpdates(
   return { next, richPlans };
 }
 
+interface PreparedEventTree {
+  readonly plan: RichEventTreePlan;
+  readonly tree: Root;
+  readonly previews: readonly MarkdownHtmlPreviewSignals[] | undefined;
+}
+
 function collectPendingRichEmbeds(
-  prepared: readonly {
-    readonly plan: RichEventTreePlan;
-    readonly tree: Root;
-  }[],
+  prepared: readonly PreparedEventTree[],
   registries: Pick<
     EventTreeRegistries,
     "chatActionContext" | "mermaidDiagrams" | "patchPreviews"
@@ -1377,11 +1379,7 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       await Promise.resolve();
       signal.throwIfAborted();
       const pending = get(internalEventTrees$);
-      const prepared: {
-        readonly plan: RichEventTreePlan;
-        readonly tree: Root;
-        readonly previews: readonly MarkdownHtmlPreviewSignals[] | undefined;
-      }[] = [];
+      const prepared: PreparedEventTree[] = [];
       for (const plan of richPlans) {
         const pendingEntry = pending.get(plan.eventId);
         if (
@@ -1466,6 +1464,7 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       if (richPlans.length > 0) {
         await set(parseRichEventTrees$, richPlans, signal);
       }
+      signal.throwIfAborted();
       // Only prepared cards have registered signals. Start their subscriptions
       // under the panel owner, including re-entry with already cached trees.
       set(registries.threadConnectors.subscribe$, signal);
@@ -1659,7 +1658,7 @@ function createPagedEventResources({
   const patchPreviews = createPatchPreviewRegistry();
   const imageLoads = createImageLoadRegistry();
 
-  const { eventTrees$, ensureEventTrees$ } = createEventTreeSignals({
+  const trees = createEventTreeSignals({
     chatActionContext,
     gmailTriggers: createGmailTriggerRegistry(receipts$),
     gmailAttachments: createGmailAttachmentRegistry(
@@ -1690,10 +1689,13 @@ function createPagedEventResources({
   });
 
   const { userMessageDocuments$, ensureUserMessageDocuments$ } =
-    createUserMessageRenderDocumentSignals(artifactCardSignals, eventTrees$);
+    createUserMessageRenderDocumentSignals(
+      artifactCardSignals,
+      trees.eventTrees$,
+    );
   const eventRenderResources$ = computed((get): ChatEventRenderResources => {
     return {
-      trees: get(eventTrees$),
+      trees: get(trees.eventTrees$),
       userMessageDocuments: get(userMessageDocuments$),
     };
   });
@@ -1702,7 +1704,7 @@ function createPagedEventResources({
     artifactCardSignals,
     eventRenderResources$,
     ensureUserMessageDocuments$,
-    ensureEventTrees$,
+    ensureEventTrees$: trees.ensureEventTrees$,
     publicSignals: {
       cardInputReceipts$: receipts$,
       cardArtifactDetails: artifactDetails,
@@ -2034,7 +2036,6 @@ function createChatThreadMessagePipeline({
     projections.thinkingIndicators$,
   );
   const renderWindow = createChatRenderWindow({
-    threadId,
     syncRun$: agentActivity.sync$,
     allSemanticChatGroups$: projections.allSemanticChatGroups$,
     threadScrollPosition$: position.threadScrollPosition$,
@@ -2341,7 +2342,6 @@ function scrollTargetStartIndex(
 }
 
 interface ChatRenderWindowOptions {
-  readonly threadId: string;
   readonly syncRun$: Command<void, [boolean]>;
   readonly allSemanticChatGroups$: Computed<ChatEventGroup[]>;
   readonly threadScrollPosition$: Computed<ThreadScrollPosition | null>;
@@ -2417,7 +2417,6 @@ function createPreloadPreviousRenderWindowForEvent({
  * Only mounted image refs own object URLs.
  */
 function createEnsureVisibleEventTrees({
-  threadId,
   visibleChatGroups$,
   ensureUserMessageDocuments$,
   ensureEventTrees$,
@@ -2425,7 +2424,6 @@ function createEnsureVisibleEventTrees({
   publishRows$,
   initialEventsReady$,
 }: {
-  readonly threadId: string;
   readonly visibleChatGroups$: Computed<ChatEventGroup[]>;
   readonly ensureUserMessageDocuments$: ChatRenderWindowOptions["ensureUserMessageDocuments$"];
   readonly ensureEventTrees$: ChatRenderWindowOptions["ensureEventTrees$"];
@@ -2442,11 +2440,6 @@ function createEnsureVisibleEventTrees({
       const groups = get(visibleChatGroups$);
       signal.throwIfAborted();
       set(syncVisibleRunUsage$, groups);
-      detach(
-        set(reloadThreadGit$, threadId, signal),
-        Reason.Daemon,
-        "Refresh project Git status",
-      );
       const visibleEvents = groups.flatMap((group) => {
         return group.events;
       });
@@ -2463,7 +2456,6 @@ function createEnsureVisibleEventTrees({
 }
 
 function createChatRenderWindow({
-  threadId,
   syncRun$,
   allSemanticChatGroups$,
   threadScrollPosition$,
@@ -2538,7 +2530,6 @@ function createChatRenderWindow({
    * commands. Parsing stays command-driven — reading the window never parses.
    */
   const ensureVisibleEventTrees$ = createEnsureVisibleEventTrees({
-    threadId,
     visibleChatGroups$,
     ensureUserMessageDocuments$,
     ensureEventTrees$,

@@ -399,8 +399,13 @@ function Panel({ open }: Props) {
 - If the component must stay mounted, select between the real signal and a stable
   empty signal, as in
   [Separate Presence from Payload](#4-separate-presence-from-payload).
-- If the read must be cancellable, use `createDemandReader` and open it with
-  `set(openReader$, signal)`. A `computed` must not read a signal itself. See
+- Read pure data through an async `computed` using the ordinary `apiClient$`
+  without an `AbortSignal`. Invalidate it from a business event and render
+  with `useLoadable`, `useLastLoadable` or `useLastResolved`. Keep pending
+  promises and clients bound to a signal out of state.
+- Use `useLoadableSet` for the busy and error state of a user action.
+  Commands own cancellation for writes and live resources. Reserve refs for
+  work that needs a DOM element. See
   [asynchronous ownership](app/platform-ccstate.md#asynchronous-ownership).
 - Render thumbnails and frames from returned data. Do not mount a guessed number
   of them and replace them when the response arrives.
