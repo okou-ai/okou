@@ -510,6 +510,46 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
             assertEquals(listOf(Period.Short, Period.Week), codex.quotas().map { it.period })
         }
 
+    @Test
+    fun parsedSubscriptionUsageMatchesModelWindowsRejectsInvalidTimesAndPreservesRawExhaustion() {
+        val account =
+            claudeAccount(
+                fiveHour = 80.0,
+                weekly = 0.0,
+                modelWindow("Sonnet", remaining = 40.0, resetAt = sonnetReset, key = " sonnet "),
+                modelWindow("Opus", remaining = 0.0, resetAt = fableReset, key = "OPUS"),
+                modelWindow("Haiku", remaining = 0.0, resetAt = sonnetReset, key = "claude-haiku"),
+                modelWindow("Invalid", remaining = 0.0, resetAt = "unavailable", key = "invalid"),
+                modelWindow("   ", remaining = 0.0, resetAt = fableReset, key = "blank"),
+            )
+        val parsed = checkNotNull(account.parsedSubscriptionUsage())
+
+        assertFalse(checkNotNull(parsed.fiveHour).isExhausted)
+        assertEquals(shortReset, parsed.fiveHour.rawResetAt)
+        assertTrue(checkNotNull(parsed.weekly).isExhausted)
+        assertEquals(weekReset, parsed.weekly.rawResetAt)
+        assertEquals(fableReset, parsed.modelWindow("opus")?.rawResetAt)
+        assertEquals(Instant.parse(fableReset), parsed.modelWindow("opus")?.resetAt)
+        assertEquals(sonnetReset, parsed.modelWindow("sonnet")?.rawResetAt)
+        assertEquals(sonnetReset, parsed.modelWindow("haiku")?.rawResetAt)
+        assertNull(parsed.modelWindow("invalid")?.rawResetAt)
+        assertNull(parsed.modelWindow("invalid")?.resetAt)
+        assertNull(parsed.modelWindow("blank"))
+        assertNull(parsed.modelWindow("missing"))
+        assertNull(parsed.modelWindow("   "))
+
+        val duplicate =
+            claudeAccount(
+                    models =
+                        arrayOf(
+                            modelWindow("Opus", remaining = 0.0, resetAt = fableReset),
+                            modelWindow("Opus", remaining = 0.0, resetAt = sonnetReset),
+                        ),
+                )
+                .parsedSubscriptionUsage()
+        assertNull(checkNotNull(duplicate).modelWindow("opus"))
+    }
+
     private fun claudeQuotas(
         fiveHour: Double? = null,
         weekly: Double? = null,
@@ -517,43 +557,58 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
         resetPeriod: String? = null,
         nextResetAt: String? = null,
     ): List<ModelAccountQuota> =
-        ModelAccountSubscription(
-                id = "claude-1",
-                isActive = true,
-                type = ModelAccountType.CLAUDE_CODE_OAUTH_TOKEN,
-                framework = ModelAccountFramework.CLAUDE_CODE,
-                createdAt = "2026-12-01T00:00:00Z",
-                updatedAt = "2026-12-01T00:00:00Z",
-                accountEmail = "claude@example.test",
-                planType = "max",
-                subscriptionResetPeriod = resetPeriod,
-                subscriptionNextResetAt = nextResetAt,
-                subscriptionUsage =
-                    SubscriptionUsage(
-                        fiveHour =
-                            fiveHour?.let {
-                                SubscriptionQuotaWindow(
-                                    usedPercent = null,
-                                    remainingPercent = it,
-                                    resetAt = shortReset,
-                                    windowSeconds = 18_000.0,
-                                )
-                            },
-                        weekly =
-                            weekly?.let {
-                                SubscriptionQuotaWindow(
-                                    usedPercent = null,
-                                    remainingPercent = it,
-                                    resetAt = weekReset,
-                                    windowSeconds = 604_800.0,
-                                )
-                            },
-                        modelWindows = models.toList(),
-                    ),
-                needsReconnect = false,
-                lastRefreshErrorCode = null,
+        claudeAccount(
+                fiveHour = fiveHour,
+                weekly = weekly,
+                models = models,
+                resetPeriod = resetPeriod,
+                nextResetAt = nextResetAt,
             )
             .quotas()
+
+    private fun claudeAccount(
+        fiveHour: Double? = null,
+        weekly: Double? = null,
+        vararg models: SubscriptionModelWindow,
+        resetPeriod: String? = null,
+        nextResetAt: String? = null,
+    ): ModelAccountSubscription =
+        ModelAccountSubscription(
+            id = "claude-1",
+            isActive = true,
+            type = ModelAccountType.CLAUDE_CODE_OAUTH_TOKEN,
+            framework = ModelAccountFramework.CLAUDE_CODE,
+            createdAt = "2026-12-01T00:00:00Z",
+            updatedAt = "2026-12-01T00:00:00Z",
+            accountEmail = "claude@example.test",
+            planType = "max",
+            subscriptionResetPeriod = resetPeriod,
+            subscriptionNextResetAt = nextResetAt,
+            subscriptionUsage =
+                SubscriptionUsage(
+                    fiveHour =
+                        fiveHour?.let {
+                            SubscriptionQuotaWindow(
+                                usedPercent = null,
+                                remainingPercent = it,
+                                resetAt = shortReset,
+                                windowSeconds = 18_000.0,
+                            )
+                        },
+                    weekly =
+                        weekly?.let {
+                            SubscriptionQuotaWindow(
+                                usedPercent = null,
+                                remainingPercent = it,
+                                resetAt = weekReset,
+                                windowSeconds = 604_800.0,
+                            )
+                        },
+                    modelWindows = models.toList(),
+                ),
+            needsReconnect = false,
+            lastRefreshErrorCode = null,
+        )
 
     private fun modelWindow(
         label: String,

@@ -51,6 +51,7 @@ data class FailureClassification(
         kind == FailureKind.Capacity ||
             kind == FailureKind.Unavailable ||
             kind == FailureKind.Usage,
+    val limitModel: String? = null,
 ) {
     val canContinue
         get() =
@@ -227,19 +228,7 @@ fun classifyOutputFailure(
                 if (matches("\\busage limit for\\b")) RecoveryLimit.Model
                 else RecoveryLimit.Unknown,
             )
-        matches(
-            "you(?:'|’)ve hit your (?:session|weekly|5[- ]hour|opus(?:\\s+[\\w.-]+)?|sonnet(?:\\s+[\\w.-]+)?|haiku(?:\\s+[\\w.-]+)?) limit\\b|\\bclaude(?: code)? (?:rate|usage) limit reached\\b",
-        ) ->
-            FailureClassification(
-                FailureKind.Usage,
-                RecoveryFramework.Claude,
-                when {
-                    matches("\\bweekly\\b") -> RecoveryLimit.Weekly
-                    matches("\\b(?:session|5[- ]hour)\\b") -> RecoveryLimit.FiveHour
-                    matches("\\b(?:opus|sonnet|haiku)\\b") -> RecoveryLimit.Model
-                    else -> RecoveryLimit.Unknown
-                },
-            )
+        claudeUsageRegex.containsMatchIn(text) -> classifyClaudeUsageLimit(text)
         personal != null -> FailureClassification(FailureKind.Subscription, personal)
         text.contains("No model provider is available for this run", true) ->
             FailureClassification(FailureKind.Settings)
@@ -249,6 +238,61 @@ fun classifyOutputFailure(
             FailureClassification(FailureKind.NewChat)
         else -> FailureClassification(FailureKind.Unknown)
     }
+}
+
+private val claudeUsageRegex =
+    Regex(
+        "you(?:'|’)ve hit your (?:session|weekly|5[- ]hour|(?:opus|sonnet|haiku)(?:\\s+[\\w.-]+)?(?:\\s+weekly)?) limit\\b|\\bclaude(?: code)? (?:rate|usage) limit reached\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+private val claudeModelLimitRegex =
+    Regex(
+        "you(?:'|’)ve hit your (?:opus|sonnet|haiku)(?:\\s+[\\w.-]+)?(?:\\s+weekly)? limit\\b|\\b(?:opus|sonnet|haiku)(?:\\s+[\\w.-]+)?\\s+weekly\\s+limit\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+private val claudeWeeklyLimitRegex =
+    Regex("you(?:'|’)ve hit your weekly limit\\b", RegexOption.IGNORE_CASE)
+
+private val claudeFiveHourLimitRegex =
+    Regex("you(?:'|’)ve hit your (?:session|5[- ]hour) limit\\b", RegexOption.IGNORE_CASE)
+
+private val claudeWeeklyWordRegex = Regex("\\bweekly\\b", RegexOption.IGNORE_CASE)
+
+private val claudeFiveHourWordRegex = Regex("\\b(?:session|5[- ]hour)\\b", RegexOption.IGNORE_CASE)
+
+private val claudeModelFamilyRegex = Regex("\\b(opus|sonnet|haiku)\\b", RegexOption.IGNORE_CASE)
+
+private fun classifyClaudeUsageLimit(text: String): FailureClassification {
+    val families = claudeModelFamilyRegex.findAll(text).map { it.value.lowercase() }.toSet()
+    val explicitModel = claudeModelLimitRegex.containsMatchIn(text)
+    val explicitWeekly = claudeWeeklyLimitRegex.containsMatchIn(text)
+    val explicitFiveHour = claudeFiveHourLimitRegex.containsMatchIn(text)
+    val explicitGeneral = explicitWeekly || explicitFiveHour
+    val hasWeekly = claudeWeeklyWordRegex.containsMatchIn(text)
+    val hasFiveHour = claudeFiveHourWordRegex.containsMatchIn(text)
+    val limit =
+        when {
+            explicitModel -> RecoveryLimit.Model
+            explicitWeekly -> RecoveryLimit.Weekly
+            explicitFiveHour -> RecoveryLimit.FiveHour
+            families.isNotEmpty() -> RecoveryLimit.Model
+            hasWeekly -> RecoveryLimit.Weekly
+            hasFiveHour -> RecoveryLimit.FiveHour
+            else -> RecoveryLimit.Unknown
+        }
+    val ambiguous =
+        explicitModel && explicitGeneral ||
+            !explicitModel && !explicitGeneral && (hasWeekly || hasFiveHour)
+    val limitModel =
+        if (limit == RecoveryLimit.Model && !ambiguous) families.singleOrNull() else null
+    return FailureClassification(
+        FailureKind.Usage,
+        RecoveryFramework.Claude,
+        limit,
+        limitModel = limitModel,
+    )
 }
 
 internal fun legacyFailureReason(error: String): KnownRunFailureReason? =

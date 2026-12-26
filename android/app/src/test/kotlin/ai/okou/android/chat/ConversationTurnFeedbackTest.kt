@@ -575,6 +575,131 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
+    fun claudeModelLimitDisplaysMatchingRenewalTimeFactAndOmitsUnmatchedOrAmbiguousTimes() {
+        val opusReset = "2099-12-25T12:00:00Z"
+        val sonnetReset = "2099-12-27T18:30:00Z"
+        val weekReset = "2099-12-30T06:00:00Z"
+        val locale = compose.activity.resources.configuration.locales[0]
+        fun expectedDate(iso: String) =
+            formatShortDateTime(
+                compose.activity,
+                locale,
+                checkNotNull(parseQuotaResetAt(iso)).toEpochMilliseconds(),
+            )
+        val expectedOpus = expectedDate(opusReset)
+        val expectedSonnet = expectedDate(sonnetReset)
+        val expectedWeek = expectedDate(weekReset)
+        assertNotEquals(expectedOpus, expectedSonnet)
+        assertNotEquals(expectedOpus, expectedWeek)
+
+        fun modelWindow(key: String, label: String, resetAt: String?): String {
+            val reset = resetAt?.let { "\"$it\"" } ?: "null"
+            return """{"key":"$key","label":"$label","usedPercent":100,"remainingPercent":0,"resetAt":$reset,"windowSeconds":604800}"""
+        }
+
+        fun claudeSubscriptions(weeklyReset: String?, vararg models: String): String {
+            val weekly =
+                weeklyReset?.let {
+                    """{"usedPercent":100,"remainingPercent":0,"resetAt":"$it","windowSeconds":604800}"""
+                } ?: "null"
+            val list = models.joinToString(",", "[", "]")
+            return """{"subscriptions":[{"id":"claude-active","type":"claude-code-oauth-token","framework":"claude-code","isActive":true,"createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","accountEmail":"claude@example.test","needsReconnect":false,"lastRefreshErrorCode":null,"subscriptionUsage":{"fiveHour":null,"weekly":$weekly,"modelWindows":$list}}]}"""
+        }
+
+        val activeHarness = mutableStateOf<RecoveryUiHarness?>(null)
+        compose.setOkouContent { activeHarness.value?.let { RecoveryTranscript(it) } }
+        val firstFailureId = UUID.randomUUID().toString()
+        val firstRunId = UUID.randomUUID().toString()
+        val firstEvents =
+            arrayOf(
+                RecoveryApi.input(1, run = firstRunId),
+                outputErrorWire(firstFailureId, 2, "You’ve hit your Opus limit", run = firstRunId),
+            )
+        compose.withRecoveryUiHarness(
+            prefix = "claude-model-reset",
+            selectedModel = "claude-opus-4-5",
+            beforeCleanup = { onIdle { activeHarness.value = null } },
+            setup = { remote ->
+                remote.provider = "claude-code-oauth-token"
+                remote.model = "claude-opus-4-5"
+                remote.subscriptions =
+                    claudeSubscriptions(
+                        null,
+                        modelWindow("sonnet", "Sonnet", sonnetReset),
+                        modelWindow("opus", "Opus", opusReset),
+                    )
+                remote.set(*firstEvents)
+            },
+        ) { harness ->
+            onIdle {
+                harness.open()
+                activeHarness.value = harness
+            }
+            harness.awaitReady("Claude Opus recovery ready", firstFailureId)
+            node(hasText("Usage resets") and hasText(expectedOpus)).scrollAndAssertDisplayed()
+            assertMissing(expectedSonnet, expectedWeek, "Reset usage and continue")
+
+            var events = firstEvents
+            var nextSeq = 3L
+            fun advanceTo(description: String, error: String, subscriptions: String) {
+                harness.remote.subscriptions = subscriptions
+                val runId = UUID.randomUUID().toString()
+                val failureId = UUID.randomUUID().toString()
+                events =
+                    arrayOf(
+                        *events,
+                        RecoveryApi.input(nextSeq, run = runId),
+                        outputErrorWire(failureId, nextSeq + 1, error, run = runId),
+                    )
+                nextSeq += 2L
+                harness.invalidateAndAwait(description, failureId, *events)
+            }
+
+            advanceTo(
+                "Claude Sonnet recovery ready",
+                "You’ve hit your Sonnet limit",
+                claudeSubscriptions(
+                    null,
+                    modelWindow("sonnet", "Sonnet", sonnetReset),
+                    modelWindow("opus", "Opus", opusReset),
+                ),
+            )
+            node(hasText("Usage resets") and hasText(expectedSonnet)).scrollAndAssertDisplayed()
+            assertMissing(expectedOpus, expectedWeek)
+
+            advanceTo(
+                "Claude missing match ready",
+                "You’ve hit your Opus limit",
+                claudeSubscriptions(weekReset, modelWindow("sonnet", "Sonnet", sonnetReset)),
+            )
+            assertMissing("Usage resets", expectedOpus, expectedSonnet, expectedWeek)
+
+            advanceTo(
+                "Claude missing time ready",
+                "You’ve hit your Opus limit",
+                claudeSubscriptions(
+                    weekReset,
+                    modelWindow("opus", "Opus", null),
+                    modelWindow("sonnet", "Sonnet", sonnetReset),
+                ),
+            )
+            assertMissing("Usage resets", expectedOpus, expectedSonnet, expectedWeek)
+
+            advanceTo(
+                "Claude ambiguous message ready",
+                "Claude usage limit reached for Opus and Sonnet",
+                claudeSubscriptions(
+                    weekReset,
+                    modelWindow("opus", "Opus", opusReset),
+                    modelWindow("sonnet", "Sonnet", sonnetReset),
+                ),
+            )
+            assertMissing("Usage resets", expectedOpus, expectedSonnet, expectedWeek)
+        }
+    }
+
+    @Test
     fun completionTimeRefreshesOnTimeZoneAndHourCycleChanges() {
         val completedAt = Instant.parse("2026-02-02T18:30:00Z").toEpochMilli()
         checkTimestampRefresh(compose.activity.applicationContext) {

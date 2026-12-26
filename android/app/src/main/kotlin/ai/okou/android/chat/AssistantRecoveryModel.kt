@@ -10,6 +10,7 @@ import ai.okou.android.settings.ModelAvailability
 import ai.okou.android.settings.ModelCatalogItem
 import ai.okou.android.settings.ModelProvider
 import ai.okou.android.settings.WorkspaceBillingSummary
+import ai.okou.android.settings.parsedSubscriptionUsage
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -412,32 +413,13 @@ class AssistantRecoveryModel(
                 }
             } else null
         requireCurrent(selected, generation)
-        val usage = account?.subscriptionUsage
-        val five = usage?.fiveHour
-        val week = usage?.weekly
-        val times = buildList {
-            if (
-                classification.limit == RecoveryLimit.FiveHour ||
-                    classification.limit == RecoveryLimit.Unknown &&
-                        (five?.remainingPercent == 0.0 ||
-                            five?.usedPercent?.let { it >= 100 } == true)
-            )
-                five?.resetAt?.let(::add)
-            if (
-                classification.limit == RecoveryLimit.Weekly ||
-                    classification.limit == RecoveryLimit.Unknown &&
-                        (week?.remainingPercent == 0.0 ||
-                            week?.usedPercent?.let { it >= 100 } == true)
-            )
-                week?.resetAt?.let(::add)
-        }
         return FailureRecoveryData(
             selected,
             failure,
             classification,
             userModels.models,
             account,
-            resetTimes = times,
+            resetTimes = recoveryResetTimes(account, classification),
             hasEligibleReplacement = hasEligibleReplacement,
             hasQueuedMessage = hasQueuedMessage,
         )
@@ -452,6 +434,29 @@ class AssistantRecoveryModel(
         revision++
         readTicket++
         job?.cancel()
+    }
+}
+
+internal fun recoveryResetTimes(
+    account: ModelAccountSubscription?,
+    classification: FailureClassification,
+): List<String> {
+    val usage = account?.parsedSubscriptionUsage() ?: return emptyList()
+    return when (classification.limit) {
+        RecoveryLimit.FiveHour -> listOfNotNull(usage.fiveHour?.rawResetAt)
+        RecoveryLimit.Weekly -> listOfNotNull(usage.weekly?.rawResetAt)
+        RecoveryLimit.Model ->
+            listOfNotNull(classification.limitModel?.let { usage.modelWindow(it)?.rawResetAt })
+        RecoveryLimit.Unknown ->
+            buildList {
+                if (usage.fiveHour?.isExhausted == true) {
+                    usage.fiveHour.rawResetAt?.let(::add)
+                }
+                if (usage.weekly?.isExhausted == true) {
+                    usage.weekly.rawResetAt?.let(::add)
+                }
+            }
+        null -> emptyList()
     }
 }
 

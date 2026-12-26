@@ -10,6 +10,7 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.rememberShortDateTime
 import ai.okou.android.restoreFocusIfKeyboard
+import ai.okou.android.settings.parseQuotaResetAt
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -406,7 +407,7 @@ internal fun RecoveryInformation(data: FailureRecoveryData) {
 
 @Composable
 internal fun recoveryDate(value: String?): String? {
-    val time = remember(value) { value?.let { runCatching { chatTime(it) }.getOrNull() } }
+    val time = remember(value) { parseQuotaResetAt(value)?.toEpochMilliseconds() }
     return time?.let { rememberShortDateTime(it) }
 }
 

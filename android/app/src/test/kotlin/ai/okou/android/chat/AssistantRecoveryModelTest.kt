@@ -949,6 +949,276 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
             }
         }
 
+    private fun claudeUsageWindowJson(
+        remainingPercent: Int?,
+        resetAt: String?,
+        windowSeconds: Int,
+    ): String {
+        val used = remainingPercent?.let { 100 - it }?.toString() ?: "null"
+        val remaining = remainingPercent?.toString() ?: "null"
+        val reset = resetAt?.let { "\"$it\"" } ?: "null"
+        return """{"usedPercent":$used,"remainingPercent":$remaining,"resetAt":$reset,"windowSeconds":$windowSeconds}"""
+    }
+
+    private fun claudeModelWindowJson(
+        key: String,
+        label: String,
+        remainingPercent: Int? = 0,
+        resetAt: String?,
+    ): String {
+        val used = remainingPercent?.let { 100 - it }?.toString() ?: "null"
+        val remaining = remainingPercent?.toString() ?: "null"
+        val reset = resetAt?.let { "\"$it\"" } ?: "null"
+        return """{"key":"$key","label":"$label","usedPercent":$used,"remainingPercent":$remaining,"resetAt":$reset,"windowSeconds":604800}"""
+    }
+
+    private fun claudeSubscriptionJson(
+        fiveHour: String? = null,
+        weekly: String? = null,
+        modelWindows: List<String> = emptyList(),
+    ): String {
+        val five = fiveHour ?: "null"
+        val week = weekly ?: "null"
+        val models = modelWindows.joinToString(",", "[", "]")
+        return """{"id":"claude-active","type":"claude-code-oauth-token","framework":"claude-code","isActive":true,"createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","accountEmail":"claude@example.test","needsReconnect":false,"lastRefreshErrorCode":null,"subscriptionUsage":{"fiveHour":$five,"weekly":$week,"modelWindows":$models}}"""
+    }
+
+    private suspend fun Fixture.appendOutputError(
+        seqStart: Long,
+        error: String,
+    ): FailureRecoveryData {
+        val runId = UUID.randomUUID().toString()
+        val failureId = UUID.randomUUID().toString()
+        remote.set(
+            recoveryInput(seqStart, run = runId),
+            historyEventWire(
+                failureId,
+                seqStart + 1,
+                type = "output.error",
+                payload = """{"error":"$error"}""",
+                run = runId,
+            ),
+        )
+        refresh()
+        return awaitReadyFailure(failureId)
+    }
+
+    @Test
+    fun claudeModelLimitMatchesOpusAndSonnetIndependentlyOfWindowOrderAndNeverSubstitutes() {
+        val opusReset = "2026-12-28T10:00:00.000Z"
+        val sonnetReset = "2026-12-29T18:30:00.000Z"
+        val fiveHourReset = "2026-12-26T15:00:00.000Z"
+        val weeklyReset = "2026-12-30T00:00:00.000Z"
+        val initialFailureId = UUID.randomUUID().toString()
+        val initialRunId = UUID.randomUUID().toString()
+        recoveryTest({ _, remote, _ ->
+            remote.provider = "claude-code-oauth-token"
+            remote.subscriptions =
+                subscriptionsBody(
+                    claudeSubscriptionJson(
+                        modelWindows = listOf(claudeModelWindowJson("opus", "Opus", 0, opusReset)),
+                    ),
+                )
+            remote.set(
+                recoveryInput(1, run = initialRunId),
+                historyEventWire(
+                    initialFailureId,
+                    2,
+                    type = "output.error",
+                    payload = """{"error":"You’ve hit your Opus limit"}""",
+                    run = initialRunId,
+                ),
+            )
+        }) { f ->
+            // Reproduction case: single exhausted Opus window without general windows.
+            val opusOnly = f.recoveryData
+            assertEquals(FailureKind.Usage, opusOnly.classification.kind)
+            assertEquals(RecoveryFramework.Claude, opusOnly.classification.framework)
+            assertEquals(RecoveryLimit.Model, opusOnly.classification.limit)
+            assertEquals("opus", opusOnly.classification.limitModel)
+            assertEquals(listOf(opusReset), opusOnly.resetTimes)
+            assertTrue(opusOnly.canSend)
+            assertNull(opusOnly.resetAccount)
+
+            // Opus and Sonnet together with distinct times.
+            f.remote.subscriptions =
+                subscriptionsBody(
+                    claudeSubscriptionJson(
+                        modelWindows =
+                            listOf(
+                                claudeModelWindowJson("opus", "Opus", 0, opusReset),
+                                claudeModelWindowJson("sonnet", "Sonnet", 0, sonnetReset),
+                            ),
+                    ),
+                )
+            val opusMatched = checkNotNull(f.refreshRecovery())
+            assertEquals(listOf(opusReset), opusMatched.resetTimes)
+
+            val sonnetMatched = f.appendOutputError(3, "You've hit your Sonnet 4 limit")
+            assertEquals(RecoveryLimit.Model, sonnetMatched.classification.limit)
+            assertEquals("sonnet", sonnetMatched.classification.limitModel)
+            assertEquals(listOf(sonnetReset), sonnetMatched.resetTimes)
+
+            // Reversed window order still resolves Opus to its own reset time.
+            f.remote.subscriptions =
+                subscriptionsBody(
+                    claudeSubscriptionJson(
+                        modelWindows =
+                            listOf(
+                                claudeModelWindowJson("sonnet", "Sonnet", 0, sonnetReset),
+                                claudeModelWindowJson("opus", "Opus", 0, opusReset),
+                            ),
+                    ),
+                )
+            val reversedOpus = f.appendOutputError(5, "You’ve hit your Opus limit")
+            assertEquals(listOf(opusReset), reversedOpus.resetTimes)
+
+            // Missing match never substitutes another model or general window.
+            f.remote.subscriptions =
+                subscriptionsBody(
+                    claudeSubscriptionJson(
+                        fiveHour = claudeUsageWindowJson(0, fiveHourReset, 18_000),
+                        weekly = claudeUsageWindowJson(0, weeklyReset, 604_800),
+                        modelWindows =
+                            listOf(claudeModelWindowJson("sonnet", "Sonnet", 0, sonnetReset)),
+                    ),
+                )
+            assertEquals(emptyList<String>(), checkNotNull(f.refreshRecovery()).resetTimes)
+
+            // Missing or invalid time on the matching family yields no renewal time.
+            f.remote.subscriptions =
+                subscriptionsBody(
+                    claudeSubscriptionJson(
+                        weekly = claudeUsageWindowJson(0, weeklyReset, 604_800),
+                        modelWindows =
+                            listOf(
+                                claudeModelWindowJson("opus", "Opus", 0, null),
+                                claudeModelWindowJson("sonnet", "Sonnet", 0, sonnetReset),
+                            ),
+                    ),
+                )
+            assertEquals(emptyList<String>(), checkNotNull(f.refreshRecovery()).resetTimes)
+
+            f.remote.subscriptions =
+                subscriptionsBody(
+                    claudeSubscriptionJson(
+                        modelWindows =
+                            listOf(
+                                claudeModelWindowJson("opus", "Opus", 0, "unavailable"),
+                                claudeModelWindowJson("sonnet", "Sonnet", 0, sonnetReset),
+                            ),
+                    ),
+                )
+            assertEquals(emptyList<String>(), checkNotNull(f.refreshRecovery()).resetTimes)
+
+            // Ambiguous multi-family message omits renewal times even when all windows are timed.
+            f.remote.subscriptions =
+                subscriptionsBody(
+                    claudeSubscriptionJson(
+                        weekly = claudeUsageWindowJson(0, weeklyReset, 604_800),
+                        modelWindows =
+                            listOf(
+                                claudeModelWindowJson("opus", "Opus", 0, opusReset),
+                                claudeModelWindowJson("sonnet", "Sonnet", 0, sonnetReset),
+                            ),
+                    ),
+                )
+            val ambiguous =
+                f.appendOutputError(7, "Claude usage limit reached for Opus and Sonnet")
+            assertEquals(RecoveryLimit.Model, ambiguous.classification.limit)
+            assertNull(ambiguous.classification.limitModel)
+            assertEquals(emptyList<String>(), ambiguous.resetTimes)
+            assertNull(ambiguous.resetAccount)
+
+            // Continuation stays available and never invokes a subscription reset.
+            f.recoverAndWait(failure = ambiguous.failure.id)
+            f.assertCounts(resets = 0, inputs = 1)
+            assertEquals("continue", f.remote.inputs.single().str("prompt"))
+        }
+    }
+
+    @Test
+    fun claudeExhaustedWeeklyWindowNeverSubstitutesForModelLimitsAndPreservesGeneralLimits() {
+        val fiveHourReset = "2026-12-26T15:00:00.000Z"
+        val weeklyReset = "2026-12-30T00:00:00.000Z"
+        val opusReset = "2026-12-28T10:00:00.000Z"
+        val sonnetReset = "2026-12-29T18:30:00.000Z"
+        val initialFailureId = UUID.randomUUID().toString()
+        val initialRunId = UUID.randomUUID().toString()
+        recoveryTest({ _, remote, _ ->
+            remote.provider = "claude-code-oauth-token"
+            remote.subscriptions =
+                subscriptionsBody(
+                    claudeSubscriptionJson(
+                        fiveHour = claudeUsageWindowJson(80, fiveHourReset, 18_000),
+                        weekly = claudeUsageWindowJson(0, weeklyReset, 604_800),
+                        modelWindows =
+                            listOf(
+                                claudeModelWindowJson("opus", "Opus", 60, opusReset),
+                                claudeModelWindowJson("sonnet", "Sonnet", 40, sonnetReset),
+                            ),
+                    ),
+                )
+            remote.set(
+                recoveryInput(1, run = initialRunId),
+                historyEventWire(
+                    initialFailureId,
+                    2,
+                    type = "output.error",
+                    payload = """{"error":"You’ve hit your Opus limit"}""",
+                    run = initialRunId,
+                ),
+            )
+        }) { f ->
+            // Explicit Opus limit keeps Opus's own time even when overall weekly is exhausted.
+            assertEquals(listOf(opusReset), f.recoveryData.resetTimes)
+
+            // When Opus lacks a reset time, exhausted overall weekly is never substituted.
+            f.remote.subscriptions =
+                subscriptionsBody(
+                    claudeSubscriptionJson(
+                        fiveHour = claudeUsageWindowJson(80, fiveHourReset, 18_000),
+                        weekly = claudeUsageWindowJson(0, weeklyReset, 604_800),
+                        modelWindows =
+                            listOf(
+                                claudeModelWindowJson("opus", "Opus", 60, null),
+                                claudeModelWindowJson("sonnet", "Sonnet", 40, sonnetReset),
+                            ),
+                    ),
+                )
+            assertEquals(emptyList<String>(), checkNotNull(f.refreshRecovery()).resetTimes)
+
+            // Explicit general limits and unknown limits keep their existing behavior.
+            val weekly = f.appendOutputError(3, "You’ve hit your weekly limit")
+            assertEquals(RecoveryLimit.Weekly, weekly.classification.limit)
+            assertNull(weekly.classification.limitModel)
+            assertEquals(listOf(weeklyReset), weekly.resetTimes)
+
+            val fiveHour = f.appendOutputError(5, "You’ve hit your 5-hour limit")
+            assertEquals(RecoveryLimit.FiveHour, fiveHour.classification.limit)
+            assertNull(fiveHour.classification.limitModel)
+            assertEquals(listOf(fiveHourReset), fiveHour.resetTimes)
+
+            // Exhausted weekly must not clamp unexhausted 5-hour or leak model windows on Unknown.
+            val unknownOutput = f.appendOutputError(7, "Claude Code rate limit reached")
+            assertEquals(RecoveryLimit.Unknown, unknownOutput.classification.limit)
+            assertNull(unknownOutput.classification.limitModel)
+            assertEquals(listOf(weeklyReset), unknownOutput.resetTimes)
+
+            val runFailureId = UUID.randomUUID().toString()
+            val runFailureRunId = UUID.randomUUID().toString()
+            f.remote.set(
+                recoveryInput(9, run = runFailureRunId),
+                recoveryFailure("usage_limit", seq = 10, id = runFailureId, run = runFailureRunId),
+            )
+            f.refresh()
+            val unknownRun = f.awaitReadyFailure(runFailureId)
+            assertEquals(RecoveryLimit.Unknown, unknownRun.classification.limit)
+            assertNull(unknownRun.classification.limitModel)
+            assertEquals(listOf(weeklyReset), unknownRun.resetTimes)
+        }
+    }
+
     @Test
     fun sharedControllersAndStaleFailureCannotDispatchASecondReset() = recoveryTest { f ->
         val peer =
@@ -1079,6 +1349,77 @@ class AssistantFailureTest {
             assertEquals("space=${space.code}", FailureKind.Usage, classify(failure).kind)
             assertEquals("space=${space.code}", diagnostic, failure.error)
         }
+    }
+
+    @Test
+    fun claudeUsageLimitRetainsUnambiguousModelFamilyAndHandlesAmbiguousAndGeneralErrors() {
+        fun classify(error: String) =
+            classifyFailure(AssistantFailure.Output("id", error), RecoveryFramework.Claude)
+
+        val unambiguous =
+            listOf(
+                "You’ve hit your Opus limit" to "opus",
+                "You've hit your Opus 4.5 limit · resets 10am" to "opus",
+                "You've hit your Opus weekly limit" to "opus",
+                "You've hit your Opus 4.5 weekly limit" to "opus",
+                "You've hit your Sonnet 4 limit" to "sonnet",
+                "You've hit your Haiku limit" to "haiku",
+                "You've hit your Opus limit. Opus resets later." to "opus",
+                "Claude Code rate limit reached for Sonnet" to "sonnet",
+            )
+        for ((error, expectedFamily) in unambiguous) {
+            val result = classify(error)
+            assertEquals(error, FailureKind.Usage, result.kind)
+            assertEquals(error, RecoveryFramework.Claude, result.framework)
+            assertEquals(error, RecoveryLimit.Model, result.limit)
+            assertEquals(error, expectedFamily, result.limitModel)
+        }
+
+        val ambiguous =
+            listOf(
+                "Claude usage limit reached for Opus and Sonnet",
+                "You've hit your Opus limit. Try Sonnet instead.",
+                "You've hit your Opus limit and you've hit your weekly limit",
+                "Claude Code rate limit reached: weekly limit and Opus",
+            )
+        for (error in ambiguous) {
+            val result = classify(error)
+            assertEquals(error, FailureKind.Usage, result.kind)
+            assertEquals(error, RecoveryFramework.Claude, result.framework)
+            assertEquals(error, RecoveryLimit.Model, result.limit)
+            assertNull(error, result.limitModel)
+        }
+
+        val general =
+            listOf(
+                "You've hit your 5-hour limit" to RecoveryLimit.FiveHour,
+                "You've hit your session limit" to RecoveryLimit.FiveHour,
+                "You've hit your 5-hour limit. Your weekly limit is still available." to
+                    RecoveryLimit.FiveHour,
+                "You've hit your weekly limit" to RecoveryLimit.Weekly,
+                "You've hit your weekly limit while using Opus" to RecoveryLimit.Weekly,
+                "Claude Code rate limit reached" to RecoveryLimit.Unknown,
+            )
+        for ((error, expectedLimit) in general) {
+            val result = classify(error)
+            assertEquals(error, FailureKind.Usage, result.kind)
+            assertEquals(error, RecoveryFramework.Claude, result.framework)
+            assertEquals(error, expectedLimit, result.limit)
+            assertNull(error, result.limitModel)
+        }
+
+        val structured =
+            classifyFailure(AssistantFailure.Run("id", "usage_limit"), RecoveryFramework.Claude)
+        assertEquals(RecoveryLimit.Unknown, structured.limit)
+        assertNull(structured.limitModel)
+
+        val codexModel =
+            classifyFailure(
+                AssistantFailure.Output("id", "You've hit your usage limit for gpt-5"),
+                RecoveryFramework.Codex,
+            )
+        assertEquals(RecoveryLimit.Model, codexModel.limit)
+        assertNull(codexModel.limitModel)
     }
 }
 
