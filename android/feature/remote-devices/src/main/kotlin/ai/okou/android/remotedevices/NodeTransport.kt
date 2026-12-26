@@ -34,7 +34,7 @@ internal class NodeCall(private val continuation: CancellableContinuation<NodeRe
 
     external fun createHostIdentity(installationId: ByteArray): Long
 
-    external fun startHost(identity: Long, config: ByteArray): Long
+    external fun startHost(identity: Long, config: ByteArray, files: Any?): Long
 
     external fun hostRegistration(host: Long, installationId: ByteArray): Long
 

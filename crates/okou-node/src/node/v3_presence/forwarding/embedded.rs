@@ -134,7 +134,13 @@ fn open(operation: &str, address: Option<String>) -> OpenPayload {
 struct BlockedFiles(mpsc::UnboundedSender<CancellationToken>);
 
 impl Files for BlockedFiles {
-    fn serve<'a>(&'a self, stream: &'a mut IrohBiStream) -> BoxFuture<'a, io::Result<()>> {
+    fn serve(
+        &self,
+        mut stream: IrohBiStream,
+        access_deadline: Option<u64>,
+    ) -> BoxFuture<'_, io::Result<()>> {
+        // The ticket expires in five minutes. Its underlying grant has no deadline.
+        assert_eq!(access_deadline, None);
         Box::pin(async move {
             let byte = stream.read_u8().await?;
             stream.write_u8(byte).await?;

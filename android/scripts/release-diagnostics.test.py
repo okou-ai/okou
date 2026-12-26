@@ -33,7 +33,17 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
             dex.return_value = ""
             with self.assertRaisesRegex(ValueError, "NodeCall.complete"):
                 check(apk, "apkanalyzer")
-            dex.side_effect = ["complete(J[B)V", "initialize(Ljava/lang/Object;)V", "verifyCertificateChain("]
+            callbacks = [
+                "complete(J[B)V",
+                "initialize(Ljava/lang/Object;)V",
+                "request(JJ)Ljava/lang/Object;",
+                "begin([B)[B read()[B write([B)I cancel()V",
+                "verifyCertificateChain(",
+            ]
+            dex.side_effect = callbacks[:3] + ["begin([B)[B read()[B write([B)I"]
+            with self.assertRaisesRegex(ValueError, "PhoneFileTransfer.cancel"):
+                check(apk, "apkanalyzer")
+            dex.side_effect = callbacks
             check(apk, "apkanalyzer")
             with zipfile.ZipFile(apk, "a") as archive:
                 archive.writestr("lib/arm64-v8a/libiroh_ffi.so", b"duplicate")

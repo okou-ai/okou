@@ -69,9 +69,10 @@ gets local controls. The active workspace is implicit.
   local cutoff time and live connection count. Choosing another duration
   resets the cutoff from now. Going online grants no access. Keep revocation
   available while identifying this phone and afterwards. Offer new access
-  durations once this phone's link state is known and healthy. Explain that file
-  and LAN access are unavailable on this phone. Omit the local Android version
-  row.
+  durations once this phone's link state is known and healthy. Show
+  **File access** with the folder count or **None added** even while offline.
+  Explain that local network access is unavailable. Omit the local Android
+  version row.
 - Ask for notification permission on activation. Background sessions show
   status, cutoff and **Go offline** in a private notification. Explain that
   dismissing it takes this phone offline immediately. While starting, show
@@ -99,6 +100,37 @@ gets local controls. The active workspace is implicit.
   its saved link, keep the detail open and retry only local cleanup.
   Switching workspaces, signing out and expiry end the session. Opening the
   page never restarts it.
+
+#### File access on this phone
+
+- Open **File access** from the local phone detail. Use the grouped settings
+  page and standard Back action. For an empty list, show the Okou carrying a
+  folder illustration, a brief explanation and **Add folder**. With folders,
+  show each name, storage provider and access level, keep **Add folder** below
+  the list and omit the illustration. Use text with icons for unavailable
+  locations. Allow long labels and large text to wrap. While offline or
+  paused, explain that access has stopped and link back to **This phone**.
+  When online, link to **Agent access** for a confirmed ask or block policy.
+- If a shared folder keeps its system permission after a rename, show its
+  new name on refresh. Keep the same access settings and ongoing transfers.
+- **Add folder** opens the Android folder picker. Confirm the folder and its
+  subtree in an Okou sheet before sharing. Cancelling either step leaves
+  existing access intact. Reject duplicates and parent/child overlaps. An
+  authorized agent can only use these folders when the phone is online.
+  Selecting a folder grants no chat access by itself.
+- Offer **Read only** at confirmation and in folder details. Default to read
+  and write when the system grants it and files can be replaced atomically.
+  Otherwise show a locked read-only row with the reason. Enabling read-only
+  stops pending writes and leaves reads available. Show ongoing reads and
+  writes on the folder and in its sheet.
+- Keep an inaccessible folder in the list. For lost permission, **Select
+  again** requires the original folder and retains the read-only choice.
+  For temporary storage failures, offer **Retry**. **Remove folder** works
+  offline and with lost permission. Confirm that transfers stop and files
+  stay on the phone. Leave other workspaces' selections intact.
+- Pausing, going offline, expiry and leaving the workspace stop transfers.
+  The selection persists on this installation for this workspace until
+  removal or unlinking. The chat file picker remains separate.
 
 ### Platform differences (Catalog)
 
@@ -458,9 +490,14 @@ iOS, outdated computers surface the Help card message
   `No new computer found. Check the workspace and try again.`, two-step
   `Allow agent access?` duration confirmation (reverification on grants only),
   and strict `Shared with me` read-only gating on both Android and iOS.
+- On Android, check empty, populated and unavailable folder states on a narrow
+  screen with large text. Cancel at the picker and at confirmation. Rename a
+  shared folder without losing permission, return and check its name and access level.
+  Reopen it, verify read-only behavior, renew lost permission and remove it
+  during a transfer. Verify its original documents remain intact.
 - On Android, open a cached phone before its local identity resolves. Verify
-  revocation stays available and grant durations appear only if the phone
-  turns out to be another device.
+  revocation stays available and grant durations appear once the link state
+  is known and healthy, including for this phone.
 - Verify the notification explains dismissal while starting, online and
   reconnecting. Check the restriction warning, **Not now**, the settings
   sheet and return with and without a restriction. Check that the warning

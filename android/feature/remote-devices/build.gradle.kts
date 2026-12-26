@@ -17,6 +17,7 @@ dependencies {
     api(libs.lifecycle.viewmodel.ktx)
     implementation(project(":core:api-remote-devices"))
     implementation(libs.core.ktx)
+    implementation(libs.datastore.preferences.core)
     implementation(libs.coroutines.android)
     implementation(libs.rustls.platform.verifier)
     implementation(libs.termlib)

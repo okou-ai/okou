@@ -30,6 +30,9 @@ class ThisPhone(
     private val elapsed: () -> Long = SystemClock::elapsedRealtime,
 ) : AutoCloseable {
     internal val state = host.state
+    internal val folders
+        get() = host.folders
+
     private val mutableLink = MutableStateFlow<PhoneLink>(PhoneLink.Loading)
     internal val link = mutableLink.asStateFlow()
 
@@ -79,6 +82,7 @@ class ThisPhone(
             return
         notice = null
         preparing = true
+        host.launchControl { folders?.refresh() }
         host.launchControl {
             try {
                 host.restoreLink()
@@ -121,6 +125,7 @@ class ThisPhone(
     private fun schedule(duration: Int) {
         val time = elapsed() + duration * 60_000L
         deadline = time
+        folders?.session?.deadline = time
         expiry?.cancel()
         expiry = host.launchControl {
             delay(time - elapsed())
@@ -179,6 +184,7 @@ class ThisPhone(
             }
             if (expireIfDue()) return@launchControl
             inBackgroundMode = background != null
+            folders?.activate(checkNotNull(deadline))
             host.start()
             promoting = false
             if (state.value.status == AndroidNodeHostStatus.Error) finish()
@@ -195,6 +201,7 @@ class ThisPhone(
     }
 
     private fun finish() {
+        folders?.deactivate()
         expiry?.cancel()
         deadline = null
         backgroundTipDismissed = false
@@ -211,6 +218,7 @@ class ThisPhone(
 
     internal fun pause() {
         if (promoting || expireIfDue()) return
+        folders?.deactivate()
         releaseNotification()
         host.launchControl { host.pause() }
     }

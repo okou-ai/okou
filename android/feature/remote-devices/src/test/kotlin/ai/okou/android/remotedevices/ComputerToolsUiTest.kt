@@ -71,6 +71,7 @@ internal class ComputerToolsUiTest {
     private fun testPhone(
         store: AndroidHostIdentityStore =
             FileAndroidHostIdentityStore({ compose.activity.cacheDir }, "test-phone"),
+        folders: PhoneFolders? = null,
     ): ThisPhone {
         val host =
             AndroidNodeHostController(
@@ -79,6 +80,7 @@ internal class ComputerToolsUiTest {
                 store,
                 { AndroidHostDeviceInfo("Pixel", "1.0.0", "Android 15") },
                 dispatcher = Dispatchers.Unconfined,
+                folders = folders,
             )
         return ThisPhone(host)
     }
@@ -254,13 +256,43 @@ internal class ComputerToolsUiTest {
     }
 
     @Test
+    fun phoneFileAccessOpensFromAnOfflinePhoneAndUsesTheTreePicker() {
+        val context = compose.activity.applicationContext
+        val folders = PhoneFolders({ context }, "test-phone")
+        runBlocking { folders.refresh() }
+        withPhoneDetail(testPhone(folders = folders)) {
+            service.listDevicesHandler = {
+                listOfNotNull(phone.state.value.hostId?.let(::phoneRow))
+            }
+            openPhone()
+            compose.onNodeWithText("File access").performScrollTo().performClick()
+            compose.onNodeWithText("No folders added").assertExists()
+            compose.onNodeWithText("Add folder").performScrollTo().performClick()
+            val picker = checkNotNull(shadowOf(compose.activity).nextStartedActivityForResult)
+            assertEquals(android.content.Intent.ACTION_OPEN_DOCUMENT_TREE, picker.intent.action)
+            compose.activityRule.scenario.onActivity {
+                assertTrue(
+                    it.activityResultRegistry.dispatchResult(
+                        picker.requestCode,
+                        android.app.Activity.RESULT_CANCELED,
+                        null,
+                    ),
+                )
+            }
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.onNodeWithText("None added").assertExists()
+            assertTrue(api.registerCalls.isEmpty())
+            assertNull(deleted)
+        }
+    }
+
+    @Test
     fun phoneDetailConfirmsBeforeRegistrationAndUnlinksThroughOfflineNote() {
         withPhoneDetail {
             service.listDevicesHandler = {
                 listOfNotNull(phone.state.value.hostId?.let(::phoneRow))
             }
             openPhone()
-            compose.onNodeWithText("File and local network access", substring = true).assertExists()
             compose.onNodeWithText("Go online").performClick()
             compose.onNodeWithText("Bring this phone online").assertExists()
             compose.onNodeWithText("30 minutes").performScrollTo().performClick()

@@ -1,0 +1,726 @@
+package ai.okou.android.remotedevices
+
+import android.content.ContentResolver
+import android.content.Intent
+import android.content.pm.ProviderInfo
+import android.database.MatrixCursor
+import android.net.Uri
+import android.os.CancellationSignal
+import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
+import android.provider.DocumentsProvider
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import java.io.File
+import java.io.FileNotFoundException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.annotation.RealObject
+import org.robolectric.shadows.ShadowContentResolver
+
+// Robolectric backs pipes with regular files. Model an unknown size only on the
+// descriptor handed to the caller, after ContentResolver wraps the provider's file.
+@Implements(ContentResolver::class)
+class StreamingDocumentResolver : ShadowContentResolver() {
+    @RealObject private lateinit var resolver: ContentResolver
+
+    @Implementation
+    fun openFileDescriptor(
+        uri: Uri,
+        mode: String,
+        signal: CancellationSignal?,
+    ): ParcelFileDescriptor? {
+        val asset = resolver.openAssetFileDescriptor(uri, mode, signal) ?: return null
+        return object : ParcelFileDescriptor(asset.parcelFileDescriptor) {
+            override fun getStatSize() = -1L
+        }
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-mdpi")
+internal class PhoneFilesTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private val context = RuntimeEnvironment.getApplication()
+    private val authority = "example.documents"
+    private val tree = DocumentsContract.buildTreeDocumentUri(authority, "r")
+    private val flags =
+        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+
+    private var extraRows = 0
+    private var rootFiles = 0
+    private var duplicate = false
+    private var secondName = "Projects"
+    private var onRootQuery: (() -> Unit)? = null
+
+    private fun installProvider(
+        listedSize: Long? = null,
+        subfolders: Map<String, String> = emptyMap(),
+        siblings: List<Pair<String, String>> = emptyList(),
+        siblingParent: String = "r",
+    ) {
+        val note = File(context.cacheDir, "note.txt").apply { writeText("hello") }
+        val provider =
+            object : DocumentsProvider() {
+                override fun onCreate() = true
+
+                override fun queryRoots(projection: Array<out String>?) =
+                    MatrixCursor(requireNotNull(projection))
+
+                override fun isChildDocument(parentDocumentId: String, documentId: String) =
+                    when (parentDocumentId) {
+                        "r" ->
+                            documentId in listOf("sub", "file") || documentId in subfolders.values
+                        "second" -> documentId == "other"
+                        "sub" -> documentId == "file"
+                        else -> false
+                    }
+
+                private fun MatrixCursor.document(id: String) {
+                    val name =
+                        when (id) {
+                            "r" -> "Projects"
+                            "second" -> secondName
+                            "sub" -> "Reports"
+                            "file" -> "note.txt"
+                            "other" -> "note.pdf"
+                            in subfolders.values -> id
+                            else -> throw FileNotFoundException()
+                        }
+                    newRow()
+                        .add(Document.COLUMN_DOCUMENT_ID, id)
+                        .add(Document.COLUMN_DISPLAY_NAME, name)
+                        .add(
+                            Document.COLUMN_MIME_TYPE,
+                            when (id) {
+                                "file" -> "text/plain"
+                                "other" -> "application/pdf"
+                                else -> Document.MIME_TYPE_DIR
+                            },
+                        )
+                        .add(
+                            Document.COLUMN_FLAGS,
+                            if (id == "file") Document.FLAG_SUPPORTS_WRITE
+                            else Document.FLAG_DIR_SUPPORTS_CREATE,
+                        )
+                        .add(
+                            Document.COLUMN_SIZE,
+                            if (id == "file") listedSize ?: note.length() else null,
+                        )
+                }
+
+                override fun queryDocument(
+                    documentId: String,
+                    projection: Array<out String>?,
+                ): MatrixCursor {
+                    if (documentId == "r") onRootQuery?.invoke()
+                    return MatrixCursor(requireNotNull(projection)).apply { document(documentId) }
+                }
+
+                override fun queryChildDocuments(
+                    parentDocumentId: String,
+                    projection: Array<out String>?,
+                    sortOrder: String?,
+                ) =
+                    MatrixCursor(requireNotNull(projection)).apply {
+                        when (parentDocumentId) {
+                            "r" -> {
+                                repeat(rootFiles) { index ->
+                                    newRow()
+                                        .add(Document.COLUMN_DOCUMENT_ID, "photo$index")
+                                        .add(Document.COLUMN_DISPLAY_NAME, "photo-$index.jpg")
+                                        .add(Document.COLUMN_MIME_TYPE, "image/jpeg")
+                                }
+                                document("sub")
+                            }
+                            "second" -> document("other")
+                            "sub" -> {
+                                repeat(extraRows) { index ->
+                                    newRow()
+                                        .add(Document.COLUMN_DOCUMENT_ID, "id$index")
+                                        .add(Document.COLUMN_DISPLAY_NAME, "other-$index")
+                                }
+                                document("file")
+                                if (duplicate) document("file")
+                            }
+                        }
+                        subfolders[parentDocumentId]?.let { document(it) }
+                        if (parentDocumentId == siblingParent) {
+                            siblings.forEachIndexed { index, (name, type) ->
+                                newRow()
+                                    .add(Document.COLUMN_DOCUMENT_ID, "sibling$index")
+                                    .add(Document.COLUMN_DISPLAY_NAME, name)
+                                    .add(Document.COLUMN_MIME_TYPE, type)
+                            }
+                        }
+                    }
+
+                override fun openDocument(
+                    documentId: String,
+                    mode: String,
+                    signal: CancellationSignal?,
+                ): ParcelFileDescriptor {
+                    assertEquals("file", documentId)
+                    assertEquals("r", mode)
+                    return ParcelFileDescriptor.open(note, ParcelFileDescriptor.MODE_READ_ONLY)
+                }
+            }
+        provider.attachInfo(
+            context,
+            ProviderInfo().apply {
+                authority = this@PhoneFilesTest.authority
+                exported = true
+                grantUriPermissions = true
+                readPermission = "android.permission.MANAGE_DOCUMENTS"
+                writePermission = readPermission
+            },
+        )
+        ShadowContentResolver.registerProviderInternal(authority, provider)
+    }
+
+    private suspend fun PhoneFolders.addReadOnly(uri: Uri): String {
+        val selected = inspectSelection(uri, flags, null)
+        add(selected, true)
+        return selected.entry.folder.mount
+    }
+
+    private fun PhoneFileSession.transfer(expiry: Long = Long.MAX_VALUE) = newTransfer(expiry) {}
+
+    private fun PhoneFileTransfer.open(op: String, path: String, extra: String = ""): JsonObject {
+        val request = """{"op":"$op","path":"$path"$extra}"""
+        return Json.parseToJsonElement(begin(request.encodeToByteArray()).decodeToString())
+            .jsonObject
+    }
+
+    private val JsonObject.status
+        get() = getValue("status").jsonPrimitive.int
+
+    private val JsonObject.body
+        get() = getValue("body").jsonObject
+
+    @Test
+    fun selectionIsExplicitAndWorkspaceScopedAndRestoringRetiresTheOldMount() = runTest {
+        installProvider()
+        val store =
+            FolderStore(
+                PreferenceDataStoreFactory.create(scope = backgroundScope) {
+                    File(context.cacheDir, "selection.preferences_pb")
+                },
+            )
+        fun owner(key: String) =
+            PhoneFolders({ context }, key, StandardTestDispatcher(testScheduler)) { store }
+        val phone = owner("one")
+        val other = owner("two")
+        val pick = phone.inspectSelection(tree, flags, null)
+        assertEquals(FolderMode.NoAtomicWrite, pick.entry.mode)
+        assertTrue(phone.resolver.persistedUriPermissions.isEmpty())
+        phone.add(pick, true)
+        other.refresh()
+        assertTrue(other.state.value.entries.orEmpty().isEmpty())
+        val original = pick.entry.folder.mount
+        val nested = DocumentsContract.buildTreeDocumentUri(authority, "sub")
+        suspend fun rejected(
+            uri: Uri,
+            expected: FolderProblem,
+            restoring: String? = null,
+        ) {
+            try {
+                phone.inspectSelection(uri, flags, restoring)
+                fail("Expected $expected")
+            } catch (e: FolderFailure) {
+                assertEquals(expected, e.problem)
+            }
+        }
+        rejected(tree, FolderProblem.Duplicate)
+        rejected(nested, FolderProblem.Overlap)
+        rejected(nested, FolderProblem.Different, original)
+        phone.resolver.releasePersistableUriPermission(tree, flags)
+        phone.refresh()
+        assertEquals(FolderMode.Lost, phone.state.value.entries?.single()?.mode)
+        val renewed = phone.inspectSelection(tree, flags, original)
+        assertTrue(renewed.entry.folder.readOnly)
+        phone.add(renewed, true)
+        val restored = owner("one")
+        restored.activate(Long.MAX_VALUE)
+        val session = checkNotNull(restored.session)
+        assertEquals(500, session.transfer().open("list", "~").status)
+        assertEquals(500, session.transfer().open("search", "/", ""","q":"","limit":10""").status)
+        restored.refresh()
+        val home = session.transfer().open("list", "~").body
+        assertEquals(1, home.getValue("directories").jsonArray.size)
+        restored.deactivate()
+        assertNotEquals(original, checkNotNull(restored.state.value.entries).single().folder.mount)
+        other.add(other.inspectSelection(tree, flags, null), true)
+        phone.clear()
+        assertEquals(tree, phone.resolver.persistedUriPermissions.single().uri)
+        other.clear()
+        assertTrue(phone.resolver.persistedUriPermissions.isEmpty())
+    }
+
+    @Test
+    fun lateProviderFailureCannotHideARecoveredFolderOrStopItsRead() = runTest {
+        installProvider()
+        val store =
+            FolderStore(
+                PreferenceDataStoreFactory.create(scope = backgroundScope) {
+                    File(context.cacheDir, "refresh.preferences_pb")
+                },
+            )
+        val phone = PhoneFolders({ context }, "one") { store }
+        val selection = phone.inspectSelection(tree, flags, null)
+        phone.add(selection, true)
+        val started = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        onRootQuery = {
+            if (started.complete(Unit)) {
+                runBlocking { finish.await() }
+                throw FileNotFoundException()
+            }
+        }
+        val older = launch { phone.refresh() }
+        try {
+            started.await()
+            phone.refresh()
+            phone.activate(Long.MAX_VALUE)
+            val session = checkNotNull(phone.session)
+            val read = session.transfer()
+            val path = "/${selection.entry.folder.mount}/Reports/note.txt"
+            assertEquals(200, read.open("read", path).status)
+            finish.complete(Unit)
+            older.join()
+            assertEquals("hello", checkNotNull(read.read()).decodeToString())
+            val home = session.transfer().open("list", "~").body
+            assertEquals(1, home.getValue("directories").jsonArray.size)
+        } finally {
+            finish.complete(Unit)
+            phone.deactivate()
+        }
+    }
+
+    @Test
+    fun folderDetailsExplainReadOnlyAccessAndAllowRemovalWhileOffline() {
+        installProvider()
+        val phone = PhoneFolders({ context }, "test-ui")
+        runBlocking { phone.add(phone.inspectSelection(tree, flags, null), false) }
+        val status = mutableStateOf(AndroidNodeHostStatus.Paused)
+        var openedAccess = false
+        compose.setOkouContent {
+            PhoneFilesPage(
+                files = phone,
+                modifier = Modifier,
+                enabled = true,
+                status = status.value,
+                policy = RemoteDeviceControlPolicy.Ask,
+                onBack = {},
+                onAccess = { openedAccess = true },
+            )
+        }
+        compose.onNodeWithText("Paused").assertExists()
+        compose.runOnIdle { status.value = AndroidNodeHostStatus.Online }
+        compose.onNodeWithText("Agent access").performScrollTo().performClick()
+        compose.runOnIdle {
+            assertTrue(openedAccess)
+            status.value = AndroidNodeHostStatus.Idle
+        }
+        compose.onNodeWithText("Offline").assertExists()
+        compose.onNodeWithText("Projects").performScrollTo().performClick()
+        compose.onNodeWithText("This location can’t replace files safely.").assertExists()
+        compose.onNodeWithText("Remove folder").performClick()
+        compose
+            .onNodeWithText("Your files will stay on this phone.", substring = true)
+            .assertExists()
+        compose.onNodeWithText("Remove folder").performClick()
+        compose.waitUntil(timeoutMillis = 5000) { phone.state.value.entries?.isEmpty() == true }
+        compose.onNodeWithText("No folders added").assertExists()
+        assertEquals("hello", File(context.cacheDir, "note.txt").readText())
+    }
+
+    @Test
+    @Config(shadows = [StreamingDocumentResolver::class])
+    fun unknownLengthStreamRejectsRangesAndReadsToEofDespiteAShorterListing() = runTest {
+        installProvider(listedSize = 2)
+        val store =
+            FolderStore(
+                PreferenceDataStoreFactory.create(scope = backgroundScope) {
+                    File(context.cacheDir, "stream.preferences_pb")
+                },
+            )
+        val phone =
+            PhoneFolders({ context }, "one", StandardTestDispatcher(testScheduler)) { store }
+        val selection = phone.inspectSelection(tree, flags, null)
+        phone.add(selection, true)
+        phone.activate(Long.MAX_VALUE)
+        val session = checkNotNull(phone.session)
+        val path = "/${selection.entry.folder.mount}/Reports/note.txt"
+        try {
+            for (range in listOf("bytes=-2", "bytes=0-3")) {
+                val partial = session.transfer().open("read", path, ""","range":"$range"""")
+                assertEquals(416, partial.status)
+                assertFalse("range" in partial)
+            }
+            val read = session.transfer()
+            val result = read.open("read", path)
+            assertEquals(200, result.status)
+            assertFalse("length" in result)
+            assertEquals("hello", checkNotNull(read.read()).decodeToString())
+            assertNull(read.read())
+        } finally {
+            phone.deactivate()
+        }
+    }
+
+    @Test
+    fun listingAndSearchStopAtTheLastAddressableFolder() = runTest {
+        val names = (1..32).map { "folder$it" }
+        installProvider(subfolders = (listOf("r") + names).zipWithNext().toMap())
+        val phone = PhoneFolders({ context }, "test-depth")
+        val selection = phone.inspectSelection(tree, flags, null)
+        phone.add(selection, true)
+        phone.activate(Long.MAX_VALUE)
+        val session = checkNotNull(phone.session)
+        val parent = "/${selection.entry.folder.mount}/" + names.take(30).joinToString("/")
+        fun search(path: String) =
+            session.transfer().open("search", path, ""","q":"","limit":10""").body
+        try {
+            val child = "$parent/folder31"
+            val listed = session.transfer().open("list", parent).body
+            val only = listed.getValue("directories").jsonArray.single().jsonObject
+            assertEquals(child, only.getValue("path").jsonPrimitive.content)
+            val hit = search(parent).getValue("items").jsonArray.single().jsonObject
+            assertEquals("folder31", hit.getValue("path").jsonPrimitive.content)
+            val last = session.transfer().open("list", child).body
+            assertTrue(last.getValue("directories").jsonArray.isEmpty())
+            assertTrue(last.getValue("truncated").jsonPrimitive.boolean)
+            val results = search(child)
+            assertTrue(results.getValue("items").jsonArray.isEmpty())
+            assertTrue(results.getValue("truncated").jsonPrimitive.boolean)
+            assertEquals(404, session.transfer().open("list", "$parent/missing").status)
+            assertEquals(400, session.transfer().open("list", "$child/folder32").status)
+        } finally {
+            phone.deactivate()
+        }
+    }
+
+    @Test
+    fun searchChecksTheReturnedPathBeforeRankingAndLimitingMatches() = runTest {
+        // Leave three UTF-16 units after the mount and directory separators.
+        val folders = (1..15).map { "folder$it".padEnd(255, 'x') } + "x".repeat(215)
+        val prefix = folders.joinToString("/", postfix = "/")
+        val exact = "a🚀"
+        val mountedLimit = "y".repeat(4096 - prefix.length)
+        installProvider(
+            subfolders = (listOf("r") + folders).zipWithNext().toMap(),
+            siblingParent = folders.last(),
+            siblings =
+                listOf(exact, "note", mountedLimit, "${mountedLimit}z").map { it to "text/plain" },
+        )
+        val phone = PhoneFolders({ context }, "test-search-length")
+        val mount = phone.addReadOnly(tree)
+        phone.activate(Long.MAX_VALUE)
+        val session = checkNotNull(phone.session)
+        fun search(path: String, query: String = "", limit: Int = 100) =
+            session.transfer().open("search", path, ""","q":"$query","limit":$limit""").body
+        fun paths(result: JsonObject) =
+            result
+                .getValue("items")
+                .jsonArray
+                .filter {
+                    it.jsonObject.getValue("kind").jsonPrimitive.content == "file"
+                }
+                .map { it.jsonObject.getValue("path").jsonPrimitive.content }
+        try {
+            val home = search("/")
+            assertEquals(4096, "$mount/$prefix$exact".length)
+            assertEquals(listOf("$mount/Reports/note.txt", "$mount/$prefix$exact"), paths(home))
+            assertTrue(home.getValue("truncated").jsonPrimitive.boolean)
+            assertEquals(listOf("$mount/Reports/note.txt"), paths(search("~", "note", 1)))
+            assertEquals(
+                listOf("$mount/$prefix$exact"),
+                paths(search("/", "Projects/$prefix$exact")),
+            )
+
+            val mounted = search("/$mount")
+            assertTrue(mounted.getValue("truncated").jsonPrimitive.boolean)
+            assertEquals(
+                setOf("Reports/note.txt", "$prefix$exact", "${prefix}note", "$prefix$mountedLimit"),
+                paths(mounted).toSet(),
+            )
+            val nested = search("/$mount/${prefix.dropLast(1)}")
+            assertFalse(nested.getValue("truncated").jsonPrimitive.boolean)
+            assertEquals(
+                setOf(exact, "note", mountedLimit, "${mountedLimit}z"),
+                paths(nested).toSet(),
+            )
+        } finally {
+            phone.deactivate()
+        }
+    }
+
+    @Test
+    fun directAccessStillChecksForDuplicatesBeyondTheSearchBudget() = runTest {
+        val archive = "Archive" to Document.MIME_TYPE_DIR
+        // Reports, Archive, then enough files to fill the budget and the one-row lookahead.
+        val files = List(4095) { "photo-$it" to "image/jpeg" }
+        installProvider(siblings = listOf(archive) + files + archive)
+        val phone = PhoneFolders({ context }, "test-search-duplicate")
+        val path = "/${phone.addReadOnly(tree)}"
+        phone.activate(Long.MAX_VALUE)
+        val session = checkNotNull(phone.session)
+        try {
+            val search =
+                session.transfer().open("search", path, ""","q":"Archive","limit":1""").body
+            assertTrue(search.getValue("truncated").jsonPrimitive.boolean)
+            val hit = search.getValue("items").jsonArray.single().jsonObject
+            assertEquals("Archive", hit.getValue("path").jsonPrimitive.content)
+            val listing = session.transfer().open("list", path).body
+            assertTrue(listing.getValue("truncated").jsonPrimitive.boolean)
+            val only = listing.getValue("directories").jsonArray.single().jsonObject
+            assertEquals("$path/Reports", only.getValue("path").jsonPrimitive.content)
+            assertEquals(409, session.transfer().open("list", "$path/Archive").status)
+        } finally {
+            phone.deactivate()
+        }
+    }
+
+    @Test
+    fun discoverySkipsAmbiguousSiblingsAndTheirChildrenWithoutRefundingTheSearchBudget() = runTest {
+        val directory = Document.MIME_TYPE_DIR
+        val siblings =
+            listOf(
+                "Reports" to directory,
+                "notes" to "text/plain",
+                "notes" to "text/plain",
+                "Before" to "text/plain",
+                "Before" to directory,
+                "After" to directory,
+                "After" to "text/plain",
+            )
+        installProvider(subfolders = mapOf("r" to "Work", "Work" to "Archive"), siblings = siblings)
+        val phone = PhoneFolders({ context }, "test-ambiguous")
+        val path = "/${phone.addReadOnly(tree)}"
+        phone.activate(Long.MAX_VALUE)
+        val session = checkNotNull(phone.session)
+        fun paths(body: JsonObject, key: String): List<String> {
+            assertTrue(body.getValue("truncated").jsonPrimitive.boolean)
+            return body.getValue(key).jsonArray.map {
+                it.jsonObject.getValue("path").jsonPrimitive.content
+            }
+        }
+        fun search(query: String) =
+            paths(
+                session.transfer().open("search", path, ""","q":"$query","limit":10""").body,
+                "items",
+            )
+        try {
+            val listing = session.transfer().open("list", path).body
+            assertEquals(listOf("$path/Work"), paths(listing, "directories"))
+            assertEquals(listOf("Work", "Work/Archive"), search(""))
+            assertEquals(409, session.transfer().open("list", "$path/Reports").status)
+            assertEquals(409, session.transfer().open("read", "$path/notes").status)
+            // Reports and Work plus all sibling rows fill the root's remaining budget.
+            rootFiles = 4096 - siblings.size - 2
+            assertTrue(search("Archive").isEmpty())
+        } finally {
+            phone.deactivate()
+        }
+    }
+
+    @Test
+    fun homeSearchUsesRelativeMountPathsAndOnlyCurrentlyGrantedTrees() = runTest {
+        installProvider()
+        val store =
+            FolderStore(
+                PreferenceDataStoreFactory.create(scope = backgroundScope) {
+                    File(context.cacheDir, "home-search.preferences_pb")
+                },
+            )
+        val phone =
+            PhoneFolders({ context }, "one", StandardTestDispatcher(testScheduler)) { store }
+        val second = DocumentsContract.buildTreeDocumentUri(authority, "second")
+        val firstMount = phone.addReadOnly(tree)
+        val secondMount = phone.addReadOnly(second)
+        phone.activate(Long.MAX_VALUE)
+        val session = checkNotNull(phone.session)
+        fun paths(root: String, limit: Int = 10, query: String = "note") =
+            session
+                .transfer()
+                .open("search", root, ""","q":"$query","limit":$limit""")
+                .body
+                .getValue("items")
+                .jsonArray
+                .map { it.jsonObject.getValue("path").jsonPrimitive.content }
+        val first = "$firstMount/Reports/note.txt"
+        val other = "$secondMount/note.pdf"
+        assertEquals(setOf(first, other), paths("~").toSet())
+        assertEquals(1, paths("/", 1).size)
+        assertEquals(listOf("Reports/note.txt"), paths("~/$firstMount"))
+        rootFiles = 4096
+        val listing = session.transfer().open("list", "/$firstMount").body
+        assertFalse(listing.getValue("truncated").jsonPrimitive.boolean)
+        val directory = listing.getValue("directories").jsonArray.single().jsonObject
+        assertEquals("/$firstMount/Reports", directory.getValue("path").jsonPrimitive.content)
+        val bounded = session.transfer().open("search", "~", ""","q":"note","limit":10""").body
+        assertTrue(bounded.getValue("truncated").jsonPrimitive.boolean)
+        assertTrue(bounded.getValue("items").jsonArray.isEmpty())
+        rootFiles = 0
+        val read = session.transfer()
+        assertEquals(200, read.open("read", "~/$first").status)
+        assertEquals("hello", checkNotNull(read.read()).decodeToString())
+        read.cancel()
+        assertEquals(403, session.transfer().open("write", "/").status)
+        var cancelled = false
+        val browsing = session.newTransfer(Long.MAX_VALUE) { cancelled = true }
+        assertEquals(200, browsing.open("search", "~/", ""","q":"","limit":10""").status)
+        secondName = "Receipts"
+        phone.refresh()
+        assertFalse(cancelled)
+        assertEquals(listOf(secondMount), paths("~", limit = 1, query = "Receipts"))
+        phone.remove(firstMount)
+        assertTrue(cancelled)
+        val home = session.transfer().open("list", "~").body
+        val remaining = home.getValue("directories").jsonArray.single().jsonObject
+        assertEquals("Receipts", remaining.getValue("name").jsonPrimitive.content)
+        assertEquals("/$secondMount", remaining.getValue("path").jsonPrimitive.content)
+        assertEquals(listOf(other), paths("/"))
+        phone.resolver.releasePersistableUriPermission(second, flags)
+        assertTrue(paths("~").isEmpty())
+        phone.refresh()
+        val lost = checkNotNull(phone.state.value.entries).single()
+        assertEquals(FolderMode.Lost, lost.mode)
+        assertEquals("Receipts", lost.folder.name)
+        phone.deactivate()
+    }
+
+    @Test
+    fun onlyOpenFileStreamsShowActivityWhileOtherRequestsArePending() = runTest {
+        installProvider()
+        val phone = PhoneFolders({ context }, "test-activity")
+        val mount = phone.addReadOnly(tree)
+        val otherMount =
+            phone.addReadOnly(DocumentsContract.buildTreeDocumentUri(authority, "second"))
+        val path = "/$mount/Reports/note.txt"
+        phone.activate(Long.MAX_VALUE)
+        val session = checkNotNull(phone.session)
+        try {
+            val listing = session.transfer()
+            assertEquals(200, listing.open("list", "/$mount").status)
+            var cancelled = false
+            val search = session.newTransfer(Long.MAX_VALUE) { cancelled = true }
+            val result = search.open("search", "/$otherMount", ""","q":"","limit":10""")
+            assertEquals(200, result.status)
+            listing.cancel()
+            assertTrue(phone.activity.value.isEmpty())
+
+            val denied = session.transfer()
+            assertEquals(403, denied.open("write", "/$otherMount/note.pdf").status)
+            val invalid = session.transfer().open("read", path, ""","range":"bytes=5-"""")
+            assertEquals(416, invalid.status)
+            assertEquals("bytes */5", invalid.getValue("range").jsonPrimitive.content)
+            assertTrue(phone.activity.value.isEmpty())
+            val read = session.transfer()
+            assertEquals(200, read.open("read", path).status)
+            assertEquals(mapOf(mount to false), phone.activity.value)
+            read.cancel()
+            assertTrue(phone.activity.value.isEmpty())
+            phone.remove(otherMount)
+            assertTrue(cancelled)
+        } finally {
+            phone.deactivate()
+        }
+    }
+
+    @Test
+    fun serviceUsesVirtualPathsAndCancelsReadsOnRemovalOrSessionEnd() = runTest {
+        installProvider(listedSize = 2)
+        val store =
+            FolderStore(
+                PreferenceDataStoreFactory.create(scope = backgroundScope) {
+                    File(context.cacheDir, "transfers.preferences_pb")
+                },
+            )
+        val phone =
+            PhoneFolders({ context }, "one", StandardTestDispatcher(testScheduler)) { store }
+        val selection = phone.inspectSelection(tree, flags, null)
+        phone.add(selection, false)
+        val mount = selection.entry.folder.mount
+        val path = "/$mount/Reports/note.txt"
+        phone.activate(Long.MAX_VALUE)
+        val session = checkNotNull(phone.session)
+        val root = session.transfer().open("list", "~").body
+        val only = root.getValue("directories").jsonArray.single().jsonObject
+        assertEquals("/$mount", only.getValue("path").jsonPrimitive.content)
+        assertEquals("Projects", only.getValue("name").jsonPrimitive.content)
+        assertFalse(root.toString().contains(authority))
+        val search = session.transfer().open("search", "/$mount", ""","q":"note","limit":10""")
+        assertEquals(
+            "Reports/note.txt",
+            search.body
+                .getValue("items")
+                .jsonArray
+                .single()
+                .jsonObject
+                .getValue("path")
+                .jsonPrimitive
+                .content,
+        )
+        assertEquals(403, session.transfer().open("write", path).status)
+        assertEquals(403, session.transfer().open("read", "/unknown/secret").status)
+        assertEquals(403, session.transfer(0).open("read", path).status)
+        assertEquals(400, session.transfer().open("read", "/$mount/../x").status)
+        extraRows = 4096
+        duplicate = true
+        assertEquals(409, session.transfer().open("read", path).status)
+        duplicate = false
+        val read = session.transfer()
+        val result = read.open("read", path, ""","range":"bytes=1-3"""")
+        assertEquals(206, result.status)
+        assertEquals("bytes 1-3/5", result.getValue("range").jsonPrimitive.content)
+        assertEquals("ell", checkNotNull(read.read()).decodeToString())
+        assertNull(read.read())
+        read.cancel()
+        extraRows = 0
+        val paused = session.transfer()
+        assertEquals(200, paused.open("read", path).status)
+        phone.deactivate()
+        phone.activate(Long.MAX_VALUE)
+        assertThrows(SecurityException::class.java) { paused.read() }
+        assertEquals(403, session.transfer().open("list", "~").status)
+        var cancelled = 0
+        val active = checkNotNull(phone.session).newTransfer(Long.MAX_VALUE) { cancelled++ }
+        assertEquals(200, active.open("read", path).status)
+        assertEquals(false, phone.activity.value[mount])
+        phone.remove(mount)
+        assertEquals(1, cancelled)
+        active.cancel()
+        assertEquals(1, cancelled)
+        assertThrows(SecurityException::class.java) { active.read() }
+        assertTrue(phone.activity.value.isEmpty())
+        phone.deactivate()
+    }
+}

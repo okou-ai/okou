@@ -138,8 +138,10 @@ interface EmbeddedNodeHostEngine {
     fun discard(handle: Long)
 }
 
-internal class NativeEmbeddedNodeHostEngine(private val contextProvider: () -> Context) :
-    EmbeddedNodeHostEngine {
+internal class NativeEmbeddedNodeHostEngine(
+    private val contextProvider: () -> Context,
+    private val folders: PhoneFolders,
+) : EmbeddedNodeHostEngine {
     private fun ensureInstalled() {
         NodeTransport.install(contextProvider())
     }
@@ -165,7 +167,7 @@ internal class NativeEmbeddedNodeHostEngine(private val contextProvider: () -> C
     ): EmbeddedHostStarted {
         ensureInstalled()
         val config = encodeStartHostConfig(params)
-        val reply = nodeCall { startHost(identityHandle, config) }
+        val reply = nodeCall { startHost(identityHandle, config, folders.session) }
         return try {
             val bytes = reply.bytes ?: throw IOException("Missing initial host registration")
             EmbeddedHostStarted(
@@ -267,6 +269,7 @@ class AndroidNodeHostController(
     private val identityStore: AndroidHostIdentityStore,
     private val deviceInfo: () -> AndroidHostDeviceInfo,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    internal val folders: PhoneFolders? = null,
 ) {
     private data class ActiveHost(
         val hostHandle: Long,
@@ -446,6 +449,7 @@ class AndroidNodeHostController(
             lastKnownHostId = null
             val next =
                 try {
+                    folders?.clear()
                     identityStore.clear()
                     AndroidNodeHostState()
                 } catch (_: IOException) {
@@ -464,6 +468,7 @@ class AndroidNodeHostController(
      * the caller.
      */
     fun close() {
+        folders?.deactivate()
         val closedNow =
             synchronized(stateLock) {
                 if (closed) return@synchronized false
@@ -1082,10 +1087,12 @@ class AndroidNodeHostController(
             transport: ApiTransport,
             workspaceStorageKey: String,
             dispatcher: CoroutineDispatcher = Dispatchers.IO,
-        ): AndroidNodeHostController =
-            AndroidNodeHostController(
+        ): AndroidNodeHostController {
+            val folders = PhoneFolders(contextProvider, workspaceStorageKey, dispatcher)
+            return AndroidNodeHostController(
+                folders = folders,
                 api = CanonicalAndroidNodeHostApi(transport),
-                engine = NativeEmbeddedNodeHostEngine(contextProvider),
+                engine = NativeEmbeddedNodeHostEngine(contextProvider, folders),
                 identityStore =
                     FileAndroidHostIdentityStore(
                         directoryProvider = {
@@ -1107,5 +1114,6 @@ class AndroidNodeHostController(
                 },
                 dispatcher = dispatcher,
             )
+        }
     }
 }

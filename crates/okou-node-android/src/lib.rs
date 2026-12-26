@@ -1,5 +1,6 @@
 //! Android transport for the Okou computer viewer and embedded host.
 mod bridge;
+mod files;
 mod host;
 mod transport;
 
@@ -189,13 +190,20 @@ fn create_host_identity(
 
 export!(
     "ai.okou.android.remotedevices.NodeCall",
-    start_host(identity: jlong, config: [jbyte]) -> jlong
+    start_host(identity: jlong, config: [jbyte], files: JObject) -> jlong
 );
-fn start_host(env: &mut Env, this: JObject, identity: jlong, config: JByteArray) -> Result<jlong> {
+fn start_host(
+    env: &mut Env,
+    this: JObject,
+    identity: jlong,
+    config: JByteArray,
+    files: JObject,
+) -> Result<jlong> {
+    let handlers = files::handlers(env, files)?;
     let config = env.convert_byte_array(config)?;
     launch(env, this, async move {
         let identity = bridge::take_host_identity(identity)?;
-        let (handle, registration) = HostHandle::start(identity, &config).await?;
+        let (handle, registration) = HostHandle::start(identity, &config, handlers).await?;
         Ok(Reply {
             resource: Some(Resource::Host(handle.into())),
             bytes: Some(registration),

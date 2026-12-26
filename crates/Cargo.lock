@@ -3768,6 +3768,8 @@ dependencies = [
 name = "okou-node-android"
 version = "0.2.14"
 dependencies = [
+ "futures-util",
+ "hyper",
  "iroh",
  "jni 0.22.5",
  "okou-node",
