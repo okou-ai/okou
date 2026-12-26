@@ -23,7 +23,9 @@ import org.robolectric.annotation.Config
     qualifiers = "en-rUS-w412dp-h892dp",
 )
 class BrowserActionFocusTest {
-    @get:Rule val compose = createComposeRule(ComposeUiTestConfig(inputMode = InputMode.Keyboard))
+    // Keep the host in touch mode so Android doesn't auto-focus selectable sheet text.
+    // The provided input manager controls when the sheet's buttons can take keyboard focus.
+    @get:Rule val compose = createComposeRule()
 
     private var mode by mutableStateOf(InputMode.Touch)
     private val input = testInputModeManager({ mode })
@@ -33,6 +35,11 @@ class BrowserActionFocusTest {
     private val inSheet = hasAnyAncestor(hasTestTag(ConversationApprovalSheetTag))
 
     private fun action(label: String) = compose.onNode(hasText(label) and inSheet)
+
+    private fun assertTouchCheck() {
+        action("Checking…").assertIsNotEnabled().assertIsNotFocused()
+        compose.onNode(inSheet and isFocused()).assertDoesNotExist()
+    }
 
     @Test
     fun touchCheckFinishingInTouchModeLeavesContinueUnfocused() =
@@ -89,7 +96,7 @@ class BrowserActionFocusTest {
     fun temporaryTouchModeDoesNotCancelAPendingCheckReturn() =
         withCheck(InputMode.Keyboard) {
             compose.runOnIdle { mode = InputMode.Touch }
-            action("Checking…").assertIsNotFocused()
+            assertTouchCheck()
             completeCheck(InputMode.Keyboard)
             action("Continue").assertIsEnabled().assertIsFocused()
         }
@@ -164,9 +171,9 @@ class BrowserActionFocusTest {
                 check.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
             } else check.assertIsNotFocused()
             check.performClick()
-            val pending = action("Checking…").assertIsNotEnabled()
-            if (opening == InputMode.Keyboard) pending.assertIsFocused()
-            else pending.assertIsNotFocused()
+            if (opening == InputMode.Keyboard)
+                action("Checking…").assertIsNotEnabled().assertIsFocused()
+            else assertTouchCheck()
             test()
         }
 }
