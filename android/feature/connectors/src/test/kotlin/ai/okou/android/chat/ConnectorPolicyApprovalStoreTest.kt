@@ -571,7 +571,7 @@ class ConnectorPolicyApprovalStoreTest {
                     withOutcome = { entry, phase, followup ->
                         entry.copy(phase = phase, followup = followup)
                     },
-                    withoutReview = { entry, phase -> entry.copy(phase = phase, review = null) },
+                    onAccessLost = { _, entry, phase -> entry.copy(phase = phase, review = null) },
                     onPrepare = { _, _ -> },
                     onPrune = {},
                 )

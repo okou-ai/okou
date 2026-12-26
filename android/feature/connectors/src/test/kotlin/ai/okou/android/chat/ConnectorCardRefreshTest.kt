@@ -264,6 +264,69 @@ internal class ConnectorCardRefreshTest : ConnectorModelTestFixture() {
     }
 
     @Test
+    fun denialReleasesOnlyTheMatchingIdleFormAndAllowsRecovery() = withAuthorization { api, auth ->
+        val connector = billingConnector("20000000-0000-4000-8000-000000000003")
+        val accountId = "30000000-0000-4000-8000-000000000003"
+        api.addCustomConnector(connector)
+        api.addCustomAccount(accountId, connector.id)
+        val id = "reconnect"
+        val action = Action.CustomReconnect(connector.id, accountId)
+        val request = ConnectorConversationRequest("thread", "Continue", action)
+        auth.activate(id, request)
+        val ready = auth.entries.first { it[id]?.phase == Phase.Ready }.getValue(id)
+        assertTrue(auth.openAuthorization(id, ready))
+        assertEquals(accountId, auth.customAuthorization.state.value?.connectionId)
+
+        var attempts = 0
+        api.onToken = {
+            attempts++
+            throw httpError(403)
+        }
+        auth.activate("other", request)
+        val _ = auth.entries.first { it["other"]?.phase == Phase.Unavailable }
+        assertEquals(id, auth.authorizing.value?.entryId)
+        auth.deactivate("other")
+
+        auth.onChatChanges(resync)
+        val _ = auth.entries.first { it[id]?.phase == Phase.Unavailable }
+        assertNull(auth.authorizing.value)
+        assertNull(auth.customAuthorization.state.value)
+        assertEquals(2, attempts)
+
+        api.onToken = null
+        auth.onChatChanges(ChatChanges(connectorSlugs = setOf(connector.slug)))
+        val restored = auth.entries.first { it[id]?.phase == Phase.Ready }.getValue(id)
+        assertEquals(accountId, restored.customAccount?.id)
+        assertTrue(auth.openAuthorization(id, restored))
+        assertTrue(api.customValuesWrites.isEmpty())
+    }
+
+    @Test
+    fun deniedBuiltinFormCannotReuseDetailsOnReopen() = withAuthorization { api, auth ->
+        val action = Action.Authorize(CONNECTOR_MANUAL_EXAMPLE, null)
+        auth.activate("auth", ConnectorConversationRequest("thread", null, action))
+        val ready = auth.entries.first { it["auth"]?.phase == Phase.Ready }
+        assertTrue(auth.openAuthorization("auth", ready.getValue("auth")))
+        val _ =
+            auth.authorization.uiState.first {
+                it.detail.data?.entry?.slug == CONNECTOR_MANUAL_EXAMPLE
+            }
+
+        api.denyCatalogDetail = true
+        auth.onChatChanges(resync)
+        val _ = auth.entries.first { it["auth"]?.phase == Phase.Unavailable }
+        assertNull(auth.authorizing.value)
+        assertNull(auth.authorization.uiState.value.target)
+
+        api.denyCatalogDetail = false
+        auth.onChatChanges(resync)
+        val restored = auth.entries.first { it["auth"]?.phase == Phase.Ready }
+        assertTrue(auth.openAuthorization("auth", restored.getValue("auth")))
+        assertNull(auth.authorization.uiState.value.detail.data)
+        val _ = auth.authorization.uiState.first { it.detail.data != null }
+    }
+
+    @Test
     fun lateCustomAuthorizationAfterDenialRequiresConfirmation() = withAuthorization { api, auth ->
         val connector = billingConnector("20000000-0000-4000-8000-000000000002")
         val accountId = "30000000-0000-4000-8000-000000000002"

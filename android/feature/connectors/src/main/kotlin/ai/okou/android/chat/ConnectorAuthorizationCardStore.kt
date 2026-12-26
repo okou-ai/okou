@@ -50,7 +50,8 @@ internal constructor(
             withOutcome = { entry, phase, followup ->
                 entry.copy(phase = phase, followup = followup)
             },
-            withoutReview = { entry, phase ->
+            onAccessLost = { id, entry, phase ->
+                discardIdleAuthorization(id)
                 entry.copy(phase = phase, review = null, verifiedConnectionId = null)
             },
             onPrepare = ::prepare,
@@ -456,18 +457,34 @@ internal constructor(
         finishAuthorization(returnFocus = returnFocus)
     }
 
+    private fun discardIdleAuthorization(id: String) {
+        if (panel.value?.entryId != id || !overlayAuthorization.canDismiss) return
+        // A browser or device handoff can be dismissible while verification is still pending.
+        val builtin = authorization.uiState.value
+        if (builtin.action?.authorization != null || customAuthorization.state.value?.step != null)
+            return
+        // Normal dismissal would enqueue another read while the denial is settling.
+        releaseAuthorization(returnFocus = false)
+        // Deselecting a built-in connector caches its details for the next opening.
+        builtin.target?.let { authorization.invalidateExternalChange(it, connectionId = null) }
+    }
+
+    private fun releaseAuthorization(returnFocus: Boolean) {
+        panel.value = null
+        customAuthorization.clear()
+        overlayAuthorization.release(
+            ConversationAuthorizationOwner.ConnectorCard,
+            returnFocus = returnFocus,
+        )
+    }
+
     private fun finishAuthorization(
         verifiedConnectionId: String? = null,
         returnFocus: Boolean = false,
     ) {
         val active = panel.value ?: return
         val id = active.entryId
-        panel.update { null }
-        customAuthorization.clear()
-        overlayAuthorization.release(
-            ConversationAuthorizationOwner.ConnectorCard,
-            returnFocus = returnFocus,
-        )
+        releaseAuthorization(returnFocus)
         val entry = entries.value[id] ?: return
         when {
             entry.phase == Phase.Unavailable -> {

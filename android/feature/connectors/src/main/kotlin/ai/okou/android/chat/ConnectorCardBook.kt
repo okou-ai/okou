@@ -65,7 +65,7 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
     private val scope: CoroutineScope,
     private val claims: ConnectorCardClaims,
     private val withOutcome: (E, Phase, FollowupState) -> E,
-    private val withoutReview: (E, Phase) -> E,
+    private val onAccessLost: (String, E, Phase) -> E,
     private val onPrepare: (String, ConnectorConversationRequest) -> Unit,
     private val onPrune: (String) -> Unit,
     private val normalize: (E) -> E = { it },
@@ -167,7 +167,7 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
     suspend fun accessLost(id: String, entry: E, phase: Phase = Phase.Unavailable): E {
         currentCoroutineContext().ensureActive()
         cards.clearPending(id)
-        return withoutReview(entry, phase)
+        return onAccessLost(id, entry, phase)
     }
 
     fun launchReadWithRetry(

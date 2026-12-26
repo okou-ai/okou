@@ -164,7 +164,7 @@ internal constructor(
             withOutcome = { entry, phase, followup ->
                 entry.copy(phase = phase, followup = followup)
             },
-            withoutReview = { entry, phase -> entry.copy(phase = phase, review = null) },
+            onAccessLost = { _, entry, phase -> entry.copy(phase = phase, review = null) },
             onPrepare = ::prepare,
             onPrune = ::pruneInactive,
             normalize = { it.withActivePermissions(clock.now()) },
