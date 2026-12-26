@@ -6,6 +6,7 @@
   "intrinsicSize": 20,
   "icons": {
     "core/ui": {
+      "okou_ic_account_circle": "circle-user-round",
       "okou_ic_account_tree": "workflow",
       "okou_ic_add": "plus",
       "okou_ic_arrow_back": "arrow-left",
@@ -164,7 +165,6 @@
       "okou_ic_wb_twilight": "sunset"
     },
     "app": {
-      "ic_account_circle": "circle-user-round",
       "ic_check_circle": "circle-check",
       "ic_done_all": "check-check",
       "ic_edit": "pencil",

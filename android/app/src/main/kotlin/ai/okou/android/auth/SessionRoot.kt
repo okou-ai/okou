@@ -40,7 +40,6 @@ import ai.okou.android.chat.rememberChatCameraCapture
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.actions.okouFloatingContainer
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
-import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouAvatarSize
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouRadius
@@ -126,8 +125,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -147,11 +144,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.clerk.api.ui.ClerkColors
-import com.clerk.api.ui.ClerkDesign
-import com.clerk.api.ui.ClerkTheme
-import com.clerk.api.ui.ClerkTypography
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -529,7 +521,7 @@ internal fun SessionRoot(
         }
         if (state.signingOut || identity == null) {
             if (state.stage == SessionStage.SignIn && !state.signingOut) {
-                NativeAuthentication(viewModel { NativeAuthModel(ClerkNativeAuthService()) })
+                SignInScreen()
             } else {
                 SessionEntryScreen(
                     state,
@@ -558,58 +550,6 @@ internal fun SessionRoot(
             }
         }
     }
-}
-
-/**
- * Okou's look for the pages Clerk draws: the extra sign-in steps and the account profile. [line] is
- * the ink of Clerk's borders, which it draws at 6 to 11 %: the page color hides those around the
- * fields and buttons, and the profile passes ink for the dividers between its rows.
- */
-@Composable
-internal fun okouClerkTheme(
-    muted: Color = MaterialTheme.colorScheme.surfaceVariant,
-    line: Color = MaterialTheme.colorScheme.background,
-): ClerkTheme {
-    val colors = MaterialTheme.colorScheme
-    val type = MaterialTheme.typography
-    val okou = LocalOkouColors.current
-    return ClerkTheme(
-        colors =
-            ClerkColors( // Sign-in's Continue is the brand commit: amber with an ink label, as on
-                // iOS.
-                primary = okou.primaryAction,
-                primaryForeground = okou.onPrimaryAction,
-                background = colors.background,
-                foreground =
-                    colors.onBackground, // Fields and provider buttons are tonal fills with no
-                // outline, as in the app.
-                input = okou.fieldFill.compositeOver(colors.background),
-                inputForeground = colors.onSurface,
-                muted = muted,
-                mutedForeground = colors.onSurfaceVariant,
-                border = line,
-                ring = colors.onSurface,
-                danger = colors.error,
-                secondaryButtonBackground = okou.tonalFill.compositeOver(colors.background),
-                secondaryButtonForeground = colors.onSurface,
-                shadow = Color.Transparent,
-            ), // iOS rounds the provider buttons, field and Continue at the control radius.
-        design = ClerkDesign(borderRadius = OkouRadius.control),
-        typography =
-            ClerkTypography(
-                displaySmall = type.displaySmall,
-                headlineLarge = type.headlineLarge,
-                headlineMedium = type.headlineMedium,
-                headlineSmall = type.headlineSmall,
-                titleMedium = type.titleMedium,
-                titleSmall = type.titleSmall,
-                bodyLarge = type.bodyLarge,
-                bodyMedium = type.bodyMedium,
-                bodySmall = type.bodySmall,
-                labelMedium = type.labelMedium,
-                labelSmall = type.labelSmall,
-            ),
-    )
 }
 
 private enum class ReturnTargetReadiness {
@@ -1139,7 +1079,7 @@ private fun WorkspaceSettingsContent(
                             SettingsGroup {
                                 SettingsRow(
                                     stringResource(SettingsR.string.settings_account_security),
-                                    leading = { SettingsIcon(R.drawable.ic_account_circle) },
+                                    leading = { SettingsIcon(UiR.drawable.okou_ic_account_circle) },
                                     modifier = focusFor(SettingsDestination.Account),
                                     supportingText = account?.email,
                                     onClick = { openPage(SettingsDestination.Account) },

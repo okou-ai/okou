@@ -7,7 +7,7 @@ import org.junit.*
 import org.junit.Assert.*
 import org.robolectric.annotation.Config
 
-@Config(sdk = [35], qualifiers = "en-rUS-w411dp-h900dp", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w411dp-h900dp")
 internal class NativeAuthenticationTest : ContentComposeFixture() {
 
     private val service = FakeNativeAuthService()
@@ -99,6 +99,31 @@ internal class NativeAuthenticationTest : ContentComposeFixture() {
         compose.onNodeWithText("One more step").assertExists()
         compose.onNodeWithText("Continue securely").assertIsEnabled()
     }
+
+    @Test
+    fun allBrandProvidersAndUnknownFallbackIconRenderEnabled() {
+        service.providers =
+            listOf(
+                NativeAuthProvider("oauth_apple", "Apple"),
+                NativeAuthProvider("oauth_google", "Google"),
+                NativeAuthProvider("oauth_microsoft", "Microsoft"),
+                NativeAuthProvider("oauth_slack", "Slack"),
+                NativeAuthProvider("oauth_custom", "Custom"),
+            )
+        show()
+        for (name in listOf("Apple", "Google", "Microsoft", "Slack", "Custom")) {
+            compose.onNodeWithText("Continue with $name").performScrollTo().assertIsEnabled()
+        }
+    }
+
+    @Test
+    fun publicSignInScreenEntryPointRendersOptions() {
+        compose.setOkouContent { SignInScreen() }
+        compose.onNodeWithText("Welcome to Okou").assertIsDisplayed()
+        compose.onNodeWithText("Continue").assertIsNotEnabled()
+        enterEmail()
+        compose.onNodeWithText("Continue").assertIsEnabled()
+    }
 }
 
 private class FakeNativeAuthService : NativeAuthService {
@@ -106,7 +131,7 @@ private class FakeNativeAuthService : NativeAuthService {
     var next: NativeAuthResult = NativeAuthResult.Code(canUsePassword = true)
     var pending: CompletableDeferred<NativeAuthResult>? = null
 
-    override val providers =
+    override var providers =
         listOf(
             NativeAuthProvider("oauth_apple", "Apple"),
             NativeAuthProvider("oauth_google", "Google"),

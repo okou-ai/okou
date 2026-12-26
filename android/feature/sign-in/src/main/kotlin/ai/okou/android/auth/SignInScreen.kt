@@ -7,7 +7,6 @@ import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouOutlinedSecureTextField
 import ai.okou.android.OkouOutlinedTextField
 import ai.okou.android.OkouSwitch
-import ai.okou.android.R
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.designsystem.components.actions.OkouProviderButton
@@ -15,8 +14,10 @@ import ai.okou.android.designsystem.components.identity.OkouWordmark
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.entryPagePadding
+import ai.okou.android.feature.signin.R
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.openWebLink
 import ai.okou.android.pageBottomInset
@@ -63,6 +64,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
@@ -84,10 +86,21 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.clerk.api.ui.ClerkColors
+import com.clerk.api.ui.ClerkDesign
+import com.clerk.api.ui.ClerkTheme
+import com.clerk.api.ui.ClerkTypography
 import com.clerk.ui.auth.AuthView
 import kotlin.math.ceil
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
+
+/** Native sign-in and registration entry point backed by Clerk's Android SDK. */
+@Composable
+fun SignInScreen() {
+    NativeAuthentication(viewModel { NativeAuthModel(ClerkNativeAuthService()) })
+}
 
 /**
  * iOS `NativeAuthView`: the providers, the email and one Continue on the first page, then each step
@@ -234,15 +247,15 @@ private fun SignInProviderButton(provider: NativeAuthProvider, model: NativeAuth
 private fun SignInProviderMark(provider: NativeAuthProvider) {
     val mark =
         when (provider.id) {
-            "oauth_apple" -> R.drawable.ic_auth_provider_apple
-            "oauth_google" -> R.drawable.ic_auth_provider_google
-            "oauth_microsoft" -> R.drawable.ic_auth_provider_microsoft
-            "oauth_slack" -> R.drawable.ic_auth_provider_slack
+            "oauth_apple" -> R.drawable.okou_ic_auth_provider_apple
+            "oauth_google" -> R.drawable.okou_ic_auth_provider_google
+            "oauth_microsoft" -> R.drawable.okou_ic_auth_provider_microsoft
+            "oauth_slack" -> R.drawable.okou_ic_auth_provider_slack
             else -> null
         }
-    val own = mark != null && mark != R.drawable.ic_auth_provider_apple
+    val own = mark != null && mark != R.drawable.okou_ic_auth_provider_apple
     Icon(
-        painterResource(mark ?: R.drawable.ic_account_circle),
+        painterResource(mark ?: UiR.drawable.okou_ic_account_circle),
         contentDescription = null,
         modifier = Modifier.size(OkouIconSize.providerMark),
         tint = if (own) Color.Unspecified else LocalContentColor.current,
@@ -634,7 +647,7 @@ private fun ClerkAuthentication(email: String, close: () -> Unit) {
                 .padding(horizontal = EntryPageInset - 18.dp),
         ) {
             AuthView(
-                clerkTheme = okouClerkTheme(),
+                clerkTheme = signInClerkTheme(),
                 logo = { OkouWordmark(width = 76.dp) },
                 initialIdentifier = email,
                 isDismissible = true,
@@ -643,6 +656,51 @@ private fun ClerkAuthentication(email: String, close: () -> Unit) {
             )
         }
     }
+}
+
+/** Okou's look for Clerk's fallback `AuthView`, hiding borders against the page background. */
+@Composable
+private fun signInClerkTheme(): ClerkTheme {
+    val colors = MaterialTheme.colorScheme
+    val type = MaterialTheme.typography
+    val okou = LocalOkouColors.current
+    return ClerkTheme(
+        colors =
+            ClerkColors(
+                // Sign-in's Continue is the brand commit: amber with an ink label, as on iOS.
+                primary = okou.primaryAction,
+                primaryForeground = okou.onPrimaryAction,
+                background = colors.background,
+                foreground = colors.onBackground,
+                // Fields and provider buttons are tonal fills with no outline, as in the app.
+                input = okou.fieldFill.compositeOver(colors.background),
+                inputForeground = colors.onSurface,
+                muted = colors.surfaceVariant,
+                mutedForeground = colors.onSurfaceVariant,
+                border = colors.background,
+                ring = colors.onSurface,
+                danger = colors.error,
+                secondaryButtonBackground = okou.tonalFill.compositeOver(colors.background),
+                secondaryButtonForeground = colors.onSurface,
+                shadow = Color.Transparent,
+            ),
+        // iOS rounds the provider buttons, field and Continue at the control radius.
+        design = ClerkDesign(borderRadius = OkouRadius.control),
+        typography =
+            ClerkTypography(
+                displaySmall = type.displaySmall,
+                headlineLarge = type.headlineLarge,
+                headlineMedium = type.headlineMedium,
+                headlineSmall = type.headlineSmall,
+                titleMedium = type.titleMedium,
+                titleSmall = type.titleSmall,
+                bodyLarge = type.bodyLarge,
+                bodyMedium = type.bodyMedium,
+                bodySmall = type.bodySmall,
+                labelMedium = type.labelMedium,
+                labelSmall = type.labelSmall,
+            ),
+    )
 }
 
 private val SignInMark = 64.dp

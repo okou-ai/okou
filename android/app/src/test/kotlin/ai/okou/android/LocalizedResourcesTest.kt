@@ -7,6 +7,7 @@ import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.feature.settings.R as SettingsR
+import ai.okou.android.feature.signin.R as SignInR
 import android.content.Context
 import android.content.res.*
 import android.os.LocaleList
@@ -56,6 +57,12 @@ class LocalizedResourcesTest {
             assertEquals(tag, settings, resources.getString(R.string.settings))
             assertEquals(tag, system, resources.getString(SettingsR.string.appearance_system))
             assertEquals(tag, "Okou", resources.getString(UiR.string.app_name))
+            val signInWelcome = resources.getString(SignInR.string.sign_in_welcome)
+            if (tag == "en-US") {
+                assertEquals(tag, "Welcome to Okou", signInWelcome)
+            } else {
+                assertTrue(tag, signInWelcome.isNotBlank() && signInWelcome != "Welcome to Okou")
+            }
         }
 
         // Verify androidResources.localeFilters retains third-party library translations for
