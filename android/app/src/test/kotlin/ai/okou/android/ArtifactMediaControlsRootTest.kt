@@ -2,16 +2,25 @@ package ai.okou.android
 
 import ai.okou.android.artifacts.*
 import ai.okou.android.core.media.R as MediaR
+import android.view.KeyEvent as AndroidKeyEvent
+import android.view.MotionEvent
+import android.view.View
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.*
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.unit.width
 import androidx.lifecycle.Lifecycle
@@ -447,6 +456,343 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
             assertEquals(widthAt1x, speedButton.bounds().width)
         }
 
+    @Test
+    fun videoSpeedMenuSelectionAndDismissalUseCurrentInputMode() =
+        withTouchMode(false) {
+            val mediaState = ArtifactPreviewMediaState()
+            val source = videoSource("https://cdn.example.test/modes.mp4", "video:modes")
+            var mode by mutableStateOf(InputMode.Keyboard)
+            lateinit var focus: FocusManager
+            setMediaContent(inputMode = testInputModeManager({ mode })) {
+                focus = LocalFocusManager.current
+                VideoViewerPage(
+                    source = source,
+                    description = "Mode clip",
+                    modifier = Modifier.size(360.dp, 640.dp),
+                    active = true,
+                    paging = false,
+                    autoPlay = false,
+                    playerOpened = mediaState.opened,
+                    playbackPosition = mediaState.position,
+                    playbackSpeed = mediaState.speed,
+                    muted = mediaState.muted,
+                )
+            }
+
+            // Pre-play dismissal across all four open/return input-mode combinations.
+            assertNull(players.current)
+            for ((openMode, returnMode) in speedModeCombinations) {
+                openSpeedMenu(focus, openMode) { mode = it }
+                onIdle { mode = returnMode }
+                dismissSpeedMenu(returnMode)
+                desc(string(MediaR.string.artifact_playback_speed, "1x")).assertIsDisplayed()
+                assertSpeedReturnFocus(returnMode) { mode = it }
+            }
+
+            // Pre-play speed selection across all four open/return input-mode combinations.
+            val selections = listOf(1.25f to "1.25x", 1.5f to "1.5x", 0.75f to "0.75x", 2f to "2x")
+            for ((modes, selection) in speedModeCombinations.zip(selections)) {
+                val (openMode, returnMode) = modes
+                val (targetSpeed, targetLabel) = selection
+                openSpeedMenu(focus, openMode) { mode = it }
+                onIdle { mode = returnMode }
+                awaitLabel(targetLabel, 5_000).performClick()
+                waitGone(hasTestTag("workspace_popup"), 5_000)
+                assertEquals(targetSpeed, mediaState.speed.floatValue, 0f)
+                desc(string(MediaR.string.artifact_playback_speed, targetLabel)).assertIsDisplayed()
+                assertNull(players.current)
+                assertSpeedReturnFocus(returnMode) { mode = it }
+            }
+
+            // Live playback preserves position and mute while applying return focus by mode.
+            val player = playAndAwaitPlayer()
+            onIdle {
+                assertEquals(2f, player.playbackParameters.speed, 0f)
+                player.seekTo(3_500L)
+            }
+            desc(string(MediaR.string.artifact_mute)).performClick()
+            onIdle { assertEquals(0f, player.volume, 0f) }
+
+            for ((modes, selection) in
+                listOf(
+                    (InputMode.Touch to InputMode.Keyboard) to (1.25f to "1.25x"),
+                    (InputMode.Keyboard to InputMode.Touch) to (0.5f to "0.5x"),
+                )) {
+                val (openMode, returnMode) = modes
+                val (targetSpeed, targetLabel) = selection
+                openSpeedMenu(focus, openMode) { mode = it }
+                onIdle { mode = returnMode }
+                awaitLabel(targetLabel, 5_000).performClick()
+                waitGone(hasTestTag("workspace_popup"), 5_000)
+                onIdle {
+                    assertEquals(targetSpeed, player.playbackParameters.speed, 0f)
+                    assertEquals(3_500L, player.currentPosition)
+                    assertEquals(0f, player.volume, 0f)
+                }
+                assertSpeedReturnFocus(returnMode) { mode = it }
+            }
+        }
+
+    @Test
+    fun audioSpeedMenuSelectionAndDismissalUseCurrentInputMode() =
+        withTouchMode(false) {
+            val mediaState = ArtifactPreviewMediaState()
+            val source = audioSource("https://cdn.example.test/modes.mp3", "audio:modes")
+            var mode by mutableStateOf(InputMode.Keyboard)
+            lateinit var focus: FocusManager
+            setMediaContent(inputMode = testInputModeManager({ mode })) {
+                focus = LocalFocusManager.current
+                Column(Modifier.size(360.dp, 640.dp).padding(horizontal = 20.dp)) {
+                    AudioArtifactPreview(
+                        source = source,
+                        active = true,
+                        playerOpened = mediaState.opened,
+                        playbackPosition = mediaState.position,
+                        onPlaybackFailure = {},
+                        playbackSpeed = mediaState.speed,
+                        muted = mediaState.muted,
+                    )
+                }
+            }
+
+            val player = playAndAwaitPlayer()
+            onIdle { player.seekTo(4_200L) }
+            desc(string(MediaR.string.artifact_mute)).performClick()
+            onIdle { assertEquals(0f, player.volume, 0f) }
+
+            for ((openMode, returnMode) in speedModeCombinations) {
+                openSpeedMenu(focus, openMode) { mode = it }
+                onIdle { mode = returnMode }
+                dismissSpeedMenu(returnMode)
+                onIdle {
+                    assertEquals(1f, player.playbackParameters.speed, 0f)
+                    assertEquals(4_200L, player.currentPosition)
+                    assertEquals(0f, player.volume, 0f)
+                }
+                assertSpeedReturnFocus(returnMode) { mode = it }
+            }
+
+            val selections = listOf(1.25f to "1.25x", 1.5f to "1.5x", 0.75f to "0.75x", 2f to "2x")
+            for ((modes, selection) in speedModeCombinations.zip(selections)) {
+                val (openMode, returnMode) = modes
+                val (targetSpeed, targetLabel) = selection
+                openSpeedMenu(focus, openMode) { mode = it }
+                onIdle { mode = returnMode }
+                awaitLabel(targetLabel, 5_000).performClick()
+                waitGone(hasTestTag("workspace_popup"), 5_000)
+                onIdle {
+                    assertEquals(targetSpeed, player.playbackParameters.speed, 0f)
+                    assertEquals(4_200L, player.currentPosition)
+                    assertEquals(0f, player.volume, 0f)
+                }
+                desc(string(MediaR.string.artifact_playback_speed, targetLabel)).assertIsDisplayed()
+                assertSpeedReturnFocus(returnMode) { mode = it }
+            }
+        }
+
+    @Test
+    fun touchSpeedMenuPreservesExternalEditorFocusAndSelection() =
+        withTouchMode(false) {
+            val mediaState = ArtifactPreviewMediaState()
+            val source = audioSource("https://cdn.example.test/editor.mp3", "audio:editor")
+            var mode by mutableStateOf(InputMode.Touch)
+            setMediaContent(inputMode = testInputModeManager({ mode })) {
+                OkouTheme(dark = false) {
+                    val draftState = rememberTextFieldState("Draft note")
+                    Column(Modifier.size(360.dp, 640.dp).padding(horizontal = 20.dp)) {
+                        AudioArtifactPreview(
+                            source = source,
+                            active = true,
+                            playerOpened = mediaState.opened,
+                            playbackPosition = mediaState.position,
+                            onPlaybackFailure = {},
+                            playbackSpeed = mediaState.speed,
+                            muted = mediaState.muted,
+                        )
+                        OkouOutlinedTextField(
+                            state = draftState,
+                            label = "Draft",
+                            modifier = Modifier.fillMaxWidth().testTag("external_editor"),
+                        )
+                    }
+                }
+            }
+
+            val speedButton = tag("artifact_media_speed")
+            val editor = tag("external_editor")
+            editor.performClick().assertIsFocused()
+            editor.performTextInputSelection(TextRange(2, 7))
+            assertEquals(TextRange(2, 7), editor.selectionRange())
+
+            val selectionPopups = onIdle { testPopupWindows().toSet() }
+            speedButton.performClick()
+            waitTag("workspace_popup", 5_000)
+            dismissSpeedMenu(InputMode.Touch, selectionPopups)
+            speedButton.assertIsNotFocused()
+            editor.assertIsFocused()
+            assertEquals(TextRange(2, 7), editor.selectionRange())
+
+            speedButton.performClick()
+            waitTag("workspace_popup", 5_000)
+            awaitLabel("1.5x", 5_000).performClick()
+            waitGone(hasTestTag("workspace_popup"), 5_000)
+            assertEquals(1.5f, mediaState.speed.floatValue, 0f)
+            speedButton.assertIsNotFocused()
+            editor.assertIsFocused()
+            assertEquals(TextRange(2, 7), editor.selectionRange())
+
+            onIdle { mode = InputMode.Keyboard }
+            compose.waitForIdle()
+            speedButton.assertIsNotFocused()
+            editor.assertIsFocused()
+        }
+
+    @Test
+    fun deactivatingOrReplacingPreviewWithSpeedMenuOpenClearsPendingReturnFocus() =
+        withTouchMode(false) {
+            var active by mutableStateOf(true)
+            var paging by mutableStateOf(false)
+            var interactive by mutableStateOf(true)
+            var source by
+                mutableStateOf(videoSource("https://cdn.example.test/first.mp4", "video:first"))
+            val lifecycle = TestLifecycleOwner(Lifecycle.State.RESUMED)
+            setMediaContent(inputMode = WorkspaceKeyboardInputModeManager, lifecycle = lifecycle) {
+                Column(Modifier.size(360.dp, 640.dp)) {
+                    Button(onClick = {}, modifier = Modifier.testTag("sibling_control")) {
+                        Text("Sibling")
+                    }
+                    CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
+                        VideoViewerPage(
+                            source = source,
+                            description = "Clip",
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            active = active,
+                            paging = paging,
+                            autoPlay = false,
+                        )
+                    }
+                }
+            }
+
+            val speedButton = tag("artifact_media_speed")
+            val sibling = tag("sibling_control")
+
+            // Preview deactivated while menu is open does not replay focus on reactivation.
+            speedButton.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
+            waitTag("workspace_popup", 5_000)
+            onIdle { active = false }
+            waitGone(hasTestTag("workspace_popup"), 5_000)
+            sibling.focus(assertSuccess = false).assertIsFocused()
+            onIdle { active = true }
+            compose.waitForIdle()
+            tag("workspace_popup").assertDoesNotExist()
+            speedButton.assertIsNotFocused()
+            sibling.assertIsFocused()
+
+            // Paging started while menu is open clears pending return focus.
+            speedButton.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
+            waitTag("workspace_popup", 5_000)
+            onIdle { paging = true }
+            waitGone(hasTestTag("workspace_popup"), 5_000)
+            sibling.focus(assertSuccess = false).assertIsFocused()
+            onIdle { paging = false }
+            compose.waitForIdle()
+            tag("workspace_popup").assertDoesNotExist()
+            speedButton.assertIsNotFocused()
+            sibling.assertIsFocused()
+
+            // Host destination losing interactivity while menu is open clears pending return.
+            speedButton.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
+            waitTag("workspace_popup", 5_000)
+            onIdle { interactive = false }
+            waitGone(hasTestTag("workspace_popup"), 5_000)
+            sibling.focus(assertSuccess = false).assertIsFocused()
+            onIdle { interactive = true }
+            compose.waitForIdle()
+            tag("workspace_popup").assertDoesNotExist()
+            speedButton.assertIsNotFocused()
+            sibling.assertIsFocused()
+
+            // Replacing the preview source in place closes the menu without focusing the new bar.
+            speedButton.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
+            waitTag("workspace_popup", 5_000)
+            onIdle { source = videoSource("https://cdn.example.test/second.mp4", "video:second") }
+            waitGone(hasTestTag("workspace_popup"), 5_000)
+            compose.waitForIdle()
+            speedButton.assertIsNotFocused()
+
+            // Clicking while STARTED does not open the menu or schedule focus return on resume.
+            sibling.focus(assertSuccess = false).assertIsFocused()
+            onIdle { lifecycle.currentState = Lifecycle.State.STARTED }
+            compose.waitForIdle()
+            speedButton.performClick()
+            compose.waitForIdle()
+            tag("workspace_popup").assertDoesNotExist()
+            onIdle { lifecycle.currentState = Lifecycle.State.RESUMED }
+            compose.waitForIdle()
+            tag("workspace_popup").assertDoesNotExist()
+            speedButton.assertIsNotFocused()
+            sibling.assertIsFocused()
+        }
+
+    private val speedModeCombinations =
+        listOf(
+            InputMode.Keyboard to InputMode.Keyboard,
+            InputMode.Keyboard to InputMode.Touch,
+            InputMode.Touch to InputMode.Keyboard,
+            InputMode.Touch to InputMode.Touch,
+        )
+
+    private fun openSpeedMenu(
+        focus: FocusManager,
+        openMode: InputMode,
+        setMode: (InputMode) -> Unit,
+    ) {
+        val speedButton = tag("artifact_media_speed")
+        onIdle {
+            focus.clearFocus(force = true)
+            setMode(openMode)
+        }
+        if (openMode == InputMode.Keyboard) {
+            speedButton.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
+        } else {
+            speedButton.assertIsNotFocused().performClick()
+        }
+        waitTag("workspace_popup", 5_000)
+    }
+
+    private fun dismissSpeedMenu(returnMode: InputMode, existingWindows: Set<View> = emptySet()) {
+        onIdle {
+            val window = (testPopupWindows() - existingWindows).single()
+            if (returnMode == InputMode.Keyboard) {
+                for (action in listOf(AndroidKeyEvent.ACTION_DOWN, AndroidKeyEvent.ACTION_UP)) {
+                    val event = AndroidKeyEvent(action, AndroidKeyEvent.KEYCODE_BACK)
+                    assertTrue(window.dispatchKeyEvent(event))
+                }
+            } else {
+                val outside = MotionEvent.obtain(0, 0, MotionEvent.ACTION_OUTSIDE, 0f, 0f, 0)
+                try {
+                    assertTrue(window.dispatchTouchEvent(outside))
+                } finally {
+                    outside.recycle()
+                }
+            }
+        }
+        waitGone(hasTestTag("workspace_popup"), 5_000)
+    }
+
+    private fun assertSpeedReturnFocus(returnMode: InputMode, setMode: (InputMode) -> Unit) {
+        val speedButton = tag("artifact_media_speed")
+        if (returnMode == InputMode.Keyboard) {
+            waitExists(hasTestTag("artifact_media_speed") and isFocused(), 5_000)
+        } else {
+            compose.waitForIdle()
+            speedButton.assertIsDisplayed().assertIsNotFocused()
+            onIdle { setMode(InputMode.Keyboard) }
+            speedButton.assertIsNotFocused()
+        }
+    }
+
     private fun playAndAwaitPlayer(): FakeMediaPlayer {
         desc(string(MediaR.string.artifact_play)).performClick()
         compose.waitUntil(5_000) { players.current != null }
@@ -527,14 +873,15 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
     private fun setMediaContent(
         fontScale: State<Float>? = null,
         inputMode: InputModeManager? = null,
+        lifecycle: TestLifecycleOwner? = null,
         content: @Composable () -> Unit,
     ) {
         app.mediaPlayerFactory = players.factory()
         compose.setContent {
-            val lifecycle = remember { TestLifecycleOwner(Lifecycle.State.RESUMED) }
+            val owner = lifecycle ?: remember { TestLifecycleOwner(Lifecycle.State.RESUMED) }
             val baseDensity = LocalDensity.current
             val providers = buildList {
-                add(LocalLifecycleOwner provides lifecycle)
+                add(LocalLifecycleOwner provides owner)
                 if (fontScale != null)
                     add(
                         LocalDensity provides
