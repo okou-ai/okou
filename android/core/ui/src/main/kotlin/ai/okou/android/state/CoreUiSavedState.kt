@@ -8,6 +8,7 @@ import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableLongState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -266,25 +267,33 @@ internal constructor(
 
     @Composable
     fun Content(id: String, content: @Composable () -> Unit) {
-        if (saveOnlyOpened) {
-            holder.SaveableStateProvider(id) {
-                val registry = checkNotNull(LocalSaveableStateRegistry.current)
-                val openedRegistry =
-                    remember(registry, recentIds, id) {
-                        object : SaveableStateRegistry by registry {
-                            // A page can be composed before the user selects it.
-                            override fun registerProvider(key: String, valueProvider: () -> Any?) =
-                                registry.registerProvider(key) {
-                                    if (id in recentIds.value) valueProvider() else null
-                                }
+        // Key by id so switching pages in place replaces the group rather than reusing
+        // SaveableStateProvider's ReusableContent group, whose deferred aux update in Compose's
+        // GapComposer otherwise leaks a stale compositeKeyHashCode into following siblings.
+        key(id) {
+            if (saveOnlyOpened) {
+                holder.SaveableStateProvider(id) {
+                    val registry = checkNotNull(LocalSaveableStateRegistry.current)
+                    val openedRegistry =
+                        remember(registry, recentIds, id) {
+                            object : SaveableStateRegistry by registry {
+                                // A page can be composed before the user selects it.
+                                override fun registerProvider(
+                                    key: String,
+                                    valueProvider: () -> Any?,
+                                ) =
+                                    registry.registerProvider(key) {
+                                        if (id in recentIds.value) valueProvider() else null
+                                    }
+                            }
                         }
-                    }
-                CompositionLocalProvider(
-                    LocalSaveableStateRegistry provides openedRegistry,
-                    content = content,
-                )
-            }
-        } else holder.SaveableStateProvider(id, content)
+                    CompositionLocalProvider(
+                        LocalSaveableStateRegistry provides openedRegistry,
+                        content = content,
+                    )
+                }
+            } else holder.SaveableStateProvider(id, content)
+        }
     }
 }
 

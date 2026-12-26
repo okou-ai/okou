@@ -405,6 +405,56 @@ class CoreUiSavedStateTest : CoreUiContentFixture() {
     }
 
     @Test
+    fun siblingRecentPageStatesRestoreIndependentlyAfterInPlacePageSwitch() {
+        val restoration = StateRestorationTester(compose)
+        var page by mutableStateOf("first")
+        lateinit var firstPages: RecentPageState
+        lateinit var secondPages: RecentPageState
+        val firstCounts = mutableMapOf<String, MutableIntState>()
+        val secondCounts = mutableMapOf<String, MutableIntState>()
+        restoration.setContent {
+            firstPages = rememberRecentPageState(limit = 2, saveOnlyOpened = true)
+            secondPages = rememberRecentPageState(limit = 2)
+            firstPages.Content(page) {
+                val count = rememberSavedInt()
+                SideEffect { firstCounts[page] = count }
+            }
+            secondPages.Content(page) {
+                val count = rememberSavedInt()
+                SideEffect { secondCounts[page] = count }
+            }
+        }
+
+        compose.runOnIdle {
+            firstPages.open("first")
+            secondPages.open("first")
+            firstCounts.getValue("first").intValue = 1
+            secondCounts.getValue("first").intValue = 10
+            page = "second"
+        }
+        compose.runOnIdle {
+            firstPages.open("second")
+            secondPages.open("second")
+            firstCounts.getValue("second").intValue = 2
+            secondCounts.getValue("second").intValue = 20
+        }
+
+        restoration.emulateSavedInstanceStateRestore()
+
+        compose.runOnIdle {
+            assertEquals("second", firstPages.lastId)
+            assertEquals("second", secondPages.lastId)
+            assertEquals(2, firstCounts.getValue("second").intValue)
+            assertEquals(20, secondCounts.getValue("second").intValue)
+            page = "first"
+        }
+        compose.runOnIdle {
+            assertEquals(1, firstCounts.getValue("first").intValue)
+            assertEquals(10, secondCounts.getValue("first").intValue)
+        }
+    }
+
+    @Test
     fun recentPageStateRejectsNonPositiveLimit() {
         assertThrows(IllegalArgumentException::class.java) {
             compose.setContent { rememberRecentPageState(limit = 0) }
