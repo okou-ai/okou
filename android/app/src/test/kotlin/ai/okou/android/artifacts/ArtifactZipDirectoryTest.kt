@@ -105,39 +105,39 @@ internal class ArtifactZipDirectoryTest : ArtifactPreviewUiFixture() {
     }
 
     @Test
-    fun returningToAnOffscreenFilteredFileRevealsAndFocusesItsOriginalEntry() =
-        compose.withKeyboardInput {
-            val index = directory(250)
-            val last = index.groups.last().entries.last()
-            var returnKey by mutableStateOf<String?>(null)
-            var opened = -1
-            lateinit var find: PreviewFindController
-            compose.setOkouContent {
-                find = rememberPreviewFindController("zip")
-                ArtifactZipArchiveBody(
-                    index,
-                    active = true,
-                    onOpenEntry = { opened = it },
-                    find = find,
-                    returnFocusKey = returnKey,
-                    onReturnFocusConsumed = { returnKey = null },
-                )
-            }
-            compose.runOnIdle {
-                find.open()
-                find.commitQuery("dir2")
-            }
-            waitTag("artifact_zip_dir_dir2", 5_000)
-            val row = tag("artifact_zip_entry_${last.index}")
-            row.assertDoesNotExist()
-            compose.runOnIdle { returnKey = last.key }
-            waitIdle(5_000) { returnKey == null }
-            row.assertIsDisplayed().assertIsFocused()
-
-            // Paging can also return an entry hidden by the directory's filter.
-            compose.runOnIdle { returnKey = index.entries.first().key }
-            waitIdle(5_000) { returnKey == null }
-            row.assertIsFocused().performClick()
-            assertEquals(index.entries.lastIndex, opened)
+    @KeyboardInput
+    fun returningToAnOffscreenFilteredFileRevealsAndFocusesItsOriginalEntry() {
+        val index = directory(250)
+        val last = index.groups.last().entries.last()
+        var returnKey by mutableStateOf<String?>(null)
+        var opened = -1
+        lateinit var find: PreviewFindController
+        compose.setOkouContent {
+            find = rememberPreviewFindController("zip")
+            ArtifactZipArchiveBody(
+                index,
+                active = true,
+                onOpenEntry = { opened = it },
+                find = find,
+                returnFocusKey = returnKey,
+                onReturnFocusConsumed = { returnKey = null },
+            )
         }
+        compose.runOnIdle {
+            find.open()
+            find.commitQuery("dir2")
+        }
+        waitTag("artifact_zip_dir_dir2", 5_000)
+        val row = tag("artifact_zip_entry_${last.index}")
+        row.assertDoesNotExist()
+        compose.runOnIdle { returnKey = last.key }
+        waitIdle(5_000) { returnKey == null }
+        row.assertIsDisplayed().assertIsFocused()
+
+        // Paging can also return an entry hidden by the directory's filter.
+        compose.runOnIdle { returnKey = index.entries.first().key }
+        waitIdle(5_000) { returnKey == null }
+        row.assertIsFocused().performClick()
+        assertEquals(index.entries.lastIndex, opened)
+    }
 }

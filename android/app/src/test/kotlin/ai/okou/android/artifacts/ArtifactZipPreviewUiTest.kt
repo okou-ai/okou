@@ -354,8 +354,9 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
     }
 
     @Test
+    @KeyboardInput
     @Config(qualifiers = "en-rUS-w320dp-h640dp-mdpi", fontScale = 2f)
-    fun remoteDirectoryKeepsPositionOnReloadAndFocusOnBack() = compose.withKeyboardInput {
+    fun remoteDirectoryKeepsPositionOnReloadAndFocusOnBack() {
         mountZipArtifact(directoryZip(2_000), title = "many-dirs.zip") { model, id ->
             waitTag("artifact_zip_summary", 5_000)
             val zip = model.observePreview(id).value?.content as ArtifactContent.Zip
